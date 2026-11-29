@@ -299,7 +299,12 @@ name to a Zotero object, window, or document.
   `addEventListener` (a reload skipped wiring and the old code kept
   running), and never a plain `addEventListener` on such a target (it
   doubled per reload). Key prefixes the reload audit understands:
-  `boot:` (app startup only), `lazy:` (wired on first use). An element
+  `boot:` (app startup only), `lazy:` (wired on first use). A popup's
+  PER-OPEN listeners too (`lazy:` keys, taken off again at its hide): the
+  comment popup's anchor tracking was a plain add at open and remove at hide,
+  and a reload or disable while it was open left both window listeners for
+  good -- destroy() removed the panel, never its tracking (macOS CI,
+  2026-11-28; guard zz-reload-listeners.spec.js). An element
   Weavero builds once and caches by id (a menupopup, a tooltip, an
   overlay) carries `data-wv-tag` and is rebuilt when the tag is another
   instance's. Guard: `test/zz-reload-listeners.spec.js` (records every
@@ -325,7 +330,11 @@ name to a Zotero object, window, or document.
   selected one item until a restart, after any reload, upgrade or disable
   (2026-11-11; guard selection-native.spec.js). Check `hasOwnProperty`
   before wrapping and keep the native. Objects Weavero hangs on
-  the `Zotero` global go in `_wvReleaseGlobalState`. Guard:
+  the `Zotero` global go in `_wvReleaseGlobalState`; and a timer or a
+  promise continuation that looks such an object up again
+  (`g._wvX || (g._wvX = ...)`) after the release puts it back: destroy
+  clears its timers and makes its later calls no-ops, as
+  `wvTraceFileRelease` does (lib/trace-file.ts, 2026-11-28). Guard:
   `test/zzz-disable-leftovers.spec.js` (disables the plugin and sweeps
   Zotero's singletons, windows, views, row classes, readers and note
   editors for functions from Weavero's global; 69 found on 2026-11-11).

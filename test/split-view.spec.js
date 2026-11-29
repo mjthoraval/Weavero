@@ -7,7 +7,7 @@
 // of the pins while it is one, since 2026-11-11); the split survives a restart.
 describe("Weavero — split view: two tabs side by side", function () {
     this.timeout(150000);
-    let wv, win, doc, ZT, pdf1, pdf2, note, prevSplit;
+    let wv, win, doc, ZT, pdf1, pdf2, note, prevSplit, libWasPinned;
     const sleep = (ms) => new Promise(r => win.setTimeout(r, ms));
     const waitFor = async (fn, ms, what) => {
         const t0 = Date.now();
@@ -61,6 +61,14 @@ describe("Weavero — split view: two tabs side by side", function () {
         win = Zotero.getMainWindow(); doc = win.document; ZT = win.Zotero_Tabs;
         prevSplit = Zotero.Prefs.get("weavero.enableSplitView");
         Zotero.Prefs.set("weavero.enableSplitView", true);
+        // My Library starts unpinned, whatever ran before: a fresh Zotero 11 pins its library
+        // tab itself, and the cases are written for an unpinned one. On GitHub's macOS shard no
+        // earlier spec had unpinned it: the first split took its pin, Reverse then Separate gave
+        // that pin to the PDF, and the pinned My Library case and the restart case after it
+        // failed (1.3.0-beta.1 CI, 2026-11-28; as split-strip.spec.js). Given back in after().
+        const L0 = libTab();
+        libWasPinned = !!(L0 && wvT.lib().wvLibraryTabPinned(L0));
+        if (libWasPinned) { wv._wvSetLibraryTabPinned(win, L0.id, false); await sleep(300); }
         pdf1 = await wvT.createTestPDFItem("wv-split-1");
         pdf2 = await wvT.createTestPDFItem("wv-split-2");
         note = new Zotero.Item("note"); note.setNote("<p>wv split note</p>"); await note.saveTx();
@@ -72,7 +80,7 @@ describe("Weavero — split view: two tabs side by side", function () {
         if (!win) return;
         try { separateAll(); } catch (er) {}
         try { win._wvSelTabIDs = new Set(); } catch (er) {}
-        try { const L = libTab(); if (L && wvT.lib().wvLibraryTabPinned(L)) wv._wvSetLibraryTabPinned(win, L.id, false); } catch (er) {}
+        try { const L = libTab(); if (L && wvT.lib().wvLibraryTabPinned(L) !== !!libWasPinned) wv._wvSetLibraryTabPinned(win, L.id, !!libWasPinned); } catch (er) {}
         for (const it of [pdf1, pdf2, note]) { const t = it && tabOfItem(it); if (t) { try { ZT.close(t.id); } catch (er) {} } }
         await sleep(300);
         try { ZT.select(libTab().id); } catch (er) {}
@@ -334,28 +342,70 @@ describe("Weavero — split view: two tabs side by side", function () {
     // pinned tab out of the pinned tabs group. It goes back to its original position
     // after separating" (split-strip.spec.js holds the rest).
     it("a pinned My Library may be a side: it leaves the pins while it is one, and is pinned again after", async function () {
-        wvT.knownMacZ11(this);   // known on macOS + Zotero 11 in 1.3.0-beta.1, fixed in beta.2
         if (!wvT.nativeWindows()) this.skip();   // an older Zotero's library tab is fixed, never pinned
         const L = libTab();
         wv._wvSetLibraryTabPinned(win, L.id, true);
         await sleep(400);
-        assert.ok(wvT.lib().wvLibraryTabPinned(L), "fixture: My Library pinned");
-        ZT.select(L.id); await sleep(300);
-        await wv._wvTabSplitOpenItem(win, pdf1);
-        await sleep(600);
-        const s = splitOf(L.id);
-        assert.ok(s && s.right === tabOfItem(pdf1).id, "split with the pinned My Library: " + JSON.stringify(s));
-        assert.notOk(wvT.lib().wvLibraryTabPinned(L), "out of the pins while a side");
-        assert.ok(shown(L.id) && shown(tabOfItem(pdf1).id), "both shown");
-        wv._wvTabSplitSeparate(win, s.id);
-        await sleep(300);
-        assert.ok(wvT.lib().wvLibraryTabPinned(L), "pinned again after the split");
-        wv._wvSetLibraryTabPinned(win, L.id, false);
-        await sleep(300);
+        // The cleanup runs whatever fails: a split left behind, or My Library left pinned, was the
+        // next case's fixture (1.3.0-beta.1 CI, 2026-11-28: the restart case recorded this split).
+        try {
+            assert.ok(wvT.lib().wvLibraryTabPinned(L), "fixture: My Library pinned");
+            ZT.select(L.id); await sleep(300);
+            await wv._wvTabSplitOpenItem(win, pdf1);
+            await sleep(600);
+            const s = splitOf(L.id);
+            assert.ok(s && s.right === tabOfItem(pdf1).id, "split with the pinned My Library: " + JSON.stringify(s));
+            assert.notOk(wvT.lib().wvLibraryTabPinned(L), "out of the pins while a side");
+            assert.ok(shown(L.id) && shown(tabOfItem(pdf1).id), "both shown");
+            wv._wvTabSplitSeparate(win, s.id);
+            await sleep(300);
+            assert.ok(wvT.lib().wvLibraryTabPinned(L), "pinned again after the split");
+        }
+        finally {
+            try { separateAll(); } catch (er) {}
+            try { if (wvT.lib().wvLibraryTabPinned(L)) wv._wvSetLibraryTabPinned(win, L.id, false); } catch (er) {}
+            await sleep(300);
+        }
+    });
+
+    // Reverse Tabs carries a side's pin with it (1.3.0-beta.1 CI, 2026-11-28): the split records
+    // a pin by SIDE (tab-split.ts _wvTabSplitTakePins), and Reverse swapped the tabs but not that
+    // record, so Separate gave My Library's pin to the PDF -- on Zotero 11, which pins My Library
+    // itself, the default case.
+    it("a pinned My Library may be a side, reversed, then separated: the pin goes back to My Library, not to the PDF", async function () {
+        if (!wvT.nativeWindows()) this.skip();   // an older Zotero's library tab is fixed, never pinned
+        const L = libTab();
+        wv._wvSetLibraryTabPinned(win, L.id, true);
+        await sleep(400);
+        try {
+            assert.ok(wvT.lib().wvLibraryTabPinned(L), "fixture: My Library pinned");
+            ZT.select(L.id); await sleep(300);
+            await wv._wvTabSplitOpenItem(win, pdf1);
+            await sleep(600);
+            const t = tabOfItem(pdf1);
+            const s = splitOf(L.id);
+            assert.ok(s && s.left === L.id && s.right === t.id, "My Library left, the PDF right: " + JSON.stringify(s));
+            assert.notOk(wv._wvTabIsPinned(win, t), "fixture: the PDF not pinned");
+            wv._wvTabSplitReverse(win, s.id);
+            await sleep(400);
+            const r = splitOf(L.id);
+            assert.ok(r && r.left === t.id && r.right === L.id, "reversed: " + JSON.stringify(r));
+            assert.deepEqual((r.pins || []).map(p => p.side), ["right"], "the pin is My Library's, now on the right: " + JSON.stringify(r.pins));
+            wv._wvTabSplitSeparate(win, r.id);
+            await sleep(400);
+            assert.notOk(splitOf(L.id), "separated");
+            assert.ok(wvT.lib().wvLibraryTabPinned(L), "My Library pinned again");
+            assert.notOk(wv._wvTabIsPinned(win, tabOfItem(pdf1)), "the PDF not pinned");
+        }
+        finally {
+            try { separateAll(); } catch (er) {}
+            try { const t = tabOfItem(pdf1); if (t && wv._wvTabIsPinned(win, t)) wv._wvSetTabPinned(win, t, false); } catch (er) {}
+            try { if (wvT.lib().wvLibraryTabPinned(L)) wv._wvSetLibraryTabPinned(win, L.id, false); } catch (er) {}
+            await sleep(300);
+        }
     });
 
     it("a split comes back after a restart (its record re-forms it once both tabs are open)", async function () {
-        wvT.knownMacZ11(this);   // known on macOS + Zotero 11 in 1.3.0-beta.1, fixed in beta.2
         const L = libTab();
         ZT.select(L.id); await sleep(200);
         await wv._wvTabSplitOpenItem(win, pdf1);

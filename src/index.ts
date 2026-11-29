@@ -25,7 +25,7 @@ import { wvWhenWindowLoaded, wvBoolAttrOn, wvReaderMenuEvent, wvWithin, wvPlaceO
 import { wvListen, wvUnlisten, wvUnlistenAll, wvListenKeys, wvUnlistenAllOn, wvSweepTagOnChrome, wvListenRegistry } from "./lib/listen";
 import { wvUIRootsPrune, wvReleaseClosedMainWindow, wvClaimMainWindowObservers, wvForgetMainWindowObservers, wvWatchWindowObservers, wvUIRootsRehook } from "./lib/ui-roots";
 import { wvStoreDir, wvStorePath, wvStoreChain, wvStoreWrite, wvStoreRead, wvStoreRemove, wvStoreGate, wvStoreSetGate } from "./lib/store";
-import { wvTraceFilePush, wvTraceFilePath, wvTraceFileRecords } from "./lib/trace-file";
+import { wvTraceFilePush, wvTraceFilePath, wvTraceFileRecords, wvTraceFileRelease } from "./lib/trace-file";
 import { wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderName, wvBkParseName, wvBkLocalDay, wvBkRetention, wvBkPrefExcluded,
     wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkSha256, wvBkSha256Sync, wvBkUtf8, wvBkFromUtf8,
     WV_BK_SCHEMA, WV_BK_FILE_CAP, WV_BK_TOTAL_CAP, WV_BK_KEEP_OTHER } from "./lib/backup";
@@ -5033,7 +5033,10 @@ class WeaveroPlugin {
         try { wvForgetMainWindowObservers(); } catch (e) {}
 
         // 4. Last: Weavero's objects on the Zotero global (after the writes the
-        //    steps above queued on the store chains).
+        //    steps above queued on the store chains). The persistent traces
+        //    first: their timers and write completions must not put the state
+        //    back once it is gone (lib/trace-file.ts).
+        try { wvTraceFileRelease(); } catch (e) {}
         try { this._wvReleaseGlobalState(reason); } catch (e) {}
         // ...and, where the scope is nuked at unload (zotero#6080), on every
         // window and document: every reason, an update included.

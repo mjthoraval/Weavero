@@ -296,6 +296,24 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
             main.Zotero_Tabs.select(main.Zotero_Tabs._tabs.find(t => String(t.type).startsWith("library")).id);
             await main.ZoteroPane.selectItem(item.id);
             await sleep(6000);
+            // The filter's persistent trace with a write in flight, one queued
+            // behind it and one due on its 2-s timer when the disable lands
+            // (lib/trace-file.ts). The timer and the write's completion ran
+            // after the release and put `Zotero._wvTraceFiles` back: this sweep's
+            // intermittent "Zotero._wvTraceFiles keeps a Weavero object" (CI and
+            // 17 local runs, 2026-11-24..28), whenever a filter apply's record
+            // landed in the 2 s before the disable. Made certain here.
+            step("a filter-trace write pending");
+            const T = wvT.lib();
+            const tf = () => { const all = /** @type {any} */ (Zotero)._wvTraceFiles; return all && all["filter-trace"]; };
+            T.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-before-disable" }, { urgent: true });
+            assert.isOk(await wvT.waitFor(() => (tf() && tf().ready && !tf().inflight) || null, 5000), "fixture: the trace file is ready");
+            T.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-in-flight" }, { urgent: true });
+            T.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-queued" }, { urgent: true });
+            T.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-on-timer" });
+            const tst = tf();
+            assert.isOk(tst && tst.inflight && tst.pending && tst.timer != null,
+                "fixture: a trace write in flight, one queued, one on the timer: " + JSON.stringify(tst && { inflight: tst.inflight, pending: tst.pending, timer: tst.timer != null }));
             step("disable");
             // The disable finishes 1.5 s after the shutdown: its deferred close
             // (_wvDisableCloseExtraWindows -- a reload brings the plugin back

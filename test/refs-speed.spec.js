@@ -106,21 +106,35 @@ describe("Weavero — references: the marks come soon after a PDF opens", functi
 
     // 1. A stand-in reader whose page views the poll reads: how often it looks before a page is drawn.
     it("a reader still opening is asked every 50 ms whether it has drawn a page (150 ms until refspeed.2)", async function () {
-        wvT.knownMacZ11(this);   // known on macOS + Zotero 11 in 1.3.0-beta.1, fixed in beta.2
         let looks = 0, drawn = false;
         const pages = [{ renderingState: 0 }];
         const fake = fakeReader({ get _pages() { looks++; if (drawn) pages[0].renderingState = 3; return pages; } });
         let ranAt = 0;
+        // A control: a 50-ms timer chain on the poll's own clock (the sandbox's, refs.ts
+        // wvTimeout), over the same 600 ms. It says how many 50-ms steps this runner gave:
+        // GitHub's macOS runner fired 50-ms timers every 100-120 ms (1.3.0-beta.1 CI,
+        // 2026-11-28: 5 and 6 looks, under a fixed floor of 7).
+        const L = wvT.lib();
+        assert.ok(L && typeof L.wvTimeout === "function", "the sandbox clock (Zotero.Weavero.lib)");
+        let control = 0, counting = true;
+        const step = () => { if (!counting) return; control++; L.wvTimeout(step, 50); };
+        L.wvTimeout(step, 50);
         const t0 = Date.now();
         wv._wvRefsAfterFirstPaint(fake, () => { ranAt = Date.now(); });
         await wvT.sleep(600);
         const before = looks;
+        counting = false;
+        const steps = control;
         drawn = true;
         const ran = await wvT.waitFor(() => ranAt > 0, 3000, 10);
         assert.ok(ran, "the work ran once the page was drawn");
-        // 600 ms at one look per 50 ms: 12 (a loaded runner stretches timers: at least 7);
-        // at 150 ms there were 4 or 5.
-        assert.isAtLeast(before, 7, "looks in the first 600 ms: " + before + " (started " + t0 + ")");
+        // 600 ms at one look per 50 ms: 12, plus the look at the start; at 150 ms there were 4
+        // or 5. The floor: 7, or one less than the control's steps when the runner gave fewer
+        // (a stretched clock stretches the poll the same) -- never under 3, so a poll that
+        // stopped after its first look fails anywhere. A 150-ms poll looks about a third as
+        // often as the control: under the floor on a runner that keeps time (5 against 7).
+        const floor = Math.max(3, Math.min(7, steps - 1));
+        assert.isAtLeast(before, floor, "looks in the first 600 ms: " + before + ", floor " + floor + " (a 50-ms control chain ran " + steps + " steps; started " + t0 + ")");
     });
 
     // 2. The open's own work: the marks in one task, the section in a later one, after a frame.

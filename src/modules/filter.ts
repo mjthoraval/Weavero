@@ -2424,8 +2424,13 @@ class _FilterMixin {
      *  notification, i.e. any plugin registering or removing a column) and
      *  `_patchRefreshForReveals` (setup / apply / collection swap). A column
      *  that stops being first is released at once. Both wraps are stamped
-     *  own properties over prototype methods; teardown deletes them.
-     *  Idempotent. */
+     *  own properties over prototype methods; destroy deletes them, with the
+     *  minimum, on every view (_wvFilterUnwireView). The filter switched
+     *  off keeps them: the CSS floor stays, and the switch-off teardown that
+     *  took the minimum away left the first column with the floor alone
+     *  while Filters were off and after they came back on (its setup found
+     *  the view's other wraps in place and never got here; 2026-11-28,
+     *  guard test/items-header-contain.spec.js). Idempotent. */
     _wvPatchFirstColumnMinWidth(iv: any) {
         try {
             const tree = iv && iv.tree;
@@ -5081,6 +5086,10 @@ class _FilterMixin {
             // Every view's, not only the one on screen (a library tab keeps the
             // wrap it got while it was on screen).
             if (iv._wvCollChangeWrapped) this._wvUnwrapCollChange(iv);
+            // The first column's model minimum and its two wraps
+            // (_wvPatchFirstColumnMinWidth), here and not in the filter's
+            // switch-off teardown since 1.3.0-beta.2.
+            try { this._wvUnpatchFirstColumnMinWidth(iv); } catch (e) {}
             try { if (iv._wvCacheStateWired) { delete iv._cacheState; delete iv._wvCacheStateWired; } } catch (e) {}
             try { if (iv._wvOrigRefreshV9) { restore(iv, "refresh", iv._wvOrigRefreshV9); delete iv._wvOrigRefreshV9; delete iv._wvV9RefreshWrapped; } } catch (e) {}
             const rp: any = iv.rowProvider || iv;
@@ -7600,8 +7609,9 @@ class _FilterMixin {
                 delete itemsView._wvSetFilterWrapped;
             }
             if (itemsView && itemsView._wvCollChangeWrapped) this._wvUnwrapCollChange(itemsView);
-            // The first column's model minimum (paired with the CSS floor).
-            try { this._wvUnpatchFirstColumnMinWidth(itemsView); } catch (e) {}
+            // NOT the first column's model minimum: it pairs with the CSS
+            // floor, which stays while the filter is off, and destroy gives
+            // it back with the view's other wraps (_wvFilterUnwireView).
             const rp = itemsView && itemsView.rowProvider;
             if (rp && rp._wvOrigGetRow) {
                 this._wvFilterPatchRemove(rp, itemsView);

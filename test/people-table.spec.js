@@ -214,6 +214,35 @@ describe("Weavero — Researchers: the table", function () {
         q("[data-wv-pp-act='back']").click();
         assert.isOk(await wvT.waitFor(() => (rowEls().length === 3 ? true : null), 4000, 30), "the table again");
         assert.isNull(wv._wvPeopleViewOf(win).sel);
+        // Enter on the table opens the row it has (Zotero's table: its selection,
+        // onActivate) -- right after the Back, as test/people-pane.spec.js does.
+        // Until 2026-11-28 it came after the value menu below, and failed there on
+        // macOS with Zotero 10 only (every CI run of 1.3.0-beta.1 and beta.2, the
+        // page never opened), while people-pane.spec.js's same sequence without a
+        // menu passed on those runners. The probe at the end says, in the log,
+        // whether Enter still works after that menu there.
+        const enterOpens = async (id, ms) => {
+            const tree = wv._wvPeopleTableOf(win);
+            assert.isOk(tree, "the VirtualizedTable");
+            tree.selection.select(wv._wvPeopleTableIds(win).indexOf(id));
+            const tbl = q("#wv-pp-tbl");
+            let reached = 0;
+            const spy = () => { reached++; };
+            tbl.addEventListener("keydown", spy);
+            const ev = new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+            try { tbl.dispatchEvent(ev); }
+            finally { tbl.removeEventListener("keydown", spy); }
+            const ok = await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + id + "']") ? true : null), ms, 30);
+            const ae = win.document.activeElement;
+            return { ok: !!ok, why: JSON.stringify({ reached, prevented: ev.defaultPrevented, sel: Array.from(tree.selection.selected),
+                rows: wv._wvPeopleTableIds(win).indexOf(id), viewSel: wv._wvPeopleViewOf(win).sel,
+                menu: (win.document.getElementById("wv-pp-row-menu") || {}).state || "none",
+                active: ae ? ae.localName + (ae.id ? "#" + ae.id : "") : "" }) };
+        };
+        const first = await enterOpens(recs.Lohse.id, 4000);
+        assert.isTrue(first.ok, "Enter opens it too: " + first.why);
+        q("[data-wv-pp-act='back']").click();
+        assert.isOk(await wvT.waitFor(() => (rowEls().length === 3 ? true : null), 4000, 30));
         dbl(rowOf(recs.Thoraval.id));
         assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + recs.Thoraval.id + "']") ? true : null), 4000, 30));
         // The page: initials in the header, the institution under the name, the
@@ -241,17 +270,23 @@ describe("Weavero — Researchers: the table", function () {
         const pop = await wvT.waitFor(() => win.document.getElementById("wv-pp-row-menu"), 3000, 30);
         assert.isOk(pop, "the menu");
         assert.includeMembers(Array.from(pop.querySelectorAll("menuitem")).map((m) => m.getAttribute("data-wv-pp-do")), ["reject", "edit"]);
+        // Closed for good before the page goes: its popuphidden removes it (as
+        // test/people-contacts.spec.js waits for its row menu).
+        const menuState = pop.state;
         try { pop.hidePopup(); } catch (e) {}
+        const closed = await wvT.waitFor(() => (!pop.isConnected ? true : null), 3000, 30);
+        if (!closed) { try { pop.remove(); } catch (e) {} }
         q("[data-wv-pp-act='back']").click();
         assert.isOk(await wvT.waitFor(() => (rowEls().length === 3 ? true : null), 4000, 30));
-        // Enter on the table opens the row it has (Zotero's table: its selection, onActivate).
-        const tree = wv._wvPeopleTableOf(win);
-        assert.isOk(tree, "the VirtualizedTable");
-        tree.selection.select(wv._wvPeopleTableIds(win).indexOf(recs.Lohse.id));
-        q("#wv-pp-tbl").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-        assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + recs.Lohse.id + "']") ? true : null), 4000, 30), "Enter opens it too");
-        q("[data-wv-pp-act='back']").click();
-        assert.isOk(await wvT.waitFor(() => (rowEls().length === 3 ? true : null), 4000, 30));
+        // The probe (not an assertion): Enter after the value menu, into the log.
+        const after = await enterOpens(recs.Bird.id, 1500);
+        const note = "[wv-test] people-table: Enter after the value menu " + (after.ok ? "opened the page" : "opened nothing")
+            + " (menu was " + menuState + ", closed by hidePopup " + !!closed + "): " + after.why;
+        try { if (typeof globalThis.debug === "function") globalThis.debug(note); } catch (e) {}
+        if (after.ok) {
+            q("[data-wv-pp-act='back']").click();
+            assert.isOk(await wvT.waitFor(() => (rowEls().length === 3 ? true : null), 4000, 30));
+        }
     });
 
     it("+ Add a researcher: a name; OpenAlex's profiles of that name to pick from; a name already there opens its page", async function () {

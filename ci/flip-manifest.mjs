@@ -32,13 +32,14 @@ const z = { ...((manifest.applications && manifest.applications.zotero) || {}) }
 // -- "If no changes are required, you can simply update strict_max_version in
 // your plugin's update manifest without releasing a new version"
 // (https://www.zotero.org/support/dev/zotero_11_for_developers, 2026-11-27).
-// Only a raise, only the form Zotero asks for ("N.0.*", never higher):
-// anything else is refused rather than written.
+// Only a raise, only the forms Zotero accepts ("N.*", which its developer page
+// recommends since 2026-11-28, or "N.0.*"): anything else is refused rather
+// than written.
 const maxOverride = (process.env.MAX_VERSION || "").trim();
 if (maxOverride) {
     const major = (v) => parseInt(String(v || "0"), 10);
-    if (!/^\d+\.0\.\*$/.test(maxOverride)) {
-        console.error("max_version must read N.0.* (e.g. 11.0.*): " + maxOverride);
+    if (!/^\d+(\.0)?\.\*$/.test(maxOverride)) {
+        console.error("max_version must read N.* or N.0.* (e.g. 11.*): " + maxOverride);
         process.exit(1);
     }
     if (z.strict_max_version && major(maxOverride) < major(z.strict_max_version)) {

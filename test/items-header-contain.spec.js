@@ -108,6 +108,28 @@ describe("Weavero — items-list header contributes no intrinsic width", () => {
         assert.isNotOk(b._wvMinWidthPatched, "and left the other column");
     });
 
+    // The pair outlives the filter being switched off and on: the CSS floor is
+    // in the main stylesheet, on whatever the Filters switches say. Until
+    // 1.3.0-beta.2 the filter's switch-off teardown took the model minimum
+    // away and its setup did not put it back (the view's other wraps stay
+    // until destroy, so the setup found them in place), and while Filters were
+    // off the first column had the CSS floor alone -- the over-constrained drag
+    // above. CI 2026-11-28: red whenever item-count-card.spec.js, which flips
+    // the Sort & Filters master, ran just before this file.
+    it("the minimum stays while the filter is switched off, and after it is switched on again", async function () {
+        const first = () => visible()[0];
+        assert.equal(first().minWidth, 50, "fixture: the first column carries the minimum");
+        for (const key of ["weavero.enableFilters", "weavero.enableItemsTreeFilter"]) {
+            await wvT.withPref(key, false, async () => {
+                await tick(60);
+                assert.equal(first().minWidth, 50, key + " off: the CSS floor stays, and so does its model twin");
+            });
+            await tick(60);
+            assert.equal(first().minWidth, 50, key + " on again: the model minimum is there");
+            assert.equal(cols().filter(c => c._wvMinWidthPatched).length, 1, key + " on again: exactly one column carries it");
+        }
+    });
+
     // Named diagnostics: this guard read 0 px in three full runs after the
     // hidden-collections spec opened and closed a second main window
     // (2026-10-05..07): the first window's document was "hidden" (occluded

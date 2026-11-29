@@ -369,6 +369,19 @@ describe("Weavero — the Outline panel reads Zotero's structure data (outline2)
         const pack = packOf(genAtt);
         const pdf = await genAtt.getFilePathAsync();
         const saved = await IOUtils.read(pack);
+        // The no-stamp step asks Zotero for the pack (_wvOutlineSdtRequest), and
+        // Zotero reads the pack file only after hashing the PDF: if that read
+        // lands on the other-PDF or broken pack written below, Zotero builds a
+        // new pack, whose write can land after the NEXT test has removed the
+        // file (b2g full run, 2026-11-28: "no pack yet" found a pack, 1 in 73
+        // runs). So every getPack started here is awaited before the pack
+        // changes again and before the test ends.
+        const SDT = Z.SDT;
+        const calls = [];
+        const stand = Object.create(SDT);
+        stand.getPack = function () { const p = Promise.resolve(SDT.getPack.apply(SDT, arguments)); calls.push(p); return p; };
+        Z.SDT = stand;
+        const settle = () => Promise.allSettled(calls.slice());
         try {
             // Older than the PDF: made from an earlier file.
             await IOUtils.setModificationTime(pdf, Date.now() + 60000);
@@ -377,6 +390,7 @@ describe("Weavero — the Outline panel reads Zotero's structure data (outline2)
             assert.ok(r, "an outline");
             assert.isUndefined(r.alts, "not read from the old pack");
             assert.equal(r.sdtStamp, "", "no stamp: the pack is not the PDF's");
+            await settle();
             await IOUtils.setModificationTime(pdf, Date.now() - 60000);
             // Another PDF's pack (its hash is not this PDF's).
             await IOUtils.write(pack, await IOUtils.read(packOf(natAtt)));
@@ -391,6 +405,8 @@ describe("Weavero — the Outline panel reads Zotero's structure data (outline2)
             assert.isUndefined(r.alts, "a broken pack is not read");
         }
         finally {
+            await settle();
+            Z.SDT = SDT;
             await IOUtils.write(pack, saved);
             try { await IOUtils.setModificationTime(pdf, Date.now() - 60000); } catch (e) {}
             fresh(genReader);

@@ -1060,6 +1060,24 @@ function refsMenuPopup(doc: any, tag: string): any {
     return pop;
 }
 
+// The reference menu is drawn by Gecko, never as a native macOS menu (1.3.0-beta.1
+// CI, macOS with Zotero 11, 2026-11-28). Firefox 153 (Zotero 11) shows EVERY
+// menupopup on macOS as a native NSMenu -- opened at a screen point with or without
+// the context flag, anchored, or as a submenu (nsXULPopupManager.cpp
+// ShowPopupAtScreen, ShowMenu) -- unless it carries `nonnative`
+// (ShowNativeMenuInternal), and a native menu keeps only its plain entries
+// (nsMenuX.mm: menuitem, menu, menuseparator, menucaption): the card, the button
+// row and every measure of them were gone, an empty sliver for a cited item with
+// only its PDF, and no key reached the menu. Zotero opts its own menus out the same
+// way (zoteroSearch.js). Every menupopup of the menu carries it -- the menu's and
+// each submenu's, a submenu added later too -- set at each opening; harmless off
+// macOS. Firefox 140 (Zotero 10) has no such attribute: _wvRefsMenuOpen.
+// Guard: test/refs-menu-children.spec.js "Gecko draws the menu, never macOS".
+function refsMenuNonNative(pop: any) {
+    wvSetBoolAttr(pop, "nonnative", true);
+    try { for (const sub of pop.querySelectorAll("menupopup")) wvSetBoolAttr(sub, "nonnative", true); } catch (e) {}
+}
+
 /** A reference menu that closed (or was built and not opened), idle again: every
  *  listener this instance put on it (the opening's builder added its own:
  *  popupshowing, popupshown, popuphidden), its `_wv` expandos (feeds-badge's
@@ -3503,6 +3521,8 @@ class _RefsMixin {
         try { const card = pop.querySelector(":scope > .wv-refs-card"); if (card) refsCardMoreAhead(pop, card); } catch (e) {}
         // Last of the opening's listeners: the builder's own popuphidden have run.
         pop.addEventListener("popuphidden", (e: any) => { if (e.target === pop) { try { refsMenuIdle(pop); } catch (er) {} } });
+        // Gecko draws it and its submenus, never macOS (refsMenuNonNative).
+        refsMenuNonNative(pop);
         let x = 0, y = 0;
         if (at && at.length === 2) { x = Math.round(at[0]); y = Math.round(at[1]); }
         else {
@@ -3513,7 +3533,12 @@ class _RefsMixin {
                 y = Math.round(bw.mozInnerScreenY + r.bottom);
             } catch (e) {}
         }
-        pop.openPopupAtScreen(x, y, !!at);
+        // A right-click's screen point opens it as a context menu off macOS only:
+        // Firefox 140 (Zotero 10) shows a CONTEXT menu at a screen point as a native
+        // macOS menu and knows no `nonnative`; without the flag Gecko draws it, as
+        // #48's column picker opens (pane.ts _wvWireColumnPickerNativeFix). The flag
+        // otherwise governs only positioning flips and which popups roll up together.
+        pop.openPopupAtScreen(x, y, !!at && !(Zotero as any).isMac);
     }
 
     // ---- the reference card (1.2.1-refs.9) -------------------------------------

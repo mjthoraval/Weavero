@@ -894,6 +894,13 @@ class _TabSplitMixin {
         // lock goes to the other side.
         if (isDock(s)) { (this as any)._wvTabDockReverse(win); return; }
         const l = s.left; s.left = s.right; s.right = l; s.ratio = 1 - s.ratio;
+        // The pins it took go with their tabs: a pin is recorded by SIDE
+        // (_wvTabSplitTakePins), and every reader of `pins` -- the give-back at the end of
+        // the split, Close Both Tabs, a side's Close, the strip order below, the restart
+        // record -- takes the tab on that side. Unswapped, Separate gave a pinned My
+        // Library's pin to the PDF beside it (1.3.0-beta.1 CI, 2026-11-28). Guard:
+        // test/split-view.spec.js "a pinned My Library may be a side, reversed, then separated".
+        for (const p of s.pins || []) p.side = p.side === "left" ? "right" : "left";
         this._wvTabSplitAdjoin(win, s);
         this._wvTabSplitPersist();
         this._wvTabSplitSync(win);

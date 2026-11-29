@@ -76,21 +76,38 @@ describe("Weavero — a twisty under the items-list filter keeps the selection",
         T = await wvT.createItem("book", { title: "wvtw d target", abstractNote: "an abstract" });
         await zp.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
         await wvT.waitFor(() => (rp._rowMap && rp._rowMap[T.id] !== undefined) || null, 15000);
+        // Sorted by title, ascending, whatever an earlier spec left: the hidden
+        // books and the parent must sit above the target. On GitHub's macOS
+        // runner with Zotero 11 (1.3.0-beta.2, run 46157172437) the target was
+        // the list's first row, raw and filtered, and the fixture check failed.
+        sortWas = { field: iv.getSortField(), dir: iv.getSortDirection() };
+        if (sortWas.field !== "title" || sortWas.dir !== 1) {
+            await iv._handleColumnSort(iv._getColumns().findIndex(c => c.dataKey === "title"), 1);
+            await wvT.waitFor(() => (iv.getSortField() === "title" && iv.getSortDirection() === 1) || null, 5000);
+        }
+        else sortWas = null;
         if (wv._wvRecentlyAddedItemIDs) wv._wvRecentlyAddedItemIDs.clear();
     });
 
     after(async function () {
         this.timeout(30000);
         try { await apply(none()); } catch (e) {}
+        if (sortWas) {
+            try { await iv._handleColumnSort(iv._getColumns().findIndex(c => c.dataKey === sortWas.field), sortWas.dir); } catch (e) {}
+        }
         await wvT.erase(a1, a2, P, T, N1, N2, N3);
     });
+    let sortWas = null;
+    /** What decides the fixture's order, for its failure messages. */
+    const order = () => JSON.stringify({ sort: iv.getSortField() + " " + iv.getSortDirection(), sortWas, rows: rp._rows.length,
+        at: [N1, N2, P, N3, T].map(x => rp._rowMap[x.id]) });
 
     it("an open and a close ABOVE the selected row: the same item stays selected, in the list and the pane", async function () {
         await wvT.withPref("weavero.showContextAttachmentRows", false, async () => {
             await apply(abstractFilter());
             const s = shown();
             assert.notInclude(s, N1.id, "fixture: the filter hides the books without an abstract");
-            assert.notStrictEqual(rp._rowMap[T.id], s.indexOf(T.id), "fixture: the target's filtered index is not its row index");
+            assert.notStrictEqual(rp._rowMap[T.id], s.indexOf(T.id), "fixture: the target's filtered index is not its row index: " + order());
             await selectShown([T]);
             await twisty(P);
             assert.include(shown(), a1.id, "fixture: the parent the user opened shows its children");

@@ -19,8 +19,8 @@
 // Bounded: at most `max` records (oldest dropped), at most one write in
 // flight, non-urgent records flushed at most once per `gapMs`. Not a store:
 // Weavero never reads it back (the stores go through lib/store.ts). The
-// state lives on the Zotero global as plain data, so a plugin reload keeps
-// the session's records and does not rotate again.
+// state lives on the Zotero global, and the instance's destroy releases it
+// (`wvTraceFileRelease`), so the next instance starts a new session file.
 
 declare const Zotero: any;
 declare const IOUtils: any;
@@ -49,6 +49,34 @@ export interface WvTraceFileOpts {
     coalesceMs?: number;
 }
 
+// Set by `wvTraceFileRelease` (this instance's destroy): from then on this
+// bundle's pushes, timers and write completions do nothing.
+let WV_TRACE_RELEASED = false;
+
+/** Release every trace of this instance, at its destroy: the pending timers
+ *  cleared, the state off the Zotero global, and every later push, timer or
+ *  write completion of this instance a no-op. Until 1.3.0-beta.2 the state
+ *  was only deleted (`_wvReleaseGlobalState`): a record pushed in the 2 s
+ *  before a disable left a timer that fired after it, and a write completing
+ *  with another queued did the same -- each looked the state up again and put
+ *  `Zotero._wvTraceFiles` back, a Weavero object kept on Zotero after the
+ *  disable (intermittent on CI and locally, 2026-11-24..28). Guard:
+ *  test/zzz-disable-leftovers.spec.js (a write in flight, one queued and one
+ *  on the timer at the disable). */
+export function wvTraceFileRelease() {
+    WV_TRACE_RELEASED = true;
+    try {
+        const g: any = Zotero;
+        const all = g._wvTraceFiles;
+        if (all) {
+            for (const k of Object.keys(all)) {
+                try { if (all[k] && all[k].timer != null) clearTimeout(all[k].timer); } catch (e) {}
+            }
+        }
+        delete g._wvTraceFiles;
+    } catch (e) {}
+}
+
 function wvTraceFileState(name: string): WvTraceFileState {
     const g: any = Zotero;
     const all = g._wvTraceFiles || (g._wvTraceFiles = Object.create(null));
@@ -65,10 +93,12 @@ export function wvTraceFilePath(name: string): string {
 
 /** The records pushed this session (for a spec or a probe). */
 export function wvTraceFileRecords(name: string): any[] {
+    if (WV_TRACE_RELEASED) return [];
     return wvTraceFileState(name).ring.slice();
 }
 
 function wvTraceFileWrite(name: string, build: string) {
+    if (WV_TRACE_RELEASED) return;
     const st = wvTraceFileState(name);
     if (!st.ready) { st.pending = true; return; }
     // A write whose completion never came back (its instance was unloaded
@@ -106,13 +136,14 @@ async function wvTraceFilePrepare(name: string, build: string) {
     }
     catch (e) {}
     finally { st.preparing = false; }
-    if (st.ready && st.ring.length) wvTraceFileWrite(name, build);
+    if (st.ready && st.ring.length && !WV_TRACE_RELEASED) wvTraceFileWrite(name, build);
 }
 
 /** Add `rec` to trace `name` and write the file: at once when `urgent`
  *  (the write is dispatched before this returns), else at most once per
  *  `gapMs` (default 2 s). */
 export function wvTraceFilePush(name: string, rec: any, opts?: WvTraceFileOpts) {
+    if (WV_TRACE_RELEASED) return;
     try {
         const st = wvTraceFileState(name);
         const max = (opts && opts.max) || 300;

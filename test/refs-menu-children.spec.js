@@ -435,7 +435,6 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     }
 
     it("the captions are not entries: Up and Down pass them, the pointer does not highlight them, a click runs nothing and leaves the menu open, nothing focuses them", async function () {
-        wvT.knownMacZ11(this);   // known on macOS + Zotero 11 in 1.3.0-beta.1, fixed in beta.2
         install();
         answer = true;
         win.focus();
@@ -483,7 +482,6 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     });
 
     it("the captions read in light and dark: the entries' own colour, bold, their words whole, at the rows' start", async function () {
-        wvT.knownMacZ11(this);   // known on macOS + Zotero 11 in 1.3.0-beta.1, fixed in beta.2
         const P = Services.prefs, PREF = "ui.systemUsesDarkTheme";
         const had = P.prefHasUserValue(PREF) ? P.getIntPref(PREF) : null;
         try {
@@ -628,5 +626,73 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             assert.deepEqual(calls, [["openNote", cjNote.id, { openInWindow: false }]]);
         }
         finally { await closeMenu(m); }
+    });
+
+    // Gecko draws the menu, never macOS (1.3.0-beta.1 CI, macOS with Zotero 11, 2026-11-28): Firefox 153 shows
+    // every menupopup as a native macOS menu unless it carries `nonnative` -- one opened at a screen point with
+    // or without the context flag, and each submenu (nsXULPopupManager.cpp ShowNativeMenuInternal) -- and a
+    // native menu keeps only plain entries (nsMenuX.mm): no card, no button row, an empty sliver for a cited item
+    // with only its PDF. Zotero opts out the same way (zoteroSearch.js). Firefox 140 (Zotero 10) has no such
+    // attribute and makes only a CONTEXT menu native: there the right-click opens it without that flag on macOS.
+    it("Gecko draws the menu, never macOS: the menu and every submenu in it carry nonnative, from a mark, a right-click and a row's Copy As", async function () {
+        const nn = (p) => !!p && p.getAttribute("nonnative") === "true";
+        const nameOf = (p) => { const o = p.parentNode; return (o && o.getAttribute && (o.getAttribute("data-wv-refs-act") || o.getAttribute("label"))) || "?"; };
+        // From a mark or a row's ⋯: the menu, Copy As, the submenu of each other document.
+        let m = await openMenu(multi);
+        try {
+            assert.isTrue(nn(m), "the menu: nonnative (" + m.getAttribute("nonnative") + ")");
+            const subs = Array.from(m.querySelectorAll("menupopup"));
+            assert.isAtLeast(subs.length, 4, "Copy As and the three other documents' submenus: " + subs.map(nameOf).join(" | "));
+            for (const sub of subs) assert.isTrue(nn(sub), "the submenu of " + nameOf(sub) + ": nonnative");
+            const ca = m.querySelector(':scope > menugroup > menu[data-wv-refs-act="copy-as"]');
+            ca.open = true;
+            const caPop = ca.querySelector(":scope > menupopup");
+            assert.ok(await wvT.waitFor(() => caPop.state === "open", 3000, 20), "Copy As opens (" + caPop.state + ")");
+            assert.isTrue(nn(caPop), "Copy As, open: nonnative");
+        }
+        finally { await closeMenu(m); }
+        // More than five rows: the "Attachments and Notes" submenu.
+        m = await openMenu(many);
+        try {
+            const sub = m.querySelector(':scope > menu[data-wv-refs-act="children"] > menupopup');
+            assert.ok(sub, "the children submenu");
+            assert.isTrue(nn(m), "the menu: nonnative");
+            assert.isTrue(nn(sub), "the children submenu: nonnative");
+        }
+        finally { await closeMenu(m); }
+        // A right-click: at a screen point, as a context menu off macOS only. The window's kept menu (refs.ts
+        // refsMenuPopup) is the one opened: its open is recorded.
+        const idle = doc.getElementById("wv-refs-menu-idle");
+        assert.ok(idle, "the window's kept menu, idle");
+        const flags = [];
+        idle.openPopupAtScreen = function (x, y, ctx, ...rest) {
+            flags.push(ctx);
+            return win.XULPopupElement.prototype.openPopupAtScreen.call(this, x, y, ctx, ...rest);
+        };
+        m = null;
+        try {
+            wv._wvRefsMenu(libCtx(), [cj.id], "none", doc.documentElement, { at: [Math.round(win.mozInnerScreenX + 200), Math.round(win.mozInnerScreenY + 200)] });
+            m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+            assert.ok(m, "the menu on screen");
+            assert.strictEqual(m, idle, "the kept menu opened");
+            assert.deepEqual(flags, [!Zotero.isMac], "the context flag " + (Zotero.isMac ? "off on macOS (Firefox 140 makes a context menu native)" : "on, as a right-click's"));
+            assert.isTrue(nn(m), "the menu: nonnative");
+            await wvT.sleep(100);
+            const card = m.querySelector(":scope > .wv-refs-card");
+            assert.ok(card, "the card");
+            assert.isAbove(card.getBoundingClientRect().width, 0, "the card laid out: Gecko drew the menu (a native one lays nothing out)");
+        }
+        finally {
+            delete idle.openPopupAtScreen;
+            if (m) await closeMenu(m);
+        }
+        // A popup row's Copy As: a menu of its own.
+        wv._wvRefsCopyAsMenu(readerCtx(), [cj.id], doc.getElementById("tab-bar-container") || doc.documentElement);
+        m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+        try {
+            assert.ok(m, "Copy As on screen");
+            assert.isTrue(nn(m), "Copy As alone: nonnative");
+        }
+        finally { if (m) await closeMenu(m); }
     });
 });

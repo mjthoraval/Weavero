@@ -131,6 +131,19 @@ paths:
   icon sets BOTH (`list-style-image` for Zotero 10 and macOS native menus);
   a `<menu>` shows its icon only with `.menu-iconic`. A copied icon copies
   both. Guards: hidden-collections.spec.js, menu-mirror.spec.js.
+- A `<menupopup>` that holds more than plain entries (HTML, a `menugroup`,
+  a card, a mark drawn by CSS, keys or measures the code relies on) carries
+  `nonnative="true"`, and so does each of its submenus. On macOS, Zotero 11
+  (Firefox 153) shows EVERY menupopup as a native NSMenu unless it carries
+  that attribute: anchored, at a screen point with or without the context
+  flag, a submenu (nsXULPopupManager.cpp esr153). A native menu keeps only
+  `menuitem`, `menu`, `menuseparator`, `menucaption` (a label, one icon, a
+  check) and lays nothing out. Zotero 10 (Firefox 140) knows no such
+  attribute and makes native only a context menu at a screen point: open
+  such a menu there WITHOUT the context flag on macOS (#48's column picker).
+  The reference menu lost its card and its buttons on macOS with Zotero 11
+  (1.3.0-beta.1 CI, 2026-11-28; refs.ts `refsMenuNonNative`). Guard:
+  test/refs-menu-children.spec.js "Gecko draws the menu, never macOS".
 - `<input type="search">` in a chrome document gets a NATIVE clear button on
   Zotero 11 (forms.css `::-moz-search-clear-button`): a box that draws its
   own × hides the native one (plugins-search.spec.js).

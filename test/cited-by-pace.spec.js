@@ -45,17 +45,24 @@ describe("Weavero — Cited by: two pacing waits at once both end", function () 
         const doc = win.document;
         const shown = !doc.hidden;
         if (!shown) Object.defineProperty(doc, "hidden", { get: () => false, configurable: true });
-        let r;
+        let r, mine = [], left = -1, other = -1;
         try {
+            const p = ownWaits(() => [wv._wvCbPace(true), wv._wvCbPace(true)]);
+            mine = p.mine;
+            assert.lengthOf(mine, 2, "fixture: one handle per wait");
             r = await Promise.race([
-                Promise.all([wv._wvCbPace(true), wv._wvCbPace(true)]).then(() => "both"),
+                Promise.all(p.waits).then(() => "both"),
                 wvT.sleep(5000).then(() => "hung"),
             ]);
+            left = leftOf(mine);
+            other = others(mine);
         }
-        finally { if (!shown) delete doc.hidden; }
+        finally {
+            if (!shown) delete doc.hidden;
+            wakeLeft(mine);
+        }
         assert.strictEqual(r, "both", "both waits ended within 5 s (window " + (shown ? "shown" : "hidden, read as shown") + ")");
-        const left = wv._wvCbIdles ? wv._wvCbIdles.size : null;
-        assert.strictEqual(left, 0, "no wait's handle left behind");
+        assert.strictEqual(left, 0, "no wait's handle left behind (other waits in flight: " + other + ")");
     });
 
     // What _wvCbReset and _wvCbStop call: every wait goes on at once, before any
@@ -63,12 +70,35 @@ describe("Weavero — Cited by: two pacing waits at once both end", function () 
     it("a wake of every wait ends them all at once", async function () {
         wvT.method("_wvCbWakeAll");
         let n = 0;
-        const waits = [wv._wvCbPace(true), wv._wvCbPace(true), wv._wvCbPace(true)].map(p => p.then(() => { n++; }));
-        assert.strictEqual(wv._wvCbIdles.size, 3, "three handles, one per wait");
-        wv._wvCbWakeAll();
-        for (let i = 0; i < 30 && n < 3; i++) await Promise.resolve();
-        assert.strictEqual(n, 3, "the three waits ended without a turn of the event loop");
-        assert.strictEqual(wv._wvCbIdles.size, 0, "no handle left");
-        await Promise.all(waits);
+        const p = ownWaits(() => [wv._wvCbPace(true), wv._wvCbPace(true), wv._wvCbPace(true)]);
+        const waits = p.waits.map(w => w.then(() => { n++; }));
+        try {
+            assert.lengthOf(p.mine, 3, "three handles, one per wait (other waits in flight: " + others(p.mine) + ")");
+            wv._wvCbWakeAll();
+            for (let i = 0; i < 30 && n < 3; i++) await Promise.resolve();
+            assert.strictEqual(n, 3, "the three waits ended without a turn of the event loop");
+            assert.strictEqual(leftOf(p.mine), 0, "no handle left");
+            await Promise.all(waits);
+        }
+        finally { wakeLeft(p.mine); }
     });
+
+    // The spec's OWN waits. Another pacing wait may be in flight while it runs: a
+    // Cited by pass, or the library-change check, that earlier specs' items
+    // started (_wvCbLibChanged looks at _wvCbRunning only when it starts). On
+    // GitHub's macOS runner with Zotero 11 one was there (1.3.0-beta.2, run
+    // 46157172437): the set held 1 handle more than the spec's own, and each
+    // retry added its three still-waiting ones (4, 7, 9 for 3). A wait adds its
+    // handle synchronously, in the call (cited-by.ts _wvCbPace), so the handles
+    // new across the calls are the spec's.
+    function ownWaits(start) {
+        const before = new Set(wv._wvCbIdles || []);
+        const waits = start();
+        const mine = Array.from(wv._wvCbIdles || []).filter(h => !before.has(h));
+        return { waits, mine };
+    }
+    const leftOf = (mine) => mine.filter(h => wv._wvCbIdles && wv._wvCbIdles.has(h)).length;
+    const others = (mine) => Array.from(wv._wvCbIdles || []).filter(h => !mine.includes(h)).length;
+    /** A failed case's waits do not outlive it (the next try would count them). */
+    const wakeLeft = (mine) => { for (const h of mine) { try { if (wv._wvCbIdles && wv._wvCbIdles.has(h)) h.res(); } catch (e) {} } };
 });

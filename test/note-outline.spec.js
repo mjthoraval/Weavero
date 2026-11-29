@@ -373,7 +373,6 @@ describe("Weavero — note outline", function () {
     // want to be able to toggle the outline pane, even if the outline is
     // empty." FAILED on 1.0.0-beta.2.
     it("a note without headings keeps its toggle and its panel says so; the item pane starts with it folded away", async function () {
-        wvT.knownMacZ11(this);   // known on macOS + Zotero 11 in 1.3.0-beta.1, fixed in beta.2
         win.Zotero_Tabs.select("zotero-pane");
         await ZP.selectItem(bare.id);
         const b = await wvT.waitFor(() => {
@@ -381,7 +380,25 @@ describe("Weavero — note outline", function () {
             const e = editorFor(bare, (ne) => !ne.classList.contains("note-tab"));
             return e && e.d.querySelector(".wv-note-linkified") ? e : null;
         }, 30000, 400);
-        expect(b, "item-pane editor on the bare note").to.be.ok;
+        // What the window holds when the wait fails (GitHub's macOS shard with Zotero 11 failed
+        // here in both attempts, 1.3.0-beta.1 CI, 2026-11-28, and passes everywhere else): the
+        // selected tab and items, the item pane, and each note editor -- its item, a note tab's
+        // or not, its ProseMirror, its linkified marks.
+        const info = () => {
+            try {
+                return JSON.stringify({
+                    sel: win.Zotero_Tabs.selectedID, mainWins: Zotero.getMainWindows().length, isMain: Zotero.getMainWindow() === win,
+                    picked: ZP.getSelectedItems().map((i) => i.id), bare: bare.id,
+                    itemPane: (doc.getElementById("zotero-item-pane") || {}).collapsed,
+                    editors: [...doc.querySelectorAll("note-editor")].map((ne) => {
+                        const d = ne.querySelector("iframe") && ne.querySelector("iframe").contentDocument;
+                        return [ne.item && ne.item.id, ne.classList.contains("note-tab"), !!(d && d.querySelector(".ProseMirror")), d ? d.querySelectorAll(".wv-note-linkified").length : -1];
+                    }),
+                });
+            }
+            catch (e) { return "(no diagnostic: " + e + ")"; }
+        };
+        expect(b, "item-pane editor on the bare note" + (b ? "" : ": " + info())).to.be.ok;
         // The sweep re-renders a note loaded into the same iframe.
         const empty = await wvT.waitFor(() => {
             try { wv._processNoteEditors(); } catch (e) {}

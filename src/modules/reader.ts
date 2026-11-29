@@ -710,8 +710,35 @@ class _ReaderMixin {
             const anchorWin = anchor && anchor.ownerDocument
                 && anchor.ownerDocument.defaultView;
             if (anchor && anchorWin) {
+                // The tracking listeners are KEYED (lib/listen.ts), so destroy()
+                // takes them off a popup still open. Plain addEventListener calls
+                // outlived every reload or disable that came while the popup was
+                // open: destroy() removed the panel, never its tracking, and the
+                // window kept two listeners of the old instance (macOS CI,
+                // 1.3.0-beta.2, 2026-11-28: a count-popups case left a popup
+                // tracking, a later spec reloaded the plugin; guard
+                // zz-reload-listeners.spec.js). "lazy:": wired by an open only.
+                const TRACK_SCROLL = "lazy:commentPopup:track:scroll";
+                const TRACK_RESIZE = "lazy:commentPopup:track:resize";
+                const hosts = win !== anchorWin ? [anchorWin, win] : [anchorWin];
                 let scheduled = false;
+                let styleObserver: any = null;
+                const untrack = () => {
+                    for (const t of hosts) {
+                        try { wvUnlisten(t, TRACK_SCROLL); } catch (e) {}
+                        try { wvUnlisten(t, TRACK_RESIZE); } catch (e) {}
+                    }
+                    if (styleObserver) {
+                        try { styleObserver.disconnect(); } catch (e) {}
+                        styleObserver = null;
+                    }
+                    try { if (panel._wvCleanup === untrack) panel._wvCleanup = null; } catch (e) {}
+                };
                 const reposition = () => {
+                    // The style observer is not keyed: an instance destroyed with
+                    // the popup open, or a panel out of its document, stops at its
+                    // next call.
+                    if ((this as any)._wvDestroyed || !panel.isConnected) { untrack(); return; }
                     if (scheduled) return;
                     scheduled = true;
                     win.requestAnimationFrame(() => {
@@ -748,14 +775,17 @@ class _ReaderMixin {
                     });
                 };
                 // capture=true catches scrolls in any nested element
-                // (e.g. the document scroll inside the inner iframe).
-                anchorWin.addEventListener("scroll", reposition, true);
-                anchorWin.addEventListener("resize", reposition);
-                // Also listen on the main window so a scroll/resize of
-                // the Zotero pane shifts the popup correspondingly.
-                if (win !== anchorWin) {
-                    win.addEventListener("scroll", reposition, true);
-                    win.addEventListener("resize", reposition);
+                // (e.g. the document scroll inside the inner iframe). Also on
+                // the main window (`hosts`) so a scroll/resize of the Zotero
+                // pane shifts the popup correspondingly. Unlisten first: the
+                // same key under the same instance would be a no-op, leaving
+                // the previous open's anchor tracked.
+                const tag = (this as any)._wvWireTag();
+                for (const t of hosts) {
+                    wvUnlisten(t, TRACK_SCROLL);
+                    wvUnlisten(t, TRACK_RESIZE);
+                    wvListen(t, TRACK_SCROLL, "scroll", reposition, true, tag);
+                    wvListen(t, TRACK_RESIZE, "resize", reposition, false, tag);
                 }
                 // Snapshot/EPUB readers zoom by setting the CSS custom
                 // property `--scale` on the iframe's documentElement
@@ -763,7 +793,6 @@ class _ReaderMixin {
                 // style mutation, NOT a window resize — so observe
                 // style attribute changes directly. PDF reader doesn't
                 // hit this path, but the observer is cheap.
-                let styleObserver = null;
                 try {
                     const anchorDoc = anchor.ownerDocument;
                     if (anchorDoc && anchorDoc.documentElement) {
@@ -774,17 +803,7 @@ class _ReaderMixin {
                         });
                     }
                 } catch (e) {}
-                panel._wvCleanup = () => {
-                    try { anchorWin.removeEventListener("scroll", reposition, true); } catch (e) {}
-                    try { anchorWin.removeEventListener("resize", reposition); } catch (e) {}
-                    if (win !== anchorWin) {
-                        try { win.removeEventListener("scroll", reposition, true); } catch (e) {}
-                        try { win.removeEventListener("resize", reposition); } catch (e) {}
-                    }
-                    if (styleObserver) {
-                        try { styleObserver.disconnect(); } catch (e) {}
-                    }
-                };
+                panel._wvCleanup = untrack;
             }
         } catch(err) {
             Zotero.debug("[Weavero] openCommentPopup open err: " + err);

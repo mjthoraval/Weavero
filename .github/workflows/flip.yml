@@ -21,7 +21,7 @@ on:
         description: "Tag whose XPI the manifests should offer (e.g. v1.0.0-beta.2)"
         required: true
       max_version:
-        description: "Optional: declare this version compatible up to N.0.* (e.g. 11.0.*) once Zotero N is feature-frozen and tested, without a new release. Empty = the XPI's own range."
+        description: "Optional: declare this version compatible up to N.* (e.g. 11.*; N.0.* also accepted) once Zotero N is feature-frozen and tested, without a new release. Empty = the XPI's own range."
         required: false
         default: ""
 
@@ -55,8 +55,8 @@ jobs:
         env:
           MAX_VERSION: ${{ github.event.inputs.max_version }}
         run: |
-          if [[ -n "$MAX_VERSION" ]] && ! [[ "$MAX_VERSION" =~ ^[0-9]+\.0\.\*$ ]]; then
-            echo "::error::max_version must read N.0.* (e.g. 11.0.*): $MAX_VERSION"
+          if [[ -n "$MAX_VERSION" ]] && ! [[ "$MAX_VERSION" =~ ^[0-9]+(\.0)?\.\*$ ]]; then
+            echo "::error::max_version must read N.* or N.0.* (e.g. 11.*): $MAX_VERSION"
             exit 1
           fi
 

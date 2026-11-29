@@ -169,6 +169,13 @@ describe("Weavero — a plugin reload leaves no listener of the previous instanc
             main.Zotero_Tabs.select("zotero-pane");
             await main.ZoteroPane.selectItem(item.id);
             await sleep(5000);
+            // A comment popup left OPEN across the reload, anchored in the main
+            // window: its scroll / resize tracking goes with the instance that
+            // opened it. Until 2026-11-28 destroy() removed the panel and left
+            // its two window listeners (macOS CI, 1.3.0-beta.2: a count-popups
+            // case left a popup tracking, then a spec reloaded the plugin).
+            wvT.plugin().openCommentPopup("WV-TEST listeners popup", { anchorNode: main.document.documentElement });
+            assert.strictEqual((main.document.getElementById("weavero-panel") || { style: {} }).style.display, "block", "the comment popup is open across the reload");
             atStart = audit();
             keysBefore = keyed();
             /** @type {any} */ (Zotero)._weaveroReady = false;
@@ -182,6 +189,7 @@ describe("Weavero — a plugin reload leaves no listener of the previous instanc
             liveTag = wvT.plugin()._wvWireTag();
         }
         finally {
+            try { const p = /** @type {any} */ (main.document.getElementById("weavero-panel")); if (p && typeof p.hidePopup === "function") p.hidePopup(); } catch (e) {}
             if (deck === undefined) { try { Zotero.Prefs.clear("weavero.noteOpenInDeckWindow"); } catch (e) {} }
             else Zotero.Prefs.set("weavero.noteOpenInDeckWindow", deck);
             for (const t of ["zotero:reader", "zotero:note"]) {

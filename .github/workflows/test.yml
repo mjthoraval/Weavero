@@ -8,7 +8,7 @@ name: Test
 # On Ubuntu the scaffold's own headless setup still runs (xvfb and the
 # Ubuntu 24 libraries; it skips its beta download when a binary is given);
 # on Windows and macOS it is Linux-only and is skipped
-# (ZOTERO_SETUP_COMPLETE). The sixteen jobs run side by side: the wait is
+# (ZOTERO_SETUP_COMPLETE). The seventeen jobs run side by side: the wait is
 # the slowest one's.
 
 on:
@@ -53,7 +53,13 @@ jobs:
   test:
     name: Mocha + Chai (${{ matrix.label }}, Zotero ${{ matrix.channel }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # 45 minutes on macOS, 30 elsewhere (an expression: timeout-minutes takes
+    # the matrix context). On 1.3.0-beta.1/beta.2's runs (2026-11-28) a macOS
+    # job took 25 min with Zotero 10 and 30 with the beta (two shards), and a
+    # slow macOS runner took 1.43 times as long as another for the same suites
+    # (25 x 1.43 = 36 min): 30 minutes cut three macOS beta jobs short, two of
+    # them before the end of their tests.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 30 }}
     # A row marked `experimental` reports but does not decide the run (a red
     # job leaves the run -- and release.yml's gate on it -- green). The
     # macOS rows were, from 2026-11-03 until their crash was found and fixed
@@ -79,7 +85,13 @@ jobs:
       # since 2026-11-20 (MJT, "Ubuntu and Windows can take 3-4 shards ...
       # macOS stays at 2"): three on Ubuntu and Windows, two on macOS -- 16
       # jobs, four on macOS (GitHub's free plan runs 20 at once, 5 of them
-      # macOS). Predicted from run 44546104702's own suite times (the longest
+      # macOS). Since 2026-11-28 three for macOS with the BETA, whose two
+      # shards ran 28-29 min of tests (1.3.0-beta.2's run 46157172437; Zotero
+      # 10's, 24 min): 17 jobs, five on macOS -- the five run at once, where a
+      # third shard for both channels (six) would leave one waiting ~20 min for
+      # a free macOS runner (an estimate). Three beta shards: ~19 min of tests
+      # each ((1694 + 1718) / 3 s); the run waits on macOS with Zotero 10 now
+      # (~25 min). Predicted from run 44546104702's own suite times (the longest
       # part plus the system's fixed cost per job): macOS ~18.9 min decides
       # the run (its longest job was 27.1); Ubuntu and Windows report in
       # ~10-11 min. Four parts there would fill the 20-job cap for results in
@@ -105,8 +117,9 @@ jobs:
           - { os: windows-latest, label: Windows, channel: beta, experimental: false, shard: "3/3", part: "-3of3" }
           - { os: macos-latest, label: macOS, channel: release, experimental: false, shard: "1/2", part: "-1of2" }
           - { os: macos-latest, label: macOS, channel: release, experimental: false, shard: "2/2", part: "-2of2" }
-          - { os: macos-latest, label: macOS, channel: beta, experimental: true, shard: "1/2", part: "-1of2" }
-          - { os: macos-latest, label: macOS, channel: beta, experimental: true, shard: "2/2", part: "-2of2" }
+          - { os: macos-latest, label: macOS, channel: beta, experimental: true, shard: "1/3", part: "-1of3" }
+          - { os: macos-latest, label: macOS, channel: beta, experimental: true, shard: "2/3", part: "-2of3" }
+          - { os: macos-latest, label: macOS, channel: beta, experimental: true, shard: "3/3", part: "-3of3" }
 
     steps:
       - uses: actions/checkout@v7

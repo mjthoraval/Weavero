@@ -15,7 +15,7 @@
 // Guards: test/window-transfer.spec.js, and the real update (an older Zotero's
 // profile started on the new build) in the z6035 live check.
 
-import { wvIsLibraryTabID, wvLibraryViews, wvMainWins, wvNativeWindows, wvPaneOpenSettingNames, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvTransferItemIDs, wvWinType, WV_WINDOW_STATE_PREF } from "../lib/windows";
+import { wvIsLibraryTabID, wvLibraryViews, wvMainWins, wvLibraryViewHooks, wvNativeWindows, wvPaneOpenSettingNames, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvTransferItemIDs, wvWinType, WV_WINDOW_STATE_PREF } from "../lib/windows";
 import { wvSleep } from "../lib/timers";
 import { wvUnwrap, wvWrap } from "../lib/wrap";
 
@@ -252,12 +252,14 @@ class _WindowStateMixin {
         }
     }
 
-    /** Every main window, the ones with no library view too: Zotero's
+    /** Every main window, the ones with no library view too. On betas 4-6 Zotero's
      *  onMainWindowLoad fires only when a library view loads, so a torn-off reader
      *  stayed plain Zotero (hidden title row and nothing more, its window buttons
      *  on top of the tab bar's: MJT 2026-11-07), and the wiring table runs here for
      *  it, as a plugin reload does. The entries needing the views wait for the
-     *  onMainWindowLoad of a library tab opened there. Called from the early
+     *  onMainWindowLoad of a library tab opened there. On 11.0-beta.7+ the hook comes
+     *  for every window, and its unload hook too (zotero#6101): wiring it here as well
+     *  ran the load pass, and the teardown, twice (2026-12-03). Called from the early
      *  window listener, so twice for a window opened while Weavero runs. */
     _wvWinStateOpened(w: any) {
         if (!wvNativeWindows() || wvWinType(w) !== "navigator:browser") return;
@@ -271,7 +273,7 @@ class _WindowStateMixin {
         Promise.resolve(zp.loadedPromise).then(() => {
             const lp = live();
             if (!lp || w.closed) return;
-            if (!zp.libraryView) {
+            if (!zp.libraryView && !wvLibraryViewHooks()) {
                 lp._wvWireMainWindow(w, "load");
                 // Zotero sends no onMainWindowUnload for it: its own close
                 // tears it down (index.ts _wvWatchMainWindowClose).

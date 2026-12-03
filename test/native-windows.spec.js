@@ -507,6 +507,28 @@ describe("Weavero — native windows (zotero#6035)", () => {
             }
         });
 
+        // A window with no library view got the whole `load` pass twice on 11.0-beta.7:
+        // from onMainWindowLoad, which comes for every window there, and again from
+        // _wvWinStateOpened, written when the hook came only with a library view.
+        it("a window opened on a reader alone is wired once", async function () {
+            this.timeout(45000);
+            const r = await wvT.openReaderTab(att.id);
+            const src = r._window;
+            const seen = [];
+            const orig = wv._wvWireMainWindow;
+            await withStub(wv, "_wvWireMainWindow", (x, path) => { if (path === "load") seen.push(x); return orig.call(wv, x, path); }, async () => {
+                src.Zotero_Tabs._onTabTearOff(r.tabID, 180, 180);
+                const w = await wvT.waitFor(() => (r._window !== src ? r._window : null), 15000);
+                assert.isOk(w, "a window with the reader alone");
+                await w.ZoteroPane.loadedPromise;
+                await wvT.sleep(1500);   // fixed-wait: a second pass comes after loadedPromise
+                assert.isNotOk(w.ZoteroPane.libraryView, "fixture: no library view");
+                assert.strictEqual(seen.filter((x) => x === w).length, 1, "the load pass ran once");
+                const watched = lib.wvListenKeys(w).some((k) => k.key === "lazy:wvMainWindowCloseTeardown");
+                assert.strictEqual(watched, !lib.wvLibraryViewHooks(), "its close is the hook's on 11.0-beta.7+, the watch's before");
+            });
+        });
+
         it("a tab group in a window with no library tab shows its chip", async function () {
             this.timeout(45000);
             const r = await wvT.openReaderTab(att.id);

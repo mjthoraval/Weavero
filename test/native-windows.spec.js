@@ -365,8 +365,13 @@ describe("Weavero — native windows (zotero#6035)", () => {
         // 1.0.5-dev.6 Weavero tore that open window down: its tab-bar observer went, and
         // pins, group chips and split marks stopped there (alignment review 2026-11-11,
         // seen live on 11.0-beta.4).
+        // 11.0-beta.7 (zotero#6101): the unload hook comes at the window's real close
+        // only, inside ZoteroPane.destroy(); no hook at the last library tab's close, so
+        // no watch either -- a watch armed from inside destroy() would wait for an
+        // `unload` already being dispatched (index.ts onMainWindowUnload).
         it("closing a window's last library tab keeps Weavero's wiring; its real close tears it down", async function () {
             this.timeout(45000);
+            const viewHooks = lib.wvLibraryViewHooks();
             const w = await wvT.openMainWindow();
             const T = w.Zotero_Tabs;
             await Zotero.Reader.open(att.id, null, /** @type {any} */ ({ window: w }));
@@ -374,16 +379,46 @@ describe("Weavero — native windows (zotero#6035)", () => {
             assert.isOk(await wvT.waitFor(() => !!w._wvTabBarDecoMo, 8000), "fixture: the tab-bar observer");
             for (const t of T._tabs.filter(x => x.type.startsWith("library"))) T.close(t.id);
             await wvT.waitFor(() => !T._tabs.some(t => t.type.startsWith("library")), 5000);
-            await wvT.sleep(1500);   // Zotero calls the hook after an await
+            await wvT.sleep(1500);   // fixed-wait: betas 4-6 call the hook after an await
             assert.isFalse(w.closed, "the window stays, with its document");
             assert.isOk(w._wvTabBarDecoMo, "still wired");
-            assert.isOk(lib.wvListenKeys(w).some(k => k.key === "lazy:wvMainWindowCloseTeardown"), "its real close is watched");
+            const watched = lib.wvListenKeys(w).some(k => k.key === "lazy:wvMainWindowCloseTeardown");
+            if (viewHooks) assert.isFalse(watched, "11.0-beta.7+: no unload hook came, so no watch");
+            else assert.isTrue(watched, "betas 4-6: its real close is watched");
             w.close();
             await wvT.waitFor(() => w.closed, 8000);
             await wvT.sleep(300);
             let left = null;
             try { left = w._wvTabBarDecoMo || null; } catch (e) {}
             assert.isNotOk(left, "torn down at the real close");
+        });
+
+        // 11.0-beta.7 (zotero#6101): onMainWindowLoad comes before any library view, so
+        // the table's `views` entries were dropped there and only the 10-s poll after a
+        // tab switch made up for them (2026-12-03). The views are wired from
+        // onLibraryViewLoad now: with that poll stubbed out, a new window's first view
+        // and a further library tab's view are both wired.
+        it("a window's library views are wired when they load (onLibraryViewLoad), without the tab-switch poll", async function () {
+            this.timeout(60000);
+            if (!lib.wvLibraryViewHooks()) this.skip(); // version: onLibraryViewLoad is 11.0-beta.7's (zotero#6101)
+            const tag = wv._wvWireTag();
+            let w = null;
+            try {
+                await withStub(wv, "_wvLibraryViewSync", () => {}, async () => {
+                    w = await wvT.openMainWindow();
+                    assert.ok(w, "a new main window");
+                    const first = w.ZoteroPane.libraryView;
+                    assert.ok(await wvT.waitFor(() => first && first._wvViewWireTag === tag, 10000), "its first view, wired by the hook");
+                    const before = new Set(w.ZoteroPane.libraryViews);
+                    w.ZoteroPane.newLibraryTab();
+                    const view = await wvT.waitFor(() => w.ZoteroPane.libraryViews.find(v => !before.has(v) && v.loaded) || null, 15000);
+                    assert.ok(view, "a further library view, loaded");
+                    assert.ok(await wvT.waitFor(() => view._wvViewWireTag === tag, 10000), "wired by the hook too");
+                });
+            }
+            finally {
+                if (w) { w.close(); await wvT.waitFor(() => w.closed, 8000); }
+            }
         });
 
         it("a tab group in a window with no library tab shows its chip", async function () {

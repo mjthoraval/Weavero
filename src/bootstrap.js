@@ -65,3 +65,22 @@ function onMainWindowUnload({ window }) {
         Zotero.Weavero.hooks.onMainWindowUnload(window);
     }
 }
+
+// Zotero 11.0-beta.7+ (zotero#6101): a library view has loaded / goes (a library
+// tab closing, or its window). Optional for Zotero (plugins.js OPTIONAL_METHODS).
+// Zotero finds a hook as a property of this scope (plugins.js _callMethod,
+// `scope[method]`), which a top-level function declaration also is; set as
+// properties, these two are not "declared but never used" to the linter.
+globalThis.onLibraryViewLoad = function ({ window, libraryView }) {
+    if (Zotero.Weavero && Zotero.Weavero.hooks
+            && Zotero.Weavero.hooks.onLibraryViewLoad) {
+        Zotero.Weavero.hooks.onLibraryViewLoad(window, libraryView);
+    }
+};
+
+globalThis.onLibraryViewUnload = function ({ window, libraryView }) {
+    if (Zotero.Weavero && Zotero.Weavero.hooks
+            && Zotero.Weavero.hooks.onLibraryViewUnload) {
+        Zotero.Weavero.hooks.onLibraryViewUnload(window, libraryView);
+    }
+};

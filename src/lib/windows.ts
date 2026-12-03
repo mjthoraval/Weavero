@@ -44,6 +44,21 @@ export function wvNativeWindows(): boolean {
     }
 }
 
+/** Zotero tells plugins of each LIBRARY VIEW (onLibraryViewLoad / onLibraryViewUnload,
+ *  zotero#6101, 11.0-beta.7): its main-window hooks then follow the window's lifetime
+ *  -- onMainWindowLoad before any library view, onMainWindowUnload inside
+ *  ZoteroPane.destroy() at the window's close only. Betas 4-6 called them at a
+ *  window's first library view and at its last one going. A feature test. */
+export function wvLibraryViewHooks(): boolean {
+    try {
+        const P = (Zotero as unknown as { Plugins?: { notifyLibraryViewLoad?: unknown } }).Plugins;
+        return !!P && typeof P.notifyLibraryViewLoad === "function";
+    }
+    catch (e) {
+        return false;
+    }
+}
+
 /** The window setting that carries Weavero's own state of a window on a Zotero
  *  with its own windows: a JSON string, "" for none (modules/window-state.ts). */
 export const WV_WINDOW_STATE_PREF = "weavero.windowState";

@@ -39,7 +39,7 @@
 
 import { PANEL_ID } from "./constants";
 import { wvUnlisten } from "../lib/listen";
-import { wvItemsTreeEls, wvNativeWindows, wvWinType } from "../lib/windows";
+import { wvItemsTreeEls, wvLibraryViewHooks, wvNativeWindows, wvWinType } from "../lib/windows";
 
 declare const Zotero: any;
 
@@ -59,6 +59,23 @@ export interface WvMainWire {
      *  test/native-windows.spec.js lists them. */
     nativeOff?: boolean;
     wire(p: any, win: any): void;
+}
+
+/** A library view as the per-view hooks read it (elements/libraryView.js). */
+interface WvLibView {
+    loaded?: boolean;
+    _destroyed?: boolean;
+    itemsView?: { id?: string } | null;
+    collectionsView?: unknown;
+    _wvViewWireTag?: string;
+}
+
+/** A main window as the per-view hooks read it. */
+interface WvViewWin {
+    closed?: boolean;
+    document: Document;
+    ZoteroPane?: { libraryView?: WvLibView | null } | null;
+    setTimeout(fn: () => void, ms: number): number;
 }
 
 const live = (): any => {
@@ -521,9 +538,16 @@ class _WindowWiringMixin {
             try { e.wire(p, win); }
             catch (err) { Zotero.debug("[Weavero] wire " + e.id + " err: " + err); }
         }
-        // No library view: nothing to wait for. Zotero runs onMainWindowLoad, and
-        // with it this table, when one loads (_wvWinStateOpened).
-        if (later.length && !(native && ZP && !ZP.libraryView)) {
+        // Zotero 11.0-beta.7+ (zotero#6101) calls onMainWindowLoad BEFORE the window's
+        // tabs open, so no view is there yet, and tells plugins of each library view
+        // once it has loaded: onLibraryViewLoad wires it (_wvLibraryViewLoaded). Until
+        // then the `views` entries were dropped here and only the 10-s poll after a tab
+        // switch made up for them (2026-12-03). A view already loaded (init, reload)
+        // still waits here.
+        const viewHookComes = wvLibraryViewHooks() && !(ZP && ZP.libraryView && ZP.libraryView.loaded);
+        // Betas 4-6, no library view: nothing to wait for. Zotero runs
+        // onMainWindowLoad, and with it this table, when one loads (_wvWinStateOpened).
+        if (later.length && !viewHookComes && !(native && ZP && !ZP.libraryView)) {
             p._wvWhenPaneViewsReady(win, (lp: any) => {
                 stampView();
                 for (const e of later) {
@@ -690,9 +714,10 @@ class _WindowWiringMixin {
         return !!win.document.getElementById("collection-tree");
     }
 
-    /** A library tab came on screen. Zotero makes its view the first time, and tells
-     *  plugins only about a window's first view, so the wiring the views need runs
-     *  here, once a view, and the filter moves to it. */
+    /** A library tab came on screen. Zotero makes its view the first time, and betas
+     *  4-6 told plugins only about a window's first view, so the wiring the views need
+     *  runs here, once a view, and the filter moves to it. On 11.0-beta.7+ a view is
+     *  wired when it loads (_wvLibraryViewLoaded); this stays for the view switch. */
     _wvLibraryViewSync(win: any) {
         if (!wvNativeWindows() || !win || win.closed) return;
         const Z = win.Zotero_Tabs, ZP = win.ZoteroPane;
@@ -734,6 +759,46 @@ class _WindowWiringMixin {
         p._wvFilterViewShown(win, view);
         // Multi-line titles leave a tab in the back alone: its rows now.
         try { p._wvTlViewShown(win); } catch (e) {}
+    }
+
+    /** onLibraryViewLoad (Zotero 11.0-beta.7+, zotero#6101): library view `view` of
+     *  `win` has loaded. Wired through the per-view path (_wvLibraryViewActivated,
+     *  once a view by its stamp) as soon as it is the window's active view and its
+     *  items tree is in the document: right after the load the tree's id still reads
+     *  "null-tab-..." (traced 2026-11-07, _wvLibraryViewSync). Bounded, 10 s. A view
+     *  that is not the active one (Zotero loads a view when its tab is shown, so this
+     *  is rare) is left to the tab-select path, which wires it when it comes on
+     *  screen. */
+    _wvLibraryViewLoaded(win: WvViewWin | null, view: WvLibView | null) {
+        if (!win || !view) return;
+        let n = 0;
+        const tick = () => {
+            try {
+                const lp = live();
+                if (!lp || win.closed || view._destroyed) return;
+                const ZP = win.ZoteroPane;
+                const active = ZP ? ZP.libraryView : null;
+                if (active && active !== view) return;
+                const iv = view.itemsView;
+                if (active === view && view.loaded && iv && view.collectionsView && iv.id && win.document.getElementById(iv.id)) {
+                    lp._wvLibraryViewActivated(win, view);
+                    return;
+                }
+                if (++n < 100) win.setTimeout(tick, 100);
+            }
+            catch (e) { Zotero.debug("[Weavero] _wvLibraryViewLoaded err: " + e); }
+        };
+        tick();
+    }
+
+    /** onLibraryViewUnload (Zotero 11.0-beta.7+): view `view` of `win` goes -- a
+     *  library tab closed, or its window closing. Every undo in the table is per
+     *  WINDOW (ADR-0001) and the window stays with its other views, so nothing of the
+     *  table comes off here (the window's own close unwires it, onMainWindowUnload);
+     *  what Weavero keeps per view is keyed by the view and goes with it. Only the
+     *  view's wire stamp goes. */
+    _wvLibraryViewUnloaded(_win: WvViewWin | null, view: WvLibView | null) {
+        try { if (view) delete view._wvViewWireTag; } catch (e) {}
     }
 
     /** Run `fn(livePlugin)` once main window `win` has BOTH pane views.

@@ -52,7 +52,10 @@ export interface WvMainWire {
     /** Needs both pane views (itemsView, collectionsView). */
     views?: boolean;
     /** Acts on a library view without needing it at wiring time: run again, with
-     *  the `views` entries, for each further library tab (_wvLibraryViewActivated). */
+     *  the `views` entries, as each library view loads (_wvLibraryViewActivated). On
+     *  11.0-beta.7+ that is the only time such an entry meets a new window's FIRST view
+     *  too: onMainWindowLoad comes before any view (zotero#6101), so an entry that reads
+     *  the view's elements or trees and returns without them needs this or `views`. */
     perView?: boolean;
     /** Skipped on a Zotero with its own windows (wvNativeWindows): Zotero does
      *  this itself. Only with a twin read in zotero#6035; guard
@@ -150,7 +153,7 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     // WV-TEMP-134361: the collection whose id equals its library's id may be
     // dropped on the library row (upstream register #35; installs nothing once
     // Zotero compares the dragged id against collection rows only).
-    { id: "collection-drop-lib", on: "both", wire: (p, win) => p._wvWireCollectionDropFix(win) },
+    { id: "collection-drop-lib", on: "both", perView: true, wire: (p, win) => p._wvWireCollectionDropFix(win) },
     // WV-TEMP-134831: Zotero 11's "Edit in a Separate Window" from a note tab does
     // nothing (upstream register #66; upstream-fixes.ts; installs nothing once
     // Notes.open no longer lets a tab stand in for a window).
@@ -244,7 +247,7 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     // WV-TEMP-133039: Zotero 896a3f829's stuck drop-row clear, backported
     // until a Zotero carries it (then it installs nothing).
     { id: "stuck-drop-row", on: "both", views: true, wire: (p, win) => p._wvWireStuckDropRowFix(win) },
-    { id: "pane-drag-no-collapse", on: "both", wire: (p, win) => p._wvApplyPaneDragNoCollapse(win) },
+    { id: "pane-drag-no-collapse", on: "both", perView: true, wire: (p, win) => p._wvApplyPaneDragNoCollapse(win) },
     { id: "collections-tree-aids", on: "both", views: true, wire: (p, win) => p._wvApplyCollectionsTreeAids(win) },
     // Hidden collections: per window (the store loads once, then refreshes
     // every window that has something hidden). Retries on its own until the
@@ -264,8 +267,8 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
             win.setTimeout(() => { try { const lp = live(); if (lp) lp._wvMigrateIndexTitles(); } catch (e) {} }, 20000);
         }
     } },
-    { id: "collections-search-toggle", on: "both", wire: (p, win) => p._wvWireCollectionsSearchToggle(win) },
-    { id: "collection-tree-gestures", on: "both", wire: (p, win) => p._wvWireCollectionTreeGestures(win) },
+    { id: "collections-search-toggle", on: "both", perView: true, wire: (p, win) => p._wvWireCollectionsSearchToggle(win) },
+    { id: "collection-tree-gestures", on: "both", perView: true, wire: (p, win) => p._wvWireCollectionTreeGestures(win) },
     { id: "menu-ghost-workaround", on: "both", wire: (p, win) => p._wvWireMenuGhostWorkaround(win) },
     { id: "reader-find-key", on: "both", wire: (p, win) => p._wvWireReaderFindKey(win) },
     // WV-TEMP-134355: a lost lookup-engine icon is downloaded again when the
@@ -357,11 +360,15 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     // Zotero's unload check and context-pane handler, the splits of a restart.
     { id: "tab-split", on: "both", wire: (p, win) => p._wvTabSplitWire(win) },
     { id: "multi-open-consolidation", on: "both", wire: (p, win) => p._wvSetupMultiOpenConsolidation(win) },
-    { id: "bookmarks-toolbar-button", on: "both", wire: (p, win) => {
+    { id: "bookmarks-toolbar-button", on: "both", perView: true, wire: (p, win) => {
         if (p._getEnableLibraryBookmarks()) p._setupBookmarksToolbarButton(win);
     } },
     { id: "pane-observer", on: "both", wire: (p, win) => p._setupPaneObserver(win) },
-    { id: "items-list-filter", on: "both", wire: (p, win) => p._setupItemsListFilter(win) },
+    // perView: the bar, the button and the tree observer go into a library view. On
+    // 11.0-beta.7 a new window has none yet at onMainWindowLoad, and nothing called this
+    // again: no window opened there had the filter (2026-12-03). One bar per window: a
+    // further view finds it there and _wvFilterViewShown moves it.
+    { id: "items-list-filter", on: "both", perView: true, wire: (p, win) => p._setupItemsListFilter(win) },
     // The view half again once the view exists (the panel's wv-filter-bar
     // guard stops a second _setupItemsListFilter before it).
     { id: "items-list-filter-view", on: "both", views: true, wire: (p, win) => p._wvWireItemsFilterView(win) },
@@ -420,7 +427,7 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     } },
     // Tiered item-pane count. Wraps the item pane's message setter, so it
     // must be per-window and re-hooked on reload.
-    { id: "item-count-breakdown", on: "both", wire: (p, win) => p._wvWireItemCountBreakdown(win) },
+    { id: "item-count-breakdown", on: "both", perView: true, wire: (p, win) => p._wvWireItemCountBreakdown(win) },
     // Issue #29: only let close-automation see a document's LAST view.
     { id: "last-view-close-guard", on: "both", wire: (p, win) => p._wvWireLastViewCloseGuard(win) },
     // Quick-copy shortcuts honour the tab multi-selection.

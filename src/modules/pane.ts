@@ -43,7 +43,7 @@ import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from 
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
-import { wvAdvSearchGeometry, wvAdvSearchWindowArgs, wvIsLibraryTabID, wvItemsTreeEl, wvItemsTreeEls, wvMainWins, wvNativeWindows, wvPaneOpenSettingNames, wvViewEl, wvViewEls, wvWindowArgs, wvWinType } from "../lib/windows";
+import { wvAdvSearchGeometry, wvAdvSearchWindowArgs, wvIsLibraryTabID, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvMainWins, wvNativeWindows, wvPaneOpenSettingNames, wvViewEl, wvViewEls, wvWindowArgs, wvWinType } from "../lib/windows";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { wvLinkVars } from "../lib/links";
 import { wvAltReveal } from "../lib/menubar";
@@ -8014,6 +8014,8 @@ class _PaneMixin {
             const wins: any[] = wvMainWins();
             for (const w of wins) {
                 try { this._wvCollectionDropFixRemove(w.ZoteroPane && w.ZoteroPane.collectionsView); } catch (e) {}
+                // Every library tab's tree, not the one in front alone.
+                for (const v of wvLibraryViews(w)) this._wvCollectionDropFixRemove(v && v.collectionsView);
                 try {
                     const mw = w._wvHidMgrWin;
                     const trees = mw && !mw.closed && mw._wvHidMgrTrees;

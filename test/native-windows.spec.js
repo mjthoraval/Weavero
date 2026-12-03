@@ -421,6 +421,64 @@ describe("Weavero — native windows (zotero#6035)", () => {
             }
         });
 
+        // The table's entries that put something IN a library view, or read its elements:
+        // at 11.0-beta.7's onMainWindowLoad a new window has no view yet, and an entry
+        // marked neither `views` nor `perView` was never run again -- no filter bar, no
+        // filter button, no tree observer in any window opened there, and the six others
+        // below (2026-12-03). The test above reads the view's stamp only.
+        const viewWiring = (w) => {
+            const d = w.document, zp = w.ZoteroPane, v = zp.libraryView;
+            const toolbarBtn = d.getElementById("wv-bookmarks-toolbar-button");
+            return {
+                "the filter bar, in the view": !!d.getElementById("wv-filter-bar") && v.contains(d.getElementById("wv-filter-bar")),
+                "the filter button, in the view": !!d.getElementById("wv-filter-tb-button") && v.contains(d.getElementById("wv-filter-tb-button")),
+                "the filter's tree observer": !!w._wvFilterTreeObserver,
+                "the filter's view": w._wvFilterViewTab === v.tabID,
+                "the item count's breakdown": (v.getElement("zotero-item-pane") || {})._wvCountWired === 1,
+                "the collections tree's gestures": !!d._wvCollTreeWired,
+                "the collections search toggle": !!d._wvCollSearchWired,
+                "the drop on a library row": !!(zp.collectionsView && zp.collectionsView._wvOrigCanDropCheck),
+                "the bookmarks button": !wv._getEnableLibraryBookmarks() || !!(toolbarBtn && v.contains(toolbarBtn)),
+            };
+        };
+        const missingWiring = (w) => Object.entries(viewWiring(w)).filter(([, on]) => !on).map(([k]) => k);
+        /** What the main window has is what is asked of another one (a setting off, an
+         *  upstream fix in: not asked). */
+        const asked = () => Object.keys(viewWiring(win)).filter((k) => !missingWiring(win).includes(k));
+
+        it("a new window's library view gets what Weavero puts in a view: the filter, the gestures, the count", async function () {
+            this.timeout(60000);
+            for (const k of ["the filter bar, in the view", "the filter's tree observer", "the item count's breakdown", "the collections tree's gestures"]) {
+                assert.include(asked(), k, "fixture: the main window has it");
+            }
+            const w = await wvT.openMainWindow();
+            try {
+                const want = asked();
+                const ok = await wvT.waitFor(() => !missingWiring(w).some((k) => want.includes(k)), 10000);
+                assert.ok(ok, "missing: " + missingWiring(w).filter((k) => want.includes(k)).join("; "));
+            }
+            finally {
+                w.close();
+                await wvT.waitFor(() => w.closed, 8000);
+            }
+        });
+
+        it("the same in a window opened on a reader alone, once a library tab opens there", async function () {
+            this.timeout(60000);
+            const r = await wvT.openReaderTab(att.id);
+            const src = r._window;
+            src.Zotero_Tabs._onTabTearOff(r.tabID, 160, 160);
+            const w = await wvT.waitFor(() => (r._window !== src ? r._window : null), 15000);
+            assert.isOk(w, "a window with the reader alone");
+            assert.isNotOk(w.ZoteroPane.libraryView, "no library view yet");
+            await wvT.sleep(1500);   // fixed-wait: past the window's own wiring and its first retries
+            w.ZoteroPane.newLibraryTab();
+            assert.isOk(await wvT.waitFor(() => w.ZoteroPane.libraryView && w.ZoteroPane.libraryView.loaded, 15000), "a library view there");
+            const want = asked();
+            const ok = await wvT.waitFor(() => !missingWiring(w).some((k) => want.includes(k)), 10000);
+            assert.ok(ok, "missing: " + missingWiring(w).filter((k) => want.includes(k)).join("; "));
+        });
+
         it("a tab group in a window with no library tab shows its chip", async function () {
             this.timeout(45000);
             const r = await wvT.openReaderTab(att.id);

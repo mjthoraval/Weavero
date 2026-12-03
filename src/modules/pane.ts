@@ -6700,8 +6700,15 @@ class _PaneMixin {
             const ZP = win && win.ZoteroPane;
             if (!ZP || typeof ZP.setTagScope !== "function") return;
             // zotero#6035: the library view holds it and calls its own, so a
-            // wrap on ZoteroPane (a forwarder there) is never reached.
-            const host: any = (ZP.libraryView && typeof ZP.libraryView.setTagScope === "function") ? ZP.libraryView : ZP;
+            // wrap on ZoteroPane (a forwarder there) is never reached. With no view
+            // yet (11.0-beta.7's onMainWindowLoad) there is nothing to wrap: the table
+            // runs this again as each view loads (the entry is perView). Until
+            // 2026-12-03 the forwarder was wrapped instead, and stayed wrapped after a
+            // disable: an older build's layer there goes too.
+            const view: any = (ZP.libraryView && typeof ZP.libraryView.setTagScope === "function") ? ZP.libraryView : null;
+            if (wvNativeWindows()) wvUnwrap(ZP, "setTagScope", "tagScopeRows");
+            if (!view && wvNativeWindows()) return;
+            const host: any = view || ZP;
             const wraps = host._wvWraps && host._wvWraps.setTagScope;
             const native = wraps ? wraps.native : host.setTagScope;
             if (/itemsView/.test(String(native))) return;   // Zotero's own fix is in
@@ -6726,8 +6733,8 @@ class _PaneMixin {
             for (const w of wins) {
                 try {
                     if (!w || !w.ZoteroPane) continue;
-                    const view: any = w.ZoteroPane.libraryView;
-                    wvUnwrap((view && typeof view.setTagScope === "function") ? view : w.ZoteroPane, "setTagScope", "tagScopeRows");
+                    for (const v of wvLibraryViews(w)) if (v) wvUnwrap(v, "setTagScope", "tagScopeRows");
+                    wvUnwrap(w.ZoteroPane, "setTagScope", "tagScopeRows");
                 } catch (e) {}
             }
         } catch (e) {}

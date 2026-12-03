@@ -479,6 +479,34 @@ describe("Weavero — native windows (zotero#6035)", () => {
             assert.ok(ok, "missing: " + missingWiring(w).filter((k) => want.includes(k)).join("; "));
         });
 
+        // WV-TEMP-134330 on 11.0-beta.7: wired at onMainWindowLoad, before any view, it took
+        // ZoteroPane's forwarder for the host -- Zotero's view never calls that one, and the
+        // teardown, which looked at the view, left it there after a disable (2026-12-03).
+        it("the Tag Selector fix is on each library view, never on ZoteroPane, and comes off every one", async function () {
+            this.timeout(60000);
+            const on = (o) => lib.wvWrapLayers(o, "setTagScope").some((l) => l.layer === "tagScopeRows");
+            if (!on(win.ZoteroPane.libraryView)) this.skip(); // version: Zotero's own setTagScope fix is in
+            const w = await wvT.openMainWindow();
+            try {
+                const ZP = w.ZoteroPane, first = ZP.libraryView;
+                assert.ok(await wvT.waitFor(() => on(first), 10000), "the new window's view");
+                ZP.newLibraryTab();
+                const second = await wvT.waitFor(() => ZP.libraryViews.find((v) => v !== first && v.loaded) || null, 15000);
+                assert.ok(second, "a further library view");
+                assert.ok(await wvT.waitFor(() => on(second), 10000), "that one too");
+                assert.isFalse(on(ZP), "never the forwarder");
+                try {
+                    wv._wvTeardownTagScopeRowsFix();
+                    assert.deepEqual([first, second, ZP].map(on), [false, false, false], "torn down: the view in the back too");
+                }
+                finally { for (const x of [win, w]) wv._wvWireTagScopeRowsFix(x); }
+            }
+            finally {
+                w.close();
+                await wvT.waitFor(() => w.closed, 8000);
+            }
+        });
+
         it("a tab group in a window with no library tab shows its chip", async function () {
             this.timeout(45000);
             const r = await wvT.openReaderTab(att.id);

@@ -144,7 +144,7 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     { id: "tag-selector-class", on: "both", nativeOff: true, wire: (p, win) => p._wvTagSelectorClassKeep(win) },
     // WV-TEMP-134330: the Tag Selector scoped to the rows the items view
     // shows, until Zotero's setTagScope does it itself (then it installs nothing).
-    { id: "tag-scope-rows", on: "both", wire: (p, win) => p._wvWireTagScopeRowsFix(win) },
+    { id: "tag-scope-rows", on: "both", perView: true, wire: (p, win) => p._wvWireTagScopeRowsFix(win) },
     // WV-TEMP-134317: View > Layout shows the Tag Selector again with the tags the list
     // is still filtered by selected (upstream register #30; upstream-fixes.ts; installs
     // nothing once toggleTagSelector clears or keeps them). `views`: on a Zotero with

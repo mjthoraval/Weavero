@@ -58,6 +58,17 @@ import { wvStorePath, wvStoreWrite, wvStoreRead } from "../lib/store";
  *  and in destroy() (through _teardownTreeClickDelegate). */
 const URL_MENUS: WeakMap<any, any> = new WeakMap();
 
+/** The undo of a wiring that sits on ONE library view, kept on the window's document:
+ *  `el` is the view's element it is on, `gone` says that view is no more. */
+interface WvViewUndo { (gone?: boolean): void; el?: Element }
+
+/** Undo a wiring whose view is gone: `el`, found by the same plain id now, is another
+ *  element. With no library view left in the window, Zotero 11 gives the next one the
+ *  plain ids again (libraryView.js init: no suffix for the primary view), and the marks on
+ *  the document said "wired" while the listeners were the closed view's (2026-12-03). */
+function wvViewUndoStale(undo: WvViewUndo | undefined, el: Element): void {
+    try { if (undo && undo.el !== el) undo(true); } catch (e) {}
+}
 
 /** about:addons page rules for the Zotero 11 sidebar (see _wvPMEnsureSidebar).
  *  Zotero's build appends `.main-search, #sidebar { display: none; }`,
@@ -1151,7 +1162,9 @@ class _PaneMixin {
             const doc = win && win.document;
             const pane = doc && doc.getElementById("zotero-collections-pane");
             const menu = doc && doc.getElementById("zotero-collectionmenu");
-            if (!pane || !menu || doc._wvCollTreeWired) return;
+            if (!pane || !menu) return;
+            wvViewUndoStale(doc._wvCollTreeUnwire, pane);
+            if (doc._wvCollTreeWired) return;
             doc._wvCollTreeWired = true;
             const live = (): any => {
                 const p: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
@@ -1804,7 +1817,7 @@ class _PaneMixin {
             doc.addEventListener("keydown", settle, true);
             menu.addEventListener("popuphidden", onHidden);
             doc._wvCollTreeGestures = { onRightDown, onRightUp, onMiddleUp, onContext, onHidden, onShowing, onCommand, settle };   // for the guard
-            doc._wvCollTreeUnwire = () => {
+            const undo: WvViewUndo = (gone) => {
                 try {
                     pane.removeEventListener("mousedown", onRightDown, true);
                     pane.removeEventListener("mouseup", onRightUp, true);
@@ -1817,10 +1830,31 @@ class _PaneMixin {
                     doc.removeEventListener("keydown", settle, true);
                     menu.removeEventListener("popuphidden", onHidden);
                 } catch (_) {}
-                try { settle(); disarmDetector(); stopGuard(); } catch (_) {}
+                // The view is gone: no selection to give back (ZoteroPane's collections
+                // view is another one by now), only what was pending to forget.
+                if (gone) {
+                    try { const pnd = doc._wvCollPending; if (pnd && pnd.timer) win.clearTimeout(pnd.timer); } catch (_) {}
+                    doc._wvCollCtx = doc._wvCollMenuCtx = doc._wvCollMiddle = doc._wvCollAfterglow = null;
+                }
+                try { if (!gone) settle(); disarmDetector(); stopGuard(); } catch (_) {}
                 delete doc._wvCollTreeWired; delete doc._wvCollTreeGestures; delete doc._wvCollTreeUnwire; delete doc._wvCollPending;
             };
+            undo.el = pane;
+            doc._wvCollTreeUnwire = undo;
         } catch (e) { Zotero.debug("[Weavero] _wvWireCollectionTreeGestures err: " + e); }
+    }
+
+    /** Library view `view` of `win` goes (onLibraryViewUnload, Zotero 11.0-beta.7+): the
+     *  collection gestures and the search toggle come off if they sit on it. Its elements
+     *  may have left the document already (elements/base.js disconnectedCallback). */
+    _wvCollectionsViewGone(win: { document: Document }, view: Node) {
+        const doc = win.document as unknown as Record<"_wvCollTreeUnwire" | "_wvCollSearchUnwire", WvViewUndo | undefined>;
+        for (const key of ["_wvCollTreeUnwire", "_wvCollSearchUnwire"] as const) {
+            try {
+                const undo = doc[key];
+                if (undo && undo.el && (!undo.el.isConnected || view.contains(undo.el))) undo(true);
+            } catch (e) {}
+        }
     }
 
     _wvUnwireCollectionTreeGestures() {
@@ -6176,7 +6210,9 @@ class _PaneMixin {
             const bar = doc && doc.getElementById("zotero-collections-toolbar");
             const field = doc && doc.getElementById("zotero-collections-search");
             const sbtn = doc && doc.getElementById("zotero-tb-collections-search");
-            if (!bar || !field || !sbtn || doc._wvCollSearchWired) return;
+            if (!bar || !field || !sbtn) return;
+            wvViewUndoStale(doc._wvCollSearchUnwire, bar);
+            if (doc._wvCollSearchWired) return;
             doc._wvCollSearchWired = true;
             const onClick = (e: any) => {
                 try {
@@ -6242,7 +6278,7 @@ class _PaneMixin {
                 } catch (_) {}
             });
             obs.observe(field, { attributes: true, attributeFilter: ["class"] });
-            doc._wvCollSearchUnwire = () => {
+            const undo: WvViewUndo = () => {
                 try { bar.removeEventListener("click", onClick, true); } catch (_) {}
                 try { win.removeEventListener("keydown", onKey, true); } catch (_) {}
                 delete doc._wvCollSearchKeyHandler;
@@ -6251,6 +6287,8 @@ class _PaneMixin {
                 try { sbtn.removeAttribute("open"); } catch (_) {}
                 delete doc._wvCollSearchWired; delete doc._wvCollSearchUnwire;
             };
+            undo.el = bar;
+            doc._wvCollSearchUnwire = undo;
         } catch (e) { Zotero.debug("[Weavero] _wvWireCollectionsSearchToggle err: " + e); }
     }
 

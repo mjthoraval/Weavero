@@ -803,9 +803,15 @@ class _WindowWiringMixin {
      *  WINDOW (ADR-0001) and the window stays with its other views, so nothing of the
      *  table comes off here (the window's own close unwires it, onMainWindowUnload);
      *  what Weavero keeps per view is keyed by the view and goes with it. Only the
-     *  view's wire stamp goes. */
-    _wvLibraryViewUnloaded(_win: WvViewWin | null, view: WvLibView | null) {
+     *  view's wire stamp goes, and the two entries that sit on one view with listeners
+     *  on the window besides (pane.ts _wvCollectionsViewGone). */
+    _wvLibraryViewUnloaded(win: WvViewWin | null, view: WvLibView | null) {
         try { if (view) delete view._wvViewWireTag; } catch (e) {}
+        try {
+            const lp = live();
+            if (lp && win && view) lp._wvCollectionsViewGone(win, view);
+        }
+        catch (e) { Zotero.debug("[Weavero] _wvLibraryViewUnloaded err: " + e); }
     }
 
     /** Run `fn(livePlugin)` once main window `win` has BOTH pane views.

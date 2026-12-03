@@ -1,4 +1,4 @@
-/* global describe, it, before, after, afterEach, assert, Zotero, wvT */
+/* global describe, it, before, after, afterEach, assert, Zotero, Services, wvT */
 
 // zotero#6035 (native multiple windows and library tabs): a Zotero with
 // `Zotero.Prefs.setForWindow` brings its own windows, and Weavero's stand down
@@ -477,6 +477,63 @@ describe("Weavero — native windows (zotero#6035)", () => {
             const want = asked();
             const ok = await wvT.waitFor(() => !missingWiring(w).some((k) => want.includes(k)), 10000);
             assert.ok(ok, "missing: " + missingWiring(w).filter((k) => want.includes(k)).join("; "));
+        });
+
+        // A window's only library tab closed, then a new one: no view was left, so Zotero
+        // gives the new one the plain ids again (libraryView.js init). The marks on the
+        // document said "wired", and the listeners were the closed tab's: no gestures, no
+        // search toggle, and Ctrl+F clicked a button that was no longer there (2026-12-03).
+        it("a library tab opened after the last one closed has the collection gestures and the search toggle", async function () {
+            this.timeout(60000);
+            const w = await wvT.openMainWindow();
+            try {
+                const d = w.document, T = w.Zotero_Tabs, ZP = w.ZoteroPane;
+                const on = (target, fn) => [...Services.els.getListenerInfoFor(target)].some((l) => l.listenerObject === fn);
+                const first = ZP.libraryView;
+                assert.ok(await wvT.waitFor(() => d._wvCollTreeGestures && d._wvCollSearchKeyHandler, 10000), "fixture: the first tab is wired");
+                const pane1 = first.getElement("zotero-collections-pane");
+                const press1 = d._wvCollTreeGestures.onRightDown, key1 = d._wvCollSearchKeyHandler;
+                assert.isTrue(on(pane1, press1), "fixture: the first tab's press listener");
+                await Zotero.Reader.open(att.id, null, /** @type {any} */ ({ window: w }));
+                assert.ok(await wvT.waitFor(() => Zotero.Reader._readers.find((x) => x.itemID === att.id && x._window === w), 10000), "fixture: a document keeps the window");
+                for (const t of T._tabs.filter((x) => x.type.startsWith("library"))) T.close(t.id);
+                assert.ok(await wvT.waitFor(() => !ZP.libraryViews.length && !pane1.isConnected, 8000), "no library view left");
+                if (lib.wvLibraryViewHooks()) {
+                    assert.isFalse(on(pane1, press1), "11.0-beta.7+: the press listener went with the view");
+                    assert.isFalse(on(w, key1), "and the window's Ctrl+F listener");
+                    assert.isNotOk(d._wvCollTreeWired || d._wvCollSearchWired, "and the marks");
+                }
+                ZP.newLibraryTab();
+                const view = await wvT.waitFor(() => (ZP.libraryView && ZP.libraryView.loaded ? ZP.libraryView : null), 15000);
+                assert.ok(view && view !== first, "a new library view");
+                const pane = view.getElement("zotero-collections-pane");
+                assert.strictEqual(pane.id, "zotero-collections-pane", "fixture: the plain ids again");
+                const wired = await wvT.waitFor(() => d._wvCollTreeGestures && d._wvCollTreeGestures.onRightDown !== press1
+                    && on(pane, d._wvCollTreeGestures.onRightDown), 10000);
+                assert.ok(wired, "the gestures are on the new tab's pane");
+                assert.ok(await wvT.waitFor(() => d._wvCollSearchKeyHandler && d._wvCollSearchKeyHandler !== key1, 5000), "a new Ctrl+F listener");
+                assert.isFalse(on(pane1, press1) || on(w, key1), "the closed tab's listeners are off");
+                assert.ok(on(w, d._wvCollSearchKeyHandler), "the new one is on");
+                // Ctrl+F itself, as collections-pane-toggle.spec.js does it.
+                const field = view.getElement("zotero-collections-search"), sbtn = view.getElement("zotero-tb-collections-search");
+                view.getElement(view.collectionsView.id).focus();
+                assert.isTrue(pane.contains(d.activeElement), "fixture: the focus in the collections pane");
+                const e = { key: "f", ctrlKey: !Zotero.isMac, metaKey: !!Zotero.isMac, shiftKey: false, altKey: false, prevented: 0, preventDefault() { this.prevented++; }, stopPropagation() {} };
+                d._wvCollSearchKeyHandler(e);
+                assert.strictEqual(e.prevented, 1, "Weavero's");
+                assert.ok(await wvT.waitFor(() => field.classList.contains("visible") && sbtn.getAttribute("open") === "true", 3000), "the box opens, the magnifier pressed");
+                await wvT.sleep(400);   // fixed-wait: Zotero enables and focuses the box 250 ms after it opens
+                sbtn.click();
+                assert.ok(await wvT.waitFor(() => !field.classList.contains("visible"), 3000), "a second click closes it");
+                // The rest of the view's wiring is there too.
+                const want = asked();
+                const ok = await wvT.waitFor(() => !missingWiring(w).some((k) => want.includes(k)), 10000);
+                assert.ok(ok, "missing: " + missingWiring(w).filter((k) => want.includes(k)).join("; "));
+            }
+            finally {
+                w.close();
+                await wvT.waitFor(() => w.closed, 8000);
+            }
         });
 
         // WV-TEMP-134330 on 11.0-beta.7: wired at onMainWindowLoad, before any view, it took

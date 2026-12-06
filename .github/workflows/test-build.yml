@@ -128,7 +128,7 @@ jobs:
       issues: write       # the comment on the issue
 
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: hand-out
           path: ${{ runner.temp }}/hand-out

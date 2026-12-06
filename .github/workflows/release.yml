@@ -7,7 +7,8 @@ name: Release
 #
 # To cut a public release (the maintainer's /release skill, step 5):
 #   1. Push main: test.yml runs the suite on Ubuntu, Windows and macOS,
-#      each on Zotero stable and beta, for that commit.
+#      each on Zotero stable and beta, for that commit. A patch of an older
+#      release goes up on its maintenance branch `release-X.Y.x` instead.
 #   2. Once it is green, push the tag: `git push origin vX.Y.Z`
 #      (a tag push starts no workflow).
 #   3. Run this workflow on the tag (Actions → "Release" → "Run workflow",
@@ -96,22 +97,34 @@ jobs:
       - name: Type-check (regression gate)
         run: npm run typecheck
 
-      # The gate: test.yml green on this exact commit, from a PUSH to main
-      # (any attempt -- a rerun of a flaky job counts). A pull request's run
-      # does not count: it runs the pull request's own copy of test.yml.
+      # The gate: test.yml green on this exact commit, from a PUSH to main or
+      # to a maintenance line `release-X.Y.x` (MJT 2026-12-06, "Allow a 1.2.x
+      # branch": a patch of an older release once main carries the next
+      # minor's betas), any attempt -- a rerun of a flaky job counts -- and
+      # the commit still on that branch (fetch-depth 0 above fetched every
+      # branch). A pull request's run does not count: it runs the pull
+      # request's own copy of test.yml.
       - name: Require a green Test run on this commit
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha="$(git rev-parse HEAD)"
-          result="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$sha" --event push --branch main --limit 20 \
-            --json conclusion,status --jq '[.[] | select(.status == "completed") | .conclusion] | if index("success") then "success" else (.[0] // "none") end')"
-          echo "test.yml on $sha: $result"
-          if [ "$result" != "success" ]; then
-            echo "::error::test.yml has no green push run on main for $sha (got: $result). Push main, wait for Test to pass, then run this workflow."
+          runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$sha" --event push --limit 50 \
+            --json conclusion,status,headBranch \
+            --jq '.[] | select(.status == "completed") | select(.headBranch | test("^(main|release-[0-9]+\\.[0-9]+\\.x)$")) | "\(.headBranch) \(.conclusion)"')"
+          echo "test.yml push runs on $sha (branch, conclusion):"
+          echo "${runs:-  none}"
+          ok=""
+          for b in $(printf '%s\n' "$runs" | awk '$2 == "success" { print $1 }' | sort -u); do
+            if git merge-base --is-ancestor "$sha" "refs/remotes/origin/$b"; then ok="$b"; break; fi
+            echo "::warning::test.yml passed on $b, but $sha is no longer on origin/$b"
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::test.yml has no green push run on main or a release-X.Y.x branch holding $sha. Push the branch, wait for Test to pass, then run this workflow."
             exit 1
           fi
+          echo "test.yml on $sha: success (push to $ok, the commit is on origin/$ok)"
 
       - name: The tag names package.json's version
         id: version

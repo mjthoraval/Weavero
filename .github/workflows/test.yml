@@ -16,8 +16,12 @@ on:
   # release.yml checks that run instead of starting another (2026-11-03).
   # A push that changes only documentation starts no run (a release bump
   # touches package.json, so the release gate still finds its run).
+  # Also a maintenance line, `release-X.Y.x` (MJT 2026-12-06, "Allow a 1.2.x
+  # branch"): a patch of an older release when main has moved on to the
+  # next minor's betas. GitHub reads this trigger from the PUSHED commit's
+  # own test.yml, so the maintenance branch must carry this line too.
   push:
-    branches: [main]
+    branches: [main, "release-*.x"]
     paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
     branches: [main]

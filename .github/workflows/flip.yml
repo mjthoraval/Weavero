@@ -8,6 +8,8 @@ name: Switch on
 # for a release, update.json) for the XPI that is on the release -- its own
 # sha512, not a rebuild's -- and replaces them on the rolling `release` tag.
 # To stop a bad release spreading, run it on the previous good tag.
+# A release lower than the beta on update-beta.json (a `release-X.Y.x`
+# patch) writes update.json only, unless `force_beta` is ticked (2026-12-06).
 #
 # Two jobs (2026-11-22): `manifests` runs the repository's script with a
 # read-only token and hands the two files on; `replace` holds the write
@@ -24,6 +26,11 @@ on:
         description: "Optional: declare this version compatible up to N.* (e.g. 11.*; N.0.* also accepted) once Zotero N is feature-frozen and tested, without a new release. Empty = the XPI's own range."
         required: false
         default: ""
+      force_beta:
+        description: "Write update-beta.json even when it offers a higher version than this release (only to withdraw a bad beta by offering the last release). Off: a lower release, e.g. a 1.2.x patch under 1.3.0 betas, leaves update-beta.json alone."
+        type: boolean
+        required: false
+        default: false
 
 # Nothing unless a job asks for it.
 permissions: {}
@@ -78,11 +85,28 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern weavero.xpi --dir "$RUNNER_TEMP/flip"
           unzip -p "$RUNNER_TEMP/flip/weavero.xpi" manifest.json > "$RUNNER_TEMP/flip/manifest.json"
 
+      # The update-beta.json users read now: a release lower than the beta it
+      # offers must not replace it (ci/flip-manifest.mjs, which refuses a
+      # release when this file could not be read; a beta does not need it).
+      - name: Download the live update-beta.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/flip/live"
+          if gh release download release --repo "$GITHUB_REPOSITORY" --pattern update-beta.json --dir "$RUNNER_TEMP/flip/live"; then
+            cat "$RUNNER_TEMP/flip/live/update-beta.json"
+          else
+            echo "::warning::could not read update-beta.json on the release tag"
+          fi
+
       - name: Write the manifests for it
         shell: bash
         env:
           TAG: ${{ github.event.inputs.tag }}
           MAX_VERSION: ${{ github.event.inputs.max_version }}
+          CURRENT_BETA: ${{ runner.temp }}/flip/live/update-beta.json
+          FORCE_BETA: ${{ inputs.force_beta }}
         run: node ci/flip-manifest.mjs "$RUNNER_TEMP/flip/weavero.xpi" "$RUNNER_TEMP/flip/manifest.json" "$TAG" "$RUNNER_TEMP/flip/out"
 
       - uses: actions/upload-artifact@v7

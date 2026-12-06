@@ -156,6 +156,23 @@ name to a Zotero object, window, or document.
   exist first. A wire that needs the table waits for it instead of returning:
   title lines stayed off in a new window in 2 runs of 3 (`iv=true tree=false`,
   2026-11-05, `_wvApplyTitleLines`).
+  On 11.0-beta.7+ (zotero#6101) the hook comes before the window has ANY
+  library view -- elements, trees, the search row class -- and Zotero never
+  calls it again; each view is announced by `onLibraryViewLoad`, where the
+  table runs its `views` and `perView` entries only. An entry that reads a
+  view's elements and returns without them carries one of the two marks
+  (`perView` keeps Zotero 10's timing). And "the library view, else
+  ZoteroPane" is no fallback on a Zotero with its own windows: ZoteroPane's
+  method only forwards, so a wrap there does nothing and the teardown, which
+  looks at the view, leaves it. Found 2026-12-03: no filter in any window
+  opened there; guard `test/native-windows.spec.js` ("gets what Weavero puts
+  in a view").
+  A "wired" mark for something that sits on ONE view never lives on the window
+  or the document alone: the window's last library tab closes, the next one
+  takes the same plain ids, and the mark says "wired" about elements that are
+  gone (a Ctrl+F that clicked a removed button, 2026-12-03). Keep the element
+  beside the undo and compare (pane.ts `wvViewUndoStale`), and undo at
+  onLibraryViewUnload; same guard file, "opened after the last one closed".
 - PER-MAIN-WINDOW wiring is ONE ordered table, `WV_MAIN_WIRES` in
   `src/modules/window-wiring.ts`: onMainWindowLoad runs every entry, init
   runs the `on: "both"` ones for the window already open. A new step goes

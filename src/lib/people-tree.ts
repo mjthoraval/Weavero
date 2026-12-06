@@ -87,19 +87,32 @@ export function wvLtWhen(e: { type: WvLtType; years?: string; end?: boolean }): 
  *  links that share a path were drawn on top of each other): in the order
  *  given, each at its anchor, else moved a line away from its edge's end -- down
  *  under a mentor (`dir` 1), up above a trainee (-1) -- until it overlaps no
- *  label placed before (at most 12 lines). The widths are estimated from the
- *  text (`charW` per character): no layout is read. A line is 15 px: a
- *  10.5-px label's box is about 14 px high (its ascent and descent). */
-export function wvLtPlaceLabels(items: Array<{ x: number; y: number; text: string; dir: 1 | -1 }>, line = 15, charW = 5.9): Array<{ x: number; y: number }> {
+ *  label placed before (at most 12 lines).
+ *  The sizes are MEASURED by the caller where it can (item M, 2026-12-02): an
+ *  item's `w` is its drawn width, and `m` the drawn line -- `top` and `bottom`
+ *  the most any label reaches above and below its baseline, `line` the step
+ *  (people-lineage.ts reads them with getBBox). The labels are in the system's
+ *  font (`font: message-box`), whose metrics differ by platform: the fixed
+ *  estimate -- 5.9 px per character, a 15-px line, the box 13 px above the
+ *  baseline and 2 below -- let "PhD 1992 · Postdoc 1993–1995" run over "PhD
+ *  1985" on Linux (test/people-page.spec.js). The estimate stays for what
+ *  is not measured: a tree drawn while its tab is hidden, the SVG export. */
+export interface WvLtLabelMetrics { line: number; top: number; bottom: number; charW: number }
+export function wvLtPlaceLabels(items: Array<{ x: number; y: number; text: string; dir: 1 | -1; w?: number }>, m?: Partial<WvLtLabelMetrics> | number, charW?: number): Array<{ x: number; y: number }> {
+    const o: Partial<WvLtLabelMetrics> = typeof m === "number" ? { line: m, charW } : (m || {});
+    const line = o.line && o.line > 0 ? o.line : 15;
+    const top = o.top && o.top > 0 ? o.top : line - 2;
+    const bottom = o.bottom != null && o.bottom >= 0 ? o.bottom : 2;
+    const cw = o.charW && o.charW > 0 ? o.charW : 5.9;
     const boxes: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
-    const hits = (b: { x0: number; x1: number; y0: number; y1: number }) => boxes.some((o) => b.x0 < o.x1 && o.x0 < b.x1 && b.y0 < o.y1 && o.y0 < b.y1);
+    const hits = (b: { x0: number; x1: number; y0: number; y1: number }) => boxes.some((q) => b.x0 < q.x1 && q.x0 < b.x1 && b.y0 < q.y1 && q.y0 < b.y1);
     return items.map((it) => {
-        const w = Math.max(1, String(it.text || "").length) * charW;
+        const w = it.w && it.w > 0 ? it.w : Math.max(1, String(it.text || "").length) * cw;
         let y = it.y;
-        let box = { x0: it.x, x1: it.x + w, y0: y - line + 2, y1: y + 2 };
+        let box = { x0: it.x, x1: it.x + w, y0: y - top, y1: y + bottom };
         for (let n = 0; n < 12 && hits(box); n++) {
             y += it.dir * line;
-            box = { x0: it.x, x1: it.x + w, y0: y - line + 2, y1: y + 2 };
+            box = { x0: it.x, x1: it.x + w, y0: y - top, y1: y + bottom };
         }
         boxes.push(box);
         return { x: it.x, y };

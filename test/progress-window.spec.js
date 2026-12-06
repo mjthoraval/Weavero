@@ -120,6 +120,7 @@ describe("Weavero — the progress window has real minimize and maximize buttons
         await withPref(false, async () => {
             const { pw } = await openQueue();
             assert.isTrue(isDialog(pw), "Zotero's dialog");
+            assert.isTrue(isNative(pw.focus), "its own focus: nothing of Weavero's on a window it did not open");
             const n = native(pw);
             if (n) {
                 assert.isFalse(n.min, "no minimize button (Windows)");
@@ -128,7 +129,14 @@ describe("Weavero — the progress window has real minimize and maximize buttons
         });
     });
 
-    it("its own Minimize button minimizes it to the taskbar and the work window stays open; Zotero showing the queue again brings it back", async function () {
+    const maximized = (pw) => pw.windowState === pw.STATE_MAXIMIZED;
+    // The window's listeners for its size mode (Weavero's follows the mode the window had
+    // before it was minimized).
+    const modeListeners = (pw) => [...(Services.els.getListenerInfoFor(pw) || [])].filter((li) => li.type === "sizemodechange").length;
+
+    // The title keeps its first words: the allow-list entry for a runner that cannot minimize
+    // (test/000-helpers.spec.js) matches them.
+    it("its own Minimize button minimizes it to the taskbar and the work window stays open; Zotero showing the queue again brings it back, maximized when it was maximized", async function () {
         await withPref(true, async () => {
             const { d, pw } = await openQueue();
             pw.document.getElementById("minimize-button").click();
@@ -148,10 +156,46 @@ describe("Weavero — the progress window has real minimize and maximize buttons
             assert.isFalse(pw.closed, "the window stays open");
             assert.isTrue(minimized(pw), "minimized");
             assert.isTrue(d.isOpen(), "Zotero still holds its window");
-            // Find Full Text again on more items: Zotero's open() focuses the window it has.
-            d.open();
-            const back = await wvT.waitFor(() => !minimized(pw), 10000);
-            assert.isOk(back, "restored when Zotero brings it forward");
+            // Find Full Text again on more items: Zotero's open() focuses the window it has, and
+            // whether a focus() un-minimizes is each widget's own business (Windows and macOS: yes;
+            // a headless Gecko: no) -- Weavero's layer on the window's focus restores it first (the
+            // Linux headless gate of 1.3.0-dev.118: it stayed minimized). The window's own
+            // restore() is counted: on Windows the window comes back with or without the layer,
+            // the count says by whom.
+            let restores = 0;
+            const restore = pw.restore;
+            pw.restore = function (...args) { restores++; return restore.apply(pw, args); };
+            try {
+                d.open();
+                const back = await wvT.waitFor(() => !minimized(pw), 10000);
+                assert.isOk(back, "restored when Zotero brings it forward");
+            }
+            finally { pw.restore = restore; }   // put back, never deleted: a window's operations are its own properties
+            assert.strictEqual(restores, 1, "restored by Weavero's layer on the window's focus, before Zotero's focus ran");
+            // A window that was MAXIMIZED when it was minimized comes back maximized.
+            // restore() is not "un-minimize" but "the normal size mode": on macOS it un-zooms a
+            // zoomed window and on GTK, after a title-bar minimize, it un-maximizes -- where
+            // Zotero's own focus() never did (review of green118, 2026-12-02; the headless
+            // widget goes to its normal mode too, so this was red there). The layer asks
+            // maximize() instead. What it asks is recorded: on Windows a restore() also ends
+            // maximized (SW_RESTORE of a window minimized from its maximized state), and only
+            // the record tells the two apart.
+            pw.maximize();
+            assert.isOk(await wvT.waitFor(() => maximized(pw), 10000), "the window maximizes (windowState " + pw.windowState + ")");
+            pw.document.getElementById("minimize-button").click();
+            assert.isOk(await wvT.waitFor(() => minimized(pw), 10000), "minimized again, from its maximized state (windowState " + pw.windowState + ")");
+            assert.isFalse(pw.closed, "and still open");
+            const asked = [];
+            const maximize = pw.maximize;
+            pw.restore = function (...args) { asked.push("restore"); return restore.apply(pw, args); };
+            pw.maximize = function (...args) { asked.push("maximize"); return maximize.apply(pw, args); };
+            try {
+                d.open();
+                assert.isOk(await wvT.waitFor(() => !minimized(pw), 10000), "brought back from its maximized state too (windowState " + pw.windowState + ", asked: " + asked.join(", ") + ")");
+                assert.isOk(await wvT.waitFor(() => maximized(pw), 10000), "and maximized, as it was (windowState " + pw.windowState + ", maximized is " + pw.STATE_MAXIMIZED + "; asked: " + asked.join(", ") + ")");
+            }
+            finally { pw.restore = restore; pw.maximize = maximize; }   // put back, never deleted (as above)
+            assert.deepEqual(asked, ["maximize"], "asked back into its maximized mode, never into the normal one");
         });
     });
 
@@ -173,8 +217,14 @@ describe("Weavero — the progress window has real minimize and maximize buttons
             await withPref(true, async () => {
                 for (const w of mains) assert.isFalse(isNative(w.openDialog), "wired: " + w.location.href);
                 const { pw } = await openQueue();
+                assert.isFalse(isNative(pw.focus), "the window's focus carries the layer that restores a minimized window");
+                const followed = modeListeners(pw);
+                assert.isAtLeast(followed, 1, "the window's size mode is followed (what it was before a minimize)");
                 wv._wvProgressWindowTeardown();
                 for (const w of mains) assert.isTrue(isNative(w.openDialog), "Zotero's own openDialog again");
+                assert.isTrue(isNative(pw.focus), "the open window's own focus again");
+                assert.isUndefined(pw._wvWraps, "and no wrap table left on it");
+                assert.strictEqual(modeListeners(pw), followed - 1, "and its size mode no longer followed: the listener is given back");
                 pw.document.getElementById("minimize-button").click();
                 assert.isOk(await wvT.waitFor(() => pw.closed, 10000), "Zotero's Minimize: the window closes");
                 const second = await openQueue();

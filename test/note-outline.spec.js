@@ -199,7 +199,7 @@ describe("Weavero — note outline", function () {
         press("End");
         expect(active()).to.equal("Discussion");
         press("Enter");
-        const caretIn = Components.utils.waiveXrays(tab.f.contentWindow).eval(
+        const caretIn = wvT.pageEval(tab.f.contentWindow,
             "window._currentEditorInstance._editorCore.view.state.selection.$head.parent.textContent");
         expect(caretIn, "the caret sits in that heading").to.equal("Discussion");
         press("Escape");   // back to the note: must not throw
@@ -243,9 +243,8 @@ describe("Weavero — note outline", function () {
         expect(rows(tab.ne).length, "Delete removes nothing").to.equal(5);
         expect(/** @type {any} */ (Zotero.Items.get(note.id)).getNote()).to.include("<h3>Detail</h3>");
         // Ctrl+Z / Ctrl+Y from the outline leave the note alone.
-        const pw = Components.utils.waiveXrays(tab.f.contentWindow);
-        const text = () => String(pw.eval("window._currentEditorInstance._editorCore.view.state.doc.textContent"));
-        pw.eval("(function () { const v = window._currentEditorInstance._editorCore.view;"
+        const text = () => String(wvT.pageEval(tab.f.contentWindow, "window._currentEditorInstance._editorCore.view.state.doc.textContent"));
+        wvT.pageEval(tab.f.contentWindow, "(function () { const v = window._currentEditorInstance._editorCore.view;"
             + " v.dispatch(v.state.tr.insertText(' WVKEEP', v.state.doc.content.size - 1)); })()");
         list.focus();
         press("z", ctrl);

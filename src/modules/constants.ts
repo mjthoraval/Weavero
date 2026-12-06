@@ -1015,16 +1015,27 @@ export const PLUGIN_CSS = [
     "  color: currentColor; opacity: 0.45;",
     "  margin: 0 2px;",
     "}",
-    // Two numbers: no dead gap between the links. Each link's padding
-    // reaches under the "|" (0.2em covers half a bar in Segoe UI and
-    // DejaVu Sans alike), the bar's negative margins keep every glyph where
-    // it was, and the bar lets the pointer through. The hand and the click
-    // then run without a break across a cut cell's "1…" (MJT 2026-10-23:
-    // "The hand appears on the number and on the right side of the
-    // ellipsis, but not in between"). No :has() -- Zotero 7 is Firefox 115.
-    ".wv-tags-count-pair > .wv-tags-count-manual { padding-right: calc(2px + 0.2em); }",
-    ".wv-tags-count-pair > .wv-tags-count-auto { padding-left: calc(2px + 0.2em); }",
-    ".wv-tags-count-pair > .wv-tags-count-sep { margin: 0 -0.2em; pointer-events: none; }",
+    // Two numbers: no dead gap between the links, WHATEVER THE FONT. The
+    // cell's bar is drawn inside the automatic number's own box (its
+    // ::before, the same glyph where the "|" element stood: 2 px after the
+    // manual number, 2 px before the automatic one; 0.85 x 0.53 = the
+    // element's 0.45 opacity), so the two links' boxes are neighbours on the
+    // line and meet by construction, neither over the other's digits. The
+    // hand and the click then run without a break across a cut cell's "1…"
+    // (MJT 2026-10-23: "The hand appears on the number and on the right
+    // side of the ellipsis, but not in between"). The "|" element stays in
+    // the cell, not drawn: the cell's text and its tooltip (count-popups.ts
+    // tipRender copies the children) read it. An inline-block, so the
+    // link's hover underline stops at the number.
+    // NEVER a reach in em under the bar again: until 1.3.0-dev.118 each link
+    // reached 0.2em under a bar taken to be at most 0.4em wide (Segoe UI
+    // 0.24em, DejaVu Sans 0.34em); under a font with a 0.55-em bar (the
+    // Linux headless runner's sans-serif) 2 px in the middle had no hand and
+    // a click there selected the row (count-popups.spec.js "the hand runs
+    // without a break", [13], 2026-12-02). No :has() -- Zotero 7 is Firefox 115.
+    ".wv-tags-count-pair > .wv-tags-count-manual { padding-inline-end: 2px; }",
+    ".wv-tags-count-pair > .wv-tags-count-sep { display: none; }",
+    ".wv-tags-count-pair > .wv-tags-count-auto::before { content: '|'; display: inline-block; margin-inline-end: 2px; opacity: 0.53; }",
     // Column-header icons need three things to render properly:
     //   1. `-moz-context-properties: fill, fill-opacity, stroke,
     //      stroke-opacity` so the SVG's `context-fill` /

@@ -339,6 +339,22 @@ describe("Weavero — clickable column counts open a popup of what was counted",
                 if (!l || win.getComputedStyle(e).cursor !== "pointer") dead.push(x);
             }
             assert.deepEqual(dead, [], "every x between the numbers hits a number");
+            // And each number's own digits are its own link's (1.3.0-dev.118: the two hit
+            // areas were made to meet whatever the font -- neither may cover the other's
+            // digits). The digits' box is the link's text, without its padding or its bar.
+            const stolen = [];
+            for (const link of links) {
+                const r = doc.createRange();
+                r.selectNodeContents(link);
+                const d = r.getBoundingClientRect();
+                assert.isAbove(d.width, 0, "the digits of " + link.dataset.wvCount + " have a box");
+                for (const x of [d.left + 0.5, d.left + d.width / 2, d.right - 0.5]) {
+                    const e = /** @type {any} */ (doc.elementFromPoint(x, y));
+                    const l = e && e.closest && e.closest(".wv-col-count");
+                    if (l !== link) stolen.push(link.dataset.wvCount + " at x=" + x.toFixed(1) + " hits " + (l ? l.dataset.wvCount : "no link"));
+                }
+            }
+            assert.deepEqual(stolen, [], "each number's own digits hit its own link");
         }
         finally { cell.remove(); }
     });

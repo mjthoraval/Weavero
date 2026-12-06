@@ -30,7 +30,7 @@ import { wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderNa
     wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkSha256, wvBkSha256Sync, wvBkUtf8, wvBkFromUtf8,
     WV_BK_SCHEMA, WV_BK_FILE_CAP, WV_BK_TOTAL_CAP, WV_BK_KEEP_OTHER } from "./lib/backup";
 import { backupsMethods, wvBkPrefsSnapshot, wvBkPrefsApply } from "./modules/backups";
-import { wvLibraryTabPinned, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs, wvViewEl, wvViewEls, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvStoredFromSaved, wvFirstDocTab, wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvWindowArgs, wvAdvSearchWindowArgs, wvAdvSearchGeometry, wvOpenLibraryView, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvSelectLibraryTab, wvGeomToPane, wvTransferItemIDs, wvWinType } from "./lib/windows";
+import { wvLibraryTabPinned, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs, wvViewEl, wvViewEls, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvStoredFromSaved, wvFirstDocTab, wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvLibraryViewHooks, wvWindowArgs, wvAdvSearchWindowArgs, wvAdvSearchGeometry, wvOpenLibraryView, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvSelectLibraryTab, wvGeomToPane, wvTransferItemIDs, wvWinType } from "./lib/windows";
 import { wvAccel, wvAccelAny, wvOpenWhere } from "./lib/keys";
 import { wvCloneFor } from "./lib/xray";
 import { wvMenuItem, wvMenuSeparator, wvMenuItemByLabel } from "./lib/menu";
@@ -42,7 +42,7 @@ import { wvAltReveal, wvMenubarSafeBefore } from "./lib/menubar";
 
 /** The shared helpers, published as `Zotero.Weavero.lib` so the suite can
  *  exercise them directly (they are bundled, not otherwise reachable). */
-const WV_LIB = { wvCiteZonesPlan, wvLivePlugin, wvLibraryTabPinned, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs, wvViewEl, wvViewEls, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvViewIdsCss, wvStoredFromSaved, wvFirstDocTab, wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvWindowArgs, wvAdvSearchWindowArgs, wvAdvSearchGeometry, wvOpenLibraryView, wvPaneSizesRead, wvPaneSizesWrite, wvSelectLibraryTab, wvPlanWindowTransfer, wvGeomToPane, wvTransferItemIDs, wvWinType, wvIsTextEntry, wvAccel, wvAccelAny, wvOpenWhere, wvCloneFor, wvMenuItem, wvMenuSeparator, wvMenuItemByLabel, wvStr, wvAttr, wvL10n, wvL10nStub, wvFtlEnsure, wvDataLabel, wvZoteroLabel, wvZoteroText, wvSvgEl, WV_SVG_NS,
+const WV_LIB = { wvCiteZonesPlan, wvLivePlugin, wvLibraryTabPinned, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs, wvViewEl, wvViewEls, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvViewIdsCss, wvStoredFromSaved, wvFirstDocTab, wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvLibraryViewHooks, wvWindowArgs, wvAdvSearchWindowArgs, wvAdvSearchGeometry, wvOpenLibraryView, wvPaneSizesRead, wvPaneSizesWrite, wvSelectLibraryTab, wvPlanWindowTransfer, wvGeomToPane, wvTransferItemIDs, wvWinType, wvIsTextEntry, wvAccel, wvAccelAny, wvOpenWhere, wvCloneFor, wvMenuItem, wvMenuSeparator, wvMenuItemByLabel, wvStr, wvAttr, wvL10n, wvL10nStub, wvFtlEnsure, wvDataLabel, wvZoteroLabel, wvZoteroText, wvSvgEl, WV_SVG_NS,
     WV_LINK_CHAIN_PATHS, WV_BACKLINK_ARROW_PATH, WV_OUTLINK_ARROW_PATH, WV_LOOPLINK_ARROW_PATH, WV_BROKENLINK_MARK_PATH, WV_ZLINK_KIND_PATH, WV_CITE_KIND_PATH, WV_REF_MARK_TIGHT_VIEWBOX, WV_EXTLINK_PATHS, WV_LINK_MENU_ICON, wvLinkGlyphEl, wvLinkGlyphMarkup, wvLinkGlyphUri, wvHtmlEl, WV_XHTML_NS, WV_LINK_PALETTE, wvLinkVars, wvLinkColor, wvLinkClassRules, wvOutsideClick, wvReachableDocs, wvDismissOff, wvAltReveal, wvMenubarSafeBefore, wvTimeout, wvClearTimeout, wvSleep, wvInjectStyle, wvRemoveStyle, wvFilterTileRules, wvWrap, wvUnwrap, wvWrapLayers, wvWrapSettle,
     wvWhenWindowLoaded, wvBoolAttrOn, wvReaderMenuEvent, wvWithin, wvPlaceOnPages,
     wvListen, wvUnlisten, wvUnlistenAll, wvListenKeys, wvListenRegistry,
@@ -4060,15 +4060,36 @@ class WeaveroPlugin {
      *  load, so that window's real close comes later as its own `unload`, and
      *  the teardown waits for it. Until 1.0.5-dev.6 the open window was torn
      *  down (alignment review 2026-11-11, checked live on 11.0-beta.4: its
-     *  tab-bar observer was gone). Guard: test/native-windows.spec.js. */
+     *  tab-bar observer was gone). Guard: test/native-windows.spec.js.
+     *  Zotero 11.0-beta.7 and later (zotero#6101, `wvLibraryViewHooks`): the hook
+     *  comes at the window's close only, synchronously inside ZoteroPane.destroy(),
+     *  and `closed` may still read false there; a watch armed then would wait for
+     *  an `unload` already being dispatched and the teardown would never run. The
+     *  teardown runs at once there. */
     onMainWindowUnload(_window) {
         try {
-            if (_window && !_window.closed && wvNativeWindows() && !(this as any)._wvDestroyed) {
+            if (_window && !_window.closed && wvNativeWindows() && !wvLibraryViewHooks() && !(this as any)._wvDestroyed) {
                 this._wvWatchMainWindowClose(_window);
                 return;
             }
         } catch (e) {}
         this._wvMainWindowTeardown(_window);
+    }
+
+    /** Zotero 11.0-beta.7+ (zotero#6101): a library view of `_window` has loaded
+     *  (libraryView.js load, the trees and the tag selector up). The table's per-view
+     *  entries wire it (window-wiring.ts _wvLibraryViewLoaded); on that Zotero
+     *  onMainWindowLoad comes before any view, so this is where its `views` entries
+     *  run. */
+    onLibraryViewLoad(_window, libraryView) {
+        try { this._wvLibraryViewLoaded(_window, libraryView); }
+        catch (e) { Zotero.debug("[Weavero] onLibraryViewLoad err: " + ((e as Error | null)?.message ?? "?")); }
+    }
+
+    /** A library view of `_window` goes (its tab closed, or the window closing). */
+    onLibraryViewUnload(_window, libraryView) {
+        try { this._wvLibraryViewUnloaded(_window, libraryView); }
+        catch (e) { Zotero.debug("[Weavero] onLibraryViewUnload err: " + ((e as Error | null)?.message ?? "?")); }
     }
 
     /** Tear main window `_window` down at its own `unload`. For a window that
@@ -4124,6 +4145,9 @@ class WeaveroPlugin {
         // The split follow's previews: their readers' pref observers are Zotero's,
         // global, and would keep the closed window (tab-split-follow.ts).
         try { (this as any)._wvSplitFollowReleaseWindow(_window); } catch (e) {}
+        // The References section's library-pane contexts name their window
+        // (refs.ts _wvRefsLibForgetWindow).
+        try { (this as any)._wvRefsLibForgetWindow(_window); } catch (e) {}
         // The theme watch, if it is on this window: onto another open one.
         try {
             if ((this as any)._uiThemeWin === _window) {
@@ -5716,6 +5740,16 @@ Zotero.Weavero = {
             if (!_Weavero) return;
             try { _Weavero.onMainWindowUnload(window); }
             catch (e) { Zotero.debug("[Weavero] onMainWindowUnload error: " + e); }
+        },
+        onLibraryViewLoad(window, libraryView) {
+            if (!_Weavero) return;
+            try { _Weavero.onLibraryViewLoad(window, libraryView); }
+            catch (e) { Zotero.debug("[Weavero] onLibraryViewLoad error: " + ((e as Error | null)?.message ?? "?")); }
+        },
+        onLibraryViewUnload(window, libraryView) {
+            if (!_Weavero) return;
+            try { _Weavero.onLibraryViewUnload(window, libraryView); }
+            catch (e) { Zotero.debug("[Weavero] onLibraryViewUnload error: " + ((e as Error | null)?.message ?? "?")); }
         },
     },
 };

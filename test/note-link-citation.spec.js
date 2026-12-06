@@ -254,7 +254,7 @@ describe("Weavero — citations after Zotero links in a note", function () {
         const v = ed.wj._currentEditorInstance._editorCore.view;
         const before = v.state.doc.toJSON();
         const P = (t) => '<p>Batch ' + t + ' <a href="' + sel(P2.key) + '">jones ' + t + "</a></p>";
-        Components.utils.waiveXrays(ed.f.contentWindow).eval(
+        wvT.pageEval(ed.f.contentWindow,
             "(function () { const c = window._currentEditorInstance._editorCore; c.insertHTML(c.view.state.doc.content.size - 1, "
             + JSON.stringify(P("one") + P("two")) + "); })()");
         expect(await wvT.waitFor(() => (linkByText("jones two") ? true : null), 5000), "two fresh links").to.equal(true);
@@ -285,9 +285,8 @@ describe("Weavero — citations after Zotero links in a note", function () {
     });
 
     it("the links in a selection", async function () {
-        const W = Components.utils.waiveXrays(ed.f.contentWindow);
         // Select from the start of "Batch one" to the end of "Batch two".
-        const n = W.eval("(function () { const v = window._currentEditorInstance._editorCore.view; let a = -1, b = -1;"
+        const n = wvT.pageEval(ed.f.contentWindow, "(function () { const v = window._currentEditorInstance._editorCore.view; let a = -1, b = -1;"
             + " v.state.doc.descendants((nd, p) => { if (nd.isText && nd.text.startsWith('Batch one')) a = p; if (nd.isText && nd.text === 'jones two') b = p + nd.nodeSize; });"
             + " v.dispatch(v.state.tr.setSelection(v.state.selection.constructor.create(v.state.doc, a, b))); return a > 0 && b > a; })()");
         expect(n, "selection set").to.equal(true);

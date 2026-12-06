@@ -1139,7 +1139,10 @@ describe("Weavero — Cited by", function () {
         // Budgets (ms): a slice of the works' computation at most the plan's 20 (best of two runs: a
         // GC may land in one); the drawing, a sanity bound for a loaded runner (measured on Zotero 11:
         // 5.1 ms for 50 rows, 13.5 ms for 100 more -- the citations log, M1).
-        const BUDGET = { slice: 20, worst: 20, build: 50, page: 60 };
+        // The slice on the Linux runner: 25 (MJT 2026-12-06, "Widen to 25 ms"). 16 runs on Zotero 10
+        // there: 1.3.0-beta.3 mean 17.12 ms (sd 4.97, max 24), beta.2 14.25 (sd 3.62, max 21, over
+        // 20 once too): a gap under one sd, the runner's noise, not a regression. Windows keeps 20.
+        const BUDGET = { slice: Services.appinfo.OS === "Linux" ? 25 : 20, worst: 20, build: 50, page: 60 };
         const C = await article({ title: "WV-TEST the most cited work of the stress fixture", date: "1990", _first: "Famous" });
         made.push(C);
         // The first rows are real papers (Zotero draws their icon and title); the others are in the indexes only.

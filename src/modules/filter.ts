@@ -6497,8 +6497,9 @@ class _FilterMixin {
 
     _setupItemsListFilterIn(win: any) {
         const doc = win.document;
-        // No library view: nothing to set up, and Zotero runs this again when one
-        // loads (the retry below would poll for the window's whole life).
+        // No library view: nothing to set up yet, and the wiring table runs this again
+        // when one loads (the entry is perView; the retry below would poll for the
+        // window's whole life).
         if (wvNativeWindows() && win.ZoteroPane && !win.ZoteroPane.libraryView) return;
         // The view holding the bar closed: the bar is still this window's.
         if (wvNativeWindows() && win._wvFilterBar && !win._wvFilterBar.isConnected) {
@@ -14430,6 +14431,10 @@ class _FilterMixin {
                 && wvViewEl(win.document, "zotero-item-pane");
             if (!pane || typeof pane.setItemPaneMessage !== "function") return;
             if (pane._wvCountWired === 1) return;
+            // One pane per window: the count is the window's items list's, and it goes
+            // into the message box found by its id, the first pane's. A further library
+            // tab's pane keeps Zotero's line alone (the table runs this for each view).
+            if (wvViewEls(win.document, "zotero-item-pane").some((p) => p !== pane && p._wvCountWired === 1)) return;
             // Re-wire cleanly across reloads rather than stacking wraps.
             if (pane._wvOrigSetItemPaneMessage) {
                 pane.setItemPaneMessage = pane._wvOrigSetItemPaneMessage;
@@ -14543,9 +14548,10 @@ class _FilterMixin {
 
     _wvUnwireItemCountBreakdown(win: any) {
         try {
+            // The pane wired, whichever library tab is in front now.
             const pane: any = win && win.document
-                && wvViewEl(win.document, "zotero-item-pane");
-            if (!pane || !pane._wvOrigSetItemPaneMessage) return;
+                && wvViewEls(win.document, "zotero-item-pane").find((p) => p._wvOrigSetItemPaneMessage);
+            if (!pane) return;
             // Drop the centring we applied to Zotero's own message box.
             try {
                 const box: any = win.document.getElementById(

@@ -250,7 +250,10 @@ describe("Weavero — a drop highlight left by a lost drag clears (WV-TEMP-13303
             sequences["dev.54: the next event lands on the item pane, no leave for the row"]();
             await wvT.waitFor(() => view._dropRow === null, 3000);
             // No native drag session in a test: the session closes 1.5 s after its last event.
-            await wvT.waitFor(() => (wv._wvDragRingSessions || []).length > before, 8000);
+            // Asserted: a ring that never closes (no drag service in a headless Gecko on GTK
+            // and "unknown" read as "a drag is on", 1.3.0-dev.118) says so, not "s is undefined".
+            assert.isOk(await wvT.waitFor(() => (wv._wvDragRingSessions || []).length > before, 8000),
+                "the ring closed a session (it closes once Gecko reports no drag session)");
             const s = wv._wvDragRingSessions[wv._wvDragRingSessions.length - 1];
             assert.deepEqual(s.trees.items.set, [row], "the row set");
             assert.isFalse(s.trees.items.leave, "no dragleave reached the items tree");
@@ -281,7 +284,8 @@ describe("Weavero — a drop highlight left by a lost drag clears (WV-TEMP-13303
             drag("dragenter", pane, null);                                  // Weavero clears here
             assert.isNull(view._dropRow);
             view.onDragLeave();                                              // the row's dragleave, as Gecko sends it next
-            await wvT.waitFor(() => (wv._wvDragRingSessions || []).length > 0, 8000);
+            assert.isOk(await wvT.waitFor(() => (wv._wvDragRingSessions || []).length > 0, 8000),
+                "the ring closed a session (it closes once Gecko reports no drag session)");
             const s = wv._wvDragRingSessions[wv._wvDragRingSessions.length - 1];
             assert.strictEqual(s.trees.items.clears.length, 1, "one clear: Zotero's attempt is a note on it, not a second clear");
             assert.match(s.trees.items.clears[0].late || "", /^zotero:row-dragleave@\d+ms$/);

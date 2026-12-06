@@ -1,4 +1,4 @@
-/* global describe, it, before, after, afterEach, assert, Zotero, wvT */
+/* global describe, it, before, after, afterEach, assert, Zotero, Services, wvT */
 
 // zotero#6035 (native multiple windows and library tabs): a Zotero with
 // `Zotero.Prefs.setForWindow` brings its own windows, and Weavero's stand down
@@ -382,8 +382,13 @@ describe("Weavero — native windows (zotero#6035)", () => {
         // 1.0.5-dev.6 Weavero tore that open window down: its tab-bar observer went, and
         // pins, group chips and split marks stopped there (alignment review 2026-11-11,
         // seen live on 11.0-beta.4).
+        // 11.0-beta.7 (zotero#6101): the unload hook comes at the window's real close
+        // only, inside ZoteroPane.destroy(); no hook at the last library tab's close, so
+        // no watch either -- a watch armed from inside destroy() would wait for an
+        // `unload` already being dispatched (index.ts onMainWindowUnload).
         it("closing a window's last library tab keeps Weavero's wiring; its real close tears it down", async function () {
             this.timeout(45000);
+            const viewHooks = lib.wvLibraryViewHooks();
             const w = await wvT.openMainWindow();
             const T = w.Zotero_Tabs;
             await Zotero.Reader.open(att.id, null, /** @type {any} */ ({ window: w }));
@@ -391,16 +396,211 @@ describe("Weavero — native windows (zotero#6035)", () => {
             assert.isOk(await wvT.waitFor(() => !!w._wvTabBarDecoMo, 8000), "fixture: the tab-bar observer");
             for (const t of T._tabs.filter(x => x.type.startsWith("library"))) T.close(t.id);
             await wvT.waitFor(() => !T._tabs.some(t => t.type.startsWith("library")), 5000);
-            await wvT.sleep(1500);   // Zotero calls the hook after an await
+            await wvT.sleep(1500);   // fixed-wait: betas 4-6 call the hook after an await
             assert.isFalse(w.closed, "the window stays, with its document");
             assert.isOk(w._wvTabBarDecoMo, "still wired");
-            assert.isOk(lib.wvListenKeys(w).some(k => k.key === "lazy:wvMainWindowCloseTeardown"), "its real close is watched");
+            const watched = lib.wvListenKeys(w).some(k => k.key === "lazy:wvMainWindowCloseTeardown");
+            if (viewHooks) assert.isFalse(watched, "11.0-beta.7+: no unload hook came, so no watch");
+            else assert.isTrue(watched, "betas 4-6: its real close is watched");
             w.close();
             await wvT.waitFor(() => w.closed, 8000);
             await wvT.sleep(300);
             let left = null;
             try { left = w._wvTabBarDecoMo || null; } catch (e) {}
             assert.isNotOk(left, "torn down at the real close");
+        });
+
+        // 11.0-beta.7 (zotero#6101): onMainWindowLoad comes before any library view, so
+        // the table's `views` entries were dropped there and only the 10-s poll after a
+        // tab switch made up for them (2026-12-03). The views are wired from
+        // onLibraryViewLoad now: with that poll stubbed out, a new window's first view
+        // and a further library tab's view are both wired.
+        it("a window's library views are wired when they load (onLibraryViewLoad), without the tab-switch poll", async function () {
+            this.timeout(60000);
+            if (!lib.wvLibraryViewHooks()) this.skip(); // version: onLibraryViewLoad is 11.0-beta.7's (zotero#6101)
+            const tag = wv._wvWireTag();
+            let w = null;
+            try {
+                await withStub(wv, "_wvLibraryViewSync", () => {}, async () => {
+                    w = await wvT.openMainWindow();
+                    assert.ok(w, "a new main window");
+                    const first = w.ZoteroPane.libraryView;
+                    assert.ok(await wvT.waitFor(() => first && first._wvViewWireTag === tag, 10000), "its first view, wired by the hook");
+                    const before = new Set(w.ZoteroPane.libraryViews);
+                    w.ZoteroPane.newLibraryTab();
+                    const view = await wvT.waitFor(() => w.ZoteroPane.libraryViews.find(v => !before.has(v) && v.loaded) || null, 15000);
+                    assert.ok(view, "a further library view, loaded");
+                    assert.ok(await wvT.waitFor(() => view._wvViewWireTag === tag, 10000), "wired by the hook too");
+                });
+            }
+            finally {
+                if (w) { w.close(); await wvT.waitFor(() => w.closed, 8000); }
+            }
+        });
+
+        // The table's entries that put something IN a library view, or read its elements:
+        // at 11.0-beta.7's onMainWindowLoad a new window has no view yet, and an entry
+        // marked neither `views` nor `perView` was never run again -- no filter bar, no
+        // filter button, no tree observer in any window opened there, and the six others
+        // below (2026-12-03). The test above reads the view's stamp only.
+        const viewWiring = (w) => {
+            const d = w.document, zp = w.ZoteroPane, v = zp.libraryView;
+            const toolbarBtn = d.getElementById("wv-bookmarks-toolbar-button");
+            return {
+                "the filter bar, in the view": !!d.getElementById("wv-filter-bar") && v.contains(d.getElementById("wv-filter-bar")),
+                "the filter button, in the view": !!d.getElementById("wv-filter-tb-button") && v.contains(d.getElementById("wv-filter-tb-button")),
+                "the filter's tree observer": !!w._wvFilterTreeObserver,
+                "the filter's view": w._wvFilterViewTab === v.tabID,
+                "the item count's breakdown": (v.getElement("zotero-item-pane") || {})._wvCountWired === 1,
+                "the collections tree's gestures": !!d._wvCollTreeWired,
+                "the collections search toggle": !!d._wvCollSearchWired,
+                "the drop on a library row": !!(zp.collectionsView && zp.collectionsView._wvOrigCanDropCheck),
+                "the bookmarks button": !wv._getEnableLibraryBookmarks() || !!(toolbarBtn && v.contains(toolbarBtn)),
+            };
+        };
+        const missingWiring = (w) => Object.entries(viewWiring(w)).filter(([, on]) => !on).map(([k]) => k);
+        /** What the main window has is what is asked of another one (a setting off, an
+         *  upstream fix in: not asked). */
+        const asked = () => Object.keys(viewWiring(win)).filter((k) => !missingWiring(win).includes(k));
+
+        it("a new window's library view gets what Weavero puts in a view: the filter, the gestures, the count", async function () {
+            this.timeout(60000);
+            for (const k of ["the filter bar, in the view", "the filter's tree observer", "the item count's breakdown", "the collections tree's gestures"]) {
+                assert.include(asked(), k, "fixture: the main window has it");
+            }
+            const w = await wvT.openMainWindow();
+            try {
+                const want = asked();
+                const ok = await wvT.waitFor(() => !missingWiring(w).some((k) => want.includes(k)), 10000);
+                assert.ok(ok, "missing: " + missingWiring(w).filter((k) => want.includes(k)).join("; "));
+            }
+            finally {
+                w.close();
+                await wvT.waitFor(() => w.closed, 8000);
+            }
+        });
+
+        it("the same in a window opened on a reader alone, once a library tab opens there", async function () {
+            this.timeout(60000);
+            const r = await wvT.openReaderTab(att.id);
+            const src = r._window;
+            src.Zotero_Tabs._onTabTearOff(r.tabID, 160, 160);
+            const w = await wvT.waitFor(() => (r._window !== src ? r._window : null), 15000);
+            assert.isOk(w, "a window with the reader alone");
+            assert.isNotOk(w.ZoteroPane.libraryView, "no library view yet");
+            await wvT.sleep(1500);   // fixed-wait: past the window's own wiring and its first retries
+            w.ZoteroPane.newLibraryTab();
+            assert.isOk(await wvT.waitFor(() => w.ZoteroPane.libraryView && w.ZoteroPane.libraryView.loaded, 15000), "a library view there");
+            const want = asked();
+            const ok = await wvT.waitFor(() => !missingWiring(w).some((k) => want.includes(k)), 10000);
+            assert.ok(ok, "missing: " + missingWiring(w).filter((k) => want.includes(k)).join("; "));
+        });
+
+        // A window's only library tab closed, then a new one: no view was left, so Zotero
+        // gives the new one the plain ids again (libraryView.js init). The marks on the
+        // document said "wired", and the listeners were the closed tab's: no gestures, no
+        // search toggle, and Ctrl+F clicked a button that was no longer there (2026-12-03).
+        it("a library tab opened after the last one closed has the collection gestures and the search toggle", async function () {
+            this.timeout(60000);
+            const w = await wvT.openMainWindow();
+            try {
+                const d = w.document, T = w.Zotero_Tabs, ZP = w.ZoteroPane;
+                const on = (target, fn) => [...Services.els.getListenerInfoFor(target)].some((l) => l.listenerObject === fn);
+                const first = ZP.libraryView;
+                assert.ok(await wvT.waitFor(() => d._wvCollTreeGestures && d._wvCollSearchKeyHandler, 10000), "fixture: the first tab is wired");
+                const pane1 = first.getElement("zotero-collections-pane");
+                const press1 = d._wvCollTreeGestures.onRightDown, key1 = d._wvCollSearchKeyHandler;
+                assert.isTrue(on(pane1, press1), "fixture: the first tab's press listener");
+                await Zotero.Reader.open(att.id, null, /** @type {any} */ ({ window: w }));
+                assert.ok(await wvT.waitFor(() => Zotero.Reader._readers.find((x) => x.itemID === att.id && x._window === w), 10000), "fixture: a document keeps the window");
+                for (const t of T._tabs.filter((x) => x.type.startsWith("library"))) T.close(t.id);
+                assert.ok(await wvT.waitFor(() => !ZP.libraryViews.length && !pane1.isConnected, 8000), "no library view left");
+                if (lib.wvLibraryViewHooks()) {
+                    assert.isFalse(on(pane1, press1), "11.0-beta.7+: the press listener went with the view");
+                    assert.isFalse(on(w, key1), "and the window's Ctrl+F listener");
+                    assert.isNotOk(d._wvCollTreeWired || d._wvCollSearchWired, "and the marks");
+                }
+                ZP.newLibraryTab();
+                const view = await wvT.waitFor(() => (ZP.libraryView && ZP.libraryView.loaded ? ZP.libraryView : null), 15000);
+                assert.ok(view && view !== first, "a new library view");
+                const pane = view.getElement("zotero-collections-pane");
+                assert.strictEqual(pane.id, "zotero-collections-pane", "fixture: the plain ids again");
+                const wired = await wvT.waitFor(() => d._wvCollTreeGestures && d._wvCollTreeGestures.onRightDown !== press1
+                    && on(pane, d._wvCollTreeGestures.onRightDown), 10000);
+                assert.ok(wired, "the gestures are on the new tab's pane");
+                assert.ok(await wvT.waitFor(() => d._wvCollSearchKeyHandler && d._wvCollSearchKeyHandler !== key1, 5000), "a new Ctrl+F listener");
+                assert.isFalse(on(pane1, press1) || on(w, key1), "the closed tab's listeners are off");
+                assert.ok(on(w, d._wvCollSearchKeyHandler), "the new one is on");
+                // Ctrl+F itself, as collections-pane-toggle.spec.js does it.
+                const field = view.getElement("zotero-collections-search"), sbtn = view.getElement("zotero-tb-collections-search");
+                view.getElement(view.collectionsView.id).focus();
+                assert.isTrue(pane.contains(d.activeElement), "fixture: the focus in the collections pane");
+                const e = { key: "f", ctrlKey: !Zotero.isMac, metaKey: !!Zotero.isMac, shiftKey: false, altKey: false, prevented: 0, preventDefault() { this.prevented++; }, stopPropagation() {} };
+                d._wvCollSearchKeyHandler(e);
+                assert.strictEqual(e.prevented, 1, "Weavero's");
+                assert.ok(await wvT.waitFor(() => field.classList.contains("visible") && sbtn.getAttribute("open") === "true", 3000), "the box opens, the magnifier pressed");
+                await wvT.sleep(400);   // fixed-wait: Zotero enables and focuses the box 250 ms after it opens
+                sbtn.click();
+                assert.ok(await wvT.waitFor(() => !field.classList.contains("visible"), 3000), "a second click closes it");
+                // The rest of the view's wiring is there too.
+                const want = asked();
+                const ok = await wvT.waitFor(() => !missingWiring(w).some((k) => want.includes(k)), 10000);
+                assert.ok(ok, "missing: " + missingWiring(w).filter((k) => want.includes(k)).join("; "));
+            }
+            finally {
+                w.close();
+                await wvT.waitFor(() => w.closed, 8000);
+            }
+        });
+
+        // WV-TEMP-134330 on 11.0-beta.7: wired at onMainWindowLoad, before any view, it took
+        // ZoteroPane's forwarder for the host -- Zotero's view never calls that one, and the
+        // teardown, which looked at the view, left it there after a disable (2026-12-03).
+        it("the Tag Selector fix is on each library view, never on ZoteroPane, and comes off every one", async function () {
+            this.timeout(60000);
+            const on = (o) => lib.wvWrapLayers(o, "setTagScope").some((l) => l.layer === "tagScopeRows");
+            if (!on(win.ZoteroPane.libraryView)) this.skip(); // version: Zotero's own setTagScope fix is in
+            const w = await wvT.openMainWindow();
+            try {
+                const ZP = w.ZoteroPane, first = ZP.libraryView;
+                assert.ok(await wvT.waitFor(() => on(first), 10000), "the new window's view");
+                ZP.newLibraryTab();
+                const second = await wvT.waitFor(() => ZP.libraryViews.find((v) => v !== first && v.loaded) || null, 15000);
+                assert.ok(second, "a further library view");
+                assert.ok(await wvT.waitFor(() => on(second), 10000), "that one too");
+                assert.isFalse(on(ZP), "never the forwarder");
+                try {
+                    wv._wvTeardownTagScopeRowsFix();
+                    assert.deepEqual([first, second, ZP].map(on), [false, false, false], "torn down: the view in the back too");
+                }
+                finally { for (const x of [win, w]) wv._wvWireTagScopeRowsFix(x); }
+            }
+            finally {
+                w.close();
+                await wvT.waitFor(() => w.closed, 8000);
+            }
+        });
+
+        // A window with no library view got the whole `load` pass twice on 11.0-beta.7:
+        // from onMainWindowLoad, which comes for every window there, and again from
+        // _wvWinStateOpened, written when the hook came only with a library view.
+        it("a window opened on a reader alone is wired once", async function () {
+            this.timeout(45000);
+            const r = await wvT.openReaderTab(att.id);
+            const src = r._window;
+            const seen = [];
+            const orig = wv._wvWireMainWindow;
+            await withStub(wv, "_wvWireMainWindow", (x, path) => { if (path === "load") seen.push(x); return orig.call(wv, x, path); }, async () => {
+                src.Zotero_Tabs._onTabTearOff(r.tabID, 180, 180);
+                const w = await wvT.waitFor(() => (r._window !== src ? r._window : null), 15000);
+                assert.isOk(w, "a window with the reader alone");
+                await w.ZoteroPane.loadedPromise;
+                await wvT.sleep(1500);   // fixed-wait: a second pass comes after loadedPromise
+                assert.isNotOk(w.ZoteroPane.libraryView, "fixture: no library view");
+                assert.strictEqual(seen.filter((x) => x === w).length, 1, "the load pass ran once");
+                const watched = lib.wvListenKeys(w).some((k) => k.key === "lazy:wvMainWindowCloseTeardown");
+                assert.strictEqual(watched, !lib.wvLibraryViewHooks(), "its close is the hook's on 11.0-beta.7+, the watch's before");
+            });
         });
 
         it("a tab group in a window with no library tab shows its chip", async function () {

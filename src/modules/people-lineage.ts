@@ -155,6 +155,25 @@ interface WvLtCtx {
 }
 
 const live = () => wvLivePlugin();
+
+/** The edge labels as drawn (item M, 2026-12-02): each one's width, and the
+ *  most any reaches above (`top`) and below (`bottom`) its baseline at `ys[i]`
+ *  -- read with getBBox, in the SVG's own units, so the tree's zoom does not
+ *  enter. null when a label has no box (the tab drawn while hidden): the
+ *  caller's estimate then (lib/people-tree.ts wvLtPlaceLabels). */
+function wvLtLabelMeasure(texts: SVGTextElement[], ys: number[]): { w: number[]; top: number; bottom: number } | null {
+    const w: number[] = [];
+    let top = 0, bottom = 0;
+    for (let i = 0; i < texts.length; i++) {
+        let b: DOMRect | null = null;
+        try { b = texts[i].getBBox(); } catch (e) { return null; }
+        if (!b || !(b.width > 0) || !(b.height > 0)) return null;
+        w.push(b.width);
+        top = Math.max(top, ys[i] - b.y);
+        bottom = Math.max(bottom, b.y + b.height - ys[i]);
+    }
+    return texts.length ? { w, top, bottom } : null;
+}
 const yearOf = (v: any): string => { const m = /\d{4}/.exec(String(v || "")); return m ? m[0] : ""; };
 const initialsOf = (last: string, first: string): string => {
     const f = wvPpFold(first).split(" ").filter(Boolean)[0] || "";
@@ -480,14 +499,23 @@ class _PeopleLineageMixin {
                 path.style.setProperty("--wv-lt-hue", String(BRANCH_HUES[br % BRANCH_HUES.length]));
             }
         }
-        // The labels, none over another (wvLtPlaceLabels).
-        for (const s of this._wvLtLabelSpots(lay, ox, oy)) {
-            const t = wvSvgEl(doc, "text", { class: "wv-pp-lt-elabel", x: s.x, y: s.y }, svg);
+        // The labels, none over another (wvLtPlaceLabels): drawn at their
+        // anchors, measured as drawn (item M: the system font's metrics differ
+        // by platform), then moved -- every write, then every read, then every
+        // write (src-ts-dom.md, no interleaving).
+        const anchors = this._wvLtLabelAnchors(lay, ox, oy);
+        const texts: SVGTextElement[] = anchors.map((s) => {
+            const t = wvSvgEl(doc, "text", { class: "wv-pp-lt-elabel", x: s.x, y: s.y }, svg) as SVGTextElement;
             t.setAttribute("data-wv-lt-when", s.kind);
             t.textContent = s.text;
             // A date whose end no source tells: said in the tooltip.
             if (s.tip) wvSvgEl(doc, "title", {}, t).textContent = s.tip;
-        }
+            return t;
+        });
+        const met = wvLtLabelMeasure(texts, anchors.map((s) => s.y));
+        const placed = wvLtPlaceLabels(anchors.map((s, i) => ({ x: s.x, y: s.y, text: s.text, dir: s.dir, w: met ? met.w[i] : undefined })),
+            met ? { top: met.top, bottom: met.bottom, line: met.top + met.bottom + 1 } : undefined);
+        texts.forEach((t, i) => { if (placed[i].y !== anchors[i].y) t.setAttribute("y", String(placed[i].y)); });
         const byGen = new Map<number, any[]>();
         st.infos = new Map();
         for (const n of lay.nodes) {
@@ -598,6 +626,14 @@ class _PeopleLineageMixin {
      *  focus) or above its trainee, moved a line along until it covers no other
      *  (MJT 2026-11-26: "PhD 1955" was drawn over "1948"). */
     _wvLtLabelSpots(lay: WvLtLayout, ox: number, oy: number): Array<{ x: number; y: number; text: string; kind: string; tip: string }> {
+        const items = this._wvLtLabelAnchors(lay, ox, oy);
+        const at = wvLtPlaceLabels(items);
+        return items.map((it, i) => ({ x: at[i].x, y: at[i].y, text: it.text, kind: it.kind, tip: it.tip }));
+    }
+
+    /** Every edge's label at its anchor, before placing (_wvLtLabelSpots, and
+     *  the tree on screen, which measures them first). */
+    _wvLtLabelAnchors(lay: WvLtLayout, ox: number, oy: number): Array<{ x: number; y: number; text: string; dir: 1 | -1; kind: string; tip: string }> {
         const items: Array<{ x: number; y: number; text: string; dir: 1 | -1; kind: string; tip: string }> = [];
         for (const e of lay.edges) {
             // Every link between the two people: one label ("PhD 1992 · Postdoc 1993–1995").
@@ -610,8 +646,7 @@ class _PeopleLineageMixin {
             const atMentor = e.labelAt === "mentor";
             items.push({ x: (atMentor ? e.x1 : e.x2) + ox + 5, y: atMentor ? e.y1 + oy + 13 : e.y2 + oy - 6, text, dir: atMentor ? 1 : -1, kind: unk ? "unknown" : kinds[0].kind, tip });
         }
-        const at = wvLtPlaceLabels(items);
-        return items.map((it, i) => ({ x: at[i].x, y: at[i].y, text: it.text, kind: it.kind, tip: it.tip }));
+        return items;
     }
 
     /** One person's card. */

@@ -1878,7 +1878,9 @@ class _RefsMixin {
     _wvRefsLibCtx(item: any, win: any): any {
         const P: any = this;
         try {
-            if (!item || !win) return null;
+            // A probe that ends after its window closed (_wvRefsLibProbe awaits)
+            // must not put the closed window back (_wvRefsLibForgetWindow).
+            if (!item || !win || win.closed) return null;
             const probes: Map<number, any> = P._wvRefsLibProbes || (P._wvRefsLibProbes = new Map());
             const got = probes.get(item.id);
             // Looked again after a few seconds (a PDF opened since has its
@@ -1895,6 +1897,25 @@ class _RefsMixin {
             return ctx;
         } catch (e) {}
         return null;
+    }
+
+    /** A main window closes: its library panes' stand-in contexts go with it.
+     *  Each context names its window (`_window`), and the map outlives every
+     *  window, so a kept entry kept the closed window and its DOM
+     *  (test/reader-leak.spec.js, "plugin._wvRefsLibCtxs (in, in)", the
+     *  1.3.0-beta.3 gate fg3 on Zotero 10, 2026-12-06). Entries of any other
+     *  closed window go too. Called from _wvMainWindowTeardown (index.ts). */
+    _wvRefsLibForgetWindow(win: any): void {
+        const P: any = this;
+        try {
+            const ctxs: Map<number, any> | null = P._wvRefsLibCtxs || null;
+            if (!ctxs) return;
+            for (const [id, ctx] of Array.from(ctxs.entries())) {
+                let gone = true;
+                try { gone = !ctx || ctx._window === win || !ctx._window || !!ctx._window.closed; } catch (e) {}
+                if (gone) ctxs.delete(id);
+            }
+        } catch (e) {}
     }
 
     async _wvRefsLibProbe(item: any, win: any): Promise<void> {

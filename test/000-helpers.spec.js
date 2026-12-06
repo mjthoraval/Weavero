@@ -117,6 +117,29 @@
         /** A plugin method's source, for source contracts. */
         src(name) { return String(wvT.method(name)); },
 
+        /** Run the EXPRESSION `code` in a content window's own realm (a note editor's page) and return its value.
+         *  Never `Cu.waiveXrays(win).eval(code)`: Zotero 11.0-beta.8's note editor page refuses eval (its CSP has
+         *  no 'unsafe-eval', note-editor a17b7c5), even when chrome calls it. A subscript load is no eval, as in
+         *  note-editor.ts `_wvNoteInjectLoad`; through a temp file, loadSubScript taking local URLs only. Its own
+         *  return value is undefined there, not the script's completion value (spike nedcsp, 2026-12-04, on
+         *  10.0.8 and 11.0-beta.8 alike), so the value goes through a page global, read back and removed. */
+        pageEval(win, code) {
+            const page = Components.utils.waiveXrays(win);
+            const key = "__wvPageEval" + Date.now() + "_" + Math.floor(Math.random() * 1e9);
+            const f = Zotero.getTempDirectory();
+            f.append("wv-page-eval-" + key + ".js");
+            Zotero.File.putContents(f, "window[" + JSON.stringify(key) + "] = (\n" + String(code) + "\n);\n");
+            try {
+                Services.scriptloader.loadSubScriptWithOptions(Services.io.newFileURI(f).spec,
+                    { target: page, ignoreCache: true });
+                return page[key];
+            }
+            finally {
+                try { delete page[key]; } catch (e) {}
+                try { f.remove(false); } catch (e) {}
+            }
+        },
+
         sleep(ms) { return new Promise(r => setTimeout(r, ms)); },
         /** Poll `cb` until truthy (its value) or `timeout` ms (null). */
         async waitFor(cb, timeout = 15000, interval = 150) {
@@ -495,6 +518,7 @@
             { re: /^Weavero — split view: inside each side 4\. a note side at the floor keeps its toolbar's context-pane toggle/, why: "companion run only: Better Notes adds buttons to the note toolbar, which pushes the toggle past a 142px side (known limit, tracking registers)" },
             { re: /^Weavero — public API: a plugin that draws comments itself \(declareCommentRenderer\) /, why: "companion run only: Annotation Markdown is installed and draws the sidebar comment itself, so the suite's baseline (Weavero's own preview) is absent" },
             { re: /^Weavero — native windows \(zotero#6035\) on a real native build/, why: "version: needs a Zotero with its own windows" },
+            { re: /^Weavero — note editor under Zotero 11's CSP the page carries Zotero's CSP/, why: "version: the note editor page has a CSP from Zotero 11.0-beta.8 only (note-editor a17b7c5)" },
             { re: /^Weavero — upstream fixes WV-TEMP-INTROCRASH: /, why: "version: a Zotero 10 crash (Zotero 11's windows are its own, the stand-in installs nothing there); or precondition: the intro shows only for an empty My Library with no groups" },
             { re: /^Weavero — Advanced Search in New Window on a Zotero with its own windows real windows/, why: "version: needs a Zotero with its own windows" },
             { re: /^Weavero — a window keeps its colour \(zotero#6035\) on a real native build/, why: "version: needs a Zotero with its own windows" },

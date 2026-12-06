@@ -306,8 +306,9 @@ class _NoteEditorMixin {
     /** Inject the bundled ProseMirror decoration-plugin script into the note
      *  editor iframe (PAGE compartment) so bare URLs render clickable without
      *  editing the note. `Decoration` can't be built from chrome (Xray), so we
-     *  eval a version-matched bundle (note-editor-inject.js) in the iframe's
-     *  own compartment -- the same tactic Better Notes uses. The script is
+     *  run a version-matched bundle (note-editor-inject.js) in the iframe's
+     *  own compartment (`_wvNoteInjectLoad`: no eval, Zotero 11's note-editor
+     *  CSP refuses it). The script is
      *  idempotent per view. Colour + click are handled Weavero-side (CSS on
      *  `.wv-note-linkified`, click on `[data-wv-href]`). */
     async _wvInstallNoteLinkify(iframe) {
@@ -389,8 +390,7 @@ class _NoteEditorMixin {
                         } catch (e) {}
                         return r;
                     }
-                    const pageWin = (Components as any).utils.waiveXrays(iwin);
-                    return String(pageWin.eval((this as any)._wvNoteInjectCode));
+                    return this._wvNoteInjectLoad(iwin);
                 } catch (e: any) { return "chrome-err: " + (e && e.message); }
             };
             // The outline and the folds read the page's heading code, which
@@ -457,12 +457,71 @@ class _NoteEditorMixin {
                     landed(r);
                     return;
                 }
-                if (r.indexOf("chrome-err") === 0) return;   // window gone
+                // The window went away, or neither loader could run the
+                // bundle. Said once per reason: until 2026-12-04 this stop
+                // was silent, and every page-side note feature was off on
+                // 11.0-beta.8 with nothing in the debug output.
+                if (r.indexOf("chrome-err") === 0) { this._wvNoteInjectStopLog(r); return; }
             }
             } finally { try { (iframe as any)._wvLinkifyPolling = false; } catch (_) {} }
         } catch (e) {
             this._dbg("[Weavero] _wvInstallNoteLinkify err: " + e);
         }
+    }
+
+    /** Run the inject bundle in the note-editor page's own realm; what the
+     *  loader returns, as a string ("undefined" for this bundle with either
+     *  loader: the install itself is the next attempt's, which finds
+     *  `__wvInstallNoteLinkify` defined). Zotero 11.0-beta.8 gives editor.html a
+     *  Content-Security-Policy without 'unsafe-eval' (note-editor a17b7c5,
+     *  zotero 1c1c07c0b; Zotero's own eval there became a wrappedJSObject
+     *  call), and the page refuses an eval() even when chrome calls it through
+     *  the waived window: every page-side note feature (folds, the outline,
+     *  heading links, bare-URL links, link to citation) was off on beta.8
+     *  (mjt gate mt164, 2026-12-04). loadSubScript into the waived window
+     *  compiles the file in the page's realm with no eval for the CSP to
+     *  refuse, its globals land on the page's window as eval's did, and it
+     *  runs on Zotero 10 too (spike nedcsp, 2026-12-04, on 10.0.8 and
+     *  11.0-beta.8; on beta.8 the page's eval and Function are refused by the
+     *  CSP, a data: URL subscript throws and a script element never runs; a
+     *  Sandbox with the page as prototype runs on both, but in a realm of its
+     *  own, not the page's). The eval stays as
+     *  the fallback where the subscript load throws: Zotero 10 and 11 up to
+     *  beta.7 have no CSP on the page. `_wvNoteInjectVia` says which one ran.
+     *  Guard: test/note-editor-csp.spec.js. */
+    _wvNoteInjectLoad(iwin) {
+        const Cu = Components.utils;
+        const page = Cu.waiveXrays(iwin);
+        let subErr = "";
+        try {
+            const url = String(this._rootURI || "") + "note-editor-inject.js";
+            const r = Services.scriptloader.loadSubScriptWithOptions(url, { target: page, ignoreCache: true });
+            this._wvNoteInjectVia = "subscript";
+            return String(r);
+        }
+        catch (e) {
+            subErr = String(e && (e as Error).message || e);
+        }
+        try {
+            const r = page.eval(String(this._wvNoteInjectCode || ""));
+            this._wvNoteInjectVia = "eval";
+            return String(r);
+        }
+        catch (e) {
+            throw new Error("subscript: " + subErr + "; eval: " + String(e && (e as Error).message || e));
+        }
+    }
+
+    /** The install poller stops at a "chrome-err" answer. Say why in the
+     *  debug output, once per reason. */
+    _wvNoteInjectStopLog(reason: string) {
+        try {
+            const seen: Set<string> = this._wvNoteInjectStops || (this._wvNoteInjectStops = new Set());
+            if (seen.has(reason)) return;
+            seen.add(reason);
+            Zotero.debug("[Weavero] note editor bundle not installed, stopped: " + reason);
+        }
+        catch (_) {}
     }
 
     /** After a "Show:" scheme toggle OR the master "Editor" toggle changes,

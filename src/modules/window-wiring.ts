@@ -160,8 +160,8 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     { id: "intro-crash", on: "both", wire: (p, win) => p._wvWireIntroCrashFix(win) },
     // WV-TEMP-advsrchcollapse (upstream-fixes.ts): on the Feeds row, the Advanced Search
     // opened from a quick search keeps its Collapse and Close buttons; the window's
-    // advanced-search-pane class. Zotero 10 only since 11.0-beta.6 fixed it (its gate
-    // installs nothing once the setter takes a search with no library).
+    // advanced-search-pane class. Zotero 10 before 10.0.10 only: 10.0.10 and 11.0-beta.6
+    // fixed it (its gate installs nothing once the setter takes a search with no library).
     { id: "adv-search-seed", on: "both", wire: (p, win) => p._wvWireAdvSearchSeedFix(win) },
     // WV-TEMP-FEEDHEAD (upstream-fixes.ts): no Zotero crash when the item pane renders a
     // feed item under a non-feed row (a refresh landing across a collection switch); the

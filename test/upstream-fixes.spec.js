@@ -975,15 +975,17 @@ describe("Weavero — upstream fixes", function () {
             for (const f of feeds) { try { await f.eraseTx(); } catch (er) {} }
         });
 
-        /** Zotero fixed this in 11.0-beta.6 (45b9d049b); 10.0.8 still has it. null: the build does not
-         *  say (a source build) -- then Zotero's own setter decides. */
+        /** Zotero fixed this in 11.0-beta.6 (45b9d049b) and in 10.0.10 (e8ef8a146 on its 10.0 branch);
+         *  10.0.8 and 10.0.9 still have it. null: the build does not say (a source build) -- then
+         *  Zotero's own setter decides. */
         const fixedByVersion = () => {
             const v = String(Zotero.version || "");
             if (/SOURCE/i.test(v)) return null;
-            return Services.vc.compare(v.split("+")[0], "11.0-beta.6") >= 0;
+            const base = v.split("+")[0];
+            return Services.vc.compare(base, parseInt(base, 10) >= 11 ? "11.0-beta.6" : "10.0.10") >= 0;
         };
 
-        it("the gate: installed where Zotero's setter refuses a search with no library (Zotero 10), nothing where it takes one (Zotero 11 since beta.6)", async function () {
+        it("the gate: installed where Zotero's setter refuses a search with no library (Zotero 10 before 10.0.10), nothing where it takes one (10.0.10, Zotero 11 since beta.6)", async function () {
             const cur = /** @type {any} */ (Object.getOwnPropertyDescriptor(paneProto(), "search"));
             const installed = !!(cur && cur.set && cur.set._wvAdvSeedNative);
             const nativeSet = installed ? cur.set._wvAdvSeedNative.set : cur && cur.set;
@@ -992,8 +994,8 @@ describe("Weavero — upstream fixes", function () {
             const fixed = fixedByVersion();
             if (fixed !== null) {
                 assert.strictEqual(bug, !fixed, "Zotero " + Zotero.version + ": " + (fixed
-                    ? "fixed since 11.0-beta.6, so nothing installed"
-                    : "still refuses it, so the stand-in is installed (if this fails on Zotero 10, a 10.0.x release fixed it: retire WV-TEMP-advsrchcollapse)"));
+                    ? "fixed since 10.0.10 / 11.0-beta.6, so nothing installed"
+                    : "still refuses it before 10.0.10, so the stand-in is installed"));
             }
             assert.isFalse(wv._wvAdvSearchSeedBugIn(win, function (s) { this._search = s; }), "a setter that takes it: nothing installed");
         });
@@ -1030,7 +1032,7 @@ describe("Weavero — upstream fixes", function () {
             });
         });
 
-        it("torn down: Zotero 10 keeps the search field, no Collapse or Close (tripwire: fails once a 10.0.x release fixes it -- retire WV-TEMP-advsrchcollapse); Zotero 11 since beta.6 shows its own", async function () {
+        it("torn down: Zotero 10.0.10 and Zotero 11 since beta.6 show their own Collapse and Close; before 10.0.10 the search field stays", async function () {
             wv._wvTeardownAdvSearchSeedFix();
             try {
                 await wvT.withPref(COLLAPSE, false, async () => {
@@ -1046,7 +1048,7 @@ describe("Weavero — upstream fixes", function () {
                         assert.deepEqual(errs, [], "no \"libraryID not provided\"");
                     } else {
                         assert.strictEqual(bar(), "the search field",
-                            "no indicator, so no Collapse or Close (if it shows, Zotero fixed it: retire WV-TEMP-advsrchcollapse): " + state());
+                            "no indicator before 10.0.10, so no Collapse or Close: " + state());
                         assert.strictEqual(qs().value, WORD, "the field keeps its text");
                         assert.isAbove(errs.length, 0, "\"libraryID not provided\" logged");
                     }

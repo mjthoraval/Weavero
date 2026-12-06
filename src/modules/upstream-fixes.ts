@@ -884,13 +884,15 @@ class _UpstreamFixesMixin {
     // the rest of Zotero's open runs. The list still searches every feed: the Feeds row
     // copies the search without its library (collectionTreeRow.js 644-648).
     //
-    // ZOTERO 10 ONLY since 2026-11-26: 11.0-beta.6 (+c672babc8) carries Zotero's fix,
-    // 45b9d049b (advancedSearchPane.js 155-159 copies a search with no library), and the
-    // gate installs nothing there (checked live on beta.6). 10.0.8 still has the bug.
-    // RETIRE WHEN a 10.0.x release fixes it too (the setter takes a search with no
-    // library, or the quick-search seed gets one on the Feeds row: the gate runs both on
-    // stand-in objects and installs nothing then), or when Zotero 10 support ends.
-    // Tripwire for Zotero 10 in test/upstream-fixes.spec.js.
+    // ZOTERO 10 BEFORE 10.0.10 ONLY: 11.0-beta.6 (+c672babc8) carries Zotero's fix,
+    // 45b9d049b (advancedSearchPane.js 155-159 copies a search with no library), and
+    // 10.0.10 carries it too (e8ef8a146 on Zotero's 10.0 branch, 2026-12-02; not in
+    // 10.0.8 or 10.0.9). The gate reads Zotero's own setter and installs nothing on a
+    // build that has the fix (CI on 10.0.10 and 11.0-beta, 2026-12-06), so the stand-in
+    // is left only for 10.0.0-10.0.9, which this line still supports
+    // (strict_min_version 9.0; Zotero 9 has no such pane).
+    // RETIRE WHEN strict_min_version >= 10.0.10, or when Zotero 10 support ends.
+    // test/upstream-fixes.spec.js checks the gate per version.
     // ─────────────────────────────────────────────────────────────────────────
     _wvWireAdvSearchSeedFix(win: any) {
         try {

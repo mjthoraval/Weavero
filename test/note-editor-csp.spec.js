@@ -1,17 +1,20 @@
 /* global describe, it, before, after, expect, Zotero, Components, Services */
 
-// The note editor page under Zotero 11's Content-Security-Policy (2026-12-04).
+// The note editor page under Zotero's Content-Security-Policy (2026-12-04).
 // Zotero 11.0-beta.8 gives the note editor's editor.html a CSP without
-// 'unsafe-eval' (note-editor a17b7c5, zotero 1c1c07c0b). Weavero ran its page
-// bundle (note-editor-inject.js: folds, the note outline, heading links,
-// bare-URL links, link to citation) with an eval() through the waived window,
-// which the page now refuses: every one of those features was off on beta.8,
-// with nothing in the debug output (mjt gate mt164: 55 failures in the note-*
-// specs). The bundle now goes in by loadSubScript into the page's realm
-// (note-editor.ts `_wvNoteInjectLoad`), eval only as the fallback.
+// 'unsafe-eval' (note-editor a17b7c5, zotero 1c1c07c0b), and so does the
+// stable Zotero 10.0.10 (zotero 48cb22a01 "Add a CSP to the note editor page";
+// 10.0.9 has none). Weavero ran its page bundle (note-editor-inject.js: folds,
+// the note outline, heading links, bare-URL links) with an eval() through the
+// waived window, which the page now refuses: every one of those features was
+// off on beta.8 and on 10.0.10, with nothing in the debug output (mjt gate
+// mt164: 55 failures in the note-* specs). The bundle now goes in by
+// loadSubScript into the page's realm (note-editor.ts `_wvNoteInjectLoad`),
+// eval only as the fallback.
 //  - the bundle lands by the loader that needs no eval, on every Zotero;
-//  - on a Zotero whose page carries the CSP, the page does refuse eval (so the
-//    first test really ran under it); older Zotero builds skip that one test;
+//  - on a Zotero whose page carries the CSP (10.0.10 and later 10.0.x,
+//    11.0-beta.8 and later), the page does refuse eval (so the first test
+//    really ran under it); older Zotero builds skip that one test;
 //  - when neither loader can run the bundle, the poller's stop says why, once.
 
 describe("Weavero — note editor under Zotero 11's CSP", function () {
@@ -90,10 +93,16 @@ describe("Weavero — note editor under Zotero 11's CSP", function () {
         expect(ed, "a note editor holding the note").to.be.ok;
         const meta = ed.d.querySelector('meta[http-equiv="Content-Security-Policy"]');
         const v = String(Zotero.version || "");
-        const expected = Services.vc.compare(v.split("+")[0], "11.0-beta.8") >= 0;
+        const base = v.split("+")[0];
+        // The CSP came with 10.0.10 on the stable line (zotero 48cb22a01) and
+        // 11.0-beta.8 on the beta line: 11.0-beta.1 to beta.7 sort above
+        // 10.0.10 and have none, so the 10.x gate is per major.
+        const expected = parseInt(base, 10) === 10
+            ? Services.vc.compare(base, "10.0.10") >= 0
+            : Services.vc.compare(base, "11.0-beta.8") >= 0;
         if (!meta) {
-            expect(expected, "Zotero " + v + " (11.0-beta.8 or later) without the note editor's CSP: upstream changed, review this guard").to.equal(false);
-            this.skip();   // version: the note editor page has a CSP from Zotero 11.0-beta.8 only
+            expect(expected, "Zotero " + v + " (10.0.10+ or 11.0-beta.8+) without the note editor's CSP: upstream changed, review this guard").to.equal(false);
+            this.skip();   // version: the note editor page has a CSP from Zotero 10.0.10 / 11.0-beta.8 only
             return;
         }
         const csp = String(meta.getAttribute("content") || "");

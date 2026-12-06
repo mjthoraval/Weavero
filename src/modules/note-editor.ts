@@ -307,8 +307,8 @@ class _NoteEditorMixin {
      *  editor iframe (PAGE compartment) so bare URLs render clickable without
      *  editing the note. `Decoration` can't be built from chrome (Xray), so we
      *  run a version-matched bundle (note-editor-inject.js) in the iframe's
-     *  own compartment (`_wvNoteInjectLoad`: no eval, Zotero 11's note-editor
-     *  CSP refuses it). The script is
+     *  own compartment (`_wvNoteInjectLoad`: no eval, the note-editor CSP of
+     *  Zotero 10.0.10+ and 11.0-beta.8+ refuses it). The script is
      *  idempotent per view. Colour + click are handled Weavero-side (CSS on
      *  `.wv-note-linkified`, click on `[data-wv-href]`). */
     async _wvInstallNoteLinkify(iframe) {
@@ -475,10 +475,11 @@ class _NoteEditorMixin {
      *  `__wvInstallNoteLinkify` defined). Zotero 11.0-beta.8 gives editor.html a
      *  Content-Security-Policy without 'unsafe-eval' (note-editor a17b7c5,
      *  zotero 1c1c07c0b; Zotero's own eval there became a wrappedJSObject
-     *  call), and the page refuses an eval() even when chrome calls it through
-     *  the waived window: every page-side note feature (folds, the outline,
-     *  heading links, bare-URL links, link to citation) was off on beta.8
-     *  (mjt gate mt164, 2026-12-04). loadSubScript into the waived window
+     *  call), and so does Zotero 10.0.10 (zotero 48cb22a01 "Add a CSP to the
+     *  note editor page", 2026-12-04; not in 10.0.9). The page refuses an
+     *  eval() even when chrome calls it through the waived window: every
+     *  page-side note feature (folds, the outline, heading links, bare-URL
+     *  links) was off on beta.8 (mjt gate mt164, 2026-12-04) and on 10.0.10. loadSubScript into the waived window
      *  compiles the file in the page's realm with no eval for the CSP to
      *  refuse, its globals land on the page's window as eval's did, and it
      *  runs on Zotero 10 too (spike nedcsp, 2026-12-04, on 10.0.8 and
@@ -486,8 +487,8 @@ class _NoteEditorMixin {
      *  CSP, a data: URL subscript throws and a script element never runs; a
      *  Sandbox with the page as prototype runs on both, but in a realm of its
      *  own, not the page's). The eval stays as
-     *  the fallback where the subscript load throws: Zotero 10 and 11 up to
-     *  beta.7 have no CSP on the page. `_wvNoteInjectVia` says which one ran.
+     *  the fallback where the subscript load throws: Zotero 10 up to 10.0.9
+     *  and 11 up to beta.7 have no CSP on the page. `_wvNoteInjectVia` says which one ran.
      *  Guard: test/note-editor-csp.spec.js. */
     _wvNoteInjectLoad(iwin) {
         const Cu = Components.utils;

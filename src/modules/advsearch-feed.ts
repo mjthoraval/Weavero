@@ -102,6 +102,12 @@ export const WV_ADVFEED_KEEP: ReadonlySet<string> = new Set([
 ]);
 
 const ROW = "zoterosearchcondition";
+/** What to wait for when the row class is not there yet: zoteroSearch.js defines it just
+ *  before ROW (10.0.8 and 11.0-beta.7). Never ROW itself: whenDefined() refuses a name
+ *  with no hyphen in an XHTML document, as the main window's is (Firefox 153
+ *  CustomElementRegistry::WhenDefined), and the refusal was silent -- on 11.0-beta.7,
+ *  where onMainWindowLoad comes before the class, no new window was trimmed (2026-12-03). */
+const ROW_AFTER = "search-condition-group";
 const LAYER = "advFeed";
 /** On each menu entry the layer hid: Zotero hides none there, the teardown shows these. */
 const MARK = "data-wv-feed-hidden";
@@ -132,16 +138,17 @@ class _AdvsearchFeedMixin {
      *  and as its condition changes. Registered lazily (customElements.js); Zotero 9 has no
      *  such row in a library view. Rows already built (a reload with the Advanced Search
      *  open) are trimmed here. */
-    _wvAdvFeedWire(win: any) {
+    _wvAdvFeedWire(win: any, waited?: boolean) {
         try {
             const CE = win && win.customElements;
             if (!CE) return;
             const C: any = CE.get(ROW);
             if (!C) {
+                if (waited) return;   // the script has run and there is no such class
                 try {
-                    CE.whenDefined(ROW).then(() => {
-                        try { const lp = wvLivePlugin(); if (lp && !win.closed) lp._wvAdvFeedWire(win); } catch (e) {}
-                    }, () => {});
+                    CE.whenDefined(ROW_AFTER).then(() => {
+                        try { const lp = wvLivePlugin(); if (lp && !win.closed) lp._wvAdvFeedWire(win, true); } catch (e) {}
+                    }, () => { try { Zotero.debug("[Weavero] _wvAdvFeedWire: the wait for the row class was refused"); } catch (e) {} });
                 } catch (e) {}
                 return;
             }

@@ -252,8 +252,9 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     { id: "adv-search-seed", on: "both", wire: (p, win) => p._wvWireAdvSearchSeedFix(win) },
     // In a feed view, the Advanced Search's field menus offer only the conditions a feed
     // item can match (advsearch-feed.ts, MJT 2026-11-22); the window's zoterosearchcondition
-    // class (one per window; every library tab's rows).
-    { id: "adv-search-feed", on: "both", wire: (p, win) => p._wvAdvFeedWire(win) },
+    // class (one per window; every library tab's rows). perView: a class that came late
+    // is found as a view loads.
+    { id: "adv-search-feed", on: "both", perView: true, wire: (p, win) => p._wvAdvFeedWire(win) },
     // WV-TEMP-114534 (upstream-fixes.ts): with no item selected in a feed or the Feeds
     // row, the side navigation lists only a feed item's sections; the window's
     // item-pane-sidenav and item-pane classes (one per window, every library tab's pane).

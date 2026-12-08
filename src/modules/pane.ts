@@ -194,6 +194,12 @@ const WV_PIN_ANCHOR_POPUPS = new Set(["popupset", "menupopup", "panel", "tooltip
 /** WV-TEMP-REG41: per window, the observer of its item pane's view switch
  *  (`_wvWireStalePreviewFix`), disconnected at teardown. */
 const WV_STALE_VIEW_MO: WeakMap<any, any> = new WeakMap();
+/** Per window: the number of the last hide of its Feeds section -- a user's or a spec's
+ *  (`_wvHidHide`); a restore (`_wvHidRestore`) clears the window's number. The count runs over every
+ *  window. Layout D's late pass (left-jumps.ts) asks it, to take back only what a restore put there
+ *  (2026-12-08). */
+const WV_HID_FEEDS_HIDE: WeakMap<object, number> = new WeakMap();
+let hidFeedsHides = 0;
 
 /** Gecko's drag session for `win`: on while a native drag is in flight, off
  *  once it dropped or left the window -- whatever events it skipped.
@@ -3017,6 +3023,9 @@ class _PaneMixin {
     async _wvHidRestore(win: any, data: any) {
         try {
             if (!win) return;
+            // A restore clears the window's Feeds-hide number, a set equal to the window's too (as
+            // the funnel's restore does): what the window shows is the restore's.
+            WV_HID_FEEDS_HIDE.delete(win);
             const next = this._wvHidNormalize(data);
             if (JSON.stringify(next) === JSON.stringify(this._wvHidNormalize(this._wvHidState(win)))) return;
             win._wvHid = next;
@@ -3414,6 +3423,12 @@ class _PaneMixin {
         return null;
     }
 
+    /** The number of the last hide of `win`'s Feeds section (0: none since its last restore), or,
+     *  without a window, the last number given to any window. */
+    _wvHidFeedsHideSeq(win?: object | null): number {
+        return win ? (WV_HID_FEEDS_HIDE.get(win) || 0) : hidFeedsHides;
+    }
+
     _wvHidSectionHidden(win: any, which: string): boolean {
         return this._wvHidSections(this._wvHidState(win)).includes(which);
     }
@@ -3598,7 +3613,11 @@ class _PaneMixin {
             // ref), the Feeds row (its row or the object it is built on).
             const sec = this._wvHidSectionOfRow(o0);
             if (sec) {
-                if (this._wvHidCanHideSection(win, sec)) { this._wvHidSections(st).push(sec); changed = true; }
+                if (this._wvHidCanHideSection(win, sec)) {
+                    this._wvHidSections(st).push(sec);
+                    changed = true;
+                    if (sec === "feeds" && win) WV_HID_FEEDS_HIDE.set(win, ++hidFeedsHides);
+                }
                 continue;
             }
             // A special collection's row (or {type, libraryID}): "V<type>";
@@ -10588,7 +10607,13 @@ class _PaneMixin {
                         // old spans title-less indefinitely. URL source:
                         // data-href (markdown-link span) or textContent
                         // (plain-URL span).
+                        // Never a zotero:// link: its tooltip is the hover's
+                        // (the restore listener takes it off, the card says
+                        // more), and a pass here after the hover put the
+                        // address back under the card on Zotero 10 (family 5,
+                        // 2026-12-08).
                         for (const sp of cachedWrap.querySelectorAll(".wv-url-span")) {
+                            if (sp.classList.contains("wv-link-zotero")) continue;
                             if (!sp.hasAttribute("title")) {
                                 const u = sp.getAttribute("data-href")
                                     || sp.textContent || "";

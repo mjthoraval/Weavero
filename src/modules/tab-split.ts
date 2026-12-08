@@ -48,7 +48,7 @@ import { wvOpenedInstance } from "../lib/compat";
 import { wvUIRoot, wvUIRootsPrune } from "../lib/ui-roots";
 import { wvInjectStyle, wvRemoveStyle, wvViewIdSel } from "../lib/style";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
-import { wvIsLibraryTabID, wvIsFixedLibraryTab, wvMainWins, wvNativeWindows, wvFirstMovableIndex, wvZoteroPinsTabs, wvZoteroPinsLibraryTabs } from "../lib/windows";
+import { wvIsLibraryTabID, wvIsFixedLibraryTab, wvMainWins, wvFirstMovableIndex, wvZoteroPinsTabs, wvZoteroPinsLibraryTabs } from "../lib/windows";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 // A tab locked on one side (tab-split-dock.ts): the rules of its mark in the strip.
 import { WV_TAB_DOCK_CSS } from "./tab-split-dock";
@@ -57,7 +57,6 @@ import { WV_SPLIT_ICON, WV_SPLIT_SEPARATE_ICON, WV_SPLIT_REVERSE_ICON } from "..
 import { refsActIconURI } from "./refs";
 
 declare const Zotero: any;
-declare const Services: any;
 
 const PREF = "weavero.tabSplits";
 const ENABLE_PREF = "weavero.enableSplitView";
@@ -3840,8 +3839,6 @@ class _TabSplitMixin {
                 && a.attachmentLinkMode !== Zotero.Attachments.LINK_MODE_LINKED_URL;
             if (ok(item)) return item;
             if (!item.isRegularItem || !item.isRegularItem()) return null;
-            const best = item.getBestAttachmentState ? null : null;
-            void best;
             for (const id of item.getAttachments()) {
                 const a = Zotero.Items.get(id);
                 if (ok(a)) return a;
@@ -4525,5 +4522,3 @@ class _TabSplitMixin {
 const _tabSplitDescriptors = Object.getOwnPropertyDescriptors(_TabSplitMixin.prototype);
 delete (_tabSplitDescriptors as any).constructor;
 export const tabSplitMethods = _tabSplitDescriptors;
-void wvNativeWindows;
-void Services;

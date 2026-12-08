@@ -58,15 +58,22 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         const marker = "wvTraceMarker" + Date.now();
         const g = wv._emptyFilterGroup();
         g.itemType = [marker];   // an enumerated dimension: recorded by value
-        let seenAtMs = -1, blockedMs = 0;
+        let seenAtMs = -1, ctrlAtMs = -1, blockedMs = 0;
+        // A CONTROL write, dispatched with the trace's: a plain IOUtils write of a scratch file, watched the same
+        // way. Under load the I/O thread itself is late (Windows CI, 2026-12-08: the record not on disk after
+        // 1.5 s, three tries); the control's time says how late, so the bound below measures the trace against
+        // a plain write, not against the machine.
+        const ctrlPath = PathUtils.join(PathUtils.parent(path), "filter-trace-spec-control.txt");
+        try { await IOUtils.remove(ctrlPath); } catch (e) {}
         const own = Object.prototype.hasOwnProperty.call(wv, "_applyItemsListFilterInner");
         const orig = wv._applyItemsListFilterInner;
         wv._applyItemsListFilterInner = function () {
-            // Block the main thread for 1.5 s, as MJT's freeze did, and watch
-            // the file the whole time.
+            // Block the main thread, as MJT's freeze did, and watch the file the whole time: 1.5 s, longer only
+            // while the record is not on disk yet (6 s at most) -- the record must land WHILE it is blocked.
             const t0 = Date.now();
-            while (Date.now() - t0 < 1500) {
+            while (Date.now() - t0 < 1500 || (seenAtMs < 0 && Date.now() - t0 < 6000)) {
                 if (seenAtMs < 0 && readSync(path).includes(marker)) seenAtMs = Date.now() - t0;
+                if (ctrlAtMs < 0 && readSync(ctrlPath).includes(marker)) ctrlAtMs = Date.now() - t0;
                 const t1 = Date.now(); while (Date.now() - t1 < 20) { /* spin */ }
             }
             blockedMs = Date.now() - t0;
@@ -74,11 +81,17 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         };
         try {
             wv._filterState = { groups: [g], activeGroupIndex: 0 };
+            IOUtils.writeUTF8(ctrlPath, marker).catch(() => {});   // dispatched now, as the trace's write
             wv._applyItemsListFilter({ cascade: true, deliberate: true });
         }
         finally { if (own) wv._applyItemsListFilterInner = orig; else delete wv._applyItemsListFilterInner; }
-        assert.isAtLeast(seenAtMs, 0, "the apply's record reached the disk while the thread was blocked (" + blockedMs + " ms)");
-        assert.isBelow(seenAtMs, 1000, "within a second of the block's start");
+        try { await IOUtils.remove(ctrlPath); } catch (e) {}
+        assert.isAtLeast(seenAtMs, 0, "the apply's record reached the disk while the thread was blocked (" + blockedMs + " ms; a plain write: "
+            + (ctrlAtMs < 0 ? "not seen either" : ctrlAtMs + " ms") + ")");
+        // Within a second, as a plain write lands; on a machine whose I/O thread is late, no later than the plain
+        // write dispatched with it (+ 500 ms).
+        assert.isBelow(seenAtMs, Math.max(1000, (ctrlAtMs < 0 ? 0 : ctrlAtMs) + 500),
+            "within a second of the block's start, or of a plain write's landing (" + ctrlAtMs + " ms)");
         await sleep(2500);
         const recs = await records();
         const begin = recs.find(r => r.ev === "apply" && String(r.state || "").includes(marker));
@@ -88,15 +101,24 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         assert.isOk(end, "the end record carries the blocked duration: " + JSON.stringify(recs.slice(-4)));
     });
 
-    it("free-text values are counted, never written", function () {
+    it("free-text values are counted, never written", async function () {
+        // An apply still running (the previous test's, its settle cut short by a failure or a loaded machine)
+        // or its suppression window bounces this one into a later retry (filter.ts "bounce"): its record then
+        // comes after that retry. Wait for a quiet filter, and for the record (Windows CI 2026-12-08, red only
+        // after the test above failed).
+        assert.isOk(await wvT.waitFor(() => (!wv._filterApplying
+            && !(wv._suppressTreeObserverUntil && Date.now() < wv._suppressTreeObserverUntil)) || null, 10000, 50),
+            "fixture: no apply running");
         const g = wv._emptyFilterGroup();
         g.annotationTag = ["wvSecretTagName"];
         wv._filterState = { groups: [g], activeGroupIndex: 0 };
         wv._applyItemsListFilter({ cascade: true, deliberate: true });
-        const recs = lib.wvTraceFileRecords("filter-trace");
-        const last = recs.filter(r => r.ev === "apply").pop();
+        const mine = () => lib.wvTraceFileRecords("filter-trace").filter(r => r.ev === "apply"
+            && String(r.state || "").includes("annotationTag#1")).pop();
+        const last = await wvT.waitFor(() => mine() || null, 5000, 50);
+        assert.isOk(last, "the apply's record: " + JSON.stringify(lib.wvTraceFileRecords("filter-trace").slice(-4)));
         assert.include(String(last && last.state), "annotationTag#1");
-        assert.notInclude(JSON.stringify(recs), "wvSecretTagName");
+        assert.notInclude(JSON.stringify(lib.wvTraceFileRecords("filter-trace")), "wvSecretTagName");
     });
 
     it("bounded, and repeats of one event fold into one record", async function () {

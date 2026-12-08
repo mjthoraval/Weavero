@@ -1200,7 +1200,24 @@ describe("Weavero — search and sort for long lists", function () {
             await type("", true);
             wv._wvLfSetSort("citedBy", "year:asc");
             assert.ok(await wvT.waitFor(() => wv._wvLfStat && wv._wvLfStat.done, 20000, 20), "sorted: " + JSON.stringify(wv._wvLfStat));
-            const sorted = Object.assign({}, wv._wvLfStat);
+            const sorts = [Object.assign({}, wv._wvLfStat)];
+            // Measured against load (family 6 of the 1.3.0 queue, 2026-12-08: the sort took 23.9 ms in one step on a
+            // loaded Linux runner, 1.8 s of machine lag, and passed when re-run): the same sort twice more, the
+            // shortest read. A stall of the machine lands in one of them; a sort that is slow in the code is slow in
+            // all three and still fails. Between two, a search for words no row has takes the kept order's place, so
+            // the next empty search sorts the whole list again.
+            for (let k = 0; k < 2; k++) {
+                wv._wvLfStat = null;
+                await type("wvzzqx nomatch", true);
+                assert.ok(await wvT.waitFor(() => wv._wvLfStat && wv._wvLfStat.done, 20000, 20), "searched for nothing: " + JSON.stringify(wv._wvLfStat));
+                wv._wvLfStat = null;
+                await type("", true);
+                assert.ok(await wvT.waitFor(() => wv._wvLfStat && wv._wvLfStat.done, 20000, 20), "sorted again: " + JSON.stringify(wv._wvLfStat));
+                sorts.push(Object.assign({}, wv._wvLfStat));
+            }
+            const sorted = sorts.reduce((p, x) => (x.maxSliceMs < p.maxSliceMs ? x : p));
+            sorted.of3 = sorts.map((x) => Math.round(x.maxSliceMs * 10) / 10);
+            assert.isTrue(sorts.every((x) => x.rows === sorts[0].rows), "each sort over the whole list: " + JSON.stringify(sorts.map((x) => x.rows)));
             resetSort();
             // Another item while a cold computation runs: it stops. (The facets forgotten, and
             // made a little slower here, so the other item comes while it runs.)
@@ -1225,7 +1242,7 @@ describe("Weavero — search and sort for long lists", function () {
             finally { delete wv._wvLfItemFacet; }
             timing.cold = { slices: cold.slices, workMs: Math.round(cold.workMs), maxSliceMs: Math.round(cold.maxSliceMs * 10) / 10, firstMs: Math.round(cold.firstMs * 10) / 10 };
             timing.filter = { sliced: warm.sliced, slices: warm.slices, workMs: Math.round(warm.workMs * 10) / 10, maxSliceMs: Math.round(warm.maxSliceMs * 10) / 10 };
-            timing.sort = { sliced: sorted.sliced, slices: sorted.slices, workMs: Math.round(sorted.workMs * 10) / 10, maxSliceMs: Math.round(sorted.maxSliceMs * 10) / 10 };
+            timing.sort = { sliced: sorted.sliced, slices: sorted.slices, workMs: Math.round(sorted.workMs * 10) / 10, maxSliceMs: Math.round(sorted.maxSliceMs * 10) / 10, of3: sorted.of3 };
             timing.stopped = { stopped: stopped.stopped, done: stopped.done, slices: stopped.slices, facetsMade: stopped.facets, of: N - twins };
             timing.build = Math.round(timing.build * 10) / 10;
             timing.rows = N - twins;

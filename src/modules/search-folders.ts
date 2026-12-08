@@ -642,7 +642,6 @@ class _SearchFoldersMixin {
         while (popup.firstChild) popup.firstChild.remove();
         const libraryID = search.libraryID;
         const store = this._wvSfLib(libraryID, false);
-        const cur = store ? store.assign[search.key] : null;
         const folders = this._wvSfMenuFolders(libraryID);
         const tree = (() => {
             try {
@@ -686,7 +685,6 @@ class _SearchFoldersMixin {
                 if (fid) p._wvSfAssign([search], fid);
             },
         }, popup);
-        void cur;
     }
 
     _wvSfPromptName(win: any, initial: string): string | null {
@@ -761,7 +759,6 @@ class _SearchFoldersMixin {
             if (pop) pop.remove();
             pop = doc.createXULElement("menupopup");
             pop.id = SF_MENU_ID;
-            const P: any = this;
             const live = () => wvLivePlugin();
             if (!node.local) {
                 // A folder read from the searches' names: it changes with their names.
@@ -841,7 +838,6 @@ class _SearchFoldersMixin {
             (doc.getElementById("mainPopupSet") || doc.documentElement).appendChild(pop);
             pop.addEventListener("popuphidden", (ev: any) => { if (ev.target === pop) { try { pop.remove(); } catch (e) {} } });
             pop.openPopupAtScreen(x, y, true);
-            void P;
         } catch (e) { Zotero.debug("[Weavero] search folders: folder menu err: " + e); }
     }
 

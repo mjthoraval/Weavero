@@ -299,6 +299,12 @@ describe("Weavero — the funnel above the collections pane", function () {
         // erased last group until its next refresh.
         try { await wv._wvCfRefreshWin(win); } catch (e) {}
         try { await cv.selectLibrary(L); } catch (e) {}
+        // The "nothing matches the funnel" message the tests here made the funnel show stays in the
+        // window, hidden: _wvCfDecorate builds it when needed and then only hides it. A later
+        // window-unwire.spec.js round trip drops it (the unwire removes it, the wire builds it only
+        // when it must show) and read the missing id as wiring lost (dl130s, 2026-12-08). The window
+        // as this spec found it: a hidden one goes.
+        try { for (const m of [...doc.querySelectorAll(".wv-cf-empty[hidden]")]) m.remove(); } catch (e) {}
         // The focus back where it was (the runner's own window): the two-window tests focus the
         // main window, and Zotero then lets that window's tree follow every collection added
         // or removed elsewhere -- hidden-collections.spec.js's manager tests moved its

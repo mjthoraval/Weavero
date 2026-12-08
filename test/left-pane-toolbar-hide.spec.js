@@ -212,7 +212,8 @@ describe("Weavero — the left pane's row 1 (layout D): Hide / Show Bookmarks To
         // marks off their entries ("B2: the marks follow a zoom", red after this spec only;
         // probed 2026-12-08, runs ct9union / mtrial2 / ordrefs).
         const sizeWas = { w: w.outerWidth, h: w.outerHeight };
-        let resized = false;
+        let resized = false, itemPaneFolded = false;
+        const zp = w.ZoteroPane;
         try {
             if (cp().getBoundingClientRect().width < 299) {
                 const avail = (w.screen && w.screen.availWidth) || 1600;
@@ -220,15 +221,30 @@ describe("Weavero — the left pane's row 1 (layout D): Hide / Show Bookmarks To
                 w.resizeTo(Math.min(Math.max(w.outerWidth + 400, 1400), avail), Math.max(w.outerHeight, 700));
                 await wvT.waitFor(() => cp().getBoundingClientRect().width >= 299 || null, 5000, 50);
             }
+            // A screen narrower than that caps the window (CI's xvfb, 1280 px: window 1000 -> 1280, collections pane
+            // 242 px, every job on 2026-12-08): the item pane's room goes to the collections pane, through Zotero's
+            // own View > Item Pane toggle (zoteroPane.js toggleItemPane: the pane's 320-px floor leaves the layout
+            // constraints), given back below. The comparison is of the collections pane's own rows.
+            if (cp().getBoundingClientRect().width < 299 && zp && zp.itemPane && !zp.itemPane.collapsed
+                && typeof zp.toggleItemPane === "function") {
+                zp.toggleItemPane();
+                itemPaneFolded = true;
+                await wvT.waitFor(() => cp().getBoundingClientRect().width >= 299 || null, 5000, 50);
+            }
             const ip = lib.wvViewEl(w.document, "zotero-items-pane");
             const dp = w.document.getElementById("zotero-item-pane");
             assert.isAtLeast(cp().getBoundingClientRect().width, 299, label + ": fixture: a 300-px collections pane (window " + before
-                + " -> " + Math.round(w.outerWidth) + " px, items pane " + (ip ? Math.round(ip.getBoundingClientRect().width) : "?")
-                + ", item pane " + (dp ? Math.round(dp.getBoundingClientRect().width) : "?") + ")");
+                + " -> " + Math.round(w.outerWidth) + " px, screen " + ((w.screen && w.screen.availWidth) || "?")
+                + ", items pane " + (ip ? Math.round(ip.getBoundingClientRect().width) : "?")
+                + ", item pane " + (dp ? Math.round(dp.getBoundingClientRect().width) : "?") + (itemPaneFolded ? " folded" : "") + ")");
             await sfCompareAt(w, label, cp);
         }
         finally {
             try { cp().style.width = widthWas; } catch (e) {}
+            if (itemPaneFolded && !w.closed) {
+                try { if (zp.itemPane.collapsed) zp.toggleItemPane(); } catch (e) {}
+                await wvT.waitFor(() => !zp.itemPane.collapsed || null, 5000, 50);
+            }
             if (resized && !w.closed) {
                 w.resizeTo(sizeWas.w, sizeWas.h);
                 await wvT.waitFor(() => (w.outerWidth === sizeWas.w && w.outerHeight === sizeWas.h) || null, 5000, 50);
@@ -236,6 +252,9 @@ describe("Weavero — the left pane's row 1 (layout D): Hide / Show Bookmarks To
         }
         if (resized && !w.closed) {
             assert.deepEqual({ w: w.outerWidth, h: w.outerHeight }, sizeWas, label + ": fixture: the window back to its size");
+        }
+        if (itemPaneFolded && !w.closed) {
+            assert.isNotOk(zp.itemPane.collapsed, label + ": fixture: the item pane open again");
         }
     };
     const sfCompareAt = async (w, label, cp) => {

@@ -65,6 +65,10 @@ the plan's report and the hand-over.
    on -- from the live DOM ids. It goes into the plan and the hand-over.
    *Why: the left pane's sidebar toggle was taken for Zotero's; it is Weavero's
    `wv-tb-toggle-collections-pane` (Zotero's collections toolbar: `elements/libraryView.js`).*
+10. A choice among several layouts or states is drawn before it is asked: one HTML page, light and
+    dark, each state numbered with a caption and what is still open (the maintainer's private
+    `design-mockup` skill, where present), with two wildcard options beside the main ones.
+    *Why: the left-pane layouts A-E of 2026-12-07 were decided on such a page.*
 
 ## 2. Visual identity
 

@@ -53,7 +53,13 @@ describe("Weavero — a library view's suffixed ids (Zotero 11)", () => {
             const trace = [];
             const note = (what) => { const t = tabOf("zotero-pane"); trace.push(what + ": selected " + T.selectedID + ", zotero-pane " + (t && t.type)); };
             note("before the unload (" + tab2.id + " selected: " + (T.selectedID === tab2.id) + ")");
-            assert.isTrue(T.canUnload("zotero-pane"), "fixture: the first tab can be unloaded (two loaded views, not selected)");
+            // Wait for it: Zotero marks the new window's first tab "library-loading" and puts its type back
+            // only in markAsLoaded, after the load hook's promise (tabs.js select), which can come after the
+            // view reports `loaded` -- the fixture asserted at once and was red 1 run in 3 or 4 on dev.126
+            // and dev.128 alike ("type library-loading, loadable false, its view loaded true", true within
+            // 5 s; run ab8, 2026-12-08).
+            const cuWhy = () => { const t = tabOf("zotero-pane"), v = ZP.getLibraryView("zotero-pane"); return "selected " + T.selectedID + ", type " + (t && t.type) + ", loadable " + !!(t && T._loadableTypes.includes(t.type)) + ", its view loaded " + !!(v && v.loaded) + ", loaded views " + ZP.libraryViews.filter(x => x.loaded).length + " of " + ZP.libraryViews.length; };
+            assert.isOk(await wvT.waitFor(() => !!T.canUnload("zotero-pane"), 10000), "fixture: the first tab can be unloaded (two loaded views, not selected, loaded): " + cuWhy() + " | " + trace.join("; "));
             T.unload("zotero-pane");
             note("right after the unload");
             // Zotero's close removes the old <tab-content> on a timer, by id (tabs.js close: setTimeout ->

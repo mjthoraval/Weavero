@@ -91,6 +91,12 @@ interface WvCfSearchHost { closed: boolean; document: Document; ZoteroPane?: { h
 const WV_CF_WIRED: WeakSet<any> = new WeakSet();
 /** Per window: the state last parsed, by the strings it came from. */
 const WV_CF_CACHE: WeakMap<any, { key: string; st: WvCfState; inc: string[]; sig: string }> = new WeakMap();
+/** Per window: the number of the last write that put its Feeds chip on -- a user's or a spec's
+ *  (the chip absent before, present after); a restore ({save: false}) clears the window's number.
+ *  The count runs over every window. Layout D's late pass (left-jumps.ts) asks it, to take back only
+ *  what a restore put there (2026-12-08). */
+const WV_CF_FEEDS_HIDE: WeakMap<object, number> = new WeakMap();
+let cfFeedsHides = 0;
 /** Per window: a redraw of the marks is on its way. */
 const WV_CF_DECO: WeakSet<any> = new WeakSet();
 /** Per window: a rebuild of the trees after notifications is on its way (_wvCfRefreshSoon). */
@@ -371,12 +377,20 @@ class _CollFunnelMixin {
                 else if (win._wvCf !== undefined) delete win._wvCf;
             } catch (e) {}
             WV_CF_CACHE.delete(win);
+            if (opts && opts.save === false) WV_CF_FEEDS_HIDE.delete(win);
+            else if (next && next.kinds.exc.includes("feeds") && !before.kinds.exc.includes("feeds")) WV_CF_FEEDS_HIDE.set(win, ++cfFeedsHides);
             if (!opts || opts.save !== false) { try { this._wvWindowStoreSaveDebounced(); } catch (e) {} }
             return this._wvCfApply(win, before);
         } catch (e) {
             Zotero.debug("[Weavero] funnel: set err: " + e);
             return Promise.resolve();
         }
+    }
+
+    /** The number of the last write that put `win`'s Feeds chip on (0: none since its last
+     *  restore), or, without a window, the last number given to any window. */
+    _wvCfFeedsHideSeq(win?: object | null): number {
+        return win ? (WV_CF_FEEDS_HIDE.get(win) || 0) : cfFeedsHides;
     }
 
     /** After a change from `before`: the trees refreshed when their rows change, the folders
@@ -919,7 +933,7 @@ class _CollFunnelMixin {
     // ---- the marks: the button, the message ----
 
     /** The tooltip's words: what each row shows only or hides. */
-    _wvCfDescribe(win: any, st: WvCfState): string {
+    _wvCfDescribe(_win: any, st: WvCfState): string {
         const parts: string[] = [];
         const label = (row: string, v: string) => {
             if (row === "libs") return this._wvCfLibName(v) || v;
@@ -930,7 +944,6 @@ class _CollFunnelMixin {
             if (s.inc.length) parts.push(wvStr("weavero-cf-part", { mode: "only", names: s.inc.map((v) => label(row, v)).join(", ") }, null));
             else if (s.exc.length) parts.push(wvStr("weavero-cf-part", { mode: "hide", names: s.exc.map((v) => label(row, v)).join(", ") }, null));
         }
-        void win;
         return parts.join(" · ");
     }
 

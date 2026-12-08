@@ -31,7 +31,13 @@ describe("Weavero — Plugins Manager card meta", () => {
 			const when = Date.now() - 82 * DAY;
 			const t = wv._wvPMRelTime(when);
 			assert.notInclude(t.rel, "ago", "no vague '82 days ago'");
-			assert.equal(t.rel, new Date(when).toLocaleDateString());
+			// The date as the plugin's own realm writes it: under a regional
+			// format of the UI's language (LC_TIME=en_GB with an en-US Zotero)
+			// it follows the system's, 17/09/2026, while this page's realm
+			// writes 9/17/2026 (family 8, 2026-12-08, red on Linux runners).
+			const PD = Cu.getGlobalForObject(wv._wvPMRelTime).Date;
+			assert.equal(t.rel, new PD(when).toLocaleDateString(), "the plugin realm's date (this page's: " + new Date(when).toLocaleDateString() + ")");
+			assert.include(t.rel, String(new Date(when).getFullYear()), "a date with its year");
 		});
 
 		it("bad input degrades to 'unknown'", () => {

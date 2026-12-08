@@ -6095,7 +6095,7 @@ class _ReaderMixin {
                     try {
                         const iw = tab.reader._iframeWindow;
                         if (iw && (Components as any).utils.isDeadWrapper(iw)) deadR = true;
-                        else if (iw) { void iw.document; }   // throws on dead
+                        else if (iw) { const _doc = iw.document; }   // throws on dead
                     } catch (e) { deadR = true; }
                     if (deadR) {
                         this._wvWTDbg("SWITCH: dead reader on " + tabId + " — re-realizing");
@@ -11944,7 +11944,13 @@ class _ReaderMixin {
                     // Patch hover-tooltip title onto existing URL spans
                     // that were created by an earlier plugin version
                     // (pre-0.1.47) which didn't set the attribute.
+                    // Never a zotero:// link in the items list: its tooltip
+                    // is the hover's (pane.ts's restore listener takes it off,
+                    // the card says more); a pass here after the hover put the
+                    // address back under the card on Zotero 10 (family 5,
+                    // 2026-12-08, as pane.ts _markCellLinks).
                     for (const sp of existing) {
+                        if (isTreeMode && sp.classList.contains("wv-link-zotero")) continue;
                         if (!sp.hasAttribute("title")) {
                             const u = sp.getAttribute("data-href")
                                 || sp.textContent || "";

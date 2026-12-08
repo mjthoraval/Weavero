@@ -1524,7 +1524,8 @@ export const WV_FEATURES: WvFeature[] = [
         status: "stable",
     },
 
-    // ---- Experimental (devOnly: on in pre-release builds only)
+    // ---- Experimental: the trials (devOnly: on in pre-release builds only) and what graduated
+    // from them (Researchers, Citing my work, the collections funnel: on in the release since 1.3.0)
     {
         id: "researchers",
         name: "Researchers tab (records, sources, table, panes, lineage tree, tags, contact cards), the author mark and the collections toolbar's button",
@@ -1545,8 +1546,9 @@ export const WV_FEATURES: WvFeature[] = [
             "people-pane.spec.js", "people-queue.spec.js", "people-tab.spec.js", "people-tab-session.spec.js", "people-tab-startup.spec.js", "people-table.spec.js", "people-tags.spec.js",
             "people-toolbar-button.spec.js"],
         readme: [],
-        status: "trial",
-        graduation: null,   // TODO: the maintainer's date
+        status: "stable",
+        // A trial until 1.3.0; on by default in the release (MJT 2026-12-08: "W1: Researchers on in 1.3.0", "Funnel on too").
+        graduation: "2026-12-08",
     },
     {
         id: "researchers-strip",
@@ -1561,8 +1563,9 @@ export const WV_FEATURES: WvFeature[] = [
         docs: null,
         specs: ["people-strip.spec.js"],
         readme: [],
-        status: "trial",
-        graduation: null,   // TODO: the maintainer's date
+        status: "stable",
+        // A trial until 1.3.0; on by default in the release (MJT 2026-12-08: "W1: Researchers on in 1.3.0", "Funnel on too").
+        graduation: "2026-12-08",
     },
     {
         // Citing my work (MVP, plan work/my-citations-mvp-plan-2026-12-06.md): the
@@ -1580,8 +1583,9 @@ export const WV_FEATURES: WvFeature[] = [
         docs: null,
         specs: ["citing-self.spec.js", "citing-section.spec.js", "citing-pass.spec.js", "citing-store.spec.js"],
         readme: [],
-        status: "trial",
-        graduation: null,   // TODO: the maintainer's date
+        status: "stable",
+        // A trial until 1.3.0; on by default in the release (MJT 2026-12-08: "W1: Researchers on in 1.3.0", "Funnel on too").
+        graduation: "2026-12-08",
     },
     {
         id: "search-folders",
@@ -1665,8 +1669,9 @@ export const WV_FEATURES: WvFeature[] = [
         docs: null,
         specs: ["coll-funnel.spec.js"],
         readme: [],
-        status: "trial",
-        graduation: null,   // TODO: the maintainer's date
+        status: "stable",
+        // A trial until 1.3.0; on by default in the release (MJT 2026-12-08: "W1: Researchers on in 1.3.0", "Funnel on too").
+        graduation: "2026-12-08",
     },
 
     // ---- Weavero itself

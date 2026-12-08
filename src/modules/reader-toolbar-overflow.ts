@@ -335,7 +335,7 @@ class _ToolbarOverflowMixin {
     /** One entry: the control's own label (its title, already localized by the
      *  reader) and icon, checked when the control is on (the active tool), disabled
      *  when it is. */
-    _wvTbOverflowItem(win: any, reader: any, idoc: any, el: any): any {
+    _wvTbOverflowItem(win: any, _reader: any, idoc: any, el: any): any {
         const doc = win.document;
         const mi = doc.createXULElement("menuitem");
         const label = (el.getAttribute("title") || el.getAttribute("aria-label") || (el.textContent || "").trim() || el.id || "").trim();
@@ -368,7 +368,6 @@ class _ToolbarOverflowMixin {
             try { if (pop && typeof pop.hidePopup === "function") pop.hidePopup(); } catch (e) {}
             win.setTimeout(() => { const lp = live(); if (lp && !lp._wvDestroyed) lp._wvTbOverflowPress(idoc, el); }, 0);
         });
-        void reader;
         return mi;
     }
 

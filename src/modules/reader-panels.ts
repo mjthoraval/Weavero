@@ -21280,7 +21280,7 @@ class _ReaderPanelsMixin {
                 try {
                     const it: any = Zotero.Items.get(id);
                     if (!it) { anyUnloaded = true; continue; }
-                    if (it.isAnnotation && it.isAnnotation()) void it.annotationType;
+                    if (it.isAnnotation && it.isAnnotation()) { const _type = it.annotationType; }
                 } catch (_) { anyUnloaded = true; }
             }
             if (anyUnloaded && !this._wvBmIconLoadInFlight) {

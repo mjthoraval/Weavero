@@ -17,7 +17,9 @@
 (function () {
     const tempFiles = [];
     // The root `before` turned the saved-search folders on for a public beta.
-    let betaFoldersSet = false;
+    // The trials the root hook switched on for this run (prefs-table.ts devOnly rows off by default on
+    // this build's version), cleared again at the end.
+    const trialsSet = [];
 
     // ---- the machine's lag (MJT 2026-11-30, "design the tests so that it avoids this kind of problems") ----
     // On a loaded machine (a gate running while the maintainer works, the runner at below-normal priority)
@@ -999,6 +1001,29 @@
 
     /** A failed test or hook (the runner's "fail" event): its lag -- for a test, since the test began, its
      *  "before each" hooks included -- and longest stall, "under load" from LOAD_LAG_MS on. Returns the record. */
+    // Mocha deletes every hook's and test's function when its suite ends (cleanReferencesAfterRun, on by
+    // default: mocha/lib/suite.js cleanReferences), and the reruns run in the root's "after all", when every
+    // suite has ended: each rerun failed at its first hook, "fn is undefined", and no failure under load was
+    // ever rerun (family 7, 8 Dec). A test that fails under load keeps its own and its suites' functions,
+    // for its rerun only (the run's other closures are still freed). Guard: test/load-rerun-ended.spec.js.
+    const KEPT_FN = new Map();
+    /** Keep test `T`'s function and its suites' hooks' (the root's included) for a rerun after their suites end. */
+    function keepForRerun(T) {
+        const keep = (r) => { if (r && typeof r.fn === "function" && !KEPT_FN.has(r)) KEPT_FN.set(r, r.fn); };
+        keep(T);
+        for (let s = T && T.parent; s; s = s.parent) {
+            for (const k of ["_beforeAll", "_beforeEach", "_afterEach", "_afterAll"]) for (const h of s[k] || []) keep(h);
+        }
+    }
+    /** Give back what keepForRerun kept for `T`, where Mocha has deleted it. */
+    function restoreForRerun(T) {
+        const put = (r) => { if (r && typeof r.fn !== "function" && KEPT_FN.has(r)) r.fn = KEPT_FN.get(r); };
+        put(T);
+        for (let s = T && T.parent; s; s = s.parent) {
+            for (const k of ["_beforeAll", "_beforeEach", "_afterEach", "_afterAll"]) for (const h of s[k] || []) put(h);
+        }
+    }
+
     function recordFailure(r) {
         const isTest = r.type === "test";
         const t0 = isTest && typeof r._wvBeginT === "number" ? r._wvBeginT : r._wvT0;
@@ -1010,6 +1035,7 @@
         const mk = /^"([a-z ]+)" hook/.exec(hookTitle(r));
         const kind = isTest ? "test" : (mk ? mk[1] : "runnable");
         const rec = { title, kind, lag: Math.round(l), stall: Math.round(stall), underLoad, runnable: r };
+        if (isTest && underLoad) keepForRerun(r);
         load.failures.push(rec);
         sayLoad("[wv-test] failure" + (underLoad ? " UNDER LOAD" : "") + " (machine lag " + secs(l) + ", longest stall "
             + secs(stall) + "): " + title + (underLoad ? (isTest ? " -- rerun alone at the end of the run" : " -- a hook, not rerun") : ""));
@@ -1081,6 +1107,7 @@
      *  back up, the "after all" hooks. Each step through Mocha's own Runnable#run, so the timeouts above
      *  apply. Returns { passed, step, error, took, lag }. */
     async function rerunAlone(T) {
+        restoreForRerun(T);
         const chain = [];
         for (let s = T.parent; s && !s.root; s = s.parent) chain.unshift(s);
         const root = chain.length ? chain[0].parent : null;
@@ -1203,7 +1230,7 @@
         try { if (me) this.runnable(me); } catch (e) {}
     });
     /** The load machinery, for its guard (test/zz-load-guard.spec.js) and for a look from a debugger. */
-    wvT.load = { lag, stats: load, rerunAlone, rerunFailures, recordFailure, reporterCounts, countAsPassed,
+    wvT.load = { lag, stats: load, rerunAlone, rerunFailures, recordFailure, keepForRerun, reporterCounts, countAsPassed,
         pauseWhileFlagged, isCleanupHook, isRootEachHook, LOAD_LAG_MS, LAG_CAP, CLEANUP_GRACE_MS, PAUSE_STALE_MS };
 
     // Per-file run times (WV_TEST_TIMES=<path>; scripts/spec-times.mjs merges
@@ -1327,21 +1354,31 @@
             const p = wvT.plugin();
             if (p && typeof p._wvBmpRestore === "function") p._wvBmpRestore(Zotero.getMainWindow(), null);
         } catch (e) {}
-        // A public beta defaults the saved-search folders trial off (prefs-table.ts
-        // betaOff, MJT 2026-11-28); the specs run it on, as on every other pre-release
-        // build, and the ones about "off" turn it off themselves.
+        // The trials (prefs-table.ts `devOnly` rows with `def: true`) are off by default on a
+        // release ("1.3.0") and, with `betaOff`, on a public beta (MJT 2026-11-28): the specs
+        // run them on, as on every other pre-release build, and the ones about "off" turn them
+        // off themselves. User values only, cleared in the root `after`: the default branch
+        // stays the build's (prefs-registry.spec.js checks it). Until 1.3.0 this covered the
+        // public beta's folders alone, and the release tree's suite went red on every spec that
+        // assumed a trial on (the 1.3.0 release gate, 2026-12-08).
         try {
             const p = wvT.plugin();
-            if (p && /-beta\.\d+$/.test(String(p._version || "")) && Zotero.Prefs.get("weavero.collectionsSearchFolders") === false) {
-                Zotero.Prefs.set("weavero.collectionsSearchFolders", true);
-                betaFoldersSet = true;
-                await new Promise((r) => setTimeout(r, 300));
+            const table = p && typeof p._wvPrefsTable === "function" ? p._wvPrefsTable() : {};
+            const B = Services.prefs.getBranch("extensions.zotero.weavero.");
+            for (const k of Object.keys(table)) {
+                const row = table[k];
+                if (!row || !row.devOnly || row.def !== true) continue;
+                if (B.prefHasUserValue(k) || Zotero.Prefs.get("weavero." + k) !== false) continue;
+                Zotero.Prefs.set("weavero." + k, true);
+                trialsSet.push(k);
             }
+            // fixed-wait: the trials' own pref observers apply on a debounce before the first spec.
+            if (trialsSet.length) await new Promise((r) => setTimeout(r, 300));
         } catch (e) {}
     });
 
     after(async function () {
-        if (betaFoldersSet) { try { Zotero.Prefs.clear("weavero.collectionsSearchFolders"); } catch (e) {} }
+        for (const k of trialsSet.splice(0)) { try { Zotero.Prefs.clear("weavero." + k); } catch (e) {} }
         // Temp files the helpers created.
         for (const p of tempFiles.splice(0)) { try { await IOUtils.remove(p); } catch (e) {} }
     });

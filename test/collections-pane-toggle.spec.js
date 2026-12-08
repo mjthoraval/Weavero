@@ -716,6 +716,18 @@ describe("Weavero — collections-pane toggle button", () => {
             const marks = await wvT.waitFor(() => { const m = wv._wvViewMarksOf(bar2); return m && m._wvCollSearchKeyHandler ? m : null; }, 10000);
             assert.ok(marks, "its own toggle and Ctrl+F are wired");
             assert.notStrictEqual(marks._wvCollSearchKeyHandler, doc._wvCollSearchKeyHandler, "its own Ctrl+F listener, not the first tab's");
+            // Zotero's own tab load moves the focus to the new tab's items tree AFTER `loaded` is raised (tabs.js, the
+            // `library` load: `await libraryView.load()`, then `libraryView.itemsView.focus()` for the selected tab), and
+            // VirtualizedTable.focus() defers it to a later task (setTimeout). Wait for it before the magnifier: landing
+            // just after the first click, it took the focus from the empty box, the blur closed it (Zotero's rule, kept
+            // by Weavero's stand-in) and the second click opened it again -- "a second click on its magnifier closed its
+            // box", headless, 2 runs of 4 after bookmark-hidden-collection + collection-drop-lib (a slower tab load;
+            // 2026-12-08, bisect of shard 4's prefix). No Weavero state was left behind. A user cannot click that fast.
+            // On Linux only: the race was seen on Linux headless only. On Windows Zotero's post-load focus does not land
+            // in the items tree (the window is the active one, and still nothing within 10 s: ptww1-3, 2026-12-08), and
+            // the spec was green there without this wait (pt-old1, pt-old2: 20 of 20 each). Where that focus goes on
+            // Windows is on the health list.
+            if (Zotero.isLinux) await waitFor(() => { const ae = doc.activeElement; return !!(ae && view.contains(ae) && ae.closest('[id^="item-tree-"]')); }, 10000, "Zotero focused its items tree after its load (tabs.js)");
             // The magnifier: Zotero opens the box; the pressed look; a second click there closes it and clears it.
             sbtn2.click();
             await waitFor(() => field2.classList.contains("visible"), 3000, "its search box opened");

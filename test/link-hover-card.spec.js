@@ -210,6 +210,63 @@ describe("Weavero — the hover card on links in notes and annotation comments",
         assert.strictEqual(web.getAttribute("title"), "https://example.com/wvhc", "the web link keeps its address tooltip");
     });
 
+    // Family 5 (2026-12-08): the hover takes the zotero link's tooltip off,
+    // and a later marking pass of the same cell (the cache-HIT path, which
+    // put a title on every link span without one, for spans of pre-0.1.47
+    // builds) put the address back: on Zotero 10, whose tree marks a cell
+    // again while the pointer rests, the address showed as a tooltip under
+    // the card. A marking pass after the hover leaves it off.
+    it("the items list: a marking pass after the hover leaves the zotero link without a tooltip, the web link with its address", async function () {
+        const tree = doc.getElementById("item-tree-main") || doc.getElementById("item-tree-main-default");
+        assert.isOk(tree, "the items tree");
+        await ZP.selectItems([X.id]);
+        const cellOf = () => {
+            for (const row of tree.querySelectorAll(".annotation-row")) {
+                const it = wv._getItemFromTreeRow(row);
+                if (!it || it.id !== X.id) continue;
+                const c = row.querySelector(".cell.annotation-comment");
+                return c && c.querySelector(".wv-url-span.wv-link-zotero") ? c : null;
+            }
+            return null;
+        };
+        const cell = await wvT.waitFor(() => { try { wv._markCellLinks(doc); } catch (e) {} return cellOf(); }, 30000, 300);
+        assert.isOk(cell, "X's row, its comment drawn with its zotero link");
+        // What the hover's restore leaves, whatever its timing; the web link's
+        // title taken off too, so the pass is seen putting that one back.
+        cell.querySelector(".wv-url-span.wv-link-zotero").removeAttribute("title");
+        cell.querySelector(".wv-url-span:not(.wv-link-zotero)").removeAttribute("title");
+        wv._markCellLinks(doc);
+        const after = cellOf();
+        assert.isOk(after, "the row still drawn");
+        const zl = after.querySelector(".wv-url-span.wv-link-zotero");
+        const web = after.querySelector(".wv-url-span:not(.wv-link-zotero)");
+        assert.isFalse(zl.hasAttribute("title"), "no tooltip on the zotero link after a marking pass (title " + JSON.stringify(zl.getAttribute("title")) + ", same span " + (after === cell) + ")");
+        assert.strictEqual(web && web.getAttribute("title"), "https://example.com/wvhc", "the web link's address tooltip put back by the pass");
+    });
+
+    // The same for the items list's other marking pass, _markTextLinks in tree
+    // mode (a note's first line, a note annotation's text: pane.ts
+    // _markCellLinks calls it), driven on a line of its own (family 5,
+    // 2026-12-08, review of f5tip).
+    it("the items list's text pass: a second pass leaves the zotero link without a tooltip, puts the web link's back", function () {
+        const el = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
+        el.textContent = "See zotero://select/library/items/" + P2.key + " and https://example.com/wvhn there.";
+        doc.documentElement.appendChild(el);
+        try {
+            wv._markTextLinks(el, { mode: "tree" });
+            const zl = el.querySelector(".wv-url-span.wv-link-zotero"), web = el.querySelector(".wv-url-span:not(.wv-link-zotero)");
+            assert.isOk(zl && web, "both links drawn: " + el.innerHTML.slice(0, 300));
+            zl.removeAttribute("title");
+            web.removeAttribute("title");
+            wv._markTextLinks(el, { mode: "tree" });
+            const zl2 = el.querySelector(".wv-url-span.wv-link-zotero"), web2 = el.querySelector(".wv-url-span:not(.wv-link-zotero)");
+            assert.strictEqual(zl2, zl, "the same spans (the cache-hit pass)");
+            assert.isFalse(zl2.hasAttribute("title"), "no tooltip on the zotero link (title " + JSON.stringify(zl2.getAttribute("title")) + ")");
+            assert.strictEqual(web2.getAttribute("title"), "https://example.com/wvhn", "the web link's address tooltip put back");
+        }
+        finally { el.remove(); }
+    });
+
     // MJT 2026-11-03: "Make the z icon in the Zotero link color everywhere"
     // (the card's label and arrow drew it grey). The z, wherever it names a
     // Zotero link -- the Item Links header's count, the card's label, the

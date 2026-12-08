@@ -6800,7 +6800,7 @@ class _TabsMixin {
                                 for (let i = 0; i < 5; i++) {
                                     target.style.setProperty("--wv-unpin-w", Math.round(W) + "px");
                                     hold();
-                                    void target.offsetWidth;
+                                    const _reflow = target.offsetWidth;
                                     const now = avg();
                                     if (Math.abs(now - W) <= 1) break;
                                     W = (W + now) / 2;

@@ -553,8 +553,7 @@ export function wvViewEls(doc: any, id: string): any[] {
  *  (MJT 2026-11-10: a library tab moves, groups and pins like any tab), so 0.
  *  Until 1.0.2 the native case skipped a library tab at 0, which kept the pins
  *  after it and made the order pass loop once it had moved (24 moves in 3 s). */
-export function wvFirstDocTab(tabs: any[]): number {
-    void tabs;
+export function wvFirstDocTab(_tabs: any[]): number {
     return wvNativeWindows() ? 0 : 1;
 }
 

@@ -975,9 +975,42 @@ describe("Weavero — references in your library: the citation popup", function 
         row.dispatchEvent(new iw.MouseEvent("mouseleave", Cu.cloneInto({ bubbles: false }, iw)));
         await wvT.sleep(600); // fixed-wait: past the card's 250-ms leave delay
         assert.isTrue(c.isConnected, "and while the menu is open, the pointer off the row");
+        // "The pointer elsewhere" means the REAL pointer: at the menu's close the card's rule reads
+        // :hover on the row and the card (refs.ts, the Copy As hold's popuphidden), and the synthetic
+        // mouseleave above moves nothing. On an X display without a window manager (CI's xvfb) the
+        // real pointer rests at the screen's centre, on the card (runs c1x13-c1x15, 2026-12-08). Only on
+        // Linux is it moved off, natively; elsewhere a spec never moves the machine's cursor (the
+        // convention: zz-reload-hovercard.spec.js, its canPoint comment), and a real pointer resting
+        // on the card keeps it, as a user's would: that branch is asserted instead.
+        const hov = (el) => { try { return !!el && el.isConnected && el.matches(":hover"); } catch (e) { return false; } };
+        const where = () => (hov(c) ? "card" : "") + (hov(row) ? " row" : "");
+        // While the menu is open the main window's :hover is not brought up to date, so it is read
+        // after the close: on Linux the pointer is moved off first whatever :hover says now (c1x19:
+        // :hover false here, the card's rule then read the card hovered at the close, 2026-12-08).
+        const linux = Services.appinfo.OS === "Linux";
+        let moved = "";
+        if (linux) {
+            const dpr = win.devicePixelRatio;
+            const x = Math.round((win.mozInnerScreenX + 4) * dpr), y = Math.round((win.mozInnerScreenY + win.innerHeight - 4) * dpr);
+            const MOVE = /** @type {any} */ (Ci.nsIDOMWindowUtils).NATIVE_MOUSE_MESSAGE_MOVE;
+            await new Promise((res) => {
+                /** @type {any} */ (win).windowUtils.sendNativeMouseEvent(x, y, MOVE, 0, 0, win.document.documentElement, { observe: () => res(undefined) });
+                win.setTimeout(() => res(undefined), 1000);
+            });
+            moved = " (the real pointer moved natively to " + x + "," + y + ")";
+            assert.ok(await wvT.waitFor(() => !hov(row) && !hov(c), 3000, 30), "fixture: the real pointer off the row and the card" + moved + ", still on: " + where());
+        }
         menu.hidePopup();
         assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50), "the menu closed");
-        assert.ok(await wvT.waitFor(() => !c.isConnected, 3000, 30), "then the card goes, the pointer elsewhere");
+        if (!linux) {
+            await wvT.sleep(600); // fixed-wait: past the card's 250-ms leave delay, as above
+            const restsOn = c.isConnected ? where().trim() : "";
+            if (restsOn) {
+                assert.isTrue(c.isConnected, "the real pointer rests on the " + restsOn + " (not moved on " + Services.appinfo.OS + "): the card stays, as for a user's pointer there");
+                return;
+            }
+        }
+        assert.ok(await wvT.waitFor(() => !c.isConnected, 3000, 30), "then the card goes, the pointer elsewhere" + moved + " (card connected " + c.isConnected + ", over: " + where() + ")");
     });
 
     // DEC-23 review (2026-12-07): the press held whatever card was up -- ANOTHER reference's. The

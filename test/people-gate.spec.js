@@ -1,10 +1,14 @@
 /* global describe, it, before, after, assert, Zotero, Services, wvT */
-// People stays in testing (MJT 2026-11-25: "keep that people part in testing for
-// a while before releasing"; branch peoplenet): `weavero.enablePeople` is ON by
-// default when the build's version has a pre-release suffix ("1.3.0-dev.91",
-// "1.3.0-peoplenet.1"), OFF for a release ("1.3.0"), and the user's own setting
-// wins either way (prefs-table.ts `devOnly`).
-describe("Weavero — People is on by default in pre-release builds only", function () {
+// People was in testing (MJT 2026-11-25: "keep that people part in testing for
+// a while before releasing"; branch peoplenet): `weavero.enablePeople` was ON by
+// default in pre-release builds only (prefs-table.ts `devOnly`). From 1.3.0 it is
+// ON by default in every build, the release included (MJT 2026-12-08, "W1:
+// Researchers on in 1.3.0": Gecko keeps no user value equal to the default, so a
+// beta tester's own "on" was not stored, and a release default of off would have
+// switched Researchers off for every tester). The user's OFF wins either way.
+// The devOnly mechanism itself stays (the saved-search folders):
+// prefs-registry.spec.js.
+describe("Weavero — People is on by default in every build, the release included", function () {
     this.timeout(30000);
     let wv;
     const KEY = "extensions.zotero.weavero.enablePeople";
@@ -26,10 +30,12 @@ describe("Weavero — People is on by default in pre-release builds only", funct
             [true, true, true, false, false, false, false, false, false]);
     });
 
-    it("this build registers the default that its version gives", function () {
-        const want = wv._wvIsPrerelease(wv._version);
-        assert.strictEqual(wv._wvPrefDefault("enablePeople"), want, "the table's answer for " + wv._version);
-        assert.strictEqual(D().getBoolPref(KEY), want, "the default branch (what Settings' checkbox reads)");
+    it("this build registers enablePeople on, whatever its version", function () {
+        assert.isTrue(wv._wvPrefDefault("enablePeople"), "the table's answer for " + wv._version);
+        for (const v of ["1.3.0", "1.3.0-beta.4", "1.3.0-dev.134", "1.3.1"]) {
+            assert.isTrue(wv._wvPrefDefault("enablePeople", v), "on by default on " + v);
+        }
+        assert.isTrue(D().getBoolPref(KEY), "the default branch (what Settings' checkbox reads)");
         // Every other row keeps its own default.
         assert.strictEqual(wv._wvPrefDefault("enableFeeds"), true);
         assert.strictEqual(wv._wvPrefDefault("enableAppLinks"), false);
@@ -41,7 +47,7 @@ describe("Weavero — People is on by default in pre-release builds only", funct
     // default flips with it) re-wrapped under the borrowed tag and dropped the
     // search folders' twisty layer -- search-folders.spec.js failed after this
     // spec (dev.99 triage, 2026-11-27).
-    it("a release build is off by default, a pre-release on; the user's own setting wins in both", async function () {
+    it("a release build is on by default, as a pre-release; the user's OFF wins and survives an update", async function () {
         const version = wv._version;
         const tag = wv._wvWireTag();
         const hadUser = B().prefHasUserValue(KEY);
@@ -50,24 +56,21 @@ describe("Weavero — People is on by default in pre-release builds only", funct
         try {
             if (hadUser) B().clearUserPref(KEY);
             wv._wvRegisterTableDefaults("1.3.0");
-            assert.isFalse(D().getBoolPref(KEY), "a release: default off");
-            assert.isFalse(wv._wvPeopleOn(), "and the feature off");
-            Zotero.Prefs.set("weavero.enablePeople", true);
-            assert.isTrue(B().prefHasUserValue(KEY), "the user's ON is stored");
-            assert.isTrue(wv._wvPeopleOn(), "the user's ON wins over the release default");
+            assert.isTrue(D().getBoolPref(KEY), "a release: default on");
+            assert.isTrue(wv._wvPeopleOn(), "and the feature on");
+            Zotero.Prefs.set("weavero.enablePeople", false);
+            assert.isTrue(B().prefHasUserValue(KEY), "the user's OFF is stored");
+            assert.isFalse(wv._wvPeopleOn(), "the user's OFF wins over the release default");
+            // The same choice survives an update, either way.
+            wv._wvRegisterTableDefaults("1.3.1-dev.1");
+            assert.isFalse(wv._wvPeopleOn(), "still off on a pre-release");
+            wv._wvRegisterTableDefaults("1.3.1");
+            assert.isFalse(wv._wvPeopleOn(), "still off on the next release");
             B().clearUserPref(KEY);
             await settle();
             wv._wvRegisterTableDefaults("1.3.0-peoplenet.1");
             assert.isTrue(D().getBoolPref(KEY), "a pre-release: default on");
             assert.isTrue(wv._wvPeopleOn(), "and the feature on");
-            Zotero.Prefs.set("weavero.enablePeople", false);
-            assert.isFalse(wv._wvPeopleOn(), "the user's OFF wins over the pre-release default");
-            // The same choice survives an update to a release.
-            wv._wvRegisterTableDefaults("1.3.0");
-            assert.isFalse(wv._wvPeopleOn(), "still off after a release");
-            Zotero.Prefs.set("weavero.enablePeople", true);
-            wv._wvRegisterTableDefaults("1.3.1-dev.1");
-            assert.isTrue(wv._wvPeopleOn(), "a user's ON stays on, whatever the build");
             assert.strictEqual(wv._version, version, "the build's version untouched");
             assert.strictEqual(wv._wvWireTag(), tag, "and so the wire tag");
         }
@@ -77,6 +80,6 @@ describe("Weavero — People is on by default in pre-release builds only", funct
             if (hadUser) B().setBoolPref(KEY, userVal);
             await settle();
         }
-        assert.strictEqual(D().getBoolPref(KEY), wv._wvIsPrerelease(version), "the build's own default is back");
+        assert.isTrue(D().getBoolPref(KEY), "the build's own default is back");
     });
 });

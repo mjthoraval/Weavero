@@ -492,13 +492,30 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
             assert.isAtLeast(hr.width, head.scrollWidth - 0.5, "the header whole, not cut");
             assert.isAtMost(hr.right, rl.right + 0.5, "inside the column");
             assert.isBelow(pr.top - hr.bottom, 8, "the places right under it");
-            const img = head.querySelector("img");
-            assert.equal(img.getAttribute("src"), "chrome://zotero/skin/16/universal/cite.svg", "Zotero's 16-px cite drawing");
-            assert.ok((await win.fetch(img.getAttribute("src"))).ok, "the file exists (an icon path is a claim)");
-            assert.ok(await wvT.waitFor(() => img.complete && img.naturalWidth > 0, 3000, 30), "drawn, not a broken image");
-            assert.approximately(img.getBoundingClientRect().width, 16, 0.5, "at its own 16 px");
-            const fill = win.getComputedStyle(img).fill;
-            assert.include([win.getComputedStyle(head).color, "currentcolor"], fill.toLowerCase() === "currentcolor" ? "currentcolor" : fill, "in the header's colour (context-fill): " + fill);
+            // The icon is Zotero's cite drawing INLINE (refs.ts CITE_ICON_PATH), never the file as a
+            // picture: with a picture in the open menu (an html:img, or the file as a CSS background)
+            // the menu closed at its open on an X display without a window manager, and under Openbox
+            // with the img (CI's xvfb; runs c1x13-c1x20, 2026-12-08).
+            assert.isNull(head.querySelector("img"), "no html:img in the open menu's header");
+            assert.equal(win.getComputedStyle(head, "::before").backgroundImage, "none", "no picture behind it either");
+            const ico = head.querySelector(":scope > svg.wv-refs-cites-icon");
+            assert.ok(ico, "the icon, inline");
+            assert.equal(head.firstElementChild, ico, "before the words");
+            assert.equal(ico.getAttribute("viewBox"), "0 0 16 16", "its viewBox its rendered size");
+            const ir = ico.getBoundingClientRect();
+            assert.approximately(ir.width, 16, 0.01, "at its own 16 px (width)");
+            assert.approximately(ir.height, 16, 0.01, "at its own 16 px (height)");
+            // The drawing is the one Zotero ships (an icon is a claim: read the file).
+            const zFile = "chrome://zotero/skin/16/universal/cite.svg";
+            const zRes = await win.fetch(zFile);
+            assert.ok(zRes.ok, "Zotero's 16-px cite drawing exists: " + zFile);
+            const zD = (/\sd="([^"]+)"/.exec(await zRes.text()) || [])[1];
+            const icoPath = ico.querySelector("path");
+            assert.ok(zD && icoPath, "a path on both sides");
+            assert.equal(icoPath.getAttribute("d"), zD, "Zotero's cite drawing, verbatim");
+            const pcs = win.getComputedStyle(icoPath);
+            assert.equal(pcs.fill, win.getComputedStyle(head).color, "in the header's colour (the file's context-fill)");
+            assert.equal(pcs.stroke, "none", "no outline: an inherited stroke would thicken it");
             // One entry per place, the page's label.
             const pls = placeItems(menu);
             assert.deepEqual(pls.map(p => p.getAttribute("label")), ["p. 776", "p. 777", "p. 779"], "one line per place");

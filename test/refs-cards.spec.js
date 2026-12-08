@@ -572,6 +572,24 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
         // takes a card only for a reference on the destination page, too).
         const W = Cu.waiveXrays(reader._iframeWindow);
         const l = LINKS.find(x => x.text === "3");
+        // The link's page in view and the viewer at rest before the hover. The case before
+        // ends as soon as the click's jump reads page 2, with the view still scrolling, and any
+        // scroll of the viewer closes an overlay popup (reader pdf-view.js, its 'scroll' listener
+        // on #viewerContainer): the popup this hover opened was closed at once, and the wait read
+        // null. Zotero 11 only, every run on Linux, in full runs on Windows; a retry passed
+        // (r2fix 2026-12-08, probe r2p3m1: "scrolling" true at the hover, revision unchanged,
+        // the same hover again showed the picture).
+        const iw = pv._iframeWindow, app = iw.PDFViewerApplication;
+        const vc = iw.document.getElementById("viewerContainer");
+        let lastScroll = Date.now();
+        const onScroll = () => { lastScroll = Date.now(); };
+        vc.addEventListener("scroll", onScroll);
+        try {
+            pv.navigateToPosition(Cu.cloneInto({ pageIndex: 0, rects: [l.rect] }, iw));
+            assert.ok(await wvT.waitFor(() => app.pdfViewer.currentPageNumber === 1 && Date.now() - lastScroll > 300, 10000, 50),
+                "fixture: page 1 in view and the viewer at rest (page " + app.pdfViewer.currentPageNumber + ")");
+        }
+        finally { vc.removeEventListener("scroll", onScroll); }
         const fake = Cu.cloneInto({ type: "citation", source: "sdt", wvTest: "refs-cards",
             position: { pageIndex: 0, rects: [[l.rect[0] + 1, l.rect[1] + 1, l.rect[2] - 1, l.rect[3] - 1]] },
             references: [{ position: { pageIndex: 0, rects: [[72, 740, 300, 750]] }, text: "Zotero's own reference", chars: [{ c: "Z" }] }] }, W);

@@ -2737,7 +2737,7 @@ class WeaveroPlugin {
                     if (!Array.isArray(arr)) return;
                     for (let i = arr.length - 1; i >= 0; i--) {
                         let drop = false;
-                        try { void arr[i].itemID; } catch (e) { drop = true; }
+                        try { const _id = arr[i].itemID; } catch (e) { drop = true; }
                         // A reader whose window is already CLOSED is as dead as
                         // a Proxy for both paths: it cannot be restored, and the
                         // native getWindowStates derefs its torn-down iframe

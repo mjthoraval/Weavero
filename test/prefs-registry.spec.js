@@ -35,27 +35,29 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         const got = measure();
         try { await IOUtils.writeUTF8(PathUtils.join(PathUtils.tempDir, "wv-prefs-registry.json"), JSON.stringify(got, null, 1)); } catch (_) {}
         assert.isOk(EXPECTED, "EXPECTED is recorded (see the file the run just wrote)");
-        // People is in testing (peoplenet, MJT 2026-11-25): on by default in a
-        // pre-release build only (test/people-gate.spec.js).
-        // So are the saved-search folders (search-folders.ts, paneorg 2026-11-27) and the
-        // collections funnel (coll-funnel.ts, collfunnel 2026-11-27).
-        // The folders stay off in a public beta (betaOff, MJT 2026-11-28).
+        // The saved-search folders (search-folders.ts, paneorg 2026-11-27) are in testing:
+        // on by default in a pre-release build only, and off in a public beta too (betaOff,
+        // MJT 2026-11-28). People and the collections funnel were too, until 1.3.0: on
+        // in every build since (MJT 2026-12-08), as EXPECTED records them.
         const pre = String(wv._version || "").includes("-");
         const beta = /-beta\.\d+$/.test(String(wv._version || ""));
-        const want = Object.assign({}, EXPECTED, { enablePeople: pre, collectionsSearchFolders: pre && !beta, collectionsSearchFoldersNames: pre,
-            collectionsFunnel: pre });
+        const want = Object.assign({}, EXPECTED, { collectionsSearchFolders: pre && !beta, collectionsSearchFoldersNames: pre });
         assert.deepEqual(got, want);
     });
 
     it("a trial's default follows the build: dev on, public beta on except the folders, release off", function () {
         const d = (k, v) => wv._wvPrefDefault(k, v);
-        for (const k of ["collectionsSearchFolders", "collectionsFunnel", "enablePeople"]) {
+        for (const k of ["collectionsSearchFolders", "collectionsSearchFoldersNames"]) {
             assert.isTrue(d(k, "1.3.0-dev.106"), k + " on a dev build");
-            assert.isFalse(d(k, "1.3.0"), k + " on a release");
+            assert.isFalse(d(k, "1.3.0"), k + " off on a release");
         }
         assert.isFalse(d("collectionsSearchFolders", "1.3.0-beta.1"), "the folders off in a public beta");
-        assert.isTrue(d("collectionsFunnel", "1.3.0-beta.1"), "the funnel on in a public beta");
         assert.isTrue(d("collectionsSearchFolders", "1.3.0-collfunnel.7"), "a branch build is not a public beta");
+        // People and the collections funnel left the trials at 1.3.0 (MJT 2026-12-08, "W1:
+        // Researchers on in 1.3.0", "Funnel on too"): on by default on every build, the release included.
+        for (const k of ["collectionsFunnel", "enablePeople"]) {
+            for (const v of ["1.3.0-dev.106", "1.3.0-beta.1", "1.3.0", "1.3.1"]) assert.isTrue(d(k, v), k + " on by default on " + v);
+        }
         // The Feeds tab (a devOnly trial with def: false since 1.3.0-lefttabs.4) is no longer a trial since 2026-12-06:
         // the same default on every build, release included (MJT: "ticked as a default setting in the coming release");
         // that default follows the layout (the next test: off in "Button and Section" since layout D, 2026-12-07).
@@ -119,7 +121,7 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "collFunnelShowFolders": true,
         "collFunnelShowSearches": true,
         "collFunnelShowSpecial": true,
-        // The collections funnel (coll-funnel.ts): a devOnly trial, the same override.
+        // The collections funnel (coll-funnel.ts): on in every build since 1.3.0 (MJT 2026-12-08).
         "collectionsFunnel": true,
         "collectionsIndentGuides": true,
         "collectionsPaneToggle": true,
@@ -183,7 +185,7 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "enableOpenExternalViewer": true,
         "enableOpenRelatedSubmenu": true,
         "enableOutlineTextHighlight": true,
-        // People (people.ts, 1.2.1-people.1): on by default on the branch.
+        // People (people.ts, 1.2.1-people.1): on in every build since 1.3.0 (MJT 2026-12-08).
         "enablePeople": true,
         "enablePluginsSearch": true,
         "enableReadStatusFilter": true,

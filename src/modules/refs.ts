@@ -325,8 +325,10 @@ const CITES_MENU_PAGES = 12;
 const CITES_COL_LINES = 6;
 /** The column's header: Zotero's own 16-px cite drawing (chrome/skin/default/zotero/16/universal/
  *  cite.svg in zotero/zotero; its 20-px twin is Settings' Cite pane icon, xpcom/preferencePanes.js
- *  `chrome://zotero/skin/20/universal/cite.svg`), themed by `fill: currentColor` (context-fill). */
-const CITE_ICON = "chrome://zotero/skin/16/universal/cite.svg";
+ *  `chrome://zotero/skin/20/universal/cite.svg`), its path verbatim, drawn inline and filled with
+ *  `currentColor` (the file's `context-fill`). Inline, not the file: see _wvRefsCardCites. The guard
+ *  (test/refs-cites.spec.js) compares it with the file Zotero ships. */
+const CITE_ICON_PATH = "M5 4V2H4L4.5 0.5H3.5L3 2V4H5ZM0 2V4H2V2H1L1.5 0.5H0.5L0 2ZM14 9H2V8H14V9ZM14 6H2V7H14V6ZM9 10H2V11H9V10ZM13 12H11V14H12L11.5 15.5H12.5L13 14V12ZM16 12H14V14H15L14.5 15.5H15.5L16 14V12Z";
 /** A place's sentence in the References section, at most this many characters before the
  *  citation and after it (wvRefCiteAround): with the 4-line clamp, the citation stays in view
  *  in the narrowest pane (~23 characters a line). The whole sentence is the place's tooltip. */
@@ -714,7 +716,7 @@ const CARD_CSS = `
    the number of places, instead of the icon alone"). On the card's first line (4 px over the
    column's top padding, as the card's own 4 px); its icon at the places' start (3 px in). */
 #${MENU_ID} .wv-refs-cites-head { display: flex; align-items: center; gap: 4px; padding: 4px 3px; white-space: nowrap; font-weight: 600; color: var(--fill-secondary, GrayText); }
-#${MENU_ID} .wv-refs-cites-head > img { display: block; flex: none; width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity; fill: currentColor; }
+#${MENU_ID} .wv-refs-cites-head > .wv-refs-cites-icon { flex: none; width: 16px; height: 16px; }
 #${MENU_ID} menugroup.wv-refs-cites-col > menuitem { margin: 0; padding: 1px 3px; min-width: 0; min-height: 0; border-radius: 4px; }
 #${MENU_ID} menugroup.wv-refs-cites-col > menuitem > .menu-icon { display: none; }
 #${MENU_ID} menugroup.wv-refs-cites-col > menuitem > :is(.menu-text, .menu-highlightable-text) { margin: 0; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -5548,14 +5550,13 @@ class _RefsMixin {
      *  2026-11-20, "How is the horizontal alignment done between the circles
      *  and the text?"). The x is this box's own; a page's marks then take their
      *  column's (refsMarkLanes, _wvRefsMarkLanes). */
-    _wvRefsMarkAnchor(box0: number[], badge: boolean, text?: RefsTextItem[] | null): [number, number] {
+    _wvRefsMarkAnchor(box0: number[], _badge: boolean, text?: RefsTextItem[] | null): [number, number] {
         const top0 = Math.max(box0[2], box0[4]), bot0 = Math.min(box0[2], box0[4]);
         const left = Math.min(box0[1], box0[3]), right = Math.max(box0[1], box0[3]);
         // One column for every dot, badge or not (MJT 2026-11-20: "I would like to
         // keep the horizontal alignment of the circles"): 8 points left of the
         // text, which leaves a badge (corner on the dot's centre, 6 points wide)
         // 2 points short of it. `badge` no longer moves the dot.
-        void badge;
         const x = left - 8;
         // The letters themselves when the page's text is known (`text`: pdf.js
         // items, [x, baseline, size]): the middle between the first line's
@@ -6804,11 +6805,18 @@ class _RefsMixin {
             col.setAttribute("aria-label", tip);
             const head = wvHtmlEl(doc, "div", "wv-refs-cites-head", undefined, col);
             head.setAttribute("title", tip);
-            const icon = wvHtmlEl(doc, "img", "", undefined, head);
-            icon.setAttribute("src", CITE_ICON);
-            icon.setAttribute("alt", "");
-            icon.setAttribute("width", "16");
-            icon.setAttribute("height", "16");
+            // Its icon is Zotero's cite drawing INLINE (CITE_ICON_PATH), never the file as a picture:
+            // with a picture in it -- an html:img, or the same file as a CSS background, as Zotero's
+            // section heads draw theirs (_collapsibleSection.scss `.title::before`) -- the menu opened
+            // by a click with the pointer away from the mark closed again at once ('deactivate'
+            // 30-40 ms after the open): on an X display without a window manager (CI's xvfb) with
+            // either, under Openbox with the img. Inline it stayed open, without a window manager
+            // 3 of 3 and under Openbox 2 of 2; with no icon at all, 3 of 3 (runs c1x13-c1x20,
+            // 2026-12-08). Guards: test/refs.spec.js "card: ..." (fails with a picture there),
+            // test/refs-cites.spec.js (the drawing is Zotero's file's, no picture in the header).
+            const ic = wvSvgEl(doc, "svg", { width: 16, height: 16, viewBox: "0 0 16 16", class: "wv-refs-cites-icon", "aria-hidden": "true" }, head);
+            ic.style.stroke = "none";
+            wvSvgEl(doc, "path", { "fill-rule": "evenodd", "clip-rule": "evenodd", fill: "currentColor", d: CITE_ICON_PATH }, ic);
             // Its words and how many places, all of them ("Cited on · 7", MJT 2026-12-03).
             wvHtmlEl(doc, "span", "wv-refs-cites-title", wvStr("weavero-refs-cites-col-head", { count: cites.length }, null), head);
             const { lines, more } = wvRefCitesColumn(cites, CITES_COL_LINES);

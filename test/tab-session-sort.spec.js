@@ -172,7 +172,11 @@ describe("Weavero — session list sort order", () => {
     });
 
     it("dates: always in the row tooltip; under the name only while sorting on that date", () => {
-        const L = ts => new Date(ts).toLocaleString();   // 1970 stamps: never "today", so the full form
+        // Dates as the plugin's own realm writes them: under a regional format
+        // of the UI's language (LC_TIME=en_GB, en-US Zotero) it follows the
+        // system's, this page's realm does not (family 8, 2026-12-08).
+        const PD = Cu.getGlobalForObject(wv._wvTabSessionDateLabel).Date;
+        const L = ts => new PD(ts).toLocaleString();   // 1970 stamps: never "today", so the full form
         const c = render("created");   // rows, newest first: c(created 3), a(1), b(2), auto(0)
         assert.deepEqual(c.dates, ["Created " + L(3), "Created " + L(1), "Created " + L(2), null], "auto slot: no usable stamp, no line");
         assert.include(c.titles[0], "Switch to this session\nCreated: " + L(3) + "\nLast used: " + L(70));
@@ -185,7 +189,7 @@ describe("Weavero — session list sort order", () => {
         assert.strictEqual(wv._wvTabSessionDateLabel(0, true), "");
         assert.strictEqual(wv._wvTabSessionDateLabel(NaN, false), "");
         const now = Date.now();
-        assert.strictEqual(wv._wvTabSessionDateLabel(now, true), new Date(now).toLocaleTimeString(), "today = time only in the short form");
-        assert.strictEqual(wv._wvTabSessionDateLabel(now, false), new Date(now).toLocaleString(), "full form always dated");
+        assert.strictEqual(wv._wvTabSessionDateLabel(now, true), new PD(now).toLocaleTimeString(), "today = time only in the short form");
+        assert.strictEqual(wv._wvTabSessionDateLabel(now, false), new PD(now).toLocaleString(), "full form always dated");
     });
 });

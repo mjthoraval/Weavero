@@ -255,9 +255,9 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // hide the bookmarks toolbar. Then go back to the older design without row 1"; "Menu + Settings"): ONE setting for
     // every window. Off, the layout "Button and Section" is shown as "As in v1.2.5" (bm-layouts.ts _wvBmLayout).
     "bmToolbar.shown": { def: true, masters: [VE, "_getEnableLibraryBookmarks"] },
-    // The funnel above the collections pane (coll-funnel.ts, MJT 2026-11-27): a trial beside
-    // the folders, on in pre-release builds only.
-    collectionsFunnel: { def: true, devOnly: true, masters: [VE] },
+    // The funnel above the collections pane (coll-funnel.ts, MJT 2026-11-27): a trial until
+    // 1.3.0, on by default in the release (MJT 2026-12-08, "Funnel on too").
+    collectionsFunnel: { def: true, masters: [VE] },
     // Its default's Settings boxes, "Shown by default" (kept in step with the JSON
     // `collFunnelDefault` both ways, coll-funnel.ts _wvCfSetDefault / _wvCfSyncDefaultFromPrefs):
     // a section's box is greyed with its own trial too.
@@ -367,9 +367,11 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // first"): the person button on the item pane's author rows, their
     // right-click entries, the card, Add as Person, Refresh. In testing (MJT
     // 2026-11-25: "keep that people part in testing for a while before
-    // releasing"): on by default in pre-release builds only.
+    // releasing"); on by default in the release from 1.3.0 (MJT 2026-12-08, "W1: Researchers
+    // on in 1.3.0": a beta tester's own "on" is not kept by Gecko, as it equals the beta's
+    // default, so a release default of off would have switched it off for every tester).
     // Guard: test/people-gate.spec.js.
-    enablePeople: { def: true, devOnly: true },
+    enablePeople: { def: true },
     // The Researchers button in the collections pane's toolbar (people-toolbar.ts;
     // MJT 2026-11-27). Off from the button's own right-click (Hide Researchers
     // Button); Settings brings it back. Guard: test/people-toolbar-button.spec.js.

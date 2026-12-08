@@ -171,7 +171,10 @@ describe("Weavero — hidden collections in every library tab (Zotero 11)", () =
             const doc = w.document;
             w._wvHid = { groups: [], hidden: {} };
             const { T, ZP, v1, v2, tab2 } = await twoTabs(w);
-            assert.isTrue(T.canUnload("zotero-pane"), "fixture: the first tab can be unloaded");
+            // Wait for it: the new window's first tab can still be "library-loading" here, its view already
+            // loaded (library-view-suffix.spec.js, the same fixture; run ab8, 2026-12-08).
+            const cuWhy = () => { const t = T._tabs.find(x => x.id === "zotero-pane"), v = ZP.getLibraryView("zotero-pane"); return "selected " + T.selectedID + " (tab2 " + tab2.id + "), type " + (t && t.type) + ", loadable " + !!(t && T._loadableTypes.includes(t.type)) + ", its view loaded " + !!(v && v.loaded) + ", loaded views " + ZP.libraryViews.filter(x => x.loaded).length + " of " + ZP.libraryViews.length; };
+            assert.isOk(await wvT.waitFor(() => !!T.canUnload("zotero-pane"), 10000), "fixture: the first tab can be unloaded: " + cuWhy());
             T.unload("zotero-pane");
             // Zotero's close removes the old container on a timer (library-view-suffix.spec.js).
             assert.isOk(await wvT.waitFor(() => Array.from(T.deck.children).filter(c => c.id === "zotero-pane").length === 1, 8000), "fixture: the old container removed");

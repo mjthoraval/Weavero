@@ -3584,7 +3584,7 @@ class _BookmarksMixin {
             const c = cls || "wv-bm-flash";
             row.classList.remove(c);
             // Force reflow so re-adding the class restarts the animation.
-            try { void row.offsetWidth; } catch (_) {}
+            try { const _reflow = row.offsetWidth; } catch (_) {}
             row.classList.add(c);
             const win = row.ownerDocument && row.ownerDocument.defaultView;
             const t = (win && win.setTimeout) ? win.setTimeout.bind(win) : setTimeout;

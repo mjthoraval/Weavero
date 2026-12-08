@@ -164,21 +164,39 @@ interface WvLjMigrator {
     _wvCfSetState?(win: unknown, st: WvLjCfState): Promise<void>;
     _wvCfDefault?(): WvLjCfState;
     _wvCfSetDefault?(st: WvLjCfState): void;
+    _wvCfCapture?(win: unknown): unknown;
+    _wvCfFeedsHideSeq?(win?: object | null): number;
+    _wvHidFeedsHideSeq?(win?: object | null): number;
 }
+
+/** The counts after the first pass, for the late one: of the Feeds section's hides (pane.ts
+ *  _wvHidFeedsHideSeq) and of the writes that put the Feeds chip on (coll-funnel.ts _wvCfFeedsHideSeq)
+ *  -- a user's or a spec's; a restore clears a window's number. A window whose number is higher hid
+ *  Feeds itself since, after any restore. */
+interface WvLjFirstPass { hidSeq: number; cfSeq: number }
 
 /** The Feeds hiding that lay dormant under the Feeds tab (pane.ts:3459, coll-funnel.ts:617: kept "for
  *  when the tab goes") dropped in `win`: the Feeds section shown again, the funnel's Feeds chip
- *  cleared. Without it, D would wake it up and Feeds would vanish with no Feeds jump (plan §10). */
-function ljDropFeedsHiding(p: WvLjMigrator, win: { closed?: boolean } | null) {
+ *  cleared. Without it, D would wake it up and Feeds would vanish with no Feeds jump (plan §10).
+ *  The late pass (`first` given) takes back only what a restore put there, never a hiding the user
+ *  (or a spec) set after the first pass: until 2026-12-08 it cleared a Feeds chip set within 15 s
+ *  of the first 1.3.0 start (coll-funnel.spec.js :599 / :623 on Windows, the cfset caller probe). */
+function ljDropFeedsHiding(p: WvLjMigrator, win: { closed?: boolean } | null, first?: WvLjFirstPass | null) {
     if (!win || win.closed) return;
     try {
-        if (p._wvHidSectionHidden && p._wvHidShow && p._wvHidSectionHidden(win, "feeds")) {
+        const userHid = !!first && !!p._wvHidFeedsHideSeq && p._wvHidFeedsHideSeq(win) > first.hidSeq;
+        if (!userHid && p._wvHidSectionHidden && p._wvHidShow && p._wvHidSectionHidden(win, "feeds")) {
             Zotero.debug("[Weavero] left pane D: the Feeds section shown again (its hiding lay dormant under the Feeds tab)");
             p._wvHidShow(win, null, null, null, null, ["feeds"]).catch(() => {});
         }
     } catch (e) {}
     try {
-        const st = p._wvCfState ? p._wvCfState(win) : null;
+        // A window following the default holds no hiding of its own (the migration cleared the
+        // default's; a Feeds chip there since is the user's Use as Default), and a window whose
+        // funnel the user set after the first pass keeps it.
+        const own = p._wvCfCapture ? p._wvCfCapture(win) !== undefined : true;
+        const userSet = !!first && !!p._wvCfFeedsHideSeq && p._wvCfFeedsHideSeq(win) > first.cfSeq;
+        const st = own && !userSet && p._wvCfState ? p._wvCfState(win) : null;
         if (st && p._wvCfSetState && st.kinds.exc.includes("feeds")) {
             Zotero.debug("[Weavero] left pane D: the funnel's Feeds chip cleared in a window (dormant under the Feeds tab)");
             p._wvCfSetState(win, Object.assign({}, st, { kinds: { inc: st.kinds.inc, exc: st.kinds.exc.filter((k) => k !== "feeds") } })).catch(() => {});
@@ -208,16 +226,28 @@ class _LeftJumpsMixin {
                     Zotero.debug("[Weavero] left pane D: the funnel default's Feeds chip cleared");
                 }
             } catch (e) {}
-            const sweep = () => {
+            const armedBy = wvLivePlugin();
+            const sweep = (first: WvLjFirstPass | null) => {
                 try {
                     const p = wvLivePlugin() as WvLjMigrator | null;
-                    if (p) for (const w of P.getMainWindows()) ljDropFeedsHiding(p, w);
+                    // A reload since: the new instance's counts start again at 0 and cannot be
+                    // compared with `first`; the windows were restored before it (review 2026-12-08).
+                    if (first && p !== armedBy) { Zotero.debug("[Weavero] left pane D: late pass skipped (a reload since the migration)"); return; }
+                    if (p) for (const w of P.getMainWindows()) ljDropFeedsHiding(p, w, first);
                 } catch (e) {}
             };
-            sweep();
+            sweep(null);
+            // The counts after the first pass (its own writes are counted at the call, before any
+            // await), so that the late pass tells a restore from a user's hiding.
+            const first: WvLjFirstPass = { hidSeq: 0, cfSeq: 0 };
+            try {
+                const p = wvLivePlugin() as WvLjMigrator | null;
+                first.cfSeq = p && p._wvCfFeedsHideSeq ? p._wvCfFeedsHideSeq(null) : 0;
+                first.hidSeq = p && p._wvHidFeedsHideSeq ? p._wvHidFeedsHideSeq(null) : 0;
+            } catch (e) {}
             // Once more after the windows' own restore (sessions put their saved hiding back); one
-            // late pass only, so that nothing a user (or a spec) hides later is taken back.
-            wvTimeout(sweep, 15000);
+            // late pass only, and it takes back only what a restore put there.
+            wvTimeout(() => sweep(first), 15000);
         } catch (e) { Zotero.debug("[Weavero] left pane D: migration err: " + wvTabSessionErrText(e)); }
     }
 

@@ -2589,6 +2589,10 @@ describe("Weavero — references in your library: the citation popup", function 
     // items list's): the library on one side, the PDF on the other; the next row's Split puts its
     // PDF on that side, the first PDF's tab kept; the ⋯ menu offers it as well.
     it("C (library): rows with a PDF offer Split when the split view is on, none when off; Split puts the PDF beside the library tab, the next row's Split takes that side", async function () {
+        // The split view on, whatever an earlier spec left (macOS CI, Zotero 10, 2026-12-08: row 0
+        // without Split before any step of this test). Given back in the finally below.
+        const splitPrefs = ["weavero.enableTabsAndWindows", "weavero.enableSplitView"].map((p) => ({ p, user: Services.prefs.prefHasUserValue("extensions.zotero." + p), v: Zotero.Prefs.get(p) }));
+        for (const { p } of splitPrefs) Zotero.Prefs.set(p, true);
         ZT.select("zotero-pane");
         const libDet = () => Array.from(win.document.querySelectorAll("item-details")).find(d => (d.tabType === "library" || d.closest("#zotero-item-pane")) && d.getBoundingClientRect().width > 0);
         const libSec = () => { const d = libDet(); return d ? d.querySelector('item-pane-custom-section[data-pane$="weavero-references"]') : null; };
@@ -2599,7 +2603,8 @@ describe("Weavero — references in your library: the citation popup", function 
         const pressAt = (i) => rowAt(i).querySelector('.wv-refs-btn[data-wv-refs-act="split"]').dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
         const pairOf = (att) => { const t = tabOfItem(att.id); const s = t && wv._wvTabSplitOf(win, "zotero-pane"); return s && !s.dock && !s.picker && [s.left, s.right].includes("zotero-pane") && [s.left, s.right].includes(t.id) ? s : null; };
         await win.ZoteroPane.selectItem(citing.id);
-        assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 4, 15000, 100), "the citing paper's four references");
+        wv._wvRefsSecRefreshFor(null);
+        assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 4 && acts(libRows()[0]).includes("split"), 15000, 100), "the citing paper's four references, drawn with the split view on");
         try {
             assert.deepEqual(libRows().map(acts), [["tab", "split", "window", "more"], ["library", "more"], ["web"], ["tab", "split", "window", "more"]], "Split on the rows with a PDF");
             await wvT.withPref("weavero.enableSplitView", false, async () => {
@@ -2632,9 +2637,12 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.notOk(pairOf(a1pdf), "no longer beside the library");
         }
         finally {
+            // A menu a failed step left up (the next attempt would find it).
+            try { const up = win.document.getElementById("wv-refs-menu"); if (up) up.hidePopup(); } catch (e) {}
             try { const s = wv._wvTabSplitOf(win, "zotero-pane"); if (s && !s.dock) wv._wvTabSplitSeparate(win, s.id); } catch (e) {}
             await wvT.sleep(300);
             try { ZT.select("zotero-pane"); } catch (e) {}
+            for (const { p, user, v } of splitPrefs) { try { if (user) Zotero.Prefs.set(p, v); else Zotero.Prefs.clear(p); } catch (e) {} }
         }
     });
 

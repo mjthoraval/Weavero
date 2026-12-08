@@ -727,7 +727,12 @@ describe("Weavero — collections-pane toggle button", () => {
             // in the items tree (the window is the active one, and still nothing within 10 s: ptww1-3, 2026-12-08), and
             // the spec was green there without this wait (pt-old1, pt-old2: 20 of 20 each). Where that focus goes on
             // Windows is on the health list.
-            if (Zotero.isLinux) await waitFor(() => { const ae = doc.activeElement; return !!(ae && view.contains(ae) && ae.closest('[id^="item-tree-"]')); }, 10000, "Zotero focused its items tree after its load (tabs.js)");
+            // The wait never FAILS: Zotero focuses the new view only when its load ends after the select (tabs.js,
+            // refocus.library: "A view that's still loading is focused by the load hook when it finishes"). Run alone,
+            // the load ended first and no focus ever came (document.activeElement stayed the window's root, 10 s;
+            // relprobe 2026-12-08, red on every tree from dev.131 to 1.3.0, green with the wait removed) -- and with no
+            // focus to come there is no race to wait for.
+            if (Zotero.isLinux) await wvT.waitFor(() => { const ae = doc.activeElement; return !!(ae && view.contains(ae) && ae.closest('[id^="item-tree-"]')); }, 10000);
             // The magnifier: Zotero opens the box; the pressed look; a second click there closes it and clears it.
             sbtn2.click();
             await waitFor(() => field2.classList.contains("visible"), 3000, "its search box opened");

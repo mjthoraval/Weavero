@@ -58,6 +58,9 @@ describe("Weavero — upstream fixes", function () {
             try { win.document.activeElement && win.document.activeElement.blur(); } catch (er) {}
             await sleep(600);
             place(); await sleep(500);
+            // Where place() put ISBN's bottom edge against the pane's (its aim: 2 px past it; off
+            // that only when the pane could not scroll so far).
+            const edge = Math.round(field("ISBN").getBoundingClientRect().bottom - pane().getBoundingClientRect().bottom);
             win.focus();
             await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
             field(source).focus(); await sleep(500);
@@ -68,7 +71,7 @@ describe("Weavero — upstream fixes", function () {
             const ae = /** @type {any} */ (win.document.activeElement);
             const fe = ae && ae.closest ? ae.closest("editable-text") : null;
             const out = { source, moved: Math.round(sc.scrollTop - mid), inView: tr.top >= pr.top - 1 && tr.bottom <= pr.bottom + 1,
-                focused: fe ? fe.getAttribute("fieldname") : null };
+                focused: fe ? fe.getAttribute("fieldname") : null, edge };
             key("Escape"); await sleep(600);
             return out;
         }
@@ -117,6 +120,17 @@ describe("Weavero — upstream fixes", function () {
             wv._wvTeardownPaneJumpFix();
             try {
                 const r = await run(true);
+                // The bug's precondition: ISBN at the pane's bottom edge when the Tab lands in it. Where the
+                // window cannot be made short enough to put it there (macOS release CI, 1.3.0 beta 4: a
+                // 1024-px screen and the new left pane; ISBN in view, no move), Zotero's jump has nothing
+                // to show: the case says so and is skipped (allowlisted, test/000-helpers.spec.js). Where
+                // the precondition holds, the tripwire is checked as before.
+                if (!(r.edge >= -3 && r.edge <= 20)) {
+                    const line = "[wv-test] WV-TEMP-133075 tripwire skipped, precondition not met: ISBN's bottom " + r.edge + " px past the pane's (aim 2) " + JSON.stringify(r);
+                    try { Zotero.debug(line); } catch (e) {}
+                    try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (e) {}
+                    this.skip();   // precondition: no field at the pane's bottom edge on this screen
+                }
                 assert.isAbove(Math.abs(r.moved), 200, "the pane jumps (if not, Zotero fixed forum 133075: retire WV-TEMP-133075) " + JSON.stringify(r));
             }
             finally { wv._wvWirePaneJumpFix(win); }

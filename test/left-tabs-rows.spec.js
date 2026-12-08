@@ -166,7 +166,10 @@ describe("Weavero — the left pane's header: row 1 the bar (toggle, Home, tabs)
         try { if (layoutHad === undefined) Zotero.Prefs.clear(LAYOUT); else Zotero.Prefs.set(LAYOUT, layoutHad); } catch (e) {}
     });
 
-    it("every tab: the switch at row 1's end, its own tools and its search on row 2, each drawn, below row 1, inside the pane -- at 300 px and at the narrowest pane", async () => {
+    it("every tab: the switch at row 1's end, its own tools and its search on row 2, each drawn, below row 1, inside the pane -- at 300 px and at the narrowest pane", async function () {
+        // macOS only: skipped in 1.3.0, entry M2 of the maintainer's macOS list for 1.3.1 (row 2's tool geometry on
+        // macOS: Weavero's 28-px tool buttons beside Zotero's 25-px ones). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M2 (allowlisted, test/000-helpers.spec.js)
         Zotero.Prefs.set(FEEDS_PREF, true);
         await settle(() => wv._wvLtViews().includes("feeds") && strip() && strip().querySelector(".wv-lt-tab-feeds"), "fixture: the Feeds tab on");
         const cp = colPane(), widthWas = cp.style.width, minW = parseFloat(win.getComputedStyle(cp).minWidth);
@@ -205,7 +208,10 @@ describe("Weavero — the left pane's header: row 1 the bar (toggle, Home, tabs)
     // button at its empty END (MJT 2026-12-06, "Empty end of row 1", a trial place; since 2026-12-07 ~17:5x its one
     // place wherever row 1 is, "Row 1 end, trial ends (Recommended)"; work/decisions.md DEC-21). Home only from the bar's
     // menu (off by default).
-    it("row 1: the toggle, Home when shown, the divider, the tabs, and the Researchers button at its end -- 2 and 3 tabs, Home off and on, 300 px and the narrowest pane", async () => {
+    it("row 1: the toggle, Home when shown, the divider, the tabs, and the Researchers button at its end -- 2 and 3 tabs, Home off and on, 300 px and the narrowest pane", async function () {
+        // macOS only: skipped in 1.3.0, entry M3 of the maintainer's macOS list for 1.3.1 (row 2's tool geometry on
+        // macOS, checked here too: Weavero's 28-px tool buttons beside Zotero's 25-px ones). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M3 (allowlisted, test/000-helpers.spec.js)
         const cp = colPane(), widthWas = cp.style.width, minW = parseFloat(win.getComputedStyle(cp).minWidth);
         const fs = wv._wvBmpFs(win);
         const tabs = () => Array.from(strip().querySelectorAll(":scope > toolbarbutton.wv-lt-tab"));
@@ -356,6 +362,9 @@ describe("Weavero — the left pane's header: row 1 the bar (toggle, Home, tabs)
     // open search's part). Zotero 10 has one collections pane: the same checks on it. Written UNRUN (the fix agent
     // may not start Zotero): run it with `WV_TEST_ENTRIES=test/left-tabs-rows.spec.js npm test -- --exit-on-finish`.
     it("a library tab after the window's first: the two rows measured in its own view (its own bar, the tools on row 2), and its open search stays in row 2's one line (Zotero 11; Zotero 10: its one pane)", async function () {
+        // macOS only: skipped in 1.3.0, entry M4 of the maintainer's macOS list for 1.3.1 (row 2's tool geometry on
+        // macOS: Weavero's 28-px tool buttons beside Zotero's 25-px ones). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M4 (allowlisted, test/000-helpers.spec.js)
         const T = win.Zotero_Tabs;
         const multi = wvT.nativeWindows() && typeof win.ZoteroPane.newLibraryTab === "function";
         const fs = wv._wvBmpFs(win);

@@ -223,8 +223,11 @@ describe("Weavero — a link preview tints the whole reference entry", function 
             : ref.map((v, i) => v * 0.6 + 0.4 * v * C[i] / 255);
     }
 
-    let on = null, off = null;
     let ctxWas = null;
+    /** The area target of [2]'s first line (what Zotero 11's structure data
+     *  hands the preview), a fresh object per open. */
+    const areaTarget = () => ({ type: "internal-link", source: "sdt", position: { pageIndex: 0, rects: [[128, 697, 140, 709]] },
+        destinationPosition: { pageIndex: 1, rects: [AREA] } });
 
     before(async function () {
         wv = wvT.plugin();
@@ -288,10 +291,9 @@ describe("Weavero — a link preview tints the whole reference entry", function 
     });
 
     it("an area target: every line of the entry under a light tint, the entries around it untouched", async function () {
-        const target = { type: "internal-link", source: "sdt", position: { pageIndex: 0, rects: [[128, 697, 140, 709]] },
-            destinationPosition: { pageIndex: 1, rects: [AREA] } };
-        off = await wvT.withPref("weavero.previewEntryHighlight", false, () => open(target));
-        on = await wvT.withPref("weavero.previewEntryHighlight", true, () => open(target));
+        const target = areaTarget();
+        const off = await wvT.withPref("weavero.previewEntryHighlight", false, () => open(target));
+        const on = await wvT.withPref("weavero.previewEntryHighlight", true, () => open(target));
         await close();
         assert.notEqual(on.image, off.image, "Weavero's picture replaced Zotero's");
         for (const k of ["width", "height", "x", "y"]) assert.approximately(on[k], off[k], 0.01, "the popup's " + k + " is Zotero's");
@@ -337,7 +339,10 @@ describe("Weavero — a link preview tints the whole reference entry", function 
     });
 
     it("the gate off leaves Zotero's picture: the first line boxed dark, the rest of the entry unmarked", async function () {
-        assert.isOk(off, "the first test opened Zotero's popup");
+        // Its own popup, not the first test's (macOS release CI, 1.3.0 beta 4: the first test failed
+        // under load and this one then failed on its leftover state).
+        const off = await wvT.withPref("weavero.previewEntryHighlight", false, () => open(areaTarget()));
+        await close();
         const px = await pixels(off.image);
         const map = await mapper(off, AREA);
         const a = lineBackground(px, map, Y.e2a, 90, 400), b = lineBackground(px, map, Y.e2b, 90, 380);
@@ -350,6 +355,11 @@ describe("Weavero — a link preview tints the whole reference entry", function 
         // zone over the DOI (1.2.0 gate: Ubuntu twice, Windows twice): Zotero
         // closed the popup when the page's structure data landed (open(),
         // droppedByZotero), before the zones went in.
+        // Its own two popups, not the first test's (macOS release CI, 1.3.0 beta 4: the first test
+        // failed under load and this one then failed on its leftover state).
+        const off = await wvT.withPref("weavero.previewEntryHighlight", false, () => open(areaTarget()));
+        const on = await wvT.withPref("weavero.previewEntryHighlight", true, () => open(areaTarget()));
+        await close();
         assert.isOk(on && on.zone, "a zone over the DOI in Weavero's popup");
         assert.isOk(off && off.zone, "and in Zotero's");
         for (const k of ["left", "top", "width", "height"]) assert.approximately(on.zone[k], off.zone[k], 0.5, "zone " + k);

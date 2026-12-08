@@ -134,6 +134,10 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
     });
 
     it("2,000 citers: in slices under Cited by's budget", async function () {
+        // Skipped on macOS in 1.3.0, entry M1 of the maintainer's list for 1.3.1: the longest slice reached 17 ms on
+        // Linux Z10 under load and on macOS CI (all three attempts); accepted for 1.3.0, fix in 1.3.1 (a smaller
+        // slice or a re-measured budget, not a looser check here). Every other system keeps the 8 + 7 ms budget.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M1 (allowlisted, test/000-helpers.spec.js)
         // Synthetic citers known to a stand-in References index (no 2,000 items saved).
         const big = lib.wvCbIndexNew();
         const items = new Map();

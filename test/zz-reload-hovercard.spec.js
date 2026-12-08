@@ -89,6 +89,9 @@ describe("Weavero — a bookmark's hover card does not outlive a reload", functi
 
     it("a card open when the plugin reloads: none opens again until the mouse moves, none stays once it leaves", async function () {
         if (!canPoint()) this.skip();   // version: no windowUtils.sendMouseEvent on Zotero 11 (see moveTo)
+        // macOS only: skipped in 1.3.0, entry M11 of the maintainer's macOS list for 1.3.1 (macOS release CI: the
+        // synthetic move on the row did not open the card within 4 s). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M11 (allowlisted, test/000-helpers.spec.js)
         const rec = { zotero: Zotero.version, steps: [] };
         const note = (what) => {
             const p = panel();

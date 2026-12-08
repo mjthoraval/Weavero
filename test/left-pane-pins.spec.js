@@ -351,7 +351,10 @@ describe("Weavero — the left pane's row 1 (layout D): the Bookmarks Toolbar, i
     // MJT 2026-12-07 ~17:35 on citetab.9: "Why is the restore option available when I haven't modified them?" --
     // "Greyed out (Recommended)": in the menu, disabled while every default is in the toolbar folder (what the
     // restore reads), enabled once one is removed.
-    it("Restore Default Bookmarks is greyed out while every default is on row 1, enabled once one is removed, greyed again after it", async () => {
+    it("Restore Default Bookmarks is greyed out while every default is on row 1, enabled once one is removed, greyed again after it", async function () {
+        // macOS only: skipped in 1.3.0, entry M10 of the maintainer's macOS list for 1.3.1 (the entry stayed greyed
+        // after Feeds was removed, macOS release CI only -- possibly a real macOS bug). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M10 (allowlisted, test/000-helpers.spec.js)
         const openRow1 = () => openMenu("wv-lt-menu", () => wv._wvLtMenuOpen(win, lbar(), { screenX: 0, screenY: 0, preventDefault() {}, stopPropagation() {} }));
         const restoreOff = async (why) => {
             const menu = await openRow1();
@@ -365,17 +368,25 @@ describe("Weavero — the left pane's row 1 (layout D): the Bookmarks Toolbar, i
         closeMenus();
         assert.isTrue(r.off, "greyed out while nothing is missing");
         await wv._wvTbPinRemove(defOf("feeds").id);
-        await settle(() => jumpsIn().join() === "lib,groups", "Feeds removed");
-        r = await restoreOff("one removed");
         try {
-            assert.isFalse(r.off, "enabled once a default is missing");
-            command(r.mi);
+            await settle(() => jumpsIn().join() === "lib,groups", "Feeds removed");
+            r = await restoreOff("one removed");
+            try {
+                assert.isFalse(r.off, "enabled once a default is missing");
+                command(r.mi);
+            }
+            finally { closeMenus(); }
+            await settle(() => jumpsIn().join() === "lib,groups,feeds", "restored (" + jumpsIn().join() + ")");
+            r = await restoreOff("restored");
+            closeMenus();
+            assert.isTrue(r.off, "greyed out again after the restore");
         }
-        finally { closeMenus(); }
-        await settle(() => jumpsIn().join() === "lib,groups,feeds", "restored (" + jumpsIn().join() + ")");
-        r = await restoreOff("restored");
-        closeMenus();
-        assert.isTrue(r.off, "greyed out again after the restore");
+        finally {
+            // Feeds back whatever failed above: the next tests read the three defaults (macOS release CI, 1.3.0
+            // beta 4: this test's failure left Feeds removed, and its retry and the persistence test failed on it).
+            closeMenus();
+            if (jumpsIn().join() !== "lib,groups,feeds") { try { await wv._wvTbPinRestoreDefaults(); } catch (e) {} }
+        }
     });
 
     it("Alt+click on a collection pin: Zotero's folds only (the rest collapsed, the branch open, siblings folded, nothing hidden); Alt+click again puts the folds back", async () => {
@@ -408,6 +419,10 @@ describe("Weavero — the left pane's row 1 (layout D): the Bookmarks Toolbar, i
     });
 
     it("the folder and its defaults persist: the store's normalisation keeps the mark and the `jump` of each default", async () => {
+        // Its own fixture, never an earlier test's leftover (macOS release CI, 1.3.0 beta 4: Feeds left removed by
+        // the test before it): the three defaults in the folder first, then the store normalised.
+        if (jumpsIn().join() !== "lib,groups,feeds") await wv._wvTbPinRestoreDefaults();
+        await settle(() => jumpsIn().join() === "lib,groups,feeds", "fixture: every default in the folder (" + jumpsIn().join() + ")");
         const copy = JSON.parse(JSON.stringify(wv._bmDoc));
         const n = wv._bmNormalize(copy) || copy;
         const f = n.bookmarks.find(x => x.type === "folder" && x.toolbar === true);

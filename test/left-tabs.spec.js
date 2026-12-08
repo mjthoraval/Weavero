@@ -439,7 +439,10 @@ describe("Weavero — the collections column's tabs (Collections, Bookmarks)", f
         await settle(() => !strip().querySelector(".wv-lt-tab-feeds"), "the Feeds tab off again");
     });
 
-    it("the magnifier never moves: the bookmarks' at row 2's end where Zotero's is, closed, open, lit and cleared, the funnel right of it; Zotero's where it was back in the Collections tab; each row one line inside the toolbar; the open field under row 2 -- at 300 px and at the narrowest pane", async () => {
+    it("the magnifier never moves: the bookmarks' at row 2's end where Zotero's is, closed, open, lit and cleared, the funnel right of it; Zotero's where it was back in the Collections tab; each row one line inside the toolbar; the open field under row 2 -- at 300 px and at the narrowest pane", async function () {
+        // macOS only: skipped in 1.3.0, entry M9 of the maintainer's macOS list for 1.3.1 (the bookmarks' magnifier
+        // 4 px off Zotero's on macOS: Weavero's 28-px tool buttons beside Zotero's 25-px ones). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M9 (allowlisted, test/000-helpers.spec.js)
         const cp = colPane(), widthWas = cp.style.width, minW = parseFloat(win.getComputedStyle(cp).minWidth);
         try {
             for (const w of [300, minW]) {

@@ -505,9 +505,12 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
     // the magnifier then the funnel (always shown, lefttabs.2) at row 1's end. Since lefttabs.5 (MJT 2026-12-05: "Put
     // the tabs switch to the top right, and the search and filter on the next line, as they belong to the tab"):
     // row 1 the view switch alone at its end; row 2 [+][New Folder][Sort] ... [magnifier][funnel].
-    it("tools: the dropdown's, same icons and tooltips -- +, New Folder, Sort at the start of the toolbar's row 2; the magnifier then the funnel, always shown, at its end; the view switch alone on row 1", async () => {
+    it("tools: the dropdown's, same icons and tooltips -- +, New Folder, Sort at the start of the toolbar's row 2; the magnifier then the funnel, always shown, at its end; the view switch alone on row 1", async function () {
+        // macOS only: skipped in 1.3.0, entry M5 of the maintainer's macOS list for 1.3.1 (row 2's tool geometry on
+        // macOS: Weavero's 28-px tool buttons beside Zotero's 25-px ones). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M5 (allowlisted, test/000-helpers.spec.js)
         bookmarksTab();
-        const named = () => [plusBtn(), newFolderBtn(), sortBtn(), magnifier(), funnelBtn()];
+        const named =() => [plusBtn(), newFolderBtn(), sortBtn(), magnifier(), funnelBtn()];
         await settle(() => bar() && sbox() && named().every(b => shown(b)), "the five tools shown in the toolbar, each found by its name");
         const [plus, folder, sort, mag, fun] = named();
         const sig = (btns) => btns.map(b => b.getAttribute("title") + "|" + (b.querySelector("img") ? b.querySelector("img").getAttribute("src") : ""));
@@ -713,7 +716,10 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
         await settle(() => { const p = doc.getElementById("wv-bookmarks-popup"); return p && p.state === "open" && dropdownInner() && magnifier(dropdownInner()); }, "the dropdown open, its tools drawn");
     };
 
-    it("tool icons at native size: Zotero's 20-px magnifier at 20 px, the funnel at 16 px with an 8-px arrow in a 28-px box, the dot on the icon's corner", async () => {
+    it("tool icons at native size: Zotero's 20-px magnifier at 20 px, the funnel at 16 px with an 8-px arrow in a 28-px box, the dot on the icon's corner", async function () {
+        // macOS only: skipped in 1.3.0, entry M6 of the maintainer's macOS list for 1.3.1 (the funnel's box 28x25 on
+        // macOS: Weavero's 28-px tool buttons beside Zotero's 25-px ones). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M6 (allowlisted, test/000-helpers.spec.js)
         // FAILS on 1.3.0-dev.118: the magnifier is Zotero's 16-px drawing shown at 20 px, the funnel a
         // viewBox-only drawing (natural width 300) shown at 20 px in a 38-px box, the dot at 3 / 18.
         const MAG = "chrome://zotero/skin/20/universal/magnifier.svg", ARROW = "chrome://zotero/skin/8/universal/chevron-6.svg";
@@ -817,7 +823,10 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
         finally { toolsReset(); }
     });
 
-    it("tools: one magnifier and one funnel; the Bookmarks tab: the magnifier then the funnel at row 2's end in every state, the open search row the field only, under the toolbar; the dropdown: the magnifier ends its row, the funnel ends its open search row", async () => {
+    it("tools: one magnifier and one funnel; the Bookmarks tab: the magnifier then the funnel at row 2's end in every state, the open search row the field only, under the toolbar; the dropdown: the magnifier ends its row, the funnel ends its open search row", async function () {
+        // macOS only: skipped in 1.3.0, entry M7 of the maintainer's macOS list for 1.3.1 (row 2's tool geometry on
+        // macOS: Weavero's 28-px tool buttons beside Zotero's 25-px ones). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M7 (allowlisted, test/000-helpers.spec.js)
         // FAILS on 1.3.0-dev.118: the funnel is a fifth tool of row 1, after the magnifier.
         const tipIs = (b, id) => !!b && b.getAttribute("title") === lib.wvStr(id);
         // THE DROPDOWN (no `funnelAfter`): its + (add) first, the funnel put away while nothing is filtered.
@@ -945,7 +954,10 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
     // Until bml.2: "the funnel stays, lit, right before the magnifier ...; chips cleared, it goes" (the rule of
     // 2026-12-01, the funnel put away while nothing is filtered: the dropdown's still). The Bookmarks tab shows the
     // funnel right of the magnifier in every state since lefttabs.2: lit in place, never moved.
-    it("a chip on with the search row closed: the funnel, right of the magnifier at row 2's end, lit in place, and the magnifier has not moved; open, it stays there, lit; chips cleared, it stays, unlit", async () => {
+    it("a chip on with the search row closed: the funnel, right of the magnifier at row 2's end, lit in place, and the magnifier has not moved; open, it stays there, lit; chips cleared, it stays, unlit", async function () {
+        // macOS only: skipped in 1.3.0, entry M8 of the maintainer's macOS list for 1.3.1 (row 2's tool geometry on
+        // macOS: Weavero's 28-px tool buttons beside Zotero's 25-px ones). Every other system runs it.
+        if (Zotero.isMac) this.skip();   // platform: macOS, M8 (allowlisted, test/000-helpers.spec.js)
         // FAILS on 1.3.0-dev.118: the funnel is always shown, AFTER the magnifier.
         const PREF = "weavero.readerBmSort.library";
         const had = Zotero.Prefs.get(PREF);

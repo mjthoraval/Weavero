@@ -124,7 +124,18 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         await wvT.sleep(100);
         return m;
     }
+    /** The whole menu closed, its open submenus first: on macOS (Zotero 10) a menu's hidePopup()
+     *  with a submenu open closes only the submenu and the menu stays up (macOS CI probe,
+     *  2026-12-08: Copy As closed at 252 ms, the menu still open 3 s later). macOS fades each
+     *  close (~0.3 s): the 3-s waits cover it. */
     async function closeMenu(m) {
+        try {
+            for (const s of Array.from(m.querySelectorAll("menupopup")).reverse()) {
+                if (s.state !== "open" && s.state !== "showing") continue;
+                s.hidePopup();
+                await wvT.waitFor(() => s.state === "closed" || null, 3000, 20);
+            }
+        } catch (e) {}
         try { m.hidePopup(); } catch (e) {}
         await wvT.waitFor(() => !doc.getElementById("wv-refs-menu"), 3000, 20);
     }

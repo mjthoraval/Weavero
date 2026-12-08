@@ -33,10 +33,24 @@ describe("Weavero — Researchers: dated events", function () {
     };
     const click = (el) => { assert.isOk(el); el.click(); };
     const settle = () => new Promise((r) => win.setTimeout(r, 60));
+    // The events in people.json once the last save has landed. _wvPeopleSave draws the pane, THEN awaits its write:
+    // a read right after the pane changed can see the file before it (Windows CI, 2026-12-08, Zotero 10, 3 of 3:
+    // "Escape cancels" read 4 events while the 5th, added by the test before it, was still being written, then 5).
+    // So wait until the file holds the record's events as they are in memory.
     const stored = async () => {
-        const s = await readStore();
-        const r = s && s.people.find((p) => p.id === rec.id);
-        return (r && r.events) || [];
+        const onDisk = async () => {
+            const s = await readStore();
+            const r = s && s.people.find((p) => p.id === rec.id);
+            return (r && r.events) || [];
+        };
+        const mem = () => { const r = wv._wvPeopleGetRec(rec.id); return JSON.stringify((r && r.events) || []); };
+        const b = wvT.budget(4000);
+        let ev = await onDisk();
+        while (JSON.stringify(ev) !== mem() && !b.over()) {
+            await settle();
+            ev = await onDisk();
+        }
+        return ev;
     };
 
     async function add(fields) {

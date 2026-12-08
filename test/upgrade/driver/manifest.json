@@ -1,0 +1,14 @@
+{
+  "manifest_version": 2,
+  "name": "Weavero update-path test driver",
+  "version": "1.0.0",
+  "description": "Runs the phases of Weavero's update-path test (test/upgrade/run.mjs) inside a throwaway Zotero profile, then quits Zotero. Never install it in a real profile.",
+  "applications": {
+    "zotero": {
+      "id": "weavero-upgrade-driver@mjthoraval",
+      "update_url": "https://example.invalid/weavero-upgrade-driver/update.json",
+      "strict_min_version": "7.0",
+      "strict_max_version": "999.*"
+    }
+  }
+}

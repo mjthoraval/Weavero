@@ -24,6 +24,7 @@ finds, what Weavero does instead, and when Weavero's rule can retire.
 |---|---|---|---|
 | [R1](#r1-a-numbered-reference-list-that-zotero-does-not-mark) | a numbered reference list | reads the list itself | in development (1.2.1) |
 | [R2](#r2-no-in-text-citations-a-page-picture-instead-of-the-reference) | the in-text citations, so a picture of the page is shown | the reference's text from its own list | in development (1.2.1) |
+| [R3](#r3-in-text-citations-and-figure-references-zotero-misses-or-misreads) | some in-text citations, false ones in mathematics, and figure / equation / section references | finds them in the page text and adds them to the page | in development (1.3.0) |
 
 ### R1: a numbered reference list that Zotero does not mark
 
@@ -72,7 +73,13 @@ entries 4 to 9. A number beside the link joins the group only when a link of the
 it too. A click on the link still goes where the PDF's link goes. The rule acts link by link, only where
 Zotero has nothing, so it steps aside on its own once Zotero recognises the citations
 ([src/modules/refs-cards.ts](../src/modules/refs-cards.ts), `wvRefsCardEntryFor`,
-`_wvRefsCardSwap`).
+`_wvRefsCardSwap`; the destination rules are shared with R3 in
+[src/lib/ref-dest.ts](../src/lib/ref-dest.ts)).
+
+Since R3, a citation Weavero finds in the page text is a citation of the page itself, and a PDF
+link inside it is dropped from the page, as one inside Zotero's own citations is: R2 then has
+nothing to act on there. R2 still acts on the links R3 does not cover (a number R3 cannot tie to
+an entry, a page whose structure data has not arrived yet, Zotero 10).
 
 **How it is checked.** On each paper, every link whose text is a number is hovered: the popup
 must show the entry with that number, never another, and links that are not citations keep their
@@ -95,3 +102,53 @@ for the test whose numbered citations are plain links, on Zotero 11 beta and 10.
   entries 15 and 16; the single citations list their one entry.
   Tsai et al. 2011: no link under its citations, nothing to act on. Zotero 10.0.8 has its own
   citations in both papers, and the rule does not act there.
+
+### R3: in-text citations and figure references Zotero misses or misreads
+
+**What Zotero finds.** On the pages below, Zotero 11 (11.0-beta.7; checked 2026-12-04 on open
+readers) recognises some in-text citations and not others, takes characters of a formula for
+numbered citations, and gives figure, equation and section references at most the PDF's own link
+on their number.
+
+| Paper | What Zotero misses or misreads |
+|---|---|
+| Billingham & King 2005, *J. Fluid Mech.* 533, 193-221 (author-year, no links) | page 2: no citation; "Keller & / Miksis (1983)" (a line break after "&"), the long run "Lawrie (1990), Lawrie & King (1991), ...", "(Duchemin, Eggers & Josserand 2003)" |
+| Billingham 2005, *SIAM J. Appl. Math.* 66(2), 510-532 (numbered "[n]") | page 1: three citations, all false -- "2/" (the exponent of t^{2/3}), "t1", "/2" -- and every real "[1]" to "[8]" missed |
+| Beilharz et al. 2015, *J. Fluid Mech.* 779, 87-115 (links on the years) | page 1: "(Thoroddsen, Etoh & Takehara 2003; Liow & Cole 2007)" |
+| Bartolo, Josserand & Bonn 2006, *Phys. Rev. Lett.* 96, 124501 (numbered) | page 1: "[1]", "[2]", "[3]" |
+| Jian, Deng & Thoraval 2020, *J. Fluid Mech.* 899, A7 (links on the years) | page 2: the four citations whose names are not linked, two across a line break |
+| Zhang, Thoraval, Thoroddsen & Taborek 2015, *J. Fluid Mech.* 782, 209-239 | page 210: "(Williams 1973)", "Yarin 2006)", "(deMello 2006)", "(Thoroddsen, Etoh & Takehara 2008)", "(Hopper 1993;"; page 215: "Figure 4(a)", "figures 2 and 4b", "Figure 3(b)", "§5.2" with only the number linked |
+| Thoraval, Takehara, Etoh & Thoroddsen 2013, *J. Fluid Mech.* 724, 234-258 | page 234: 7 of 11 citations, the years blue but not links |
+
+**Weavero's rule.** On a page that has Zotero's structure data, with References on, Weavero reads
+the page's text against the paper's reference list (the list Zotero marks, or the one Weavero
+reads, R1) and adds to the page what Zotero misses
+([src/lib/cite-find.ts](../src/lib/cite-find.ts), `wvCfMatchPage`;
+[src/modules/cite-zones.ts](../src/modules/cite-zones.ts), `_wvCzBuild`):
+
+- a numbered citation ("[2]", "[3, 5-7]", a superscript number in the body text) whose numbers
+  are entries of the list, never a number inside a formula, an exponent or an index;
+- an author-year citation whose authors and year are an entry's, across a line break too;
+- a citation of Zotero's that is not one (an exponent, a variable's index) is hidden from the page;
+- a candidate that crosses one of Zotero's citations is left out, and Zotero's is kept;
+- "Figure 4(a)", "Eq. (2)", "§5.2" with the PDF's link on the number only: the link is stretched
+  over the whole reference; with no link at all, Weavero points the reference at what it finds
+  in the paper: a caption starting a line ("Figure 3.", "FIG. 3.", "Table 1"), an equation's
+  number at a line's end, a numbered section of the reader's outline -- exactly one, or nothing.
+
+What Weavero adds has Zotero's own shape: the hover shows Zotero's citation popup with the
+entry's text, and a click goes to the entry, as with Zotero's citations. Each area covers the
+whole citation, one per line, as Zotero's do; a PDF link inside it is dropped (R2 above).
+
+**How it is checked.** In the test suite: [test/unit/cite-find.unit.ts](../test/unit/cite-find.unit.ts)
+(the matcher, on character streams with the cases' own strings) and
+[test/cite-find.spec.js](../test/cite-find.spec.js) (the reader's page data, the popup, the
+click, the timing of the additions), on Zotero 11 beta. On each paper above, the missed citations
+are hovered and clicked: each shows its entry and goes to it, and no area is added on a formula.
+
+**Retire when.** Zotero finds these citations and references itself, and its false ones in
+formulas are gone: each kind of addition is then reviewed on the papers above.
+
+**Log.**
+- 2026-12-04, Zotero 11.0-beta.7: the misses and false citations listed above, read on the open
+  readers.

@@ -84,8 +84,8 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		open(filePopup);
 		try {
 			const kids = Array.from(filePopup.children);
-			assert.deepEqual(kids.slice(0, 5).map(el => el.dataset.wvMenubar),
-				["newtab", "newreaderwin", "newmainwin", "people", "sep"], "first five children");
+			assert.deepEqual(kids.slice(0, 6).map(el => el.dataset.wvMenubar),
+				["newtab", "newreaderwin", "newmainwin", "people", "citing", "sep"], "first six children");
 			assert.strictEqual(shown(kids[0]), "New Tab…");
 			assert.strictEqual(kids[0].getAttribute("acceltext"), accel + "T");
 			assert.strictEqual(shown(kids[1]), "New Reader Window…");
@@ -93,9 +93,11 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 			assert.strictEqual(shown(kids[2]), "New Main Window");
 			assert.strictEqual(kids[2].getAttribute("acceltext"), accel + "N");
 			assert.strictEqual(shown(kids[3]), "Researchers");
-			assert.strictEqual(kids[4].localName, "menuseparator");
-			assert.strictEqual(kids[5].id, "menu_newItem", "Zotero's own New Item follows");
-			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "people", "sep"]);
+			// Citing my work (pane.ts citingEntry, branch citing), right after Researchers.
+			assert.strictEqual(shown(kids[4]), "Citing My Work");
+			assert.strictEqual(kids[5].localName, "menuseparator");
+			assert.strictEqual(kids[6].id, "menu_newItem", "Zotero's own New Item follows");
+			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "people", "citing", "sep"]);
 		}
 		finally { close(filePopup); }
 	});
@@ -125,9 +127,9 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		for (let i = 0; i < 3; i++) { open(filePopup); close(filePopup); open(editPopup); close(editPopup); }
 		open(filePopup); open(editPopup);
 		try {
-			assert.strictEqual(mine(filePopup).length, 5, "File: four entries + separator, once");
-			assert.deepEqual(Array.from(filePopup.children).slice(0, 5).map(el => el.dataset.wvMenubar),
-				["newtab", "newreaderwin", "newmainwin", "people", "sep"]);
+			assert.strictEqual(mine(filePopup).length, 6, "File: five entries + separator, once");
+			assert.deepEqual(Array.from(filePopup.children).slice(0, 6).map(el => el.dataset.wvMenubar),
+				["newtab", "newreaderwin", "newmainwin", "people", "citing", "sep"]);
 			assert.strictEqual(mine(editPopup).length, 1, "Edit: one entry, once");
 		}
 		finally { close(filePopup); close(editPopup); }
@@ -137,7 +139,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		Zotero.Prefs.set("weavero.newMainWindow", false);
 		try {
 			open(filePopup); open(editPopup);
-			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "people", "sep"]);
+			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "people", "citing", "sep"]);
 			assert.ok(byKey(editPopup, "advsearchwin").hidden, "Advanced Search in New Window hidden");
 			close(filePopup); close(editPopup);
 			// The one switch for a second main window (v0.20.2): the openers
@@ -160,7 +162,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		finally { Zotero.Prefs.set("weavero.newMainWindow", true); }
 		open(filePopup); open(editPopup);
 		try {
-			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "people", "sep"]);
+			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "people", "citing", "sep"]);
 			assert.strictEqual(byKey(editPopup, "advsearchwin").hidden, !z10());
 		}
 		finally { close(filePopup); close(editPopup); }
@@ -170,9 +172,9 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		Zotero.Prefs.set("weavero.enableTabsAndWindows", false);
 		try {
 			open(filePopup); open(editPopup);
-			assert.deepEqual(visible(filePopup), ["people"]);
+			assert.deepEqual(visible(filePopup), ["people", "citing"]);
 			assert.ok(byKey(editPopup, "advsearchwin").hidden);
-			assert.deepEqual(Array.from(filePopup.children).filter(el => !el.hidden).slice(0, 2).map(el => el.dataset.wvMenubar || el.id), ["people", "menu_newItem"],
+			assert.deepEqual(Array.from(filePopup.children).filter(el => !el.hidden).slice(0, 3).map(el => el.dataset.wvMenubar || el.id), ["people", "citing", "menu_newItem"],
 				"nothing else of Weavero's shows above New Item");
 		}
 		finally {
@@ -223,8 +225,8 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 			filePopup.openPopup(anchor, "after_start", 0, 0, false, false);
 			const ok = await Promise.race([shown.then(() => true), new Promise(r => win.setTimeout(() => r(false), 3000))]);
 			if (!ok) this.skip();   // popups do not open in this runner window
-			assert.deepEqual(visible(filePopup), ["people"], "nothing of Weavero's window entries in the mirrored File (People has no twin there)");
-			assert.strictEqual(mine(filePopup).length, 5, "entries exist, hidden -- not removed");
+			assert.deepEqual(visible(filePopup), ["people", "citing"], "nothing of Weavero's window entries in the mirrored File (People and Citing My Work have no twin there)");
+			assert.strictEqual(mine(filePopup).length, 6, "entries exist, hidden -- not removed");
 		}
 		finally {
 			try { filePopup.hidePopup(); } catch (e) {}
@@ -234,7 +236,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		// From the menubar (a synthetic showing has no anchor, like the real one
 		// on macOS has #fileMenu): all back.
 		open(filePopup);
-		try { assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "people", "sep"]); }
+		try { assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "people", "citing", "sep"]); }
 		finally { close(filePopup); }
 	});
 
@@ -516,7 +518,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		open(filePopup); open(editPopup);
 		try {
 			assert.strictEqual(wv._wvMenubarMenuIDs.length, 3);
-			assert.strictEqual(mine(filePopup).length, 5);
+			assert.strictEqual(mine(filePopup).length, 6);
 			assert.strictEqual(mine(editPopup).length, 1);
 		}
 		finally { close(filePopup); close(editPopup); }

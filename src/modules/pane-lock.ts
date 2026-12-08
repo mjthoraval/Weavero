@@ -109,8 +109,9 @@ import { winOf, wvSetBoolAttr, wvIsHiddenOrCollapsed } from "../lib/dom";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvMainWins, wvWinType } from "../lib/windows";
+import { wvLockFit, wvLockPlace } from "../lib/lock-fit";
 import { WV_BL_PLUGIN_ID } from "./backlinks";
-import { WV_LOCK_GOLD_ICON } from "./tab-split-dock";
+import { WV_LOCK_ICON_DARK, WV_LOCK_ICON_LIGHT } from "./tab-split-dock";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -211,15 +212,19 @@ export function wvPaneLockInset(pp: any): number {
     return h;
 }
 
-/** The padlock: the locked tab's (tab-split-dock.ts WV_LOCK_GOLD_ICON, gold body,
- *  steel shackle), one lock icon for Weavero -- a locked section's header, its
- *  side-navigation mark, Lock at Bottom and Unlock alike (MJT 2026-11-22, of the
- *  first mark, a white padlock on Zotero's blue pin round: "It is difficult to
- *  distinguish between the pin icon and the lock icon. Use the same lock as the
- *  locked tab icon"). No open padlock anywhere: drawn on every unlocked section in
- *  panelock.2, it could not be told from the closed one at 16 px ("Just put the
- *  closed padlock and no open padlock"). Zotero has no lock icon. */
-const PL_ICON = WV_LOCK_GOLD_ICON;
+/** The padlock: the locked tab's (tab-split-dock.ts WV_LOCK_ICON_LIGHT / _DARK, an
+ *  outline, its gold per theme), one lock icon for Weavero -- a locked section's
+ *  header, its side-navigation mark, Lock at Top, Lock at Bottom and Unlock alike
+ *  (MJT 2026-11-22, of the first mark, a white padlock on Zotero's blue pin round: "It
+ *  is difficult to distinguish between the pin icon and the lock icon. Use the same
+ *  lock as the locked tab icon"). Picked by theme in PL_CSS (`prefers-color-scheme`,
+ *  as Zotero's own menu icons: _menu.scss .zotero-custom-menu-item), the menu entries
+ *  included: an `image` attribute cannot follow the theme. No open padlock anywhere:
+ *  drawn on every unlocked section in panelock.2, it could not be told from the closed
+ *  one at 16 px ("Just put the closed padlock and no open padlock"). Zotero has no lock
+ *  icon. */
+const PL_ICON = WV_LOCK_ICON_LIGHT;
+const PL_ICON_DARK = WV_LOCK_ICON_DARK;
 /** The class on a side-navigation button's `.pin-wrapper` while its section is
  *  locked at the bottom; at the top, PL_SN_TOP. */
 const PL_SN = "wv-panelock-sn";
@@ -274,6 +279,16 @@ const PL_CSS = [
     // where Zotero draws its pin mark (top 1px, inset-inline-end 1px) -- the
     // two exclude each other, as pin and lock do.
     "item-pane-sidenav .pin-wrapper." + PL_SN_TOP + "::after { border-radius: 0; background: url(\"" + PL_ICON + "\") center / 12px 12px no-repeat; }",
+    // Lock at Top / Lock at Bottom / Unlock in both menus: the padlock from the
+    // sheet, both properties (Zotero 11's menus draw --menuitem-icon, Zotero 10's
+    // and macOS's native menus list-style-image).
+    "menuitem[data-wv-owned=\"" + PL_OWNED + "\"] { list-style-image: url(\"" + PL_ICON + "\"); --menuitem-icon: url(\"" + PL_ICON + "\"); }",
+    // A dark theme: the dark gold, everywhere above.
+    "@media (prefers-color-scheme: dark) {",
+    "  collapsible-section > .head > toolbarbutton." + PL_BTN + " { list-style-image: url(\"" + PL_ICON_DARK + "\"); }",
+    "  item-pane-sidenav .pin-wrapper:is(." + PL_SN + ", ." + PL_SN_TOP + ")::after { background-image: url(\"" + PL_ICON_DARK + "\"); }",
+    "  menuitem[data-wv-owned=\"" + PL_OWNED + "\"] { list-style-image: url(\"" + PL_ICON_DARK + "\"); --menuitem-icon: url(\"" + PL_ICON_DARK + "\"); }",
+    "}",
 ].join("\n");
 
 /** One item-details' state (off the element: window-wiring.spec.js). */
@@ -346,13 +361,13 @@ function plSetVar(p: any, name: string, v: string) {
     if (p.style.getPropertyValue(name) !== v) p.style.setProperty(name, v);
 }
 
-/** A menu entry of Weavero's (hidden until its menu's popupshowing). */
+/** A menu entry of Weavero's (hidden until its menu's popupshowing), its padlock
+ *  from PL_CSS. */
 function plMenuItem(doc: any, cls: string, l10n: string, tag: string, onCommand: () => void): any {
     const mi = doc.createXULElement("menuitem");
     mi.className = "menuitem-iconic " + cls;
     mi.setAttribute("data-wv-owned", PL_OWNED);
     mi.setAttribute("data-wv-tag", tag);
-    mi.setAttribute("image", PL_ICON);
     wvL10n(mi, l10n);
     wvSetBoolAttr(mi, "hidden", true);
     mi.addEventListener("command", onCommand);
@@ -809,56 +824,21 @@ class _PaneLockMixin {
             const ch = pp.getBoundingClientRect().height;
             if (!(ch > 0)) return;   // a tab not shown: placed when it is (the observer)
             const win = winOf(det);
-            const h = new Map<any, number>();
-            const open: any[] = [];
-            let closedSum = 0;
-            for (const p of panes) {
-                if (p.classList.contains(PL_CLOSED)) {
-                    const v = p.getBoundingClientRect().height;
-                    h.set(p, v);
-                    closedSum += v;
-                }
-                else open.push(p);
-            }
-            const avail = Math.max(0, ch - PL_ROOM - closedSum);
-            const floor = open.length ? Math.min(PL_MIN_H, avail / open.length) : 0;
-            const dragged = st.drag && st.dragH > 0 && open.includes(st.drag.pane) ? st.drag.pane : null;
-            const want = new Map<any, number>();
-            for (const p of open) want.set(p, p === dragged ? st.dragH : this._wvPaneLockHeight(win, String(p.dataset.pane || "")));
-            /** `list`'s heights into `room`: as asked when they fit, else in proportion. */
-            const fit = (list: any[], room: number) => {
-                let sum = 0;
-                for (const p of list) sum += want.get(p) || 0;
-                const k = sum > room && sum > 0 ? Math.max(0, room) / sum : 1;
-                for (const p of list) h.set(p, Math.round(Math.max(floor, (want.get(p) || 0) * k)));
-            };
-            if (dragged) {
-                const others = open.filter((p) => p !== dragged);
-                const hd = Math.round(Math.max(floor, Math.min(want.get(dragged) || 0, avail - floor * others.length)));
-                h.set(dragged, hd);
-                fit(others, avail - hd);
-            }
-            else fit(open, avail);
+            // The fit is lib/lock-fit.ts's, shared with the collections column's locked tabs
+            // (left-tabs lock plan 2026-12-06, step 1). Reads first (the closed headers, the
+            // remembered heights), writes last.
+            const dragIdx = st.drag && st.dragH > 0 ? panes.indexOf(st.drag.pane) : -1;
+            const parts = panes.map((p: any) => p.classList.contains(PL_CLOSED)
+                ? { want: 0, closed: p.getBoundingClientRect().height }
+                : { want: this._wvPaneLockHeight(win, String(p.dataset.pane || "")) });
+            const hs = wvLockFit({ container: ch, room: PL_ROOM, floor: PL_MIN_H, parts, dragged: dragIdx >= 0 ? dragIdx : null, dragH: st.dragH });
+            const { places, above } = wvLockPlace(ch, panes.map((p: any, i: number) => ({ h: hs[i], top: p.classList.contains(PL_TOP) })));
             const r2 = (v: number) => Math.round(v * 100) / 100 + "px";
-            const put = (p: any, top: number, hp: number) => {
-                if (!p.classList.contains(PL_CLOSED)) plSetVar(p, "--wv-panelock-h", hp + "px");
-                plSetVar(p, "--wv-panelock-top", r2(top));
-                plSetVar(p, "--wv-panelock-bottom", r2(ch - top - hp));
-            };
-            const bots = panes.filter((p: any) => !p.classList.contains(PL_TOP));
-            let below = 0;
-            for (let i = bots.length - 1; i >= 0; i--) {
-                const hp = h.get(bots[i]) || 0;
-                put(bots[i], ch - below - hp, hp);
-                below += hp;
-            }
-            let above = 0;
-            for (const p of panes) {
-                if (!p.classList.contains(PL_TOP)) continue;
-                const hp = h.get(p) || 0;
-                put(p, above, hp);
-                above += hp;
-            }
+            panes.forEach((p: any, i: number) => {
+                if (!p.classList.contains(PL_CLOSED)) plSetVar(p, "--wv-panelock-h", hs[i] + "px");
+                plSetVar(p, "--wv-panelock-top", r2(places[i].top));
+                plSetVar(p, "--wv-panelock-bottom", r2(places[i].bottom));
+            });
             if (above > 0) plSetVar(pp, WV_PL_INSET, r2(above));
             else noInset();
         } catch (e) {}

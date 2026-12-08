@@ -215,7 +215,7 @@ describe("Weavero — plugin compat: Saved Search Folders coexistence (real XPI)
 
     async function step(bag, key, fn) {
         try { bag[key] = await fn(); }
-        catch (e) { bag[key] = { threw: String(e), stack: String((e && e.stack) || "").split("\n").slice(0, 5).join(" | ") }; }
+        catch (/** @type {any} */ e) { bag[key] = { threw: String(e), stack: String((e && e.stack) || "").split("\n").slice(0, 5).join(" | ") }; }
         await save();
         return bag[key];
     }

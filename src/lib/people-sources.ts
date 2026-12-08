@@ -250,6 +250,11 @@ export interface WvPpWork {
     /** Zotero's item type for it (`wvPpWorkItemType`), for its icon and the
      *  Type filter; absent in a cache written before 2026-11-25. */
     type?: string;
+    /** OpenAlex's own type ("article", "conference-abstract", "dataset"...):
+     *  "Count as My Paper" decides by it (lib/citing.ts wvCtTypeDefault) -- Zotero's
+     *  `type` folds abstracts into conference papers. Absent in a cache written
+     *  before 1.3.0-citing.1 (a Refresh writes it). */
+    oaType?: string;
     /** As a citation gives them (OpenAlex `biblio`): "1044", "5", "A13" or
      *  "125-140"; absent when the source has none. */
     volume?: string;
@@ -357,6 +362,7 @@ export function wvPpWorks(json: any): WvPpWork[] {
             authors: au.slice(0, 3),
             nAuthors: au.length,
             type: w.type ? wvPpWorkItemType(w.type, (w.primary_location && w.primary_location.source && w.primary_location.source.type) || "") : undefined,
+            oaType: w.type ? String(w.type).replace(/^https:\/\/openalex\.org\/types\//, "") : undefined,
             volume: String((w.biblio && w.biblio.volume) || "").trim() || undefined,
             issue: String((w.biblio && w.biblio.issue) || "").trim() || undefined,
             pages: biblioPages(w.biblio) || undefined,

@@ -63,21 +63,21 @@ weavero-links-sidenav =
 # sample in a monospace font: keep it, and translate around it.
 #
 # The section strip at the top of the pane, and the pane's opening line.
-weavero-pref-nav-links = Links & Relations
-weavero-pref-nav-filters = Sort & Filters
+weavero-pref-nav-links = Links and Relations
+weavero-pref-nav-filters = Sort and Filters
 weavero-pref-nav-bookmarks = Bookmarks
-weavero-pref-nav-tabs = Tabs & Windows
+weavero-pref-nav-tabs = Tabs and Windows
 weavero-pref-nav-extras = Extras
 weavero-pref-intro = Clickable links in comments and notes, filters in the items list and tabs, bookmarks, and items-tree columns. Most features are on by default; turn off whatever you don’t use.
 
-# Links & Relations: the section header, its master switch (spoken only,
+# Links and Relations: the section header, its master switch (spoken only,
 # hence .aria-label) and what the section covers.
-weavero-pref-links-title = Links & Relations
+weavero-pref-links-title = Links and Relations
 weavero-pref-links-enable =
     .aria-label = Enable links and relations
 weavero-pref-links-desc = In-text support for clickable URIs and markdown, icons to identify and reach related items, and right-click utilities to copy Zotero links and add related items.
 
-# Links & Relations: how links and markdown render, and which kinds show.
+# Links and Relations: how links and markdown render, and which kinds show.
 weavero-pref-links-mode-title = Display Mode
 weavero-pref-links-mode-desc = How links and markdown appear in comments and notes — <strong>Inline</strong> renders fully; <strong>Icon &amp; popup</strong> keeps text plain and opens a popup (lighter).
 weavero-pref-links-mode-inline =
@@ -159,7 +159,7 @@ weavero-pref-links-scheme-zoom =
     .label = zoommtg://
     .tooltiptext = Zoom meetings
 
-# Links & Relations: the badges over annotations, the surfaces links and
+# Links and Relations: the badges over annotations, the surfaces links and
 # markdown apply to, and where Ctrl/Shift+click sends an internal link.
 weavero-pref-links-view-icons =
     .label = Icons over annotations in the Document view
@@ -205,8 +205,8 @@ weavero-pref-uri-copy-collection =
     .label = “Copy Collection Link” / “Copy Saved Search Link”
 weavero-pref-uri-copy-collection-desc = Adds a copy-link entry to the collections-tree right-click menu.
 
-# Relations & linked items: related items, Backlinks and Item Links.
-weavero-pref-relations-title = Relations & Linked Items
+# Relations and Linked Items: related items, Backlinks and Item Links.
+weavero-pref-relations-title = Relations and Linked Items
 weavero-pref-relations-enable =
     .aria-label = Enable relations and linked-items features
 weavero-pref-relations-desc = Features built on Zotero’s related-items relations and the linked-items mechanism.
@@ -227,7 +227,7 @@ weavero-pref-relations-children-scope =
 weavero-pref-relations-children-scope-desc = Beside the Tags and Related section titles, how many the item has itself and how many its attachments, notes and annotations have. Click a count to show only those, Alt+click to hide them; a child’s tags or related items are listed under the item’s own, under a heading for that child. Off, the two sections are as Zotero draws them.
 weavero-pref-relations-references =
     .label = Mark the references you have in a PDF’s citation popups
-weavero-pref-relations-references-desc = When you hover over an in-text citation, Zotero lists the references it points to. Each reference that is an item in one of your libraries gets a mark — ● with a PDF, ○ without — and buttons to open its PDF in a new tab, in a new window, or beside the paper you are reading (split view: that paper is locked on its side). ⋯ shows it in the library, opens its copy in another library, or copies its link. References are found by DOI, title, or volume and first page, in this computer’s libraries only: nothing goes online, and nothing is changed in your libraries.
+weavero-pref-relations-references-desc = When you hover over an in-text citation, Zotero lists the references it points to. Each reference that is an item in one of your libraries gets a mark — ● with a PDF, ○ without — and buttons to open its PDF in a new tab, in a new window, or beside the paper you are reading (split view: that paper is locked on its side). ⋯ shows it in the library, opens its copy in another library, or copies its link. References are found by DOI, title, or volume and first page, in this computer’s libraries only, and nothing is changed in your libraries. Nothing goes online unless you click Open in Browser (or the globe or gray ring) for a reference you do not have: its link opens, or it is looked up on Crossref, else on Google Scholar.
 weavero-pref-relations-references-marks =
     .label = Mark the entries of the reference list
 weavero-pref-relations-references-marks-desc = A small mark in the margin beside each entry of the paper’s reference list that you have; click it to open the reference, show it in the library or copy its link. Not shown in Reading Mode.
@@ -244,7 +244,7 @@ weavero-pref-relations-references-citedby-desc = The papers of your libraries wh
 # MB / GB (the words are chosen here).
 weavero-pref-relations-references-sdt-build =
     .label = Build Zotero’s structure data for all PDFs
-weavero-pref-relations-references-sdt-build-desc = Zotero builds a PDF’s structure data, its reference list included, when you open the PDF in its reader. This has Zotero build it for every PDF of your libraries in the background, one at a time, the most recently added first, so that References and Cited by read the precise lists. It runs only while you are not using the computer, and what you open never waits for it. Off by default: on a large library it takes hours of work, spread over the times you are away, and some disk space, which you see before it starts.
+weavero-pref-relations-references-sdt-build-desc = Zotero builds a PDF’s structure data, its reference list included, when you open the PDF in its reader. This has Zotero build it for every PDF of your libraries in the background, one at a time, the most recently added first, so that References and Cited by read the precise lists. It runs only while you are not using the computer, and what you open never waits for it. Off by default; below, what it takes for your libraries.
 weavero-sdt-build-warn-title = Build the structure data of all your PDFs?
 weavero-sdt-build-warn-intro =
     { $count ->
@@ -302,15 +302,61 @@ weavero-sdt-build-status-run =
     }
 weavero-sdt-build-status-start = Waiting to start.
 weavero-sdt-build-status-paused = Paused.
-weavero-sdt-build-status-done =
-    { $failed ->
-        [0] Done: every PDF has its structure data.
-       *[other] Done: every PDF has its structure data but { $failed }, which Zotero could not read.
-    }
 weavero-sdt-build-status-zotero = Zotero builds the structure data of your PDFs itself.
 weavero-sdt-build-pause = Pause
 weavero-sdt-build-resume = Resume
 weavero-sdt-build-stop = Stop
+weavero-sdt-build-status-uptodate = Structure data is up to date
+weavero-sdt-build-status-later =
+    { $n ->
+        [1] { $n } PDF is left for the next run.
+       *[other] { $n } PDFs are left for the next run.
+    }
+weavero-sdt-build-details = Details…
+# "Your libraries" under the option (modules/sdt-build.ts _wvSbStatsL10n; Zotero's Index
+# Statistics model, preferences.ftl fulltext-stats-*): while the option is on, every PDF of
+# the user's libraries in exactly one line ($n a count) and the disk its structure data
+# takes; while it is off, the PDFs without it and what building them would take ($time is
+# a weavero-sdt-build-dur, $size a weavero-sdt-build-size or -size-one).
+weavero-sdt-stats-title = Your Libraries
+weavero-sdt-stats-pdfs = PDFs: { $n }
+weavero-sdt-stats-built = With structure data: { $n }
+weavero-sdt-stats-failed = Zotero could not read: { $n }
+weavero-sdt-stats-other = Not built for another reason: { $n }
+weavero-sdt-stats-todo = Not built yet: { $n }
+weavero-sdt-stats-disk = Disk space used: { $size }
+weavero-sdt-stats-missing = PDFs without structure data: { $n }
+weavero-sdt-stats-time = Estimated time to build them: { $time }
+weavero-sdt-stats-space = Estimated disk space: { $size }
+# The Details window (Settings' Details…; modules/sdt-build.ts _wvSbDetailsBuild): its
+# title, headings, the run's progress ($done of $total PDFs looked at, $built built), the
+# PDF in hand ($title), the time left ($left a weavero-sdt-build-dur-one), the lists ($n
+# more than shown) and why a PDF is not built ($why: file, library, slow; $min minutes).
+weavero-sdt-det-title = Structure Data Build
+weavero-sdt-det-progress = Progress
+weavero-sdt-det-off = The build is off.
+weavero-sdt-det-run = This run: { $done } of { $total } PDFs looked at, { $built } built.
+weavero-sdt-det-current = Now building: { $title }
+weavero-sdt-det-left = Time left: about { $left }
+weavero-sdt-det-failed-title = PDFs Zotero Could Not Read
+weavero-sdt-det-other-title = PDFs Not Built for Another Reason
+weavero-sdt-det-none = None.
+weavero-sdt-det-more =
+    { $n ->
+        [1] …and { $n } more PDF.
+       *[other] …and { $n } more PDFs.
+    }
+weavero-sdt-det-why =
+    { $why ->
+        [file] its file is not on this computer
+        [library] in a library left out of the build
+        [slow] not built within { $min } minutes
+       *[other] not built yet
+    }
+# The reason after a PDF's title in a Details list ($why: a weavero-sdt-det-why); the
+# separator is the translation's own.
+weavero-sdt-det-why-after = { " " }— { $why }
+weavero-sdt-det-show = Show in Library
 # Remove Built Data (modules/sdt-build.ts, MJT 2026-11-24): the Settings block right after
 # the build option -- its description, the line with what the built data takes
 # ($size is a weavero-sdt-build-size-one; $count the documents whose structure data
@@ -356,6 +402,16 @@ weavero-sdt-clean-warn-back = Nothing is lost: Zotero builds a document’s stru
 weavero-sdt-clean-warn-off = “Build Zotero’s structure data for all PDFs” is turned off.
 weavero-sdt-clean-warn-kept = Your own data stays as it is: the outlines you edited, bookmarks, tab groups and sessions, Researchers, and the Feeds settings.
 weavero-sdt-clean-warn-ok = Remove
+# Cited by paused for the free space on the disk of Zotero's data directory ($free,
+# $min: sizes as Settings writes them), or writes of its index that failed lately
+# ($count files): Settings' note under Remove Built Data (cited-by.ts
+# _wvCbDiskNoteL10n; code review safety-5).
+weavero-citedby-low-disk = Cited by is paused: { $free } free on the disk of Zotero’s data directory, less than { $min }. It goes on by itself once there is more room.
+weavero-citedby-write-failed =
+    { $count ->
+        [1] Cited by could not save { $count } file of its index lately. Check the free space and the permissions of Zotero’s data directory.
+       *[other] Cited by could not save { $count } files of its index lately. Check the free space and the permissions of Zotero’s data directory.
+    }
 weavero-pref-relations-open-related =
     .label = “Open Related Item” submenu in the reader
 weavero-pref-relations-open-related-desc = Open in Reader / In New Window entries for each related item, in the annotation context menu.
@@ -363,8 +419,8 @@ weavero-pref-relations-libraries-tint =
     .label = Tint linked-libraries rows in the item pane
 weavero-pref-relations-libraries-tint-desc = Highlights the displayed item’s library row in the Libraries and Collections section.
 
-# Sort & Filters.
-weavero-pref-filters-title = Sort & Filters
+# Sort and Filters.
+weavero-pref-filters-title = Sort and Filters
 weavero-pref-filters-enable =
     .aria-label = Enable sort and filters
 weavero-pref-filters-desc = Controls that order, hide, dim or scope the visible set — annotation sorting in the reader, the items-tree filter pane (the toolbar ▾ button) and the per-library / file-type filters in the tabs menu.
@@ -427,9 +483,9 @@ weavero-pref-bookmarks-page-numbers =
     .label = Show page numbers next to document bookmarks
 weavero-pref-bookmarks-page-numbers-desc = The “p. N” label at the right of each bookmark. Right-click the Bookmarks tab in a reader to show or hide them for that document only. The hover card still shows the page.
 
-# Tabs & Windows. -windows-only shows under the two Windows-only settings
+# Tabs and Windows. -windows-only shows under the two Windows-only settings
 # on other systems.
-weavero-pref-tabs-title = Tabs & Windows
+weavero-pref-tabs-title = Tabs and Windows
 weavero-pref-tabs-enable =
     .aria-label = Enable tabs and windows features
 weavero-pref-tabs-desc = Tab groups, browser-style window chrome, multiple main windows, and an item pane in separate reader windows.
@@ -453,6 +509,9 @@ weavero-pref-tabs-library-pin-name-desc = A pinned My Library (or group library)
 weavero-pref-tabs-sessions =
     .label = Tab sessions
 weavero-pref-tabs-sessions-desc = Save and switch between named sets of tabs from the “List all tabs” popup. Your current tabs are always the current session; “+ New session” opens a fresh workspace, and switching is one click. Turn this off to hide the Sessions UI and freeze your saved sessions — they stay dormant (never overwritten) and reappear when you re-enable it.
+weavero-pref-tabs-session-bm-confirm =
+    .label = Ask before a session bookmark switches sessions
+weavero-pref-tabs-session-bm-confirm-desc = A bookmark of a tab session closes the open tabs and windows and opens that session; they stay saved in the current session. Turn this off to switch without the question.
 weavero-pref-tabs-window-icons =
     .label = Per-window taskbar icons (Windows)
 weavero-pref-tabs-window-icons-desc = Give each extra window its own icon — Zotero’s icon with a colored square badge for main windows and a colored round badge for reader windows (the primary window keeps the plain icon) — so taskbar previews, Task View and Alt+Tab tell the windows apart at a glance, the same way Chrome badges its profile windows. Windows only.
@@ -481,7 +540,7 @@ weavero-pref-tabs-window-name-prefix =
 weavero-pref-tabs-window-name-replace =
     .label = Replace the title
 
-# Hide Title Bar (Tabs & Windows): the browser-style title bar and the windows it applies to.
+# Hide Title Bar (Tabs and Windows): the browser-style title bar and the windows it applies to.
 weavero-pref-titlebar-title = Hide Title Bar
 weavero-pref-titlebar-enable =
     .aria-label = Hide title bar (Firefox-style)
@@ -499,7 +558,7 @@ weavero-pref-titlebar-note-deck =
     .label = Open notes in a tab-hosting window
 weavero-pref-titlebar-note-deck-desc = Opening a note in a new window uses a reader-style window that can accept dragged-in PDF / note tabs. Needs the reader window’s title bar replaced above. A standalone note (no parent) briefly shows a placeholder document as the window opens.
 
-# Multiple main windows (Tabs & Windows). -native-note shows only on a
+# Multiple main windows (Tabs and Windows). -native-note shows only on a
 # Zotero that has its own windows and library tabs (zotero#6035).
 weavero-pref-mainwin-title = Multiple Main Windows
 weavero-pref-mainwin-native-note = This version of Zotero has its own windows and library tabs, so it opens, moves and restores them itself, and the options that belong to Weavero’s own extra windows are off here. Saved windows, tab sessions and the Advanced Search window work as ever.
@@ -516,7 +575,7 @@ weavero-pref-mainwin-adv-hide-panes =
     .label = Hide the side panes in the Advanced Search window
 weavero-pref-mainwin-adv-hide-panes-desc = The window opens with the search and its results only — no collections pane, no item pane — like the separate Advanced Search window of Zotero 9. <em>View → Layout</em> brings a pane back in that window.
 
-# Item pane in separate reader windows (Tabs & Windows).
+# Item pane in separate reader windows (Tabs and Windows).
 weavero-pref-reader-pane-title = Item Pane in Separate Reader Windows
 weavero-pref-reader-pane-enable =
     .label = Show an item pane beside the reader in separate windows
@@ -555,7 +614,7 @@ weavero-pref-columns-ext-links-desc = Count of the web and app links written in 
 # Fluent drops an input inside a translated element (measured 2026-11-11).
 # prefs.js sets the lead's $mode from the radios ("fixed" for Fixed
 # height) and the unit's $count from the box.
-weavero-pref-itemslist-title = Items List & Tabs
+weavero-pref-itemslist-title = Items List and Tabs
 weavero-pref-itemslist-title-lines = Titles in the items list
 weavero-pref-itemslist-title-lines-off =
     .label = One line
@@ -649,21 +708,62 @@ weavero-sf-delete-confirm = Delete the folder “{ $name }” and { $count ->
     }? The saved searches in them stay in your library, outside any folder.
 # A folder read from the searches' names ($path: "People / Students").
 weavero-sf-name-folder = From the searches’ names: { $path }
-# The Bookmarks pane above the collections tree (bookmarks-pane.ts): Settings.
-weavero-pref-collections-bookmarks-pane =
-    .label = Bookmarks pane above the collections
-weavero-pref-collections-bookmarks-pane-desc = Your library bookmarks in a pane above the collections tree, a splitter between them. Click its header to fold it; its ⇕ button shows the bookmarks only, in place of the collections tree. Folders open in place, and items dropped on a collection’s bookmark go into that collection. Each window keeps its own layout, saved with its session. The Bookmarks button above the collections stays.
-# The pane's header. $folded: "yes" when it is folded.
+# The dock layout's grip (bm-layout-dock.ts). $folded: "yes" when it is folded.
 weavero-bmpane-fold-tip = { $folded ->
         [yes] Expand the bookmarks
        *[other] Collapse the bookmarks
     }
-# The header's switch. $on: "yes" when the pane shows the bookmarks only.
-weavero-bmpane-only-tip = { $on ->
-        [yes] Show the collections tree again
-       *[other] Bookmarks only: hide the collections tree
+# The bookmarks layouts (bm-layouts.ts, a TRIAL, MJT 2026-12-05): the Settings menu, its label and
+# description, one entry per layout (Title Case, as Zotero's menu entries).
+weavero-pref-bm-layout = Bookmarks layout in the collections pane (trial)
+weavero-pref-bm-layout-desc = Trial layouts to compare, switched here in every window at once. “Button and Section”, the default: a Bookmarks button at the end of the collections pane’s top bar opens your library bookmarks, and a Bookmarks section can stay open under the collections tree or at the top. “As in v1.2.5”: the Bookmarks button and its dropdown only, as before.
+weavero-pref-bm-layout-v125 =
+    .label = As in v1.2.5
+weavero-pref-bm-layout-tree =
+    .label = In the Collection Tree
+weavero-pref-bm-layout-button =
+    .label = Button and Section
+# The layout "Button and Section" (bm-layout-button.ts): the Bookmarks dropdown's own entries, the section's menus.
+weavero-bm-popup-bookmark = Bookmark “{ $name }”
+weavero-bm-popup-bookmarked-tip = “{ $name }” is already bookmarked
+# The collections pane's Collections tab (left-tabs.ts), its tooltip.
+weavero-lt-tab-collections = Collections
+# Row 1's Home button (left-tabs.ts, the header redesign 2026-12-06): its tooltip, and its checkbox in the bar's right-click menu.
+weavero-lt-home = Home
+weavero-lt-menu-show-home =
+    .label = Home
+# Row 1's section jumps, layout D (left-jumps.ts, 2026-12-07): a jump's tooltip, and the bar menu's entries; $section is Zotero's own name of the section (My Library, Group Libraries, Feeds).
+weavero-lt-jump-menu-goto = Go to { $section }
+weavero-lt-jump-menu-only = Show Only { $section }
+weavero-lt-jump-menu-all = Show All Sections
+# A locked left-pane part's twisty (left-tabs-lock.ts), Zotero's section twisty words.
+weavero-ltk-collapse = Collapse section
+weavero-ltk-expand = Expand section
+# The left-pane tabs' order: a strip button's right-click menu (left-tabs.ts _wvLtMenuFill; Zotero's "Move Column Left", "Reset Section Order").
+weavero-lt-menu-move-left =
+    .label = Move Tab Left
+weavero-lt-menu-move-right =
+    .label = Move Tab Right
+weavero-lt-menu-reset =
+    .label = Reset Tab Order
+# The bookmarks list's empty text in the dock and tree layouts (bm-layouts.ts emptyL10n; the tabs layout says the reader tab's hint).
+weavero-lt-bm-empty = No bookmarks yet. Right-click here to add one.
+# The collections column's Feeds tab (feeds-tab.ts), its setting (a trial since 1.3.0-lefttabs.4).
+weavero-pref-left-tab-feeds =
+    .label = Feeds tab in the collections pane
+weavero-pref-left-tab-feeds-desc = A Feeds tab beside the Collections tab shows your feeds on their own, and the Collections tab then shows your libraries without them. Each window keeps its own tab, and each tab comes back to the row it showed last. While it is on, the Feeds section can no longer be hidden as a whole; single feeds still can.
+# The Feeds tab's tooltip lines under its name: the unread count, the feeds whose last update failed.
+weavero-lt-feeds-unread = { $count } unread
+weavero-lt-feeds-error =
+    { $count ->
+        [1] One feed could not be updated
+       *[other] { $count } feeds could not be updated
     }
-# The pane's "Now showing" line (Bookmarks only): what the items list shows. $name: its name.
+# The Feeds tab with no feed yet, in place of the tree.
+weavero-lt-feeds-empty = No feeds yet
+# The label of the pane's "Current" block (the Bookmarks tab), above what the items list shows.
+weavero-bmpane-current = Current
+# The pane's "Now showing" line (the Bookmarks tab): what the items list shows. $name: its name.
 weavero-bmpane-now-tip = Now showing: { $name }. Click to show the collections tree with it.
 weavero-bmpane-now-add = Bookmark it
 # The dot on a closed folder holding a bookmark of what the items list shows.
@@ -671,7 +771,7 @@ weavero-bmpane-folder-current = This folder holds what is shown
 # The funnel above the collections pane (coll-funnel.ts): Settings.
 weavero-pref-collections-funnel =
     .label = Funnel above the collections pane
-weavero-pref-collections-funnel-desc = A funnel button in the collections pane’s toolbar filters what the pane lists: collections, saved searches, feeds, the special rows (Duplicate Items, Unfiled Items, Trash…), each library, and Weavero’s own sections. Click a chip to show only it, Alt+click to hide it. Each window keeps its own filter, saved with its session; “Use as Default” in the funnel makes it the filter every window starts from.
+weavero-pref-collections-funnel-desc = A funnel button filters what the collections pane lists: collections, saved searches, feeds, the special rows (Duplicate Items, Unfiled Items, Trash…), each library, and Weavero’s own sections. It is in the pane’s toolbar: at the end of Zotero’s “Filter Collections” field, which the magnifier opens, or next to the magnifier, where it stays, with a dot, while a filter is on. Click a chip to show only it, Alt+click to hide it. Each window keeps its own filter, saved with its session; “Use as Default” in the funnel makes it the filter every window starts from.
 weavero-pref-collfunnel-defaults-title = Shown by default
 weavero-pref-collfunnel-show-collections =
     .label = Collections
@@ -681,8 +781,6 @@ weavero-pref-collfunnel-show-feeds =
     .label = Feeds
 weavero-pref-collfunnel-show-special =
     .label = Special rows
-weavero-pref-collfunnel-show-bookmarks =
-    .label = Bookmarks pane
 weavero-pref-collfunnel-show-folders =
     .label = Saved-search folders
 # The libraries the default leaves out. $mode: hidden, only or none; $names: the libraries.
@@ -706,7 +804,6 @@ weavero-cf-kind-searches = Saved searches
 weavero-cf-kind-feeds = Feeds
 weavero-cf-kind-special = Special rows
 weavero-cf-kind-special-tip = Duplicate Items, Unfiled Items, Recently Read, Retracted Items, My Publications and Trash
-weavero-cf-sec-bookmarks = Bookmarks pane
 weavero-cf-sec-folders = Saved-search folders
 weavero-cf-hint = Click: show only. Alt+click: hide.
 # What a row filters, in the button's tooltip. $mode: only or hide; $names: the chips.
@@ -744,6 +841,50 @@ weavero-pref-plugins-title = Plugins Manager
 weavero-pref-plugins-extras =
     .label = Plugins Manager extras (search box, card details, normal window)
 weavero-pref-plugins-extras-desc = Tools → Plugins gets a search box (Ctrl+F focuses it, × clears it), cards showing author [GitHub owner] · version · last updated, a normal window with minimize/maximize (with <em>Hide Title Bar → Plugins Manager</em> on, the main window’s title-bar layout; off, the system’s own title bar and menu bar), and Recent Updates always visible, with a menu on its heading for how far back it goes (last day to all; Zotero’s own stops at 2 days), remembered. The manager reopens on the Plugins list. On Zotero 11, whose manager hides its sidebar, the sidebar comes back with Plugins and Recent Updates (and Available Updates while updates are pending).
+
+# Merging duplicates (merge-order.ts). "Master item" is Zotero's own term for the item a
+# merge keeps (zotero.dtd zotero.duplicatesMerge.versionSelect).
+weavero-pref-merge-title = Merging Duplicates
+weavero-pref-merge-newest =
+    .label = Put the most recently added item first and use it as the master item
+weavero-pref-merge-newest-desc = When you merge items (in Duplicate Items, or with Merge Items… on a selection), Zotero lists them by the date they were added, oldest first, and keeps the oldest as the master item. With this on, the most recently added comes first and is the master item; you can still choose another one in the list. Off: Zotero’s own order.
+## Not Duplicates in Duplicate Items (nondup.ts). Button and menu words: Title Case, as Zotero's.
+weavero-nondup-button = Not Duplicates
+weavero-nondup-remove-mark = Remove Mark
+weavero-nondup-menu =
+    .label = Not Duplicates
+weavero-nondup-menu-remove-mark =
+    .label = Remove Mark
+weavero-nondup-notice-title = Not Duplicates
+weavero-nondup-marked =
+    { $count ->
+        [1] Marked 1 item as not duplicates.
+       *[other] Marked { $count } items as not duplicates.
+    }
+weavero-nondup-undo = Undo
+weavero-nondup-pairs-marked =
+    { $count ->
+        [1] 1 pair marked as not duplicates
+       *[other] { $count } pairs marked as not duplicates
+    }
+# The items funnel's section, shown only in Duplicate Items.
+weavero-nondup-mode-title = Duplicate Items
+weavero-nondup-mode-dup = Duplicates
+weavero-nondup-mode-not = Not Duplicates
+weavero-nondup-mode-both = Both
+weavero-pref-nondup-title = Not duplicates
+weavero-pref-nondup-desc = In Duplicate Items, “Not Duplicates” takes a set out of the list and remembers it in Weavero’s data; nothing is written to the items. The file below is in Zoplicate’s format.
+weavero-pref-nondup-count =
+    { $count ->
+        [0] No pair marked as not duplicates.
+        [1] 1 pair marked as not duplicates.
+       *[other] { $count } pairs marked as not duplicates.
+    }
+weavero-pref-nondup-waiting = { $count } wait for items not on this computer.
+weavero-pref-nondup-import = Import from Zoplicate…
+weavero-pref-nondup-export = Export…
+weavero-pref-nondup-imported = Imported { $added } pairs; { $already } already there; { $waiting } wait for items not on this computer; { $missing } libraries not found.
+weavero-pref-nondup-import-failed = This file is not a Zoplicate “not duplicates” file.
 
 # Default attachment. "▶️ wv-defatt" is the tag a pick is stored as: it
 # syncs, and searching for it lists the picks -- never translate it.
@@ -821,13 +962,13 @@ weavero-pref-notes-outline =
 weavero-pref-notes-outline-desc = A panel listing the note’s headings to the left of the note, with the section you are reading marked. Click a heading to go there; right-click it to copy a link to it. Open by default in note tabs and windows, folded away in the item pane and beside a reader — the sidebar button at the left end of the note’s toolbar shows or hides it. With Better Notes installed, this outline replaces its left pane in note tabs; uncheck this to get that pane back, with its mind and bubble maps.
 weavero-pref-notes-folding =
     .label = Fold arrows on note headings and lists
-weavero-pref-notes-folding-desc = An arrow in the margin before each heading hides everything under it, down to the next heading of the same or a higher level. An arrow before a list item, bulleted or numbered, hides everything under its first line: its sub-items and further paragraphs. <em>Fold All</em> and <em>Unfold All</em> at the end of the note’s right-click menu do the whole note at once. Only the view changes — the note itself is untouched, and anyone without Weavero sees the whole note. Folds are remembered per note on this computer. Both options need <em>Links &amp; Relations → Notes: Editor</em>.
+weavero-pref-notes-folding-desc = An arrow in the margin before each heading hides everything under it, down to the next heading of the same or a higher level. An arrow before a list item, bulleted or numbered, hides everything under its first line: its sub-items and further paragraphs. <em>Fold All</em> and <em>Unfold All</em> at the end of the note’s right-click menu do the whole note at once. Only the view changes — the note itself is untouched, and anyone without Weavero sees the whole note. Folds are remembered per note on this computer. Both options need <em>Links and Relations → Notes: Editor</em>.
 # Notes: citations after Zotero links (note-cite.ts). The entries' names in
 # <em> are the note editor's context-menu entries (weavero-menu-note-cite-*);
-# "Links & Relations → Notes: Editor" names the switch it needs in this pane.
+# "Links and Relations → Notes: Editor" names the switch it needs in this pane.
 weavero-pref-notes-citations =
     .label = Citations after Zotero links in notes
-weavero-pref-notes-citations-desc = Right-click a <code data-l10n-name="scheme">zotero://</code> link in a note for <em>Add Citation After Link</em>: the link stays, and Zotero’s own citation of the item follows it. A link to a PDF page cites the PDF’s parent item at that page (the printed page of an annotation on it, when there is one); a link to a highlight or underline adds its quote and citation, as when you drag the annotation into the note. <em>Add Citations After Links in Selection</em> and <em>Add Citations After All Links</em> do several at once; one Undo takes them all back. The citations are Zotero’s: they sync, and read the same without Weavero. Links to notes, to files without a parent item and to another library are left as they are. Needs <em>Links &amp; Relations → Notes: Editor</em>.
+weavero-pref-notes-citations-desc = Right-click a <code data-l10n-name="scheme">zotero://</code> link in a note for <em>Add Citation After Link</em>: the link stays, and Zotero’s own citation of the item follows it. A link to a PDF page cites the PDF’s parent item at that page (the printed page of an annotation on it, when there is one); a link to a highlight or underline adds its quote and citation, as when you drag the annotation into the note. <em>Add Citations After Links in Selection</em> and <em>Add Citations After All Links</em> do several at once; one Undo takes them all back. The citations are Zotero’s: they sync, and read the same without Weavero. Links to notes, to files without a parent item and to another library are left as they are. Needs <em>Links and Relations → Notes: Editor</em>.
 
 # Reader annotations pane: its own funnel, the selector handle and the types it lists.
 weavero-pref-annpane-title = Reader Annotations Pane
@@ -854,12 +995,6 @@ weavero-pref-annpane-type-ink =
     .label = Ink
 weavero-pref-annpane-type-text =
     .label = Text
-
-# Debug (collapsible, at the foot of the pane).
-weavero-pref-debug-title = Debug
-weavero-pref-debug-enable =
-    .label = Enable debug logging
-weavero-pref-debug-desc = Emits detailed activity via Zotero.debug (Help → Debug Output Logging → View Output). Leave off for normal use.
 
 # About: the links at the foot of the pane.
 weavero-pref-about-title = About
@@ -1048,6 +1183,8 @@ weavero-menu-file-new-main-window =
 # File -> People (people.ts): the window's People tab.
 weavero-menu-file-people =
     .label = Researchers
+weavero-menu-file-citing =
+    .label = Citing My Work
 weavero-menu-edit-advanced-search-new-window =
     .label = Advanced Search in New Window
     .acceltext = Shift+Click
@@ -1258,6 +1395,8 @@ weavero-menu-window-save-close =
 # Followed by the other tab sessions.
 weavero-menu-window-move-to =
     .label = Move Window to
+weavero-menu-tab-move-to-session =
+    .label = Move to Session
 weavero-menu-window-reopen =
     .label = Reopen Window
 weavero-menu-window-delete-saved =
@@ -1499,10 +1638,31 @@ weavero-refs-act-window =
     .title = Open in a new window
 weavero-refs-act-split =
     .title = Open in split view
+# New Tab / Split View greyed: Zotero is set to open this kind of file in another
+# application (Settings > General > Reader, "Open PDFs using"); a tab cannot show it.
+weavero-refs-act-external =
+    .title = Zotero opens this file in another application (Settings → General → Reader)
 weavero-refs-act-library =
     .title = Show in library
 weavero-refs-act-more =
     .title = More
+# The open buttons (New Tab, Split View, New Window) while the document they open is
+# open already (open-state.ts): the click reaches it instead of opening a copy, and
+# the tooltip says where. $title: the open tab's title, cut at 60 characters;
+# $window: the window's name, as the tab group editor names it.
+weavero-open-go-tab = Go to the open tab “{ $title }”
+weavero-open-go-tab-in = Go to the open tab “{ $title }” in { $window }
+# Zotero 10: the document is open in a reader window of its own.
+weavero-open-go-reader-window = Go to its reader window, { $window }
+# Split View when the document is the other side of this paper's split.
+weavero-open-beside-go = Shown beside this paper: go to “{ $title }”
+# Split View when the document is open in another tab of this window: the click
+# moves that tab beside this paper.
+weavero-open-split-move = Move the open tab “{ $title }” beside this paper
+# A second line when the document is open in other windows too ($places: their
+# names, joined as a list, "this window" among them).
+weavero-open-also = Also open in { $places }
+weavero-open-this-window = this window
 # The ⋯ menu's Show in Library when the copy it shows is in another library
 # than the citing paper's ($library: that library's name).
 weavero-menu-refs-show-in =
@@ -1531,28 +1691,14 @@ weavero-refs-bibmark =
         }.{ "\u000A" }Click for its details and where to open it.
        *[no] without a PDF.{ "\u000A" }Click for its details.
     }
-# The reference menu's open entries, in its two columns beside Show in
-# Library, worded as the items list's own entries without the file's kind: the
-# PDF or EPUB icon at the entry's end names it ($where: tab, window, or split
-# -- the split view, beside the paper you are reading; $from: other when the
-# copy it opens is in another library than the citing paper's and several
-# libraries hold one, $library naming it, else here).
-weavero-menu-refs-open-short =
-    .label = { $where ->
-        [window] Open in New Window
-        [split] Open in Split View
-       *[tab] Open in New Tab
-    }{ $from ->
-        [other] { " (" }{ $library })
-       *[here] { "" }
-    }
-# The reference menu's rows of the cited item's own attachments and notes, under
-# Show in Library, held in this one submenu when there are more than five of
-# both kinds (of one kind only, it takes that kind's caption below).
-weavero-menu-refs-children =
-    .label = Attachments and Notes
+# The reference menu's rows of the cited item's own attachments, or of its notes:
+# past eight, the first seven, then this entry, which shows the others in place
+# ($count: how many more rows it shows).
+weavero-menu-refs-more =
+    .label = Show { $count } More
 # The captions over those rows in the menu -- headings, not entries: one over
-# the attachments, one over the notes ($count: the rows under it).
+# the attachments, one over the notes ($count: every row of its section, the
+# ones behind Show N More included).
 weavero-menu-refs-attachments =
     .label = { $count ->
         [1] Attachment
@@ -1586,6 +1732,45 @@ weavero-refs-sidenav =
 # 10.0.8): the list may be rougher; opened, Zotero reads the PDF's structure and
 # the section shows the precise list.
 weavero-refs-sec-fulltext = From the PDF’s full text. Open the PDF for the precise list.
+# Under an entry of the reader's References section: how many places of the paper cite
+# it -- the places Zotero's structure data links to the entry ($count, 1 or more: an
+# entry without one shows nothing, never 0). A click opens the list of the places.
+# "in the text": the places in THIS paper, not a citation count (OpenAlex's "Cited
+# N times" in People, the "Times cited" sort of this section).
+weavero-refs-cited = { $count ->
+        [1] Cited once in the text
+       *[other] Cited { $count } times in the text
+    }
+# Its tooltip: what a click does, and where the places come from (Zotero misses some
+# citations).
+weavero-refs-cited-tip =
+    .title = Show or hide the places in the text that Zotero links to this reference
+# In a reference's menu, before the pages where the paper cites it, each page a link
+# after it: "Cited on pp. 3, 7, 12" ($count: how many pages).
+weavero-refs-cited-on = { $count ->
+        [1] Cited on p.
+       *[other] Cited on pp.
+    }
+# The tooltip of one of those pages: what a click does. $page: the page's label.
+weavero-refs-cited-page = Show p. { $page } in the PDF
+# In a reference's card, the column of the places where the paper cites it: its header is
+# Zotero's cite icon and the heading below, and this its tooltip (what the column is).
+weavero-refs-cites-col =
+    .title = Where this paper cites this reference: the places in the text that Zotero links to it
+# That column's heading: the words, then how many places the paper cites the reference at
+# ($count, every place, also those behind "N more…"). The dot keeps the number from reading
+# as a page number ("Cited on 7").
+weavero-refs-cites-col-head = Cited on · { $count }
+# One place in that column: its page; $n counts the places on that page so far, 2 for the
+# second one there ("p. 790 (2)"). $page: the page's label.
+weavero-refs-cites-col-place = { $n ->
+        [1] p. { $page }
+       *[other] p. { $page } ({ $n })
+    }
+# The column's last line when it lists only the first places: $count, how many more.
+weavero-refs-cites-col-more = { $count } more…
+# Its tooltip: what a click does. $count: all the places.
+weavero-refs-cites-col-more-tip = Show all { $count } places in the References section
 # The grey ring -- a reference in none of your libraries -- on every surface,
 # and the globe on a row, which does the same: ONE tooltip (weavero-refs-web-tip;
 # $how: link when the entry has a link of its own -- a DOI or a URL it writes,
@@ -1728,6 +1913,19 @@ weavero-refs-act-web-busy =
     .title = Looking up the reference online…
 weavero-menu-refs-web =
     .label = Open in Browser
+# The grey ring in the PDF's margin -- a reference in none of your libraries -- whose
+# click opens its card (MJT 2026-12-03): its tooltip. $places: yes when the paper's
+# places citing it are known (the card lists them), no when none is.
+weavero-refs-ring-tip =
+    .title = { $places ->
+        [yes] Not in your libraries.{ "\u000A" }Click to see where it is cited.
+       *[no] Not in your libraries.{ "\u000A" }Click for details.
+    }
+# The grey ring's card: the line under the reference, muted, as "In My Library" is under a work you have.
+weavero-refs-card-notlib = Not in your libraries
+# Where the card's Open in Browser leads, muted at the entry's end, when the reference has
+# no link of its own (with one, its address is shown instead).
+weavero-menu-refs-web-lookup = searches Crossref, then Google Scholar
 # The reference card at the top of a reference's menu: "et al." after the
 # first three authors, the library the copy is in ($where and $library as for
 # weavero-refs-mark), the abstract's toggle, and the graphical abstract's
@@ -1868,7 +2066,7 @@ weavero-menu-bm-new-subfolder =
     .label = New Subfolder…
 weavero-menu-bm-delete-folder =
     .label = Delete Folder
-# $what: collection or library (the right-clicked row); $bookmarked: yes
+# $what: collection, library or session (the right-clicked row); $bookmarked: yes
 # when it is bookmarked already.
 weavero-menu-bm-collection =
     .label = { $what ->
@@ -1876,11 +2074,23 @@ weavero-menu-bm-collection =
             [yes] Remove Library Bookmark
            *[no] Bookmark Library
         }
+        [session] { $bookmarked ->
+            [yes] Remove Session Bookmark
+           *[no] Bookmark Session
+        }
        *[collection] { $bookmarked ->
             [yes] Remove Collection Bookmark
            *[no] Bookmark Collection
         }
     }
+# The bookmarks' "+" menu and "Add Bookmark" submenu: the entry whose
+# submenu lists the tab sessions to bookmark (session-bookmarks.ts).
+weavero-menu-bm-bookmark-session =
+    .label = Bookmark Session
+# In that submenu, with no active session: the open tabs, saved as a new
+# session, then bookmarked.
+weavero-menu-bm-session-current =
+    .label = Current Session
 
 # The items list's entry on a child attachment or note (attachments.ts): the
 # one a parent opens by default. $marked: yes when this child is it already;
@@ -2245,6 +2455,15 @@ weavero-card-side-source = Source
 weavero-card-side-target = Target
 weavero-card-side-item = Item
 weavero-card-side-related = Related
+# A collection link's hover card (links.ts _wvLkCollCardShow): under the
+# collection's name, how many items it holds (with "Show Items from
+# Subcollections" on, theirs too); then what a click on the link does.
+weavero-coll-card-items = { $count ->
+        [0] No items
+        [1] { $count } item
+       *[other] { $count } items
+    }
+weavero-coll-card-foot = Click to show it in the library
 
 # ---- Annotation comments (annotation.ts) ----
 # The tooltip of the icon on an annotation's comment that opens the comment
@@ -3098,6 +3317,26 @@ weavero-bm-search-placeholder = Search bookmarks…
 
 # The funnel button that opens the bookmark filter popup.
 weavero-bm-filter-tip = Filter bookmarks
+# The same button's tooltip while a chip of that popup is on (the bookmarks
+# tools of the library window). $parts: what is filtered, one part per row of
+# the popup, each worded by weavero-cf-part and joined with " · " ("only
+# Collections · hiding Yellow").
+weavero-bm-filter-tip-on = Bookmarks filter: { $parts }
+# A bookmark kind's name in that tooltip. $kind: as in
+# weavero-bm-filter-kind-tip below, the same names.
+weavero-bm-filter-kind-name = { $kind ->
+        [library] Libraries
+        [collection] Collections
+        [search] Saved searches
+        [special] Special rows
+        [pin] Pins
+        [page] Page bookmarks
+        [text] Text selections
+        [annotation] Annotations
+        [item] Items
+        [session] Sessions
+       *[link] Links
+    }
 
 # Shown in the list when a search finds nothing. $query: the text typed in
 # the search box.
@@ -3162,18 +3401,32 @@ weavero-bm-filter-type-tip = { $type ->
         [image] Image annotations
        *[ink] Ink annotations
     } — { $count } — Alt+click to exclude
-# Tooltip of a bookmark-kind chip in the reader's bookmark filter popup.
-# $kind: pin (a pinned spot), page (a whole page), text (a text selection),
-# annotation, item (a library item) or link (a web, app or zotero:// link);
-# $count: how many bookmarks of that kind.
+# Tooltip of a bookmark-kind chip in the bookmark filter popups (the library's
+# and the reader's). $kind: library, collection, search (a saved search),
+# special (Unfiled Items, Duplicate Items, Trash and the other special rows of
+# the collections pane), pin (a pinned spot), page (a whole page), text (a text
+# selection), annotation, item (a library item) or link (a web, app or
+# zotero:// link); $count: how many bookmarks of that kind.
 weavero-bm-filter-kind-tip = { $kind ->
+        [library] Libraries
+        [collection] Collections
+        [search] Saved searches
+        [special] Special rows
         [pin] Pins
         [page] Page bookmarks
         [text] Text selections
         [annotation] Annotations
         [item] Items
+        [session] Sessions
        *[link] Links
     } — { $count } — Alt+click to exclude
+# Tooltip of a place chip in the bookmark filter popups: a library the
+# bookmarks point into (My Library or a group). $name: the library's name;
+# $count: how many bookmarks point into it.
+weavero-bm-filter-place-tip = { $count ->
+        [1] { $name } — { $count } bookmark — Alt+click to exclude
+       *[other] { $name } — { $count } bookmarks — Alt+click to exclude
+    }
 
 # The name a page bookmark gets by default, kept up to date with the page
 # while the user has not renamed it (also the default name offered when a
@@ -3306,6 +3559,7 @@ weavero-bm-hover-kind = { $kind ->
         [library] Library
         [search] Saved search
         [missing] Item (not found)
+        [session] Session
        *[item] Item
     }
 # The hover card's heading for a place in a document. $page: the page label.
@@ -4507,6 +4761,8 @@ weavero-window-save-no-documents = This window has no document tabs to save.
 weavero-window-move-no-tabs = This window has no tabs to move.
 weavero-window-move-last-main = This is the last main window — it can't be moved to another session.
 weavero-window-move-no-documents = This window has no document tabs to move.
+weavero-tab-move-session-last-window = This is the only window: its last tab can’t be moved to another session.
+weavero-tab-move-session-read-only = The tab sessions file could not be written: nothing was moved.
 
 # ---- Saved windows (tabs.ts) ----
 
@@ -4540,6 +4796,19 @@ weavero-session-dot = S
 # when no session is active, and its tooltip's first line.
 weavero-session-current = Current session
 weavero-session-current-tip = Right-click to rename this session
+# The question before a session bookmark switches the workspace
+# (session-bookmarks.ts). $to: the session the bookmark opens; $from: the
+# session the open tabs stay saved in. The checkbox under it is Zotero's own
+# "Don't Ask Again".
+weavero-bm-session-switch-title = Switch Session
+weavero-bm-session-switch-confirm = Switch to “{ $to }”? The open tabs and windows close; they stay saved in “{ $from }”.
+weavero-bm-session-switch-button = Switch
+# Tooltip lines of a session bookmark: the session open now; tab sessions
+# turned off (the row is dimmed and does nothing).
+weavero-bm-session-current-tip = Current session
+weavero-bm-session-off-tip = Tab sessions are turned off
+# Alert when a session bookmark is clicked and the sessions file could not be read.
+weavero-bm-session-unreadable = The saved sessions could not be read, so the session cannot be switched now.
 # Lines added to a session's tooltip. $date: a date and time.
 weavero-session-created = Created: { $date }
 weavero-session-last-used = Last used: { $date }
@@ -4719,7 +4988,7 @@ weavero-pref-feeds-title = Feeds
 weavero-pref-feeds-enable =
     .aria-label = Enable relevance in feeds
 weavero-pref-feeds-desc = A relevance score for every item of your Zotero feeds, computed on your computer from your libraries: closeness to your own papers and to your library, authors you already have papers by, the authors you follow, your keyword alerts, the journals you read most — and, for a feed that carries its own scores, the feed’s own score and reasons. A Relevance column sorts the feeds most relevant first (the other columns sort them too), a “Why relevant” section in the item pane gives the reasons and the related papers of your library, and the items you already have are marked. A “Graphical Abstract” section shows a feed item’s picture on its own. The scores are computed without the Internet, and nothing is changed in your libraries; only a feed item’s picture is loaded from its publisher when you select the item, as Zotero’s own Abstract does.
-weavero-pref-feeds-names-title = Your name as author
+weavero-pref-feeds-names-title = Your Name as Author
 weavero-pref-feeds-names-desc = One name per line, as “Last, First” or “Last, F.” (initials are enough). The items of My Library with one of these names among their authors are your papers.
 # The live count under the names ($count items of My Library).
 weavero-pref-feeds-names-count = { $count ->
@@ -4727,18 +4996,18 @@ weavero-pref-feeds-names-count = { $count ->
         [1] { $count } item of My Library has one of these names as an author.
        *[other] { $count } items of My Library have one of these names as an author.
     }
-weavero-pref-feeds-followed-title = Followed authors
+weavero-pref-feeds-followed-title = Followed Authors
 weavero-pref-feeds-followed-desc = One name per line. A feed item by one of them scores higher.
-weavero-pref-feeds-alerts-title = Keyword alerts
+weavero-pref-feeds-alerts-title = Keyword Alerts
 weavero-pref-feeds-alerts-desc = One alert per line, looked for in the title and the abstract: every word must be there (“bubble” also finds “bubbles”), a phrase in quotation marks must be there as written, and a word after a minus sign (-review) must not be there.
-weavero-pref-feeds-watched-title = Watched papers
+weavero-pref-feeds-watched-title = Watched Papers
 weavero-pref-feeds-watched-desc = One title or DOI per line. Written to the alerts file (below), for a tool that looks for the new papers citing them.
-weavero-pref-feeds-cited-title = Citation alerts for a person
+weavero-pref-feeds-cited-title = Citation Alerts for a Person
 weavero-pref-feeds-cited-desc = One name per line. Written to the alerts file (below), for a tool that looks for the new papers citing this person.
 weavero-pref-feeds-journals =
     .label = The journals you read most count in the score
 weavero-pref-feeds-journals-desc = A feed item from a journal with many papers in your libraries scores higher.
-weavero-pref-feeds-export-title = Alerts file
+weavero-pref-feeds-export-title = Alerts File
 weavero-pref-feeds-export-desc = Export Alerts File writes these lists to Weavero’s data folder (feeds/alerts.json), as a JSON file a recommendation tool can read; Export… writes them where you choose. Written over an existing alerts file, what its tool found for an entry (its OpenAlex ids) stays. Import… reads a list of Google Scholar alerts, or an alerts file, and adds its followed authors, watched papers, citation alerts and keyword alerts to these lists.
 weavero-pref-feeds-export = Export Alerts File
 weavero-pref-feeds-export-as = Export…
@@ -4746,6 +5015,7 @@ weavero-pref-feeds-import = Import…
 weavero-feeds-export-as-title = Export Alerts File
 weavero-feeds-import-title = Import Google Scholar alerts
 weavero-pref-feeds-exported = Written: { $path }
+weavero-pref-feeds-export-failed = Not written: { $path } ({ $reason })
 weavero-pref-feeds-imported = { $count ->
         [0] Nothing new to add.
         [1] { $count } entry added.
@@ -4878,7 +5148,10 @@ weavero-people-event-need-what = Say what the event was.
 weavero-people-event-bad-link = The link must be a web address.
 weavero-people-event-remove-confirm = Remove the event “{ $what }” ({ $date })?
 # The researchers table (the centre pane with no researcher open). $col: name, institution, country,
-# papers (their items in your libraries), phd (the year of their PhD).
+# papersMine (their items in the user's own library), papersGroups (their items in group libraries),
+# papers (their items in all your libraries), phd (the year of their PhD), advisor (their PhD advisors).
+# papersMine and papersGroups title two narrow columns of numbers: Zotero's own names for the two kinds of
+# library, as its collections pane writes them (pane.collections.library, pane.collections.groupLibraries).
 weavero-people-back = Back to the researchers
 weavero-people-table-count =
     { $count ->
@@ -4888,9 +5161,13 @@ weavero-people-table-count =
 weavero-people-table-col =
     { $col ->
         [name] Name
+        [disagree] Disagreement
         [institution] Institution
         [country] Country
+        [papersMine] My Library
+        [papersGroups] Group Libraries
         [papers] Papers in your libraries
+        [advisor] PhD advisor
        *[phd] PhD year
     }
 weavero-people-table-sort-tip = Sort by this column; click again to reverse
@@ -4966,6 +5243,19 @@ weavero-people-sec-empty = Nothing known yet. Edit (✎) shows every field, to a
 weavero-people-add-researcher = Add a researcher
 weavero-people-add-researcher-tip = Add a researcher by name: OpenAlex lists the profiles of that name for you to pick (the network, on this click only)
 weavero-people-add-researcher-prompt = Name of the researcher (First Last, or Last, First):
+# The menu of the left pane's add button (MJT 2026-12-02: the actions out of the views list). $act: new (a
+# researcher by name), build (from the authors you follow), file (the same from an alerts file).
+weavero-people-add-menu =
+    .label = { $act ->
+            [new] New Researcher…
+            [build] Build from Followed Authors
+           *[file] Import from a File…
+        }
+    .tooltiptext = { $act ->
+            [new] { weavero-people-add-researcher-tip }
+            [build] { weavero-people-build-tip }
+           *[file] { weavero-people-build-file-tip }
+        }
 # The "Suggested links" queue: every link a source suggested, for all researchers. $count: how many;
 # $fact: the link kind (advisor, coadvisor, postdoc, lab, student, linked); $other: the linked researcher; $name: the researcher whose record holds the link.
 weavero-people-queue-btn =
@@ -4990,6 +5280,11 @@ weavero-people-queue-q =
         [student] Was { $other } a PhD student of { $name }?
        *[linked] Is { $other } linked to { $name }?
     }
+# The Suggested links screen as pictures (MJT 2026-12-02), one group of cards per researcher. -group: what a
+# screen reader calls a group ($name: the researcher). -card-tip: a suggested card's tooltip, with its two keys
+# (the letters K and R, the same in every language).
+weavero-people-queue-group = Suggested links of { $name }
+weavero-people-queue-card-tip = Suggested link: press K to keep it, R to reject it
 # Dates that do not fit in the academic family. $kind: advisor (an advisor's PhD not before the
 # student's), years (the student's PhD outside the link's years); $advisor, $student: names; $ay, $sy:
 # their PhD years; $years: the link's years, as the record writes them; $text: one issue in words.
@@ -5083,6 +5378,21 @@ weavero-people-agree = { $count } sources agree
 weavero-people-new = new
 weavero-people-conflict = { $count } values: the sources disagree
 weavero-people-conflict-new = A source gave a new value
+# The Disagreement column of the Sources disagree view, and the same list at the top of the details pane (MJT
+# 2026-12-02): one value with the sources that give it ($value, $sources: their names, comma-separated; $new: yes
+# for a value that arrived after the others), then a fact with its values ($fact: its label; $values: the values,
+# " · " between them).
+weavero-people-disagree-value =
+    { $new ->
+        [yes] { $value } { $sources } (new)
+       *[no] { $value } { $sources }
+    }
+weavero-people-disagree-fact = { $fact }: { $values }
+# The Disagreement column's punctuation (string literals, spaces kept): between the sources of one value, between the values of one fact, between the facts.
+weavero-people-disagree-sep =
+    .sources = {", "}
+    .values = {" · "}
+    .facts = {"; "}
 weavero-people-status-chosen = kept by you
 weavero-people-status-confirmed = confirmed
 weavero-people-status-suggested = suggested
@@ -5288,6 +5598,8 @@ weavero-people-filter-clear-close = Clear and Close
 weavero-people-filter-gesture = Click to include, Alt+click to exclude.
 # Tooltip of a value's chip. $value: the value (a position, a country, a decade, Unknown...); $count: the researchers with it.
 weavero-people-filter-value-tip = { $value } ({ $count }) — click to include, Alt+click to exclude
+# Tooltip of a tag's chip in the Researchers funnel's panel: a tag is selected or not, as in the tag selector (no Alt+click). $tag: the tag; $count: the researchers with it.
+weavero-people-filter-tag-tip = { $tag } ({ $count }) — click to select or deselect it; a tag cannot be excluded
 # The Researchers tab's right pane (MJT 2026-11-26): nothing selected; several checked ($count); its Open
 # (the full page); the splitter's button ($state: open -- the pane shown, the button hides it -- or closed).
 weavero-people-pane-none = No researcher selected
@@ -5302,6 +5614,48 @@ weavero-people-pane-toggle =
         [open] Hide the details pane
        *[closed] Show the details pane
     }
+# The tooltip of the left pane's toggle, as weavero-pane-toggle-collections in the library tab (the details
+# pane's toggle says Zotero's own toggle-item-pane; weavero-people-pane-toggle only where Zotero lacks it).
+weavero-people-side-toggle = Toggle Navigation Pane
+# The right pane's part on a researcher's items in your libraries (MJT 2026-12-02, people-pane.ts). A "work" is
+# one publication: its copies in several libraries (the same DOI, or the same title and year) count once. The
+# section's title stays weavero-people-dupe-items (how many items).
+# $count: the works.
+weavero-people-pane-wk-count =
+    { $count ->
+        [1] 1 work
+       *[other] { $count } works
+    }
+# $mine, $groups: how many of the works have a copy in My Library, in a group library (a work in both counts in both).
+weavero-people-pane-wk-split = { $mine } in My Library · { $groups } in group libraries
+# The bar chart's tooltip on one year, or on a group of years. $year: "2003" or "1990–1994"; $count: its works.
+weavero-people-pane-wk-year =
+    { $count ->
+        [1] { $year }: 1 work
+       *[other] { $year }: { $count } works
+    }
+# The chart's name for screen readers. $list: each year with its works, as weavero-people-pane-wk-year writes them.
+weavero-people-pane-wk-chart = Works per year: { $list }
+# The parts' headings.
+weavero-people-pane-wk-coauthors = Co-authors in your libraries
+weavero-people-pane-wk-venues = Published in
+weavero-people-pane-wk-collections = In collections
+weavero-people-pane-wk-latest = Latest works
+# A co-author's chip tooltip. $name: the co-author; $count: the works they share with the researcher.
+weavero-people-pane-wk-coauthor-tip =
+    { $count ->
+        [1] { $name }: 1 work together
+       *[other] { $name }: { $count } works together
+    }
+# Its second line when the co-author is a researcher of the tab.
+weavero-people-pane-wk-coauthor-open = Click to open their page.
+# A collection's tooltip. $library: the library that holds it.
+weavero-people-pane-wk-collection-tip = Show this collection in { $library }
+# The "×2" badge after a latest work, for screen readers. $count: its copies.
+weavero-people-pane-wk-copies = { $count } copies in your libraries
+# The button under the part, and its tooltip. $library: the library it searches; $name: the researcher's last name.
+weavero-people-pane-wk-show-all = Show All in the Items List
+weavero-people-pane-wk-show-all-tip = Search { $library } for “{ $name }”
 # The researcher page's edit mode (MJT 2026-11-26): its Done button (its Cancel: weavero-common-cancel).
 weavero-people-page-done = Done
 # A link's dates in the family tree (lib/people-tree.ts wvLtWhen). $type: the link's kind
@@ -5331,7 +5685,6 @@ weavero-people-nav =
         [dupes] Duplicates
         [conflict] Sources disagree
         [noOrcid] Without ORCID
-        [import] Import from a file…
        *[all] Researchers
     }
 weavero-people-nav-head =
@@ -5380,7 +5733,8 @@ weavero-people-row-act =
        *[more] More actions
     }
 # A row's menu (its ⋮ and a right-click). $act: open, edit, follow, unfollow, check (mark to check),
-# checked (mark as checked), refresh, remove.
+# checked (mark as checked), refresh, self ("This Is Me": the record is the user's own, Citing my work),
+# notself (it is not), remove.
 weavero-people-row-menu =
     .label = { $act ->
             [open] Open
@@ -5390,15 +5744,23 @@ weavero-people-row-menu =
             [check] Mark to check
             [checked] Mark as checked
             [refresh] Refresh
+            [self] This Is Me
+            [notself] Not Me
            *[remove] Remove…
         }
-# The column menu (a right-click on the table's header). $col as in weavero-people-table-col.
+# The column menu (a right-click on the table's header). $col as in weavero-people-table-col. Sentence case,
+# as the menu's other entries: "My Library" is that library's name, "group libraries" a kind of library, written
+# as Zotero writes it inside a sentence (preferences.ftl, "Sync attachment files in group libraries using ...").
 weavero-people-table-colmenu =
     .label = { $col ->
             [name] Name
+            [disagree] Disagreement
             [institution] Institution
             [country] Country
+            [papersMine] Papers in My Library
+            [papersGroups] Papers in group libraries
             [papers] Papers in your libraries
+            [advisor] PhD advisor
            *[phd] PhD year
         }
 weavero-people-table-colreset =
@@ -5475,7 +5837,7 @@ weavero-pref-backups-keep-unit = { $count ->
        *[other] daily backups
     }
 weavero-pref-backups-keep-desc = Of the backups made before an update, by Back Up Now, before a restore or an import, and of imported files, the last 5 of each kind are kept.
-weavero-pref-backups-actions-title = Your backups
+weavero-pref-backups-actions-title = Your Backups
 weavero-pref-backups-now = Back Up Now
 weavero-pref-backups-restore = Restore…
 weavero-pref-backups-export = Export…
@@ -5531,6 +5893,72 @@ weavero-backups-ask-restart = Restart Zotero Now
 weavero-backups-ask-later = At the Next Start
 weavero-backups-export-title = Export Weavero’s Data
 weavero-backups-import-title = Import Weavero’s Data
+# Reset All Settings to Default, Restore Settings from a Saved Copy (modules/prefs-reset.ts,
+# MJT 2026-12-03): Settings -> Backups, the block after "Your backups"; Zotero's confirm
+# dialogs; the line under the buttons.
+weavero-pref-prefs-reset-title = Reset Settings
+weavero-pref-prefs-reset-desc = Puts every Weavero setting back to its default: the options on this page and the choices Weavero remembers from its menus and toolbars. Your data stays as it is, and so do your windows, tabs and panes. Your current settings are saved first in the backups folder, and Restore Settings from a Saved Copy… puts them back.
+weavero-pref-prefs-reset-button = Reset All Settings to Default…
+weavero-pref-prefs-restore-button = Restore Settings from a Saved Copy…
+weavero-prefs-reset-warn-title = Reset Weavero’s settings?
+weavero-prefs-reset-warn-intro = { $count ->
+        [1] The Weavero setting you changed goes back to its default: the options of Weavero’s settings page, and the choices Weavero remembers from its menus and toolbars, such as sorts, default filters and keyboard shortcuts.
+       *[other] The { $count } Weavero settings you changed go back to their defaults: the options of Weavero’s settings page, and the choices Weavero remembers from its menus and toolbars, such as sorts, default filters and keyboard shortcuts.
+    }
+weavero-prefs-reset-warn-data = Your data stays as it is: bookmarks, outlines, links, Researchers, the Feeds lists, tab groups, sessions and saved windows, and the data Weavero built.
+weavero-prefs-reset-warn-state = Your windows, tabs and panes stay as they are: pinned tabs, window names, window and pane sizes.
+weavero-prefs-reset-warn-saved = Your current settings are saved first, to { $path }. Restore Settings from a Saved Copy… puts them back.
+weavero-prefs-reset-warn-restart = Most settings change at once; some change only after Zotero restarts.
+weavero-prefs-reset-warn-ok = Reset Settings
+weavero-prefs-reset-failed-title = Weavero’s settings were not reset
+weavero-prefs-reset-failed = Your current settings could not be saved to { $path }, so nothing was reset. Check that the folder can be written to and that the disk is not full, then try again.
+weavero-prefs-reset-done-title = Weavero’s settings are reset
+weavero-prefs-reset-done = { $count ->
+        [1] { $count } setting is back to its default.
+       *[other] { $count } settings are back to their defaults.
+    } Your previous settings are saved in { $path }.
+weavero-prefs-reset-done-failed = { $count ->
+        [1] { $count } setting could not be reset: { $keys }.
+       *[other] { $count } settings could not be reset: { $keys }.
+    }
+weavero-prefs-reset-done-restart = Some settings change only after Zotero restarts.
+weavero-prefs-reset-later = Later
+weavero-prefs-reset-status-nothing = All of Weavero’s settings are already at their defaults.
+weavero-prefs-reset-status = { $failed ->
+        [0] { $count ->
+            [1] Reset: { $count } setting is back to its default.
+           *[other] Reset: { $count } settings are back to their defaults.
+        }
+       *[other] Reset: { $count } settings are back to their defaults, { $failed } could not be reset.
+    } Previous settings: { $path }
+weavero-prefs-restore-pick-title = Restore Weavero’s Settings
+weavero-prefs-restore-warn-title = Restore Weavero’s settings?
+weavero-prefs-restore-warn-intro = { $count ->
+        [1] { $count } setting changes to what was saved in { $file } on { $date }.
+       *[other] { $count } settings change to what was saved in { $file } on { $date }.
+    }
+weavero-prefs-restore-warn-kept = Your data, windows, tabs and panes stay as they are.
+weavero-prefs-restore-warn-saved = Your current settings are saved first, to { $path }.
+weavero-prefs-restore-warn-ok = Restore Settings
+weavero-prefs-restore-failed-title = Weavero’s settings were not restored
+weavero-prefs-restore-failed = Your current settings could not be saved to { $path }, so nothing was restored. Check that the folder can be written to and that the disk is not full, then try again.
+weavero-prefs-restore-partial-title = Some settings wait for a restart
+weavero-prefs-restore-partial = { $count ->
+        [1] { $count } setting could not be set back in this session: { $keys }. Restart Zotero, then restore the same copy again.
+       *[other] { $count } settings could not be set back in this session: { $keys }. Restart Zotero, then restore the same copy again.
+    }
+weavero-prefs-restore-status = { $failed ->
+        [0] { $count ->
+            [1] Restored from { $file }: { $count } setting changed.
+           *[other] Restored from { $file }: { $count } settings changed.
+        }
+       *[other] Restored from { $file }: { $count } settings changed, { $failed } waiting for Zotero to restart.
+    }
+weavero-prefs-restore-status-nothing = The settings in that copy are the ones you have: nothing to restore.
+weavero-prefs-restore-unreadable = That file could not be read.
+weavero-prefs-restore-not-settings = That file is not a copy of Weavero’s settings.
+weavero-prefs-restore-newer = That copy was made by a newer Weavero: update Weavero to restore it.
+weavero-prefs-restore-damaged = That copy is damaged: nothing was restored.
 weavero-backups-row = { $date } — { $reason } — { $size }
 weavero-backups-reason-daily = daily
 weavero-backups-reason-manual = Back Up Now
@@ -5632,3 +6060,84 @@ weavero-people-strip-only = Only theirs
 weavero-people-strip-only-tip = Show only the items with the author { $form } (Weavero’s Authors filter)
 weavero-people-strip-close = Hide for this search
 weavero-people-strip-open-tip = Open in Researchers
+## Citing my work (citing.ts): the "Citing Works" section of the record marked "This Is Me".
+weavero-citing-sec = Citing Works
+# $count: the works of your libraries citing your papers; $new: those not seen yet.
+weavero-citing-count = { $count } · { $new } new
+weavero-citing-asof = from your libraries' PDFs
+# The You row's tooltip in the Researchers table: $count citing works not seen yet.
+weavero-citing-new-tip = { $count ->
+        [1] { $count } new citing work
+       *[other] { $count } new citing works
+    }
+# The Publications title of the You record: $counted of the $total works count as your papers.
+weavero-citing-counted = { $counted } counted as your papers, of { $total }
+weavero-citing-refresh-hint = Refresh to apply the type defaults
+weavero-citing-own-tip = Count as My Paper
+weavero-citing-menu-count =
+    .label = Count as My Paper
+weavero-citing-menu-uncount =
+    .label = Not My Paper
+# What the section shows instead of rows. $state: off (Cited by turned off), reading (Cited by has
+# not read the libraries yet), nocounted (no paper of yours in your libraries), nomatch (the search
+# and filters leave nothing), none (nothing cites your papers).
+weavero-citing-empty = { $state ->
+        [off] Turn on Cited by in Settings to see the works citing your papers.
+        [reading] Cited by is reading your libraries' PDFs for the first time…
+        [nocounted] None of your papers is in your libraries yet.
+        [nomatch] No citing work matches.
+       *[none] No work of your libraries cites your papers yet.
+    }
+# $sort: new (newest first), old, seen (first seen by Weavero, newest first), title.
+weavero-citing-sort = { $sort ->
+        [old] Oldest first
+        [seen] Recently seen
+        [title] Title
+       *[new] Newest first
+    }
+weavero-citing-sort-tip = Sort the citing works
+weavero-citing-funnel-tip = Filter the citing works
+# The funnel's filters. $filter: new, self (self-citations), type (item type), since (published in the last ...).
+weavero-citing-filter = { $filter ->
+        [new] New
+        [self] Self-citations
+        [type] Type
+       *[since] Published in the last
+    }
+weavero-citing-since = { $days ->
+        [30] 30 days
+        [90] 90 days
+       *[365] year
+    }
+# A row's ✓ button. $seen: true (the row is seen), false.
+weavero-citing-seen = { $seen ->
+        [true] Mark as Unseen
+       *[false] Mark as Seen
+    }
+weavero-citing-mark-all =
+    .label = Mark All as Seen
+# A self-citation's mark.
+weavero-citing-self = self
+# The papers of yours a row cites ($titles: their titles, shortened).
+weavero-citing-cites = cites: { $titles }
+# The You record's name in the Researchers table.
+weavero-citing-you = You · { $name }
+weavero-citing-choose = Right-click your own record and choose “This Is Me” to see the works citing your papers.
+weavero-citing-undated = Undated
+
+## Row 1's Bookmarks Toolbar, layout D (left-pins.ts)
+weavero-bm-toolbar-folder = Bookmarks Toolbar
+weavero-bm-pin-to-toolbar =
+    .label = Pin to Toolbar
+weavero-bm-remove-from-toolbar =
+    .label = Remove from Toolbar
+weavero-lt-menu-restore-default-bookmarks =
+    .label = Restore Default Bookmarks
+weavero-lt-menu-bookmarks-toolbar =
+    .label = Bookmarks Toolbar
+weavero-lt-menu-researchers-button =
+    .label = Researchers Button
+weavero-bm-popup-bookmarks-toolbar = Bookmarks Toolbar
+weavero-pref-bm-toolbar-shown =
+    .label = Bookmarks Toolbar at the top of the collections pane
+weavero-pref-bm-toolbar-shown-desc = In the layout “Button and Section”: a row with your pinned bookmarks and the jumps to My Library, Group Libraries and Feeds, in every window. Off, the pane looks as in v1.2.5. The row’s right-click menu hides it too, and the Bookmarks button’s dropdown shows it again.

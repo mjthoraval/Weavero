@@ -21,7 +21,7 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
     this.timeout(240000);
     const Cu = Components.utils;
     const made = [];
-    let wv, win, ZT, X, Xpdf, Y, Q, Qpdf, reader = null;
+    let wv, win, ZT, X, Xpdf, Y, Q, Qpdf, Q2, Q2pdf, reader = null;
     let fpBefore = null;
     const NOTE = "From the PDF’s full text. Open the PDF for the precise list.";
 
@@ -108,6 +108,41 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
     const libRows = () => { const s = libSec(); return s ? Array.from(s.querySelectorAll(".wv-refs-sec-row")) : []; };
     const note = () => { const s = libSec(); return s ? s.querySelector(".wv-refs-sec-approx") : null; };
     const kinds = () => libRows().map(r => { const m = r.querySelector(".wv-refs-mark"); return m ? m.getAttribute("data-wv-refs-kind") : null; });
+    /** What Zotero holds back of the library pane's References, for a failure's message. */
+    const owed = () => {
+        const s = libSec(), d = /** @type {any} */ (libDet());
+        return JSON.stringify({ hidden: s && s.hidden, skip: s && s.skipRender, sync: s && s._syncRenderPending, async: s && s._asyncRenderPending,
+            pane: d && d._pendingRender, inView: !!(s && d && d.isPaneVisible && d.isPaneVisible(s.dataset.pane)) });
+    };
+    /** The library pane's References scrolled into view: out of view Zotero leaves a section
+     *  owing its redraw until the scroll that shows it. */
+    async function intoView() {
+        try { await /** @type {any} */ (libDet()).scrollToPane(libSec().dataset.pane, "instant"); } catch (e) {}
+        assert.ok(await wvT.waitFor(() => /** @type {any} */ (libDet()).isPaneVisible(libSec().dataset.pane), 5000, 50), "fixture: the section in view: " + owed());
+    }
+    /** Open `att`'s PDF, read its precise list, and wait until Weavero has nothing more to ask
+     *  of the library pane of `item`: every redraw it asked for was refused, the pane hidden. */
+    async function readPrecisely(item, att) {
+        const r = await wvT.openReaderTab(att.id);
+        assert.ok(r, "the PDF opened");
+        assert.ok(await until(() => IOUtils.exists(cacheOf(att, ".zotero-sdt-cache")), 30000), "Zotero wrote its structure cache");
+        assert.ok(await wvT.waitFor(() => { const e = wv._wvRefsEntriesNow.get(att.id); return e && e.length === 3 && e.every(x => x.rects && x.rects.length); }, 20000, 100),
+            "the reader's list: the structure's, with positions");
+        assert.ok(await wvT.waitFor(() => { const p = wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(item.id); return !p || !p.busy; }, 10000, 50), "the look at the library pane's PDF over");
+        // Whatever the look's end asks for lands while the library is still hidden, as it does
+        // for a user, who stays in the PDF (the test came back 0.1 s later, a race).
+        // fixed-wait: nothing says that no more is asked.
+        await wvT.sleep(700);
+        assert.isTrue(libSec().skipRender, "fixture: Zotero draws nothing in the hidden library pane: " + owed());
+        return r;
+    }
+    async function preciseIn(what, att) {
+        if (await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 3 && !note(), 8000, 100)) return;
+        const now = wv._wvRefsEntriesNow.get(att.id);
+        assert.fail(what + ": the precise list, no note (rows " + libRows().length + ", note " + !!note()
+            + ", list known " + (now ? now.length + (now.every(x => x.rects && x.rects.length) ? " with positions" : " without positions") : "none")
+            + ", held back " + owed() + "): " + await diag());
+    }
     /** What the library pane and the store hold for Q, for a failure's message. */
     async function diag() {
         try {
@@ -138,27 +173,33 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
         X = await article({ title: "Drop impact on a heated plate in a vacuum chamber", date: "2016", volume: "812", pages: "101-120", _first: "Adams" });
         Y = await article({ title: "Bubble entrapment beneath falling droplets of viscous oil", date: "2019", _first: "Davis" });
         Q = await article({ title: "WV-TEST a paper whose PDF was never opened, read from its full text", date: "2024", _first: "Tester" });
-        made.push(X, Y, Q);
+        Q2 = await article({ title: "WV-TEST another paper whose PDF was never opened", date: "2025", _first: "Tester" });
+        made.push(X, Y, Q, Q2);
         Xpdf = await importPDF("wv-rft-x", wvT.minimalPDFBytes(), X.id);
         Qpdf = await importPDF("wv-rft-q", fixturePDF("WV-TEST a paper whose PDF was never opened, read from its full text", [X_ENTRY, Y_ENTRY, W_ENTRY]), Q.id);
-        made.push(Xpdf, Qpdf);
+        Q2pdf = await importPDF("wv-rft-q2", fixturePDF("WV-TEST another paper whose PDF was never opened", [X_ENTRY, Y_ENTRY, W_ENTRY]), Q2.id);
+        made.push(Xpdf, Qpdf, Q2pdf);
         // Zotero's full-text index for Q (its own cache file); no reader opens it. The import
         // indexes the file too (attachments.js _postProcessFile): the stamp is taken once the
         // cache has stopped changing, or the pass would store the entries of a cache Zotero then
         // writes again -- a stale file, rightly no list.
-        await Zotero.Fulltext.indexItems([Qpdf.id], { complete: true });
-        assert.isTrue(await IOUtils.exists(cacheOf(Qpdf, ".zotero-ft-cache")), "fixture: Q's full-text cache");
-        let s0 = "";
-        assert.ok(await until(async () => {
-            const a = await wv._wvCbFtStampOf(Qpdf);
-            await wvT.sleep(1500);
-            const b = await wv._wvCbFtStampOf(Qpdf);
-            s0 = b;
-            return !!a && a === b;
-        }, 30000, 100), "fixture: Q's full-text cache settled (" + s0 + ")");
+        await Zotero.Fulltext.indexItems([Qpdf.id, Q2pdf.id], { complete: true });
+        for (const att of [Qpdf, Q2pdf]) {
+            assert.isTrue(await IOUtils.exists(cacheOf(att, ".zotero-ft-cache")), "fixture: the full-text cache");
+            let s0 = "";
+            assert.ok(await until(async () => {
+                const a = await wv._wvCbFtStampOf(att);
+                await wvT.sleep(1500);
+                const b = await wv._wvCbFtStampOf(att);
+                s0 = b;
+                return !!a && a === b;
+            }, 30000, 100), "fixture: the full-text cache settled (" + s0 + ")");
+        }
         await wv._wvRefsIndexEnsure();
         await wv._wvRefsFlush();
         // Q's entries stored by the Cited by index, as its pass reads a PDF.
+        await passFor(Q2pdf);
+        assert.ok(await until(() => IOUtils.exists(wv._wvCbEntPath(Q2pdf.id)), 10000), "fixture: Q2's entries stored");
         await passFor(Qpdf);
         assert.ok(await until(() => IOUtils.exists(wv._wvCbEntPath(Qpdf.id)), 10000), "fixture: Q's entries stored");
         const ent = /** @type {any} */ (await until(async () => { const e = await wv._wvCbEntRead(Qpdf.id, await wv._wvCbFtStampOf(Qpdf)); return e && e.x.length ? e : null; }, 10000));
@@ -238,18 +279,29 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
         if (!sdtThere()) this.skip(); // version: needs Zotero's structure data (Zotero.SDT)
         await win.ZoteroPane.selectItem(Q.id);
         assert.ok(await wvT.waitFor(() => libRows().length === 3 && note(), 15000, 100), "fixture: the full text's list");
-        reader = await wvT.openReaderTab(Qpdf.id);
-        assert.ok(reader, "Q's PDF opened");
-        assert.ok(await until(() => IOUtils.exists(cacheOf(Qpdf, ".zotero-sdt-cache")), 30000), "Zotero wrote its structure cache");
-        assert.ok(await wvT.waitFor(() => { const e = wv._wvRefsEntriesNow.get(Qpdf.id); return e && e.length === 3 && e.every(x => x.rects && x.rects.length); }, 20000, 100),
-            "the reader's list: the structure's, with positions");
+        await intoView();
+        reader = await readPrecisely(Q, Qpdf);
+        // Back to the library: Zotero does not redo a section's redraw it refused meanwhile
+        // (tabs.ts _wvWireOwedSections; red on and off from trial1202f to h, 2026-12-03).
         ZT.select("zotero-pane");
-        assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 3 && !note(), 15000, 100),
-            "the library pane: the precise list, no note (rows " + libRows().length + ", note " + !!note() + ")");
+        await preciseIn("the library pane", Qpdf);
         assert.deepEqual(kinds(), ["pdf", "nopdf", "web"], "the same answers");
         // And it stays so when the pane looks again.
         probeAgain();
         await wvT.sleep(600);
         assert.ok(libRows().length === 3 && !note(), "still the precise list");
+    });
+
+    it("the PDF opened, then its tab closed: the precise list in the library, without the note", async function () {
+        if (!sdtThere()) this.skip(); // version: needs Zotero's structure data (Zotero.SDT)
+        ZT.select("zotero-pane");
+        await win.ZoteroPane.selectItem(Q2.id);
+        assert.ok(await wvT.waitFor(() => libRows().length === 3 && note(), 15000, 100), "fixture: the full text's list: " + owed());
+        await intoView();
+        const r = await readPrecisely(Q2, Q2pdf);
+        wvT.closeReaderTab(r);
+        assert.ok(await wvT.waitFor(() => ZT.selectedID === "zotero-pane" || String(ZT.selectedType).startsWith("library"), 5000, 50), "back on the library");
+        await preciseIn("the library pane after the tab closed", Q2pdf);
+        assert.deepEqual(kinds(), ["pdf", "nopdf", "web"], "the same answers");
     });
 });

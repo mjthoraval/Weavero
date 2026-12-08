@@ -39,6 +39,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvStr } from "../lib/l10n";
 import { wvSvgEl } from "../lib/svg";
+import { wvMenuImage } from "../lib/menu";
 
 declare const Zotero: any;
 
@@ -352,7 +353,7 @@ class _ToolbarOverflowMixin {
         if (uri) {
             // Zotero 11's menus draw --menuitem-icon (menu.css); 10's list-style-image.
             mi.classList.add("menuitem-iconic");
-            mi.setAttribute("image", uri);
+            wvMenuImage(mi, uri);
             mi.style.setProperty("--menuitem-icon", 'url("' + uri + '")');
             mi.style.listStyleImage = 'url("' + uri + '")';
             mi.style.setProperty("-moz-context-properties", "fill, fill-opacity");

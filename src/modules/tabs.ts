@@ -26,8 +26,10 @@ import { wvListen, wvListener, wvUnlisten } from "../lib/listen";
 import { wvStoreWrite, wvStoreRead, wvStoreRemove, wvStoreGate } from "../lib/store";
 import { wvTimeout, wvSleep } from "../lib/timers";
 import { wvMenuItem, wvMMRegister } from "../lib/menu";
-import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvSelectLibraryTab, wvStoredFromSaved, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
+import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvSelectLibraryTab, wvStoredFromSaved, wvWindowArgs, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
+import { wvTabSessionHooksOn, wvRestoreBegin, wvRestoreEnd, wvZoteroSession, wvBootPaneStates, wvMissingSavedTabs, wvStoppedRestoreGap, wvTabSessionRestored, wvTabSessionListRan, wvTabSessionListWent, wvOtherPluginRestores, wvTabContentType, wvTabSessionErrText, wvMayBeFirstWindow, WvBootPaneState, WvSavedTab, WvRepairTabs } from "../lib/tab-session";
 import { wvAccel } from "../lib/keys";
+import { WV_BL_PLUGIN_ID } from "./backlinks";
 import { wvSvgEl } from "../lib/svg";
 import { wvIsWebURL } from "../lib/links";
 import { WV_GROUPLIB_BADGE_SVG } from "../lib/library-badge";
@@ -92,12 +94,15 @@ export const WV_TAB_MENU_ENTRIES: WvTabMenuEntry[] = [
         // Zotero.launchFile, the API Open PDF uses: it hands off to the OS app
         // unconditionally (viewAttachment(..., true) honours the
         // fileHandler.<kind> prefs and can keep the file inside a Zotero tab).
+        // Never a program (`_wvMayLaunchExternal`, url.ts; guard
+        // test/open-guard.spec.js).
         run: async (p, item) => {
             const att = item && p._wvGetBestAttachmentSync(item);
             if (!att) return;
             let path = null;
             try { path = await att.getFilePathAsync(); } catch (e) {}
-            if (path) Zotero.launchFile(path);
+            if (!path || !(await p._wvMayLaunchExternal(att, String(path)))) return;
+            Zotero.launchFile(path);
         },
     },
 ];
@@ -118,6 +123,22 @@ function wvTraceWin(w: any): string {
 // rather than imported from zotero-types because zotero-types
 // doesn't ship a typing for the runtime per-window global yet.
 declare const Zotero_Tabs: any;
+
+/** The parts of Zotero's <item-details> (itemDetails.js) and of a plugin's section in it
+ *  (itemPaneSectionElementBase.mjs) that _wvWireOwedSections reads. */
+interface WvItemDetails extends HTMLElement {
+    skipRender?: boolean;
+    _pendingRender?: boolean;
+    _handleTabSelect?(...a: unknown[]): unknown;
+    isPaneVisible?(paneID: string): boolean;
+}
+interface WvItemSection extends HTMLElement {
+    skipRender?: boolean;
+    _syncRenderPending?: boolean;
+    _asyncRenderPending?: boolean;
+    render?(): unknown;
+    asyncRender?(): Promise<unknown> | undefined;
+}
 
 // Single source of truth for the anchor-window marker (solid Material anchor,
 // 24-unit grid). Used BOTH as an inline <svg> in the List-all-tabs Window header
@@ -2277,11 +2298,10 @@ class _TabsMixin {
                 // same pattern (and native hover timing) as the group
                 // editor's "Move group to ▸".
                 try {
-                    const activeId = (this as any)._wvTabSessionGetActiveId
-                        ? (this as any)._wvTabSessionGetActiveId() : null;
-                    const others = ((this as any)._wvTabSessionNamedList
-                        ? (this as any)._wvTabSessionNamedList() : [])
-                        .filter((s: any) => s && s.id !== activeId);
+                    // The session menus' one list (sessions.ts _wvTabSessionMenuTargets):
+                    // the List All Tabs sort, without the current session and the auto
+                    // slot (MJT 2026-12-06: "All lists follow your sort").
+                    const others = this._wvTabSessionMenuTargets ? this._wvTabSessionMenuTargets() : [];
                     if (others.length) {
                         const mvRow = wvHtmlEl(doc, "div", "wv-tg-menuitem");
                         (mvRow as any).style.display = "flex";
@@ -2526,11 +2546,8 @@ class _TabsMixin {
                 });
                 mk("weavero-menu-window-save-close", null, (p: any) => p._wvSaveAndCloseWindow(targetWin, isReader));
                 try {
-                    const activeId = (this as any)._wvTabSessionGetActiveId
-                        ? (this as any)._wvTabSessionGetActiveId() : null;
-                    const others = ((this as any)._wvTabSessionNamedList
-                        ? (this as any)._wvTabSessionNamedList() : [])
-                        .filter((s: any) => s && s.id !== activeId);
+                    // The same list as the card's Move Window to above.
+                    const others = this._wvTabSessionMenuTargets ? this._wvTabSessionMenuTargets() : [];
                     if (others.length) {
                         const mv: any = doc.createXULElement("menu");
                         wvL10n(mv, "weavero-menu-window-move-to");
@@ -5351,7 +5368,7 @@ class _TabsMixin {
                 try { Z.close = Z._wvOrigTabsClose; } catch (e) {}
                 delete Z._wvOrigTabsClose; delete Z._wvLastViewWired;
             }
-            wvWrap(Z, "close", "lastView", (this as any)._wvWireTag(), (orig: any) => function (ids?: any) {
+            wvWrap(Z, "close", "lastView", (this as any)._wvWireTag(), (orig: any) => function (this: unknown, ids?: any) {
                 try {
                     const lp: any = wvLivePlugin();   // never a wire-time closure
                     if (lp) lp._wvBlindNonFinalCloses(win, ids);
@@ -8286,6 +8303,9 @@ class _TabsMixin {
             // pass above, which would delete the native item permanently).
             // Not on a Zotero with its own windows: it is the only route there.
             try { if (!wvNativeWindows() && before && before.parentNode === submenu && before.tagName === "menuitem") before.hidden = true; } catch (e) {}
+            // "Move to Session ▸" last: this window, the other windows, a new
+            // window, another session (sessions.ts, MJT 2026-12-06).
+            try { this._wvBuildMoveToSessionMenu(doc, submenu, win, tids, false); } catch (e) {}
         } catch (e) { Zotero.debug("[Weavero] _wvInjectMoveTargetsIntoNativeMoveMenu err: " + e); }
     }
 
@@ -8672,6 +8692,33 @@ class _TabsMixin {
         } catch (e) {}
     }
 
+    /** Is a trusted press or key at `t` the user's own select of a row in a new
+     *  window's collections column -- one that ends its landing enforcer
+     *  (_wvInitDevMainWindow, enforceLib)? The collection tree (its box, where a
+     *  press lands even before a second window draws its rows, minus its
+     *  scrollbar), a bookmark row of the bookmarks list beside it (not a folder:
+     *  it only opens) and its "Current" line. Never the rest of the column -- the
+     *  collections toolbar with the left-tab strip and its funnel, New Collection,
+     *  the tags splitter, the tag selector -- where a press selects no row: it
+     *  stopped the enforcer and Zotero's lastViewedFolder restore won, the new
+     *  window showing another window's last collection (review 2026-12-06). */
+    _wvDevWinUserSelAt(t: Element | null, type: string): boolean {
+        try {
+            if (!t || typeof t.closest !== "function") return false;
+            const tree = t.closest(":is([id^='zotero-collections-tree'], .zotero-collections-tree):not([id^='zotero-collections-tree-container'])");
+            if (tree) {
+                if (type === "keydown") return true;
+                // A press on the tree's scrollbar targets its native-anonymous parts
+                // (src-ts-core.md, "A CLICK-OUTSIDE DISMISSER"); it moves the list, selects nothing.
+                return !/^(scrollbar|scrollbarbutton|slider|thumb|scrollcorner)$/.test(String(t.localName || ""));
+            }
+            if (t.closest(".wv-bmp-now")) return true;
+            const bm = t.closest(".wv-bmp-list .wv-bmp-row");
+            return !!bm && !bm.classList.contains("wv-bmp-folder");
+        }
+        catch (e) { return false; }
+    }
+
     _wvInitDevMainWindow(win, group) {
         if (!win) return;
         let lastCount = -1, stableTicks = 0, ticks = 0, done = false;
@@ -8780,7 +8827,42 @@ class _TabsMixin {
                     (this as any)._wvPendingDevWindowSelect = null;
                     const asked = (askedRaw && askedRaw.id) ? askedRaw : null;
                     const wanted = asked ? String(asked.id) : ("L" + Zotero.Libraries.userLibraryID);
-                    const enforceLib = (tries: number) => {
+                    // The USER's own select ends it: a trusted press or key in this window's
+                    // collections column (its tree, the bookmarks beside it) before a pass has
+                    // read the wanted row. Until 2026-12-05 the next pass put My Library back
+                    // over the user's click, up to ~2.5 s after the window opened (Zotero 10,
+                    // found in bm-layout-tree.spec.js's second-window race). Zotero's own
+                    // lastViewedFolder select at mount makes no input event, so the enforcer
+                    // still wins that race (library-only-window-restart.spec.js). Only a press
+                    // that can select a row counts (_wvDevWinUserSelAt): anywhere in the
+                    // column, a press on the toolbar or the tag selector let that race be lost.
+                    let userSel = false;
+                    const UK = "lazy:devInit:userSel:";
+                    const onUser = (e: Event) => {
+                        try {
+                            if (!e.isTrusted) return;
+                            const lp = wvLivePlugin() as unknown as { _wvDevWinUserSelAt?(t: Element | null, type: string): boolean } | null;
+                            if (lp && lp._wvDevWinUserSelAt && lp._wvDevWinUserSelAt(e.target as Element | null, e.type)) userSel = true;
+                        } catch (err) {}
+                    };
+                    const unhook = () => { for (const ty of ["mousedown", "keydown"]) { try { wvUnlisten(win, UK + ty); } catch (e) {} } };
+                    try {
+                        const tag = (this as unknown as { _wvWireTag(): string })._wvWireTag();
+                        for (const ty of ["mousedown", "keydown"]) wvListen(win, UK + ty, ty, onUser, { capture: true }, tag);
+                    } catch (e) {}
+                    // The 10 passes count from the tree's mount, not from here: a slow
+                    // init (Zotero 10) used them up before the tree existed (review
+                    // 2d9d3d7b, 2026-12-05). The wait for the tree is bounded on its own.
+                    const enforceLib = (tries: number, waited = 0) => {
+                        if (userSel || win.closed) { unhook(); return; }
+                        try {
+                            const zp0 = win.ZoteroPane;
+                            if (!(zp0 && zp0.collectionsView)) {
+                                if (waited < 40) { try { win.setTimeout(() => enforceLib(tries, waited + 1), 250); } catch (e) { unhook(); } }
+                                else unhook();
+                                return;
+                            }
+                        } catch (e) {}
                         try {
                             const zp = win.ZoteroPane;
                             const cv = zp && zp.collectionsView;
@@ -8792,7 +8874,7 @@ class _TabsMixin {
                                     ? zp.getCollectionTreeRows() : null;
                                 const row = (rows0 && rows0[0])
                                     || (!rows0 && zp.getCollectionTreeRow && zp.getCollectionTreeRow());
-                                if (row && row.id === wanted) return;   // settled
+                                if (row && row.id === wanted) { unhook(); return; }   // settled
                                 if (asked && typeof cv.selectByID === "function") {
                                     // A row under a collapsed library has no
                                     // index: open the library first (no-op once open).
@@ -8806,7 +8888,8 @@ class _TabsMixin {
                                 }
                             }
                         } catch (e) {}
-                        if (tries < 10) { try { win.setTimeout(() => enforceLib(tries + 1), 250); } catch (e) {} }
+                        if (tries < 10) { try { win.setTimeout(() => enforceLib(tries + 1, waited), 250); } catch (e) { unhook(); } }
+                        else unhook();
                     };
                     enforceLib(0);
                 }
@@ -8968,6 +9051,52 @@ class _TabsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvPatchItemDetailsTabSelect err: " + e); }
     }
 
+    /** What Zotero puts aside while a tab is hidden, drawn on the way back. Zotero refuses
+     *  to redraw a section whose pane has `skipRender` (its tab is not the selected one):
+     *  it marks the SECTION as owing a redraw (itemPaneSectionElementBase.mjs
+     *  _forceRenderAll) -- but coming back it looks only at the PANE's own mark
+     *  (itemDetails.js _handleTabSelect, 10.0.8 and 11.0-beta.7). A References list that
+     *  became the precise one while its PDF was being read kept its old rows and its note
+     *  until something else redrew the pane (test/refs-fulltext.spec.js, red on and off
+     *  from 2026-12-03). So, after Zotero's own handler: each of Weavero's sections in view
+     *  that still owes one. Not when Zotero drew the pane itself, and not out of view:
+     *  Zotero leaves those for the scroll that shows them (_handleIntersection). Every
+     *  main window, Zotero's own ones too. On Zotero 9/10 the patch above is under this
+     *  layer, so it comes off first (the table's undo runs before destroy()'s). */
+    _wvWireOwedSections(win: { customElements?: { get(name: string): unknown } } | null) {
+        const cls = win && win.customElements && win.customElements.get("item-details");
+        const proto = cls ? (cls as { prototype?: WvItemDetails }).prototype : null;
+        if (!proto || typeof proto._handleTabSelect !== "function") return;
+        wvWrap(proto, "_handleTabSelect", "owedSections", this._wvWireTag(), (orig: (...a: unknown[]) => unknown) => function (this: WvItemDetails, ...args: unknown[]) {
+            let wasAway = false;
+            try { wasAway = this.skipRender === true && !this._pendingRender; } catch (e) {}
+            const r = orig.apply(this, args);
+            try {
+                const lp = wvLivePlugin();
+                if (wasAway && this.skipRender === false && lp) lp._wvOwedSectionsDraw(this);
+            } catch (e) {}
+            return r;
+        });
+    }
+
+    /** Draw Weavero's sections of `det` (an <item-details>) that owe a redraw and are in
+     *  view. Zotero's own names only where they are there: without them, nothing. */
+    _wvOwedSectionsDraw(det: WvItemDetails) {
+        const w = winOf(det);
+        if (!w) return;
+        const prefixes = [WV_BL_PLUGIN_ID + "-", w.CSS.escape(WV_BL_PLUGIN_ID) + "-"];
+        for (const el of Array.from(det.querySelectorAll("item-pane-custom-section[data-pane]")) as WvItemSection[]) {
+            try {
+                const id = String(el.dataset.pane || "");
+                if (!prefixes.some((p) => id.startsWith(p))) continue;
+                if (el.hidden || el.skipRender || (el._syncRenderPending !== true && el._asyncRenderPending !== true)) continue;
+                if (typeof det.isPaneVisible === "function" && !det.isPaneVisible(id)) continue;
+                if (typeof el.render === "function") el.render();
+                if (typeof el.asyncRender === "function") Promise.resolve(el.asyncRender()).catch(() => {});
+            } catch (e) { Zotero.debug("[Weavero] a section's owed redraw: " + wvTabSessionErrText(e)); }
+        }
+    }
+
     _wvUnpatchItemDetailsTabSelect(win: any) {
         try {
             const cls = win && win.customElements && win.customElements.get("item-details");
@@ -9005,7 +9134,7 @@ class _TabsMixin {
             // Tag-stamped layer "normalize" (lib/wrap.ts): a reload or upgrade
             // re-wraps from the native. The public getState IS the full,
             // normalized capture -- what Weavero's own store records too.
-            wvWrap(Z, "getState", "normalize", (this as any)._wvWireTag(), (orig: any) => function () {
+            wvWrap(Z, "getState", "normalize", (this as any)._wvWireTag(), (orig: any) => function (this: unknown) {
                 let state = orig.apply(this, arguments);
                 // The People tab (people.ts) is Weavero's to keep: Zotero has no
                 // hook for its type, and its restoreState destructures what the
@@ -9599,7 +9728,15 @@ class _TabsMixin {
             sess.modified = Date.now();
             await (this as any)._wvTabSessionPersist();
             if (wvNativeWindows()) await (this as any)._wvCloseQuietly([win]);
-            else { try { win.close(); } catch (e) {} }
+            else {
+                // A put-away, not a close (as Save and Close): the window lives on in
+                // its new session, so neither Reopen Closed Window nor the
+                // closed-in-series buffer, which a quit soon after folded back
+                // into the open windows (reader.ts unload, window-wiring.ts;
+                // found by the Move to Session plan's critic, 2026-12-06).
+                try { win._wvSavedParkClose = true; win._wvNoClosedPush = true; } catch (e) {}
+                try { win.close(); } catch (e) {}
+            }
             this._wvTabsMenuRefreshOpenPanel();
         } catch (e) { Zotero.debug("[Weavero] _wvMoveWindowToSession err: " + e); }
     }
@@ -9843,8 +9980,10 @@ class _TabsMixin {
                         // the active one.
                         try {
                             const ownerId = sessionId || null;
-                            const named = (lp._wvTabSessionNamedList ? lp._wvTabSessionNamedList() : [])
-                                .filter((s: any) => s && (s.id || null) !== ownerId);
+                            // In the List All Tabs sort, as every session menu
+                            // (MJT 2026-12-06: "All lists follow your sort").
+                            const named = lp._wvTabSessionSorted((lp._wvTabSessionNamedList ? lp._wvTabSessionNamedList() : [])
+                                .filter((s: any) => s && (s.id || null) !== ownerId));
                             if (named.length) {
                                 const mv = doc.createXULElement("menu");
                                 wvL10n(mv, "weavero-menu-window-move-to");
@@ -10437,7 +10576,11 @@ class _TabsMixin {
      *  anything that was dropped, at its saved position, as an unloaded tab. */
     async _wvReconcileAnchorSessionTabs() {
         try {
-            if (wvNativeWindows()) return;
+            // Zotero restores each of its own windows itself (zotero#6035): the anchor
+            // reconcile would put another window's tabs in, or open documents twice
+            // (measured 2026-11-06). Only the narrow repair of a restore Zotero's loop
+            // STOPPED (below) runs there.
+            if (wvNativeWindows()) { await this._wvRepairStoppedRestores(); return; }
             if (this._wvAnchorReconciled) return;
             this._wvAnchorReconciled = true;
             const paneLists: any[] = await this._wvStashBootSession();
@@ -10478,6 +10621,107 @@ class _TabsMixin {
             // visible flash for tabs native restore kept).
             try { this._wvEnforceAnchorSelectionFromStore("reconcile"); } catch (e) {}
         } catch (e) { Zotero.debug("[Weavero] _wvReconcileAnchorSessionTabs err: " + e); }
+    }
+
+    /** The saved main-window states as the start found them (lib/tab-session.ts
+     *  wvBootPaneStates), for the repair below: Zotero's first save after the start
+     *  replaces them with what the windows hold. From init, before anything awaits. */
+    _wvSnapshotBootPaneStates() {
+        if (this._wvBootPaneStates) return;
+        const S = wvZoteroSession();
+        this._wvBootPaneStates = wvBootPaneStates(S && S.state ? S.state.windows : null);
+    }
+
+    /** STARTUP REPAIR, Zotero 11 (MJT 2026-12-03: 29 tabs lost on 11.0-beta.7). Zotero
+     *  restores a window's tabs in one loop that ENDS at a record of a type it has no
+     *  hook for (tabs.js restoreState destructures the no-op hook's `undefined`), and
+     *  logs the error (zoteroPane.js, "Open the window's tabs"): the People tab in a
+     *  session written before Weavero kept it out, or restored before Weavero had put
+     *  its hook in (lib/tab-session.ts). Once Zotero is done with a window's saved
+     *  state, put back what its loop never reached -- the records of Zotero's own types
+     *  after the stopping one that are not there (wvStoppedRestoreGap; a lost document the
+     *  user has opened meanwhile stays the one tab it is) -- through
+     *  the window's own restoreState hooks, appended in saved order. What MJT did by
+     *  hand (`Zotero_Tabs.restoreState(tabs 1..28)`). Boot-only (the reconcile's gate). */
+    async _wvRepairStoppedRestores() {
+        const snaps: WvBootPaneState[] = Array.isArray(this._wvBootPaneStates) ? this._wvBootPaneStates : [];
+        if (!snaps.length) return;
+        const wins = wvMainWins();
+        // Which saved state each window restores (zoteroPane.js takeWindowState): a
+        // window opened for one gets it as its `sessionState` argument; the first window
+        // of the start, opened with none of Zotero's arguments, takes the first. More
+        // than one such window: no telling which, nothing repaired there.
+        const plain = wins.filter((w) => wvMayBeFirstWindow(wvWindowArgs(w)));
+        for (const w of wins) {
+            try {
+                const args = wvWindowArgs(w);
+                let ref: unknown = args && args.sessionState ? args.sessionState : null;
+                if (!ref && plain.length === 1 && plain[0] === w) ref = snaps[0].ref;
+                const snap = ref ? snaps.find((s) => s.ref === ref) : null;
+                if (snap) await this._wvRepairStoppedRestore(w, snap);
+            } catch (e) { Zotero.debug("[Weavero] _wvRepairStoppedRestores err: " + wvTabSessionErrText(e)); }
+        }
+    }
+
+    async _wvRepairStoppedRestore(win: { closed?: boolean; Zotero_Tabs?: unknown }, snap: WvBootPaneState) {
+        const S = wvZoteroSession();
+        const pending = () => {
+            try { return !!(S && typeof S.getPendingPaneStates === "function" && S.getPendingPaneStates().includes(snap.ref)); }
+            catch (e) { return false; }
+        };
+        // Zotero is done with the state once its restore's `finally` dropped it from
+        // the pending ones (zoteroPane.js). Bounded: 60 s.
+        for (let i = 0; i < 240 && pending(); i++) {
+            if (win.closed || this._wvDestroyed) return;
+            await wvSleep(250);
+        }
+        if (win.closed || this._wvDestroyed || pending()) return;
+        const Z = win.Zotero_Tabs as WvRepairTabs | undefined;
+        if (!Z || !Array.isArray(Z._tabs) || typeof Z._getHook !== "function") return;
+        const gap = wvStoppedRestoreGap(snap.tabs, Z._tabs, wvTabSessionRestored(win) || wvTabSessionListWent(snap.ref),
+            (type) => wvOtherPluginRestores(win, type));
+        const name = (() => { try { return String(this._wvWindowName(win)); } catch (e) { return "?"; } })();
+        if (!gap) { this._wvTrace("restore repair[" + name + "]: nothing stopped Zotero's restore"); return; }
+        const stopRec = snap.tabs[gap.at];
+        const stopType = stopRec && typeof stopRec.type === "string" ? stopRec.type : "?";
+        const selBefore = Z.selectedID;
+        const context = {};
+        const itemIDs: unknown[] = [];
+        let added = 0, selectID: string | null = null;
+        for (const { index, tab } of gap.missing) {
+            try {
+                // Never selected inside the loop: the selection is settled once, below.
+                const rec: WvSavedTab = { ...tab, selected: false };
+                const iid = rec.data ? rec.data.itemID : null;
+                // The hooks ask Zotero.Items.exists(), false until the item is cached.
+                if (typeof iid === "number") { try { await Zotero.Items.getAsync(iid); } catch (e) {} }
+                // Still not there? The user may have opened it while the others came back.
+                if (win.closed || this._wvDestroyed) return;
+                if (!wvMissingSavedTabs(snap.tabs, Z._tabs, gap.at).some((m) => m.index === index)) continue;
+                const hook = Z._getHook(wvTabContentType(rec.type), "restoreState");
+                const r = await hook(rec, Z._tabs.length, context);
+                if (r && r.itemID) itemIDs.push(r.itemID);
+                if (r && r.id) {
+                    added++;
+                    if (rec.pinned && typeof Z.setPinned === "function") { try { Z.setPinned(r.id, true); } catch (e) {} }
+                    if (tab.selected) selectID = r.id;
+                }
+            } catch (e) { this._wvTrace("restore repair[" + name + "]: a tab failed: " + wvTabSessionErrText(e)); }
+        }
+        // The saved selection, when it was among the tabs put back and the window still
+        // shows what Zotero fell back to (its first tab, nothing chosen since).
+        try {
+            const first = Z._tabs[0];
+            if (selectID && Z.selectedID === selBefore && first && first.id === selBefore && typeof Z.select === "function") Z.select(selectID);
+        } catch (e) {}
+        try {
+            const items = await Zotero.Items.getAsync(itemIDs.filter((x) => typeof x === "number") as number[]);
+            await Zotero.Items.loadDataTypes(items);
+        } catch (e) {}
+        const msg = "restore repair[" + name + "]: Zotero's restore stopped at saved tab " + gap.at + " (" + stopType + "); put back "
+            + added + " of " + gap.missing.length;
+        this._wvTrace(msg);
+        Zotero.debug("[Weavero] " + msg);
     }
 
     /** Hide the title-bar row BEFORE first paint when the compact-title-bar
@@ -10755,6 +10999,12 @@ class _TabsMixin {
             const tryWire = (w: any) => {
                 try {
                     if (w && w.Zotero_Tabs && isMain(w)) {
+                        // Zotero's restoreState hook for Weavero's tab types, before
+                        // the window restores its tabs: an old session file holding a
+                        // People tab ended Zotero's loop there (lib/tab-session.ts,
+                        // MJT 2026-12-03). Given back by the table's
+                        // "tab-session-hooks" undo.
+                        try { wvTabSessionHooksOn(w, tag); } catch (e) {}
                         self._wvWireRestoreTracing(w);
                         // The Group Libraries fold's class layer, before the
                         // pane builds its trees (group-fold.ts).
@@ -10851,6 +11101,9 @@ class _TabsMixin {
             // that stays open (2026-10-12). Guard: tabs-wrap-args.spec.js.
             return async function (tabs: any, ...rest: any[]) {
                 if (!LP()) return origRestore(tabs, ...rest);   // plugin gone — pure native
+                // The People tab waits for the end (people.ts _wvPeopleTabsRestoreAll).
+                wvRestoreBegin(win);
+                try {
                 try { trace("restoreState[" + name() + "] IN: " + (tabs || []).map((t: any) => t.type + (t.selected ? "*" : "")).join(",")); } catch (e) {}
                 // HARDENED per-tab restore. Upstream's loop awaits each type
                 // hook in sequence and a single throw aborts the WHOLE list —
@@ -10891,6 +11144,8 @@ class _TabsMixin {
                         try { await runOne(tabs[i], i); }
                         catch (e) { failed.push({ tab: tabs[i], i }); trace("restoreState[" + name() + "] tab " + i + " (" + (tabs[i] && tabs[i].type) + ") failed: " + e); }
                     }
+                    // Every tab had its turn: nothing for the startup repair (_wvRepairStoppedRestore).
+                    wvTabSessionListRan(tabs);
                     if (failed.length) {
                         await new Promise((res) => { try { win.setTimeout(res, 1500); } catch (e) { res(null); } });
                         // Retried tabs go back to their SAVED slot, in ascending
@@ -10927,6 +11182,8 @@ class _TabsMixin {
                 catch (e) { trace("restoreState[" + name() + "] THREW: " + e); throw e; }
                 try { trace("restoreState[" + name() + "] OUT: " + Z._tabs.map((t: any) => t.type).join(",")); } catch (e) {}
                 return r;
+                }
+                finally { wvRestoreEnd(win); }
             }; });
             const wiredAt = Date.now();
             // Log-only. The issue #29 last-view guard is its own layer on
@@ -11460,20 +11717,30 @@ class _TabsMixin {
     }
 
     /** BACKGROUND RESTORE (Windows-only): while the startup restore is in
-     *  flight, every Zotero window that OPENS is pushed to the BOTTOM of the
-     *  z-order without activation (user32 SetWindowPos, SWP_NOACTIVATE), and
-     *  any focus it stole is handed straight back to the quit-time target
-     *  window from its own `activate` event — event-driven, so the target
-     *  never visibly leaves the front (the 700ms shepherd poll stays only as
-     *  a backstop). The rest of the workspace assembles entirely BEHIND the
-     *  window the user is reading ("windows coming back on top several times
-     *  during restart", 2026-07-04). No-op off Windows: SetWindowPos is the
-     *  mechanism, and the instant-refocus half still comes from the shepherd.
-     *  Still native calls (user32 SetWindowPos, GetAsyncKeyState, GetCursorPos,
-     *  GetSystemMetrics): Gecko has no scriptable call to place a window
-     *  under another without activating it, nor to read the input state
-     *  outside a Zotero window (checked on Firefox 128-153, 2026-11-27).
-     *  One of the two uses left; test/native-calls.spec.js lists them. */
+     *  flight, any focus a Zotero window OPENING steals is handed straight
+     *  back to the quit-time target window from the new window's own
+     *  `activate` event -- event-driven, the 700ms shepherd poll stays only
+     *  as a backstop -- so the workspace assembles behind the window the user
+     *  is reading ("windows coming back on top several times during
+     *  restart", 2026-07-04). Gecko alone, no native call (MJT 2026-12-02,
+     *  "Drop the slide only"): until then each new window was also slid under
+     *  the target without activation (user32 SetWindowPos), and the user's
+     *  switches were read from the OS input state (GetAsyncKeyState,
+     *  GetCursorPos, GetSystemMetrics) -- native calls, which the Zotero
+     *  Plugins Atlas grades "Loads native code". Without the slide a new window can
+     *  show in front for a moment before the target is raised again; the
+     *  user's switches are read from Gecko's own events on Zotero's windows
+     *  (a press, Alt or the Windows key held), so a switch Gecko sees nothing
+     *  of, onto a window still raising itself, is taken back once: a taskbar
+     *  click, a press on a reader window's native title bar, Alt+Tab, Win+number
+     *  or the Start menu from another application. Hand check:
+     *  docs/real-input-testing.md "Tabs and windows". Windows-only as before:
+     *  the guard was built and measured there; the shepherd covers the rest.
+     *  `opts.anyOs` is for specs only (no caller in src passes it): it starts
+     *  the guard off Windows, so the claim plumbing -- Gecko events, nothing
+     *  Windows-specific -- runs on the Linux jobs too.
+     *  Guards: test/native-calls.spec.js (no native code in the bundle),
+     *  test/bg-restore-guard.spec.js. */
     _wvBgRestoreStart(opts?: any) {
         try {
             if (wvNativeWindows()) return;
@@ -11491,7 +11758,7 @@ class _TabsMixin {
             }
             if (opts && opts.targetWin) (this as any)._wvBgRestoreTargetWin = opts.targetWin;
             if ((this as any)._wvBgRestoreOn) return;
-            if (Services.appinfo.OS !== "WINNT") return;
+            if (Services.appinfo.OS !== "WINNT" && !(opts && opts.anyOs)) return;
             // No startup restore guard (mid-session enable/reload) and no
             // explicit hold → default one. Without it the loop's first 700ms
             // tick tore the observer down before the enable path's window
@@ -11515,41 +11782,25 @@ class _TabsMixin {
                 } catch (e) {}
                 return self._wvRestoreFindTargetWin();
             };
-            let ctypesRef: any = null, user32: any = null, SetWindowPos: any = null,
-                GetAsyncKeyState: any = null, GetCursorPos: any = null,
-                GetSystemMetrics: any = null, POINTStruct: any = null;
-            try {
-                const { ctypes } = ChromeUtils.importESModule("resource://gre/modules/ctypes.sys.mjs");
-                ctypesRef = ctypes;
-                user32 = ctypes.open("user32.dll");
-                SetWindowPos = user32.declare("SetWindowPos", ctypes.winapi_abi, ctypes.bool,
-                    ctypes.voidptr_t, ctypes.voidptr_t, ctypes.int, ctypes.int, ctypes.int, ctypes.int, ctypes.uint32_t);
-                GetAsyncKeyState = user32.declare("GetAsyncKeyState", ctypes.winapi_abi, ctypes.short, ctypes.int);
-                POINTStruct = new ctypes.StructType("WVPOINT", [{ x: ctypes.int32_t }, { y: ctypes.int32_t }]);
-                GetCursorPos = user32.declare("GetCursorPos", ctypes.winapi_abi, ctypes.bool, POINTStruct.ptr);
-                GetSystemMetrics = user32.declare("GetSystemMetrics", ctypes.winapi_abi, ctypes.int, ctypes.int);
-            } catch (e) {}
-            const hwndOf = (w: any) => {
-                const base = w.docShell.treeOwner
-                    .QueryInterface(Ci.nsIInterfaceRequestor).getInterface(Ci.nsIBaseWindow);
-                return ctypesRef.voidptr_t(ctypesRef.UInt64(base.nativeHandle));
-            };
-            const pushToBottom = (w: any) => {
-                try {
-                    if (!SetWindowPos || !w || w.closed) return;
-                    // Place just BENEATH the refocus target, so the Zotero
-                    // window stack stays together ABOVE unrelated apps —
-                    // HWND_BOTTOM buried restored windows under every other
-                    // application ("only one window is back", 2026-07-04).
-                    let after = ctypesRef.voidptr_t(1);   // HWND_BOTTOM fallback
-                    try {
-                        const t = resolveTarget();
-                        if (t && t !== w && !t.closed) after = hwndOf(t);
-                    } catch (e2) {}
-                    // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
-                    SetWindowPos(hwndOf(w), after, 0, 0, 0, 0, 0x1 | 0x2 | 0x10);
-                } catch (e) {}
-            };
+            // The modifier keys the user holds, from Gecko's key events on
+            // Zotero's windows (the claim listeners below): Alt+Tab and
+            // Win+number start in the window that has the focus, and that is
+            // a Zotero window while the restore runs. The release may never
+            // reach Zotero (the switch takes the focus first), so a key down
+            // counts for KEY_HELD_MS at most and is used up by the switch it
+            // explains. Two limits, from Gecko seeing keys only in Zotero's
+            // windows: a key pressed in ANOTHER application (Alt+Tab, Win+number
+            // or the Start menu from a browser onto a window still raising
+            // itself) is never seen, so that switch is taken back once; and a
+            // Windows-key chord whose release goes elsewhere (Win+Shift+S, Win+V,
+            // Start opened and closed) leaves the key counted, so a window that
+            // raises itself within KEY_HELD_MS once Zotero is in front again is
+            // taken for the user's pick. Not tightened by forgetting the key when
+            // Zotero loses the focus: the Alt+Tab switcher may itself take the
+            // foreground while Alt is held, which would lose the real Alt+Tab
+            // (unmeasured; hand check docs/real-input-testing.md).
+            const KEY_HELD_MS = 8000;
+            const keysDown = { alt: 0, os: 0 };
             // "Is this one of ours?" — with a pre-parse grace: at
             // `domwindowopened` (and often at the FIRST activate) the XUL
             // document hasn't parsed yet, so windowtype is empty. During the
@@ -11586,27 +11837,12 @@ class _TabsMixin {
                     // the chrome mousedown claim never sees, so the reader
                     // window was unfocusable during startup (2026-07-04).
                     // Windows now activate natively; the activate hook below
-                    // tells user input from programmatic raises via the live
-                    // input state and reverts only the latter.
-                    const arm = (stage: string) => {
-                        try {
-                            pushToBottom(w);
-                            (w as any)._wvBgArmed = true;
-                            (self as any)._wvTrace("bg-restore: window armed at " + stage);
-                            return true;
-                        } catch (e2) {}
-                        return false;
-                    };
-                    if (!arm("open")) {
-                        let tries = 0;
-                        const again = (stage: string) => {
-                            if ((w as any)._wvBgArmed || w.closed || !(self as any)._wvBgRestoreOn) return;
-                            if (!arm(stage) && stage === "timer" && ++tries < 10) setT(() => again("timer"), 30);
-                        };
-                        setT(() => again("timer"), 15);
-                        try { w.addEventListener("DOMContentLoaded", () => again("DOMContentLoaded"), { once: true, capture: true }); } catch (e2) {}
-                        try { w.addEventListener("load", () => again("load"), { once: true }); } catch (e2) {}
-                    }
+                    // tells the user's switches from programmatic raises and
+                    // reverts only the latter.
+                    // Armed: a restore window, whose own raises are fought. A
+                    // marker for specs only: nothing in src reads it.
+                    (w as any)._wvBgArmed = true;
+                    try { (self as any)._wvTrace("bg-restore: window armed at open"); } catch (e2) {}
                     wireClaim(w);
                 } catch (e) {}
             };
@@ -11617,33 +11853,23 @@ class _TabsMixin {
             // claimed (trace 2026-07-13: claims at +1223ms and +2483ms, the
             // second on a still-loading reader window with an empty title;
             // the re-asserts then dutifully focused the wrong window).
-            // Returns a reason string (for the trace) or null.
+            // Returns a reason string (for the trace) or null. From Gecko's
+            // key events only (keysDown above): a press is seen by the claim
+            // listeners when it reaches the window -- after its activation, so
+            // the claim then takes the window back. Gone with the native calls
+            // (2026-12-02): the OS button state at the activation itself, and
+            // the cursor on the taskbar (a taskbar click shows nothing to
+            // Gecko).
             const userSwitchEvidence = (): string | null => {
                 try {
-                    if (GetAsyncKeyState) {
-                        const down = (k: number) => (Number(GetAsyncKeyState(k)) & 0x8000) !== 0;
-                        if (down(0x01) || down(0x02) || down(0x04)) return "mouse-button-held";
-                        if (down(0x12)) return "alt-held";              // Alt+Tab mid-hold
-                        if (down(0x5B) || down(0x5C)) return "win-held"; // Win+number
-                    }
-                    // Taskbar click: button already released by the time the
-                    // activation lands, but the CURSOR is on the taskbar and
-                    // the input is fresh. Heuristic: cursor within 80px of the
-                    // virtual-screen bottom (the user's taskbar is bottom-
-                    // docked; side-docked taskbars fall back to the held-key
-                    // detectors above).
-                    if (GetCursorPos && GetSystemMetrics && self._wvUserRecentlyActive(700)) {
-                        const pt = new POINTStruct();
-                        if (GetCursorPos(pt.address())) {
-                            const top = Number(GetSystemMetrics(77));    // SM_YVIRTUALSCREEN
-                            const h = Number(GetSystemMetrics(79));      // SM_CYVIRTUALSCREEN
-                            if (Number(pt.y) >= top + h - 80) return "taskbar-cursor";
-                        }
-                    }
+                    const now = Date.now();
+                    if (keysDown.alt && now - keysDown.alt < KEY_HELD_MS) { keysDown.alt = 0; return "alt-held"; }   // Alt+Tab
+                    if (keysDown.os && now - keysDown.os < KEY_HELD_MS) { keysDown.os = 0; return "win-held"; }     // Win+number
                 } catch (e) {}
                 return null;
             };
-            // A property so a spec can stand in for a held button.
+            // A property so a spec can stand in for a key held when the window
+            // activated (a spec cannot press a real key).
             (self as any)._wvBgSwitchEvidence = userSwitchEvidence;
             // The click in progress: while its button is down, another window
             // activating cannot be the user's, whatever that window's marks.
@@ -11652,6 +11878,8 @@ class _TabsMixin {
             // claim as mouse-button-held. Ended by the release; capped, because
             // the window that activated can swallow it.
             const BG_PRESS_MS = 1000;
+            const BG_PRESS_TYPES = ["pointerdown", "mousedown", "draggableregionleftmousedown"];
+            const BG_RELEASE_TYPES = ["pointerup", "mouseup"];
             const pressElsewhere = (w: any) => {
                 const press = (self as any)._wvBgPress;
                 return !!press && press.win !== w && !press.win.closed && Date.now() < press.until;
@@ -11682,24 +11910,60 @@ class _TabsMixin {
                     // activate hook below; the old {once} listener revealed the
                     // window but the hook then fought the very focus it granted,
                     // so windows were unclickable during the restore, 2026-07-04).
-                    wvListen(w, "boot:bgClaim:mousedown", "mousedown", () => {
+                    // A press arrives AFTER the activation it caused (the
+                    // activate hook may already have handed the focus back to
+                    // the target): the press takes the window back. Three
+                    // events, as no one of them sees every press: `pointerdown`
+                    // (a press on a reader's page: the reader cancels it, so no
+                    // mousedown follows -- src-ts-core.md, THE READER CANCELS
+                    // PRESSES; a content browser's events reach its chrome
+                    // window's capture listeners), `mousedown` (chrome), and
+                    // the chrome-only `draggableregionleftmousedown` (a press on
+                    // a title bar Zotero DRAWS or the tab strip, which the OS
+                    // takes: nsWindow.cpp, src-ts-dom.md WINDOW GEOMETRY -- the
+                    // main window's, titlebar.js `customtitlebar`; a reader
+                    // window's only with Weavero's "Hide title bar", off by
+                    // default). A NATIVE title bar (a reader window's by
+                    // default) is outside the page: no event at all on Zotero 10
+                    // (Firefox 140's WM_NCLBUTTONDOWN fires it only when its own
+                    // ClientMarginHitTestPoint answers HTCAPTION, which it does for
+                    // a drawn drag area, not for a native caption -- nsWindow.cpp
+                    // esr140, read 2026-12-02, unmeasured), so such a
+                    // press on a window still raising itself is taken back
+                    // once; a second press after its grace, or one inside the
+                    // page, sticks.
+                    const press = (how: string) => {
                         try {
                             // Set on the LIVE instance (an event in dispatch can outlive us).
                             const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
                             if (lp && lp._wvBgRestoreOn) {
+                                const first = lp._wvBgUserChosenWin !== w;
                                 (w as any)._wvBgUserClaimed = true;
                                 lp._wvBgUserChosenWin = w;
                                 lp._wvBgPress = { win: w, until: Date.now() + BG_PRESS_MS };
-                                try { lp._wvTrace("bg-restore: user claimed " + wvTraceWin(w) + " (mousedown) — redirect target"); } catch (e3) {}
+                                if (first) try { lp._wvTrace("bg-restore: user claimed " + wvTraceWin(w) + " (" + how + ") — redirect target"); } catch (e3) {}
                             }
                             w.focus();
                         } catch (e2) {}
-                    }, { capture: true }, tag);
-                    wvListen(w, "boot:bgClaim:mouseup", "mouseup", () => {
+                    };
+                    const release = () => {
                         try {
                             const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
                             if (lp && lp._wvBgPress && lp._wvBgPress.win === w) lp._wvBgPress = null;
                         } catch (e2) {}
+                    };
+                    for (const type of BG_PRESS_TYPES) wvListen(w, "boot:bgClaim:" + type, type, () => press(type), { capture: true }, tag);
+                    for (const type of BG_RELEASE_TYPES) wvListen(w, "boot:bgClaim:" + type, type, release, { capture: true }, tag);
+                    // Alt / the Windows key going down in a Zotero window, for
+                    // userSwitchEvidence; its release, when Zotero sees it.
+                    // "Meta" is the Windows key on Firefox 118 and later,
+                    // "OS" before.
+                    const keyOf = (e: KeyboardEvent) => e.key === "Alt" ? "alt" : (e.key === "Meta" || e.key === "OS") ? "os" : null;
+                    wvListen(w, "boot:bgClaim:keydown", "keydown", (e: KeyboardEvent) => {
+                        try { const k = keyOf(e); if (k) keysDown[k] = Date.now(); } catch (e2) {}
+                    }, { capture: true }, tag);
+                    wvListen(w, "boot:bgClaim:keyup", "keyup", (e: KeyboardEvent) => {
+                        try { const k = keyOf(e); if (k) keysDown[k] = 0; } catch (e2) {}
                     }, { capture: true }, tag);
                     wvListen(w, "boot:bgClaim:activate", "activate", () => {
                         try {
@@ -11723,9 +11987,6 @@ class _TabsMixin {
                             const evidence = pressed ? null : (self as any)._wvBgSwitchEvidence();
                             const idle = Math.round(self._wvUserIdleMs());
                             if (evidence) {
-                                // A press on a title bar reaches no mousedown:
-                                // this activation is where it shows.
-                                if (evidence === "mouse-button-held") (self as any)._wvBgPress = { win: w, until: Date.now() + BG_PRESS_MS };
                                 claim(w, evidence + " idle=" + idle + "ms");
                                 return;
                             }
@@ -11749,7 +12010,6 @@ class _TabsMixin {
                             if (!isZoteroWin(w, true)) return;
                             const t2 = resolveTarget();
                             if (t2 && t2 !== w) {
-                                pushToBottom(w);
                                 t2.focus();
                                 try {
                                     (self as any)._wvTrace("bg-restore: "
@@ -11771,7 +12031,6 @@ class _TabsMixin {
                     try { (w as any)._wvBgOpenGrace = Math.max((w as any)._wvBgOpenGrace || 0, Date.now() + 2500); } catch (e2) {}
                     const target = resolveTarget();
                     if (target === w) return;   // the target itself may restore late
-                    pushToBottom(w);
                     if (target && Services.focus.activeWindow === w) { try { target.focus(); } catch (e) {} }
                     hook(w);   // no-op if the open-time hook already landed
                 } catch (e) {}
@@ -11804,8 +12063,8 @@ class _TabsMixin {
             };
             try { Services.ww.registerNotification(obs); } catch (e) {}
             // Claim coverage for PRE-EXISTING windows (the anchor and anything
-            // already restored before this start): listeners only — no arm/
-            // pushToBottom, they may legitimately be in front.
+            // already restored before this start): listeners only -- not
+            // armed, they may legitimately be in front.
             try {
                 for (const w of (Zotero.getMainWindows() || [])) wireClaim(w);
                 const en0 = Services.wm.getEnumerator("zotero:reader");
@@ -11846,12 +12105,12 @@ class _TabsMixin {
                 (this as any)._wvBgSwitchEvidence = null;
                 try { Services.ww.unregisterNotification(obs); } catch (e) {}
                 for (const w of claimWins) {
-                    wvUnlisten(w, "boot:bgClaim:mousedown");
-                    wvUnlisten(w, "boot:bgClaim:mouseup");
-                    wvUnlisten(w, "boot:bgClaim:activate");
+                    for (const type of [...BG_PRESS_TYPES, ...BG_RELEASE_TYPES, "keydown", "keyup", "activate"]) {
+                        wvUnlisten(w, "boot:bgClaim:" + type);
+                    }
                 }
                 claimWins.clear();
-                try { if (user32) user32.close(); } catch (e) {}
+                keysDown.alt = keysDown.os = 0;
             };
             (this as any)._wvBgRestoreStopFn = stop;
             setT(tick, 700);
@@ -11890,7 +12149,10 @@ class _TabsMixin {
      *  target window was kept 5 times in 15). So the window's self-raise mark
      *  lasts as long as the load: capped for a reader that never finishes, then
      *  a tail for the focus call itself. Per window, as the guard's contract
-     *  wants; a held button or a real click still claims at once. */
+     *  wants; a click inside the window still claims it, at its press (after
+     *  the activation, which may already have been handed back: a short flash),
+     *  and Alt or the Windows key going down in a Zotero window claims at the
+     *  activation. */
     _wvBgMarkReaderLoad(reader: any) {
         try {
             if (!(this as any)._wvBgRestoreOn) return;

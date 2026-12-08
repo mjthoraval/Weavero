@@ -1,15 +1,15 @@
 # Weavero — guidance for AI coding agents
 
-Weavero is a Zotero 7+ plugin: clickable links in annotation comments and notes, a filter pane, bookmarks, related-item plumbing, a tabs overhaul, and items-tree columns. TypeScript, built with [zotero-plugin-scaffold](https://github.com/zotero-plugin-dev/zotero-plugin-scaffold).
+Weavero is a Zotero 9+ plugin: clickable links in annotation comments and notes, a filter pane, bookmarks, related-item plumbing, a tabs overhaul, and items-tree columns. TypeScript, built with [zotero-plugin-scaffold](https://github.com/zotero-plugin-dev/zotero-plugin-scaffold).
 
 This file is the one instruction file for every coding agent; [CLAUDE.md](CLAUDE.md) imports it and adds only what is specific to Claude Code.
 
-**How work happens here**: the repeatable workflows are skills in [.claude/skills/](.claude/skills/), one `SKILL.md` each — `feature`, `bugfix`, `verify` (build→install→live-check cycle), `release` (maintainer-only), `upstream-check`. Path-scoped conventions are in [.claude/rules/](.claude/rules/) (each file's `paths:` frontmatter names the files it covers). The architecture of this setup, and why, is explained in [.claude/README.md](.claude/README.md); the broader methodology is documented publicly at [docs/developing-with-ai.md](docs/developing-with-ai.md).
+**How work happens here**: the repeatable workflows are skills in [.claude/skills/](.claude/skills/), one `SKILL.md` each — `feature`, `bugfix`, `verify` (build→install→live-check cycle), `branch` (parallel sessions and merging back), `release` (maintainer-only), `upstream-check`, `design` (the user-interface rules: any change a user sees INVOKES it before designing and again before handing over). Path-scoped conventions are in [.claude/rules/](.claude/rules/) (each file's `paths:` frontmatter names the files it covers). The architecture of this setup, and why, is explained in [.claude/README.md](.claude/README.md); the broader methodology is documented publicly at [docs/developing-with-ai.md](docs/developing-with-ai.md).
 
 **Versioning and parallel sessions** (kept in this always-loaded file on purpose — loading rules in [.claude/README.md](.claude/README.md)):
 
-- Any version bump: follow [.claude/skills/verify/SKILL.md](.claude/skills/verify/SKILL.md) (Claude Code: INVOKE the `verify` skill) — never bump from memory of the pattern. WIP builds on `main` are `-dev.N` of the next version; **branch/fork builds carry their own suffix** (`-defatt.N`, `-annsrc.N`), never main's `-dev.N`.
-- If another agent session may share this clone (unexplained commits, dirty files, or the user says testing is ongoing elsewhere): do NOT commit to `main` — follow [.claude/skills/branch/SKILL.md](.claude/skills/branch/SKILL.md) (Claude Code: INVOKE the `branch` skill) and work in a separate clone on a suffixed branch. Merging a branch back also goes through the `branch` skill (merged-suite gate, renumbering, handoff message). Before any commit, check `git diff` for hunks that aren't yours; when installing into a shared test instance, state which version replaced which.
+- Any version bump: follow [.claude/skills/verify/SKILL.md](.claude/skills/verify/SKILL.md) (Claude Code: INVOKE the `verify` skill) — never bump from memory of the pattern. WIP builds live on the dev line, branch `devline` (`main` carries releases only), as `-dev.N` of the next version; **branch/fork builds carry their own suffix** (`-defatt.N`, `-annsrc.N`), never the dev line's `-dev.N`.
+- If another agent session may share this clone (unexplained commits, dirty files, or the user says testing is ongoing elsewhere): do NOT commit to `devline` or `main` — follow [.claude/skills/branch/SKILL.md](.claude/skills/branch/SKILL.md) (Claude Code: INVOKE the `branch` skill) and work in a separate clone on a suffixed branch. Merging a branch back also goes through the `branch` skill (merge tier, then the daily full run; renumbering, handoff message). Before any commit, check `git diff` for hunks that aren't yours; when installing into a shared test instance, state which version replaced which.
 
 ## For agents other than Claude Code
 
@@ -19,10 +19,22 @@ This file is the one instruction file for every coding agent; [CLAUDE.md](CLAUDE
 
 ## Commands
 
-- Build: `npm run build` (prebuild runs `tsc --noEmit` — 0 errors required)
+- Build: `npm run build` (prebuild runs `tsc --noEmit` and `check:features` — 0 errors required)
 - Typecheck alone: `npm run typecheck`
+- Unit tests: `npm run test:unit` (Mocha in Node, no Zotero, seconds)
+- Feature registry check: `npm run check:features`
 - Tests: `npm test -- --exit-on-finish` (Mocha+Chai inside a temp-profile Zotero; the flag is required)
+- Companion-plugin tier: `npm run test:compat` (the whole suite with pinned companion plugins installed)
 - Live verification: via the [MCP bridge](https://github.com/introfini/mcp-server-zotero-dev) against a running DEV-profile Zotero — never a real library
+
+### Healthy output (the last lines; `<...>` are counts and times that vary)
+
+- build: `✔ Build finished in <t> s.`
+- typecheck: nothing after the `> tsc --noEmit` header, exit code 0
+- test:unit: `<N> passing (<t>)` (a failure adds `<M> failing`)
+- check:features: `[features] ok` (every other `[features] ...` line is a note, except `[features] ERROR ...`; a failure ends with `[features] <N> error(s)`)
+- npm test: `[wv-test] pending: <P>, allowlisted: <P>, unlisted: 0, retried: <R>` then `✔ Test run completed - <N> passed` (`unlisted` must be 0; a failure reads `✖ Test run completed - <N> passed, <M> failed`)
+- test:compat: one `pinned ok: <plugin> <version> (<file>.xpi)` per companion, then the npm test lines above (`PIN MISMATCH` stops the run; `⚠ PIN STALE` is advisory)
 
 ## Layout
 

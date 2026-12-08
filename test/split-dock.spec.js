@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT, Components */
+/* global describe, it, before, after, assert, Zotero, wvT, Components, Services */
 // A tab locked on one side of the window (tab-split-dock.ts). Forum 132980, jandavid
 // 2026-11-14, on Weavero 1.1.0's split view (a pair of tabs): "what I'm hoping for is
 // have the library always open in the left split, and then in the right split be able
@@ -44,20 +44,31 @@ describe("Weavero — split view: a tab locked on one side", function () {
     // Firefox's padlock (the address bar's): its shape, and the badge's drawing in high
     // contrast.
     const LOCK_SVG = "chrome://global/skin/icons/security.svg";
-    // The gold padlock (tab-split-dock.ts WV_LOCK_GOLD_ICON, a data URI), by its body's
-    // gold as the URI spells it: on the badge and on the menu entry (MJT 2026-11-18:
-    // "the usual lock colours instead of this blue", his pick "Gold padlock"; "Lock tab
-    // in the menu should get the same icon as on the locked tab").
-    const GOLD = encodeURIComponent('fill="#f5b30f"');
+    // The gold padlock (tab-split-dock.ts WV_LOCK_ICON_LIGHT / _DARK, data URIs), by its
+    // body's outline as the URI spells it -- no fill, the gold of the theme
+    // (constants.ts WV_LOCK_GOLD_LIGHT / _DARK): on the badge and on the menu entry (MJT
+    // 2026-11-18: "the usual lock colours instead of this blue", his pick "Gold padlock";
+    // "Lock tab in the menu should get the same icon as on the locked tab").
+    const GOLD_LIGHT = "#a87100", GOLD_DARK = "#f5b30f";
+    const bodyOf = (gold) => encodeURIComponent('fill="none" stroke="' + gold + '"');
+    const isDark = () => win.matchMedia("(prefers-color-scheme: dark)").matches;
+    /** The padlock of the window's theme, as a URI spells it. */
+    const GOLD_URI = () => bodyOf(isDark() ? GOLD_DARK : GOLD_LIGHT);
+    /** The padlock a computed image value draws: "light", "dark", or what it is. */
+    const padlockIn = (v) => {
+        const s = String(v), l = s.includes(bodyOf(GOLD_LIGHT)), d = s.includes(bodyOf(GOLD_DARK));
+        return l && !d ? "light" : d && !l ? "dark" : "neither: " + s.slice(0, 80);
+    };
     // The line under the locked tab's tooltip.
     const TIP_OPEN = "Locked tab. Click to collapse it.";
     const TIP_COLLAPSED = "Locked tab, collapsed. Click to expand it.";
     const HTML_NS = "http://www.w3.org/1999/xhtml";
-    const sleep = (ms) => new Promise(r => win.setTimeout(r, ms));
+    // Healthy time (test/000-helpers.spec.js): the runner's lag is added to the waits and the budgets.
+    const sleep = (ms) => wvT.sleep(ms);
     const waitFor = async (fn, ms, what) => {
-        const t0 = Date.now();
-        while (Date.now() - t0 < ms) { try { const v = fn(); if (v) return v; } catch (er) {} await sleep(100); }
-        throw new Error("timeout waiting for " + what);
+        const v = await wvT.waitFor(fn, ms, 100);
+        if (!v) throw new Error("timeout waiting for " + what);
+        return v;
     };
     const libTabs = (Z) => (Z || ZT)._tabs.filter(t => String(t.type).startsWith("library"));
     const libTab = () => libTabs()[0];
@@ -107,7 +118,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
         .find(x => x.getBoundingClientRect().width > 0) || null;
     // The badge on a tab's icon (a ::before of its .tab-icon).
     const badgeOf = (id) => win.getComputedStyle(tabEl(id).querySelector(".tab-icon"), "::before");
-    const badgeOn = (id) => { const el = tabEl(id); if (!el) return false; const b = badgeOf(id); return b.content !== "none" && b.backgroundImage.includes(GOLD) && parseFloat(b.width) > 0; };
+    const badgeOn = (id) => { const el = tabEl(id); if (!el) return false; const b = badgeOf(id); return b.content !== "none" && b.backgroundImage.includes(GOLD_URI()) && parseFloat(b.width) > 0; };
     // A tab's tooltip in the strip (the tab itself, or its pinned icon), and its title's.
     const tipOf = (id) => { const el = tabEl(id); return el ? (el.getAttribute("title") || "") : ""; };
     const nameTipOf = (id) => { const el = tabEl(id); const n = el && el.querySelector(".tab-name"); return n ? n.getAttribute("title") : null; };
@@ -227,13 +238,24 @@ describe("Weavero — split view: a tab locked on one side", function () {
     const entryIn = (items) => items.find(x => keyOf(x) === "dockLibrary") || null;
     // The entry on the locked tab: "Unlock Tab" (a checkbox, checked, until trial.14).
     const saysUnlock = (el) => el.getAttribute("label") === UNLABEL;
-    // A plain entry with the lock's gold padlock (MenuManager's icon variables).
+    // A plain entry with the lock's gold padlock (MenuManager's icon variables: the light
+    // padlock for a light theme, the dark one for a dark theme; the theme's drawn).
     const lockEntryLook = (mi, what) => {
         assert.notStrictEqual(mi.getAttribute("type"), "checkbox", what + ": a plain entry, as Pin Tab, no checkbox");
         assert.notOk(wvT.lib().wvBoolAttrOn(mi, "checked"), what + ": no check mark");
         assert.ok(mi.classList.contains("menuitem-iconic"), what + ": an entry with an icon");
-        const icon = win.getComputedStyle(mi).getPropertyValue("--custom-menu-icon-light") || mi.style.getPropertyValue("--custom-menu-icon-light");
-        assert.include(icon, GOLD, what + ": the lock's gold padlock, as on the locked tab");
+        const cs = win.getComputedStyle(mi);
+        const v = (name) => cs.getPropertyValue(name) || mi.style.getPropertyValue(name);
+        assert.strictEqual(padlockIn(v("--custom-menu-icon-light")), "light", what + ": the light padlock for a light theme");
+        assert.strictEqual(padlockIn(v("--custom-menu-icon-dark")), "dark", what + ": the dark padlock for a dark theme");
+        assert.strictEqual(drawnPadlock(cs), isDark() ? "dark" : "light", what + ": the theme's padlock drawn");
+    };
+    /** The padlock a menu entry draws (Zotero 11's menus draw --menuitem-icon, 10's and
+     *  macOS's list-style-image): each of the two that is set must name the same one. */
+    const drawnPadlock = (cs) => {
+        const vals = [cs.getPropertyValue("--menuitem-icon"), cs.listStyleImage].map(x => String(x || "").trim()).filter(x => x && x !== "none");
+        const got = [...new Set(vals.map(padlockIn))];
+        return got.length === 1 ? got[0] : "mixed or none: " + got.join(" / ");
     };
     const listOf = (items) => items.map(x => (keyOf(x) || "-") + ":" + (x.getAttribute("label") || x.localName)).join(" | ");
 
@@ -1433,6 +1455,42 @@ describe("Weavero — split view: a tab locked on one side", function () {
         assert.notOk(dock().collapsed, "and expands it");
     });
 
+    // The one padlock of every lock, an outline, its gold per theme: the bright gold
+    // vanishes on a light background at 16 px (tab-split-dock.ts wvLockIcon). The badge's
+    // sheet and Zotero's menu rule (.zotero-custom-menu-item) switch on
+    // prefers-color-scheme, which ui.systemUsesDarkTheme drives.
+    it("the padlock follows the theme: the light gold's outline in a light theme, the dark gold's in a dark one, on the locked tab's badge, on Unlock Tab and on Lock Tab", async function () {
+        const [t1, t2] = await fresh();
+        const PREF_DARK = "ui.systemUsesDarkTheme";
+        const had = Services.prefs.prefHasUserValue(PREF_DARK) ? Services.prefs.getIntPref(PREF_DARK) : null;
+        try {
+            await dockOn(t1.id);
+            for (const dark of [0, 1]) {
+                const theme = dark ? "dark" : "light";
+                Services.prefs.setIntPref(PREF_DARK, dark);
+                await waitFor(() => isDark() === !!dark, 5000, "the " + theme + " theme");
+                await sleep(300);
+                assert.strictEqual(padlockIn(badgeOf(t1.id).backgroundImage), theme, theme + ": the locked tab's badge");
+                await withTabMenu(t1.id, async (items) => {
+                    const mi = entryIn(items);
+                    assert.ok(mi && saysUnlock(mi), theme + ": Unlock Tab on the locked tab: " + listOf(items));
+                    lockEntryLook(mi, theme + ": Unlock Tab");
+                });
+                await withTabMenu(t2.id, async (items) => {
+                    const mi = entryIn(items);
+                    assert.ok(mi && mi.getAttribute("label") === LABEL, theme + ": Lock Tab on another tab: " + listOf(items));
+                    lockEntryLook(mi, theme + ": Lock Tab");
+                });
+            }
+        }
+        finally {
+            if (had === null) Services.prefs.clearUserPref(PREF_DARK);
+            else Services.prefs.setIntPref(PREF_DARK, had);
+            await sleep(300);
+            await dockOff();
+        }
+    });
+
     // MJT 2026-11-17, the bug: "I have no way to see that I have locked the left part of
     // the split view" -- My Library's tab is pinned (icon only), and the mark drawn
     // before its title never showed. Firefox's badge on a pinned tab's icon:
@@ -1484,19 +1542,29 @@ describe("Weavero — split view: a tab locked on one side", function () {
             }
             const b = badgeOf(id);
             assert.notStrictEqual(b.content, "none", what + ": a badge");
-            assert.include(b.backgroundImage, GOLD, what + ": the gold padlock");
+            assert.strictEqual(padlockIn(b.backgroundImage), isDark() ? "dark" : "light", what + ": the gold padlock of the theme");
             // Alone: no round under it, neither the accent (trial.14) nor white (trial.15:
             // "No white background for the lock icon").
             assert.strictEqual(b.backgroundColor, "rgba(0, 0, 0, 0)", what + ": no round under the padlock (" + b.backgroundColor + ")");
             assert.strictEqual(b.boxShadow, "none", what + ": no edge drawn around it");
-            // What the window shows at the padlock's body: gold, not the accent blue.
+            // What the window shows on the padlock body's bottom edge: the theme's gold,
+            // not the accent blue. The badge: 16px (12 + 2 + 2) from the icon's top -7px
+            // and end -7px; the drawing at 12px from its 2px padding, the body's bottom
+            // stroke (16-px rows 13.5-15) on the box's rows 12-13, its straight part on the
+            // box's columns 5-11. The pixel nearest the gold there (an outline 1.1px wide at
+            // 12px is partly antialiased).
             const ir = tabEl(id).querySelector(".tab-icon").getBoundingClientRect();
             const ltrB = win.getComputedStyle(el).direction !== "rtl";
-            // The badge: 16px (12 + 2 + 2) from the icon's top -7px and end -7px; the
-            // body's middle row, 2.5px off the keyhole.
-            const cx = (ltrB ? ir.right + 7 - 8 : ir.left - 7 + 8) + 2.5;
-            const body = pixelAt(Math.round(cx), Math.round(ir.top - 7 + 10));
-            assert.ok(body[0] > 200 && body[1] > 140 && body[1] < 215 && body[2] < 90, what + ": the padlock's body painted gold (" + body + ")");
+            const bx = ltrB ? ir.right + 7 - 16 : ir.left - 7, by = ir.top - 7;
+            const want = isDark() ? [245, 179, 15] : [168, 113, 0];
+            let best = null, bestD = Infinity;
+            for (let y = 11; y <= 14; y++) for (let x = 5; x <= 11; x++) {
+                const px = pixelAt(Math.round(bx + x), Math.round(by + y));
+                const dd = Math.max(...px.map((v, i) => Math.abs(v - want[i])));
+                if (dd < bestD) { bestD = dd; best = px; }
+            }
+            const goldish = !!best && best[0] > best[1] && best[1] > best[2] && best[0] - best[2] >= 100;
+            assert.ok(bestD <= 72 && goldish, what + ": the padlock's body outline painted in the theme's gold (nearest " + best + ", the gold " + want + ")");
             assert.strictEqual(b.position, "absolute", what + ": over the icon, out of the tab's layout");
             assert.strictEqual(b.top, "-7px", what + ": Firefox's corner (top)");
             assert.strictEqual(b.paddingTop, "2px", what + ": Firefox's padding");

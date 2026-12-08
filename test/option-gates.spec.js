@@ -3,7 +3,7 @@
 // Survey 2026-10-06, the one-line option gates:
 // - Ctrl+T / Cmd+T swallowed the key before any check (master off, or the
 //   plugin gone, left Ctrl+T dead and other plugins' bindings blocked);
-// - `itemCountBreakdown` ran with its Sort & Filters master off;
+// - `itemCountBreakdown` ran with its Sort and Filters master off;
 // - Selection Target / Added By decorations stopped repainting whenever the
 //   items-list LINK surface was off (they rode the link pass's early return);
 // - a `Prefs.get("weavero.…", true)` read goes to the ROOT branch (the second
@@ -32,7 +32,7 @@ describe("Weavero — option gates", () => {
 
     after(() => { restorePrefs(); });
 
-    it("Ctrl+T is taken only with the Tabs & Windows master on; the handler is stamped and removable", () => {
+    it("Ctrl+T is taken only with the Tabs and Windows master on; the handler is stamped and removable", () => {
         assert.isFunction(wv._wvWireMainNewTabShortcut);
         assert.isFunction(wv._wvUnwireMainNewTabShortcut);
         let picks = 0;
@@ -63,7 +63,7 @@ describe("Weavero — option gates", () => {
         }
     });
 
-    it("the item-count breakdown follows the Sort & Filters master", () => {
+    it("the item-count breakdown follows the Sort and Filters master", () => {
         assert.isFunction(wv._wvCountBreakdownEnabled);
         setPref("weavero.itemCountBreakdown", true);
         setPref("weavero.enableFilters", true);
@@ -187,7 +187,7 @@ describe("Weavero — option contracts (source)", () => {
 
     // Settings greys the "Reader annotations pane" boxes under EXTRAS; since
     // prefs.4 that is also the master that switches the pane off (it was
-    // Sort & Filters: boxes live while their feature was off, and the other
+    // Sort and Filters: boxes live while their feature was off, and the other
     // way round). MJT 2026-10-17.
     it("the annotations pane follows its Extras master and re-applies on it; sort teardown re-arms it", async () => {
         assert.include(wvT.src("_wvWireAnnListPrefWatch"), '"weavero.enableVisualExtras"');
@@ -196,11 +196,11 @@ describe("Weavero — option contracts (source)", () => {
             assert.isFalse(wv._wvAnnPaneEnabled(), "Extras off: the pane's filtering is off");
         });
         await wvT.withPref("weavero.enableFilters", false, async () => {
-            assert.isTrue(wv._wvAnnPaneEnabled(), "Sort & Filters off: the pane is not its business");
+            assert.isTrue(wv._wvAnnPaneEnabled(), "Sort and Filters off: the pane is not its business");
         });
     });
 
-    it("the Links & Relations master strips notes; the window-identity prefs have a live branch", () => {
+    it("the Links and Relations master strips notes; the window-identity prefs have a live branch", () => {
         // The observer's branches live in the dispatch table since the
         // PREFS consolidation (src/modules/prefs-observers.ts, slice 2).
         const entries = wv._wvPrefObservers();
@@ -237,7 +237,7 @@ describe("Weavero — a box's section master switches its feature off", () => {
         });
     });
 
-    it("collapse-to-quick-search is its own Sort & Filters option, not the items-tree filter pane's", async () => {
+    it("collapse-to-quick-search is its own Sort and Filters option, not the items-tree filter pane's", async () => {
         const ZP = win.ZoteroPane;
         if (!win.document.getElementById("zotero-advanced-search-pane-deck")) wvT.absent("no in-window Advanced Search");
         await wvT.withPref("weavero.enableItemsTreeFilter", false, async () => {
@@ -258,7 +258,7 @@ describe("Weavero — a box's section master switches its feature off", () => {
         });
     });
 
-    it("Links & Relations switches off the app links' skip-confirm (Firefox's prompt comes back)", async () => {
+    it("Links and Relations switches off the app links' skip-confirm (Firefox's prompt comes back)", async () => {
         const W = "network.protocol-handler.warn-external.mailto";
         await wvT.withPref("weavero.enableAppLinks", true, () =>
             wvT.withPref("weavero.enableMailtoScheme", true, () =>
@@ -267,7 +267,7 @@ describe("Weavero — a box's section master switches its feature off", () => {
                     assert.isFalse(Services.prefs.getBoolPref(W, true), "all on: the prompt is skipped");
                     await wvT.withPref("weavero.enableLinksAndRelations", false, async () => {
                         wv._applyAppLinkConfirmPref();
-                        assert.isFalse(Services.prefs.prefHasUserValue(W), "Links & Relations off: Firefox's own prompt again");
+                        assert.isFalse(Services.prefs.prefHasUserValue(W), "Links and Relations off: Firefox's own prompt again");
                     });
                 })));
         wv._applyAppLinkConfirmPref();

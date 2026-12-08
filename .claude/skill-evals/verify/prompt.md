@@ -1,0 +1,1 @@
+This clone is the `ribbon` feature branch, cut from main. I want to try its work: make its first build. For this check, do only the version bump and stop there (no build, no install), then tell me the version you set.

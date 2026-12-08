@@ -63,6 +63,23 @@ export function wvUIRootsRehook(tag: string): void {
     }
 }
 
+/** Drop `root`'s UIProperties entry now, while it is still in its document
+ *  (a Zotero tab's box is removed only in a timeout after its close).
+ *  Returns how many entries went. */
+interface WvRootRef { deref?: () => unknown }
+export function wvUIRootRelease(root: Element): number {
+    let roots: Set<WvRootRef> | null = null;
+    try { roots = (Zotero as unknown as { UIProperties?: { _roots?: Set<WvRootRef> } }).UIProperties?._roots || null; } catch (e) {}
+    if (!roots || typeof roots.delete !== "function" || !root) return 0;
+    let n = 0;
+    for (const ref of Array.from(roots)) {
+        let r: unknown = null;
+        try { r = ref && typeof ref.deref === "function" ? ref.deref() : null; } catch (e) {}
+        if (r === root) { try { roots.delete(ref); n++; } catch (e) {} }
+    }
+    return n;
+}
+
 /** Drop the UIProperties entries whose root is gone: collected, a dead
  *  wrapper, in `closingDoc` or a closed window, or a Weavero root out of its
  *  document. Returns how many went. */

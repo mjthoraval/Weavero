@@ -75,6 +75,15 @@ describe("Weavero — the Group Libraries line folds", function () {
         assert.isTrue(await wvT.waitFor(() => folded(t), 8000) || false, "folded");
     };
 
+    // The Feeds tab off, set explicitly (leftTabFeeds, on by default since 2026-12-06):
+    // on, the Collections tab's tree leaves the Feeds row and the feeds out. This spec holds the column without it; feeds-tab.spec.js holds it on.
+    let feedsHad;
+    before(async function () {
+        feedsHad = Services.prefs.getBranch("extensions.zotero.").prefHasUserValue("weavero.leftTabFeeds") ? Zotero.Prefs.get("weavero.leftTabFeeds") : undefined;
+        Zotero.Prefs.set("weavero.leftTabFeeds", false);
+        assert.ok(await wvT.waitFor(() => !Zotero.getMainWindow().document.querySelector(".wv-lt-tab-feeds") || null, 8000, 50), "fixture: the Feeds tab off, no [Feeds] button");
+    });
+
     before(async function () {
         this.timeout(60000);
         wv = wvT.plugin();
@@ -116,6 +125,10 @@ describe("Weavero — the Group Libraries line folds", function () {
             else if (B.prefHasUserValue(PREF)) B.clearUserPref(PREF);
         } catch (e) {}
         try { await Promise.race([cv.selectLibrary(LIB()), wvT.sleep(4000)]); } catch (e) {}
+    });
+
+    after(function () {
+        try { if (feedsHad === undefined) Zotero.Prefs.clear("weavero.leftTabFeeds"); else Zotero.Prefs.set("weavero.leftTabFeeds", feedsHad); } catch (e) {}
     });
 
     it("the line draws Zotero's own twisty, open, placed and sized as My Library's, in both directions; no label", async function () {
@@ -455,6 +468,39 @@ describe("Weavero — the Group Libraries line folds", function () {
         assert.isTrue(await wvT.waitFor(() => folded(cv), 10000) || false, "folded again");
     });
 
+    it("a row selected while the fold's reload runs is the one kept, not the selection the reload started from", async function () {
+        this.timeout(30000);
+        // Pre-merge review d, 2026-12-06: a reload the saved-search folders queued (search-folders.ts _wvSfReload ->
+        // group-fold.ts _wvGfReloadKeep) read My Library, the teardown test then selected a collection while its
+        // refresh ran, and the restore put My Library back 50-100 ms later (2 runs of 4, Zotero 10 and 11). The
+        // refresh is held here until the collection is selected, so the order is the red runs' every time.
+        wvT.method("_wvGfReloadKeep");
+        const lib = wvT.lib();
+        await cv.selectLibrary(LIB());
+        assert.strictEqual(focusedID(cv), "L" + LIB(), "fixture: My Library selected");
+        const had = Object.prototype.hasOwnProperty.call(cv, "refresh");
+        const own = had ? cv.refresh : undefined;
+        const orig = cv.refresh;
+        let release = () => {};
+        const gate = new Promise((r) => { release = () => r(undefined); });
+        let started = false;
+        cv.refresh = async function (...args) { started = true; await gate; return orig.apply(this, args); };
+        let job = null;
+        try {
+            job = wv._wvGfReloadKeep(cv);
+            assert.isTrue(started, "fixture: the reload's refresh is running (held)");
+            await cv.selectByID("C" + M1.id);
+        }
+        finally {
+            if (had) cv.refresh = own; else delete cv.refresh;
+            release();
+        }
+        await job;
+        assert.strictEqual(focusedID(cv), "C" + M1.id, "the collection selected during the reload kept");
+        assert.deepEqual(lib.wvWrapLayers(cv.selection, "select").filter(l => l.layer === "grpfold-keep"), [],
+            "the reload's watch on the selection gone with it");
+    });
+
     it("teardown gives Zotero's tree back exactly: the rows, no twisty, no layer, no listener; wired again it folds per the pref", async function () {
         this.timeout(60000);
         const lib = wvT.lib();
@@ -462,11 +508,27 @@ describe("Weavero — the Group Libraries line folds", function () {
         await cv.selectByID("C" + M1.id);
         await fold();
         assert.isAbove(lib.wvWrapLayers(CT.prototype, "_refreshRowMap").length, 0, "the class layer is on");
+        // The two "selection kept" checks fail with distinct messages, each with the focused row's
+        // changes through the test (a 20-ms sample) and whether the fold was dirty at the teardown
+        // (then the teardown reloads, group-fold.ts _wvGfReloadKeep): pre-merge review d, 2026-12-06,
+        // "expected 'L1' to equal 'C108'" now and then with the Feeds tab on by default, and the logs
+        // did not say which check.
+        const trace = [];
+        const t0 = Date.now();
+        let lastID = focusedID(cv);
+        trace.push("0:" + lastID);
+        const sampler = win.setInterval(() => {
+            try { const id = focusedID(cv); if (id !== lastID) { lastID = id; trace.push((Date.now() - t0) + ":" + id); } } catch (e) {}
+        }, 20);
+        const dirty = !!(st(cv) && st(cv).dirty);
+        const why = () => "focused " + trace.join(" > ") + "; fold dirty at the teardown: " + dirty
+            + "; Feeds tab " + (typeof wv._wvFtOn === "function" ? wv._wvFtOn() : "?") + ", feeds " + Zotero.Feeds.getAll().length;
+        try {
         const p = wv._wvGfTeardown();
         // Synchronous: the rows are back before anything else runs.
         assert.isTrue(unfolded(cv), "the rows back at once");
         await p;
-        assert.strictEqual(focusedID(cv), "C" + M1.id, "the selection kept");
+        assert.strictEqual(focusedID(cv), "C" + M1.id, "check 1 of 2, the selection kept after the teardown: " + why());
         await wvT.sleep(200);
         const h = headEl(cv);
         assert.isNotOk(h.querySelector(".twisty"), "no twisty");
@@ -475,8 +537,11 @@ describe("Weavero — the Group Libraries line folds", function () {
         assert.isFalse(!!cv.getRow(hIdx(cv)).isOpen, "the header row as Zotero builds it");
         // selectItems / selectCollection / selectSearch / selectTrash: the collections funnel's
         // navigation layers, laid with the fold's (coll-funnel.ts; second review 2026-11-28).
+        // setFilter: Zotero's collections search, counted while it runs (WV_GF_ZOP, 2026-12-05).
         for (const m of ["_refreshRowMap", "refresh", "selectLibrary", "expandToCollection", "expandLibrary", "notify",
-            "selectItems", "selectCollection", "selectSearch", "selectTrash"]) {
+            "selectItems", "selectCollection", "selectSearch", "selectTrash", "setFilter",
+            // A feed's lookup opens the Feeds row first (Zotero 11; _wvGfOpenFeedsFor, 2026-12-07).
+            "_expandToID"]) {
             assert.deepEqual(lib.wvWrapLayers(CT.prototype, m).filter(l => l.layer === "grpfold"), [], "class layer " + m + " off");
         }
         // Its own layer gone; another feature's (the saved-search folders') may stay.
@@ -489,7 +554,9 @@ describe("Weavero — the Group Libraries line folds", function () {
         wv._wvGfWire(win);
         assert.isTrue(await wvT.waitFor(() => folded(cv), 8000) || false, "folded again per the pref");
         assert.isOk(st(cv) && st(cv).collapsed, "wired");
-        assert.strictEqual(focusedID(cv), "C" + M1.id, "the selection kept");
+        assert.strictEqual(focusedID(cv), "C" + M1.id, "check 2 of 2, the selection kept once wired again and folded per the pref: " + why());
+        }
+        finally { win.clearInterval(sampler); }
     });
 
     it("the last group leaving: folded, the line goes; open, Zotero's leftover line gets no twisty", async function () {
@@ -497,7 +564,16 @@ describe("Weavero — the Group Libraries line folds", function () {
         await fold();
         for (const g of [G1, G2]) { try { await g.eraseTx(); } catch (e) {} }
         assert.isTrue(await wvT.waitFor(() => hIdx(cv) === false, 8000) || false, "no line without groups");
-        assert.isFalse(cv.selection.selectEventsSuppressed, "the tree hears selections");
+        // Read now, as before; a failure also says whether a fold reload was still running and whether the events
+        // came back a second later (held for good, or late) -- 4 runs of 8 red on 2704abb7, 2026-12-06.
+        const held = cv.selection.selectEventsSuppressed;
+        let why = "";
+        if (held) {
+            const running = typeof wv._wvGfReloadsRunning === "function" ? wv._wvGfReloadsRunning(cv) : "?";
+            await wvT.sleep(1000);   // fixed-wait: the message only -- held still after 1 s, or let go
+            why = " (fold reloads running then: " + running + "; held 1 s later: " + cv.selection.selectEventsSuppressed + ")";
+        }
+        assert.isFalse(held, "the tree hears selections" + why);
         // Open: Zotero's notify removes the group's rows and leaves its header
         // until the next refresh -- with nothing to fold, no twisty there.
         const G9 = await mkGroup("wv-gf-group-z");

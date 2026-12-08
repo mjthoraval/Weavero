@@ -88,7 +88,7 @@ describe("Weavero — Zotero API shapes of zotero#6080, met through stand-ins", 
         // would be dead too).
         assert.isTrue(Cu.isDeadWrapper(host._wvWraps.m.chain), "the old wrapper is dead, as #6080 leaves it");
         // The new instance wraps the same member: rebuilt from the native, the dead layer dropped.
-        assert.isTrue(L.wvWrap(host, "m", "new", "tag-new", (orig) => function () { return orig.apply(this, arguments) + 1; }), "re-wrapped");
+        assert.isTrue(L.wvWrap(host, "m", "new", "tag-new", (orig) => /** @this {any} */ function () { return orig.apply(this, arguments) + 1; }), "re-wrapped");
         assert.equal(host.m(), 2, "the native under the new layer only");
         assert.deepEqual(L.wvWrapLayers(host, "m").map(l => l.tag), ["tag-new"]);
         assert.isTrue(L.wvUnwrap(host, "m"), "peeled");
@@ -99,7 +99,7 @@ describe("Weavero — Zotero API shapes of zotero#6080, met through stand-ins", 
         host._wvWraps = Cu.evalInSandbox("({})", sb2);
         Cu.nukeSandbox(sb2);
         assert.isFalse(L.wvUnwrap(host, "m"), "nothing readable to peel");
-        assert.isTrue(L.wvWrap(host, "m", "new", "tag-new", (orig) => function () { return orig.apply(this, arguments) + 1; }), "a fresh table");
+        assert.isTrue(L.wvWrap(host, "m", "new", "tag-new", (orig) => /** @this {any} */ function () { return orig.apply(this, arguments) + 1; }), "a fresh table");
         assert.equal(host.m(), 2);
         L.wvUnwrap(host, "m");
         assert.strictEqual(host.m, native);

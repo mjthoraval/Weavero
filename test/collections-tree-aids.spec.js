@@ -37,6 +37,8 @@ describe("Weavero — collections-tree reading aids", () => {
         };
         const selected = [];
         const cv = {
+            // Zotero's own tree carries its element's id (collectionTree.jsx: props.id || "collection-tree").
+            id: "collection-tree",
             rowCount: 60,
             tree: { _jsWindow: jw },
             getRow: (i) => ({ id: "R" + i, getName: () => name(i) }),

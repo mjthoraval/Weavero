@@ -9,8 +9,10 @@
 // citation rather than just the first line", MJT with 11.0-beta.4 on a
 // Physical Review Research paper). His picks:
 //   - Weavero redraws the picture;
-//   - a LIGHT red tint (Zotero's #f57b7b at 25 %, plain source-over, not
-//     multiply) over EVERY line of the target's reference entry;
+//   - a LIGHT tint over EVERY line of the target's reference entry -- since
+//     2026-12-04 the jump mark (constants.ts WV_JUMP_MARK_*: Zotero's blue,
+//     40 % multiply on a light page, the mark the click then leaves on the
+//     entry); until then Zotero's #f57b7b at 25 %, plain source-over;
 //   - a target whose entry cannot be found keeps its own line(s) under the
 //     same tint;
 //   - a POINT target (Zotero's 7-px dot: the rect under 5 px either way at the
@@ -50,9 +52,21 @@
 // Physical Review Research paper to the 26-line paragraph the link is written
 // in; Zotero alone boxes that paragraph's first line, Weavero would tint all
 // of it. Both point at the wrong place.
+//
+// The same matcher sends a figure reference to a paragraph on ANOTHER page
+// (MJT 2026-12-05, Backhaus et al. 2011 PRL: "[see Fig. 1(d)]" on page 3 tinted
+// the page-2 paragraph holding "Figures 1(b)–1(d)"). The cite-zones layer
+// leaves such links out where it runs (cite-zones.ts, wvCfPickLinks), and marks
+// the ones it proved right (`_wvCzOnCaption`; its own links `_wvCiteAdded`),
+// which the net trusts. The net covers the rest: a 'matched' link whose spot reads as a figure / table
+// reference (lib/ref-dest.ts wvObjRefAt) and whose destination's first line
+// does not start that caption (wvIsCaptionStart) shows the PDF's own link on
+// the spot, or, without one, the page with no mark.
 
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvCloneFor } from "../lib/xray";
+import { WV_JUMP_MARK_COLOR, wvJumpMarkLook } from "./constants";
+import { wvIsCaptionStart, wvObjRefAt } from "../lib/ref-dest";
 
 declare const Zotero: any;
 declare const Components: any;
@@ -61,12 +75,20 @@ declare const Components: any;
  *  as Zotero made it. Rendering the page again costs what Zotero's own render
  *  cost; past this the user would wait longer than a hover deserves. */
 export const WV_PREVHL_HOLD_MS = 1500;
-/** Zotero's red (pdf-renderer.js) at 25 %. */
-export const WV_PREVHL_TINT = "rgba(245, 123, 123, 0.25)";
 /** At most this many lines in one entry (a runaway guard). */
 const WV_PREVHL_MAX_LINES = 12;
 
 interface WvPrevHlLine { text: string; rect: number[]; fs: number; rot: number }
+/** The reader's overlays and characters, as the figure-link net reads them (pdf-view.js
+ *  `_pdfPages`, its popups: `{ ...overlay, rect }`). */
+interface WvPhPos { pageIndex?: unknown; rects?: ArrayLike<ArrayLike<unknown>> }
+interface WvPhOverlay {
+    type?: unknown; source?: unknown; position?: WvPhPos | null; destinationPosition?: WvPhPos | null;
+    /** Marks of the cite-zones layer, copied onto the popup with the overlay's keys: one of
+     *  Weavero's own links, a matched link proven on its caption (cite-zones.ts). */
+    _wvCiteAdded?: unknown; _wvCzOnCaption?: unknown;
+}
+interface WvPhChar { c?: unknown; rect?: ArrayLike<unknown>; spaceAfter?: unknown; lineBreakAfter?: unknown }
 
 const LABELS: { [k: string]: RegExp } = {
     bracket: /^\s*\[\s*\d{1,4}[a-z]?\s*\]/,
@@ -144,6 +166,19 @@ class _PreviewHighlightMixin {
         }
         let done = false;
         let timer: any = null;
+        // WV-TEMP-134821, the other page: a figure / table reference whose matched link misses
+        // the caption (Backhaus et al. 2011, "Fig. 1(d)" -> a body paragraph of page 2) shows the
+        // PDF's own link on its spot, else the page with no mark. The cite-zones layer already
+        // leaves such links out where it runs (References on, structure data, caption known):
+        // this is the net for the rest.
+        const missedJob = async (): Promise<unknown> => {
+            if (await this._wvPrevHlObjLinkMissed(pv, popup)) {
+                const own = this._wvPrevHlOwnLinkAt(pv, popup);
+                if (own) return { own };
+                return this._wvPrevHlBuild(reader, pv, popup, true);
+            }
+            return this._wvPrevHlBuild(reader, pv, popup);
+        };
         const finish = (pic: any) => {
             if (done) return;
             done = true;
@@ -167,9 +202,18 @@ class _PreviewHighlightMixin {
         };
         timer = wvTimeout(() => finish(null), WV_PREVHL_HOLD_MS);
         let job: Promise<any>;
-        try { job = this._wvPrevHlBuild(reader, pv, popup); }
+        try { job = missedJob(); }
         catch (e) { job = Promise.resolve(null); }
-        job.then((pic: any) => finish(pic), (e: any) => {
+        job.then((pic: any) => {
+            if (pic && pic.own) {
+                if (done) return;
+                done = true;
+                wvClearTimeout(timer);
+                this._wvPrevHlShowOwnLink(pv, popup, pic.own, rev, seq, deliver, "own-link, matched figure link off its caption (WV-TEMP-134821)");
+                return;
+            }
+            finish(pic);
+        }, (e: any) => {
             Zotero.debug("[Weavero] preview highlight: build err: " + e);
             finish(null);
         });
@@ -177,8 +221,10 @@ class _PreviewHighlightMixin {
 
     /** The preview picture again, without Zotero's mark and with the entry's
      *  lines tinted: `{ image, width, height, x, y }` as renderPreviewPage
-     *  returns it, or null (Zotero's own picture stays). */
-    async _wvPrevHlBuild(this: any, reader: any, pv: any, popup: any): Promise<any> {
+     *  returns it, or null (Zotero's own picture stays). `noMark`: the page
+     *  with no mark at all (a figure link whose destination misses its
+     *  caption, _wvPrevHlObjLinkMissed). */
+    async _wvPrevHlBuild(this: any, reader: any, pv: any, popup: any, noMark?: boolean): Promise<any> {
         const Cu = (Components as any).utils;
         const v = Cu.waiveXrays(pv);
         const dest = popup.destinationPosition;
@@ -219,9 +265,9 @@ class _PreviewHighlightMixin {
         const entry = await this._wvPrevHlEntryRects(pv, popup, pageIndex, target);
         if (this._wvDestroyed || !entry || !entry.rects.length) return null;
         // The link's own block is no destination: no mark (module header).
-        const selfLink = this._wvPrevHlHoldsLink(popup, pageIndex, entry.rects.concat(target));
+        const selfLink = !!noMark || this._wvPrevHlHoldsLink(popup, pageIndex, entry.rects.concat(target));
         let marks = selfLink ? [] : entry.rects;
-        let how = selfLink ? "self-link" : entry.how;
+        let how = noMark ? "fig-link-off-caption" : selfLink ? "self-link" : entry.how;
         // A citation of the paper's numbered list whose destination is not its entry (AIP's
         // offset destinations, refsfix 2026-11-24): the entry its number names, or no mark --
         // never the body text or the other entry the destination lands on
@@ -249,10 +295,13 @@ class _PreviewHighlightMixin {
             if (!tr) return null;
             const out = Cu.unwaiveXrays(trimmed.canvas) || canvas;
             // One path, one fill: where two padded lines overlap the tint is
-            // laid once, never twice as dark.
+            // laid once, never twice as dark. The jump mark's look for the
+            // page's theme (the picture is themed as the view is).
             if (marks.length) {
-                ctx.globalCompositeOperation = "source-over";
-                ctx.fillStyle = WV_PREVHL_TINT;
+                const look = wvJumpMarkLook(v._themeColorScheme);
+                ctx.globalCompositeOperation = look.canvasOp;
+                ctx.globalAlpha = look.opacity;
+                ctx.fillStyle = WV_JUMP_MARK_COLOR;
                 ctx.beginPath();
                 for (const r of marks) {
                     const pad = Math.min(2, (r[3] - r[1]) * 0.15);
@@ -260,6 +309,8 @@ class _PreviewHighlightMixin {
                     ctx.rect(q[0] - tr[0], q[1] - tr[1], q[2] - q[0], q[3] - q[1]);
                 }
                 ctx.fill();
+                ctx.globalAlpha = 1;
+                ctx.globalCompositeOperation = "source-over";
             }
             const image = out.toDataURL("image/png", 1);
             const res = {
@@ -296,19 +347,7 @@ class _PreviewHighlightMixin {
             }
         }
         catch (e) {}
-        let chars: any = null;
-        try {
-            const pg = v._pdfPages && v._pdfPages[pageIndex];
-            if (pg && pg.chars && pg.chars.length) chars = pg.chars;
-            if (!chars) {
-                const doc = Cu.waiveXrays(pv._iframeWindow.PDFViewerApplication).pdfDocument;
-                if (doc && typeof doc.getPageData === "function") {
-                    const data = Cu.waiveXrays(await doc.getPageData(wvCloneFor({ pageIndex }, pv._iframeWindow)));
-                    if (data && data.chars && data.chars.length) chars = data.chars;
-                }
-            }
-        }
-        catch (e) { Zotero.debug("[Weavero] preview highlight: no page text: " + e); }
+        const chars: ArrayLike<WvPhChar> | null = await this._wvPrevHlPageChars(pv, pageIndex);
         if (chars) {
             const lines = this._wvPrevHlLines(chars);
             const found = this._wvPrevHlEntryFromLines(lines, target[0]);
@@ -342,7 +381,18 @@ class _PreviewHighlightMixin {
             if (!dest || !own) return null;
             const pageIndex = num(dest.pageIndex);
             if (!this._wvPrevHlHoldsLink(popup, pageIndex, rectsOf(dest))) return null;
-            const v = (Components as any).utils.waiveXrays(pv);
+            return this._wvPrevHlOwnLinkAt(pv, popup);
+        }
+        catch (e) {}
+        return null;
+    }
+
+    /** The PDF's own internal link ('annotation') crossing the spot `popup` opened from, or null. */
+    _wvPrevHlOwnLinkAt(pv: unknown, popup: WvPhOverlay | null): WvPhOverlay | null {
+        try {
+            const own = popup && popup.position;
+            if (!own) return null;
+            const v = Components.utils.waiveXrays(pv);
             const page = v._pdfPages && v._pdfPages[num(own.pageIndex)];
             const overlays = page && page.overlays;
             if (!overlays || typeof overlays.length !== "number") return null;
@@ -359,10 +409,81 @@ class _PreviewHighlightMixin {
         return null;
     }
 
+    /** Is `popup` a 'matched' link on a figure or table reference ("Fig. 1(d)", read on the
+     *  spot with the words before it) whose destination does not start that figure's (table's)
+     *  caption -- Zotero's text matcher sent it to another place the same text occurs, a body
+     *  paragraph of another page (Backhaus et al. 2011, MJT 2026-12-05)? False when it cannot
+     *  tell (no text on either side). */
+    async _wvPrevHlObjLinkMissed(pv: unknown, popup: WvPhOverlay | null): Promise<boolean> {
+        try {
+            if (!popup || popup.type !== "internal-link" || popup.source !== "matched") return false;
+            // What the cite-zones layer already judged with proof is trusted, never read again: its
+            // own links (to the caption found for the number) and Zotero's matched links it found on
+            // that caption (review of cites1205, 2026-12-05: a caption line the regex below did not
+            // know made such a right link "missed").
+            if (popup._wvCiteAdded || popup._wvCzOnCaption) return false;
+            const own = popup.position, dest = popup.destinationPosition;
+            if (!own || !dest) return false;
+            const v = Components.utils.waiveXrays(pv);
+            const pg = v._pdfPages && v._pdfPages[num(own.pageIndex)];
+            const chars: ArrayLike<WvPhChar> | null = pg && pg.chars;
+            const mine = rectsOf(own);
+            if (!chars || !chars.length || !mine.length) return false;
+            const inRects = (ch: WvPhChar | null | undefined, rs: number[][]) => {
+                const r = rect4(ch && ch.rect);
+                if (!r) return false;
+                const cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2;
+                return rs.some(q => cx >= q[0] - 0.5 && cx <= q[2] + 0.5 && cy >= q[1] - 0.5 && cy <= q[3] + 0.5);
+            };
+            const spell = (cs: ArrayLike<WvPhChar>, a: number, b: number, only?: number[][]) => {
+                let s = "";
+                for (let i = a; i < b; i++) {
+                    const ch = cs[i];
+                    if (!ch || (only && !inRects(ch, only))) continue;
+                    s += (typeof ch.c === "string" ? ch.c : "") + (ch.spaceAfter || ch.lineBreakAfter ? " " : "");
+                }
+                return s;
+            };
+            let first = -1, last = -1;
+            for (let i = 0; i < chars.length; i++) {
+                if (!inRects(chars[i], mine)) continue;
+                if (first < 0) first = i;
+                last = i;
+            }
+            if (first < 0) return false;
+            const obj = wvObjRefAt(spell(chars, Math.max(0, first - 40), first), spell(chars, first, last + 1));
+            if (!obj) return false;
+            const t = rectsOf(dest)[0];
+            const dChars: ArrayLike<WvPhChar> | null = t ? await this._wvPrevHlPageChars(pv, num(dest.pageIndex)) : null;
+            if (this._wvDestroyed || !dChars) return false;
+            const line = spell(dChars, 0, dChars.length, [t]);
+            if (!line.trim()) return false;
+            return !wvIsCaptionStart(line, obj.kind, obj.n, obj.series);
+        }
+        catch (e) { return false; }
+    }
+
+    /** Page `pageIndex`'s characters: the view's page data, else pdf.js's (a page released). */
+    async _wvPrevHlPageChars(pv: unknown, pageIndex: number): Promise<ArrayLike<WvPhChar> | null> {
+        const Cu = Components.utils;
+        try {
+            const v = Cu.waiveXrays(pv);
+            const pg = v._pdfPages && v._pdfPages[pageIndex];
+            if (pg && pg.chars && pg.chars.length) return pg.chars;
+            const doc = Cu.waiveXrays(v._iframeWindow.PDFViewerApplication).pdfDocument;
+            if (doc && typeof doc.getPageData === "function") {
+                const data = Cu.waiveXrays(await doc.getPageData(wvCloneFor({ pageIndex }, v._iframeWindow)));
+                if (data && data.chars && data.chars.length) return data.chars;
+            }
+        }
+        catch (e) { Zotero.debug("[Weavero] preview highlight: no page text: " + e); }
+        return null;
+    }
+
     /** The preview of `alt` (the PDF's own link) in place of `popup`'s: Zotero's own
      *  render of its destination, handed on as the popup Zotero would have made for it.
      *  On a failure, or when the view moved on, `popup` as Zotero made it. */
-    _wvPrevHlShowOwnLink(this: any, pv: any, popup: any, alt: any, rev: any, seq: number, deliver: (p: any) => void): void {
+    _wvPrevHlShowOwnLink(this: any, pv: any, popup: any, alt: any, rev: any, seq: number, deliver: (p: any) => void, how = "own-link (WV-TEMP-134821)"): void {
         const Cu = (Components as any).utils;
         const v = Cu.waiveXrays(pv);
         const still = () => { try { return seq === pv._wvPrevHlSeq && !v._destroyed && v._overlayRevision === rev; } catch (e) { return false; } };
@@ -378,8 +499,8 @@ class _PreviewHighlightMixin {
                     w.image = p.image; w.width = p.width; w.height = p.height; w.x = p.x; w.y = p.y;
                     w.destinationPosition = alt.destinationPosition;
                     w.source = "annotation";
-                    this._wvPrevHlLastInfo = { how: "own-link (WV-TEMP-134821)" };
-                    Zotero.debug("[Weavero] WV-TEMP-134821: a link matched to its own text -> the PDF's own link previewed");
+                    this._wvPrevHlLastInfo = { how };
+                    Zotero.debug("[Weavero] WV-TEMP-134821: " + how + " -> the PDF's own link previewed");
                 }
                 catch (e) { Zotero.debug("[Weavero] WV-TEMP-134821: popup not updated: " + e); }
             }

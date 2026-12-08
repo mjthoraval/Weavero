@@ -1444,22 +1444,29 @@ describe("Weavero — references in your library: the matcher", function () {
         const r = L.wvRefList(FRANZ1959(), { title: FRANZ_TITLE });
         assert.equal(r.how, "detected", JSON.stringify(r.entries.map((e) => e.text.slice(0, 20))));
         assert.deepEqual(r.entries.map((e) => e.text.slice(0, 16)), [
-            // Page 1080: 15 notes (the 16th lost its year to the OCR: "378 0955)").
+            // Page 1080: 16 notes (2026-11-29, the names-list rule: the 16th, "x•Helndsmann, Smith, and Ameson,
+            // ... 378 0955)", authors without initials, its year as OCR read "(1955)").
             "A.M. Worthington", "E.G. RichardsonP", "A. May etaL, J. ", "V. Hobbse$aJ.,\"O", "A. Mallock,Proc.", "W. Bragg,Tit, Wo", "A. T. Jones,Scie",
             "8C. V. Ramanand ", "* A. L. Narayan,", "M. Minnaert,Phil", "j. H. McMillen, ", "j. H. McMillen a", "E. N. Harvey e•a", "E.G. Richardson,", "V. O. KnudseneSa",
-            // Page 1081: the note without initials ("• Folsom, ...") is not read, nor does it end the one above it.
-            "R. J. Urick, \"So", "M. Strasberg,J. ",
+            "Helndsmann, Smit",
+            // Page 1081: the note without initials ("• Folsom, Howe, and O'Brien, ...") is read too (2026-11-29).
+            "R. J. Urick, \"So", "Folsom,Howe, and", "M. Strasberg,J. ",
             // Page 1082: a reference, a remark and a reference in one item -- two entries; the remark stays with the first.
             "M. J. Lighthill,", "R. H. Randall, A", "H. H. Skilling,F", "P. Dergarabedian",
             // Page 1083 (franz.2): the download stamp below it, typed as a list item, does not end its column's foot.
-            "L. M. Milne-Thom",
+            // Since 2026-12-02 (MJT, "Still 2 references missing for Franz 1959"): the two items above it in its
+            // list, the first one's mark lost, the second's garbled ("•6I-I. Y6ttinger"), are notes too.
+            "M. Schiffmanand ", "I-I. Y6ttinger,J", "L. M. Milne-Thom",
         ], "every note that reads as a reference, OCR's mark left out; real marks kept (\"8C.\", \"*\")");
-        assert.deepEqual(r.entries.map((e) => e.rects[0][0]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 3]);
+        assert.deepEqual(r.entries.map((e) => e.rects[0][0]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3]);
         assert.deepEqual(r.entries[1].rects, [[0, 36, 118, 260, 134]], "the first note of the item keeps the item's box");
         assert.deepEqual(r.entries[2].rects, [[0, 38, 118, 260, 126]], "the second gets its own, from the text map, past OCR's \"a\"");
         assert.equal(r.entries[2].text, "A. May etaL, J. Appl.Phys.19, 1109(1948).");
         assert.equal(r.entries[14].text.slice(0, 40), "V. O. KnudseneSaL, \"Survey of underwater");
-        assert.isFalse(r.entries.some((e) => /Ormondroy|Collatz|Snowdon|Folsom|Helndsmann|Redistribution/.test(e.text)), "not the next paper's notes, nor a note without a year or initials, nor the download stamp");
+        // The names-list notes (2026-11-29): OCR's mark ("x•", "•") left out, OCR's "0955)" read as "(1955)".
+        assert.equal(r.entries[15].text, "Helndsmann, Smith, and Ameson, J. Acoust. Soc. Am. 378 (1955).");
+        assert.equal(r.entries[17].text, "Folsom,Howe, and O'Brien, \"Notes on hydraulicnoise,\" Officeof ScientificResearchand DevelopmentRept. No. 949, Juae 11, 1942.");
+        assert.isFalse(r.entries.some((e) => /Ormondroy|Collatz|Snowdon|Redistribution/.test(e.text)), "not the next paper's notes, nor the download stamp");
         // The mark off, the matcher reads the author first: ",oM. Minnaert" is Minnaert 1933.
         const ix = indexOf([{ id: 1, title: "On musical air-bubbles and the sounds of running water", first: "Minnaert", date: "1933", volume: "16", pages: "235-248" }]);
         assert.equal(L.wvRefMatch(ix, r.entries[9].text).ids[0], 1);

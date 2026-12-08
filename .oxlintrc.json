@@ -1,0 +1,43 @@
+{
+  // Oxlint (https://oxc.rs/docs/guide/usage/linter) with its type-aware backend oxlint-tsgolint, built on
+  // TypeScript 7 (typescript-eslint does not support TS 7 yet). Held by a per-file ratchet, not by zero:
+  // `npm run lint` lists the findings, `npm run check:lint` (scripts/check-lint.mjs) fails only when a
+  // file's count for a rule goes UP against scripts/lint-baseline.json.
+  //
+  // The rule set is deliberately small: Oxlint's `correctness` category (code that is outright wrong or
+  // useless: no-debugger, no-duplicate-case, no-dupe-keys, no-self-assign, ...) plus the type-aware rules
+  // that catch real bugs in async UI code. Measured and left OUT on 2026-11-29 (too many findings to ratchet
+  // usefully while strictNullChecks/noImplicitAny are off): typescript/no-unsafe-assignment (20,093) and
+  // typescript/no-unsafe-type-assertion (2,781); the explicit `any` is the check:any ratchet's job.
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "oxc", "unicorn"],
+  "categories": { "correctness": "error" },
+  "options": { "typeAware": true },
+  "ignorePatterns": ["node_modules/**", ".scaffold/**", "build/**", "typings/**"],
+  "rules": {
+    // `const self = this` is this codebase's idiom inside Zotero callbacks, not a bug.
+    "typescript/no-this-alias": "off",
+    // A default on a parameter typed non-optional: style, and noisy while strictNullChecks is off.
+    "typescript/no-useless-default-assignment": "off",
+    // Unused catch bindings and `_`-prefixed names are deliberate.
+    "no-unused-vars": ["error", {
+      "caughtErrors": "none",
+      "argsIgnorePattern": "^_",
+      "varsIgnorePattern": "^_",
+      "ignoreRestSiblings": true
+    }],
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-base-to-string": "error",
+    "typescript/unbound-method": "error",
+    "typescript/only-throw-error": "error",
+    "typescript/prefer-promise-reject-errors": "error",
+    "typescript/no-implied-eval": "error",
+    "typescript/no-for-in-array": "error",
+    "typescript/no-array-delete": "error",
+    "typescript/restrict-plus-operands": "error"
+  }
+}

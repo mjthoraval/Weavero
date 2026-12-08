@@ -22,13 +22,15 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { wvSetBoolAttr, wvHtmlEl } from "../lib/dom";
+import { wvOnRealHover } from "../lib/hover";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSleep, wvTimeout } from "../lib/timers";
-import { wvMenuItem, wvMMRegister } from "../lib/menu";
+import { wvMenuItem, wvMMRegister, wvMenuImage } from "../lib/menu";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
 import { wvAccelAny } from "../lib/keys";
+import { WV_NOVA_RING_GRADIENT, WV_NOVA_TAB_SELECTED_LIGHT, WV_NOVA_TAB_SELECTED_DARK, WV_NOVA_PILL_RADIUS } from "./constants";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 
 /** A surface the tab multi-select runs on: the main window's tab bar
@@ -503,7 +505,10 @@ class _TabGroupsMixin {
      *  Multi-selected tabs keep Weavero's accent outlines (Firefox's model);
      *  high-contrast modes keep Zotero's look (Firefox drops the gradient
      *  there too). Both strips: Zotero's tab bar and the reader/note-window
-     *  strip, which copies Zotero's selected tab. */
+     *  strip, which copies Zotero's selected tab. The colours and the pill
+     *  radius are constants.ts WV_NOVA_*, published as --wv-ff-* variables;
+     *  the Tabs layout's view switch keys on this sheet and reads them
+     *  (left-tabs.ts LT_CSS, MJT 2026-12-06). */
     _wvEnsureSelectedTabRing(doc: any) {
         try {
             if (!doc) return;
@@ -562,8 +567,8 @@ class _TabGroupsMixin {
                 // (.tabs: the group sheet's 6px drop-target radius has the
                 // same specificity and is inserted after this sheet.)
                 "#tab-bar-container .tab, #tab-bar-container .tabs .tab.wv-group-create-target,",
-                ".wv-window-tabs .wv-window-tab { border-radius: 24px; }",
-                MIR + " { border-radius: 24px; position: relative; }",
+                ".wv-window-tabs .wv-window-tab { border-radius: " + WV_NOVA_PILL_RADIUS + "; }",
+                MIR + " { border-radius: " + WV_NOVA_PILL_RADIUS + "; position: relative; }",
                 // Pinned tabs are CIRCLES in nova: a square as wide as the tab
                 // is tall, padding (height - icon) / 2 (tabs.css
                 // --tab-collapsed-background-width: var(--tab-min-height),
@@ -617,7 +622,7 @@ class _TabGroupsMixin {
                 // !important wins; off, the sheet is gone and the base look
                 // stands (gated).
                 "#tab-bar-container .tabs .wv-merge-ghost, .wv-window-tabs .wv-window-tab.wv-window-tab-ghost {",
-                "  border-radius: 24px !important;",
+                "  border-radius: " + WV_NOVA_PILL_RADIUS + " !important;",
                 "  outline: none !important;",
                 "  box-shadow: inset 0 0 0 1px var(--wv-stack-line) !important;",
                 "  background: var(--wv-ff-tab-selected) !important;",
@@ -752,8 +757,12 @@ class _TabGroupsMixin {
                 // light-dark(--color-violet-50, --color-violet-30) = #764edd /
                 // #b89cff (tokens-platform/-shared, Firefox 157). Widths stay
                 // Weavero's = Firefox's: 1px, 2px on the selected one.
-                ":root { --wv-ff-tab-selected: #ffffff; --wv-ff-focus: #764edd; }",
-                "@media (prefers-color-scheme: dark) { :root { --wv-ff-tab-selected: #171519; --wv-ff-focus: #b89cff; } }",
+                // The fill, the ring and the pill come from constants.ts (WV_NOVA_*),
+                // published here as variables for every surface that wears the
+                // ring (the Tabs layout's view switch, left-tabs.ts LT_CSS).
+                ":root { --wv-ff-tab-selected: " + WV_NOVA_TAB_SELECTED_LIGHT + "; --wv-ff-focus: #764edd;",
+                "  --wv-ff-ring: " + WV_NOVA_RING_GRADIENT + "; --wv-ff-pill-radius: " + WV_NOVA_PILL_RADIUS + "; }",
+                "@media (prefers-color-scheme: dark) { :root { --wv-ff-tab-selected: " + WV_NOVA_TAB_SELECTED_DARK + "; --wv-ff-focus: #b89cff; } }",
                 // The multi-tab drag stack takes nova's colours (tabs.css:
                 // --tab-background-color-selected / --tab-dragover-outline-color).
                 // Doubled :root: the base values sit in the tab-group sheet,
@@ -827,7 +836,7 @@ class _TabGroupsMixin {
                 ring + " {",
                 "  content: \"\"; position: absolute; inset: 0; border-radius: inherit;",
                 "  padding: 1px; box-sizing: border-box; pointer-events: none;",
-                "  background: linear-gradient(96deg, #b89cff 20.68%, #ff9565 79.34%);",
+                "  background: var(--wv-ff-ring);",
                 // keep only the 1px band between the border box and the content box
                 "  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);",
                 "  mask-composite: exclude;",
@@ -1972,7 +1981,8 @@ class _TabGroupsMixin {
             } catch (er) {}
         });
         // Firefox-style hover preview of a collapsed group's tabs.
-        chip.addEventListener("mouseenter", () => {
+        // MJT 2026-12-07 "Only on a real mouse move": armed by the first real move, not by an enter (lib/hover.ts).
+        wvOnRealHover(chip, () => {
             try { const p: any = live(); if (p) p._wvTabGroupHoverEnter(win, groupID, chip); } catch (er) {}
         });
         chip.addEventListener("mouseleave", () => {
@@ -2409,7 +2419,7 @@ class _TabGroupsMixin {
                 wi.classList.add("menuitem-iconic");
                 if (isSrc) wvL10n(wi, "weavero-menu-move-target-here", { name: t.name });
                 else wvDataLabel(wi, t.name);
-                try { if (t.isReader ? readerIcon : mainIcon) wi.setAttribute("image", t.isReader ? readerIcon : mainIcon); } catch (e) {}
+                try { if (t.isReader ? readerIcon : mainIcon) wvMenuImage(wi, t.isReader ? readerIcon : mainIcon); } catch (e) {}
                 // Window-identity colour glyph on the RIGHT, like the
                 // list-all-tabs headers (user request 2026-07-15).
                 try { (this as any)._wvDecorateWindowTargetMenuitem(doc, wi, w, !!t.isReader); } catch (e) {}
@@ -2431,7 +2441,7 @@ class _TabGroupsMixin {
                             if (g.name) wvDataLabel(gi, g.name);
                             else wvL10n(gi, "weavero-menu-group-unnamed");
                             gi.setAttribute("style", INDENT);
-                            try { gi.setAttribute("image", this._wvGroupColorDotURI(this._tabGroupColorHex(g.color))); } catch (e) {}
+                            try { wvMenuImage(gi, this._wvGroupColorDotURI(this._tabGroupColorHex(g.color))); } catch (e) {}
                             const gid = g.id;
                             gi.addEventListener("command", () => { try { onPick({ win: w, isReader: false, groupId: gid }); } catch (e) {} });
                             place(gi);
@@ -2442,7 +2452,7 @@ class _TabGroupsMixin {
                     ng.classList.add("menuitem-iconic");
                     wvL10n(ng, "weavero-menu-new-group");
                     ng.setAttribute("style", INDENT);
-                    try { if (plusIcon) ng.setAttribute("image", plusIcon); } catch (e) {}
+                    try { if (plusIcon) wvMenuImage(ng, plusIcon); } catch (e) {}
                     ng.addEventListener("command", () => { try { onPick({ win: w, isReader: isRdr, newGroup: true }); } catch (e) {} });
                     place(ng);
                 }
@@ -5803,7 +5813,7 @@ class _TabGroupsMixin {
                 mi.classList.add("menuitem-iconic");
                 if (label.id) wvL10n(mi, label.id, label.args);
                 else wvDataLabel(mi, label.data || "");
-                try { if (icon) mi.setAttribute("image", icon); } catch (er) {}
+                try { if (icon) wvMenuImage(mi, icon); } catch (er) {}
                 if (disabled) wvSetBoolAttr(mi, "disabled", true);
                 else mi.addEventListener("command", (ev: any) => {
                     try {

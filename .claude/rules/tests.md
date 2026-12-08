@@ -37,6 +37,32 @@ paths:
   locally none, so a flake shows. Each retry is logged ("[wv-test] retry")
   and lands in the job's summary: a test that passed on a retry is still a
   flake to fix, never a green to forget. A hook is never retried.
+- A LOADED MACHINE (MJT 2026-11-30; test/000-helpers.spec.js, "a loaded
+  machine"): a heartbeat measures how late the runner's Zotero is (its
+  stalls, "lag"), and every budget counts healthy time only -- Mocha's
+  timeouts (its timer and its end check, for tests and hooks), `wvT.waitFor`
+  and `wvT.sleep` get the lag added, at most 4 x the budget; a loop of your
+  own (an async predicate) takes `wvT.budget(ms).over()`, never Date.now().
+  A cleanup ("after each" / "after all") past its budget while the machine
+  lost 2 s or more is logged "cleanup slow" and gets 20 s more before it
+  fails (on a calm machine it fails at its budget); a ROOT each-hook never fails (Mocha would
+  end the whole run: dev.118, 389 of ~2,835 tests): logged, counted, the next
+  spec file flagged "dirty start". A failure with 2 s of lag or more is
+  "UNDER LOAD"; a failed TEST under load is rerun ALONE once at the end
+  (its suites' hooks around it) -- passed alone, it leaves the failed count
+  but is listed as a flake under load; failed again, red. Nothing calm is
+  ever rerun. The closing "[wv-test] pending:" line carries the figures,
+  and "[wv-test] FLAKES UNDER LOAD: N" names each test that passed only
+  alone; CI copies these lines into the job summary (test.yml).
+  So: wait through `wvT.waitFor` / `wvT.sleep`, not a timer of your own (a
+  local `setTimeout` sleep gets no stretch); never stall the main thread in
+  a root hook; a new fixed wait of 100 ms or more needs a `fixed-wait: <why>`
+  comment on its line or the line above (`npm run check:lint` counts the
+  others, baseline in scripts/lint-baseline.json). Guard:
+  test/zz-load-guard.spec.js, run only when named (it stalls Zotero ~20 s).
+  `WV_TEST_PAUSE_FLAG=<file>`: the run waits between spec files while that
+  file exists and is fresh (the maintainer's gate raises it when he is at
+  the machine).
 - SHARED HELPERS: `wvT` (test/000-helpers.spec.js, a global of the runner
   page; typed in test/wvT.d.ts) — plugin/lib/win, sleep/waitFor, withPref
   (restores a user value, clears a defaulted pref, never writes a default
@@ -51,8 +77,7 @@ paths:
   then yields the promise's RESULT (undefined when it resolves to nothing)
   -- return a boolean (`!!w._ready`), then await the promise separately
   (2026-10-16: a ready-promise resolving to undefined read as "never
-  started" for three runs; wording corrected 2026-11-19 after the refs
-  branch found the old text said waitFor awaits the result). A chrome-side position/selector handed to a DOM view must be
+  started" for three runs). A chrome-side position/selector handed to a DOM view must be
   `Cu.cloneInto(obj, pv._iframeWindow)` first or `toDisplayedRange`
   returns null (test/dom-view-fixture.spec.js runs the real views). The
   same for an EVENT built with a content window's constructor: its init
@@ -60,6 +85,19 @@ paths:
   Cu.cloneInto({ key: "Escape", bubbles: true }, view))`), or the event
   arrives with key "" and listeners ignore it (test/bm-menu-dismiss.spec.js,
   2026-10-09).
+- A spec that SEEDS the Cited by index (`_wvCbIx = lib.wvCbIndexNew()` +
+  `wvCbPut` with made-up attachment ids) holds the real pass off it: every
+  item save schedules one, `_wvCbLoad` hands the pass the index already in
+  memory, and the pass drops each record whose attachment does not exist. Wait
+  for `!_wvCbRunning` and `_wvCbLoading`, stub `_wvCbPass` on the instance for
+  the file and `delete` it after; a test that runs a real pass on purpose seeds
+  its records back after it (citing-section / citing-pass, 2026-12-06: the
+  rows emptied mid-file, on Zotero 10 only). The same for work the setup
+  starts without awaiting (This Is Me starts a Citing diff): track it and
+  settle it before the seeding, move `_wvCbEpoch` so any other diff under
+  way writes nothing, and clear what one wrote -- under load a stray diff
+  took a baseline from the seeded index after a test had cleared the pass
+  (Z11, 22 s of lag, 2026-12-06).
 - The library filter panel re-renders its sections after it opens: a spec
   that captured a section's input/list right away holds a DETACHED render.
   Re-query the live section at every step (test/filter-search-mode.spec.js).
@@ -119,8 +157,8 @@ paths:
   own spec checks them.
 - The runner's UI locale is PINNED to en-US (zotero-plugin.config.ts,
   `intl.locale.requested`), as CI's: a temp profile follows the OS, so local
-  runs were French, and since the l10n branch (2026-11-19) Weavero ships
-  fr-FR, de, es-ES and zh-CN files -- a French runner would show Weavero's
+  runs were French, and Weavero ships its own translations (`src/locale/`)
+  -- a French runner would show Weavero's
   French and fail every spec that asserts its English.
   `WV_TEST_LOCALE=fr-FR` runs the suite in another language on purpose.
   Still assert Zotero's OWN strings by their l10n id or through

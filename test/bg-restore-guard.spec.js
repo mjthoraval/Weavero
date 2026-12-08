@@ -1,14 +1,84 @@
-/* global describe, it, before, after, beforeEach, afterEach, assert, Zotero, Services, wvT */
+/* global describe, it, before, after, beforeEach, afterEach, assert, Zotero, Services, Components, wvT */
 
-// The background-restore focus guard (tabs.ts _wvBgRestoreStart) pushes a
-// window opening during a restart's restore beneath the user's window, and
-// must switch itself off when its hold ends. MJT 2026-10-26: "Open in New
-// Window from the context menu of a collection open the window behind the
-// current window" -- the guard was still on 206 s into the session: its
-// lifetime check was scheduled on the most recently focused main window (the
-// restored second window), which MJT closed 18 s in, and the check died with
-// it. Every later window was armed at open and pushed back. Windows only
-// (the guard is WINNT-gated). Written before the fix.
+// The background-restore focus guard (tabs.ts _wvBgRestoreStart) hands the
+// focus back to the user's window when a window opening during a restart's
+// restore takes it, and must switch itself off when its hold ends. MJT
+// 2026-10-26: "Open in New Window from the context menu of a collection open
+// the window behind the current window" -- the guard was still on 206 s into
+// the session: its lifetime check was scheduled on the most recently focused
+// main window (the restored second window), which MJT closed 18 s in, and the
+// check died with it. Every later window was armed at open and fought.
+// Windows only (the guard is WINNT-gated). Written before the fix.
+
+/** A main window a spec opened has finished loading its items list
+ *  (Zotero's itemTree.waitForLoad, which settles after the list's intro
+ *  text is written). Closed before that, the list's pending refresh still
+ *  runs: Zotero 10's _updateIntroText (collectionViewItemTree.js) writes
+ *  "Welcome to Zotero!" with innerHTML into the CLOSED window's document,
+ *  and Gecko 140 crashes there (nsNodeInfoManager::Allocate, a null
+ *  node-info manager; minidump 2026-11-24). The suite's empty test
+ *  library is what shows the intro. On Windows with Zotero 10 the runner
+ *  died this way in "a click in progress" (full local runs, CI shard 1/2):
+ *  its windows closed a few ms after they opened. A window loads its list
+ *  more than once as it starts (a window opened as a user's command
+ *  selects its collection after the first load), so this waits until the
+ *  list stays loaded for a moment (itemTree._loadingDeferredResolved, set
+ *  false while a load is in flight). Bounded. */
+async function bgSettled(w) {
+    try {
+        // 10 s of healthy time (wvT.budget: the runner's lag is added; dev.114 Zotero 10 read
+        // "still loading: its own raise" wrong after a settle on a loaded machine).
+        const b = wvT.budget(10000);
+        while (w && !w.closed && !b.over()) {
+            const zp = w.ZoteroPane;
+            const iv = zp && zp.itemsView;
+            if (!iv || typeof iv.waitForLoad !== "function") { await wvT.sleep(50); continue; }
+            // fixed-wait: a slice, not a guess -- the load ends it early; the budget is read again after it.
+            await Promise.race([iv.waitForLoad(), wvT.sleep(1000)]);
+            await wvT.sleep(250);
+            const now = w.closed ? null : w.ZoteroPane && w.ZoteroPane.itemsView;
+            if (now === iv && iv._loadingDeferredResolved !== false) return;
+        }
+    } catch (e) {}
+}
+
+async function bgCloseOpened(opened) {
+    const ws = opened.splice(0);
+    for (const w of ws) await bgSettled(w);
+    for (const w of ws) { try { if (!w.closed) { w._wvSavedParkClose = true; w.close(); } } catch (e) {} }
+    await wvT.waitFor(() => Zotero.getMainWindows().length === 1, 8000);
+}
+
+/** A main window opened as the restore opens one (`{ restore: true }`). */
+async function bgRestoreWindow(wv, win, opened) {
+    const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
+    const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
+    assert.isOk(w, "a restore window");
+    opened.push(w);
+    await bgSettled(w);
+    return w;
+}
+
+// The guard is Windows-only (it was built and measured there; the focus
+// shepherd covers the other platforms): elsewhere it never starts, so it
+// never hooks a window or listens to one. Only the Zotero 10 Linux job tests
+// the OS gate itself: on Zotero 11 the guard stops earlier, at
+// wvNativeWindows (Zotero restores its own windows), so this passes there
+// whatever the gate does.
+describe("Weavero — the background-restore focus guard, off Windows", function () {
+    it("never starts", function () {
+        if (Services.appinfo.OS === "WINNT") this.skip();   // platform: the describe below covers Windows
+        const wv = wvT.plugin();
+        wvT.method("_wvBgRestoreStart");
+        const was = wv._wvBgRestoreOn;
+        try {
+            wv._wvBgRestoreStart({ holdMs: 1000 });
+            assert.notStrictEqual(wv._wvBgRestoreOn, true, "the guard runs off Windows");
+            assert.notStrictEqual(typeof wv._wvBgSwitchEvidence, "function", "it reads switches off Windows");
+        }
+        finally { wv._wvBgRestoreHoldUntil = 0; wv._wvBgRestoreOn = was; }
+    });
+});
 
 describe("Weavero — the background-restore focus guard ends", function () {
     this.timeout(90000);
@@ -26,51 +96,18 @@ describe("Weavero — the background-restore focus guard ends", function () {
 
     after(async function () {
         try { wv._wvBgRestoreStop(); } catch (e) {}
-        await closeOpened();
+        await bgCloseOpened(opened);
     });
 
-    /** A main window this spec opened has finished loading its items list
-     *  (Zotero's itemTree.waitForLoad, which settles after the list's intro
-     *  text is written). Closed before that, the list's pending refresh still
-     *  runs: Zotero 10's _updateIntroText (collectionViewItemTree.js) writes
-     *  "Welcome to Zotero!" with innerHTML into the CLOSED window's document,
-     *  and Gecko 140 crashes there (nsNodeInfoManager::Allocate, a null
-     *  node-info manager; minidump 2026-11-24). The suite's empty test
-     *  library is what shows the intro. On Windows with Zotero 10 the runner
-     *  died this way in "a click in progress" (full local runs, CI shard 1/2):
-     *  its windows closed a few ms after they opened. A window loads its list
-     *  more than once as it starts (a window opened as a user's command
-     *  selects its collection after the first load), so this waits until the
-     *  list stays loaded for a moment (itemTree._loadingDeferredResolved, set
-     *  false while a load is in flight). Bounded. */
-    async function settled(w) {
-        try {
-            const end = Date.now() + 10000;
-            while (w && !w.closed && Date.now() < end) {
-                const zp = w.ZoteroPane;
-                const iv = zp && zp.itemsView;
-                if (!iv || typeof iv.waitForLoad !== "function") { await wvT.sleep(50); continue; }
-                await Promise.race([iv.waitForLoad(), wvT.sleep(Math.max(0, end - Date.now()))]);
-                await wvT.sleep(250);
-                const now = w.closed ? null : w.ZoteroPane && w.ZoteroPane.itemsView;
-                if (now === iv && iv._loadingDeferredResolved !== false) return;
-            }
-        } catch (e) {}
-    }
+    const closeOpened = () => bgCloseOpened(opened);
 
-    async function closeOpened() {
-        const ws = opened.splice(0);
-        for (const w of ws) await settled(w);
-        for (const w of ws) { try { if (!w.closed) { w._wvSavedParkClose = true; w.close(); } } catch (e) {} }
-        await wvT.waitFor(() => Zotero.getMainWindows().length === 1, 8000);
-    }
-
+    /** A main window opened as the user's command (no `{ restore }`). */
     async function openWindow() {
         const s = wv._wvSpawnMainWindowStart();
         const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
         assert.isOk(w, "a new main window");
         opened.push(w);
-        await settled(w);
+        await bgSettled(w);
         return w;
     }
 
@@ -92,7 +129,7 @@ describe("Weavero — the background-restore focus guard ends", function () {
         assert.isTrue(wv._wvBgRestoreOn, "the guard runs");
         await new Promise((r) => win.setTimeout(r, 400));   // the hold is over; the first check is due at 700 ms
         const w = await openWindow();
-        assert.isNotOk(w._wvBgArmed, "not armed to be pushed back");
+        assert.isNotOk(w._wvBgArmed, "armed: its raises would be fought");
         assert.isFalse(wv._wvBgRestoreOn, "the late window ended the guard");
         await closeOpened();
     });
@@ -106,13 +143,9 @@ describe("Weavero — the background-restore focus guard ends", function () {
         assert.isTrue(wv._wvBgRestoreOn, "the guard runs");
         try {
             const mine = await openWindow();   // a user's command: the spawn sequence without { restore }
-            assert.isNotOk(mine._wvBgArmed, "the user's window is not armed to be pushed back");
+            assert.isNotOk(mine._wvBgArmed, "the user's window is armed: its raises would be fought");
             assert.strictEqual(wv._wvBgUserChosenWin, mine, "it is the window the guard focuses");
-            const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
-            const restored = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
-            assert.isOk(restored, "a restore window");
-            opened.push(restored);
-            await settled(restored);
+            const restored = await bgRestoreWindow(wv, win, opened);
             assert.isOk(restored._wvBgArmed, "the restore's window is held back as before");
         }
         finally { wv._wvBgRestoreStop(); await closeOpened(); }
@@ -177,11 +210,7 @@ describe("Weavero — the background-restore focus guard ends", function () {
     it("a raise is the window's own while its reader loads, whatever the wait; once loaded an activation is the user's again", async function () {
         wv._wvBgRestoreStart({ holdMs: 20000, targetWin: win });
         try {
-            const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
-            const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
-            assert.isOk(w, "a restore window");
-            opened.push(w);
-            await settled(w);
+            const w = await bgRestoreWindow(wv, win, opened);
             w._wvBgOpenGrace = 0;   // the fixed grace has run out
             let loaded = /** @type {(v?: any) => void} */ (() => {});
             wv._wvBgMarkReaderLoad({ _window: w, _initPromise: new Promise((r) => { loaded = r; }) });
@@ -204,38 +233,85 @@ describe("Weavero — the background-restore focus guard ends", function () {
         finally { wv._wvBgRestoreStop(); await closeOpened(); }
     });
 
+    it("stopping the guard (Weavero's shutdown) leaves the next window alone", async function () {
+        assert.isFunction(wv._wvBgRestoreStop, "a stop the shutdown can call");
+        wv._wvBgRestoreStart({ holdMs: 20000 });
+        assert.isTrue(wv._wvBgRestoreOn, "the guard runs");
+        wv._wvBgRestoreStop();
+        assert.isFalse(wv._wvBgRestoreOn, "stopped");
+        const w = await openWindow();
+        assert.isNotOk(w._wvBgArmed, "armed after the stop: its raises would be fought");
+        await closeOpened();
+    });
+});
+
+// The claim plumbing: what tells the user's own switch from a window raising
+// itself. Since 2026-12-02 (no native code, MJT "Drop the slide only") it is
+// Gecko's events on Zotero's windows only, nothing Windows-specific, so these
+// run on every OS: off Windows the guard is started through the spec-only
+// `anyOs` (tabs.ts _wvBgRestoreStart). Before that they ran on Windows only
+// and a mistake here showed only on a Windows job, after a merge (review of
+// noslide, 2026-12-02). What no spec can show (a real press, OS activation,
+// Alt+Tab, a taskbar click, a native title bar) is the hand check in
+// docs/real-input-testing.md "Tabs and windows". On Zotero 11 the guard never
+// runs (wvNativeWindows): NATIVE_RETIRED in 000-helpers.spec.js.
+describe("Weavero — the background-restore focus guard reads the user's presses and keys", function () {
+    this.timeout(90000);
+    let wv, win;
+    const opened = [];
+    const start = () => {
+        wv._wvBgRestoreStart({ holdMs: 20000, targetWin: win, anyOs: true });
+        assert.isTrue(wv._wvBgRestoreOn, "the guard runs");
+    };
+
+    before(async function () {
+        wv = wvT.plugin();
+        for (const m of ["_wvBgRestoreStart", "_wvBgRestoreStop", "_wvSpawnMainWindowStart", "_wvSpawnMainWindowWait"]) wvT.method(m);
+        win = Zotero.getMainWindow();
+        // The runner's own startup guard first.
+        assert.isTrue(await wvT.waitFor(() => !wv._wvBgRestoreOn, 50000), "the startup guard ended");
+    });
+
+    after(async function () {
+        try { wv._wvBgRestoreStop(); } catch (e) {}
+        await bgCloseOpened(opened);
+    });
+
     // The 10-window restart, clean legs 2026-11-05. Both lost clicks read
     //   user claimed 'LoC Class PR...' (mousedown)
     //   user claimed '' (mouse-button-held idle=16ms)    about 20 ms later
     // a loading window activated under the button of a click in another window
-    // and took the claim. The stand-in holds the button: a spec cannot press one.
+    // and took the claim. The stand-in plays the switch evidence the guard
+    // reads at an activation (a spec cannot press a real key). Since
+    // 2026-12-02 that evidence is Gecko's own key events, and a press is seen
+    // by its events only.
     describe("a click in progress", function () {
         let clicked, loading, held;
-        const restoreWindow = async () => {
-            const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
-            const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
-            assert.isOk(w, "a restore window");
-            opened.push(w);
-            await settled(w);
-            return w;
-        };
         const mouse = (w, type) => w.dispatchEvent(new w.MouseEvent(type, { bubbles: true }));
         const raise = (w) => w.dispatchEvent(new w.Event("activate"));
         // A label, not the window: chai cannot print a window object.
         const chosen = () => { const c = wv._wvBgUserChosenWin; return !c ? "nobody" : c === clicked ? "clicked" : c === loading ? "loading" : "another window"; };
-        const hold = () => { wv._wvBgSwitchEvidence = () => "mouse-button-held"; };
+        const hold = () => { wv._wvBgSwitchEvidence = () => "alt-held"; };
+        // Still raising itself (its open grace), whatever the machine's speed.
+        const marked = (w) => { w._wvBgOpenGrace = Date.now() + 10000; };
+        const key = (w, type, k) => w.dispatchEvent(new w.KeyboardEvent(type, { key: k, bubbles: true }));
 
         beforeEach(async function () {
-            wv._wvBgRestoreStart({ holdMs: 20000, targetWin: win });
+            start();
             held = wv._wvBgSwitchEvidence;
-            clicked = await restoreWindow();
-            loading = await restoreWindow();
+            clicked = await bgRestoreWindow(wv, win, opened);
+            loading = await bgRestoreWindow(wv, win, opened);
+            // Each test starts from no claim: an activation while the windows
+            // opened, on a slow machine, is not what the test is about.
+            for (const w of [clicked, loading]) w._wvBgUserClaimed = false;
+            wv._wvBgUserChosenWin = null;
+            wv._wvBgPress = null;
         });
 
         afterEach(async function () {
             wv._wvBgSwitchEvidence = held;
             wv._wvBgRestoreStop();
-            await closeOpened();
+            await bgCloseOpened(opened);
         });
 
         it("keeps the claim while its button is down: a window activating under it is not the user's", async function () {
@@ -255,20 +331,61 @@ describe("Weavero — the background-restore focus guard ends", function () {
             assert.strictEqual(chosen(), "clicked");
         });
 
-        it("a press on a title bar reaches no mousedown: its held-button claim is kept the same way", async function () {
-            hold();
-            raise(clicked);
+        it("a press on a title bar reaches no mousedown: Gecko's draggableregionleftmousedown claims and holds the same way", async function () {
+            wv._wvBgSwitchEvidence = () => null;
+            marked(clicked);
+            raise(clicked);   // its activation comes first, and is fought
+            assert.strictEqual(chosen(), "nobody", "an activation alone is the window's own raise");
+            clicked.dispatchEvent(new clicked.Event("draggableregionleftmousedown"));
             assert.strictEqual(chosen(), "clicked", "the window under the press claims");
             raise(loading);
             assert.strictEqual(chosen(), "clicked", "and keeps it");
         });
 
-        it("ends with the release: a later press outside Zotero, the taskbar's, still claims", async function () {
+        it("a press on a page whose pointerdown is cancelled (no mousedown follows) claims too", async function () {
+            wv._wvBgSwitchEvidence = () => null;
+            clicked.dispatchEvent(new clicked.PointerEvent("pointerdown", { bubbles: true }));
+            assert.strictEqual(chosen(), "clicked", "the pointerdown claims");
+            raise(loading);
+            assert.strictEqual(chosen(), "clicked", "and holds while the button is down");
+            clicked.dispatchEvent(new clicked.PointerEvent("pointerup", { bubbles: true }));
+            loading._wvBgOpenGrace = 0;
+            loading._wvBgExpectStealUntil = 0;
+            raise(loading);
+            assert.strictEqual(chosen(), "loading", "released: the next unmarked activation is the user's");
+        });
+
+        // Alt+Tab and Win+number start in the window that has the focus, a
+        // Zotero window during the restore: Gecko sees the key go down there.
+        // (Keys go to a window of this spec's, never the runner's: a real Alt
+        // there drives the menubar.)
+        it("Alt or the Windows key going down in a Zotero window makes the next activation the user's switch, once", async function () {
+            marked(clicked);
+            marked(loading);
+            key(clicked, "keydown", "Alt");
+            raise(loading);
+            assert.strictEqual(chosen(), "loading", "Alt+Tab onto a window still raising itself");
+            raise(clicked);
+            assert.strictEqual(chosen(), "loading", "the key down explained one switch only");
+            key(loading, "keydown", "Meta");
+            raise(clicked);
+            assert.strictEqual(chosen(), "clicked", "Win+number");
+        });
+
+        it("a key released in Zotero counts no more", async function () {
+            marked(loading);
+            key(clicked, "keydown", "Alt");
+            key(clicked, "keyup", "Alt");
+            raise(loading);
+            assert.strictEqual(chosen(), "nobody", "Alt tapped and released: the raise is the window's own");
+        });
+
+        it("ends with the release: a later switch with evidence still claims", async function () {
             hold();
             mouse(clicked, "mousedown");
             mouse(clicked, "mouseup");
             raise(loading);
-            assert.strictEqual(chosen(), "loading", "held evidence with no press in a Zotero window");
+            assert.strictEqual(chosen(), "loading", "evidence with no press in a Zotero window");
         });
 
         it("ends on its own when the release never arrives", async function () {
@@ -280,14 +397,54 @@ describe("Weavero — the background-restore focus guard ends", function () {
         });
     });
 
-    it("stopping the guard (Weavero's shutdown) leaves the next window alone", async function () {
-        assert.isFunction(wv._wvBgRestoreStop, "a stop the shutdown can call");
-        wv._wvBgRestoreStart({ holdMs: 20000 });
-        assert.isTrue(wv._wvBgRestoreOn, "the guard runs");
-        wv._wvBgRestoreStop();
-        assert.isFalse(wv._wvBgRestoreOn, "stopped");
-        const w = await openWindow();
-        assert.isNotOk(w._wvBgArmed, "not armed to be pushed back");
-        await closeOpened();
+    // A click on a PDF page lands in the reader's page, two frames below the
+    // reader window's chrome (reader.html, then the pdf.js view), and the
+    // reader cancels its pointerdown (src-ts-core.md, THE READER CANCELS
+    // PRESSES). The claim listens on the chrome window, in the capture phase:
+    // this shows a press inside those frames reaches it (review of noslide,
+    // 2026-12-02: the test above dispatched on the chrome window only).
+    it("a press on a reader window's PDF page claims that window: the page's pointerdown reaches the window's listener", async function () {
+        const Cu = Components.utils;
+        const att = await wvT.createTestPDFItem("wv-bg-page");
+        let w = null;
+        try {
+            const r = /** @type {any} */ (await Zotero.Reader.open(att.id, null, { openInWindow: true, allowDuplicate: true }));
+            w = r._window;
+            assert.isOk(w, "a reader window");
+            await wvT.waitFor(() => w.document.readyState === "complete", 10000);   // never close a loading window
+            await r._initPromise;
+            // Through an Xray, as `r._iframeWindow` is: an event built through
+            // the WAIVED view is made by the page, untrusted, and the chrome
+            // window's listener never hears it (a real click is trusted) -- the
+            // first run of this test on Zotero 10 (2026-12-02) failed exactly so.
+            const pdfPage = await wvT.waitFor(() => {
+                try {
+                    const pv = Cu.waiveXrays(r._internalReader)._primaryView;
+                    const v = pv && pv._iframeWindow;
+                    return v && v.document && v.document.body ? Cu.unwaiveXrays(v) : null;
+                } catch (e) { return null; }
+            }, 20000);
+            assert.isOk(pdfPage, "the PDF view's page");
+            start();   // the reader window is open already: wired as a pre-existing window
+            const pages = [["the reader page", r._iframeWindow], ["the PDF page", pdfPage]];
+            for (const [where, view] of pages) {
+                wv._wvBgUserChosenWin = null;
+                w._wvBgUserClaimed = false;
+                wv._wvBgPress = null;
+                const target = view.document.body || view.document.documentElement;
+                target.dispatchEvent(new view.PointerEvent("pointerdown", Cu.cloneInto({ bubbles: true, composed: true }, view)));
+                assert.isTrue(wv._wvBgUserChosenWin === w, "a pointerdown on " + where + " claims its window");
+                assert.isTrue(!!(wv._wvBgPress && wv._wvBgPress.win === w), "the press on " + where + " is held");
+                target.dispatchEvent(new view.PointerEvent("pointerup", Cu.cloneInto({ bubbles: true, composed: true }, view)));
+                assert.isNull(wv._wvBgPress, "its release on " + where + " ends the press");
+            }
+        }
+        finally {
+            wv._wvBgRestoreStop();
+            try { if (w && !w.closed) w.close(); } catch (e) {}
+            await wvT.waitFor(() => !w || w.closed, 8000);
+            wvT.purgeDeadReaders();
+            await wvT.erase(att);
+        }
     });
 });

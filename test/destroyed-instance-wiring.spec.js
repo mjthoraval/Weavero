@@ -61,6 +61,11 @@ describe("Weavero — a destroyed instance wires nothing", () => {
         const inPhases = ["_wvInitOpenReaders", "_wvInitMainWindows", "_wvInitPrefPane"]
             .map(m => (wvT.src(m).match(/_wvDestroyed\) return/g) || []).length).reduce((a, b) => a + b, 0);
         assert.isAtLeast(inPhases, 3, "after the readers loop, the icon encoding and the pref pane");
-        assert.strictEqual((wvT.src("init").match(/if \(gone\(\)\) return;/g) || []).length, 3, "init stops after each awaited phase");
+        // One liveness check per await in init itself (3 phases until the bookmark store's wait
+        // joined them, loadfx 2026-12-07): counted against the awaits, not a fixed number.
+        const initSrc = wvT.src("init");
+        const awaits = (initSrc.match(/\bawait\b/g) || []).length;
+        assert.isAtLeast(awaits, 3, "init awaits its phases");
+        assert.strictEqual((initSrc.match(/if \(gone\(\)\) return;/g) || []).length, awaits, "init stops after each awaited phase");
     });
 });

@@ -28,6 +28,15 @@ describe("Weavero — hidden collections (per window)", () => {
     // transaction open. Every hung run overlapped windows being opened or
     // raised on the desktop -- the runner's window occluded is the guess.
     let setupStep = "start", setupDone = false;
+    // The Feeds tab off, set explicitly (leftTabFeeds, on by default since 2026-12-06):
+    // on, the Collections tab's tree leaves the Feeds row and the feeds out. This spec holds the column without it; feeds-tab.spec.js holds it on.
+    let feedsHad;
+    before(async function () {
+        feedsHad = Services.prefs.getBranch("extensions.zotero.").prefHasUserValue("weavero.leftTabFeeds") ? Zotero.Prefs.get("weavero.leftTabFeeds") : undefined;
+        Zotero.Prefs.set("weavero.leftTabFeeds", false);
+        assert.ok(await wvT.waitFor(() => !Zotero.getMainWindow().document.querySelector(".wv-lt-tab-feeds") || null, 8000, 50), "fixture: the Feeds tab off, no [Feeds] button");
+    });
+
     before(async function () {
         this.timeout(20000);
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
@@ -71,6 +80,10 @@ describe("Weavero — hidden collections (per window)", () => {
         win._wvHid = { groups: [], hidden: {} };
         try { await wv._wvHidSave(win); await wv._wvHidRefreshWin(win); } catch (_) {}
         for (const o of [S, A1, A, B]) { try { if (o) await o.eraseTx(); } catch (_) {} }
+    });
+
+    after(function () {
+        try { if (feedsHad === undefined) Zotero.Prefs.clear("weavero.leftTabFeeds"); else Zotero.Prefs.set("weavero.leftTabFeeds", feedsHad); } catch (e) {}
     });
 
     it("hiding a collection removes it and its sub-collections from this window's tree", async function () {

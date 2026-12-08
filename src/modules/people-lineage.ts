@@ -17,6 +17,10 @@
 //     (CC BY 4.0)" with a link to the person's page there.
 // Layout: lib/people-tree.ts (pure). Initials, no photos; Zotero's colours, light
 // and dark.
+// The same cards and edges draw the Suggested links screen's pictures (MJT
+// 2026-12-02; _wvLtCardBox, _wvLtSuggestPicture, lib wvLtSuggestLayout): one
+// researcher with the people a source suggested as mentors above and as
+// trainees below, in a column of a given width.
 
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
@@ -24,8 +28,8 @@ import { wvHtmlEl } from "../lib/dom";
 import { wvSvgEl } from "../lib/svg";
 import { wvMenuItem } from "../lib/menu";
 import { wvStoreDir, wvStoreRead } from "../lib/store";
-import { WvPpRecord, WvPpRef, wvPpFold, wvPpNameAs, wvPpNameMatch, wvPpNameTextAs, wvPpShown, wvPpSplitName } from "../lib/people-record";
-import { WvLtEdge, WvLtGraph, WvLtHistory, WvLtLayout, WvLtType, wvLtCsv, wvLtHistGo, wvLtHistMove, wvLtHistNew, wvLtLayout, wvLtBranches, wvLtSiblings, wvLtWhen, wvLtPlaceLabels } from "../lib/people-tree";
+import { WvPpNameOrder, WvPpRecord, WvPpRef, wvPpFold, wvPpNameAs, wvPpNameMatch, wvPpNameTextAs, wvPpShown, wvPpSplitName } from "../lib/people-record";
+import { WvLtEdge, WvLtGraph, WvLtHistory, WvLtLayout, WvLtType, WvSlBand, WvSlOpts, wvLtCsv, wvLtHistGo, wvLtHistMove, wvLtHistNew, wvLtLayout, wvLtBranches, wvLtSiblings, wvLtWhen, wvLtPlaceLabels, wvLtSuggestLayout } from "../lib/people-tree";
 
 /** The branch colours, in the mentors' row order (hue; saturation and lightness in the CSS). */
 const BRANCH_HUES = [210, 28, 140, 290];
@@ -47,6 +51,47 @@ const CAP_UP = 6, CAP_DOWN = 8;
 const ZOOM_MIN = 0.15, ZOOM_MAX = 2.5, ZOOM_STEP = 1.2;
 const MENU_EXPORT = "wv-pp-lt-export-menu";
 const XHTML = "http://www.w3.org/1999/xhtml";
+/** The Suggested links pictures (_wvLtSuggestPicture): the tree's card, 20 px
+ *  wider for the sources and the two buttons in its foot (a foot of 186 px =
+ *  240 - 54 of padding, border, avatar and gap; two source chips and the
+ *  buttons need about 167 px -- computed from the font sizes, to be measured
+ *  on a build); rows 48 px apart -- a 10.5-px label and the bus between two
+ *  rows, where the tree's 64 px also hold its "+N" badges; at most four cards
+ *  in a row; never narrower than 168 px (the avatar, the two buttons and one
+ *  chip). At the centre's least width -- about 319 px: Zotero's 570-px tabs
+ *  deck (scss/abstracts/_variables.scss $min-width-tabs-deck) less the left
+ *  pane's 250 -- one column fits (283 px of column less the margins: a card
+ *  of 240 px, a few less beside a scrollbar); the floor is far under it. */
+const SL: Omit<WvSlOpts, "width"> = { w: CARD_W + 20, minW: 168, h: CARD_H, gx: GAP_X, gy: 48, rail: 16, maxCols: 4, label: 18 };
+
+/** One card of a Suggested links picture, as people.ts asks for it. */
+export interface WvSlCardSpec {
+    key: string;
+    band: WvSlBand;
+    /** A link a source suggested (the question asked), or one already
+     *  settled, drawn for context. */
+    state: "suggested" | "kept";
+    /** The other person: their record when Researchers holds one, else the
+     *  link's name (`value`). */
+    rec: WvPpRecord | null;
+    value: string;
+    /** The link as the tree draws one: its kind, a co-advisor, its dates. */
+    type: WvLtType;
+    co: boolean;
+    years: string;
+    /** Its kind in words where the tree has none (same lab, linked to). */
+    kind?: string;
+}
+
+/** A picture: its box, the researcher's card, the other cards by key (each
+ *  with its foot, for the caller's chips and buttons), and `place(width)`. */
+export interface WvSlPicture {
+    pic: HTMLElement;
+    self: HTMLElement;
+    cards: Map<string, { card: HTMLElement; foot: HTMLElement }>;
+    place(width: number): void;
+}
+
 /** The links of a record the tree reads, each an edge kind. */
 const UP_LINKS: Array<[string, WvLtType, boolean]> = [["link.advisor", "phd", false], ["link.coadvisor", "phd", true], ["link.postdoc", "postdoc", false]];
 
@@ -74,6 +119,10 @@ export const WV_LT_CSS = `
 .wv-pp-lt-edge[data-type="research"] { stroke-dasharray: 2 3; }
 .wv-pp-lt-edge[data-type="ra"], .wv-pp-lt-edge[data-type="other"] { stroke-dasharray: 1 4; }
 .wv-pp-lt-edge[data-co="true"] { opacity: 0.65; }
+/* The picture's own sizes stay in px while the tab follows Zotero's font size (2026-12-02, people.ts
+   _wvPeopleUIRoot): the cards are boxes of a fixed size (CARD_W x CARD_H) placed by lib/people-tree.ts, the labels
+   are placed by their measured widths, the export draws the same geometry, and the picture has its own zoom
+   (15 % to 250 %). Text that grew inside boxes that did not would spill out of them. */
 .wv-pp-lt-elabel { fill: var(--fill-secondary, GrayText); font: message-box; font-size: 10.5px; }
 .wv-pp-lt-card { position: absolute; box-sizing: border-box; display: flex; gap: 8px; padding: 7px 8px; border-radius: 8px; cursor: pointer;
   background: var(--material-background, Canvas); color: var(--fill-primary, CanvasText); border: 1px dashed var(--fill-tertiary, rgba(127,127,127,.6));
@@ -108,6 +157,34 @@ export const WV_LT_CSS = `
 .wv-pp-lt-info, .wv-pp-lt-credit { margin-top: 4px; font-size: 0.92em; color: var(--fill-secondary, GrayText); overflow-wrap: anywhere; }
 .wv-pp-lt-credit [role="link"] { color: var(--wv-link-http, LinkText); cursor: pointer; }
 .wv-pp-lt-credit [role="link"]:hover { text-decoration: underline; }
+/* The Suggested links pictures (_wvLtSuggestPicture; MJT 2026-12-02): the tree's cards and edges, one picture per
+   researcher, in the screen's column. A card's border COLOUR stays the tree's (blue: a researcher of yours; grey: a
+   name only); its STYLE says what the link is -- dashed: suggested, the question asked; solid: settled, drawn for
+   context. Only the researcher's own card is a link (it opens the page), so only it keeps the tree's pointer and
+   hover; these rules come after the tree's and out-rank them (.wv-pp-lt-card:hover is 0,2,0). */
+.wv-pp-sl-list { display: flex; flex-direction: column; min-width: 0; }
+.wv-pp-sl-group { padding: 14px 0; border-top: 1px solid var(--fill-quinary, rgba(127,127,127,.25)); }
+.wv-pp-sl-group:first-child { border-top: none; padding-top: 4px; }
+.wv-pp-sl-pic { position: relative; }
+/* A label whose date no source explains carries a tooltip: the edges' layer takes no pointer (.wv-pp-lt-edges),
+   and pointer-events is inherited, so the label asks for it back. */
+.wv-pp-sl-pic .wv-pp-lt-elabel[data-wv-lt-when="unknown"] { pointer-events: auto; }
+.wv-pp-sl-pic .wv-pp-lt-card:not([data-wv-pp-node="self"]) { cursor: default; }
+.wv-pp-sl-pic .wv-pp-lt-card:not([data-wv-pp-node="self"]):hover { border-width: 1px; padding: 7px 8px; }
+.wv-pp-sl-pic .wv-pp-lt-card[data-wv-pp-sl="suggested"] { border-style: dashed; }
+.wv-pp-sl-pic .wv-pp-lt-card[data-wv-pp-sl="kept"] { border-style: solid; }
+/* A card whose answer is being written: no second answer on it. */
+.wv-pp-sl-pic .wv-pp-lt-card[data-wv-sl-done] { opacity: 0.5; pointer-events: none; }
+/* In a card's foot: the sources, shrinking before the buttons do (a chip cut short keeps its tooltip), then Keep
+   and Reject -- the tab's icon buttons (people-table.ts .wv-pp-ract), outlined so they read as buttons at rest.
+   The chips at 11 px, Zotero's smallest text: the tab's 0.85em of the card's fixed 12 px gave 10.2 px, on clickable
+   links of a screen that has no zoom (the tree has one). In px as the card's other sizes (the note above). */
+.wv-pp-sl-pic .wv-pp-lt-foot > .wv-pp-srcs { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow: hidden; gap: 3px; }
+.wv-pp-sl-pic .wv-pp-lt-foot > .wv-pp-srcs > .wv-pp-src { flex: 0 1 auto; min-width: 1.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.wv-pp-sl-acts { flex: none; display: inline-flex; gap: 2px; margin-inline-start: auto; }
+.wv-pp-sl-acts > .wv-pp-ract { width: 22px; height: 20px; border: 1px solid var(--fill-quinary, rgba(127,127,127,.35)); box-sizing: border-box; cursor: pointer; }
+.wv-pp-sl-acts > .wv-pp-ract[data-wv-pp-do="keep"] { color: var(--accent-green, #39a845); }
+.wv-pp-sl-acts > .wv-pp-ract[data-wv-pp-do="reject"] { color: var(--accent-red, #d93425); }
 `;
 
 /** One window's tree: the page's person it is for, its history, the cards
@@ -174,6 +251,7 @@ function wvLtLabelMeasure(texts: SVGTextElement[], ys: number[]): { w: number[];
     }
     return texts.length ? { w, top, bottom } : null;
 }
+
 const yearOf = (v: any): string => { const m = /\d{4}/.exec(String(v || "")); return m ? m[0] : ""; };
 const initialsOf = (last: string, first: string): string => {
     const f = wvPpFold(first).split(" ").filter(Boolean)[0] || "";
@@ -550,16 +628,37 @@ class _PeopleLineageMixin {
                     row.style.setProperty("--wv-lt-hue", String(BRANCH_HUES[br % BRANCH_HUES.length]));
                 }
                 wvHtmlEl(doc, "span", "wv-pp-lt-siblab", wvStr("weavero-people-lt-sibs-of", { name: ctx.info(g.mentor).name }, null), row);
-                for (const k of g.siblings) {
-                    const chip = wvHtmlEl(doc, "span", "wv-pp-lt-sib", ctx.info(k).name, row);
+                const sibChip = (k: string, before: Element | null): HTMLElement => {
+                    const chip: HTMLElement = wvHtmlEl(doc, "span", "wv-pp-lt-sib", ctx.info(k).name);
+                    row.insertBefore(chip, before);
                     chip.setAttribute("role", "link");
                     chip.setAttribute("tabindex", "0");
                     chip.setAttribute("data-wv-lt-key", k);
                     const go = () => { const lp: any = live(); if (lp) lp._wvLtGo(win, k); };
                     chip.addEventListener("click", go);
-                    chip.addEventListener("keydown", (e: any) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+                    chip.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+                    return chip;
+                };
+                for (const k of g.siblings) sibChip(k, null);
+                // "N more": the button the page's other lists have (people.ts, the
+                // publications' and the Links' "N more", item D), drawing the rest
+                // in place -- the same words were dead text here (review 2026-12-02).
+                if (g.more) {
+                    const more: HTMLElement = wvHtmlEl(doc, "button", "wv-pp-vbtn wv-pp-wmore", wvStr("weavero-people-works-more", { count: g.more }, null), row);
+                    more.setAttribute("type", "button");
+                    more.setAttribute("data-wv-lt-sibmore", "true");
+                    more.addEventListener("click", () => {
+                        try {
+                            const all = wvLtSiblings(ctx.graph, focus, Infinity).find((x) => x.mentor === g.mentor);
+                            const rest = all ? all.siblings.slice(g.siblings.length) : [];
+                            let first: HTMLElement | null = null;
+                            for (const k of rest) { const c = sibChip(k, more); if (!first) first = c; }
+                            more.remove();
+                            if (first) { try { first.focus({ preventScroll: true }); } catch (er) {} }
+                        }
+                        catch (er) { Zotero.debug("[Weavero] lineage siblings more err: " + (er instanceof Error ? er.message : "")); }
+                    });
                 }
-                if (g.more) wvHtmlEl(doc, "span", "wv-pp-muted", wvStr("weavero-people-works-more", { count: g.more }, null), row);
             }
         }
         // ---- the focus's grants, the credit
@@ -581,7 +680,7 @@ class _PeopleLineageMixin {
             a.setAttribute("data-url", i.site);
             // The link's address in its tooltip (MJT 2026-11-25: "Hovering on the
             // links in the Researchers cards must show the link in the tooltip").
-            a.setAttribute("title", i.site);
+            this._wvPeopleLinkTip(a, i.site);
             a.addEventListener("click", () => { const lp: any = live(); if (lp) lp._launchURL(i.site); });
             c.appendChild(doc.createTextNode(parts.slice(1).join("") || ""));
         }
@@ -599,9 +698,11 @@ class _PeopleLineageMixin {
     /** An edge's kind and dates (lib/people-tree.ts wvLtWhen): "PhD 1960",
      *  "Postdoc 1993–1995", "Postdoc from 1993", "Postdoc until 1995", "Postdoc
      *  1995?" (a year whose end no source tells), "Co-advisor 1990"; a month or a
-     *  day when the source has it, in the interface's language. */
-    _wvLtEdgeLabel(e: WvLtEdge): string {
-        const type = wvStr("weavero-people-lt-edge", { type: e.co ? "coadvisor" : e.type }, null);
+     *  day when the source has it, in the interface's language. `kind`: the
+     *  link's kind in words, where the tree's kinds have none (the Suggested
+     *  links pictures' "Same lab", "Linked to"). */
+    _wvLtEdgeLabel(e: { type: WvLtType; co?: boolean; years?: string; end?: boolean }, kind?: string): string {
+        const type = kind || wvStr("weavero-people-lt-edge", { type: e.co ? "coadvisor" : e.type }, null);
         const w = wvLtWhen(e);
         if (w.kind === "none") return type;
         return wvStr("weavero-people-lt-when", { kind: w.kind, type, from: this._wvLtDateText(w.from), to: this._wvLtDateText(w.to) }, null);
@@ -649,42 +750,34 @@ class _PeopleLineageMixin {
         return items;
     }
 
-    /** One person's card. */
-    _wvLtCard(win: any, canvas: any, n: any, inf: WvLtInfo, ctx: WvLtCtx, focus: string): any {
-        const doc = win.document;
-        const st = views.get(win) as WvLtView;
-        const card = wvHtmlEl(doc, "div", "wv-pp-lt-card", undefined, canvas);
-        card.style.width = CARD_W + "px";
-        card.style.height = CARD_H + "px";
-        const isHome = n.key === ctx.canon("r:" + st.rec);
-        card.setAttribute("data-wv-pp-node", isHome ? "self" : (n.gen < 0 ? "advisor" : n.gen > 0 ? "student" : "focus"));
-        card.setAttribute("data-level", String(n.gen));
+    /** A person's card, the part every card of the tab shares -- the tree's
+     *  and the Suggested links pictures' (_wvLtSuggestPicture): the initials,
+     *  the name, the institution, the PhD year and, in its foot, the Academic
+     *  Family Tree's credit when the card reads it (`src`). The caller places
+     *  the card, says what it is and puts its own buttons in the foot. */
+    _wvLtCardBox(doc: Document, parent: Element, inf: WvLtInfo, src: WvAftSource | null): { card: HTMLElement; foot: HTMLElement } {
+        const card: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-lt-card", undefined, parent);
         card.setAttribute("data-people", inf.kind === "rec" ? "true" : "false");
-        card.setAttribute("data-wv-lt-key", n.key);
         if (inf.rec) card.setAttribute("data-wv-pp-person", inf.rec.id);
         if (inf.pid) card.setAttribute("data-aft-pid", inf.pid);
-        if (n.key === focus) card.setAttribute("data-focus", "true");
-        card.setAttribute("tabindex", "0");
-        card.setAttribute("role", "button");
         card.setAttribute("aria-label", inf.name);
-        card.setAttribute("title", wvStr("weavero-people-lt-card-tip", null, null));
         const av = wvHtmlEl(doc, "div", "wv-pp-lt-av", inf.initials, card);
         av.setAttribute("aria-hidden", "true");
         const body = wvHtmlEl(doc, "div", "wv-pp-lt-body", undefined, card);
         wvHtmlEl(doc, "div", "wv-pp-lt-name", inf.name, body);
         if (inf.inst) {
             const i = wvHtmlEl(doc, "div", "wv-pp-lt-inst", inf.inst, body);
-            if (inf.instTree && ctx.src) {
+            if (inf.instTree && src) {
                 i.setAttribute("data-tree", "true");
-                i.setAttribute("title", inf.inst + " — " + wvStr("weavero-people-lt-tree-inst", { source: ctx.src.info.name }, null));
+                i.setAttribute("title", inf.inst + " — " + wvStr("weavero-people-lt-tree-inst", { source: src.info.name }, null));
             }
             else i.setAttribute("title", inf.inst);
         }
         if (inf.year) wvHtmlEl(doc, "div", "wv-pp-lt-year", wvStr("weavero-people-lt-phd", { year: inf.year }, null), body);
-        const foot = wvHtmlEl(doc, "div", "wv-pp-lt-foot", undefined, body);
-        if (inf.pid && ctx.src) {
-            const i = ctx.src.info;
-            const url = ctx.src.pageUrl(inf.pid);
+        const foot: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-lt-foot", undefined, body);
+        if (inf.pid && src) {
+            const i = src.info;
+            const url = src.pageUrl(inf.pid);
             const a = wvHtmlEl(doc, "span", "wv-pp-lt-aft", i.name + " (" + i.licence + ")", foot);
             a.setAttribute("role", "link");
             a.setAttribute("data-url", url);
@@ -693,6 +786,24 @@ class _PeopleLineageMixin {
             a.setAttribute("title", url + "\n" + wvStr("weavero-people-lt-aft-tip", { source: i.name, licence: i.licence }, null));
             a.addEventListener("click", (e: any) => { e.stopPropagation(); const lp: any = live(); if (lp) lp._launchURL(url); });
         }
+        return { card, foot };
+    }
+
+    /** One person's card in the tree. */
+    _wvLtCard(win: any, canvas: any, n: any, inf: WvLtInfo, ctx: WvLtCtx, focus: string): any {
+        const doc = win.document;
+        const st = views.get(win) as WvLtView;
+        const { card, foot } = this._wvLtCardBox(doc, canvas, inf, ctx.src);
+        card.style.width = CARD_W + "px";
+        card.style.height = CARD_H + "px";
+        const isHome = n.key === ctx.canon("r:" + st.rec);
+        card.setAttribute("data-wv-pp-node", isHome ? "self" : (n.gen < 0 ? "advisor" : n.gen > 0 ? "student" : "focus"));
+        card.setAttribute("data-level", String(n.gen));
+        card.setAttribute("data-wv-lt-key", n.key);
+        if (n.key === focus) card.setAttribute("data-focus", "true");
+        card.setAttribute("tabindex", "0");
+        card.setAttribute("role", "button");
+        card.setAttribute("title", wvStr("weavero-people-lt-card-tip", null, null));
         if (inf.kind === "rec" && inf.rec && !isHome) {
             const id = inf.rec.id;
             const b = wvHtmlEl(doc, "button", "wv-pp-vbtn wv-pp-lt-open", wvStr("weavero-people-lt-open", null, null), foot);
@@ -731,6 +842,93 @@ class _PeopleLineageMixin {
         }
         card.addEventListener("click", () => { const lp: any = live(); if (lp) lp._wvLtGo(win, n.key); });
         return card;
+    }
+
+    // ---- the Suggested links pictures -------------------------------------------------
+
+    /** A card's person from Researchers' records alone: a record's own name,
+     *  institution and PhD year, else the link's name as written. The
+     *  Suggested links pictures ask about the records' own links: nothing of
+     *  the Academic Family Tree is read there, so no card owes its credit. */
+    _wvLtPlainInfo(key: string, rec: WvPpRecord | null, value: string): WvLtInfo {
+        const order: WvPpNameOrder = this._wvPeopleNameOrder("tree");
+        if (rec) {
+            const inst = wvPpShown(rec, "institution")[0];
+            const phd = wvPpShown(rec, "phd.year")[0];
+            return { key, kind: "rec", rec, pid: null, name: wvPpNameAs(rec, order) || rec.last, initials: initialsOf(rec.last, rec.first),
+                inst: inst ? String(inst.value) : "", instTree: false, year: yearOf(phd ? phd.value : "") };
+        }
+        const sp = wvPpSplitName(value);
+        return { key, kind: "name", rec: null, pid: null, name: wvPpNameTextAs(value, order) || value, initials: initialsOf(sp.last, sp.first),
+            inst: "", instTree: false, year: "", value };
+    }
+
+    /** One researcher's picture on the Suggested links screen (people.ts
+     *  _wvPeopleRenderQueue; MJT 2026-12-02): the tree's own cards
+     *  (_wvLtCardBox) and edges, laid out in a column of a given width by
+     *  lib/people-tree.ts wvLtSuggestLayout -- the mentors in rows above
+     *  `self`, the trainees in rows below, the peers beside. The cards are
+     *  built once, in the order the eye and the Tab key read them; `place`
+     *  puts them and draws the edges for a width, again whenever the column's
+     *  width changes. It writes only: the caller reads the width. */
+    _wvLtSuggestPicture(doc: Document, parent: Element, self: WvPpRecord, specs: WvSlCardSpec[]): WvSlPicture {
+        const pic: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-sl-pic", undefined, parent);
+        const svg: SVGElement = wvSvgEl(doc, "svg", { class: "wv-pp-lt-edges" }, pic);
+        svg.setAttribute("aria-hidden", "true");
+        const selfKey = "r:" + self.id;
+        const cards = new Map<string, { card: HTMLElement; foot: HTMLElement }>();
+        const labels = new Map<string, { text: string; kind: string; tip: string }>();
+        const add = (s: WvSlCardSpec) => {
+            const box = this._wvLtCardBox(doc, pic, this._wvLtPlainInfo(s.key, s.rec, s.value), null);
+            box.card.setAttribute("data-wv-pp-node", s.band === "up" ? "advisor" : s.band === "down" ? "student" : "peer");
+            box.card.setAttribute("data-wv-pp-sl", s.state);
+            cards.set(s.key, box);
+            const when = wvLtWhen(s);
+            labels.set(s.key, { text: this._wvLtEdgeLabel(s, s.kind), kind: when.kind,
+                tip: when.kind === "unknown" ? wvStr("weavero-people-lt-when-tip", { date: this._wvLtDateText(when.from) }, null) : "" });
+        };
+        for (const s of specs) if (s.band === "up") add(s);
+        const me = this._wvLtCardBox(doc, pic, this._wvLtPlainInfo(selfKey, self, ""), null);
+        me.card.setAttribute("data-wv-pp-node", "self");
+        for (const s of specs) if (s.band !== "up") add(s);
+        let placedFor = -1;
+        const place = (room: number) => {
+            const width = Math.max(0, Math.floor(room));
+            if (width === placedFor) return;
+            placedFor = width;
+            const lay = wvLtSuggestLayout(selfKey, specs, Object.assign({ width }, SL));
+            // Under the floor the picture keeps its least width and the screen scrolls.
+            pic.style.width = lay.width > width ? lay.width + "px" : "";
+            pic.style.height = lay.height + "px";
+            svg.setAttribute("width", String(lay.width));
+            svg.setAttribute("height", String(lay.height));
+            svg.setAttribute("viewBox", "0 0 " + lay.width + " " + lay.height);
+            while (svg.firstChild) svg.firstChild.remove();
+            for (const c of lay.cards) {
+                const box = c.band === "self" ? me : cards.get(c.key);
+                if (!box) continue;
+                box.card.style.left = c.x + "px";
+                box.card.style.top = c.y + "px";
+                box.card.style.width = lay.w + "px";
+                box.card.style.height = SL.h + "px";
+            }
+            const by = new Map(specs.map((s) => [s.key, s]));
+            for (const e of lay.edges) {
+                const s = by.get(e.key);
+                const lab = labels.get(e.key);
+                if (!s || !lab) continue;
+                const path: SVGElement = wvSvgEl(doc, "path", { class: "wv-pp-lt-edge", d: e.d }, svg);
+                path.setAttribute("data-type", s.type);
+                path.setAttribute("data-wv-pp-sl", s.state);
+                if (s.co) path.setAttribute("data-co", "true");
+                const t: SVGElement = wvSvgEl(doc, "text", { class: "wv-pp-lt-elabel", x: e.lx, y: e.ly }, svg);
+                t.setAttribute("data-wv-lt-when", lab.kind);
+                t.setAttribute("data-wv-sl-for", e.key);
+                t.textContent = lab.text;
+                if (lab.tip) wvSvgEl(doc, "title", {}, t).textContent = lab.tip;
+            }
+        };
+        return { pic, self: me.card, cards, place };
     }
 
     /** The view's gestures: drag to pan, Ctrl+wheel to zoom at the pointer, the

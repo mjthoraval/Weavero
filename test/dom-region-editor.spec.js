@@ -226,7 +226,7 @@ describe("Weavero — DOM-view region editor", () => {
                 "the bar must sit fully above or fully below the region, never on it");
             pv._wvRegionEditor.destroy();
         }
-        catch (e) {
+        catch (/** @type {any} */ e) {
             // Reporter prints no failure messages — self-report to the same
             // repo-local file the compat popup spec uses (2026-09-07).
             const msg = "[rendered-bar spec] " + String(e)

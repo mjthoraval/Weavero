@@ -27,8 +27,8 @@
 //     the header: "This top bar is also not needed", and of the badge alone, his pick
 //     "Accent frame + accent padlock": a 2px frame around the whole tab (gold since
 //     2026-11-18, the accent being the active side's colour; WV_TAB_DOCK_CSS), and the
-//     badge a padlock (gold and alone since 2026-11-18, WV_LOCK_GOLD_ICON; white on an
-//     accent round before). The tab's
+//     badge a padlock (gold and alone since 2026-11-18, WV_LOCK_ICON_LIGHT / _DARK;
+//     white on an accent round before). The tab's
 //     tooltip says it is locked and what a click does.
 //   - And (the same day: "For the locked tab, it would be useful to have a quick way
 //     to collapse it and [expand it]") a collapse: the locked side leaves the screen
@@ -76,7 +76,8 @@
 //     split, its ratio and its sides' own panes wait in the lock.
 //   - Unlock: the tab's menu (Unlock Tab), Separate Split View, or closing it.
 //   - The padlock is Firefox's shape since MJT asked "What is this icon?" of the
-//     side-panel glyph used first (2026-11-17); gold since 2026-11-18.
+//     side-panel glyph used first (2026-11-17); a gold outline, its gold per theme
+//     (WV_LOCK_ICON_LIGHT / _DARK).
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
@@ -85,6 +86,7 @@ import { wvIsLibraryTabID, wvMainWins } from "../lib/windows";
 import { wvL10n, wvStr } from "../lib/l10n";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvListen, wvUnlisten } from "../lib/listen";
+import { WV_LOCK_GOLD_DARK, WV_LOCK_GOLD_LIGHT, WV_LOCK_SHACKLE_COLOR } from "./constants";
 
 declare const Zotero: any;
 
@@ -94,26 +96,34 @@ declare const Zotero: any;
  *  MJT 2026-11-17, on the side-panel glyph used before ("What is this icon?"): the
  *  padlock. A padlock has no side: never mirrored. */
 const LOCK_ICON = "chrome://global/skin/icons/security.svg";
-/** The lock's padlock in its usual colours, on the tab's badge and on the menu's Lock
- *  Tab / Unlock Tab (MJT 2026-11-18: "The lock tab icon should get the usual lock
- *  colours instead of this blue", his pick "Gold padlock", and "Lock tab in the menu
- *  should get the same icon as on the locked tab"): a gold body with a darker edge and
- *  keyhole, a steel-grey shackle, as the padlock emoji -- the same in light and dark
- *  (on the tab's icon, and in a menu beside the words). LOCK_ICON's shape, not
- *  its drawing: context-fill paints one colour only. No "(", ")" or "'" in the markup:
+/** The padlock of every lock in Weavero: the locked tab's badge, Lock Tab / Unlock Tab,
+ *  and pane-lock.ts's header padlock, side-navigation marks and menu entries. An
+ *  outline -- a steel-grey shackle, a gold body outline and keyhole, no fill: lighter
+ *  beside Zotero's line icons than a filled body. Its gold per theme
+ *  (constants.ts WV_LOCK_GOLD_LIGHT / _DARK): the bright gold vanishes on a light
+ *  background at 16 px. So two icons, picked by theme at every use: MenuManager's
+ *  `icon` / `darkIcon`, `prefers-color-scheme` in the sheets. LOCK_ICON's shape, not
+ *  its drawing: context-fill paints one colour only. Drawn for 16 px, the body's
+ *  outer edges on whole pixels. Closed only (an open padlock cannot be told from it at
+ *  16 px), never mirrored (a padlock has no side). No "(", ")" or "'" left unencoded:
  *  MenuManager writes the icon into `url(...)` unquoted (menuManager.js
  *  --custom-menu-icon-light), and encodeURIComponent leaves those as they are. */
-export const WV_LOCK_GOLD_ICON = "data:image/svg+xml," + encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'
-    + '<path d="M4.75 7.5V5.25a3.25 3.25 0 0 1 6.5 0V7.5" fill="none" stroke="#8a949d" stroke-width="1.7"/>'
-    + '<rect x="2.5" y="7" width="11" height="8.25" rx="1.75" fill="#f5b30f" stroke="#a87100" stroke-width="1"/>'
-    + '<circle cx="8" cy="10.4" r="1.2" fill="#6b4600"/>'
-    + '<path d="M7.4 11h1.2v2.2H7.4z" fill="#6b4600"/>'
-    + "</svg>").replace(/'/g, "%27");
+function wvLockIcon(gold: string): string {
+    return "data:image/svg+xml," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'
+        + '<path d="M5 7.25V5.25a3 3 0 0 1 6 0v2" fill="none" stroke="' + WV_LOCK_SHACKLE_COLOR + '" stroke-width="1.5"/>'
+        + '<rect x="2.75" y="7.75" width="10.5" height="6.5" rx="1.5" fill="none" stroke="' + gold + '" stroke-width="1.5"/>'
+        + '<circle cx="8" cy="11" r="1" fill="' + gold + '"/>'
+        + "</svg>").replace(/[()']/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+/** The padlock on a light background (wvLockIcon). */
+export const WV_LOCK_ICON_LIGHT = wvLockIcon(WV_LOCK_GOLD_LIGHT);
+/** The padlock on a dark background (wvLockIcon). */
+export const WV_LOCK_ICON_DARK = wvLockIcon(WV_LOCK_GOLD_DARK);
 /** The locked tab's frame in the strip, the padlock's gold (WV_TAB_DOCK_CSS): darker on
  *  the light tab bar (3.3:1 on #f2f2f2), the padlock's own on the dark one. */
 const WV_LOCK_FRAME_LIGHT = "#b57800";
-const WV_LOCK_FRAME_DARK = "#f5b30f";
+const WV_LOCK_FRAME_DARK = WV_LOCK_GOLD_DARK;
 /** The split view's sheet (tab-split.ts STYLE_ID), which holds the rules below: the
  *  strip mark is written only while it is in the window. */
 const SPLIT_STYLE_ID = "wv-tsplit-style";
@@ -143,11 +153,11 @@ const STRIP_KEYS = ["tdock:strip:mousedown", "tdock:strip:click"];
  *    own gold.
  *  - The badge: on the corner of the tab's icon where Firefox puts a pinned tab's
  *    badges (tabs.css .tab-icon-overlay: `padding: 2px; top: -7px; inset-inline-end:
- *    -7px`, over the icon, above the title), the gold padlock (WV_LOCK_GOLD_ICON) at
- *    12px (Firefox's small badge drawings are 12px: tab-audio-playing-small.svg), alone:
- *    until trial.14 a white padlock on an accent round ("this blue"), on trial.15 on a
- *    white round ("No white background for the lock icon", MJT 2026-11-18). Its own
- *    dark edge and keyhole keep it apart from the icon under it. On the tab's icon, so
+ *    -7px`, over the icon, above the title), the gold padlock (WV_LOCK_ICON_LIGHT, and
+ *    WV_LOCK_ICON_DARK in a dark theme) at 12px (Firefox's small badge drawings are
+ *    12px: tab-audio-playing-small.svg), alone: until trial.14 a white padlock on an
+ *    accent round ("this blue"), on trial.15 on a white round ("No white background for
+ *    the lock icon", MJT 2026-11-18). On the tab's icon, so
  *    it shows on a pinned tab as on any tab; out of the layout. A ::before: the
  *    group-library badge is the icon's ::after (tabs.ts _decorateTabBar).
  *  - The tab on screen beside the locked one, when it is not the selected tab
@@ -186,8 +196,11 @@ export const WV_TAB_DOCK_CSS = `
 #tab-bar-container :is(.tab, .wv-pinned-mirror)[data-wv-tdock] .tab-icon::before {
   content: ""; position: absolute; z-index: 1; top: -7px; inset-inline-end: -7px;
   box-sizing: content-box; width: 12px; height: 12px; padding: 2px; border-radius: 50%;
-  background: url("${WV_LOCK_GOLD_ICON}") center / 12px 12px no-repeat;
+  background: url("${WV_LOCK_ICON_LIGHT}") center / 12px 12px no-repeat;
   pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+  #tab-bar-container :is(.tab, .wv-pinned-mirror)[data-wv-tdock] .tab-icon::before { background-image: url("${WV_LOCK_ICON_DARK}"); }
 }
 @media (forced-colors) {
   #tab-bar-container :is(.tab, .wv-pinned-mirror)[data-wv-tdock] { outline: 2px dashed CanvasText !important; outline-offset: -2px !important; }
@@ -770,7 +783,7 @@ class _TabSplitDockMixin {
     /** Every tab's menu entry "Lock Tab", "Unlock Tab" on the tab locked in this window
      *  (as Pin Tab / Unpin Tab; MJT 2026-11-18 "The lock menu should change to unlock,
      *  same as for pin tab" -- a checkbox until trial.14), with the lock's padlock
-     *  (WV_LOCK_GOLD_ICON, the badge's). One tab only (as the split view's own entries
+     *  (the badge's, per theme: `icon` light, `darkIcon` dark). One tab only (as the split view's own entries
      *  for one tab). One of the split view's tab-menu entries (tab-split.ts
      *  _wvTabSplitRegisterMenus), placed after them (tabs.ts _wvTabMenuOrder, key
      *  "dockLibrary"). */
@@ -782,8 +795,8 @@ class _TabSplitDockMixin {
             menuType: "menuitem",
             l10nID: "weavero-menu-lock-tab",
             l10nArgs: JSON.stringify({ action: "lock" }),
-            icon: WV_LOCK_GOLD_ICON,
-            darkIcon: WV_LOCK_GOLD_ICON,
+            icon: WV_LOCK_ICON_LIGHT,
+            darkIcon: WV_LOCK_ICON_DARK,
             onShowing: (_ev: any, ctx: any) => {
                 try {
                     const win = winOf(ctx);

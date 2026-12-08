@@ -375,7 +375,7 @@ describe("Weavero — public API: openLink for every scheme (version 2)", functi
         assert.deepEqual(launched, ["mailto:someone@example.org"]);
     });
 
-    it("web links turned off in Settings, or Links & Relations off: false", async () => {
+    it("web links turned off in Settings, or Links and Relations off: false", async () => {
         await wvT.withPref("weavero.enableInlineUrls", false, async () => {
             assert.isFalse(await api.openLink("https://www.zotero.org"));
         });

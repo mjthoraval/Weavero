@@ -1,16 +1,19 @@
 // Researchers tab as Google Contacts, step 2 (design approved by MJT 2026-11-25,
 // his answers 2026-11-26): the left pane and the table of researchers.
 //   - LEFT PANE, "Views + Manage + Browse" (Google Contacts' left navigation):
-//     "+ Add a researcher"; the views with their counts -- Researchers,
-//     Followed, To check --; "Fix and manage" -- Suggested links, Duplicates,
-//     Sources disagree, Without ORCID (views over the records), Build from
-//     Followed Authors, Import from a file --; "Browse by" Institution, Country,
+//     the add button, a menu (New Researcher, Build from Followed Authors,
+//     Import from a File: the actions, MJT 2026-12-02); the views with their
+//     counts -- Researchers, Followed, To check --; "Fix and manage" --
+//     Suggested links, Duplicates, Sources disagree, Without ORCID (views
+//     over the records; views only) --; "Browse by" Institution, Country,
 //     Position, each opening to its values with their counts: a click filters
 //     the table to the value, Alt+click excludes it (the list's filters, lib/
 //     people-list.ts wvPpFilterClick); the filters on show above the table, each
-//     with its x. No list of researchers, no sort control, no funnel any more.
+//     with its x. No list of researchers, no sort control, no funnel there.
 //     No Export: Weavero has no export of the researchers yet.
-//   - THE SEARCH across the top of the centre, above the table.
+//   - THE SEARCH across the top of the centre, above the table; at its end
+//     Weavero's funnel (MJT 2026-12-02), one panel over those same filters
+//     and the tag selector's tags (the _wvPeopleRFilter* methods).
 //   - THE TABLE is Zotero's own VirtualizedTable (chrome/content/zotero/
 //     components/virtualized-table.jsx, the items list's; MJT 2026-11-26: "The
 //     column headers should work the same as the column headers in the items
@@ -20,7 +23,9 @@
 //     Widths, order, sort and the columns shown or hidden are kept in ONE pref,
 //     `weavero.people.columns` (JSON per column: width, ordinal, sortDirection,
 //     shown -- `shown` only once the user chose it). By default a column no
-//     researcher has a value in is hidden (today Country). Mounted the way
+//     researcher has a value in is hidden (today Country), and so are the
+//     columns of COL_OFF (Papers -- the total of My Library and Group
+//     Libraries, which show --, PhD advisor, Tags). Mounted the way
 //     Zotero's Locate manager mounts one (locateManager.jsx): ReactDOM.createRoot
 //     on our box, React.createElement(VirtualizedTable, props); the same API in
 //     Zotero 10 and 11 (both checked, 2026-11-26).
@@ -38,16 +43,20 @@
 
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
-import { wvHtmlEl, wvPopupHost, wvSetBoolAttr } from "../lib/dom";
+import { winOf, wvHtmlEl, wvPopupHost, wvSetBoolAttr } from "../lib/dom";
+import { wvOutsideClick, wvReachableDocs } from "../lib/dismiss";
+import { wvListen, wvUnlisten } from "../lib/listen";
+import { wvFunnelStemEl } from "./constants";
 import { wvSvgEl } from "../lib/svg";
 import { wvMenuItem } from "../lib/menu";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { WvPpRecord, wvPpCountryName, wvPpDisplayName, wvPpNameAs } from "../lib/people-record";
 import {
-    WV_PP_MENUS, WV_PP_TOGGLES, WV_PP_TABLE_COLS, WvPpFilters,
-    wvPpDuplicates, wvPpFilterValueState, wvPpFiltersCount, wvPpFiltersParse, wvPpInitials, wvPpLinkQueue, wvPpListFilter, wvPpMenuValues, wvPpTableSort,
+    WV_PP_MENUS, WV_PP_TOGGLES, WV_PP_TABLE_COLS, WvPpFilters, WvPpFilterSet, WvPpInfo, WvPpLibStat, WvPpMenu,
+    wvPpAdvisorName, wvPpAdvisorText, wvPpColsOrder, wvPpDuplicates, wvPpFilterValueState, wvPpFiltersCount, wvPpFiltersParse, wvPpInitials, wvPpLinkQueue, wvPpListFilter, wvPpMenuValues, wvPpTableSort,
+    wvPpEm, wvPpRowHeight, wvPpToggleHolds,
 } from "../lib/people-list";
-import { wvPpTagFilter, wvPpTagsOf } from "../lib/people-tags";
+import { wvPpTagCounts, wvPpTagFilter, wvPpTagsOf } from "../lib/people-tags";
 
 declare const Zotero: any;
 
@@ -60,6 +69,33 @@ const PREF_COLS = "weavero.people.columns";
 const MENU_COLS = "wv-pp-colmenu";
 const MENU_ROW = "wv-pp-rowmenu";
 const MENU_MERGE = "wv-pp-mergemenu";
+/** The menu of the left pane's add button: New Researcher, the two builds. */
+const MENU_ADD = "wv-pp-addmenu";
+const ADD_BTN_ID = "wv-pp-add";
+/** When each window's add menu last closed (performance.now()), and how long
+ *  after it a press on the button is taken as the press that closed it: Gecko
+ *  rolls a menu up at a press outside it before the page hears that press, so
+ *  the press on the button would open the menu it has just closed. 50 ms: no
+ *  second press of a hand comes that soon. */
+const addMenuHidden = new WeakMap<Window, number>();
+const ADD_REOPEN_MS = 50;
+/** What this file calls on a XUL menupopup. */
+type XulPopup = XULElement & {
+    state: string;
+    openPopup(anchor: Element | null, position: string, x: number, y: number, isContextMenu: boolean, attributesOverride: boolean): void;
+    hidePopup(): void;
+    moveToAnchor(anchor: Element | null, position: string, x: number, y: number): void;
+};
+/** The funnel at the end of the search, and its panel (the frame of the
+ *  publications' funnel popup: people.ts FP). */
+const RFUNNEL_ID = "wv-pp-rfunnel";
+export const WV_PP_RFILTER_ID = "wv-pp-rfilter-popup";
+/** The open panel's Escape on its window (wvListen key, per open). */
+const RFILTER_ESC_KEY = "lazy:pp-rfilter-esc";
+/** What the funnel reads of a view: the list's filters and the tag selector's tags. */
+interface RFilterView { ff?: WvPpFilters; tagSel?: string[] }
+/** The panel, with what its opening hangs on it. */
+type RFilterPanel = HTMLElement & { _wvAnchor?: Element | null; _wvDismissOff?: (() => void) | null };
 /** The views of the left pane, in its order: a view of the table (all,
  *  followed, check; conflict, noOrcid over every researcher), or a screen of
  *  its own (queue, dupes). */
@@ -68,9 +104,19 @@ const NAV_FIX = ["conflict", "noOrcid"] as const;
 const BROWSE = ["institution", "country", "position"] as const;
 /** The 8-px chevron of Zotero's menus and of the list's chips. */
 const CHEVRON_PATH = "M0 2.70711L4 6.70711L8 2.70711L7.29289 2L4 5.29289L0.707107 2L0 2.70711Z";
-const COL_FLEX: Record<string, number> = { name: 3, institution: 3, country: 1.5, papers: 1.5, phd: 1, tags: 2 };
-/** The columns hidden until the user shows them (the column menu). */
-const COL_OFF = new Set(["tags"]);
+/** Each column's share of the table's width. The two parts of Papers take the
+ *  share the total has: at 1 their titles were cut in a table under about
+ *  1100 px ("Group Librar…"; computed from the shares, review 2026-12-02). */
+const COL_FLEX: Record<string, number> = { name: 3, disagree: 5, institution: 3, country: 1.5, papersMine: 1.5, papersGroups: 1.5, papers: 1.5, phd: 1, advisor: 2, tags: 2 };
+/** The columns hidden until the user shows them (the column menu). Papers,
+ *  the total, since its two parts show (MJT 2026-12-02: "split into My
+ *  Library and Group Libraries"); the advisor ("as possible column"). */
+const COL_OFF = new Set(["papers", "advisor", "tags", "disagree"]);
+/** The column a view shows by itself: Disagreement in "Sources disagree" (MJT
+ *  2026-12-02) -- off elsewhere like the others above, until the user shows it. */
+const COL_OF_FIX: Record<string, string> = { conflict: "disagree" };
+/** The count columns: a first click on their title sorts the most first. */
+const COL_COUNT = new Set(["papersMine", "papersGroups", "papers"]);
 
 /** Each main window's table: our box (kept across the tab's redraws, so the
  *  table keeps its scroll and is not mounted again), React's root, the
@@ -85,6 +131,11 @@ interface TableState {
     rows: WvPpRecord[];
     infos: Map<string, any>;
     lib: Map<string, any> | null;
+    /** The Advisor column's names (_wvPeopleAdvisorNames), read by the first
+     *  row that draws the column after a drawing of the table; null until then. */
+    advisors: Map<string, string[]> | null;
+    /** The Disagreement column's texts (_wvPeopleDisagreeTexts), read the same way. */
+    disagree: Map<string, string> | null;
     cname: (code: string) => string;
     hidden: string;
     tag: string;
@@ -105,7 +156,10 @@ export function wvPpTableDrop(win: any) {
         const doc = win && win.document;
         const sheet = doc && doc.querySelector("style." + WV_PP_TABLE_ID + "-style");
         if (sheet) sheet.remove();
-        for (const id of [MENU_COLS, MENU_ROW, MENU_MERGE]) { const p = doc && doc.getElementById(id); if (p) { try { p.hidePopup(); } catch (er) {} p.remove(); } }
+        for (const id of [MENU_COLS, MENU_ROW, MENU_MERGE, MENU_ADD]) { const p = doc && doc.getElementById(id); if (p) { try { p.hidePopup(); } catch (er) {} p.remove(); } }
+        const fp: RFilterPanel | null = doc ? doc.getElementById(WV_PP_RFILTER_ID) : null;
+        if (fp) { try { if (fp._wvDismissOff) fp._wvDismissOff(); } catch (er) {} fp.remove(); }
+        try { wvUnlisten(win, RFILTER_ESC_KEY); } catch (er) {}
     } catch (e) {}
 }
 
@@ -119,6 +173,18 @@ export function wvPpFilterValueLabel(key: string, value: string): string {
     if (key === "country" || key === "phdCountry") return wvPpCountryName(value, uiLocale()) || value;
     if (key === "birth" || key === "phd") return wvStr("weavero-people-decade", { decade: String(value) }, null);
     return value;
+}
+
+/** A value filter's values with their counts (wvPpMenuValues), and a value
+ *  chosen before that no researcher has now: it stays offered, with 0. */
+function menuValues(all: WvPpRecord[], infos: Map<string, WvPpInfo>, ff: WvPpFilters, k: WvPpMenu): Array<{ value: string; label: string; count: number }> {
+    const list = wvPpMenuValues(all, infos, k, uiLocale());
+    const not: WvPpFilterSet = ff.not || {};
+    for (const c of [...(ff[k] || []), ...(not[k] || [])]) {
+        if (list.some((x) => (x.value === "" ? c === "" : c !== "" && wvPpFilterValueState({ [k]: [x.value] } as WvPpFilters, k, c) === "in"))) continue;
+        list.splice(c === "" ? list.length : 0, 0, { value: c, label: "", count: 0 });
+    }
+    return list;
 }
 
 /** The columns' choices kept in `weavero.people.columns`, what is valid of
@@ -145,7 +211,7 @@ const colsStored = (): Record<string, any> => { try { return wvPpColsParse(Strin
 const colsSave = (o: Record<string, any>) => { try { Zotero.Prefs.set(PREF_COLS, JSON.stringify(o)); } catch (e) {} };
 
 /** The table's columns for VirtualizedTable (itemTreeColumns.js's shape):
- *  Papers starts with the most (`sortReverse`); widths persist through
+ *  the count columns start with the most (`sortReverse`); widths persist through
  *  `zoteroPersist`. A new array each time: the table builds its columns again
  *  when it gets another one. `yearW`: a four-digit year's measured width, the
  *  PhD year's floor for a drag (VirtualizedTable adds the cell's padding). */
@@ -155,7 +221,7 @@ function colDefs(yearW = 0): any[] {
         label: k === "tags" ? wvStr("weavero-people-tags", null, null) : wvStr("weavero-people-table-col", { col: k }, null),
         flex: COL_FLEX[k] || 1,
         primary: k === "name" ? true : undefined,
-        sortReverse: k === "papers" ? true : undefined,
+        sortReverse: COL_COUNT.has(k) ? true : undefined,
         minWidth: k === "name" ? 120 : k === "phd" ? Math.max(40, yearW + 1) : 40,
         zoteroPersist: ["width"],
     }));
@@ -200,6 +266,27 @@ export const WV_PP_TABLE_CSS = `
 .wv-pp-tb { flex: none; box-sizing: border-box; height: 41px; min-height: 41px; margin: 0; padding: 0 8px; min-width: 1px; display: flex; align-items: center; }
 .wv-pp-tbrow { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; gap: 0; }
 .wv-pp-tbrow > toolbarbutton { width: 28px; height: 28px; padding: 0 4px; margin: 0; }
+/* A menu button: Zotero's 40 px (_toolbar.scss toolbarbutton[type="menu"]), which Zotero 10 gives by id only. */
+.wv-pp-tbrow > toolbarbutton[type="menu"] { min-width: 0; width: 40px; }
+/* The funnel at the end of the search (MJT 2026-12-02): Weavero's toolbar funnel, as the items toolbar's and the
+   collections toolbar's draw it (constants.ts #wv-filter-tb-button, coll-funnel.ts CF_CSS) -- Zotero's 16-px
+   filter.svg at 16 px, the amber stem over it (wvFunnelStemEl), the 8-px arrow beside it (Zotero's
+   .toolbarbutton-menu-dropmarker: chevron-6.svg): 2 + 16 + 8 + 2 = 28 px; the accent dot on the icon's top corner
+   while a filter is on (icon 2..18 x 6..22: the dot at 14 / 5, as the collections funnel's). Hover, pressed and
+   open are Zotero's toolbarbutton rules. The doubled class: Zotero 11 gives every button of a .zotero-items-toolbar
+   4 px of side padding by a rule with an id in it (_toolbar.scss), which would leave the arrow no room. */
+.wv-pp-rfunnel, :is(#zotero-items-toolbar, .zotero-items-toolbar) toolbarbutton.wv-pp-rfunnel.wv-pp-rfunnel {
+  position: relative; flex: none; width: 28px; min-width: 28px; height: 28px; padding: 0 2px; justify-content: flex-start; align-items: center;
+  -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; fill: currentColor; }
+.wv-pp-rfunnel > .toolbarbutton-icon, .wv-pp-rfunnel > .wv-filter-stem { flex: none; }
+.wv-pp-rfunnel > .toolbarbutton-menu-dropmarker { position: static; margin: 0; flex: none; }
+.wv-pp-rfunnel > .wv-pp-rfunnel-dot { display: none; position: absolute; top: 5px; inset-inline-start: 14px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--color-accent, #4072e5); pointer-events: none; }
+.wv-pp-rfunnel.wv-pp-rfunnel-active > .wv-pp-rfunnel-dot { display: block; }
+/* The panel holds the focus at its opening (Escape, then Tab into its tiles): no ring around the whole panel. */
+#wv-pp-rfilter-popup:focus { outline: none; }
+.wv-pp-side > .wv-pp-build { flex: none; padding: 0 16px 4px; }
+.wv-pp-build[hidden] { display: none; }
 .wv-pp-sidetb { background: var(--material-sidepane, transparent); }
 .wv-pp-tabletb { background: var(--material-toolbar, transparent); border-bottom: var(--material-panedivider, 1px solid rgba(127,127,127,.3)); margin: -12px -18px 8px; }
 .wv-pp-tabletb > .wv-pp-tbrow { margin-inline-start: -4px; }
@@ -211,6 +298,9 @@ export const WV_PP_TABLE_CSS = `
 .wv-pp-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 6px 12px; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }
 .wv-pp-navitem { appearance: none; font: inherit; color: inherit; background: transparent; border: none; margin: 0; display: flex; align-items: center; gap: 6px;
   padding: 4px 10px; border-radius: 14px; text-align: start; cursor: default; min-width: 0; }
+/* Comfortable density: 6 px more per row, as Zotero's own rows take (virtualized-table.jsx _getRowHeight, 11 px
+   against 5); the attribute is on the tab's box (people.ts _wvPeopleUIRoot). */
+[zoteroUIDensity="comfortable"] .wv-pp-navitem { padding-block: 7px; }
 .wv-pp-navitem:hover { background: var(--fill-quinary, rgba(127,127,127,.15)); }
 .wv-pp-navitem:disabled { opacity: 0.5; }
 .wv-pp-navitem[aria-current="true"] { background: color-mix(in srgb, var(--color-accent, #4072e5) 22%, transparent); font-weight: 600; }
@@ -249,7 +339,7 @@ export const WV_PP_TABLE_CSS = `
 .wv-pp-table .row.selected { --wv-pp-rowbg: var(--color-accent, #4072e5); }
 .wv-pp-table .virtualized-table:not(:focus-within) .row.selected { --wv-pp-rowbg: var(--color-quarternary-on-sidepane, rgba(127,127,127,.3)); }
 .wv-pp-table .cell { font-variant-numeric: tabular-nums; text-align: start; }
-.wv-pp-lead { position: relative; flex: none; width: 26px; height: 26px; margin-inline-end: 8px; display: inline-flex; align-items: center; justify-content: center; }
+.wv-pp-lead { position: relative; flex: none; width: ${wvPpEm(26)}; height: ${wvPpEm(26)}; margin-inline-end: 8px; display: inline-flex; align-items: center; justify-content: center; }
 .wv-pp-lead > .wv-pp-rowcheck { display: none; margin: 0; }
 .wv-pp-table .row:hover .wv-pp-lead > .wv-pp-avatar, .wv-pp-table .row.wv-pp-checked .wv-pp-lead > .wv-pp-avatar, .wv-pp-checking .wv-pp-lead > .wv-pp-avatar { display: none; }
 .wv-pp-table .row:hover .wv-pp-lead > .wv-pp-rowcheck, .wv-pp-table .row.wv-pp-checked .wv-pp-lead > .wv-pp-rowcheck, .wv-pp-checking .wv-pp-lead > .wv-pp-rowcheck { display: inline-block; }
@@ -313,15 +403,54 @@ class _PeopleTableMixin {
         // profiles of that name to pick from, the network only on this click.
         const tb = wvHtmlEl(doc, "div", "toolbar wv-pp-tb wv-pp-sidetb", undefined, side);
         const row = wvHtmlEl(doc, "div", "zotero-collections-toolbar wv-pp-tbrow", undefined, tb);
-        const addR = doc.createXULElement("toolbarbutton");
+        // A menu button, drawn as Zotero's New Item (elements/libraryView.js
+        // zotero-tb-add: type="menu", wantdropmarker -- with no child of its own
+        // the button draws its icon and arrow itself). MJT 2026-12-02: the two
+        // actions were entries of the views list, "at the same level and same
+        // design as the other lines", and took wrong clicks; the list holds
+        // views only, the actions are this menu's. The menu is NOT the
+        // button's child: this toolbar is made again at every redraw of the
+        // tab (_wvPeopleAddMenuOpen).
+        const addR = doc.createXULElement("toolbarbutton") as XULElement;
+        addR.id = ADD_BTN_ID;
         addR.className = "zotero-tb-button wv-pp-tb-add";
+        addR.setAttribute("type", "menu");
+        addR.setAttribute("wantdropmarker", "true");
         addR.setAttribute("tabindex", "-1");
         addR.setAttribute("data-wv-pp-act", "add-researcher");
-        const addTip = wvStr("weavero-people-add-researcher", null, null);
-        addR.setAttribute("tooltiptext", addTip);
-        addR.setAttribute("aria-label", addTip);
-        addR.addEventListener("command", () => { const lp: any = live(); if (lp) lp._wvPeopleAddByName(win).catch((e: any) => Zotero.debug("[Weavero] people add err: " + e)); });
+        addR.setAttribute("aria-haspopup", "menu");
+        addR.setAttribute("aria-label", wvStr("weavero-people-add-researcher", null, null));
+        // A menu button opens at the press, as Zotero's; no child menu, so the
+        // press is ours to act on.
+        addR.addEventListener("mousedown", (e: MouseEvent) => {
+            if (e.button !== 0) return;
+            const lp = live();
+            if (lp) lp._wvPeopleAddMenuPress(win, e.timeStamp);
+        });
+        addR.addEventListener("keydown", (e: KeyboardEvent) => {
+            if (e.key !== "Enter" && e.key !== " " && e.key !== "ArrowDown") return;
+            e.preventDefault();
+            const lp = live();
+            if (lp) lp._wvPeopleAddMenuOpen(win);
+        });
         row.appendChild(addR);
+        this._wvPeopleAddMenuSync(win, addR);
+        // A build's progress and its Stop, then its result: under the button
+        // that started it, not among the views.
+        const st = P._wvPpBuild;
+        const running = !!(st && st.running);
+        const bline = wvHtmlEl(doc, "div", "wv-pp-build", undefined, side);
+        if (running) {
+            const s = wvHtmlEl(doc, "button", "wv-pp-btn", wvStr("weavero-people-build-stop", null, null), bline);
+            s.setAttribute("type", "button");
+            s.setAttribute("data-wv-pp-act", "build-stop");
+            s.addEventListener("click", () => { const lp: any = live(); if (lp) lp._wvPeopleBuildStop(); });
+        }
+        const bs = wvHtmlEl(doc, "div", "wv-pp-buildst", undefined, bline);
+        bs.setAttribute("data-wv-pp-build", running ? "running" : (st ? "done" : "none"));
+        if (running) bs.textContent = wvStr("weavero-people-build-progress", { done: st.done, total: st.total }, null);
+        else if (P._wvPpBuildMsg) bs.textContent = P._wvPpBuildMsg;
+        else { bs.hidden = true; bline.hidden = true; }
         const nav = wvHtmlEl(doc, "div", "wv-pp-nav", undefined, side);
         nav.setAttribute("role", "navigation");
         const cur = this._wvPeopleNavKey(v);
@@ -378,28 +507,6 @@ class _PeopleTableMixin {
             const n = all.filter((r) => { const i = infos.get(r.id); return !!i && (k === "conflict" ? i.conflict : !i.orcid); }).length;
             item(manage, k, wvStr("weavero-people-nav", { view: k }, null), n, wvStr("weavero-people-filter-tip", { filter: k }, null), show(k, (vv) => { vv.view = "table"; vv.fix = k; }));
         }
-        const st = P._wvPpBuild;
-        const running = !!(st && st.running);
-        const b = item(manage, "build", wvStr("weavero-people-build", null, null), null, wvStr("weavero-people-build-tip", null, null),
-            () => { const lp: any = live(); if (lp) lp._wvPeopleBuildFromTab(win, false); });
-        b.setAttribute("data-wv-pp-act", "build");
-        b.disabled = running;
-        const bf = item(manage, "import", wvStr("weavero-people-nav", { view: "import" }, null), null, wvStr("weavero-people-build-file-tip", null, null),
-            () => { const lp: any = live(); if (lp) lp._wvPeopleBuildFromTab(win, true); });
-        bf.setAttribute("data-wv-pp-act", "build-file");
-        bf.disabled = running;
-        const bline = wvHtmlEl(doc, "div", "wv-pp-build", undefined, manage);
-        if (running) {
-            const s = wvHtmlEl(doc, "button", "wv-pp-btn", wvStr("weavero-people-build-stop", null, null), bline);
-            s.setAttribute("type", "button");
-            s.setAttribute("data-wv-pp-act", "build-stop");
-            s.addEventListener("click", () => { const lp: any = live(); if (lp) lp._wvPeopleBuildStop(); });
-        }
-        const bs = wvHtmlEl(doc, "div", "wv-pp-buildst", undefined, bline);
-        bs.setAttribute("data-wv-pp-build", running ? "running" : (st ? "done" : "none"));
-        if (running) bs.textContent = wvStr("weavero-people-build-progress", { done: st.done, total: st.total }, null);
-        else if (P._wvPpBuildMsg) bs.textContent = P._wvPpBuildMsg;
-        else bs.hidden = true;
         // Browse by: each group opens to its values, counted over every researcher.
         wvHtmlEl(doc, "div", "wv-pp-navhead", wvStr("weavero-people-nav-head", { group: "browse" }, null), nav);
         const browse = wvHtmlEl(doc, "div", "wv-pp-navgrp", undefined, nav);
@@ -417,14 +524,7 @@ class _PeopleTableMixin {
             if (!open.includes(k)) continue;
             const vals = wvHtmlEl(doc, "div", "wv-pp-bvals", undefined, browse);
             vals.setAttribute("data-wv-pp-bvals", k);
-            const list = wvPpMenuValues(all, infos, k as any, uiLocale());
-            // A value chosen before that no researcher has now stays offered (0).
-            const not: any = (ff as any).not || {};
-            for (const c of [...(((ff as any)[k] || []) as string[]), ...((not[k] || []) as string[])]) {
-                if (list.some((x) => (x.value === "" ? c === "" : c !== "" && wvPpFilterValueState({ [k]: [x.value] } as any, k as any, c) === "in"))) continue;
-                list.splice(c === "" ? list.length : 0, 0, { value: c, label: "", count: 0 });
-            }
-            for (const x of list) {
+            for (const x of menuValues(all, infos, ff, k)) {
                 const label = x.value === "" || k === "country" ? wvPpFilterValueLabel(k, x.value) : (x.label || x.value);
                 const state = wvPpFilterValueState(ff, k as any, x.value);
                 const bv = wvHtmlEl(doc, "button", "wv-pp-navitem wv-pp-bval", undefined, vals);
@@ -466,6 +566,102 @@ class _PeopleTableMixin {
         this._wvPeopleFilterClick(win, key, value, alt);
     }
 
+    // ---- the add button's menu --------------------------------------------------------------
+    // In the window's popup host, as the tab's other menus (_wvPeopleMenuAt),
+    // not in the button: the left toolbar is made again at every redraw of the
+    // tab -- every save, each step of a build, the library index -- and a menu
+    // that was the button's child was destroyed under the pointer (review
+    // 2026-12-02: during a build "New Researcher…", the one entry left on,
+    // closed before it was reached). Built anew at each opening; a redraw
+    // hands the open menu its new button (_wvPeopleAddMenuSync).
+
+    /** The add button of `win`'s tab, as drawn now. */
+    _wvPeopleAddBtn(win: Window): XULElement | null {
+        const r: Element | null = this._wvPeopleRootOf(win);
+        return r ? r.querySelector<XULElement>("#" + ADD_BTN_ID) : null;
+    }
+
+    /** The add button as its menu is: pressed while it is open (Zotero's
+     *  toolbarbutton[open="true"]), its tooltip set aside then. */
+    _wvPeopleAddBtnMark(b: Element, open: boolean) {
+        if (open) {
+            b.setAttribute("open", "true");
+            b.setAttribute("aria-expanded", "true");
+            b.removeAttribute("tooltiptext");
+        }
+        else {
+            b.removeAttribute("open");
+            b.setAttribute("aria-expanded", "false");
+            b.setAttribute("tooltiptext", wvStr("weavero-people-add-researcher", null, null));
+        }
+    }
+
+    /** The menu opened under the add button: New Researcher…, then the two
+     *  builds, off while one runs. */
+    _wvPeopleAddMenuOpen(win: Window): XulPopup | null {
+        try {
+            const doc = win.document;
+            const anchor = this._wvPeopleAddBtn(win);
+            if (!anchor) return null;
+            const old = doc.getElementById(MENU_ADD) as unknown as XulPopup | null;
+            if (old) { try { old.hidePopup(); } catch (e) {} old.remove(); }
+            const pop = doc.createXULElement("menupopup") as unknown as XulPopup;
+            pop.id = MENU_ADD;
+            pop.setAttribute("data-wv-tag", String(this._wvWireTag()));
+            const building = !!(this._wvPpBuild && this._wvPpBuild.running);
+            const item = (act: string, tip: string, off: boolean, fn: (lp: ReturnType<typeof live>) => void) => wvMenuItem(doc, {
+                l10n: { id: "weavero-people-add-menu", args: { act } },
+                attrs: { id: "wv-pp-add-" + act, "data-wv-pp-add": act, tooltiptext: tip },
+                disabled: off,
+                onCommand: () => { const lp = live(); if (lp) fn(lp); },
+            }, pop);
+            item("new", wvStr("weavero-people-add-researcher-tip", null, null), false, (lp) => { lp._wvPeopleAddByName(win).catch((e: unknown) => Zotero.debug("[Weavero] people add err: " + (e instanceof Error ? e.message : ""))); });
+            item("build", wvStr("weavero-people-build-tip", null, null), building, (lp) => { lp._wvPeopleBuildFromTab(win, false); });
+            item("file", wvStr("weavero-people-build-file-tip", null, null), building, (lp) => { lp._wvPeopleBuildFromTab(win, true); });
+            wvPopupHost(doc).appendChild(pop);
+            // popuphidden bubbles: this menu's own only.
+            pop.addEventListener("popuphidden", (e: Event) => {
+                if (e.target !== pop) return;
+                addMenuHidden.set(win, win.performance.now());
+                try { pop.remove(); } catch (er) {}
+                // Not when a newer menu took this one's place.
+                if (doc.getElementById(MENU_ADD)) return;
+                const lp = live();
+                const b: Element | null = lp ? lp._wvPeopleAddBtn(win) : null;
+                if (lp && b) lp._wvPeopleAddBtnMark(b, false);
+            });
+            this._wvPeopleAddBtnMark(anchor, true);
+            pop.openPopup(anchor, "after_start", 0, 0, false, false);
+            return pop;
+        }
+        catch (e) { Zotero.debug("[Weavero] people add menu err: " + (e instanceof Error ? e.message : "")); return null; }
+    }
+
+    /** A press on the add button, at `at` (the event's timeStamp): the menu
+     *  opens; while it is open the press closes it -- and so does the press
+     *  whose own roll-up has just closed it (ADD_REOPEN_MS). */
+    _wvPeopleAddMenuPress(win: Window, at: number) {
+        const pop = win.document.getElementById(MENU_ADD) as unknown as XulPopup | null;
+        if (pop && pop.state !== "closed") { try { pop.hidePopup(); } catch (e) {} return; }
+        const hidden = addMenuHidden.get(win);
+        if (hidden != null && at <= hidden + ADD_REOPEN_MS) return;
+        this._wvPeopleAddMenuOpen(win);
+    }
+
+    /** The add button just drawn (`btn`): its tooltip; with the menu open
+     *  across the redraw, pressed and the menu's anchor (Zotero moves a panel
+     *  to a new anchor the same way: integration/citationDialog/
+     *  popupHandler.mjs). With the left pane collapsed there is no button to
+     *  hang on: the menu closes. */
+    _wvPeopleAddMenuSync(win: Window, btn: XULElement) {
+        const pop = win.document.getElementById(MENU_ADD) as unknown as XulPopup | null;
+        const open = !!pop && (pop.state === "open" || pop.state === "showing");
+        if (!pop || !open) { this._wvPeopleAddBtnMark(btn, false); return; }
+        if (this._wvPeoplePaneState(win).s) { this._wvPeopleAddBtnMark(btn, false); try { pop.hidePopup(); } catch (e) {} return; }
+        this._wvPeopleAddBtnMark(btn, true);
+        try { pop.moveToAnchor(btn, "after_start", 0, 0); } catch (e) {}
+    }
+
     // ---- the centre: search, filters on, the bar of the checked rows, the table ---------
 
     /** The rows the table shows for `win`'s view: its view, the search, the
@@ -483,7 +679,41 @@ class _PeopleTableMixin {
         const cname = (code: string) => { try { return wvPpCountryName(code, locale) || code; } catch (e) { return code; } };
         // The tag selector's tags too, all of them (people-tags.ts).
         const listed = wvPpTagFilter(wvPpListFilter(all, infos, { show: fix ? "all" : v.filter, q: v.q, filters: ff }, lib), v.tagSel || []);
-        return wvPpTableSort(listed, infos, s.col, s.dir, lib, cname);
+        const sorted: WvPpRecord[] = wvPpTableSort(listed, infos, s.col, s.dir, lib, cname, s.col === "advisor" ? this._wvPeopleAdvisorNames() : null,
+            s.col === "disagree" ? this._wvPeopleDisagreeTexts() : null);
+        // The You record (citing.ts) first under every sort, as Zotero keeps My
+        // Library first; a search or filter that leaves it out still hides it.
+        const me = sorted.findIndex((r) => r.self === true);
+        if (me > 0) sorted.unshift(sorted.splice(me, 1)[0]);
+        return sorted;
+    }
+
+    /** Each researcher's PhD advisors, then co-advisors, as the Advisor column
+     *  writes them (people.ts _wvPeopleAdvisorsOf: the shown links), all in the
+     *  list's name order: one who is in Researchers by the record's name,
+     *  another by the link's value split into last and first names (lib
+     *  wvPpAdvisorName). Only the researchers with one. Worked out when the column shows
+     *  or sorts, then kept until a record or the name order changes
+     *  (_wvPeopleInfos hands out a new map then): finding each link's record
+     *  reads every researcher, never done per row drawn. */
+    _wvPeopleAdvisorNames(): Map<string, string[]> {
+        const infos: Map<string, WvPpInfo> = this._wvPeopleInfos();
+        const order = this._wvPeopleNameOrder("list");
+        const memo: { infos: Map<string, WvPpInfo>; order: string; names: Map<string, string[]> } | null = this._wvPpAdvMemo;
+        if (memo && memo.infos === infos && memo.order === order) return memo.names;
+        const names = new Map<string, string[]>();
+        for (const r of this._wvPeopleAllSync() as WvPpRecord[]) {
+            const i = infos.get(r.id);
+            if (!i || !i.advisor) continue;
+            const list: string[] = [];
+            for (const a of this._wvPeopleAdvisorsOf(r) as Array<{ name: string; id: string | null }>) {
+                const t: WvPpRecord | null = a.id ? this._wvPeopleGetRec(a.id) : null;
+                list.push(wvPpAdvisorName(t, a.name, order));
+            }
+            if (list.length) names.set(r.id, list);
+        }
+        this._wvPpAdvMemo = { infos, order, names };
+        return names;
     }
 
     /** Spec hooks: the table's records and names, in its order, as the view
@@ -524,6 +754,9 @@ class _PeopleTableMixin {
         const onSearch = () => { if (!q.isConnected) return; const lp: any = live(); const vv = lp && lp._wvPeopleViewOf(win); if (!lp || !vv) return; const val = String(q.value || ""); if (val === (vv.q || "")) return; vv.q = val; lp._wvPeopleTabRender(win); };
         q.addEventListener("input", onSearch);
         q.addEventListener("command", onSearch);
+        // The funnel right after the field, as the items toolbar has Weavero's
+        // after Zotero's quick search (MJT 2026-12-02).
+        row.appendChild(this._wvPeopleRFunnelBtn(win, v));
         if (!all.length) { this._wvPeopleTableDetach(win); wvHtmlEl(doc, "div", "wv-pp-hint", wvStr("weavero-people-list-empty", null, null), main); return; }
         this._wvPeopleRenderActive(win, main, v);
         const rows = this._wvPeopleTableRows(win);
@@ -540,13 +773,15 @@ class _PeopleTableMixin {
         const fresh = !st;
         if (!st) {
             const host = wvHtmlEl(doc, "div", "wv-pp-table");
-            st = { host, root: null, tree: null, React: null, VT: null, rows: [], infos: new Map(), lib: null, cname: (c: string) => c, hidden: "", tag, yearW: 0 };
+            st = { host, root: null, tree: null, React: null, VT: null, rows: [], infos: new Map(), lib: null, advisors: null, disagree: null, cname: (c: string) => c, hidden: "", tag, yearW: 0 };
             tables.set(win, st);
         }
         const locale = uiLocale();
         st.rows = rows;
         st.infos = this._wvPeopleInfos();
         st.lib = this._wvPeopleLibStats();
+        st.advisors = null;
+        st.disagree = null;
         st.cname = (code: string) => { try { return wvPpCountryName(code, locale) || code; } catch (e) { return code; } };
         // Our box goes back into the new centre: its scroll is the list's own
         // (WindowedList keeps it), given back to the box a re-insertion reset.
@@ -554,7 +789,7 @@ class _PeopleTableMixin {
         st.host.classList.toggle("wv-pp-checking", v.checked.size > 0);
         // The PhD year's floor, measured again at each drawing (in the font of now).
         st.yearW = this._wvPeopleYearMin(win, st) || st.yearW;
-        const hidden = this._wvPeopleColHiddenKey();
+        const hidden = this._wvPeopleColHiddenKey(win);
         if (fresh) { st.hidden = hidden; this._wvPeopleTableMount(win, st, main); return; }
         try {
             const tree = st.tree;
@@ -646,24 +881,27 @@ class _PeopleTableMixin {
                 multiSelect: false,
                 columns: colDefs(st.yearW),
                 containerWidth: width > 100 ? width : undefined,
-                disableFontSizeScaling: true,
+                // No `disableFontSizeScaling`: with it VirtualizedTable's updateFontSize()
+                // refuses to take a new row height (virtualized-table.jsx), and View >
+                // Font Size left the rows as they were. The height is ours either way.
                 linesPerRow: 1.6,
-                // The avatar's 26 px with Zotero's row padding.
-                getRowHeight: (vt: any) => Math.max(30, Math.round((Number(vt && vt._renderedTextHeight) || 16) + 14)),
+                // The avatar's room with Zotero's row padding, at Zotero's font size
+                // and density (lib/people-list.ts wvPpRowHeight; 30 px at the defaults).
+                getRowHeight: (vt: { _renderedTextHeight?: number } | null) => wvPpRowHeight(Number(vt && vt._renderedTextHeight) || 16, Zotero.Prefs.get("fontSize"), Zotero.Prefs.get("uiDensity")),
                 getRowCount: () => { const s = tables.get(win); return s ? s.rows.length : 0; },
                 renderItem: (index: number, selection: any, oldDiv: any, columns: any[]) => {
                     const lp: any = live();
                     return lp ? lp._wvPeopleTableRow(win, index, selection, oldDiv, columns) : (oldDiv || win.document.createElement("div"));
                 },
                 getRowString: (index: number) => { const s = tables.get(win); const r = s && s.rows[index]; return r ? String(r.last || "") : ""; },
-                getColumnPrefs: () => { const lp: any = live(); return lp ? lp._wvPeopleColPrefs() : {}; },
+                getColumnPrefs: () => { const lp: any = live(); return lp ? lp._wvPeopleColPrefs(win) : {}; },
                 storeColumnPrefs: (prefs: any) => { const lp: any = live(); if (lp) lp._wvPeopleColStore(prefs); },
                 onColumnSort: (index: number, dir: number) => { const lp: any = live(); if (lp) lp._wvPeopleColSort(win, index, dir); },
                 onColumnPickerMenu: (e: any) => { const lp: any = live(); if (lp) lp._wvPeopleColMenu(win, e); },
                 onActivate: (e: any, indices: number[]) => {
                     const lp: any = live(); const s = tables.get(win);
                     const r = s && indices && indices.length ? s.rows[indices[0]] : null;
-                    if (lp && r) lp._wvPeopleTableOpen(win, r.id, false);
+                    if (lp && r) lp._wvPeopleRowActivate(win, r.id, e);
                 },
                 onItemContextMenu: (e: any, x: number, y: number, index: number) => {
                     const lp: any = live(); const s = tables.get(win);
@@ -679,6 +917,18 @@ class _PeopleTableMixin {
             root.render(React.createElement(VT, props));
         }
         catch (e) { Zotero.debug("[Weavero] people table mount err: " + e); }
+    }
+
+    /** Zotero's font size or density changed (the tab's box heard
+     *  "UIPropertiesChanged", people.ts _wvPeopleUIRoot): the table takes its
+     *  row height again, as Zotero's trees do at that event (elements/
+     *  libraryView.js initUIProperties -> libraryTree.js updateFontSize). */
+    _wvPeopleTableFontSize(win: Window) {
+        try {
+            const st = tables.get(win);
+            if (st && st.tree && typeof st.tree.updateFontSize === "function") st.tree.updateFontSize();
+        }
+        catch (e) {}
     }
 
     /** One row (VirtualizedTable's renderItem): the cells of the columns shown,
@@ -727,7 +977,12 @@ class _PeopleTableMixin {
                         try { e.stopPropagation(); } catch (er) {}
                         const lp: any = live(); if (lp) lp._wvPeopleCheck(win, rid, e && e.shiftKey ? "range" : "toggle");
                     });
-                    wvHtmlEl(doc, "span", "cell-text wv-pp-tnametext", name, cell);
+                    const nt = wvHtmlEl(doc, "span", "cell-text wv-pp-tnametext", rec.self ? wvStr("weavero-citing-you", { name }, null) : name, cell);
+                    // The You record with citing works not seen yet: bold, as Zotero's
+                    // unread feed items, their count in the tooltip (citing.ts).
+                    const nNew = rec.self ? this._wvCitingNewCount(rec.id) : 0;
+                    div.classList.toggle("wv-pp-unread", nNew > 0);
+                    if (nNew > 0) nt.setAttribute("title", wvStr("weavero-citing-new-tip", { count: nNew }, null));
                     // Its coloured tags' dots, as the items list's swatches (people-tags.ts).
                     this._wvPeopleTagDots(doc, cell, rec);
                     break;
@@ -736,6 +991,28 @@ class _PeopleTableMixin {
                 case "institution": cell.textContent = (info && info.institution) || ""; break;
                 case "country": cell.textContent = info && info.country ? st.cname(info.country) : ""; break;
                 case "papers": cell.classList.add("wv-pp-tnum"); cell.textContent = stat && stat.n ? String(stat.n) : ""; break;
+                case "papersMine": cell.classList.add("wv-pp-tnum"); cell.textContent = stat && stat.mine ? String(stat.mine) : ""; break;
+                case "papersGroups": cell.classList.add("wv-pp-tnum"); cell.textContent = stat && stat.groups ? String(stat.groups) : ""; break;
+                // Plain text: a click on it is the row's. The names are read once per drawing of the table, not per row.
+                case "advisor": {
+                    if (!st.advisors) st.advisors = this._wvPeopleAdvisorNames();
+                    cell.textContent = wvPpAdvisorText(st.advisors.get(rec.id) || []);
+                    break;
+                }
+                // Where the sources disagree: each fact, its values and their sources
+                // (read once per drawing of the table). The row's double-click or
+                // Enter opens the page there (_wvPeopleRowActivate); the whole text
+                // in its tooltip.
+                case "disagree": {
+                    if (!st.disagree) st.disagree = this._wvPeopleDisagreeTexts() as Map<string, string>;
+                    const t = st.disagree.get(rec.id) || "";
+                    cell.textContent = t;
+                    if (t) {
+                        cell.setAttribute("data-wv-pp-dis", "true");
+                        cell.setAttribute("title", t);
+                    }
+                    break;
+                }
                 // A year as text (a number would be grouped: "2,013").
                 case "phd": cell.classList.add("wv-pp-tnum"); cell.textContent = info && info.phdYear ? String(info.phdYear) : ""; break;
             }
@@ -787,6 +1064,8 @@ class _PeopleTableMixin {
                 // Either accelerator, as Zotero's trees take a Ctrl- or Cmd-click (lib/keys.ts).
                 if (wvAccelAny(e)) lp._wvPeopleCheck(win, id, "toggle");
                 else if (e.shiftKey) lp._wvPeopleCheck(win, id, "range");
+                // Nothing more at a plain click, on a Disagreement cell either: the
+                // page opens at the row's activation (_wvPeopleRowActivate).
             }
             catch (er) { Zotero.debug("[Weavero] people row click err: " + er); }
         });
@@ -815,6 +1094,23 @@ class _PeopleTableMixin {
         }
         catch (er) {}
         return true;
+    }
+
+    /** A row activated (VirtualizedTable's onActivate: a double-click, Enter):
+     *  the researcher's page. In "Sources disagree", and from a Disagreement
+     *  cell in any view, the page where the disagreement is -- its edit mode,
+     *  at the first conflict mark (people.ts _wvPeopleDisagreeOpen). Never at
+     *  a single click: the page replaces the table at once, and the second
+     *  click of a double-click on that wide cell then fell on whatever control
+     *  of the page lay under the pointer -- Keep and Reject write at a click
+     *  (review 2026-12-02). A plain click selects the row, as on every cell. */
+    _wvPeopleRowActivate(win: Window, id: string, e?: Event | null) {
+        const v: { fix?: string | null } | null = this._wvPeopleViewOf(win);
+        const t = e ? e.target as Element | null : null;
+        const onCell = !!(t && typeof t.closest === "function" && t.closest("[data-wv-pp-dis]"));
+        const texts: Map<string, string> = this._wvPeopleDisagreeTexts();
+        if (texts.has(id) && (onCell || !!(v && v.fix === "conflict"))) this._wvPeopleDisagreeOpen(win, id);
+        else this._wvPeopleTableOpen(win, id, false);
     }
 
     /** A researcher's page from the table (`edit`: with the Edit pencil on). */
@@ -989,6 +1285,8 @@ class _PeopleTableMixin {
             add(rec.followed ? "unfollow" : "follow", () => { const lp: any = live(); if (lp) lp._wvPeopleSetFlag(id, "followed", !rec.followed).catch(() => {}); });
             add(rec.check ? "checked" : "check", () => { const lp: any = live(); if (lp) lp._wvPeopleSetFlag(id, "check", !rec.check).catch(() => {}); });
             add("refresh", () => { const lp: any = live(); if (lp) lp._wvPeopleRefreshFromTab(win, id).catch(() => {}); });
+            // Citing my work (citing.ts): which record is you.
+            add(rec.self ? "notself" : "self", () => { const lp = live(); if (lp) lp._wvPeopleSetFlag(id, "self", !rec.self).catch(() => {}); });
             sep();
             add("remove", () => { const lp: any = live(); if (lp) lp._wvPeopleRemoveAsk(win, id); });
         });
@@ -1003,39 +1301,52 @@ class _PeopleTableMixin {
         return { col: "name", dir: "asc" };
     }
 
-    /** The columns no researcher has a value in (Papers only once your
-     *  libraries are counted). */
+    /** The columns no researcher has a value in (the paper counts only once
+     *  your libraries are counted). */
     _wvPeopleColEmpty(): Set<string> {
         const all: WvPpRecord[] = this._wvPeopleAllSync();
         const infos = this._wvPeopleInfos();
         const lib = this._wvPeopleLibStats();
-        const has: Record<string, boolean> = { institution: false, country: false, papers: lib == null, phd: false };
+        const has: Record<string, boolean> = { institution: false, country: false, papersMine: lib == null, papersGroups: lib == null, papers: lib == null, phd: false, advisor: false, disagree: false };
         for (const r of all) {
             const i = infos.get(r.id);
             if (i) {
+                if (i.conflict) has.disagree = true;
                 if (i.institution) has.institution = true;
                 if (i.country) has.country = true;
                 if (i.phdYear) has.phd = true;
+                if (i.advisor) has.advisor = true;
             }
             const s = lib && lib.get(r.id);
             if (s && s.n) has.papers = true;
+            if (s && s.mine) has.papersMine = true;
+            if (s && s.groups) has.papersGroups = true;
         }
         return new Set(Object.keys(has).filter((k) => !has[k]));
     }
 
     /** The columns' prefs as VirtualizedTable reads them (getColumnPrefs): the
-     *  stored widths, order and sort; hidden as the user chose, else when no
-     *  researcher has a value there. */
-    _wvPeopleColPrefs(): Record<string, any> {
+     *  stored widths and sort; an ordinal for every column (wvPpColsOrder: the
+     *  stored order, a column newer than it beside its neighbour); hidden as
+     *  the user chose, else when the column is off by default or no researcher
+     *  has a value there. A column off by default still shows while it holds
+     *  the sort (Papers sorted before it went off: no hidden column orders
+     *  the rows unasked), and so does the column of the view `win` is on
+     *  (COL_OF_FIX: Disagreement in "Sources disagree"). Without `win`: no view. */
+    _wvPeopleColPrefs(win?: Window | null): Record<string, any> {
         const s = colsStored();
         const empty = this._wvPeopleColEmpty();
+        const order = wvPpColsOrder(s);
         const out: Record<string, any> = {};
+        const view: { fix?: string | null } | null = win ? this._wvPeopleViewOf(win) : null;
+        const own = view && view.fix ? COL_OF_FIX[view.fix] || "" : "";
         let sorted = false;
         for (const k of WV_PP_TABLE_COLS) {
             const e: any = Object.assign({}, s[k] || {});
             const shown = e.shown;
             delete e.shown;
-            e.hidden = k === "name" ? false : typeof shown === "boolean" ? !shown : COL_OFF.has(k) || empty.has(k);
+            e.ordinal = order[k];
+            e.hidden = k === "name" ? false : typeof shown === "boolean" ? !shown : (COL_OFF.has(k) && !e.sortDirection && k !== own) || empty.has(k);
             if (e.sortDirection) sorted = true;
             out[k] = e;
         }
@@ -1044,8 +1355,8 @@ class _PeopleTableMixin {
     }
 
     /** Which columns are hidden now, as one string (a change rebuilds them). */
-    _wvPeopleColHiddenKey(): string {
-        const p = this._wvPeopleColPrefs();
+    _wvPeopleColHiddenKey(win?: Window | null): string {
+        const p = this._wvPeopleColPrefs(win);
         return WV_PP_TABLE_COLS.filter((k) => p[k] && p[k].hidden).join(",");
     }
 
@@ -1078,7 +1389,13 @@ class _PeopleTableMixin {
     }
 
     /** The table sorted by `key` (1 up, -1 down), kept; the rows again. Also
-     *  the specs' way in. */
+     *  the specs' way in. The sort decides which columns show too
+     *  (_wvPeopleColPrefs: a column off by default shows while it holds the
+     *  sort), so the columns are built again HERE when it changes that: a
+     *  title click has set the direction on VirtualizedTable's column before it
+     *  calls us (toggleSort), and drawing only the rows left the column the
+     *  sort came from on screen until the table's next drawing -- a keystroke
+     *  in the search, a record saved (review 2026-12-02). */
     _wvPeopleColSortSet(win: any, key: string, dir: number) {
         if (!(WV_PP_TABLE_COLS as readonly string[]).includes(key)) return;
         const s = colsStored();
@@ -1090,10 +1407,11 @@ class _PeopleTableMixin {
         st.rows = this._wvPeopleTableRows(win);
         try {
             if (st.tree) {
-                // A sort set from outside the titles: the table's columns read it again.
+                const hidden = this._wvPeopleColHiddenKey(win);
                 const cols = st.tree._getColumns();
                 const c = cols.find((x: any) => x.dataKey === key);
-                if (!c || c.sortDirection !== (dir === -1 ? -1 : 1)) st.tree._resetColumns();
+                // Also a sort set from outside the titles: the table's columns read it again.
+                if (hidden !== st.hidden || !c || c.sortDirection !== (dir === -1 ? -1 : 1)) { st.hidden = hidden; st.tree._resetColumns(); }
                 else st.tree.invalidate();
             }
         }
@@ -1106,7 +1424,7 @@ class _PeopleTableMixin {
     _wvPeopleColMenu(win: any, e: any, x?: number, y?: number): any {
         try { if (e && typeof e.preventDefault === "function") e.preventDefault(); } catch (er) {}
         const doc = win.document;
-        const prefs = this._wvPeopleColPrefs();
+        const prefs = this._wvPeopleColPrefs(win);
         const st = tables.get(win);
         let order: string[] = WV_PP_TABLE_COLS.slice();
         try { if (st && st.tree) order = st.tree._getColumns().map((c: any) => c.dataKey); } catch (er) {}
@@ -1134,7 +1452,7 @@ class _PeopleTableMixin {
     /** A column shown or hidden by the user: kept as their choice. */
     _wvPeopleColToggle(win: any, key: string) {
         if (key === "name" || !(WV_PP_TABLE_COLS as readonly string[]).includes(key)) return;
-        const hiddenNow = !!(this._wvPeopleColPrefs()[key] || {}).hidden;
+        const hiddenNow = !!(this._wvPeopleColPrefs(win)[key] || {}).hidden;
         const s = colsStored();
         (s[key] = s[key] || {}).shown = hiddenNow;
         colsSave(s);
@@ -1156,7 +1474,345 @@ class _PeopleTableMixin {
     _wvPeopleColRebuild(win: any) {
         const st = tables.get(win);
         if (!st || !st.tree) return;
-        try { st.hidden = this._wvPeopleColHiddenKey(); st.tree._resetColumns(); } catch (e) { Zotero.debug("[Weavero] people columns err: " + e); }
+        try { st.hidden = this._wvPeopleColHiddenKey(win); st.tree._resetColumns(); } catch (e) { Zotero.debug("[Weavero] people columns err: " + e); }
+    }
+
+    // ---- the funnel at the end of the search, and its panel --------------------------------
+    // MJT 2026-12-02 (an arrow on the right end of "Search researchers"): "Add
+    // Weavero funnel to filter here". ONE panel over the filters the tab has --
+    // the list's toggles and value filters (lib/people-list.ts WV_PP_TOGGLES,
+    // WV_PP_MENUS: the view's `ff`, kept in weavero.people.filters, which the
+    // left pane's Browse by and the pills above the table read too) and the tag
+    // selector's tags (the view's `tagSel`) --; no state of its own: a tile
+    // writes through the list's own _wvPeopleFilterClick / _wvPeopleTagSel, so
+    // what is chosen here shows in Browse by, and the other way round.
+    // The panel is the tab box's child, not the funnel's: the tab's root, the
+    // funnel with it, is drawn again at every change (people.ts
+    // _wvPeopleTabRender), which then hands the open panel its new funnel
+    // (_wvPeopleRFilterSync). Popup contracts (test/popups.spec.js): the host
+    // window is the funnel's own; a second click on the funnel closes; a press
+    // outside, in any window, closes (lib/dismiss.ts, wvWithin); the tab's
+    // content is no window drag area.
+
+    /** How many of the tab's filters are on: the list's, and the selected tags. */
+    _wvPeopleRFilterCount(v: RFilterView | null): number {
+        return wvPpFiltersCount((v && v.ff) || {}) + ((v && v.tagSel) || []).length;
+    }
+
+    /** Each filter that is on, as the pills above the table write it; a tag as "Tags: name". */
+    _wvPeopleRFilterTexts(v: RFilterView | null): string[] {
+        const out: string[] = [];
+        const ff: WvPpFilters = (v && v.ff) || {};
+        for (const [side, state] of [[ff, "in"], [ff.not || {}, "out"]] as Array<[WvPpFilterSet, "in" | "out"]>) {
+            for (const k of WV_PP_TOGGLES) if (side[k] === true) out.push(wvStr("weavero-people-fchip-toggle", { state, filter: wvStr("weavero-people-filter", { filter: k }, null) }, null));
+            for (const k of WV_PP_MENUS) {
+                for (const val of side[k] || []) out.push(wvStr("weavero-people-fchip", { state, filter: wvStr("weavero-people-filter", { filter: k }, null), value: wvPpFilterValueLabel(k, String(val)) }, null));
+            }
+        }
+        for (const t of (v && v.tagSel) || []) out.push(wvStr("weavero-people-fchip", { state: "in", filter: wvStr("weavero-people-tags", null, null), value: t }, null));
+        return out;
+    }
+
+    /** The funnel's tooltip: what it does, and under it what is on. */
+    _wvPeopleRFunnelTip(v: RFilterView | null): string {
+        const on = this._wvPeopleRFilterTexts(v);
+        return wvStr("weavero-people-funnel-tip", null, null) + (on.length ? "\n" + on.join(" · ") : "");
+    }
+
+    /** The funnel: Weavero's toolbar funnel (WV_PP_TABLE_CSS), lit while a
+     *  filter is on. A click opens the panel, the next one closes it. */
+    _wvPeopleRFunnelBtn(win: Window, v: RFilterView | null): XULElement {
+        const doc = win.document;
+        const b = doc.createXULElement("toolbarbutton") as XULElement;
+        b.id = RFUNNEL_ID;
+        b.className = "zotero-tb-button wv-pp-rfunnel";
+        b.setAttribute("tabindex", "-1");
+        b.setAttribute("data-wv-pp-act", "rfunnel");
+        b.setAttribute("aria-haspopup", "dialog");
+        b.setAttribute("aria-expanded", "false");
+        b.setAttribute("aria-label", wvStr("weavero-people-funnel-tip", null, null));
+        b.setAttribute("tooltiptext", this._wvPeopleRFunnelTip(v));
+        // The children by hand: a toolbarbutton with children of its own draws no
+        // icon nor arrow itself (as the items and collections funnels, filter.ts).
+        const icon = doc.createXULElement("image");
+        icon.className = "toolbarbutton-icon";
+        icon.setAttribute("src", "chrome://zotero/skin/16/universal/filter.svg");
+        b.appendChild(icon);
+        b.appendChild(wvFunnelStemEl(doc));
+        const mark = doc.createXULElement("image");
+        mark.className = "toolbarbutton-menu-dropmarker";
+        b.appendChild(mark);
+        wvHtmlEl(doc, "span", "wv-pp-rfunnel-dot", undefined, b);
+        if (this._wvPeopleRFilterCount(v) > 0) {
+            b.classList.add("wv-pp-rfunnel-active");
+            b.setAttribute("data-wv-pp-active", "true");
+        }
+        // Zotero 11 gives the buttons of a .zotero-items-toolbar margins of its own (J's toggles too).
+        b.style.marginInlineStart = "4px";
+        b.style.marginInlineEnd = "0px";
+        b.addEventListener("command", () => { const lp = live(); if (lp) lp._wvPeopleRFilterToggle(b); });
+        return b;
+    }
+
+    /** The window's People tab is its selected tab. */
+    _wvPeopleTabSelected(win: Window): boolean {
+        try {
+            const t = this._wvPeopleTabOf(win);
+            const Z = (win as unknown as { Zotero_Tabs?: { selectedID?: string } }).Zotero_Tabs;
+            return !!(t && Z && Z.selectedID === t.id);
+        }
+        catch (e) { return false; }
+    }
+
+    /** The panel of the window `anchor` is in: closed when open, else opened. */
+    _wvPeopleRFilterToggle(anchor: Element) {
+        const win: Window | null = winOf(anchor);
+        if (!win) return;
+        if (win.document.getElementById(WV_PP_RFILTER_ID)) this._wvPeopleRFilterClose(win, true);
+        else this._wvPeopleRFilterOpen(win, anchor);
+    }
+
+    /** The panel opened under the funnel `anchor`, in the tab's own box. */
+    _wvPeopleRFilterOpen(win: Window, anchor: Element): HTMLElement | null {
+        try {
+            const doc = win.document;
+            const t = this._wvPeopleTabOf(win);
+            const box: Element | null = t ? doc.getElementById(t.id) : null;
+            if (!box || !this._wvPeopleViewOf(win)) return null;
+            this._wvPeopleRFilterClose(win);
+            const p: RFilterPanel = wvHtmlEl(doc, "div", undefined, undefined, box);
+            p.id = WV_PP_RFILTER_ID;
+            p.setAttribute("data-wv-tag", String(this._wvWireTag()));
+            p.setAttribute("role", "dialog");
+            p.setAttribute("aria-label", wvStr("weavero-people-funnel-tip", null, null));
+            // Focusable itself: the focus goes to it at the opening, and back to
+            // it when the tile that had it is drawn again without it.
+            p.setAttribute("tabindex", "-1");
+            // Escape closes it wherever the focus is in the window -- a click on
+            // the funnel focuses nothing, and the caret may be in the search,
+            // whose own Escape would clear the text and leave the panel open
+            // (review 2026-12-02: a listener on the panel alone never heard it).
+            // Heard first (capture), for this open only: taken off at the close
+            // (src-ts-core.md, a popup's per-open listeners).
+            // Only while the People tab is the selected one: the panel stays on its box when the
+            // user goes to another tab (Ctrl+Tab), and an Escape there -- in the library's quick
+            // search -- was swallowed and the focus sent to the hidden funnel (merge review
+            // 2026-12-04; guard popups.spec.js "Escape in another tab").
+            wvListen(win, RFILTER_ESC_KEY, "keydown", (e: KeyboardEvent) => {
+                if (e.key !== "Escape" || e.defaultPrevented) return;
+                if (!win.document.getElementById(WV_PP_RFILTER_ID)) return;
+                const lp = live();
+                if (!lp || !lp._wvPeopleTabSelected(win)) return;
+                e.preventDefault(); e.stopPropagation();
+                lp._wvPeopleRFilterClose(win, true);
+            }, true, String(this._wvWireTag()));
+            wvOutsideClick({
+                panel: p, owner: this, docs: wvReachableDocs(doc),
+                keep: () => (p._wvAnchor ? [p._wvAnchor] : []),
+                onOutside: () => { const lp = live(); if (lp) lp._wvPeopleRFilterClose(win); },
+            });
+            this._wvPeopleRFilterAnchor(p, anchor);
+            this._wvPeopleRFilterFill(win, p);
+            this._wvPeopleRFilterPlace(p, anchor);
+            // The keyboard starts in the panel: Tab then walks its tiles.
+            try { p.focus({ preventScroll: true }); } catch (e) {}
+            return p;
+        }
+        catch (e) { Zotero.debug("[Weavero] people filter panel err: " + (e instanceof Error ? e.message : "")); return null; }
+    }
+
+    /** `anchor` marked as the open panel's funnel: pressed (Zotero's
+     *  toolbarbutton[open]), its tooltip set aside while the panel is open. */
+    _wvPeopleRFilterAnchor(p: RFilterPanel, anchor: Element) {
+        p._wvAnchor = anchor;
+        anchor.setAttribute("open", "true");
+        anchor.setAttribute("aria-expanded", "true");
+        anchor.removeAttribute("tooltiptext");
+    }
+
+    /** The panel under its funnel, its end on the funnel's, inside the tab's
+     *  box (reads, then writes). */
+    _wvPeopleRFilterPlace(p: HTMLElement, anchor: Element) {
+        const box = p.parentElement;
+        if (!box) return;
+        const fr = anchor.getBoundingClientRect(), br = box.getBoundingClientRect();
+        const w = p.getBoundingClientRect().width || 330;
+        const left = Math.max(8, Math.min(fr.right - br.left - w, br.width - w - 8));
+        const top = fr.bottom - br.top + 4;
+        p.style.left = Math.round(left) + "px";
+        p.style.top = Math.round(top) + "px";
+        p.style.maxHeight = Math.max(120, Math.round(br.height - top - 8)) + "px";
+    }
+
+    /** After a redraw of the tab (people.ts _wvPeopleTabRender): an open panel
+     *  takes the new funnel and the state of now, in place; with no funnel on
+     *  screen any more (a page, a screen of its own), it closes. */
+    _wvPeopleRFilterSync(win: Window) {
+        try {
+            const p: RFilterPanel | null = win.document.getElementById(WV_PP_RFILTER_ID);
+            if (!p) return;
+            const r: Element | null = this._wvPeopleRootOf(win);
+            const a = r ? r.querySelector("#" + RFUNNEL_ID) : null;
+            if (!a) { this._wvPeopleRFilterClose(win); return; }
+            this._wvPeopleRFilterAnchor(p, a);
+            this._wvPeopleRFilterFill(win, p);
+            this._wvPeopleRFilterPlace(p, a);
+        }
+        catch (e) { Zotero.debug("[Weavero] people filter panel sync err: " + (e instanceof Error ? e.message : "")); }
+    }
+
+    /** The panel closed; its funnel gets its tooltip back (`focus`: and the focus). */
+    _wvPeopleRFilterClose(win: Window, focus?: boolean) {
+        try {
+            const p: RFilterPanel | null = win.document.getElementById(WV_PP_RFILTER_ID);
+            if (!p) return;
+            const a = p._wvAnchor as XULElement | null | undefined;
+            if (p._wvDismissOff) p._wvDismissOff();
+            wvUnlisten(win, RFILTER_ESC_KEY);
+            p.remove();
+            if (a && a.isConnected) {
+                a.removeAttribute("open");
+                a.setAttribute("aria-expanded", "false");
+                a.setAttribute("tooltiptext", this._wvPeopleRFunnelTip(this._wvPeopleViewOf(win)));
+                if (focus) a.focus();
+            }
+        }
+        catch (e) {}
+    }
+
+    /** Every filter off: the list's and the selected tags; one redraw. */
+    _wvPeopleRFilterClear(win: Window) {
+        const v = this._wvPeopleViewOf(win);
+        if (v) v.tagSel = [];
+        this._wvPeopleClearFilters(win);
+    }
+
+    /** The panel's content from the view's state: the top bar of every Weavero
+     *  filter panel ("Alt+click to exclude", Clear, Clear and Close), the on/off
+     *  filters, a section per value filter (any of its values), the tags (all
+     *  of the selected ones). Tri-state tiles as the publications' funnel's
+     *  (people.ts): a click includes or clears, Alt+click excludes or clears;
+     *  a tag is selected or not, as in the tag selector. The scroll positions
+     *  are kept: it is drawn again after every tile. */
+    _wvPeopleRFilterFill(win: Window, p: HTMLElement) {
+        const doc = win.document;
+        const v: RFilterView | null = this._wvPeopleViewOf(win);
+        if (!v) return;
+        const all: WvPpRecord[] = this._wvPeopleAllSync();
+        const infos: Map<string, WvPpInfo> = this._wvPeopleInfos();
+        const lib: Map<string, WvPpLibStat> | null = this._wvPeopleLibStats();
+        const ff: WvPpFilters = v.ff || {};
+        const not: WvPpFilterSet = ff.not || {};
+        const scroll = p.scrollTop;
+        const inner = new Map<string, number>();
+        for (const s of Array.from(p.querySelectorAll("[data-wv-pp-fsec]"))) {
+            const o = s.querySelector(".wv-filter-options");
+            if (o) inner.set(String(s.getAttribute("data-wv-pp-fsec")), o.scrollTop);
+        }
+        // The focus inside the panel goes back to the same tile once drawn again
+        // (review 2026-12-02: each tile pressed from the keyboard was removed
+        // with the focus on it, the next Tab started from the window's top).
+        const ae = doc.activeElement;
+        const hadFocus = !!ae && (ae === p || p.contains(ae));
+        const fKey = hadFocus && ae && ae !== p ? ae.getAttribute("data-wv-pp-rfkey") : null;
+        const fVal = hadFocus && ae && ae !== p ? ae.getAttribute("data-wv-pp-rfval") : null;
+        p.textContent = "";
+        const on = this._wvPeopleRFilterCount(v) > 0;
+        const top = wvHtmlEl(doc, "div", "wv-filter-top-bar", undefined, p);
+        wvHtmlEl(doc, "span", "wv-filter-top-hint", wvStr("weavero-people-filter-hint", null, null), top);
+        const clear = wvHtmlEl(doc, "button", "wv-filter-clear-btn", wvStr("weavero-people-filter-clear-all", null, null), top);
+        clear.setAttribute("type", "button");
+        clear.setAttribute("data-wv-pp-rfclear", "true");
+        clear.setAttribute("title", wvStr("weavero-people-filter-clear-all", null, "title"));
+        clear.setAttribute("aria-label", wvStr("weavero-people-filter-clear-all", null, "aria-label"));
+        clear.addEventListener("click", (e: MouseEvent) => { e.stopPropagation(); const lp = live(); if (lp) lp._wvPeopleRFilterClear(win); });
+        const close = wvHtmlEl(doc, "button", "wv-filter-clear-icon", undefined, top);
+        close.setAttribute("type", "button");
+        close.setAttribute("data-wv-pp-rfclose", "true");
+        close.setAttribute("title", wvStr("weavero-people-filter-clear-close", null, null));
+        close.setAttribute("aria-label", wvStr("weavero-people-filter-clear-close", null, null));
+        close.addEventListener("click", (e: MouseEvent) => {
+            e.stopPropagation();
+            const lp = live();
+            if (!lp) return;
+            lp._wvPeopleRFilterClear(win);
+            lp._wvPeopleRFilterClose(win, true);
+        });
+        if (!on) { clear.style.visibility = "hidden"; close.style.visibility = "hidden"; }
+        const tile = (parent: Element, key: string, value: string | null, label: string, count: number, state: "in" | "out" | null, tip: string, click: (alt: boolean) => void) => {
+            const b: HTMLElement = wvHtmlEl(doc, "button", "wv-filter-opt wv-pp-fchip", undefined, parent);
+            b.setAttribute("type", "button");
+            b.setAttribute("data-wv-pp-rfkey", key);
+            if (value != null) b.setAttribute("data-wv-pp-rfval", value);
+            if (state === "in") b.dataset.selected = "true";
+            if (state === "out") b.dataset.excluded = "true";
+            b.setAttribute("aria-pressed", state === "in" ? "true" : state === "out" ? "mixed" : "false");
+            if (!count) b.setAttribute("data-wv-pp-zero", "true");
+            wvHtmlEl(doc, "span", "wv-pp-flab", label, b);
+            wvHtmlEl(doc, "span", "wv-pp-fn", String(count), b);
+            b.setAttribute("title", tip);
+            b.addEventListener("click", (e: MouseEvent) => {
+                e.stopPropagation();
+                try { click(!!e.altKey); } catch (er) { Zotero.debug("[Weavero] people filter tile err: " + (er instanceof Error ? er.message : "")); }
+            });
+        };
+        const section = (key: string, head: string | null, group: boolean): Element => {
+            const sec = wvHtmlEl(doc, "div", "wv-pp-fsec" + (group ? " wv-filter-or-group" : ""), undefined, p);
+            sec.setAttribute("data-wv-pp-fsec", key);
+            if (head) wvHtmlEl(doc, "span", undefined, head, wvHtmlEl(doc, "div", "wv-pp-fhead", undefined, sec));
+            const opts: HTMLElement = wvHtmlEl(doc, "div", "wv-filter-options", undefined, sec);
+            return opts;
+        };
+        // The on/off filters: every one must hold.
+        const toggles = section("toggles", null, false);
+        for (const k of WV_PP_TOGGLES) {
+            const n = all.filter((r) => { const i = infos.get(r.id); return !!i && wvPpToggleHolds(i, k, lib ? lib.get(r.id) : null) === true; }).length;
+            const state = ff[k] === true ? "in" : not[k] === true ? "out" : null;
+            tile(toggles, k, null, wvStr("weavero-people-filter", { filter: k }, null), n, state,
+                wvStr("weavero-people-filter-tip", { filter: k }, null) + "\n" + wvStr("weavero-people-filter-gesture", null, null),
+                (alt) => { const lp = live(); if (lp) lp._wvPeopleFilterClick(win, k, null, alt); });
+        }
+        // A section per value filter, Browse by's three first as the left pane lists them.
+        for (const k of WV_PP_MENUS) {
+            const list = menuValues(all, infos, ff, k);
+            const chosen = (ff[k] || []).length + (not[k] || []).length > 0;
+            if (!chosen && !list.some((x) => x.value !== "")) continue;
+            const opts = section(k, wvStr("weavero-people-filter", { filter: k }, null), true);
+            for (const x of list) {
+                const label = wvPpFilterValueLabel(k, x.value);
+                tile(opts, k, x.value, label, x.count, wvPpFilterValueState(ff, k, x.value),
+                    wvStr("weavero-people-filter-value-tip", { value: label, count: x.count }, null),
+                    (alt) => { const lp = live(); if (lp) lp._wvPeopleFilterClick(win, k, x.value, alt); });
+            }
+        }
+        // The tag selector's tags: its own selection (every selected tag must be theirs).
+        const counts = wvPpTagCounts(all);
+        const sel: string[] = v.tagSel || [];
+        for (const t of sel) if (!counts.has(t)) counts.set(t, 0);
+        if (counts.size) {
+            const opts = section("tags", wvStr("weavero-people-tags", null, null), false);
+            const names = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, uiLocale(), { sensitivity: "base" }));
+            // A tag is selected or not, as in the tag selector: no exclusion. So
+            // Alt+click does nothing here (review 2026-12-02: it selected the tag,
+            // the opposite of the panel's "Alt+click to exclude"), and the tile's
+            // tooltip says what a click does, as every other tile's.
+            for (const name of names) {
+                const n = counts.get(name) || 0;
+                tile(opts, "tags", name, name, n, sel.includes(name) ? "in" : null, wvStr("weavero-people-filter-tag-tip", { tag: name, count: n }, null),
+                    (alt) => { if (alt) return; const lp = live(); if (lp) lp._wvPeopleTagSel(win, name); });
+            }
+        }
+        p.scrollTop = scroll;
+        for (const s of Array.from(p.querySelectorAll("[data-wv-pp-fsec]"))) {
+            const o = s.querySelector(".wv-filter-options");
+            const y = inner.get(String(s.getAttribute("data-wv-pp-fsec")));
+            if (o && y) o.scrollTop = y;
+        }
+        if (hadFocus) {
+            const again = fKey ? Array.from(p.querySelectorAll<HTMLElement>("[data-wv-pp-rfkey]"))
+                .find((b) => b.getAttribute("data-wv-pp-rfkey") === fKey && b.getAttribute("data-wv-pp-rfval") === fVal) : null;
+            try { (again || p).focus({ preventScroll: true }); } catch (e) {}
+        }
     }
 
     // ---- the filters on, above the table ---------------------------------------------------

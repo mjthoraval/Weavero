@@ -1808,7 +1808,10 @@ describe("Weavero — People: the records, the sources, the People tab", functio
         assert.equal(w("W7220380485").getAttribute("data-wv-pp-wtype"), "preprint", "arXiv: a preprint");
         const inl = w("W7202196426");
         assert.equal(inl.querySelector(".icon-item-type").getAttribute("data-item-type"), A.getItemTypeIconName(), "in the library: the item's own icon");
-        assert.equal(inl.querySelector(".wv-pp-wtitle").getAttribute("title"), "zotero://select/library/items/" + A.key, "in the library: the item's link");
+        // In the library: the item's link on the title; its tooltip is the row's card, not the zotero://
+        // address (MJT 2026-12-02, "Use the Weavero tooltip"; until then the address was the title's tooltip).
+        assert.equal(inl.querySelector(".wv-pp-wtitle").getAttribute("data-wv-url"), "zotero://select/library/items/" + A.key, "in the library: the item's link");
+        assert.isNull(inl.querySelector(".wv-pp-wtitle").getAttribute("title"), "no address tooltip over the card");
         // MJT 2026-11-25: "Why not use the same circles convention as in the references?" -- the
         // References' marks: blue dot in your library without a PDF (A has none), grey ring not in it.
         assert.equal(inl.querySelector(".wv-pp-wmark").getAttribute("data-wv-refs-kind"), "nopdf", "in the library, no PDF: the blue dot");
@@ -1824,11 +1827,13 @@ describe("Weavero — People: the records, the sources, the People tab", functio
         await sleep(50);
         const hov = w("W7202196426");
         hov.dispatchEvent(new win.MouseEvent("mouseenter"));
+        hov.dispatchEvent(new win.MouseEvent("mousemove", { bubbles: true }));   // A pointer that enters also moves (the card arms on the first move: lib/hover.ts).
         const hc = await wvT.waitFor(() => doc.querySelector(".wv-pp-whcard .wv-refs-card[data-wv-refs-card='" + A.id + "']"), 3000, 50);
         assert.ok(hc, "the References' card of the item");
         hov.dispatchEvent(new win.MouseEvent("mouseleave"));
         assert.ok(await wvT.waitFor(() => !doc.querySelector(".wv-pp-whcard"), 3000, 50), "gone once the pointer leaves");
         out.dispatchEvent(new win.MouseEvent("mouseenter"));
+        out.dispatchEvent(new win.MouseEvent("mousemove", { bubbles: true }));   // A pointer that enters also moves (the card arms on the first move: lib/hover.ts).
         await sleep(700);
         assert.isNull(doc.querySelector(".wv-pp-whcard"), "no card for a paper you lack");
         out.dispatchEvent(new win.MouseEvent("mouseleave"));
@@ -1879,6 +1884,12 @@ describe("Weavero — People: the records, the sources, the People tab", functio
         // The funnel: Weavero's filter popup, its tri-state tiles.
         const funnel = q("[data-wv-pp-wfunnel]");
         assert.ok(funnel, "the funnel");
+        // The table's funnel drawing (review 2026-12-02: one Weavero funnel in the tab): Zotero's filter.svg, the
+        // per-theme stem, Zotero's dropmarker; no baked data: icon, no caret of its own.
+        assert.strictEqual(funnel.querySelector(".wv-pp-funnel-icon").getAttribute("src"), "chrome://zotero/skin/16/universal/filter.svg");
+        assert.isOk(funnel.querySelector(".wv-filter-stem"), "the amber stem");
+        assert.isOk(funnel.querySelector(".toolbarbutton-menu-dropmarker"), "Zotero's arrow");
+        assert.isNull(funnel.querySelector("img, .wv-pp-caret"), "no image of its own, no caret of its own");
         funnel.click();
         const pop = await wvT.waitFor(() => doc.getElementById("wv-pp-wfilter-popup"), 5000, 50);
         assert.ok(pop, "the funnel's popup");
@@ -1895,6 +1906,10 @@ describe("Weavero — People: the records, the sources, the People tab", functio
         assert.deepEqual(shown(), ["W7202196426"], "In your library");
         assert.equal(tile("kind", "nopdf").dataset.selected, "true", "the tile included");
         assert.isTrue(funnel.classList.contains("wv-pp-funnel-active"), "the funnel's dot");
+        {
+            const dot = win.getComputedStyle(funnel, "::after");
+            assert.deepEqual([dot.insetInlineStart, dot.top], ["14px", "1px"], "the dot at the icon's corner, on the inline start (RTL too)");
+        }
         click("kind", "nopdf", true);
         assert.equal(shown().length, 19, "Alt+click: the papers you lack");
         assert.equal(tile("kind", "nopdf").dataset.excluded, "true", "the tile excluded");

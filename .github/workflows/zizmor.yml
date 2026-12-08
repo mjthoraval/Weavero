@@ -1,0 +1,47 @@
+name: Workflow lint
+
+# zizmor, the GitHub Actions security linter (https://docs.zizmor.sh), on
+# every change to .github/: unpinned actions, template injection, excessive
+# permissions, cache poisoning, credentials left by checkout, a Dependabot
+# without cooldown. Since 2026-11-29 (branch supply1), when the workflows were
+# brought to zero findings (pedantic persona, zizmor 1.33.1, run locally).
+# Results are annotations on the run; nothing is uploaded, so the job needs no
+# security-events permission. It decides nothing else: release.yml's gate is
+# test.yml's run.
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/**"]
+  pull_request:
+    branches: [main]
+    paths: [".github/**"]
+  workflow_dispatch:
+
+# Nothing unless a job asks for it.
+permissions: {}
+
+concurrency:
+  group: zizmor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read      # read the workflows; the online audits read public metadata
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          # The version the workflows were cleaned with; raised by hand, so a
+          # new audit turns up in a commit of its own, not in an unrelated run.
+          version: 1.33.1
+          persona: pedantic
+          advanced-security: false
+          annotations: true

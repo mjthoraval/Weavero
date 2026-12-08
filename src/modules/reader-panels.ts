@@ -23,14 +23,15 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
-import { BOOKMARK_PATH, BOOKMARK_PATH_14, BOOKMARK_PATH_20, URL_GLOBE_SVG, URL_EXTERNAL_SVG, WV_FUNNEL_DATA_URI, WV_FUNNEL_PATH, WV_FUNNEL_STEM_COLOR } from "./constants";
+import { BOOKMARK_PATH, BOOKMARK_PATH_14, wvRibbonSvg, URL_GLOBE_SVG, URL_EXTERNAL_SVG, WV_FUNNEL_DATA_URI, WV_FUNNEL_PATH, WV_FUNNEL_STEM_COLOR, WV_JUMP_MARK_MS, wvJumpMarkSig } from "./constants";
 import { wvLinkGlyphMarkup, wvLinkGlyphEl, WV_LINK_MENU_ICON } from "../lib/link-glyph";
+import { wvOnRealHover } from "../lib/hover";
 import { wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvBoolAttrOn, wvReaderMenuEvent, wvWithin, wvIsTextEntry, wvHtmlEl } from "../lib/dom";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance, wvZoteroAccelShiftCommand } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
-import { wvMenuItem, wvMenuItemByLabel } from "../lib/menu";
+import { wvMenuItem, wvMenuItemByLabel, wvMenuImage } from "../lib/menu";
 import { wvInjectStyle, wvRemoveStyle, wvFilterTileRules, wvDataColor, wvSetIconFill } from "../lib/style";
 import { wvListen, wvUnlisten, wvListenKeys } from "../lib/listen";
 import { wvMainWins, wvWinType } from "../lib/windows";
@@ -42,6 +43,12 @@ import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from 
 import { wvSdtModule, wvSdtOpen, wvSdtVersionOk } from "../lib/sdt";
 import { wvOutlineFromSdt, WvOlSdt } from "../lib/outline-sdt";
 import { wvOutlineBuild, wvOlSameTree } from "../lib/outline-build";
+import { wvOlChangeCase, WvCaseFn } from "../lib/outline-case";
+
+/** A row the outline entry menu acts on (a row's `_wvOl`). */
+interface WvOlMenuTarget { entry: { id?: string; title?: string } | null; index: number; curatedView: boolean }
+/** One child of a reader-panel submenu (`_wvCtxSub`). */
+interface WvCtxSubChild { label: string; icon?: string; disabled?: boolean; fn: () => void }
 
 declare const Components: any;
 declare const Services: any;
@@ -773,10 +780,9 @@ const RP_BM_RIBBON =
 // razor-sharp. Inner cutout uses a half-pixel y for the diagonals'
 // perpendicular offset, where the slight AA is inside the glyph and
 // unnoticeable.
-const RP_BM_RIBBON_TAB =
-    '<svg viewBox="0 0 20 20" fill="currentColor">'
-    + '<path fill-rule="evenodd" clip-rule="evenodd" '
-    + 'd="' + BOOKMARK_PATH_20 + '"/></svg>';
+// Weavero's ribbon (constants.ts wvRibbonSvg): the bottom half in the baked funnel amber, as the
+// reader page's funnels (WV_FUNNEL_DATA_URI).
+const RP_BM_RIBBON_TAB = wvRibbonSvg(20, "currentColor", WV_FUNNEL_STEM_COLOR, true);
 const RP_PLUS_SVG =
     '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M7 7V2h2v5h5v2H9v5H7V9H2V7z"/></svg>';
 // Zotero's own annotation glyph (zotero/zotero, AGPL-3.0:
@@ -849,6 +855,58 @@ const RP_ANNOTATION_GENERIC_SVG =
     '<svg viewBox="0 0 16 16" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" '
     + 'd="M3 3V0H16V13H13V15.5V16H12.5H6.5H6.29289L6.14645 15.8536L0.146447 9.85355L0 9.70711V9.5V3.5V3H0.5H3ZM4 3H12.5H13V3.5V12H15V1H4V3ZM1 9V4H12V15H7V9.5V9H6.5H1ZM1.70711 10L6 14.2929V10H1.70711Z" '
     + 'fill="currentColor"/></svg>';
+// The bookmark filter's Kind chips for bookmarks of the collections pane's rows:
+// Zotero's own collection-tree icons (zotero/zotero, AGPL-3.0:
+// chrome/skin/default/zotero/collection-tree/16/{light,dark}/library.svg,
+// collection.svg, search.svg, unfiled.svg), paths copied verbatim in Zotero's
+// colours, light and dark as Zotero writes them (the clip groups, a 16x16 rect
+// on a 16x16 box, dropped). Inlined, not chrome:// images: the reader page
+// cannot load those into an <img> (see RP_ANNOTATION_GENERIC_SVG above), and the
+// one helper draws both surfaces' rows. Special rows (Unfiled, Duplicates,
+// Trash...) take Unfiled's icon, as the collections funnel's "Special rows" chip.
+// `eo`: the path carries fill-rule/clip-rule evenodd in Zotero's file.
+const RP_TREE_ICON_PATHS: { [k: string]: { d: string[], eo: boolean[], light: string, dark: string } } = {
+    library: {
+        d: ["M16 15V16H1V15H16ZM15 14H2V13H3V5H2V3L8.5 0L15 3V5H14V13H15V14ZM3 4H14V3.64L8.5 1.1L3 3.64V4ZM5 5H4V13H5V5ZM7 5H6V13H7V5ZM9 5H8V13H9V5ZM11 5H10V13H11V5ZM13 5H12V13H13V5Z"],
+        eo: [false],
+        light: "#4072E5", dark: "#4072e5",
+    },
+    collection: {
+        d: ["M15 3H9L8.276 1.553C8.107 1.214 7.761 1 7.382 1H3.618C3.239 1 2.893 1.214 2.724 1.553L2 3H1C0.448 3 0 3.448 0 4V6V14C0 14.552 0.448 15 1 15H15C15.552 15 16 14.552 16 14V6V4C16 3.448 15.552 3 15 3ZM15 14H1V6H15V14ZM1 5V4H2C2.379 4 2.725 3.786 2.894 3.447L3.618 2H7.382L8.106 3.447C8.275 3.786 8.621 4 9 4H15V5H1Z"],
+        eo: [false],
+        light: "#4072E5", dark: "#4072e5",
+    },
+    search: {
+        d: ["M9 3H15C15.552 3 16 3.448 16 4V6V12.8786L15 11.8786V6H1V14H12.8788L13.8788 15H1C0.448 15 0 14.552 0 14V6V4C0 3.448 0.448 3 1 3H2L2.724 1.553C2.893 1.214 3.239 1 3.618 1H7.382C7.761 1 8.107 1.214 8.276 1.553L9 3ZM1 4V5H15V4H9C8.621 4 8.275 3.786 8.106 3.447L7.382 2H3.618L2.894 3.447C2.725 3.786 2.379 4 2 4H1ZM16.0001 14.2929L15.293 15L12.7383 12.4454C12.2479 12.7946 11.6479 13 11 13C9.34315 13 8 11.6569 8 10C8 8.34315 9.34315 7 11 7C12.6569 7 14 8.34315 14 10C14 10.6479 13.7946 11.2479 13.4454 11.7383L16.0001 14.2929ZM13 10C13 11.1046 12.1046 12 11 12C9.89543 12 9 11.1046 9 10C9 8.89543 9.89543 8 11 8C12.1046 8 13 8.89543 13 10Z"],
+        eo: [true],
+        light: "#59ADC4", dark: "#59adc4e5",
+    },
+    special: {
+        d: ["M8 2H13C13.552 2 14 2.448 14 3V4.87868L13 3.87868V3H8C7.621 3 7.275 2.786 7.106 2.447L6.382 1H3.618L2.894 2.447C2.725 2.786 2.379 3 2 3H1V4H5V5H1V11H5V12H1C0.448 12 0 11.552 0 11V3C0 2.448 0.448 2 1 2H2L2.724 0.553C2.893 0.214 3.239 0 3.618 0H6.382C6.761 0 7.107 0.214 7.276 0.553L8 2Z",
+            "M6 4H11.7071L16 8.29289V16H6V4ZM7 5V15H15V9H11V5H7ZM12 5.70711V8H14.2929L12 5.70711Z"],
+        eo: [false, true],
+        light: "#FF794C", dark: "#ff794cd9",
+    },
+};
+function rpTreeIconSvg(kind: string, dark: boolean): string {
+    const ic = RP_TREE_ICON_PATHS[kind];
+    if (!ic) return "";
+    const fill = dark ? ic.dark : ic.light;
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">'
+        + ic.d.map((d, i) => '<path ' + (ic.eo[i] ? 'fill-rule="evenodd" clip-rule="evenodd" ' : "") + 'd="' + d + '" fill="' + fill + '"/>').join("")
+        + "</svg>";
+}
+// The Kind row's order: the collections pane's rows first (what a library
+// bookmark points at), then the reader's order as it was (pin, page, text,
+// annotation, item, link), unchanged.
+const RP_BM_KIND_ORDER = ["library", "collection", "search", "special", "pin", "page", "text", "annotation", "item", "link", "session"];
+/** What the Kind / Place filter reads of a bookmark leaf. */
+interface WvBmKindLeaf { type?: string; libraryID?: unknown; srcLibraryID?: unknown; rowID?: unknown }
+/** The Kind / Place part of a bookmark chip state (the library's `_bmChipBagOf`,
+ *  the reader's `_wvReaderBmChipBag`); older states may lack them. */
+interface WvBmKindPlaceBag { bmTypes?: Set<string>; bmTypesExcl?: Set<string>; places?: Set<string>; placesExcl?: Set<string> }
+/** The Kind / Place facets: kind -> count, libraryID (as a string) -> count. */
+interface WvBmKindPlaceFacets { bmTypes: Map<string, number>; places: Map<string, number> }
 // Pushpin glyph for position bookmarks — the 📌 emoji (user preference over a
 // line map-pin). Used both as the list-row icon and the temporary in-document
 // marker dropped on click.
@@ -1499,6 +1557,46 @@ function wvComputeSortIndex(pageData: any, position: any): string | null {
     } catch (_) { return null; }
 }
 
+// The Bookmarks tab's rows and section look, in three blocks spread in place into RP_BM_CSS
+// below (their order there unchanged), exported so that the collections column's Bookmarks
+// tab (bookmarks-pane.ts) draws its rows and its section with the SAME rules -- MJT
+// 2026-12-05: "The bookmarks in the library tab should feel similar design logic as the
+// bookmarks tab for the reader." TRIAL (bookmarks layouts, 1.3.0-lefttabs.3).
+/** The rows: box, hover, icon, label. */
+export const RP_BM_ROW_CSS: string[] = [
+    ".wv-bm-reader-row{position:relative;display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:4px;font-size:.8125rem;cursor:pointer;user-select:none;-moz-user-select:none;}",
+    // The reader's own CSS sets user-select:auto/text on text-bearing children
+    // (the 📌 emoji, the label), so a press-drag on a row starts a text
+    // selection despite the row's none. Force none on every descendant with
+    // !important so dragging a bookmark — pins especially — never selects text.
+    ".wv-bm-reader-row, .wv-bm-reader-row *{-moz-user-select:none!important;user-select:none!important;}",
+    ".wv-bm-reader-row:hover{background:rgba(127,127,127,.14);}",
+    // A selected row must KEEP its accent tint on hover -- the grey hover
+    // background otherwise made it look deselected (2026-07-21). Slightly
+    // stronger on hover so there's still hover feedback.
+    ".wv-bm-reader-row.wv-bm-reader-selected:hover{background:var(--accent-blue20,rgba(94,106,210,.22));}",
+    ".wv-bm-reader-row .wv-bm-reader-ic{flex:0 0 auto;width:16px;height:16px;display:flex;align-items:center;justify-content:center;}",
+    // Decorative monochrome glyphs (text quote / folder) stay subtle at 14px;
+    // native item-type icons (<img>) render at full size/opacity to match the
+    // library bookmark rows exactly.
+    ".wv-bm-reader-row .wv-bm-reader-ic svg{width:16px;height:16px;opacity:.85;}",
+    ".wv-bm-reader-row .wv-bm-reader-ic img{width:16px;height:16px;}",
+    ".wv-bm-reader-row .wv-bm-reader-ic.wv-bm-emoji{font-size:.8125rem;line-height:16px;opacity:1;}",
+    ".wv-bm-reader-row .wv-bm-reader-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
+];
+/** A section: its heading line and the hint under an empty one. */
+export const RP_BM_SECTION_CSS: string[] = [
+    ".wv-bm-reader-empty-section{opacity:.5;padding:3px 10px 8px;font-size:.6875rem;line-height:1.45;}",
+    ".wv-bm-reader-grouphead{font-size:.6875rem;padding:6px 8px 2px;display:flex;align-items:center;gap:4px;}",
+    ".wv-bm-reader-grouphead .wv-bm-gh-title{flex:1;opacity:.55;}",
+];
+/** A folder row's chevron (and the spacer a bookmark row keeps in its place). */
+export const RP_BM_CHEV_CSS: string[] = [
+    ".wv-bm-reader-row .wv-bm-reader-chev{flex:0 0 auto;width:16px;height:16px;padding:4px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;opacity:.6;}",
+    ".wv-bm-reader-row .wv-bm-reader-chev svg{width:8px;height:8px;}",
+    ".wv-bm-reader-row .wv-bm-reader-chev.wv-bm-reader-chev-spacer{visibility:hidden;}",
+];
+
 const RP_BM_CSS = [
     // When our tab is active, hide the React view wrappers and show ours.
     "#sidebarContainer." + RP_BM_TAB_ON + " #sidebarContent > .viewWrapper:not(." + RP_BM_VIEW_CLASS + "){display:none!important;}",
@@ -1616,6 +1714,7 @@ const RP_BM_CSS = [
     // Orphan bookmark (Zotero target deleted/purged): dim + strike the label +
     // a ⚠ badge; clicking flashes the row instead of silently doing nothing.
     ".wv-bm-reader-row.wv-bm-missing{opacity:.55;}",
+    ".wv-bm-reader-row.wv-bm-session-off{opacity:.55;}",
     ".wv-bm-reader-row.wv-bm-missing .wv-bm-reader-label{text-decoration:line-through;text-decoration-color:rgba(224,72,59,.55);}",
     ".wv-bm-reader-missing-badge{flex:0 0 auto;margin-left:2px;color:#e0483b;font-size:11px;line-height:1;}",
     "@keyframes wv-bm-reader-pulse{0%,100%{background:transparent;}30%{background:rgba(224,72,59,.30);}}",
@@ -1705,25 +1804,7 @@ const RP_BM_CSS = [
     // search, sort, action buttons, hover cards -- stays fixed like Zotero's
     // toolbar (measured 2026-09-29, issue #47). rem = the old px at the
     // default root of 16px, so Font Size 1.00 renders exactly as before.
-    ".wv-bm-reader-row{position:relative;display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:4px;font-size:.8125rem;cursor:pointer;user-select:none;-moz-user-select:none;}",
-    // The reader's own CSS sets user-select:auto/text on text-bearing children
-    // (the 📌 emoji, the label), so a press-drag on a row starts a text
-    // selection despite the row's none. Force none on every descendant with
-    // !important so dragging a bookmark — pins especially — never selects text.
-    ".wv-bm-reader-row, .wv-bm-reader-row *{-moz-user-select:none!important;user-select:none!important;}",
-    ".wv-bm-reader-row:hover{background:rgba(127,127,127,.14);}",
-    // A selected row must KEEP its accent tint on hover -- the grey hover
-    // background otherwise made it look deselected (2026-07-21). Slightly
-    // stronger on hover so there's still hover feedback.
-    ".wv-bm-reader-row.wv-bm-reader-selected:hover{background:var(--accent-blue20,rgba(94,106,210,.22));}",
-    ".wv-bm-reader-row .wv-bm-reader-ic{flex:0 0 auto;width:16px;height:16px;display:flex;align-items:center;justify-content:center;}",
-    // Decorative monochrome glyphs (text quote / folder) stay subtle at 14px;
-    // native item-type icons (<img>) render at full size/opacity to match the
-    // library bookmark rows exactly.
-    ".wv-bm-reader-row .wv-bm-reader-ic svg{width:16px;height:16px;opacity:.85;}",
-    ".wv-bm-reader-row .wv-bm-reader-ic img{width:16px;height:16px;}",
-    ".wv-bm-reader-row .wv-bm-reader-ic.wv-bm-emoji{font-size:.8125rem;line-height:16px;opacity:1;}",
-    ".wv-bm-reader-row .wv-bm-reader-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
+    ...RP_BM_ROW_CSS,
     // Inline rename: the input must occupy EXACTLY the label's box or the row
     // changes height and the whole list jumps (2026-07-29). `font:inherit`
     // keeps the row's 13px metrics (the outline's input is 11px), the border is
@@ -1749,9 +1830,7 @@ const RP_BM_CSS = [
     ".wv-bm-reader-empty{opacity:.5;padding:14px 10px;font-size:.75rem;text-align:center;line-height:1.5;}",
     // Per-section how-to hint shown under an empty "This Document" / "Elsewhere"
     // header (so the sections stay visible + addable even with no bookmarks).
-    ".wv-bm-reader-empty-section{opacity:.5;padding:3px 10px 8px;font-size:.6875rem;line-height:1.45;}",
-    ".wv-bm-reader-grouphead{font-size:.6875rem;padding:6px 8px 2px;display:flex;align-items:center;gap:4px;}",
-    ".wv-bm-reader-grouphead .wv-bm-gh-title{flex:1;opacity:.55;}",
+    ...RP_BM_SECTION_CSS,
     ".wv-bm-reader-newfolder{display:flex;align-items:center;justify-content:center;width:22px;height:20px;border:none;background:none;cursor:pointer;border-radius:3px;color:inherit;opacity:.5;padding:0;flex:0 0 auto;}",
     ".wv-bm-reader-newfolder:hover{opacity:.95;background:rgba(127,127,127,.2);}",
     ".wv-bm-reader-newfolder svg{width:16px;height:16px;}",
@@ -1795,9 +1874,7 @@ const RP_BM_CSS = [
     ".wv-bm-reader-group{border-radius:6px;}",
     ".wv-bm-reader-group.wv-bm-grp-nodrop{opacity:.5;cursor:no-drop;}",
     // Folder rows: chevron + folder glyph; nested children indent via padding.
-    ".wv-bm-reader-row .wv-bm-reader-chev{flex:0 0 auto;width:16px;height:16px;padding:4px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;opacity:.6;}",
-    ".wv-bm-reader-row .wv-bm-reader-chev svg{width:8px;height:8px;}",
-    ".wv-bm-reader-row .wv-bm-reader-chev.wv-bm-reader-chev-spacer{visibility:hidden;}",
+    ...RP_BM_CHEV_CSS,
     ".wv-bm-reader-row.wv-bm-drop-into{box-shadow:inset 0 0 0 2px var(--color-accent,#5e6ad2);border-radius:4px;}",
     // Right-click context menu (Add Bookmark / New Folder / row actions).
     "#" + RP_BM_CTX_ID + "{position:absolute;z-index:2147483647;background:Canvas;color:CanvasText;border:1px solid rgba(127,127,127,.4);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.3);padding:4px;min-width:160px;font-size:13px;}",
@@ -11442,7 +11519,11 @@ class _ReaderPanelsMixin {
                 ? entry.regionTitle
                 : (entry.source && entry.source.title);
             if (from == null) return false;   // nothing to compare against
-            return title !== String(from).trim();
+            // Case-blind, as the re-detection itself (_wvOutlineNorm lowers
+            // the title): after Title Case / Sentence case on an all-caps
+            // outline it would find the same text, so it is not offered
+            // (review 2026-12-02).
+            return title.toLowerCase() !== String(from).trim().toLowerCase();
         } catch (_) { return false; }
     }
 
@@ -11697,7 +11778,7 @@ class _ReaderPanelsMixin {
                 onCommit: (rangeNew: any, text: string | null, withText: boolean) => {
                     let cfiNew: any = null;
                     try { cfiNew = pv.getCFI(rangeNew); } catch (_) {}
-                    if (!cfiNew) return;
+                    if (!cfiNew) return undefined;
                     const updates: any = {
                         position: Object.assign({}, pos, { value: cfiNew.toString() }),
                     };
@@ -12033,7 +12114,7 @@ class _ReaderPanelsMixin {
         try {
             if (!bm || bm.type !== "text" || !bm.position
                     || !Number.isInteger(bm.position.pageIndex)
-                    || !Array.isArray(bm.position.rects) || !bm.position.rects.length) return;
+                    || !Array.isArray(bm.position.rects) || !bm.position.rects.length) return undefined;
             return this._wvRegionEditorOpen(reader, idoc, bm.position, {
                 editorId: "bm:" + bm.id,
                 noteWord: "label",
@@ -12054,7 +12135,7 @@ class _ReaderPanelsMixin {
                         });
                 },
             });
-        } catch (err) { Zotero.debug("[Weavero] _wvBmEditRegion err: " + err); }
+        } catch (err) { Zotero.debug("[Weavero] _wvBmEditRegion err: " + err); return undefined; }
     }
 
     /** The shared handle-drag region editor (text-snapping, like editing an
@@ -12818,6 +12899,95 @@ class _ReaderPanelsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvOutlineCleanSpacing err: " + e); }
     }
 
+    /** A string of Zotero's zotero.dtd / .properties through Zotero.getString
+     *  (intl.js reads zotero.dtd's entities into its table, Zotero 10.0 and
+     *  11), in Zotero's language; "" when Zotero has no such string. */
+    _wvZoteroDtdString(key: string): string {
+        try {
+            const s = String(Zotero.getString(key) || "");
+            return s && s !== key ? s : "";
+        }
+        catch (_) { return ""; }
+    }
+
+    /** Zotero's text-case function for `mode`, as its field menu calls it
+     *  (zoteroPane.js buildFieldTransformMenu): capitalizeTitle(s, true) for
+     *  Title Case, sentenceCase(s) for Sentence case. null when this Zotero
+     *  has none. */
+    _wvOutlineCaseFn(mode: "title" | "sentence"): WvCaseFn | null {
+        const U = Zotero.Utilities as unknown as { capitalizeTitle?: (s: string, force?: boolean) => string; sentenceCase?: (s: string) => string };
+        if (mode === "title") {
+            const f = U && U.capitalizeTitle;
+            return typeof f === "function" ? (s: string) => f.call(U, s, true) : null;
+        }
+        const g = U && U.sentenceCase;
+        return typeof g === "function" ? (s: string) => g.call(U, s) : null;
+    }
+
+    /** The outline entry menu's case entries for the target rows: Zotero's
+     *  "Title Case" and "Sentence case" (zotero.dtd), each greyed when no
+     *  target's title would change, as Zotero greys its own. */
+    _wvOutlineCaseMenuKids(reader: unknown, idoc: Document, targets: WvOlMenuTarget[]): WvCtxSubChild[] {
+        const out: WvCtxSubChild[] = [];
+        const titles = targets.map((t) => String((t && t.entry && t.entry.title) || ""));
+        const modes: Array<["title" | "sentence", string]> = [
+            ["title", "zotero.item.textTransform.titlecase"],
+            ["sentence", "zotero.item.textTransform.sentencecase"],
+        ];
+        for (const [mode, key] of modes) {
+            const fn = this._wvOutlineCaseFn(mode);
+            const label = this._wvZoteroDtdString(key);
+            if (!fn || !label) continue;
+            out.push({
+                label,
+                disabled: titles.every((t: string) => wvOlChangeCase(t, fn) === t),
+                fn: () => { void this._wvOutlineChangeCase(reader, idoc, targets, mode); },
+            });
+        }
+        return out;
+    }
+
+    /** "Title Case" / "Sentence case" on the target rows: each title through
+     *  Zotero's function (lib/outline-case.ts keeps the numbering label and
+     *  capital Roman numerals), written by the store's rename -- title only,
+     *  so the page, region and children stay -- in ONE undo step. A title the
+     *  change leaves equal is not written. From the original (not yet edited)
+     *  view, the first write makes Weavero's copy of the outline; the other
+     *  rows then map by index into that copy, which `_wvOutlineResolveId`
+     *  refuses once a copy exists. */
+    async _wvOutlineChangeCase(reader: unknown, idoc: Document, targets: WvOlMenuTarget[], mode: "title" | "sentence") {
+        try {
+            const fn = this._wvOutlineCaseFn(mode);
+            if (!fn) return;
+            const changed: string[] = [];
+            await this._wvUndoBatch(async () => {
+                let copiedHere = false;
+                for (const it of targets) {
+                    const t = String((it && it.entry && it.entry.title) || "");
+                    const next = wvOlChangeCase(t, fn);
+                    if (next === t) continue;
+                    let ref: { att: { libraryID: number; itemKey: string }; id: string } | null = null;
+                    if (!it.curatedView && copiedHere) {
+                        const att = this._wvReaderAtt(reader);
+                        const d = att && this._wvOutlineDoc(att.libraryID, att.itemKey);
+                        const ce = d && Array.isArray(d.entries) && Number.isInteger(it.index) ? d.entries[it.index] : null;
+                        if (att && ce) ref = { att, id: ce.id };
+                    }
+                    else {
+                        ref = await this._wvOutlineResolveId(reader, it.entry, it.index, it.curatedView);
+                        if (ref && !it.curatedView) copiedHere = true;
+                    }
+                    if (!ref) continue;
+                    await this._wvOutlineRenameEntry(ref.att.libraryID, ref.att.itemKey, ref.id, next);
+                    changed.push(String(ref.id));
+                }
+            });
+            await this._wvReaderRenderOutline(reader, idoc);
+            // Renamed like a Rename: the dashed afterglow shows where.
+            if (changed.length) this._wvOutlineAfterglow(idoc, changed);
+        } catch (e) { Zotero.debug("[Weavero] _wvOutlineChangeCase err: " + String(e as Error)); }
+    }
+
     /** "Spacing is Correct": mark the target rows so the fix affordance stops
      *  offering itself for a title the heuristic flags but the user says is
      *  fine. Same multi-selection reach as the clean action. */
@@ -12932,6 +13102,18 @@ class _ReaderPanelsMixin {
             mk(wvStr("weavero-menu-ctx-open-new-window"), openIcon, () => this._wvOutlineOpenInWindow(reader, entry));
             sep();
             if (!multi) mk(wvStr("weavero-menu-ctx-rename"), RP_RENAME_SVG, () => this._wvOutlineBeginRename(reader, idoc, entry, index, curatedView, { fromMenu: true }));
+            // Zotero's Title Case / Sentence case, as on the item pane's title
+            // fields (zoteroPane.js buildFieldTransformMenu, Zotero 10.0 and 11):
+            // Zotero's own words and functions, two entries of the menu itself
+            // (no submenu: Zotero lists them so in the field menu and in the
+            // title header's menu beside its View As submenu, itemPaneHeader.js),
+            // without icons as Zotero's, an entry greyed when it would change
+            // nothing. On this entry, or on the whole selection when the entry
+            // is in it (MJT 2026-12-02).
+            {
+                const targets = multi && multiItems ? multiItems : [{ entry, index, curatedView }];
+                for (const k of this._wvOutlineCaseMenuKids(reader, idoc, targets)) mk(k.label, "", k.fn, false, k.disabled);
+            }
             // Re-anchor to the selected text. ALWAYS listed and always live:
             // hiding it when nothing was selected made it undiscoverable, and a
             // permanently greyed row is just clutter. If it's used without a
@@ -14832,13 +15014,13 @@ class _ReaderPanelsMixin {
         return out;
     }
 
-    /** The Backlinks switch (Links & Relations -> Relations), the master of
+    /** The Backlinks switch (Links and Relations -> Relations), the master of
      *  every Has Backlinks filter. */
     _wvRfBacklinksOn(): boolean {
         try { return !!this._getEnableBacklinks(); } catch (_) { return false; }
     }
 
-    /** The Links switch (Links & Relations -> Relations), the master of
+    /** The Links switch (Links and Relations -> Relations), the master of
      *  every Has Item Links filter. */
     _wvRfLinksOn(): boolean {
         try { return !!this._getEnableLinks(); } catch (_) { return false; }
@@ -14893,10 +15075,10 @@ class _ReaderPanelsMixin {
             const fresh = () => ({
                 colors: new Set<string>(), tags: new Set<string>(),
                 authors: new Set<string>(), types: new Set<string>(),
-                bmTypes: new Set<string>(),
+                bmTypes: new Set<string>(), places: new Set<string>(),
                 colorsExcl: new Set<string>(), tagsExcl: new Set<string>(),
                 authorsExcl: new Set<string>(), typesExcl: new Set<string>(),
-                bmTypesExcl: new Set<string>(),
+                bmTypesExcl: new Set<string>(), placesExcl: new Set<string>(),
             });
             bag = { document: fresh(), library: fresh(), global: fresh(), pinned: false };
             this._wvBmChips.set(reader, bag);
@@ -14931,11 +15113,13 @@ class _ReaderPanelsMixin {
             authors: new Set(src.authors),
             types: new Set(src.types),
             bmTypes: new Set(src.bmTypes || []),
+            places: new Set(src.places || []),
             colorsExcl: new Set(this._wvBmChipExcl(src, "colors")),
             tagsExcl: new Set(this._wvBmChipExcl(src, "tags")),
             authorsExcl: new Set(this._wvBmChipExcl(src, "authors")),
             typesExcl: new Set(this._wvBmChipExcl(src, "types")),
             bmTypesExcl: new Set(this._wvBmChipExcl(src, "bmTypes")),
+            placesExcl: new Set(this._wvBmChipExcl(src, "places")),
         };
     }
 
@@ -14974,11 +15158,9 @@ class _ReaderPanelsMixin {
 
     _wvReaderBmChipsActive(reader: any): boolean {
         const st = this._wvReaderBmChipState(reader);
-        const bmTypes = this._wvIsSet(st.bmTypes) ? st.bmTypes.size : 0;
-        return (st.colors.size + st.tags.size + st.authors.size + st.types.size + bmTypes
+        return (st.colors.size + st.tags.size + st.authors.size + st.types.size + this._wvBmKindPlaceOnCount(st)
             + this._wvBmChipExcl(st, "colors").size + this._wvBmChipExcl(st, "tags").size
-            + this._wvBmChipExcl(st, "authors").size + this._wvBmChipExcl(st, "types").size
-            + this._wvBmChipExcl(st, "bmTypes").size) > 0;
+            + this._wvBmChipExcl(st, "authors").size + this._wvBmChipExcl(st, "types").size) > 0;
     }
 
     /** Walk the bookmarks the chip filter should consider and collect
@@ -14994,10 +15176,11 @@ class _ReaderPanelsMixin {
      *  Earlier this method always walked all three sources, which made
      *  the chip bar show library-only facets while the user was on the
      *  "This Document" tab. */
-    /** The bookmark-TYPE filter category for a leaf node (never a folder):
-     *  "pin" | "page" | "text" | "annotation" | "item" | "link", or null.
-     *  `item` nodes split: an underlying annotation is "annotation", everything
-     *  else (attachment / note / collection / library) is "item". */
+    /** The bookmark-KIND filter category for a leaf node (never a folder):
+     *  "library" | "collection" | "search" | "special" | "pin" | "page" |
+     *  "text" | "annotation" | "item" | "link", or null. `item` nodes split: an
+     *  underlying annotation is "annotation", everything else (a regular item,
+     *  an attachment, a note) is "item". */
     /** What an item-bookmark's target IS or WAS, as {ann, type, color}:
      *  `ann` true for an annotation. Live target first; for an ORPHAN
      *  (target gone) the kind remembered at bookmark time (`kind`,
@@ -15048,8 +15231,168 @@ class _ReaderPanelsMixin {
             case "text": return "text";
             case "url": return "link";
             case "item": return this._wvBmNodeWas(node).ann ? "annotation" : "item";
+            // The collections pane's rows (bmkind, 2026-11-29): a library, a
+            // collection, a saved search ("S<id>" treerow) or another special
+            // row (Unfiled, Duplicates, Trash, My Publications, Retracted, Feeds).
+            case "library": return "library";
+            case "collection": return "collection";
+            case "treerow": return /^S\d+$/.test(String(node.rowID || "")) ? "search" : "special";
+            // A tab session (session-bookmarks.ts): no library, so no Place.
+            case "session": return "session";
             default: return null;
         }
+    }
+
+    /** The Place filter's key for a leaf: the libraryID it points into, or
+     *  null (a link; the Feeds row). A location bookmark (pin / page / text)
+     *  is in its source attachment's library -- `srcLibraryID` when it came
+     *  from another document, else `fallbackLib` (the reader's attachment:
+     *  a This Document location carries no library of its own). */
+    _wvBmPlaceOf(node: WvBmKindLeaf | null | undefined, fallbackLib?: number | null): number | null {
+        if (!node) return null;
+        switch (node.type) {
+            case "item": case "collection": case "library": case "treerow":
+                return typeof node.libraryID === "number" ? node.libraryID : null;
+            case "position": case "page": case "text":
+                if (typeof node.srcLibraryID === "number") return node.srcLibraryID;
+                return typeof fallbackLib === "number" ? fallbackLib : null;
+            default: return null;
+        }
+    }
+
+    /** A library's name for a Place chip ("My Library", a group's name). */
+    _wvBmPlaceName(libraryID: number): string {
+        try {
+            const lib = Zotero.Libraries.get(libraryID);
+            const name = lib ? String(lib.name || "") : "";
+            if (name) return name;
+        } catch (_) {}
+        return wvStr("weavero-bm-library-fallback", { id: String(libraryID) });
+    }
+
+    /** Count one leaf into the Kind and Place facets (both bookmark filter
+     *  popups: the library's, `_bmLibChipFacets`, and the reader's). */
+    _wvBmCountKindPlace(node: WvBmKindLeaf, bmTypes: Map<string, number>, places: Map<string, number>, fallbackLib?: number | null) {
+        try {
+            const cat: string | null = this._wvBmNodeTypeCategory(node);
+            if (cat) bmTypes.set(cat, (bmTypes.get(cat) || 0) + 1);
+            const p = this._wvBmPlaceOf(node, fallbackLib);
+            if (p != null) places.set(String(p), (places.get(String(p)) || 0) + 1);
+        } catch (_) {}
+    }
+
+    /** The Kind and Place dimensions of `_wvBmNodeMatchesChips`: false when a
+     *  leaf fails either. Both apply to EVERY leaf (folders never reach here).
+     *  An include is strict (a leaf with no place -- a link -- fails a Place
+     *  include); an exclude removes only what it names. */
+    _wvBmKindPlaceOK(node: WvBmKindLeaf, st: WvBmKindPlaceBag, fallbackLib?: number | null): boolean {
+        const kInc: Set<string> = this._wvIsSet(st.bmTypes) ? st.bmTypes! : new Set<string>();
+        const kExc: Set<string> = this._wvBmChipExcl(st, "bmTypes");
+        if (kInc.size || kExc.size) {
+            const cat: string | null = this._wvBmNodeTypeCategory(node);
+            if (kInc.size && (!cat || !kInc.has(cat))) return false;
+            if (kExc.size && cat && kExc.has(cat)) return false;
+        }
+        const pInc: Set<string> = this._wvIsSet(st.places) ? st.places! : new Set<string>();
+        const pExc: Set<string> = this._wvBmChipExcl(st, "places");
+        if (pInc.size || pExc.size) {
+            const p = this._wvBmPlaceOf(node, fallbackLib);
+            const key = p == null ? null : String(p);
+            if (pInc.size && (!key || !pInc.has(key))) return false;
+            if (pExc.size && key && pExc.has(key)) return false;
+        }
+        return true;
+    }
+
+    /** How many Kind / Place chips are on in a chip state (include + exclude). */
+    _wvBmKindPlaceOnCount(st: WvBmKindPlaceBag): number {
+        const n = (x: Set<string> | undefined) => (this._wvIsSet(x) ? x!.size : 0);
+        return n(st.bmTypes) + n(st.places) + n(st.bmTypesExcl) + n(st.placesExcl);
+    }
+
+    /** The Kind and Place rows, FIRST in both bookmark filter popups (the
+     *  library's `_bmRenderLibChipBar`, the reader's `_wvReaderRenderBmChipBar`):
+     *  one drawing for both. Kind: one icon chip per kind present, as the
+     *  colour and type rows (shown with a single kind too). Place: one text
+     *  chip per library, as the authors row -- only with two or more. Click
+     *  shows only, Alt+click hides (`_wvBmChipToggle`), state `bmTypes` /
+     *  `places`. */
+    _wvBmRenderKindPlaceRows(doc: Document, bar: Element, facets: WvBmKindPlaceFacets, st: WvBmKindPlaceBag,
+        mkRow: (kind: "line" | "wrap") => Element, rerender: () => void) {
+        let dark = false;
+        try { dark = !!(doc.defaultView && doc.defaultView.matchMedia("(prefers-color-scheme: dark)").matches); } catch (_) {}
+        if (facets.bmTypes.size) {
+            const glyph: { [k: string]: string } = {
+                pin: WV_PIN_ICON_SVG, page: RP_BM_RIBBON, text: RP_TEXT_SVG,
+                annotation: RP_ANNOTATION_GENERIC_SVG, item: RP_BM_TYPE_ITEM_SVG,
+                // The links glyph, as Has Link in the filter popups: the kind
+                // holds web, app AND zotero:// links, so the web globe (Zotero's
+                // Has URL tile) was one kind of link standing for all three
+                // (2026-10-23).
+                link: wvLinkGlyphMarkup("currentColor", 16),
+                // The List All Tabs session badge (session-bookmarks.ts).
+                session: this._wvSessBmIconSvg(),
+            };
+            const kinds: Set<string> = this._wvIsSet(st.bmTypes) ? st.bmTypes! : (st.bmTypes = new Set<string>());
+            const kExc: Set<string> = this._wvBmChipExcl(st, "bmTypes");
+            const row = mkRow("line");
+            row.setAttribute("data-wv-bm-row", "kind");
+            for (const cat of RP_BM_KIND_ORDER) {
+                if (!facets.bmTypes.has(cat)) continue;
+                const chip: HTMLElement = wvHtmlEl(doc, "button", "wv-filter-opt wv-filter-opt-icon");
+                chip.setAttribute("type", "button");
+                chip.setAttribute("data-wv-kind", cat);
+                chip.setAttribute("title", wvStr("weavero-bm-filter-kind-tip", { kind: cat, count: facets.bmTypes.get(cat) }));
+                if (kinds.has(cat)) chip.dataset.selected = "true";
+                if (kExc.has(cat)) chip.dataset.excluded = "true";
+                this._wvBmSetChipSvg(doc, chip, glyph[cat] || rpTreeIconSvg(cat, dark));
+                // Annotations in the library filter's purple (its Has
+                // Annotations tile draws the same path), so one concept
+                // keeps one colour across the filter popups (2026-10-23).
+                const g = chip.firstElementChild as SVGElement | null;
+                if (cat === "annotation" && g) g.style.color = "var(--tag-purple)";
+                chip.addEventListener("click", (e: MouseEvent) => { this._wvBmChipToggle(st, "bmTypes", cat, !!e.altKey); rerender(); });
+                row.appendChild(chip);
+            }
+            bar.appendChild(row);
+        }
+        if (facets.places.size > 1) {
+            const sel: Set<string> = this._wvIsSet(st.places) ? st.places! : (st.places = new Set<string>());
+            const pExc: Set<string> = this._wvBmChipExcl(st, "places");
+            const row = mkRow("wrap");
+            row.setAttribute("data-wv-bm-row", "place");
+            // My Library first, then the groups by name (the collections pane's order).
+            const userLib = Zotero.Libraries.userLibraryID;
+            const keys = Array.from(facets.places.keys()).map((k) => ({ k, name: this._wvBmPlaceName(Number(k)) }))
+                .sort((a, b) => (Number(a.k) === userLib ? -1 : Number(b.k) === userLib ? 1 : a.name.localeCompare(b.name)));
+            for (const { k, name } of keys) {
+                const chip: HTMLElement = wvHtmlEl(doc, "span", "wv-bm-chip" + (sel.has(k) ? " selected" : "") + (pExc.has(k) ? " excluded" : ""));
+                chip.setAttribute("data-wv-place", k);
+                chip.setAttribute("title", wvStr("weavero-bm-filter-place-tip", { name, count: facets.places.get(k) }));
+                chip.textContent = name;
+                chip.addEventListener("click", (e: MouseEvent) => { this._wvBmChipToggle(st, "places", k, !!e.altKey); rerender(); });
+                row.appendChild(chip);
+            }
+            bar.appendChild(row);
+        }
+    }
+
+    /** A chip's glyph from SVG markup, in either popup's document: the reader
+     *  page is HTML (innerHTML parses SVG there, as its rows always did), the
+     *  library popup sits in Zotero's XHTML chrome window, where innerHTML SVG
+     *  is sanitized (src-ts-dom.md) -- DOMParser + importNode there, as its
+     *  type row does. */
+    _wvBmSetChipSvg(doc: Document, chip: Element, markup: string) {
+        if (!markup) return;
+        try {
+            if (String(doc.contentType || "") === "text/html") { chip.innerHTML = markup; return; }
+            const xml = /^<svg[^>]*\sxmlns=/.test(markup) ? markup : markup.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+            const view = doc.defaultView as (Window & typeof globalThis) | null;
+            if (!view) return;
+            const parsed = new view.DOMParser().parseFromString(xml, "image/svg+xml");
+            const svgEl = parsed && parsed.documentElement;
+            if (svgEl && svgEl.localName === "svg") chip.appendChild(doc.importNode(svgEl, true));
+        } catch (_) {}
     }
     _wvReaderBmChipFacets(reader: any) {
         const colors = new Map<string, number>();
@@ -15059,6 +15402,8 @@ class _ReaderPanelsMixin {
         // Bookmark-type categories present in the current list (present-only, so
         // the row shows only the kinds actually there).
         const bmTypes = new Map<string, number>();
+        // Libraries the bookmarks point into (libraryID as a string -> count).
+        const places = new Map<string, number>();
         try {
             const att = this._wvReaderAtt(reader);
             const userLib = (Zotero as any).Libraries && (Zotero as any).Libraries.userLibraryID;
@@ -15067,12 +15412,14 @@ class _ReaderPanelsMixin {
             const scope = this._wvReaderBmScope();
             const includeDoc = scope === "document" || scope === "both";
             const includeLib = scope === "library" || scope === "both";
-            const collect = (nodes: any[]) => {
+            // `docLib`: the attachment's library, the place of a This Document
+            // location (a pin, a page, a text selection carry none of their own).
+            const collect = (nodes: any[], docLib?: number) => {
                 for (const n of (nodes || [])) {
                     if (!n) continue;
-                    if (n.type === "folder") { collect(n.children); continue; }
-                    // Bookmark-type facet applies to EVERY leaf, not just items.
-                    try { const cat = this._wvBmNodeTypeCategory(n); if (cat) bmTypes.set(cat, (bmTypes.get(cat) || 0) + 1); } catch (_) {}
+                    if (n.type === "folder") { collect(n.children, docLib); continue; }
+                    // Kind and Place apply to EVERY leaf, not just items.
+                    this._wvBmCountKindPlace(n, bmTypes, places, docLib);
                     if (n.type !== "item") continue;
                     let it: any = null;
                     try { it = Zotero.Items.getByLibraryAndKey(n.libraryID, n.itemKey); } catch (_) {}
@@ -15128,14 +15475,14 @@ class _ReaderPanelsMixin {
             };
             if (includeDoc && att) {
                 const doc = this._bmReaderDoc(att.libraryID, att.itemKey);
-                if (doc) { collect(doc.local); collect(doc.global); }
+                if (doc) { collect(doc.local, att.libraryID); collect(doc.global, att.libraryID); }
             }
             if (includeLib) {
                 const lib = (this._bmDoc && this._bmDoc.bookmarks) || [];
                 collect(lib);
             }
         } catch (_) {}
-        return { colors, tags, authors, types, bmTypes };
+        return { colors, tags, authors, types, bmTypes, places };
     }
 
     /** True iff this node (a bookmark leaf, never a folder) satisfies every
@@ -15143,19 +15490,15 @@ class _ReaderPanelsMixin {
      *  are strict (a node that can't express the dimension is hidden);
      *  EXCLUDE sets (Alt+click) only remove matching nodes — everything
      *  else stays, including non-annotation bookmarks. */
-    _wvBmNodeMatchesChips(node: any, st: any): boolean {
+    _wvBmNodeMatchesChips(node: any, st: any, fallbackLib?: number | null): boolean {
         if (!node || node.type === "folder") return false;
-        // BOOKMARK-TYPE dimension. Applies to EVERY leaf (pin/page/text/link and
-        // items alike), so it is gated first, before the annotation-only logic
-        // below. Kept independent: it composes with colour/type/tag by AND, and
-        // its EXCLUDE removes matching leaves even under exclude-only filtering.
-        const bmInc: Set<string> = this._wvIsSet(st.bmTypes) ? st.bmTypes : new Set();
-        const bmExc = this._wvBmChipExcl(st, "bmTypes");
-        if (bmInc.size || bmExc.size) {
-            const cat = this._wvBmNodeTypeCategory(node);
-            if (bmInc.size && (!cat || !bmInc.has(cat))) return false;
-            if (bmExc.size && cat && bmExc.has(cat)) return false;
-        }
+        // KIND and PLACE dimensions. Apply to EVERY leaf (library / collection /
+        // pin / page / text / link and items alike), so they are gated first,
+        // before the annotation-only logic below. Kept independent: they compose
+        // with colour/type/tag by AND, and their EXCLUDE removes matching leaves
+        // even under exclude-only filtering. `fallbackLib`: the reader's
+        // attachment, the place of its This Document locations.
+        if (!this._wvBmKindPlaceOK(node, st, fallbackLib)) return false;
         const excColors = this._wvBmChipExcl(st, "colors");
         const excTypes = this._wvBmChipExcl(st, "types");
         const excAuthors = this._wvBmChipExcl(st, "authors");
@@ -15855,7 +16198,7 @@ class _ReaderPanelsMixin {
      *  shown (MJT, 2026-09-21: "it should be possible to hide certain
      *  annotation types from the settings without wanting to see the
      *  funnel"). That master is EXTRAS, the section whose "Reader annotations
-     *  pane" boxes Settings greys -- it was Sort & Filters until prefs.4,
+     *  pane" boxes Settings greys -- it was Sort and Filters until prefs.4,
      *  so the boxes stayed live while their master was another section's
      *  (survey §3.5; MJT 2026-10-17, "Ok to fix as you suggest": a box's
      *  section master is the feature's master). */
@@ -18116,7 +18459,7 @@ class _ReaderPanelsMixin {
     async _wvReaderSyncHidden(reader: any, wantedHiddenKeys: string[]) {
         try {
             const att = this._wvReaderAtt(reader);
-            if (!att) return;
+            if (!att) return undefined;
             const cur: Set<string> = reader._wvUnsetKeys || (reader._wvUnsetKeys = new Set());
             const want = new Set(wantedHiddenKeys);
             const toHide = [...want].filter(k => !cur.has(k));
@@ -19350,7 +19693,7 @@ class _ReaderPanelsMixin {
             const q = this._wvReaderBmQuery(idoc);
             const chipsOn = this._wvReaderBmChipsActive(reader);
             const chipSt = this._wvReaderBmChipState(reader);
-            const chipMatch = chipsOn ? (n: any) => this._wvBmNodeMatchesChips(n, chipSt) : null;
+            const chipMatch = chipsOn ? (n: any) => this._wvBmNodeMatchesChips(n, chipSt, att.libraryID) : null;
             const useFilter = q || chipsOn;
             const fLocal = useFilter ? this._wvBmFilterCombined(doc.local, q, chipMatch) : null;
             const fGlobal = useFilter ? this._wvBmFilterCombined(doc.global, q, chipMatch) : null;
@@ -20064,7 +20407,10 @@ class _ReaderPanelsMixin {
                         iwin.setTimeout(() => { try { el.remove(); } catch (_) {} }, 350);
                     }
                 } catch (_) {}
-            }, 2000);
+                // WV_JUMP_MARK_MS (5 s), as every other jump mark (MJT 2026-12-04;
+                // until then 2 s, Zotero's spotlight time, dom-view.tsx setSpotlight).
+                // The colour stays the EPUB spotlight's look (#B9DBFF above).
+            }, WV_JUMP_MARK_MS);
         } catch (e) { Zotero.debug("[Weavero] _wvDomHighlightRange err: " + e); }
     }
 
@@ -20746,7 +21092,7 @@ class _ReaderPanelsMixin {
                 const active = this._wvReaderBmChipsActive(reader);
                 const clearBmFilter = () => {
                     try {
-                        for (const dim of ["colors", "tags", "authors", "types", "bmTypes"]) {
+                        for (const dim of ["colors", "tags", "authors", "types", "bmTypes", "places"]) {
                             if (this._wvIsSet(st[dim])) st[dim].clear();
                             if (this._wvIsSet(st[dim + "Excl"])) st[dim + "Excl"].clear();
                         }
@@ -20770,43 +21116,10 @@ class _ReaderPanelsMixin {
             // now driven by the merged-scope state — Ctrl-click on the
             // Reader/Library scope buttons to merge, and the filter
             // auto-applies across both. See `_wvReaderBmChipState`.)
-            // Bookmark-TYPE row FIRST — it's the primary "what kind of bookmark"
-            // facet and applies to every leaf (unlike colour/annotation-type/tag,
-            // which only touch annotation-referencing items). Present-only: a
-            // category chip appears only when that kind exists in the list.
-            if (facets.bmTypes && facets.bmTypes.size) {
-                // The kind's name: weavero-bm-filter-kind-tip, by `cat`.
-                const BM_TYPE_META: Array<[string, string]> = [
-                    ["pin", WV_PIN_ICON_SVG],
-                    ["page", RP_BM_RIBBON],
-                    ["text", RP_TEXT_SVG],
-                    ["annotation", RP_ANNOTATION_GENERIC_SVG],
-                    ["item", RP_BM_TYPE_ITEM_SVG],
-                    // The links glyph, as Has Link in the filter popups: the
-                    // kind holds web, app AND zotero:// links, so the web
-                    // globe (Zotero's Has URL tile) was one kind of link
-                    // standing for all three (2026-10-23).
-                    ["link", wvLinkGlyphMarkup("currentColor", 16)],
-                ];
-                const row = mkRow("line");
-                for (const [cat, svg] of BM_TYPE_META) {
-                    if (!facets.bmTypes.has(cat)) continue;
-                    const chip = wvHtmlEl(idoc, "button");
-                    (chip as any).type = "button";
-                    chip.className = "wv-filter-opt wv-filter-opt-icon";
-                    chip.setAttribute("title", wvStr("weavero-bm-filter-kind-tip", { kind: cat, count: facets.bmTypes.get(cat) }));
-                    if (this._wvIsSet(st.bmTypes) && st.bmTypes.has(cat)) (chip as any).dataset.selected = "true";
-                    if (this._wvBmChipExcl(st, "bmTypes").has(cat)) (chip as any).dataset.excluded = "true";
-                    chip.innerHTML = svg;
-                    // Annotations in the library filter's purple (its Has
-                    // Annotations tile draws the same path), so one concept
-                    // keeps one colour across the filter popups (2026-10-23).
-                    if (cat === "annotation" && chip.firstElementChild) (chip.firstElementChild as any).style.color = "var(--tag-purple)";
-                    chip.addEventListener("click", (e: any) => { this._wvBmChipToggle(st, "bmTypes", cat, !!e.altKey); rerender(); });
-                    row.appendChild(chip);
-                }
-                bar.appendChild(row);
-            }
+            // Kind and Place rows FIRST: they apply to every leaf (unlike
+            // colour/annotation-type/tag, which only touch annotation-referencing
+            // items). The same drawing as the library popup's.
+            this._wvBmRenderKindPlaceRows(idoc, bar, facets, st, (k: "line" | "wrap") => mkRow(k), rerender);
             // Colors row — button wrapper + inner 16×16 rounded-square tile,
             // matching the reader's annotations-pane Selector .colors.
             // Order matches upstream's ANNOTATION_COLORS (defines.js): yellow,
@@ -21105,7 +21418,7 @@ class _ReaderPanelsMixin {
             const cls = this._urlLinkClass(String(bm.url || ""));
             if (cls) label.classList.add(cls);
         }
-        const labelText = bm.label || wvStr("weavero-bm-unnamed");
+        const labelText = this._wvSessBmShownLabel(bm) || bm.label || wvStr("weavero-bm-unnamed");
         label.textContent = labelText;
         // Inline "— in <attachment>" suffix for in-doc location
         // bookmarks living in the library store: they point at a spot
@@ -21128,9 +21441,14 @@ class _ReaderPanelsMixin {
             warn.setAttribute("title", wvStr("weavero-bm-missing-tip-reader"));
             row.appendChild(warn);
         }
+        // A session bookmark: dimmed while sessions are off; its question belongs to
+        // the reader's chrome window, never the reader page (session-bookmarks.ts).
+        const isSess = bm.type === "session";
+        if (isSess && this._wvSessBmState(bm) === "off") row.classList.add("wv-bm-session-off");
+        const rwin = () => (isSess && reader && reader._window) ? reader._window : undefined;
         row.addEventListener("click", (e: any) => {
             if (missing) { this._bmFlashMissingRow(row, "wv-bm-reader-flash"); return; }
-            this._bmActivateBookmark(bm, e);
+            this._bmActivateBookmark(bm, e, rwin());
         });
         // The middle button: a tab in the background (open-where.ts).
         row.addEventListener("mousedown", (e: any) => { if (e.button === 1) e.preventDefault(); });
@@ -21138,7 +21456,7 @@ class _ReaderPanelsMixin {
             if (e.button !== 1) return;
             e.preventDefault(); e.stopPropagation();
             if (missing) { this._bmFlashMissingRow(row, "wv-bm-reader-flash"); return; }
-            this._bmActivateBookmark(bm, e);
+            this._bmActivateBookmark(bm, e, rwin());
         });
         this._wvReaderWireRowHover(reader, idoc, row, bm);
         this._wvReaderWireLibRowDrag(reader, idoc, row, bm, depth, false);
@@ -22577,7 +22895,8 @@ class _ReaderPanelsMixin {
      *  (interactive) card to expand/scroll it without it vanishing. */
     _wvReaderWireRowHover(reader: any, idoc: any, row: any, bm: any) {
         const win = idoc.defaultView;
-        row.addEventListener("mouseenter", () => {
+        // MJT 2026-12-07 "Only on a real mouse move": armed by the first real move, not by an enter (lib/hover.ts).
+        wvOnRealHover(row, () => {
             try { if (this._wvBmHoverHideTimer) { win.clearTimeout(this._wvBmHoverHideTimer); this._wvBmHoverHideTimer = null; } } catch (_) {}
             try { if (this._wvBmHoverTimer) win.clearTimeout(this._wvBmHoverTimer); } catch (_) {}
             this._wvBmHoverTimer = win.setTimeout(() => {
@@ -22679,6 +22998,21 @@ class _ReaderPanelsMixin {
                 try { const l: any = Zotero.Libraries.get(bm.libraryID); if (l) info.text = l.name; } catch (_) {}
             }
             else if (bm.type === "treerow") { info.kind = kind("search"); info.text = bm.label || ""; }
+            else if (bm.type === "session") {
+                // A tab session: "Current session" on the active one, its counts and
+                // last use, as List All Tabs' rows say them (session-bookmarks.ts).
+                info.kind = kind("session");
+                const lines: string[] = [];
+                if (this._wvSessBmState(bm) === "current") lines.push(wvStr("weavero-bm-session-current-tip"));
+                const s = this._wvTabSessionList().find((x: { id?: string }) => x && x.id === bm.sessionId);
+                if (s) {
+                    const ws: { tabs?: unknown[] }[] = Array.isArray(s.windows) ? s.windows : [];
+                    const nt = ws.reduce((a, w) => a + ((w && Array.isArray(w.tabs)) ? w.tabs.length : 0), 0);
+                    lines.push(this._wvTabSessionCountsLabel(ws.length, nt));
+                    if (s.lastUsed) lines.push(wvStr("weavero-session-last-used", { date: this._wvTabSessionDateLabel(s.lastUsed, false) }));
+                }
+                info.text = lines.join("\n");
+            }
             else if (bm.type === "item") {
                 const it: any = Zotero.Items.getByLibraryAndKey(bm.libraryID, bm.itemKey);
                 // The item's OWN creation time (distinct from when it was bookmarked).
@@ -22774,7 +23108,7 @@ class _ReaderPanelsMixin {
             const nm = wvHtmlEl(idoc, "span", "wv-hc-name");
             nm.textContent = isLocLike
                 ? (info.page ? wvStr("weavero-bm-hover-page", { page: String(info.page) }) : "")
-                : (bm.label || info.kind || wvStr("weavero-bm-unnamed"));
+                : (this._wvSessBmShownLabel(bm) || bm.label || info.kind || wvStr("weavero-bm-unnamed"));
             head.appendChild(nm);
             if (isLocLike) {
                 if (info.author) { const au = wvHtmlEl(idoc, "span"); au.className = "wv-hc-author"; au.textContent = info.author; head.appendChild(au); }
@@ -24171,14 +24505,7 @@ class _ReaderPanelsMixin {
             // {label, icon, fn}. Mirrors the XUL submenu in the collections-pane.
             const itemSub = (label: string, icon: string,
                 children: Array<{ label: string; icon: string; fn: any }>) => {
-                const it = this._wvCtxItem(idoc, menu, { label, icon, cls: "wv-ctx-haschild" });
-                const ar = wvHtmlEl(idoc, "span", "wv-ctx-arrow", "▸", it);
-                const fly = wvHtmlEl(idoc, "div", "wv-ctx-submenu");
-                for (const c of children) {
-                    this._wvCtxItem(idoc, fly, { label: c.label, icon: c.icon, close: () => this._wvCloseReaderBmContextMenu(idoc),
-                        onClick: (ev: any) => { try { ev.stopPropagation(); } catch (_) {} c.fn(); } });
-                }
-                it.appendChild(fly);
+                this._wvCtxSub(idoc, menu, label, icon, () => this._wvCloseReaderBmContextMenu(idoc), children);
             };
             if (this._wvReaderBmScope() === "library") {
                 this._wvReaderBuildLibCtxItems(reader, idoc, e, item, sep, reRender, itemSub);
@@ -24523,11 +24850,20 @@ class _ReaderPanelsMixin {
                     openIcon = im || this._bmShowInLibraryIcon(
                         { libraryID: entry.libraryID }, win);
                 } catch (_) {}
-                item(wvStr("weavero-menu-ctx-open"), openIcon, () => this._bmActivateBookmark(entry, {}));
+                if (entry.type === "session") {
+                    // A session bookmark: "Switch to This Session" for Open (not on the
+                    // current one, an orphan, or with sessions off), no Show in Library;
+                    // the question's window is the reader's (session-bookmarks.ts).
+                    if (this._wvSessBmState(entry) === "other") {
+                        item(wvStr("weavero-menu-session-switch"), openIcon,
+                            () => this._wvTabSessionSwitchFromBookmark((reader && reader._window) || win, entry, null));
+                    }
+                }
+                else item(wvStr("weavero-menu-ctx-open"), openIcon, () => this._bmActivateBookmark(entry, {}));
                 // Library bookmarks point at the library itself — "Show in
                 // Library" would just select the library, which is exactly
                 // what "Open" already does. Suppress the redundant entry.
-                if (entry.type !== "library") {
+                if (entry.type !== "library" && entry.type !== "session") {
                     // Zotero's own "Show in Library" (general-show-in-library, a value in 9.0, 10 and 11).
                     item(wvZoteroText("general-show-in-library"), this._bmShowInLibraryIcon({ libraryID: entry.libraryID }, win), () => this._bmShowInLibrary(entry));
                 }
@@ -24647,6 +24983,23 @@ class _ReaderPanelsMixin {
         if (dedupe) { const lc: any = menu.lastElementChild; if (!lc || (lc.classList && lc.classList.contains("wv-ctx-sep"))) return null; }
         const s = wvHtmlEl(idoc, "div", "wv-ctx-sep", undefined, menu);
         return s;
+    }
+
+    /** A parent row with a hover flyout of children (`.wv-ctx-haschild` +
+     *  `.wv-ctx-submenu`), the reader-panel twin of a XUL submenu (the
+     *  bookmark menu's "Add Bookmark ▸"). A child's click runs `close` then
+     *  its `fn`. */
+    _wvCtxSub(idoc: Document, menu: Element, label: string, icon: string, close: () => void,
+        children: WvCtxSubChild[]): Element {
+        const it: Element = this._wvCtxItem(idoc, menu, { label, icon, cls: "wv-ctx-haschild" });
+        wvHtmlEl(idoc, "span", "wv-ctx-arrow", "▸", it);
+        const fly: Element = wvHtmlEl(idoc, "div", "wv-ctx-submenu");
+        for (const c of children) {
+            this._wvCtxItem(idoc, fly, { label: c.label, icon: c.icon || "", disabled: !!c.disabled, close,
+                onClick: (ev: Event) => { try { ev.stopPropagation(); } catch (_) {} c.fn(); } });
+        }
+        it.appendChild(fly);
+        return it;
     }
 
     /** One dismiss slot per plugin: a menu opening in ANOTHER reader first
@@ -25172,7 +25525,7 @@ class _ReaderPanelsMixin {
                     const mi = wvMenuItemByLabel(popup, label);
                     if (mi) {
                         mi.classList.add("menuitem-iconic");
-                        mi.setAttribute("image", iconURL);
+                        wvMenuImage(mi, iconURL);
                         if (rightIconURL) {
                             mi.style.backgroundImage = "url('" + rightIconURL + "')";
                             mi.style.backgroundRepeat = "no-repeat";
@@ -25226,7 +25579,7 @@ class _ReaderPanelsMixin {
                         // layout; padding-right cannot reserve it — see below).
                         menu.setAttribute("label", label + " ".repeat(10));
                         menu.classList.add("menu-iconic");
-                        menu.setAttribute("image", WV_PAGE_TOP_URI);
+                        wvMenuImage(menu, WV_PAGE_TOP_URI);
                         // Dual-icon scheme (2026-08-27): destination ribbon
                         // BEFORE the submenu arrow (user caught it painted
                         // after). Measured live (InspectorUtils on the open
@@ -25717,14 +26070,18 @@ class _ReaderPanelsMixin {
     /** Flash the recovered heading box in place once the page view is fully
      *  rendered (renderingState 3). Clones the position into the iframe
      *  compartment (chrome objects read as undefined there → no paint), paints,
-     *  and auto-clears after ~2s. Polls briefly for the page to finish rendering.
+     *  and auto-clears after WV_JUMP_MARK_MS. Polls briefly for the page to
+     *  finish rendering.
      *
      *  `gen` is the click generation (`pv._wvHlSeq`): a click that's been
      *  superseded by a newer one aborts (so a slow older recovery can't paint
-     *  over a newer highlight). The 2s clear is a SINGLE timer per view,
-     *  cancelled + rescheduled on each paint — so rapid clicks behave
-     *  consistently (the timer is reset to 2s from the latest highlight) and a
+     *  over a newer highlight). The clear is a SINGLE timer per view,
+     *  cancelled + rescheduled on each paint -- so rapid clicks behave
+     *  consistently (the timer restarts from the latest highlight) and a
      *  prior highlight left on another page is cleared.
+     *  The time: WV_JUMP_MARK_MS (5 s), as every other jump mark -- a
+     *  citation's way there and way back (MJT 2026-12-04, "the same mark
+     *  should last the same time everywhere"); until then 2 s, Zotero's.
      *
      *  `rects` is an array of [x0,y0,x1,y1] (one per line for a multi-line text
      *  selection; a single entry for an outline heading box). */
@@ -25737,13 +26094,15 @@ class _ReaderPanelsMixin {
             const pView = app && app.pdfViewer && app.pdfViewer._pages && app.pdfViewer._pages[pageIndex];
             ready = !!(pView && pView.viewport && pView.div && pView.renderingState === 3);
         } catch (_) {}
-        const w: any = Zotero.getMainWindow();
         const st = wvTimeout;
         if (ready) {
             try {
                 // Cancel the prior clear timer and clear a highlight still
-                // showing on a different page, then paint and (re)start the 2s.
-                try { if (pv._wvHlClearTimer && w && w.clearTimeout) w.clearTimeout(pv._wvHlClearTimer); } catch (_) {}
+                // showing on a different page, then paint and (re)start the timer.
+                // On the clock that set it (src-ts-core.md TIMER HOSTS): the main
+                // window's clearTimeout never cancelled it, and could cancel an
+                // unrelated window timer of that number (code review 2026-12-04).
+                try { if (pv._wvHlClearTimer) wvClearTimeout(pv._wvHlClearTimer); } catch (_) {}
                 pv._wvHlClearTimer = null;
                 if (pv._wvHlPage != null && pv._wvHlPage !== pageIndex) {
                     this._wvOutlinePaint(pv, pv._wvHlPage, null);
@@ -25753,9 +26112,21 @@ class _ReaderPanelsMixin {
                 this._wvOutlinePaint(pv, pageIndex, pos);
                 pv._wvHlPage = pageIndex;
                 pv._wvHlClearTimer = st(() => {
-                    if (pv._wvHlSeq === gen) { this._wvOutlinePaint(pv, pageIndex, null); pv._wvHlPage = null; }
+                    // Only the mark painted here: a citation or link click since
+                    // then (Zotero's navigate -> _highlightPosition) bumps no
+                    // _wvHlSeq, and its mark went after 2 s instead of 5 (code
+                    // review 2026-12-04; the reverse is reader.ts
+                    // _wvEnsureResettableHighlight's). A position already null
+                    // (Zotero's right-click nulls it without drawing again) still
+                    // has this mark on the page: drawn again without it.
+                    let mine = false;
+                    try { mine = pv._highlightedPosition == null || wvJumpMarkSig(pv._highlightedPosition) === wvJumpMarkSig({ pageIndex, rects: clean }); } catch (_) {}
+                    if (pv._wvHlSeq === gen) {
+                        if (mine) this._wvOutlinePaint(pv, pageIndex, null);
+                        pv._wvHlPage = null;
+                    }
                     pv._wvHlClearTimer = null;
-                }, 2000);
+                }, WV_JUMP_MARK_MS);
             } catch (_) {}
             return;
         }

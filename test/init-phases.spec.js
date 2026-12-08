@@ -39,8 +39,16 @@ describe("Weavero — init() is a driver over its phases", () => {
             assert.isAbove(at, last, name + " called " + (awaited ? "awaited " : "") + "after the previous phase");
             last = at;
         }
-        assert.strictEqual((src.match(/\bawait\b/g) || []).length, 3, "init awaits the three phases that awaited before (open readers, main windows, the Settings pane)");
-        assert.strictEqual((src.match(/if \(gone\(\)\) return;/g) || []).length, 3, "and stops after each of them when the instance was destroyed meanwhile");
+        // The awaits by name: the three phases that awaited before, and one wait that is not a phase -- the
+        // bookmark store's bounded read, started before phase 6 and awaited before the windows' wiring, so the
+        // left bar's pins come in the bar's own pass on a reload (loadfx 8b8e4921 / d2f96c17, MJT 2026-12-07
+        // "Pins with bars"). Any other await in init is a change of shape this spec must be told about.
+        const awaits = (src.match(/\bawait\b/g) || []).length;
+        const phaseAwaits = (src.match(/\bawait this\._wvInit\w+\(\);/g) || []).length;
+        assert.strictEqual(phaseAwaits, 3, "init awaits the three phases that awaited before (open readers, main windows, the Settings pane)");
+        assert.strictEqual((src.match(/\bawait bmReady;/g) || []).length, 1, "and the bookmark store's bounded read, once");
+        assert.strictEqual(awaits, phaseAwaits + 1, "and nothing else: " + awaits + " awaits in init");
+        assert.strictEqual((src.match(/if \(gone\(\)\) return;/g) || []).length, awaits, "and stops after each await when the instance was destroyed meanwhile");
         assert.notInclude(src, "try {", "init itself does nothing but call its phases");
         assert.notInclude(src, "registerEventListener");
     });

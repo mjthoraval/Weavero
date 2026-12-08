@@ -611,7 +611,7 @@ describe("Weavero — plugin compat: Annotation Markdown (real XPI)", function (
             assert.isNull(idoc.querySelector("nav.annotation-markdown-outline"),
                 "no AM outline for the in-view popup");
         }
-        catch (e) {
+        catch (/** @type {any} */ e) {
             // The reporter prints NO message for failures (verified run 3) —
             // self-report to a repo-local file, the live-suite discipline.
             const msg = "[popup spec] " + String(e)

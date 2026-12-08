@@ -115,7 +115,7 @@ describe("Weavero — items-list header contributes no intrinsic width", () => {
     // until destroy, so the setup found them in place), and while Filters were
     // off the first column had the CSS floor alone -- the over-constrained drag
     // above. CI 2026-11-28: red whenever item-count-card.spec.js, which flips
-    // the Sort & Filters master, ran just before this file.
+    // the Sort and Filters master, ran just before this file.
     it("the minimum stays while the filter is switched off, and after it is switched on again", async function () {
         const first = () => visible()[0];
         assert.equal(first().minWidth, 50, "fixture: the first column carries the minimum");

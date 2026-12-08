@@ -61,7 +61,7 @@ import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, winOf } from "../lib/dom";
 import { wvStoreRead, wvStoreWrite, wvStoreRemove, wvStoreDir } from "../lib/store";
 import { WvSectionDesc } from "./backlinks";
-import { WV_REFS_ICONS, wvRefsLibIcon, wvRefsLibNames, BADGE_AT } from "./refs";
+import { WV_REFS_ICONS, wvRefsLibIcon, wvRefsLibNames, BADGE_AT, wvRefsExternal, wvRefsExternalSig, wvRefsMarkExternal, wvRefsBtnOff, wvRefsBtnCSS } from "./refs";
 import { WV_LF_SECTION_BUTTONS, WvLfList, WvLfView, wvLfMarkEl } from "./list-filter";
 import { WvLfRow, WvLfField } from "../lib/list-filter";
 import { WvRefIndex, wvRefMatch, wvRefIndexGet, wvRefSelfOf } from "../lib/ref-match";
@@ -91,6 +91,27 @@ const CB_FILTER_SHARDS = 128;
 const CB_STORE_V = 2;
 /** Main-thread work per slice, at most (ms); then the next idle moment. */
 export const WV_CB_SLICE_MS = 8;
+/** The pacing while the user is at the computer (the suite changes it: `_wvCbTuneO`).
+ *  MJT 2026-11-30, "Gentle while you work": a pass took a whole core whenever Zotero
+ *  had nothing else to do -- every idle moment of a shown window, 4-ms gaps in a
+ *  hidden one -- and after each dev build that changed the reading code it read all
+ *  of MJT's 18,810 PDFs again: 40 min, 22.9 of them work, on a minimised window,
+ *  while he worked elsewhere (work/slowdown-2026-11-30.md). Now, until the user has
+ *  been away `away` ms (keyboard or mouse anywhere: Gecko's user-idle service, as
+ *  sdt-build.ts waits), every slice is followed by a pause of `gentleMs` or three
+ *  times the slice, whichever is longer: 8 ms of work then 24 of pause, at most
+ *  8 / (8 + 24) = 25 % of a core (a 12-ms slice: 12 / (12 + 36), the same). Away:
+ *  as before. */
+const CB_TUNE = { away: 60000, gentleMs: 3 * WV_CB_SLICE_MS };
+/** A "slice" longer than this did not work that long: the computer slept, or
+ *  Zotero was stalled as a whole, between its start and its end (the slice is
+ *  timed with Date.now(), which goes on through a sleep). It sets no pause and
+ *  stays out of the stats. The longest real step measured is ~0.6 s (code review
+ *  2026-12-02, citedby-5). */
+const CB_SLICE_SPAN_MAX_MS = 60000;
+/** No pause asked by the pacing is longer than this, whatever the slice
+ *  (citedby-4: an 8-h sleep inside a slice asked for a 24-h pause). */
+const CB_PAUSE_MAX_MS = 10 * 60000;
 /** The first pass starts this long after init (ms): Zotero's own start first. */
 const START_DELAY_MS = 30000;
 /** A pass for a library change waits this long after the last change (ms): a
@@ -113,8 +134,33 @@ const PERIODIC_MS = 6 * 3600000;
 /** A new PDF is read this long after it was added (ms): Zotero's full-text
  *  indexing writes its cache first. */
 const NEW_PDF_DELAY_MS = 90000;
-/** Dirty shards are written this long after the first change (ms). */
+/** Outside a pass (a PDF trashed, a record dropped), the changed records and
+ *  filters are written this long after the first change (ms). */
 const FLUSH_MS = 20000;
+/** During a pass, the records (shards) and their filters are written TOGETHER, this
+ *  long after the first change (ms); the pass's end, a library change
+ *  (_wvCbTargets), the setting going off and destroy() write them at once. The
+ *  shards (~113 KB) and the filter files (~315 KB) are read and written whole, and
+ *  a pass touches nearly all 32 + 128 of them between two flushes: a re-read of
+ *  MJT's 18,810 PDFs wrote 4.27 GB of them at 20 s, 1.13 GB with the filters at
+ *  3 min and the records at 20 s, about 0.56 GB at 5 min for both (model, disk-writes
+ *  review 2026-12-03, fixes 1 and 2; code review 2026-12-02, safety-6). Safe because
+ *  every PDF's entries are on disk as soon as it is read (_wvCbEntWrite): a crash
+ *  loses at most this long of matching, and a PDF with no record on disk is matched
+ *  again from its stored entries, never read again (_wvCbPass `doOne`). */
+const CB_PASS_FLUSH_MS = 5 * 60000;
+/** Free space on the disk of Zotero's data folder below which Cited by pauses: no
+ *  pass reads or writes (code review 2026-12-02, safety-5: the index -- ~240 MB of
+ *  entries files on MJT's 18,810 PDFs, plus its shards and filters, rewritten as a
+ *  pass goes -- was written with no look at the free space, and the store logs a
+ *  refused write and goes on). Settings says so (_wvCbDiskNoteL10n). */
+const CB_MIN_FREE_BYTES = 1024 * 1024 * 1024;
+/** The free space is looked at again at most this often while a pass runs (ms). */
+const CB_FREE_EVERY_MS = 60000;
+/** A pass paused for the free space tries again this long after (ms). */
+const CB_LOW_DISK_RETRY_MS = 30 * 60000;
+/** A failed write of the index is shown in Settings this long (ms). */
+const CB_WRITE_FAIL_SHOW_MS = 3600000;
 /** Visible sections are redrawn at most this often while a pass runs (ms). */
 const SEC_REFRESH_MS = 3000;
 /** Stats in one go (each an off-main-thread call). */
@@ -269,8 +315,11 @@ const SEC_CSS = `
 .wv-cb-btns { position: absolute; inset-inline-end: 4px; top: 2px; display: none; gap: 1px; padding-inline-start: 4px; border-radius: 4px;
   background-color: var(--material-sidepane, Canvas); background-image: linear-gradient(var(--fill-quinary, rgba(128,128,128,0.12)), var(--fill-quinary, rgba(128,128,128,0.12))); }
 .wv-cb-row:hover .wv-cb-btns, .wv-cb-row:focus-within .wv-cb-btns { display: flex; }
-.wv-cb-btns .wv-refs-btn { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 4px; color: var(--fill-secondary, #555); }
-.wv-cb-btns .wv-refs-btn:hover { background: var(--fill-quinary, rgba(0,0,0,0.08)); color: var(--fill-primary, #222); }
+/* A row whose document is open keeps its marked button at rest, alone (as the
+   References section's rows, refs.ts; MJT 2026-12-06). */
+.wv-cb-row:not(:hover, :focus-within):has(.wv-refs-btn[data-wv-open]) .wv-cb-btns { display: flex; }
+.wv-cb-row:not(:hover, :focus-within) .wv-cb-btns > .wv-refs-btn:not([data-wv-open]) { display: none; }
+${wvRefsBtnCSS(".wv-cb-btns")}
 .wv-cb-btns svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1; }
 .wv-cb-btns svg .wv-fill { fill: currentColor; stroke: none; }
 `;
@@ -332,18 +381,23 @@ class _CitedByMixin {
             const sg = await wvStoreRead(cbPath("sigs.json"));
             const sigs: Map<number, number> = new Map();
             const pendIds: number[] = [];
-            let fullAt = 0;
+            let fullAt = 0, fullGen = 0;
             if (sg.status === "ok" && sg.doc && sg.doc.v === CB_STORE_V && Array.isArray(sg.doc.s)) {
                 const a = sg.doc.s;
                 for (let i = 0; i + 1 < a.length; i += 2) sigs.set(Number(a[i]), Number(a[i + 1]));
                 // Changes a pass had not taken yet when Zotero stopped.
                 for (const id of Array.isArray(sg.doc.pend) ? sg.doc.pend : []) if (Number.isFinite(Number(id))) pendIds.push(Number(id));
                 fullAt = Number(sg.doc.full) || 0;
+                fullGen = Number(sg.doc.fg) || 0;
             }
             if (P._wvDestroyed || (P._wvCbEpoch || 0) !== ep) return ix;
             const pend: Set<number> = P._wvCbChanged || (P._wvCbChanged = new Set());
             for (const id of pendIds) pend.add(id);
             P._wvCbFullAt = fullAt;
+            // A full match under way when Zotero stopped (_wvCbPass): its generation,
+            // even when no shard was written in it yet.
+            P._wvCbFullGen = fullGen;
+            if (fullGen > ix.gen) ix.gen = fullGen;
             P._wvCbSigs = sigs;
             P._wvCbIx = ix;
             Zotero.debug("[Weavero] cited by: " + n + " records loaded (" + relist + " read by other code, " + stale + " matched by other code) in " + (Date.now() - t0) + " ms");
@@ -381,7 +435,7 @@ class _CitedByMixin {
         const free = () => { if (P._wvCbHold === hold) P._wvCbHold = null; release(); };
         for (const k of ["_wvCbPassT", "_wvCbNewT", "_wvCbLibT", "_wvCbTgtT", "_wvCbFlushT"]) { wvClearTimeout(P[k]); P[k] = null; }
         P._wvCbIx = null; P._wvCbLoading = null; P._wvCbSigs = null; P._wvCbDirtySet = null; P._wvCbFiltPending = null;
-        P._wvCbNewPdfs = null; P._wvCbChanged = null; P._wvCbFullAt = 0; P._wvCbWorksCache = null;
+        P._wvCbNewPdfs = null; P._wvCbChanged = null; P._wvCbFullAt = 0; P._wvCbFullGen = 0; P._wvCbWorksCache = null;
         P._wvCbRerun = null; P._wvCbLibPending = false; P._wvCbPassedGen = 0;
         if (P._wvCbWorksRun) { P._wvCbWorksRun.stop = true; P._wvCbWorksRun = null; }
         // Every pacing wait, not one: _wvCbPace keeps a handle per wait.
@@ -408,13 +462,20 @@ class _CitedByMixin {
         const P: any = this;
         const d: Set<number> = P._wvCbDirtySet || (P._wvCbDirtySet = new Set());
         d.add(wvCbShardOf(att, CB_SHARDS));
-        if (!P._wvCbFlushT) {
-            P._wvCbFlushT = wvTimeout(() => {
-                P._wvCbFlushT = null;
-                const lp: any = wvLivePlugin();
-                if (lp === P && !P._wvDestroyed) lp._wvCbFlush().catch(() => {});
-            }, FLUSH_MS);
-        }
+        this._wvCbFlushArm(P._wvCbRunning ? CB_PASS_FLUSH_MS : FLUSH_MS);
+    }
+
+    /** The flush timer, in `ms` unless one is armed: the changed filters and the
+     *  dirty shards, together (_wvCbFlush). */
+    _wvCbFlushArm(ms: number) {
+        const P = this;
+        if (P._wvCbFlushT) return;
+        P._wvCbFlushT = wvTimeout(() => {
+            P._wvCbFlushT = null;
+            const lp = wvLivePlugin();
+            if (lp !== P || P._wvDestroyed) return;
+            lp._wvCbFlush().catch(() => {});
+        }, ms);
     }
 
     _wvCbFilterPath(s: number): string {
@@ -429,69 +490,177 @@ class _CitedByMixin {
         this._wvCbDirty(att);
     }
 
-    /** Write the dirty shards: the records sorted into their shards in one
-     *  walk, then each shard serialised in a task of its own (wvStoreWrite
-     *  stringifies at the call: a few hundred records, about a millisecond);
-     *  then the filters changed since, each filter file read, changed and
-     *  written again (one flush at a time: two would lose each other's). */
+    /** Write what changed: FIRST the filters changed since the last flush, each
+     *  filter file read, changed and written again, all of them on disk; THEN the
+     *  dirty shards, the records sorted into their shards in one walk, each shard
+     *  serialised in a task of its own (wvStoreWrite stringifies at the call: a
+     *  few hundred records, about a millisecond). One flush at a time: two would
+     *  lose each other's filters. The signatures come after (_wvCbFlushSigs, the
+     *  pass's end chains it).
+     *
+     *  THE ORDER IS THE CRASH SAFETY (disk-writes review 2026-12-03, fix 2). A
+     *  record on disk that looks current (its stamp, its generation) is skipped by
+     *  every later pass, and a library change finds the PDFs that may cite an item
+     *  through their FILTERS on disk (_wvCbTargets). So the invariant: no record
+     *  reaches its shard before the filter it was matched with is in its file.
+     *  Filters are written and awaited before any shard is built; a record whose
+     *  filter is still pending when its shard is built -- put by the pass while
+     *  the filters were being written, or its filter's write refused -- is left
+     *  OUT of that shard (its shard stays dirty: it goes with its filter in the
+     *  next flush). A crash between the two writes thus leaves a new filter beside
+     *  an old record, or no record: either is matched again from the stored
+     *  entries at the next pass (an old record's stamp or generation is not
+     *  current; a missing one is new), its filter made again -- never a current
+     *  record beside an old or missing filter. Until 1.3.0-trial1202.7 the shards
+     *  went first (and from crcb on every 20 s, the filters every 3 min): a crash
+     *  in a re-read left records that looked finished beside their OLD filters, up
+     *  to ~1,440 PDFs on MJT's library, and a new paper could miss Cited by until
+     *  the weekly full match. Guard: test/unit/cited-by-resume.unit.ts "a crash
+     *  between the filter and the record writes". */
     async _wvCbFlush(): Promise<void> {
         const P: any = this;
-        if (P._wvCbFlushing) { await P._wvCbFlushing.catch(() => {}); }
+        // Until NONE runs: several calls can wait for one write, and the first of them starts
+        // the next -- a call that went on after its first wait came back while that one ran,
+        // its caller (destroy(), _wvCbRelease) let the index go, and a filter refused then was
+        // forgotten, its record written (2026-12-03).
+        while (P._wvCbFlushing) { await P._wvCbFlushing.catch(() => {}); }
         const ix: WvCbIndex = P._wvCbIx;
         const d: Set<number> = P._wvCbDirtySet;
-        const fp: Map<number, string | null> = P._wvCbFiltPending;
+        const fp: Map<number, string | null> | null = P._wvCbFiltPending;
         if (!ix || ((!d || !d.size) && (!fp || !fp.size))) return;
         P._wvCbDirtySet = new Set();
-        P._wvCbFiltPending = new Map();
+        // The filters pending from now on. Held here: the index let go meanwhile
+        // (_wvCbDropMemory) must not make this write forget which records wait.
+        const later: Map<number, string | null> = new Map();
+        P._wvCbFiltPending = later;
         wvClearTimeout(P._wvCbFlushT); P._wvCbFlushT = null;
         P._wvCbFlushing = (async () => {
-            const ws: Promise<void>[] = [];
-            if (d && d.size) {
-                const buckets = new Map<number, Record<string, WvCbRec>>();
-                for (const s of d) buckets.set(s, {});
-                // A slice at a time: 18,600 records in one walk took 14 ms (plan §13).
-                let t = Date.now(), n = 0;
-                for (const [att, r] of ix.recs) {
-                    const b = buckets.get(wvCbShardOf(att, CB_SHARDS));
-                    if (b) b[String(att)] = r;
-                    if (++n % 256 === 0 && Date.now() - t >= WV_CB_SLICE_MS / 2) { await wvSleep(0); t = Date.now(); }
-                }
-                for (const [s, recs] of buckets) {
-                    ws.push(wvStoreWrite(this._wvCbShardPath(s), { v: CB_STORE_V, gen: ix.gen, lv: wvCbListFp(), mv: wvCbMatchFp(), recs }, { pretty: null }));
-                    await wvSleep(0);
-                }
-            }
             if (fp && fp.size) {
                 const byShard = new Map<number, Array<[number, string | null]>>();
                 for (const [att, enc] of fp) {
                     const s = wvCbShardOf(att, CB_FILTER_SHARDS);
                     const a = byShard.get(s) || []; a.push([att, enc]); byShard.set(s, a);
                 }
+                const fws: Array<Promise<void>> = [];
                 for (const [s, list] of byShard) {
                     // Written to the end even after destroy(): a filter lost makes
                     // its PDF one the next library change reads again.
                     const r = await wvStoreRead(this._wvCbFilterPath(s));
                     const f: Record<string, string> = r.status === "ok" && r.doc && r.doc.v === CB_STORE_V && r.doc.f ? r.doc.f : {};
                     for (const [att, enc] of list) { if (enc !== null) f[String(att)] = enc; else delete f[String(att)]; }
-                    ws.push(wvStoreWrite(this._wvCbFilterPath(s), { v: CB_STORE_V, f }, { pretty: null }));
+                    fws.push(this._wvCbWrite(this._wvCbFilterPath(s), { v: CB_STORE_V, f }, { pretty: null }).then((ok) => {
+                        if (ok) return;
+                        // Refused: pending again (unless a newer one came meanwhile),
+                        // so its records stay out of the shards below.
+                        const kept = P._wvCbFiltPending === later;
+                        for (const [att, enc] of list) if (!later.has(att)) { later.set(att, enc); if (kept) this._wvCbDirty(att); }
+                    }));
                     await wvSleep(0);
                 }
+                await Promise.all(fws);
             }
-            await Promise.all(ws);
+            if (d && d.size) {
+                // The filters still pending now (set while the ones above were
+                // written): their records wait for them (the invariant above).
+                const buckets = new Map<number, Record<string, WvCbRec>>();
+                for (const s of d) buckets.set(s, {});
+                // A slice at a time: 18,600 records in one walk took 14 ms (plan §13).
+                let t = Date.now(), n = 0;
+                for (const [att, r] of ix.recs) {
+                    const b = buckets.get(wvCbShardOf(att, CB_SHARDS));
+                    if (b && !later.has(att)) b[String(att)] = r;
+                    if (++n % 256 === 0 && Date.now() - t >= WV_CB_SLICE_MS / 2) { await wvSleep(0); t = Date.now(); }
+                }
+                const ws: Promise<unknown>[] = [];
+                for (const [s, recs] of buckets) {
+                    ws.push(this._wvCbWrite(this._wvCbShardPath(s), { v: CB_STORE_V, gen: ix.gen, lv: wvCbListFp(), mv: wvCbMatchFp(), recs }, { pretty: null }));
+                    await wvSleep(0);
+                }
+                await Promise.all(ws);
+            }
         })();
         try { await P._wvCbFlushing; } finally { P._wvCbFlushing = null; }
     }
 
-    /** The library's matching signatures, the time of the last full match and
-     *  the changed items no pass has taken yet, written after a pass. */
-    _wvCbFlushSigs(): Promise<void> {
+    /** The library's matching signatures, the time of the last full match, the
+     *  generation of the full match under way (`fg`, 0: none) and the changed
+     *  items no pass has taken yet, written after a pass (and when a first look
+     *  or a full match starts). Taken NOW, written once `after` (a flush of the
+     *  records) has ended: a quit right after a pass's end lets the index go
+     *  meanwhile, and the signatures of that pass must still reach the disk. */
+    _wvCbFlushSigs(after?: Promise<unknown>): Promise<void> {
         const P: any = this;
         const sigs: Map<number, number> = P._wvCbSigs;
         if (!sigs) return Promise.resolve();
         const a: number[] = [];
         for (const [id, s] of sigs) a.push(id, s);
         const pend = Array.from((P._wvCbChanged as Set<number>) || []);
-        return wvStoreWrite(cbPath("sigs.json"), { v: CB_STORE_V, s: a, full: P._wvCbFullAt || 0, pend }, { pretty: null });
+        const doc = { v: CB_STORE_V, s: a, full: P._wvCbFullAt || 0, fg: P._wvCbFullGen || 0, pend };
+        const write = () => this._wvCbWrite(cbPath("sigs.json"), doc, { pretty: null }).then(() => {});
+        if (after === undefined) return write();
+        return after.then(write, write);
+    }
+
+    // ---- the disk: free space, and writes the store could not make -------------------
+
+    /** Free bytes on the disk of Zotero's data folder, as Backups reads them
+     *  (backups.ts _wvBkFreeSpace: nsIFile.diskSpaceAvailable); null when it cannot
+     *  be told. */
+    _wvCbFreeSpace(): number | null {
+        try { const n = Number(Zotero.File.pathToFile(Zotero.DataDirectory.dir).diskSpaceAvailable); return Number.isFinite(n) ? n : null; } catch (e) { return null; }
+    }
+
+    /** Room to go on writing the index: false below CB_MIN_FREE_BYTES (Cited by
+     *  paused, Settings says so). Read at most every CB_FREE_EVERY_MS unless
+     *  `fresh`; a size that cannot be told counts as room. */
+    _wvCbDiskOk(fresh?: boolean): boolean {
+        const P = this;
+        const now = Date.now();
+        if (!fresh && P._wvCbFreeAt && now - P._wvCbFreeAt < CB_FREE_EVERY_MS) return !P._wvCbLowDisk;
+        P._wvCbFreeAt = now;
+        const free = this._wvCbFreeSpace();
+        const low = free !== null && free < CB_MIN_FREE_BYTES;
+        if (low && !P._wvCbLowDisk) Zotero.debug("[Weavero] cited by: paused, " + free + " bytes free on the data folder's disk (less than " + CB_MIN_FREE_BYTES + ")");
+        if (!low && P._wvCbLowDisk) Zotero.debug("[Weavero] cited by: room on the disk again, " + free + " bytes free");
+        P._wvCbLowDisk = low ? { free, at: now } : null;
+        return !low;
+    }
+
+    /** A write of the index through the store, its outcome noticed: the store's own
+     *  outcome (lib/store.ts wvStoreWrite `report: true`, false once the OS refused the
+     *  write after the retries) counts a failure, and Settings says so (safety-5,
+     *  2026-12-03). Until the trial1202 merge of 2026-12-03 this looked at the file's
+     *  modification time after the write, the store then having no outcome to give. */
+    _wvCbWrite(path: string, doc: unknown, opts: { pretty?: number | null; compress?: boolean }): Promise<boolean> {
+        const ep = this._wvCbEpoch || 0;
+        return wvStoreWrite(path, doc, { ...opts, report: true }).then((out) => {
+            const ok = out.ok;
+            // Removed meanwhile by Remove Built Data (its epoch moved): not a failure.
+            if (!ok && (this._wvCbEpoch || 0) === ep && !this._wvDestroyed) this._wvCbWriteFailed(path);
+            return ok;
+        });
+    }
+
+    _wvCbWriteFailed(path: string) {
+        const P = this;
+        const st = this._wvCbStatsObj();
+        st.writeFails++;
+        const f = P._wvCbWriteFail;
+        P._wvCbWriteFail = { n: (f && Date.now() - f.at < CB_WRITE_FAIL_SHOW_MS ? f.n : 0) + 1, at: Date.now() };
+        Zotero.debug("[Weavero] cited by: could not write " + path + " (" + P._wvCbWriteFail.n + " recently)");
+    }
+
+    /** Settings' note on the disk (the Remove Built Data block): Cited by paused for
+     *  the free space, or writes of its index that failed lately; null for none. */
+    _wvCbDiskNoteL10n(): { id: string; args?: Record<string, string | number> } | null {
+        const P = this;
+        const size = (b: number) => (typeof P._wvSbCleanSize === "function" ? P._wvSbCleanSize(b) : Math.round(b / 1048576) + " MB");
+        // Looked at again (every CB_FREE_EVERY_MS at most): room made meanwhile clears it.
+        if (P._wvCbLowDisk) this._wvCbDiskOk();
+        if (P._wvCbLowDisk) return { id: "weavero-citedby-low-disk", args: { free: size(P._wvCbLowDisk.free), min: size(CB_MIN_FREE_BYTES) } };
+        const f = P._wvCbWriteFail;
+        if (f && Date.now() - f.at < CB_WRITE_FAIL_SHOW_MS) return { id: "weavero-citedby-write-failed", args: { count: f.n } };
+        return null;
     }
 
     // ---- the entries store (one file a PDF) ---------------------------------------
@@ -515,7 +684,7 @@ class _CitedByMixin {
         // Written, a library pane that looked for this PDF's list looks again: the
         // References section of a PDF never opened comes up with no polling
         // (refs.ts _wvRefsLibRecheck, citations.6).
-        wvStoreWrite(this._wvCbEntPath(att), doc, { pretty: null, compress: true }).then(() => {
+        this._wvCbWrite(this._wvCbEntPath(att), doc, { pretty: null, compress: true }).then(() => {
             const lp: any = wvLivePlugin();
             if (lp && typeof lp._wvRefsLibRecheck === "function") lp._wvRefsLibRecheck(att);
         }, () => {});
@@ -574,9 +743,17 @@ class _CitedByMixin {
         const P: any = this;
         const st = this._wvCbStatsObj();
         const now = Date.now();
-        if (!force && P._wvCbSliceAt && now - P._wvCbSliceAt < WV_CB_SLICE_MS) return;
-        if (P._wvCbSliceAt) {
-            const len = now - P._wvCbSliceAt;
+        // A clock set back reads a negative slice: never "still within the slice".
+        if (!force && P._wvCbSliceAt && now - P._wvCbSliceAt >= 0 && now - P._wvCbSliceAt < WV_CB_SLICE_MS) return;
+        let len = 0;
+        if (P._wvCbSliceAt) len = now - P._wvCbSliceAt;
+        // A slice that spans a sleep (or a clock moved): not a slice at all. Its
+        // length made the pause after it (three times the slice, no bound): a
+        // laptop closed during a pass for 8 h, then used, waited 24 h before the
+        // pass, new PDFs and the 6-hourly pass went on (code review 2026-12-02,
+        // citedby-4). The pause is bounded too (CB_PAUSE_MAX_MS).
+        if (len > CB_SLICE_SPAN_MAX_MS || len < 0) { st.spans++; len = 0; }
+        else if (P._wvCbSliceAt) {
             st.slices++;
             st.workMs += len;
             if (len > st.maxSliceMs) st.maxSliceMs = len;
@@ -614,16 +791,59 @@ class _CitedByMixin {
             };
             h.res = go;
             idles.add(h);
-            if (!hidden && typeof w.requestIdleCallback === "function") {
-                // The sandbox clock as a backstop: a window closed meanwhile
-                // never calls back, and the pass would wait for good.
-                h.w = w;
-                h.id = w.requestIdleCallback(go, { timeout: 1000 });
-                h.t = wvTimeout(go, 2000);
+            const idleWait = () => {
+                if (!hidden && typeof w.requestIdleCallback === "function") {
+                    // The sandbox clock as a backstop: a window closed meanwhile
+                    // never calls back, and the pass would wait for good.
+                    h.w = w;
+                    h.id = w.requestIdleCallback(go, { timeout: 1000 });
+                    h.t = wvTimeout(go, 2000);
+                }
+                else h.t = wvTimeout(go, 4);
+            };
+            // The user at the computer: a pause first (CB_TUNE: `gentleMs`, or three
+            // times the slice just ended -- a slice runs past 8 ms until its next
+            // pace, and the share stays at most a quarter), then, on a shown window,
+            // its next idle moment as before. The window is looked up AGAIN when the
+            // pause ends (it may have closed meanwhile: src-ts-core.md, timer hosts),
+            // and a throw there still ends the wait -- inside this timer nothing else
+            // would, and the pass would stay "running" for good (the 2026-11-27 hang).
+            const tune = this._wvCbTune();
+            if (this._wvCbIdleMs() >= tune.away) idleWait();
+            else {
+                st.gentle++;
+                h.t = wvTimeout(() => {
+                    if (done) return;
+                    h.t = null;
+                    try {
+                        w = null; hidden = true;
+                        try { w = Zotero.getMainWindow(); } catch (e) {}
+                        try { hidden = !w || w.closed || !!w.document.hidden; } catch (e) {}
+                        if (hidden) go();
+                        else idleWait();
+                    }
+                    catch (e) { go(); }
+                }, Math.min(CB_PAUSE_MAX_MS, Math.max(tune.gentleMs, 3 * len)));
             }
-            else h.t = wvTimeout(go, 4);
         });
         P._wvCbSliceAt = Date.now();
+    }
+
+    /** The pacing in force: CB_TUNE, with the suite's changes (`_wvCbTuneO`). */
+    _wvCbTune(): typeof CB_TUNE {
+        const self = this as unknown as { _wvCbTuneO?: Partial<typeof CB_TUNE> };
+        return Object.assign({}, CB_TUNE, self._wvCbTuneO || {});
+    }
+
+    /** Milliseconds since the user last used the computer, keyboard or mouse,
+     *  anywhere (Gecko's nsIUserIdleService, as sdt-build.ts's _wvSbIdleMs);
+     *  Infinity where it cannot be told -- the old pacing then. */
+    _wvCbIdleMs(): number {
+        try {
+            const svc: { idleTime: number } = Components.classes["@mozilla.org/widget/useridleservice;1"].getService(Components.interfaces.nsIUserIdleService);
+            const v = Number(svc.idleTime);
+            return Number.isFinite(v) && v >= 0 ? v : Infinity;
+        } catch (e) { return Infinity; }
     }
 
     /** Wake every pacing wait at once (each cancels its own idle callback and
@@ -642,11 +862,13 @@ class _CitedByMixin {
         if (!P._wvCbSliceAt) return;
         const st = this._wvCbStatsObj();
         const len = Date.now() - P._wvCbSliceAt;
+        P._wvCbSliceAt = 0;
+        // One that spans a sleep is no slice (_wvCbPace).
+        if (len > CB_SLICE_SPAN_MAX_MS || len < 0) { st.spans++; return; }
         st.slices++;
         st.workMs += len;
         if (len > st.maxSliceMs) st.maxSliceMs = len;
         if (len > WV_CB_SLICE_MS + 7) st.over++;
-        P._wvCbSliceAt = 0;
     }
 
     _wvCbIoDone() {
@@ -655,8 +877,8 @@ class _CitedByMixin {
 
     _wvCbStatsObj(): any {
         const P: any = this;
-        return P._wvCbStatsO || (P._wvCbStatsO = { slices: 0, workMs: 0, maxSliceMs: 0, over: 0, passes: 0, read: { sdt: 0, ft: 0, none: 0 }, skipped: 0, total: 0, done: 0, lastPassMs: 0, readMs: 0,
-            rematched: 0, entMissing: 0, entWrites: 0, lastPassReads: 0, lastPassRematches: 0 });
+        return P._wvCbStatsO || (P._wvCbStatsO = { slices: 0, workMs: 0, maxSliceMs: 0, over: 0, gentle: 0, passes: 0, read: { sdt: 0, ft: 0, none: 0 }, skipped: 0, total: 0, done: 0, lastPassMs: 0, readMs: 0,
+            rematched: 0, entMissing: 0, entWrites: 0, lastPassReads: 0, lastPassRematches: 0, spans: 0, writeFails: 0 });
     }
 
     /** The source hashes the fingerprints take (the suite: the build set them). */
@@ -964,18 +1186,44 @@ class _CitedByMixin {
         P._wvCbRunEpoch = ep;
         const st = this._wvCbStatsObj();
         const t0 = Date.now();
-        let read = 0, rematched = 0, complete = false, full = false;
+        // `regen`: this pass started a full match (the generation moved here, so
+        // every record it has not skipped is matched in it).
+        let read = 0, rematched = 0, complete = false, full = false, regen = false;
+        // Stopped for the free space (_wvCbDiskOk): tried again later, not at once.
+        let lowDisk = false;
         try {
             const ix = await this._wvCbLoad();
             const rix: WvRefIndex | null = await this._wvRefsIndexEnsure();
             if (!rix || this._wvCbHalt()) return;
+            if (!this._wvCbDiskOk(true)) { lowDisk = true; return; }
             this._wvCbWireNotifier();
             const pace = (force?: boolean) => this._wvCbPace(!!force);
             await this._wvCbSigsCheck(rix, pace);
             if (this._wvCbHalt()) return;
             if (!only && !targeted && Date.now() - (P._wvCbFullAt || 0) > CB_FULL_EVERY_MS) {
                 full = true;
-                if (P._wvCbFullAt) { ix.gen++; Zotero.debug("[Weavero] cited by: the weekly full match, generation " + ix.gen); }
+                // A full match is resumed, never started again: the generation it
+                // runs in is in sigs.json from its start (`fg`), and the records it
+                // has matched carry it in their shards (each flush), so a pass that
+                // goes on skips them. Until 2026-12-03 every start moved the
+                // generation once more, and with sessions shorter than the full
+                // match the same most recent PDFs were matched again at each start,
+                // the older ones never, and the end (the time saved, the sweep of
+                // entries files) never came (code review 2026-12-02, citedby-3: the
+                // verifier's harness, generation 2, 3, 4, 5, 6, 30 PDFs each).
+                if (P._wvCbFullGen) {
+                    if (P._wvCbFullGen > ix.gen) ix.gen = P._wvCbFullGen;
+                    P._wvCbFullGen = ix.gen;
+                    Zotero.debug("[Weavero] cited by: the weekly full match goes on, generation " + ix.gen);
+                }
+                else if (P._wvCbFullAt) {
+                    ix.gen++;
+                    regen = true;
+                    P._wvCbFullGen = ix.gen;
+                    Zotero.debug("[Weavero] cited by: the weekly full match, generation " + ix.gen);
+                    await this._wvCbFlushSigs();
+                    if (this._wvCbHalt()) return;
+                }
             }
             this._wvCbIoWait();
             const all = await this._wvCbCandidates();
@@ -991,6 +1239,9 @@ class _CitedByMixin {
             const doOne = async (c: WvCbCand, sp: { src: "sdt" | "ft" | "none"; s: string; path: string }, noFilter?: boolean): Promise<boolean> => {
                 await pace(true);
                 if (this._wvCbHalt()) return false;
+                // Each PDF writes (its entries, then its shard and filter): none below
+                // the free-space floor (looked at every CB_FREE_EVERY_MS at most).
+                if (!this._wvCbDiskOk()) { lowDisk = true; return false; }
                 const had = ix.recs.get(c.id);
                 const same = !!had && had.s === sp.s && had.p === c.parent && had.l === c.lib;
                 let res: { rec: WvCbRec; filt?: string } | null = null;
@@ -1062,10 +1313,15 @@ class _CitedByMixin {
             }
             if (!only) {
                 // The library's changes: the PDFs that can cite what was added or
-                // changed. A full match covers them all.
+                // changed. A full match covers them all -- only one that moved the
+                // generation in this pass: the first full pass (no full match yet)
+                // skips the records already current, those a pass cut by a quit had
+                // made before the change (citedby-2, 2026-12-02), and a resumed one
+                // skips those an earlier session matched, before the change too
+                // (citedby-3). The records this pass matched are left out below.
                 const changed: Set<number> = P._wvCbChanged || new Set();
                 P._wvCbChanged = new Set();
-                if (changed.size && !full) {
+                if (changed.size && !regen) {
                     const tt = Date.now();
                     const noFilter = new Set<number>();
                     // Stopped: the changes are left for the next pass -- not after a
@@ -1098,7 +1354,7 @@ class _CitedByMixin {
             if (full && !only && !targeted) { await this._wvCbEntSweep(ix, pace); if (this._wvCbHalt()) return; }
             if (this._wvCbHalt()) return;
             complete = true;
-            if (full) P._wvCbFullAt = Date.now();
+            if (full) { P._wvCbFullAt = Date.now(); P._wvCbFullGen = 0; }
             if (!only && !targeted) P._wvCbPassedGen = ix.gen;
         }
         finally {
@@ -1113,12 +1369,23 @@ class _CitedByMixin {
             if (reset && !P._wvDestroyed) Zotero.debug("[Weavero] cited by: pass (" + why + ") ended by a reset, nothing written");
             if (!P._wvDestroyed && !reset) {
                 Zotero.debug("[Weavero] cited by: pass (" + why + ") read " + read + " PDFs, matched " + rematched + " again from their entries, in " + st.lastPassMs + " ms (max slice " + st.maxSliceMs + " ms)" + (complete ? "" : ", stopped"));
-                this._wvCbFlush().catch(() => {});
-                this._wvCbFlushSigs().catch(() => {});
+                // Filters, then records (_wvCbFlush), THEN the signatures and the
+                // progress (`full`, `fg`, the changes not taken): signatures on
+                // disk newer than the records would mark as matched a library
+                // change whose records were lost (written together until
+                // 1.3.0-trial1202.7; disk-writes review 2026-12-03, fix 2). Older
+                // signatures only make the next start look at a change again.
+                this._wvCbFlushSigs(this._wvCbFlush()).catch(() => {});
                 this._wvCbSecRefreshAll();
+                // Citing my work (citing.ts): the You record's new citers stamped from
+                // this index -- never awaited, schedules nothing (guard citing-pass.spec.js).
+                try { this._wvCitingAfterPass().catch(() => {}); } catch (e) {}
                 const again = P._wvCbRerun;
                 P._wvCbRerun = null;
-                if (again) this._wvCbSchedule(1000, again);
+                // Paused for the free space: one whole pass later (it takes the new
+                // PDFs and the library's changes left meanwhile), nothing sooner.
+                if (lowDisk) this._wvCbSchedule(CB_LOW_DISK_RETRY_MS, "room on the disk");
+                else if (again) this._wvCbSchedule(1000, again);
                 else {
                     if (!only && !targeted) this._wvCbSchedule(PERIODIC_MS, "periodic");
                     // Asked while this pass ran: the new PDFs, the library's changes.
@@ -1155,7 +1422,15 @@ class _CitedByMixin {
         const P: any = this;
         const out = new Set<number>();
         const keys: WvCbItemKeys[] = [];
-        for (const id of ids) {
+        // The slice's own clock, read every few keys: every filter is tested
+        // against ALL the changed items' keys, so the work between two paces
+        // grows with the change -- paced every 64 filters, an import of 500 /
+        // 2,000 / 5,000 items made steps of 125-130 / 382-423 / 589-593 ms against
+        // a design of 8 (code review 2026-12-02, citedby-5).
+        const over = () => { const at = P._wvCbSliceAt; return !at || Date.now() - at >= WV_CB_SLICE_MS; };
+        for (let i = 0; i < ids.length; i++) {
+            if ((i & 15) === 15 && over()) { await pace(); if (P._wvDestroyed) return out; }
+            const id = ids[i];
             for (const a of wvCbCiters(ix, id)) out.add(a);
             const r: any = rix.items.get(id);
             if (!r) continue;
@@ -1173,11 +1448,15 @@ class _CitedByMixin {
         await this._wvCbFlush();
         const pending: Map<number, string | null> = P._wvCbFiltPending || new Map();
         const seen = new Set<number>();
-        const test = (att: number, enc: string) => {
+        const test = async (att: number, enc: string) => {
             seen.add(att);
             if (enc === "") return;   // nothing to cite
             const f = wvCbFilterDecode(enc);
-            if (!f || keys.some((k) => wvCbMayCite(f, k))) out.add(att);
+            if (!f) { out.add(att); return; }
+            for (let i = 0; i < keys.length; i++) {
+                if (wvCbMayCite(f, keys[i])) { out.add(att); return; }
+                if ((i & 7) === 7 && over()) { await pace(); if (P._wvDestroyed) return; }
+            }
         };
         for (let s = 0; s < CB_FILTER_SHARDS; s++) {
             await pace();
@@ -1188,16 +1467,22 @@ class _CitedByMixin {
             if (P._wvDestroyed) return out;
             const f = r.status === "ok" && r.doc && r.doc.v === CB_STORE_V && r.doc.f ? r.doc.f : null;
             if (!f) continue;
-            let n = 0;
             for (const k of Object.keys(f)) {
                 const att = Number(k);
                 if (!ix.recs.has(att) || pending.has(att)) continue;
-                if (++n % 64 === 0) await pace();
-                test(att, f[k]);
+                if (over()) { await pace(); if (P._wvDestroyed) return out; }
+                await test(att, f[k]);
+                if (P._wvDestroyed) return out;
             }
         }
-        for (const [att, enc] of pending) if (enc !== null && ix.recs.has(att)) test(att, enc);
+        for (const [att, enc] of pending) {
+            if (enc === null || !ix.recs.has(att)) continue;
+            if (over()) { await pace(); if (P._wvDestroyed) return out; }
+            await test(att, enc);
+        }
+        let n = 0;
         for (const [att, rec] of ix.recs) {
+            if ((++n & 255) === 0 && over()) { await pace(); if (P._wvDestroyed) return out; }
             if (rec.src !== "none" && rec.c && !seen.has(att) && !pending.has(att)) { out.add(att); if (noFilter) noFilter.add(att); }
         }
         return out;
@@ -1207,7 +1492,8 @@ class _CitedByMixin {
      *  against: an item new, or whose title, DOI, first creator or year changed,
      *  is put among the changes the next pass takes (_wvCbTargets). Gone items
      *  need nothing (their rows are left out when shown). The very first look
-     *  has nothing to compare with. Returns how many changed. */
+     *  has nothing to compare with: what it takes is written AT ONCE, before a
+     *  record is matched against it (below). Returns how many changed. */
     async _wvCbSigsCheck(rix: WvRefIndex, pace?: () => Promise<void>): Promise<number> {
         const P: any = this;
         const ix: WvCbIndex = P._wvCbIx;
@@ -1230,6 +1516,30 @@ class _CitedByMixin {
         }
         for (const id of Array.from(sigs.keys())) if (!seen.has(id)) sigs.delete(id);
         if (changed) Zotero.debug("[Weavero] cited by: " + changed + " library item(s) new or changed");
+        // The first look's signatures are written NOW, not at the pass's end: the
+        // first pass is the long one (40 min on MJT's 18,810 PDFs), and one cut by
+        // a quit left records on disk (each flush) and no sigs.json -- the next
+        // start looked "first" again, saw no change, and the PDFs read before the
+        // quit (their records current, skipped) never met the items added
+        // meanwhile until the weekly full match (code review 2026-12-02,
+        // citedby-2: 80 of 100 citing PDFs found, still 80 a session later). One
+        // write per first look; the later ones come at a pass's end as before.
+        // Records with NO signatures beside them (a pass of an older build cut
+        // that way, a sigs.json lost) were matched against a library no one can
+        // tell: matched again from their entries -- the generation moves, and
+        // one shard carries it to disk before the signatures do, or the next
+        // start would find signatures, the old generation and nothing to redo.
+        if (first && sigs.size && !P._wvDestroyed && P._wvCbIx === ix && P._wvCbSigs === sigs) {
+            if (ix.recs.size) {
+                ix.gen++;
+                Zotero.debug("[Weavero] cited by: " + ix.recs.size + " records without signatures, matched again (generation " + ix.gen + ")");
+                const att = ix.recs.keys().next().value;
+                if (att !== undefined) this._wvCbDirty(att);
+                await this._wvCbFlush();
+            }
+            if (P._wvDestroyed || P._wvCbIx !== ix || P._wvCbSigs !== sigs) return changed;
+            await this._wvCbFlushSigs();
+        }
         return changed;
     }
 
@@ -1281,6 +1591,16 @@ class _CitedByMixin {
             if (event === "add") {
                 try { const it = Zotero.Items.get(id); if (it && it.isPDFAttachment && it.isPDFAttachment()) added.push(id); } catch (e) {}
             }
+            // A PDF moved to another parent (Merge Items moves the attachments to the
+            // item kept: a `modify` of each), or restored from the trash -- itself or
+            // its parent (Zotero's restore saves `deleted = false`: a `modify`, no
+            // event of its own): read again like a new PDF. Until 2026-12-03 nothing
+            // looked at it before the next whole pass: its record named the trashed
+            // parent, or it had none (code review 2026-12-02, citedby-8). Read, not
+            // re-pointed: its list is found with its parent's title (_wvCbReadOne).
+            if (event === "modify" && ix) {
+                try { const it = Zotero.Items.get(id); if (it) for (const a of this._wvCbMovedPdfs(it, ix)) added.push(a); } catch (e) {}
+            }
         }
         if (added.length) {
             const q: Set<number> = P._wvCbNewPdfs || (P._wvCbNewPdfs = new Set());
@@ -1302,6 +1622,28 @@ class _CitedByMixin {
             const lp: any = wvLivePlugin();
             if (lp === P && !P._wvDestroyed) lp._wvCbLibChanged().catch(() => {});
         }, 1500);
+    }
+
+    /** The PDFs of a modified item whose record does not say where they are now:
+     *  the item itself, a PDF out of the trash whose record names another parent
+     *  or that has none; or, a regular item out of the trash, those of its PDFs
+     *  out of the trash that have no record (a parent restored: the records of
+     *  its PDFs went when a pass found them in the trash). */
+    _wvCbMovedPdfs(it: { id: number; deleted?: boolean; parentItemID?: number | false; isPDFAttachment?: () => boolean; isRegularItem?: () => boolean; getAttachments?: (trashed?: boolean) => number[] }, ix: WvCbIndex): number[] {
+        const out: number[] = [];
+        const pdf = (a: typeof it | null | false) => {
+            if (!a || a.deleted || !a.isPDFAttachment || !a.isPDFAttachment()) return;
+            const rec = ix.recs.get(a.id);
+            if (!rec || rec.p !== (Number(a.parentItemID) || 0)) out.push(a.id);
+        };
+        if (it.isPDFAttachment && it.isPDFAttachment()) pdf(it);
+        else if (!it.deleted && it.isRegularItem && it.isRegularItem() && typeof it.getAttachments === "function") {
+            for (const aid of it.getAttachments(false)) {
+                if (ix.recs.has(aid)) continue;
+                try { pdf(Zotero.Items.get(aid)); } catch (e) {}
+            }
+        }
+        return out;
     }
 
     /** After a burst of item events: the items whose matching data moved are
@@ -1575,6 +1917,10 @@ class _CitedByMixin {
         P._wvLfListKeys(body, list);
         if (view.active && !seq.length && !view.busy) wvHtmlEl(doc, "div", "wv-lf-none", wvStr("weavero-lf-none", { kind: "citedBy" }, null), list);
         for (let i = 0; i < upto; i++) this._wvCbSecRow(list, seq[i], draw);
+        // A row left out because its group's items were not loaded yet: the same
+        // works next time are drawn again, not skipped as drawn (citedby-6: the
+        // section kept "3 Citing Papers" with fewer rows after the group loaded).
+        if (draw.unloaded) host.removeAttribute("data-wv-cb-sig");
         this._wvCbSecMore(body, host, list, seq, state, draw);
         const note = wvHtmlEl(doc, "div", "wv-cb-note", undefined, host);
         const st = this._wvCbStatsObj();
@@ -1631,7 +1977,7 @@ class _CitedByMixin {
 
     /** The section's drawn state: the rows shown (each work's copies and PDF), split, progress. */
     _wvCbSecSig(item: any, works: WvCbWork[], upto: number, draw: any): string {
-        let sig = item.id + "|" + works.length + "|" + upto + "|" + (draw.split ? "s" : "") + "|" + draw.pct + "|";
+        let sig = item.id + "|" + works.length + "|" + upto + "|" + (draw.split ? "s" : "") + "|" + draw.pct + "|" + wvRefsExternalSig() + "|";
         for (let i = 0; i < upto; i++) sig += works[i].ids.join("+") + ":" + works[i].att + ",";
         return sig;
     }
@@ -1648,12 +1994,20 @@ class _CitedByMixin {
         return s.trim();
     }
 
-    /** One work's row in `list`; null when its best copy cannot be loaded. */
+    /** One work's row in `list`; null when its best copy cannot be loaded -- a
+     *  group's items not loaded yet: loaded then, and the section drawn again
+     *  (refs.ts _wvRefsItemNow; citedby-6 / refs-ui-4). */
     _wvCbSecRow(list: any, w: WvCbWork, draw: any): any {
         const P: any = this;
         const { doc, item, ctx, split, icons } = draw;
-        let it: any = null;
-        try { it = Zotero.Items.get(w.ids[0]); } catch (e) { it = null; }
+        // Marked from the read that failed, before its library's load is asked. The
+        // second Zotero.Items.get this replaces ran after the ask: a load that
+        // marks the library loaded at once (the guard's stand-in; Zotero's own
+        // waitForDataLoad awaits the database first) answered it, the mark was
+        // missed, Show more wrote its signature and the redraw after the load drew
+        // nothing (mjt run gfxF 2026-12-04; guard cited-by.spec.js "Show more
+        // meets a row whose library is not loaded yet").
+        const it: any = this._wvRefsItemNow(w.ids[0], () => { draw.unloaded = true; });
         if (!it || it.deleted) return null;
         const row = wvHtmlEl(doc, "div", "wv-cb-row", undefined, list);
         row.setAttribute("data-wv-lf-row", "");
@@ -1733,11 +2087,19 @@ class _CitedByMixin {
         // Show in Library is in the ⋯ menu, as there.
         // Split before Window (MJT 2026-11-20, "Open in split view should be before the open in new window").
         const acts = ["tab"].concat(split ? ["split"] : [], ["window", "more"]);
+        // The citing PDF opened in another application (Zotero's setting): New Tab and
+        // Split View greyed, saying why; the row's click opens it there (refs-ui-3 / citedby-7).
+        let ext = false;
+        try { const a0 = w.att ? Zotero.Items.get(w.att) : null; ext = wvRefsExternal(a0 || it); } catch (e) {}
         for (const a of acts) {
             const b = wvHtmlEl(doc, "span", "wv-refs-btn", undefined, btns);
             b.setAttribute("role", "button");
             b.setAttribute("data-wv-cb-act", a);
             b.setAttribute("title", wvStr("weavero-refs-act-" + a, null, "title"));
+            if (ext && (a === "tab" || a === "split")) wvRefsMarkExternal(b);
+            // Its document open already: marked, its tooltip naming where the click goes
+            // (modules/open-state.ts; kept up as tabs open and close).
+            else if (!ext && (a === "tab" || a === "split" || a === "window")) P._wvOpenMark(b, a, w.att || it.id, ctx && !ctx.wvLib ? ctx.tabID : null);
             const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", width: 16, height: 16 }, b);
             for (const [tagName, attrs] of (a === "library" ? wvRefsLibIcon(it.id) : WV_REFS_ICONS[a]) || []) wvSvgEl(doc, tagName, attrs, svg);
         }
@@ -1750,6 +2112,7 @@ class _CitedByMixin {
                 const btn = e.target && e.target.closest ? e.target.closest(".wv-refs-btn") : null;
                 if (btn) {
                     e.stopPropagation();
+                    if (wvRefsBtnOff(btn)) return;
                     const p = lp._wvCbAct(ctx, String(btn.getAttribute("data-wv-cb-act")), citingID, attID, btn, copies);
                     if (p && typeof p.catch === "function") p.catch(() => {});
                     return;
@@ -1823,7 +2186,12 @@ class _CitedByMixin {
             const from = state.shown, to = Math.min(seq.length, from + WV_CB_PAGE_ROWS);
             for (let i = from; i < to; i++) this._wvCbSecRow(list, seq[i], draw);
             state.shown = from + WV_CB_PAGE_ROWS;
-            host.setAttribute("data-wv-cb-sig", this._wvCbSecSig(item, seq, Math.min(state.shown, seq.length), draw) + "|" + works.length + "|" + view.sig);
+            // A row left out because its library's items were not loaded yet: no signature, so
+            // the redraw after the load draws it (as _wvCbSecBuild; citedby-6). Written
+            // unconditionally, it made that redraw a no-op and the row never came (merge review
+            // 2026-12-04).
+            if (draw.unloaded) host.removeAttribute("data-wv-cb-sig");
+            else host.setAttribute("data-wv-cb-sig", this._wvCbSecSig(item, seq, Math.min(state.shown, seq.length), draw) + "|" + works.length + "|" + view.sig);
             this._wvCbSecMore(body, host, list, seq, state, draw);
         } catch (e) { Zotero.debug("[Weavero] cited by show more err: " + e); }
     }
@@ -1833,16 +2201,22 @@ class _CitedByMixin {
     async _wvCbAct(ctx: any, act: string, citingID: number, attID: number, btn?: any, copies?: number[]): Promise<boolean> {
         const P: any = this;
         let it: any = null, att: any = null;
-        try { it = Zotero.Items.get(citingID); att = Zotero.Items.get(attID); } catch (e) {}
+        // Loaded first when their library's items are not (refs-ui-4).
+        try { it = await this._wvRefsItemLoad(citingID); att = attID ? await this._wvRefsItemLoad(attID) : null; } catch (e) {}
         if (!it) return false;
         const win = this._wvRefsHostWin(ctx);
         if (act === "more") { this._wvRefsMenu(ctx, copies && copies.length ? copies : [citingID], "none", btn); return true; }
         if (act === "library") return this._wvRefsShowInLibrary(it, win);
         const target = att || it;
+        // Its file first, fetched when missing (refs.ts _wvRefsEnsureFile; refs-ui-2).
+        if (!(await this._wvRefsEnsureFile(target))) return false;
         if (act === "tab") return this._wvRefsOpenTab(target, win);
         if (act === "window") {
             const spec = await P._wvOpenSpecOf(target);
             if (!spec || spec.kind !== "reader") return this._wvRefsShowInLibrary(it, win);
+            // Open already: reached, another window first (modules/open-state.ts), as the
+            // References rows' Window (refs.ts _wvRefsAct).
+            if (!wvRefsExternal(spec.item) && await P._wvOpenReachFor(win, spec.item.id, "window")) return true;
             return !!(await P._wvOpenSpecWhere(win, spec, "window"));
         }
         if (act === "split") {
@@ -1858,7 +2232,8 @@ class _CitedByMixin {
         return false;
     }
 
-    /** The citing PDF `attID` open in a tab, at its entry for item `citedID`
+    /** The citing PDF `attID` open in a tab (or reached where it is open, a Zotero
+     *  10 reader window included), at its entry for item `citedID`
      *  (the References section's landing: the entry a quarter down, marked).
      *  The entry is found in the reader's own list (refs.ts _wvRefsPrepare;
      *  Zotero builds the structure data at the reader's start): the first
@@ -1867,23 +2242,39 @@ class _CitedByMixin {
     async _wvCbOpenAt(ctx: any, attID: number, citedID: number): Promise<boolean> {
         const P: any = this;
         try {
-            const att = Zotero.Items.get(attID);
+            const att = await this._wvRefsItemLoad(attID);
             if (!att) return false;
             const win = this._wvRefsHostWin(ctx);
             const spec = await P._wvOpenSpecOf(att);
             if (!spec || spec.kind !== "reader") return false;
-            const tab = await P._wvOpenTabFor(win, spec, null);
-            if (!tab) return false;
-            win.Zotero_Tabs.select(tab.id);
+            // Its file first, fetched when missing: Zotero.Reader.open never downloads
+            // (refs.ts _wvRefsEnsureFile; review 2026-12-02, refs-ui-2).
+            if (!(await this._wvRefsEnsureFile(spec.item))) return false;
+            // Zotero opens it in another application (its setting): opened there, as its
+            // own double-click does, not nothing (refs-ui-3 / citedby-7).
+            if (wvRefsExternal(spec.item)) return this._wvRefsOpenExternal(spec, win);
+            // Open already: reached wherever it is, this window first (modules/open-state.ts;
+            // the open-state design's question 1). A Zotero 10 reader window (no tab of a
+            // main window): reached, and landed in its reader (open-state.ts
+            // _wvOpenReaderAt). It only came forward, at no entry, until review
+            // 2026-12-06 (guard refs-open-state.spec.js, Zotero 10).
+            let tab: { id: string } | null = null;
+            const reached: { tabID: string | null } | null = await P._wvOpenReachFor(win, spec.item.id, "tab");
+            if (reached && reached.tabID) tab = { id: reached.tabID };
+            else if (!reached) {
+                tab = await P._wvOpenTabFor(win, spec, null);
+                if (!tab) return false;
+                win.Zotero_Tabs.select(tab.id);
+            }
             let reader: any = null;
             const end = Date.now() + 20000;
             while (Date.now() < end && !P._wvDestroyed) {
-                reader = Zotero.Reader.getByTabID(tab.id);
+                reader = tab ? Zotero.Reader.getByTabID(tab.id) : P._wvOpenReaderAt(reached);
                 const v = reader ? this._wvRefsViewOf(reader) : null;
                 try { if (v && v._iframeWindow.PDFViewerApplication.pdfViewer._pages.length) break; } catch (e) {}
                 await wvSleep(150);
             }
-            if (!reader || P._wvDestroyed) return !!reader;
+            if (!reader || P._wvDestroyed) return !!reader || !!reached;
             await this._wvRefsPrepare(reader);
             const entry = this._wvCbEntryFor(reader, citedID);
             if (!entry) return true;
@@ -1997,8 +2388,31 @@ class _CitedByMixin {
             if (lp !== P || P._wvDestroyed) return;
             try { this._wvCbApplySectionPref(); } catch (e) {}
             if (this._wvCbOn()) { this._wvCbWireNotifier(); this._wvCbSchedule(5000, "setting on"); }
-            else this._wvCbStop();
+            else { this._wvCbStop(); this._wvCbRelease().catch(() => {}); }
         }, 50);
+    }
+
+    /** The setting went off: the index let go. The pass running ends first (woken,
+     *  it halts at its next check, and its end writes what it matched), then what
+     *  is still to write is written -- the records, the filters, the signatures
+     *  with the changes no pass has taken -- then the index in memory and its
+     *  flush timer go. On again, the next pass loads it from disk and goes on
+     *  where it stopped. Kept when the setting came back on meanwhile. Until
+     *  2026-12-03 the index and its timers stayed until a restart (code review
+     *  2026-12-02, upgrade-7). */
+    async _wvCbRelease(): Promise<void> {
+        const P = this;
+        const off = () => !P._wvDestroyed && !this._wvCbOn() && !P._wvCbRunning;
+        // Bounded (a minute), as _wvCbReset: a pass stuck in a long read keeps it.
+        for (let i = 0; i < 1200 && P._wvCbRunning && !P._wvDestroyed; i++) { this._wvCbWakeAll(); await wvSleep(50); }
+        if (P._wvCbLoading) { try { await P._wvCbLoading; } catch (e) {} }
+        if (!off()) return;
+        try { await this._wvCbFlush(); } catch (e) {}
+        try { await this._wvCbFlushSigs(); } catch (e) {}
+        if (!off()) return;
+        wvClearTimeout(P._wvCbFlushT); P._wvCbFlushT = null;
+        this._wvCbDropMemory();
+        Zotero.debug("[Weavero] cited by: off, the index in memory let go");
     }
 
     /** Stop the background work (the setting went off; destroy()). */
@@ -2016,15 +2430,35 @@ class _CitedByMixin {
         this._wvCbUnwireNotifier();
     }
 
+    /** The index in memory let go: its records, signatures, dirty shards and
+     *  pending filters, the changes not taken yet, the works cache. */
+    _wvCbDropMemory() {
+        const P = this;
+        P._wvCbIx = null; P._wvCbLoading = null; P._wvCbSigs = null; P._wvCbDirtySet = null; P._wvCbFiltPending = null;
+        P._wvCbNewPdfs = null; P._wvCbSdtMod = undefined;
+        P._wvCbChanged = null; P._wvCbFullAt = 0; P._wvCbFullGen = 0; P._wvCbWorksCache = null;
+        if (P._wvCbWorksRun) { P._wvCbWorksRun.stop = true; P._wvCbWorksRun = null; }
+    }
+
     /** destroy(): the section, the observers, the timers, the index in memory.
-     *  Shards changed since the last write are written now (the next session
-     *  would read those PDFs again otherwise). */
+     *  Shards and filters changed since the last write are written first (the
+     *  next session would read those PDFs again otherwise), and the index is let
+     *  go only once they are: _wvCbFlush waits for a write in flight, then reads
+     *  the index -- dropped in the same task until 2026-12-03, so a quit during a
+     *  write lost every change made since (code review 2026-12-02, upgrade-10). */
     _wvCbDestroy() {
         const P: any = this;
         try { P._wvBlUnregisterSectionFor(CB_SECTION); } catch (e) {}
         this._wvCbStop();
         wvClearTimeout(P._wvCbPrefT); P._wvCbPrefT = null;
-        try { if (P._wvCbIx && P._wvCbDirtySet && P._wvCbDirtySet.size) this._wvCbFlush().catch(() => {}); } catch (e) {}
+        let pending: Promise<void> | null = null;
+        try {
+            const d: Set<number> | null = P._wvCbDirtySet, fp: Map<number, string | null> | null = P._wvCbFiltPending;
+            if (P._wvCbIx && ((d && d.size) || (fp && fp.size))) pending = this._wvCbFlush();
+            // Nothing new, but a write is running: the same, so a write that waits for it and
+            // a filter it is refused are over too before the drop.
+            else if (P._wvCbIx && P._wvCbFlushing) pending = this._wvCbFlush();
+        } catch (e) {}
         wvClearTimeout(P._wvCbFlushT); P._wvCbFlushT = null;
         secBodies.clear();
         try {
@@ -2034,10 +2468,11 @@ class _CitedByMixin {
                 try { wvRemoveStyle(w.document, SEC_STYLE_ID); } catch (e) {}
             }
         } catch (e) {}
-        P._wvCbIx = null; P._wvCbLoading = null; P._wvCbSigs = null; P._wvCbDirtySet = null;
-        P._wvCbNewPdfs = null; P._wvCbRunning = false; P._wvCbSdtMod = undefined;
-        P._wvCbChanged = null; P._wvCbFullAt = 0; P._wvCbWorksCache = null;
-        if (P._wvCbWorksRun) { P._wvCbWorksRun.stop = true; P._wvCbWorksRun = null; }
+        P._wvCbRunning = false;
+        // A filter refused at the very end is marked to be written again, which sets the timer
+        // again (_wvCbDirty): off with the rest.
+        if (pending !== null) { const drop = () => { wvClearTimeout(P._wvCbFlushT); P._wvCbFlushT = null; this._wvCbDropMemory(); }; pending.then(drop, drop); }
+        else this._wvCbDropMemory();
     }
 }
 

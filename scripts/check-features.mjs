@@ -58,6 +58,13 @@ export const UNTABLED = {
   "itemTypeFilterMRU": { feature: "items-filter", kind: "state", why: "the item types picked last in the filter popup" },
   "pluginsRecentUpdatesDays": { feature: "plugins-manager-extras", kind: "state", why: "Recent Updates' time-frame dropdown, remembered" },
   "appLinkHandlersSkipped": { feature: "app-links", kind: "state", why: "the schemes whose handler Weavero set to don't-ask, so only those are given back" },
+  "leftBar.home": { feature: "bookmarks-layouts", kind: "state", why: "row 1's Home button shown, set from the bar's right-click menu (left-tabs.ts; unset = hidden)" },
+  "leftTabLock": { feature: "bookmarks-layouts", kind: "state", why: "the left-pane tabs locked in a part of the column, pane-lock's form (left-tabs-lock.ts; \"\" = none)" },
+  "leftTabLock.heights": { feature: "bookmarks-layouts", kind: "state", why: "the locked left-pane parts' heights (left-tabs-lock.ts)" },
+  "bmSection.last": { feature: "bookmarks-layouts", kind: "state", why: "the Bookmarks section's last choice, \"top\" / \"bottom\" / \"\" hidden, the default of a new window (bm-section.ts)" },
+  "bmSection.lastH": { feature: "bookmarks-layouts", kind: "state", why: "the Bookmarks section's last height, the default of a new window (bm-section.ts)" },
+  "bmSection.migrated": { feature: "bookmarks-layouts", kind: "state", why: "the one-time migration of the tabs / dock layouts and the Bookmarks lock is done (bm-section.ts)" },
+  "leftTabs.order": { feature: "bookmarks-layouts", kind: "state", why: "the left-pane tabs' order, written by the strip's drag and menu (left-tabs.ts; \"\" = the default)" },
   "_prefsCollapsed": { feature: "core", kind: "state", why: "the Settings pane's collapsed blocks" },
   "_reopenOnInit": { feature: "core", kind: "state", why: "a reload reopens Settings on Weavero's pane (set by destroy(), cleared by init)" },
   // dev: developer switches, off unless set by hand
@@ -72,6 +79,8 @@ export const UNTABLED = {
   "referencesBuildStructureSkipGroups": { feature: "structure-build", kind: "tuning", why: "the build leaves group libraries out (sdt-build.ts WV_SB_SKIP_PREF)" },
   // migration: one-time flags
   "windowTitlesMigrated": { feature: "window-identity", kind: "migration", why: "the by-position window titles were moved to each window once" },
+  "bmToolbar.seeded": { feature: "bookmarks-layouts", kind: "migration", why: "the Bookmarks Toolbar's three defaults (My Library, Group Libraries, Feeds) were seeded once: never again after the user removes one (left-pins.ts, MJT 2026-12-07 Q1)" },
+  "leftPaneD.migrated": { feature: "bookmarks-layouts", kind: "migration", why: "the one-time switch to the left pane's layout D is done: a hand-set Feeds tab cleared, the dormant Feeds hiding dropped (left-jumps.ts, MJT 2026-12-07 Q3)" },
   "windowsTransferred": { feature: "zotero-own-windows", kind: "migration", why: "windows.json's time at the last transfer to Zotero's own windows" },
   "defaultChildMigrated": { feature: "default-attachment", kind: "migration", why: "the PikaPei import question was answered (README tells users to reset it)" },
   "defaultChildLegacyPending": { feature: "default-attachment", kind: "migration", why: "a PikaPei import notice waits to be shown" },

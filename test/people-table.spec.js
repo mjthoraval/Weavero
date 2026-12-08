@@ -26,7 +26,7 @@ describe("Weavero — Researchers: the table", function () {
     const names = () => rowEls().map((tr) => tr.querySelector(".wv-pp-tnametext").textContent);
     const rowOf = (id) => q(".wv-pp-table .row[data-wv-pp-person='" + id + "']");
     const headCell = (col) => q(".wv-pp-table .virtualized-table-header .cell." + col);
-    const headKeys = () => qa(".wv-pp-table .virtualized-table-header .cell").map((c) => ["name", "institution", "country", "papers", "phd"].find((k) => c.classList.contains(k)));
+    const headKeys = () => qa(".wv-pp-table .virtualized-table-header .cell").map((c) => ["name", "institution", "country", "papersMine", "papersGroups", "papers", "phd", "advisor", "tags"].find((k) => c.classList.contains(k)));
     // A click on a column title, as Zotero's header takes it: a press, then its release.
     const clickHead = (col) => {
         const c = headCell(col);
@@ -79,7 +79,7 @@ describe("Weavero — Researchers: the table", function () {
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
-    it("Zotero's own table; its columns (Papers, empty, hidden); the followed first, then by name", function () {
+    it("Zotero's own table; its columns (My Library and Group Libraries, empty, hidden; Papers, the PhD advisor and Tags off); the followed first, then by name", function () {
         assert.isOk(q(".wv-pp-table > .virtualized-table#wv-pp-tbl"), "a VirtualizedTable");
         assert.deepEqual(headKeys(), ["name", "institution", "country", "phd"]);
         assert.deepEqual(names().map((n) => n.split(/[ ,]/)[0]), ["Thoraval", "Bird", "Lohse"]);
@@ -188,16 +188,36 @@ describe("Weavero — Researchers: the table", function () {
         assert.isTrue(stb.classList.contains("toolbar") && stb.classList.contains("wv-pp-tb"), "the left pane opens with a toolbar: " + stb.className);
         const add = stb.querySelector("[data-wv-pp-act='add-researcher']");
         assert.isOk(add, "Add a researcher in it");
-        assert.strictEqual(add.localName, "toolbarbutton", "an icon button, as New Collection");
+        // A menu button since 2026-12-02 (its entries: test/people-contacts.spec.js 1), Zotero's 40 px wide.
+        assert.strictEqual(add.localName, "toolbarbutton", "an icon button, as New Item");
+        assert.strictEqual(add.getAttribute("type"), "menu");
+        assert.strictEqual(Math.round(add.getBoundingClientRect().width), 40, "Zotero's width for a menu button");
         assert.strictEqual(add.getAttribute("tooltiptext"), "Add a researcher");
         assert.strictEqual(String(add.getAttribute("label") || "").trim(), "", "no text: the icon");
         const s = q(".wv-pp-main .wv-pp-tb .wv-pp-search");
         assert.isOk(s, "the search in the table's toolbar");
         assert.strictEqual(s.localName, "search-textbox", "Zotero's generic search field");
         assert.strictEqual(s.getAttribute("placeholder"), "Search researchers");
-        const tb = s.closest(".wv-pp-tb").getBoundingClientRect(), sr = s.getBoundingClientRect();
-        assert.isAtMost(tb.right - sr.right, 12, "right-aligned: " + JSON.stringify([tb.right, sr.right]));
+        // Field, then Weavero's funnel (MJT 2026-12-02: "Add Weavero funnel to filter here"; its panel:
+        // test/popups.spec.js), the two at the toolbar's right end. Before the change the field was the last control.
+        const f = s.nextElementSibling;
+        assert.isOk(f && f.classList.contains("wv-pp-rfunnel"), "the funnel right after the field");
+        const tb = s.closest(".wv-pp-tb").getBoundingClientRect(), sr = s.getBoundingClientRect(), fr = f.getBoundingClientRect();
+        assert.isAtMost(tb.right - fr.right, 12, "right-aligned: " + JSON.stringify([tb.right, fr.right]));
+        assert.closeTo(fr.left - sr.right, 4, 1, "4 px after the field");
         assert.isAbove(sr.width, 100, "Zotero's quick-search width: " + sr.width);
+        // Weavero's toolbar funnel: 28 x 28 = 2 + 16 + 8 + 2, Zotero's 16-px filter.svg at 16 px, the amber stem over it, the 8-px arrow.
+        assert.deepEqual([f.localName, Math.round(fr.width), Math.round(fr.height)], ["toolbarbutton", 28, 28]);
+        const icon = f.querySelector(".toolbarbutton-icon"), stem = f.querySelector(".wv-filter-stem"), arrow = f.querySelector(".toolbarbutton-menu-dropmarker");
+        assert.strictEqual(icon.getAttribute("src"), "chrome://zotero/skin/16/universal/filter.svg");
+        const ir = icon.getBoundingClientRect(), ar = arrow.getBoundingClientRect(), tr = stem.getBoundingClientRect();
+        assert.deepEqual([Math.round(ir.width), Math.round(ir.height)], [16, 16], "the 16-px drawing at 16 px");
+        assert.deepEqual([Math.round(ir.left - fr.left), Math.round(ar.left - ir.right), Math.round(ar.width), Math.round(fr.right - ar.right)], [2, 0, 8, 2], "2 + 16 + 8 + 2");
+        assert.deepEqual([Math.round(tr.left - ir.left), Math.round(tr.width)], [0, 16], "the stem exactly over the icon");
+        assert.closeTo((ar.top + ar.bottom) / 2, (ir.top + ir.bottom) / 2, 1, "the arrow centred on the icon");
+        assert.isFalse(f.classList.contains("wv-pp-rfunnel-active"), "no filter on: no dot");
+        assert.strictEqual(win.getComputedStyle(f.querySelector(".wv-pp-rfunnel-dot")).display, "none");
+        assert.strictEqual(f.getAttribute("tooltiptext"), "Filter researchers");
         const count = q(".wv-pp-main .wv-pp-tb .wv-pp-tcount");
         assert.match(count.textContent, /3\D*researchers/, "the count at its left");
         assert.isBelow(count.getBoundingClientRect().left, sr.left);
@@ -321,6 +341,184 @@ describe("Weavero — Researchers: the table", function () {
             // under a later spec (people.spec.js's hover card, 1.3.0-peoplenet.16).
             await wvT.waitFor(() => (!wv._wvPeopleBusy || !wv._wvPeopleBusy.size ? true : null), 15000, 50);
             delete wv._wvPeopleGet;
+        }
+    });
+
+    // The table back on its three researchers, the columns as a new user has them.
+    const tableAgain = async () => {
+        try { Zotero.Prefs.clear("weavero.people.columns"); } catch (e) {}
+        const v = wv._wvPeopleViewOf(win);
+        v.sel = null; v.filter = "all"; v.view = "table"; v.fix = null; v.q = "";
+        wv._wvPeopleTabRender(win);
+        assert.isOk(await wvT.waitFor(() => (rowEls().length === 3 ? true : null), 8000, 40), "the table's three rows");
+        wv._wvPeopleColRebuild(win);
+    };
+    const lasts = () => names().map((n) => n.split(/[ ,]/)[0]);
+    const cellText = (id, col) => { const c = rowOf(id).querySelector("[data-wv-pp-col='" + col + "']"); return c ? String(c.textContent || "") : null; };
+    const headLabel = (col) => { const l = headCell(col) && headCell(col).querySelector(".label"); return l ? String(l.textContent || "").replace(/[⁨⁩]/g, "") : null; };
+    const colsPref = () => JSON.parse(String(Zotero.Prefs.get("weavero.people.columns") || "{}"));
+
+    // MJT 2026-12-02, on the column "Papers in your libraries": "Can you split into My Library and Group
+    // Libraries?" Two columns, the researcher's papers in the user's own library and in group libraries -- the
+    // same items as the total, which stays in the column menu, off by default. Written before the code.
+    // The group is a local one of the runner's throwaway profile (upstream's createGroup pattern, a random id,
+    // never a real group's; the runner never syncs), erased at the end with the items.
+    it("the papers split by library: My Library and Group Libraries shown once somebody has a paper there, their sum the Papers column (off by default); the most first on a title's first click; an order chosen before them kept", async function () {
+        wvT.method("_wvPeopleLibStats");
+        wvT.method("_wvPeopleColRebuild");
+        const made = [];
+        let group = null;
+        const au = (last, first) => ({ lastName: last, firstName: first, creatorType: "author" });
+        const add = async (libraryID, creators) => {
+            const it = new Zotero.Item("journalArticle");
+            it.libraryID = libraryID;
+            it.setField("title", "WV-TEST ppl split " + made.length);
+            it.setCreators(creators);
+            await it.saveTx();
+            made.push(it);
+        };
+        const stat = (id) => { const m = wv._wvPeopleLibStats(); const s = m && m.get(id); return s ? [s.n, s.mine, s.groups] : null; };
+        const L = recs.Lohse.id, B = recs.Bird.id, T = recs.Thoraval.id;
+        try {
+            await tableAgain();
+            assert.deepEqual([stat(L), stat(B), stat(T)], [[0, 0, 0], [0, 0, 0], [0, 0, 0]], "fixture: nobody in the runner's libraries yet");
+            let uid = Zotero.Users.getCurrentUserID();
+            if (!uid) { await Zotero.Users.setCurrentUserID(1); uid = 1; }
+            if (!Zotero.Users.getName(uid)) await Zotero.Users.setName(uid, "WV Test User");
+            const g = /** @type {any} */ (new Zotero.Group());
+            g.id = Zotero.Utilities.rand(100000, 900000);
+            g.name = "WV-TEST people split " + Zotero.Utilities.randomString(4);
+            g.description = "";
+            g.editable = true;
+            g.filesEditable = true;
+            g.version = Zotero.Utilities.rand(1000, 10000);
+            await g.saveTx();
+            group = g;
+            // Lohse: two papers in My Library (one as "D."), one in the group. Bird: one in My Library.
+            // Thoraval (followed): one in the group.
+            const mine = Zotero.Libraries.userLibraryID;
+            await add(mine, [au("Lohse", "Detlef")]);
+            await add(mine, [au("Lohse", "D."), au("Bird", "James")]);
+            await add(group.libraryID, [au("Lohse", "Detlef"), au("Thoraval", "Marie-Jean")]);
+            await wv._wvPeopleLibIndexBuild();
+            assert.isOk(await wvT.waitFor(() => (JSON.stringify(stat(L)) === "[3,2,1]" ? true : null), 8000, 50), "counted: " + JSON.stringify(stat(L)));
+            assert.deepEqual([stat(B), stat(T)], [[1, 1, 0], [1, 0, 1]], "[all, My Library, group libraries]");
+            for (const id of [L, B, T]) { const s = stat(id); assert.strictEqual(s[1] + s[2], s[0], "My Library + group libraries = all: " + JSON.stringify(s)); }
+            // Both shown by the table's own rule (somebody has a value there); the total is off.
+            const want = ["name", "institution", "country", "papersMine", "papersGroups", "phd"];
+            assert.isOk(await wvT.waitFor(() => (JSON.stringify(headKeys()) === JSON.stringify(want) ? true : null), 6000, 40), "the columns: " + headKeys());
+            assert.deepEqual([headLabel("papersMine"), headLabel("papersGroups")], ["My Library", "Group Libraries"], "Zotero's own names for the two kinds of library");
+            assert.deepEqual([L, B, T].map((id) => [cellText(id, "papersMine"), cellText(id, "papersGroups")]), [["2", "1"], ["1", ""], ["", "1"]], "the counts; no zero written");
+            // A first click on the title: the most first (the followed researcher stays first).
+            clickHead("papersMine");
+            assert.isOk(await wvT.waitFor(() => (sortOf() === "papersMine:-1" && headCell("papersMine").querySelector(".sort-indicator.descending") ? true : null), 4000, 30), "sorted: " + sortOf());
+            assert.isOk(await wvT.waitFor(() => (JSON.stringify(lasts()) === JSON.stringify(["Thoraval", "Lohse", "Bird"]) ? true : null), 4000, 30), lasts().join(" | "));
+            clickHead("papersMine");
+            assert.isOk(await wvT.waitFor(() => (sortOf() === "papersMine:1" && JSON.stringify(lasts()) === JSON.stringify(["Thoraval", "Bird", "Lohse"]) ? true : null), 4000, 30), "reversed: " + sortOf() + " " + lasts().join(" | "));
+            clickHead("papersGroups");
+            assert.isOk(await wvT.waitFor(() => (sortOf() === "papersGroups:-1" && JSON.stringify(lasts()) === JSON.stringify(["Thoraval", "Lohse", "Bird"]) ? true : null), 4000, 30), "group libraries, most first, none last: " + sortOf() + " " + lasts().join(" | "));
+            // The total, shown from the column menu: between its two parts and the PhD year, their sum on every row.
+            wv._wvPeopleColSortSet(win, "name", 1);
+            wv._wvPeopleColToggle(win, "papers");
+            assert.isOk(await wvT.waitFor(() => (JSON.stringify(headKeys()) === JSON.stringify(["name", "institution", "country", "papersMine", "papersGroups", "papers", "phd"]) ? true : null), 4000, 30), "Papers shown: " + headKeys());
+            assert.strictEqual(colsPref().papers.shown, true, "the user's choice, kept");
+            for (const id of [L, B, T]) {
+                const n = (col) => Number(cellText(id, col) || 0);
+                assert.strictEqual(n("papersMine") + n("papersGroups"), n("papers"), "the row's sum: " + [cellText(id, "papersMine"), cellText(id, "papersGroups"), cellText(id, "papers")]);
+            }
+            assert.strictEqual(cellText(L, "papers"), "3");
+            // Off by default, but never a hidden column ordering the rows: sorted by it (a sort kept from
+            // before the split), it shows without a choice stored.
+            wv._wvPeopleColReset(win);
+            assert.isOk(await wvT.waitFor(() => (!headKeys().includes("papers") ? true : null), 4000, 30), "reset: Papers off again: " + headKeys());
+            wv._wvPeopleColSortSet(win, "papers", -1);
+            assert.isOk(await wvT.waitFor(() => (headKeys().includes("papers") && headCell("papers").querySelector(".sort-indicator.descending") ? true : null), 4000, 30), "sorted by Papers: shown, with its arrow: " + headKeys());
+            assert.notProperty(colsPref().papers, "shown", "no choice stored for it");
+            // No width stored (the reset): each part takes the room the total has. At two thirds of it
+            // "Group Libraries" was cut in an ordinary window (review 2026-12-02).
+            const headW = (col) => headCell(col).getBoundingClientRect().width;
+            assert.isOk(await wvT.waitFor(() => (headW("papers") > 0 && ["papersMine", "papersGroups"].every((k) => Math.abs(headW(k) - headW("papers")) <= 1) ? true : null), 4000, 30),
+                "the count columns' widths: " + ["papersMine", "papersGroups", "papers"].map(headW).join(" | "));
+            // The sort leaving it (a click on another title): Papers goes at that click, the columns built
+            // again -- not at the table's next drawing, a keystroke in the search or a record saved later
+            // (review 2026-12-02: a title click only drew the rows again, and the column stayed until then).
+            clickHead("name");
+            assert.isOk(await wvT.waitFor(() => (sortOf() === "name:1" ? true : null), 4000, 30), "sorted by Name: " + sortOf());
+            assert.isFalse(wv._wvPeopleTableOf(win)._getColumns().some((c) => c.dataKey === "papers" && !c.hidden), "the table's own columns, at the click");
+            assert.isOk(await wvT.waitFor(() => (!headKeys().includes("papers") && headCell("name").querySelector(".sort-indicator.ascending") ? true : null), 4000, 30), "the titles after the click: " + headKeys());
+            // An order the user chose before the split (PhD year dragged first; the pref of 1.3.0-dev.118):
+            // kept, the two new columns before Papers' place.
+            Zotero.Prefs.set("weavero.people.columns", JSON.stringify({ phd: { ordinal: 0 }, name: { ordinal: 1, sortDirection: 1 }, institution: { ordinal: 2 },
+                country: { ordinal: 3 }, papers: { ordinal: 4 }, tags: { ordinal: 5 } }));
+            wv._wvPeopleColRebuild(win);
+            assert.isOk(await wvT.waitFor(() => (JSON.stringify(headKeys()) === JSON.stringify(["phd", "name", "institution", "country", "papersMine", "papersGroups"]) ? true : null), 4000, 30), "an old order: " + headKeys());
+        }
+        finally {
+            for (const it of made) { try { await it.eraseTx(); } catch (e) {} }
+            try { if (group) await group.eraseTx(); } catch (e) {}
+            try { await wv._wvPeopleLibIndexBuild(); } catch (e) {}
+            await tableAgain();
+        }
+    });
+
+    // MJT 2026-12-02: "Add PhD advisor as possible column for researchers." Off until shown from the column
+    // menu; the PhD advisors, then the co-advisors (the record's shown links), all in the list's name order
+    // -- one who is not in Researchers too, as the page's Links rows write a link (review 2026-12-02: kept as
+    // its source wrote it, "Sigurdur Thoroddsen" stood beside "Lohse, Detlef" and the column sorted first
+    // names among last names); plain text. Written before the code.
+    it("the PhD advisor column: off by default, in the column menu; every advisor by the list's name order, in Researchers or not, \"; \" between; sorted by the first one, nobody without an advisor before one with", async function () {
+        const doc = win.document;
+        const L = recs.Lohse.id, B = recs.Bird.id, T = recs.Thoraval.id;
+        const added = [];
+        const link = (rec, fact, value) => { const l = line(fact, value); rec.lines.push(l); added.push([rec, l]); };
+        try {
+            await tableAgain();
+            // Thoraval: Lohse (in Researchers) her PhD advisor, a co-advisor who is not. Lohse: an advisor who is not. Bird: none.
+            // Nobody followed here, so that the order is the column's alone.
+            recs.Thoraval.followed = false;
+            link(recs.Thoraval, "link.coadvisor", "Sigurdur Thoroddsen");
+            link(recs.Thoraval, "link.advisor", "Detlef Lohse");
+            link(recs.Lohse, "link.advisor", "Siegfried Grossmann");
+            await wv._wvPeopleSave([recs.Thoraval, recs.Lohse]);
+            assert.isOk(await wvT.waitFor(() => (rowEls().length === 3 ? true : null), 4000, 30));
+            assert.isNull(headCell("advisor"), "off by default, whoever has an advisor");
+            const pop = wv._wvPeopleColMenu(win, null, 10, 10);
+            const mi = await wvT.waitFor(() => doc.querySelector("#wv-pp-colmenu [data-wv-pp-colmenu='advisor']"), 4000, 30);
+            assert.isOk(mi, "in the column menu");
+            assert.strictEqual(mi.getAttribute("label"), "PhD advisor");
+            assert.isFalse(mi.hasAttribute("checked") && mi.getAttribute("checked") !== "false", "unchecked");
+            mi.doCommand();
+            try { (pop && pop.hidePopup) ? pop.hidePopup() : mi.parentNode.hidePopup(); } catch (e) {}
+            assert.isOk(await wvT.waitFor(() => (headCell("advisor") ? true : null), 4000, 30), "shown: " + headKeys());
+            assert.strictEqual(colsPref().advisor.shown, true, "the user's choice, kept");
+            assert.strictEqual(headLabel("advisor"), "PhD advisor");
+            assert.deepEqual(headKeys(), ["name", "institution", "country", "phd", "advisor"], "after the PhD year");
+            // The advisors first, then the co-advisors, whatever the lines' order in the record.
+            assert.deepEqual([T, L, B].map((id) => cellText(id, "advisor")), ["Lohse, Detlef; Thoroddsen, Sigurdur", "Grossmann, Siegfried", ""]);
+            assert.lengthOf(rowOf(T).querySelector("[data-wv-pp-col='advisor']").children, 0, "plain text: nothing of its own to click");
+            // The list's name order is the column's too.
+            Zotero.Prefs.set("weavero.people.names.list", "first");
+            assert.isOk(await wvT.waitFor(() => (cellText(T, "advisor") === "Detlef Lohse; Sigurdur Thoroddsen" ? true : null), 4000, 30), "First Last: " + cellText(T, "advisor"));
+            Zotero.Prefs.clear("weavero.people.names.list");
+            assert.isOk(await wvT.waitFor(() => (cellText(T, "advisor") === "Lohse, Detlef; Thoroddsen, Sigurdur" ? true : null), 4000, 30), "back: " + cellText(T, "advisor"));
+            assert.strictEqual(cellText(L, "advisor"), "Grossmann, Siegfried");
+            // Sorted by the first advisor as written, a last name each: Lohse's "Grossmann, Siegfried" before
+            // Thoraval's "Lohse, Detlef"; Bird, with none, last both ways.
+            clickHead("advisor");
+            assert.isOk(await wvT.waitFor(() => (sortOf() === "advisor:1" && JSON.stringify(lasts()) === JSON.stringify(["Lohse", "Thoraval", "Bird"]) ? true : null), 4000, 30), "A to Z: " + sortOf() + " " + lasts().join(" | "));
+            clickHead("advisor");
+            assert.isOk(await wvT.waitFor(() => (sortOf() === "advisor:-1" && JSON.stringify(lasts()) === JSON.stringify(["Thoraval", "Lohse", "Bird"]) ? true : null), 4000, 30), "Z to A: " + sortOf() + " " + lasts().join(" | "));
+            // A click on the cell is the row's own: nothing opens.
+            rowOf(T).querySelector("[data-wv-pp-col='advisor']").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            await wvT.sleep(60);
+            assert.isNull(wv._wvPeopleViewOf(win).sel, "no page opened by a click on the advisor");
+        }
+        finally {
+            try { Zotero.Prefs.clear("weavero.people.names.list"); } catch (e) {}
+            for (const [rec, l] of added) { const i = rec.lines.indexOf(l); if (i >= 0) rec.lines.splice(i, 1); }
+            recs.Thoraval.followed = true;
+            try { await wv._wvPeopleSave([recs.Thoraval, recs.Lohse]); } catch (e) {}
+            await tableAgain();
         }
     });
 

@@ -141,6 +141,27 @@ function cbTitleCopies(a: WvCbWorkItem, b: WvCbWorkItem): boolean {
  *  wvCbWorksSteps. */
 const WORKS_STEP = 1000;
 
+/** A step ALSO ends once it has run this long since it resumed, whatever its count:
+ *  the caller's slice clock (8 ms) is read only between steps, and one step of 1000
+ *  citers ran up to 11 ms on Zotero 10 -- the Citing diff's 2,000-citer slices reached
+ *  17-20 ms against 8 + 7 (citing-pass.spec.js, probe of 2026-12-06). */
+export const WV_STEP_MS = 4;
+
+/** The clock of a steps generator: `due()` (read every 16 calls) says the step has run
+ *  WV_STEP_MS, `over()` reads it at once (a loop of few, heavy turns), `resumed()`
+ *  starts the next step's time -- call it right after each `yield`. The count-based
+ *  yields stay as they were, so a caller's slices keep their shape. */
+export interface WvStepClock { due(): boolean; over(): boolean; resumed(): void }
+export function wvStepClock(ms: number = WV_STEP_MS, now: () => number = Date.now): WvStepClock {
+    let mark = now();
+    let k = 0;
+    return {
+        due: () => (++k & 15) === 0 && now() - mark >= ms,
+        over: () => now() - mark >= ms,
+        resumed: () => { mark = now(); k = 0; },
+    };
+}
+
 /** The works citing item `cited` -- ONE per work: the citing papers that are
  *  copies of each other (the same DOI, or the same title by the same first
  *  author, the References matcher's copies) folded into one, a paper with PDFs
@@ -157,12 +178,13 @@ const WORKS_STEP = 1000;
  *  (cited-by.ts computes a work cited by thousands of PDFs in idle slices: the
  *  plan's stress fixture, 20,000, took 61.5 ms in one call on Zotero 11). */
 export function* wvCbWorksSteps(ix: WvCbIndex, cited: number, itemOf: (id: number) => WvCbWorkItem | null | undefined, prefLib: number, userLib: number,
-    standalone?: (att: number, rec: WvCbRec) => WvCbWorkItem | null): WvCbSteps<WvCbWork[]> {
+    standalone?: (att: number, rec: WvCbRec) => WvCbWorkItem | null, clk: WvStepClock = wvStepClock()): WvCbSteps<WvCbWork[]> {
+    clk.resumed();
     // A copy: the index may change between two steps (a pass running).
     const atts = (ix.rev.get(cited) || []).slice();
     const byPid = new Map<number, { att: number; src: string; it: WvCbWorkItem }>();
     for (let i = 0; i < atts.length; i++) {
-        if (i && i % WORKS_STEP === 0) yield;
+        if ((i && i % WORKS_STEP === 0) || clk.due()) { yield; clk.resumed(); }
         const att = atts[i];
         const rec = ix.recs.get(att);
         if (!rec) continue;
@@ -208,7 +230,7 @@ export function* wvCbWorksSteps(ix: WvCbIndex, cited: number, itemOf: (id: numbe
     const byTitle = new Map<string, number[]>();
     let n = 0;
     for (const [pid, v] of byPid) {
-        if (++n % WORKS_STEP === 0) yield;
+        if (++n % WORKS_STEP === 0 || clk.due()) { yield; clk.resumed(); }
         up.set(pid, pid);
         if (v.it.dois && v.it.dois.length) doisAt.set(pid, new Set(v.it.dois));
         for (const d of v.it.dois || []) { const o = byDoi.get(d); if (o === undefined) byDoi.set(d, pid); else join(pid, o); }
@@ -226,7 +248,7 @@ export function* wvCbWorksSteps(ix: WvCbIndex, cited: number, itemOf: (id: numbe
     const groups = new Map<number, number[]>();
     n = 0;
     for (const pid of byPid.keys()) {
-        if (++n % WORKS_STEP === 0) yield;
+        if (++n % WORKS_STEP === 0 || clk.due()) { yield; clk.resumed(); }
         const r = find(pid);
         const g = groups.get(r);
         if (g) g.push(pid); else groups.set(r, [pid]);
@@ -238,7 +260,7 @@ export function* wvCbWorksSteps(ix: WvCbIndex, cited: number, itemOf: (id: numbe
     const byYear = new Map<number, WvCbWork[]>();
     n = 0;
     for (const ids of groups.values()) {
-        if (++n % WORKS_STEP === 0) yield;
+        if (++n % WORKS_STEP === 0 || clk.due()) { yield; clk.resumed(); }
         if (ids.length > 1) {
             const rk = new Map(ids.map((id) => [id, rank(id)] as [number, number[]]));
             ids.sort((a, b) => { const x = rk.get(a) as number[], y = rk.get(b) as number[]; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; });
@@ -256,7 +278,7 @@ export function* wvCbWorksSteps(ix: WvCbIndex, cited: number, itemOf: (id: numbe
         b.sort((p, q) => (p.ct < q.ct ? -1 : p.ct > q.ct ? 1 : 0) || (p.ids[0] - q.ids[0]));
         for (const w of b) out.push(w);
         n += b.length;
-        if (n >= WORKS_STEP) { n = 0; yield; }
+        if (n >= WORKS_STEP || clk.over()) { n = 0; yield; clk.resumed(); }
     }
     return out;
 }
@@ -332,8 +354,9 @@ const CB_STOP = new Set(["the", "and", "for", "with", "from", "into", "onto", "i
     "under", "over", "between", "via", "using", "are", "was", "were", "has", "have", "not", "but", "per", "than", "then", "also",
     "about", "after", "before", "during", "through", "toward", "towards", "within", "without", "new", "use", "based", "some",
     "les", "des", "une", "dans", "sur", "par", "pour", "avec", "und", "der", "die", "das", "von", "zur", "den", "dem", "del", "los", "las", "por", "una"]);
-/** Name particles: a word joined to the next one into one name ("van der Meer"). */
-const CB_PARTICLES = new Set(["van", "von", "der", "den", "de", "del", "della", "dei", "di", "da", "du", "dos", "das", "la", "le", "lo",
+/** Name particles: a word joined to the next one into one name ("van der Meer").
+ *  Also the feeds' (lib/feed-score.ts: a feed author's particles). */
+export const CB_PARTICLES = new Set(["van", "von", "der", "den", "de", "del", "della", "dei", "di", "da", "du", "dos", "das", "la", "le", "lo",
     "ten", "ter", "te", "st", "mc", "mac", "o", "d", "l", "al", "el", "bin", "ben", "ibn", "y", "zu", "af"]);
 /** One person's other names (ref-match.ts NAME_FORMS). */
 const CB_NAME_FORMS: { [k: string]: string[] } = { strutt: ["rayleigh", "lordrayleigh"], rayleigh: ["strutt"], lordrayleigh: ["strutt", "rayleigh"] };
@@ -788,13 +811,25 @@ const CHUNK_LOOK = 400;
 const SEQ_GAP = 3000;
 /** A surname's particle written in lowercase before it ("de Gennes", "van der Meer"). */
 const CB_PART = "(?:(?:van|von|de|der|den|del|della|da|di|du|dos|das|le|la)\\s)";
+/** The accents a PDF's text puts apart from their letter. */
+const CB_ACC_CH = "[\\p{M}\\u00b4\\u02c7\\u00a8\\u02dc\\u02c6\\u02d8\\u00b8\\u02da]";
+/** A letter of a name -- never one of those accents: "ˇ" and "ˆ" are letters (Lm)
+ *  too, and a character two branches can take doubles the ways to read a name. */
+const CB_LET = "(?!" + CB_ACC_CH + ")[\\p{L}'’-]";
 /** An accent the PDF's text put apart from its letter, a space on either side
- *  ("CASTREJ ́ON-PITA", "Mart ́ınez-Baza ́n", "Og ̃ uz", "MOL ́A ˇCEK"). */
-const CB_ACC = "\\s?[\\p{M}\\u00b4\\u02c7\\u00a8\\u02dc\\u02c6\\u02d8\\u00b8\\u02da]\\s?";
+ *  ("CASTREJ ́ON-PITA", "Mart ́ınez-Baza ́n", "Og ̃ uz", "MOL ́A ˇCEK"). A space
+ *  belongs to ONE reading: right before an accent it is that accent's, after one
+ *  only when no accent follows it. With `\s?` on both sides, the space in "˜ ˜"
+ *  could close one accent or open the next, so a name that fails to match tried
+ *  2^n splits: "A ˜ ˜ ˜ ..." froze Zotero (22 accents 1.9 s, 24 7.7 s; review
+ *  2026-12-02, citedby-1; guard test/unit/ref-citedby.unit.ts "spaced accents").
+ *  Same answers as before in the author rules: 28.7 million short strings of
+ *  letters, accents, spaces, hyphens and commas, none differs. */
+const CB_ACC = "\\s?" + CB_ACC_CH + "(?:\\s(?!" + CB_ACC_CH + "))?";
 /** A surname as a reference list writes it: particles, then a capital, letters and
  *  apart accents. Every author rule of the cut uses it (the survey's entries run
  *  together at "de Gennes", "van der Meer", "CASTREJ ́ON-PITA", 2026-11-20 night). */
-const CB_NAME = CB_PART + "*\\p{Lu}(?:[\\p{L}'’-]|" + CB_ACC + ")+";
+const CB_NAME = CB_PART + "*\\p{Lu}(?:" + CB_LET + "|" + CB_ACC + ")+";
 /** A journal's words set in capitals in old lists ("R. SOC.", "PROC.", "PHIL. MAG."):
  *  no author's name there. */
 const CB_CAPS_JOURNAL = "(?:SOC|SOCA|PROC|PHIL|PHYS|TRANS|MECH|ROY|ACAD|SCI|ANN|REV|CHEM|MATH|APPL|ENGNG|ENG|AM|INST|MAG|NAT|AIAA|SIAM|IEEE|ASME|NASA|NACA|AIP|APS|IOP)\\b";

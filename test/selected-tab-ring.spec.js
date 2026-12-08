@@ -49,6 +49,13 @@ describe("Weavero — selected-tab outline (Firefox nova)", () => {
         // nova's pill shape (24px, Firefox 157), and the ring follows it
         assert.equal(win.getComputedStyle(t).borderTopLeftRadius, "24px");
         assert.equal(before.borderTopLeftRadius, "24px");
+        // The ring's colours and radius are published for the other surfaces that wear it (the Tabs layout's
+        // view switch, left-tabs.spec.js), from constants.ts WV_NOVA_* (MJT 2026-12-06).
+        const rootVar = (name) => win.getComputedStyle(doc.documentElement).getPropertyValue(name).trim();
+        assert.include(rootVar("--wv-ff-ring"), "linear-gradient", "--wv-ff-ring published");
+        assert.include(rootVar("--wv-ff-ring").toLowerCase(), "#b89cff", "violet -> orange");
+        assert.equal(rootVar("--wv-ff-pill-radius"), "24px", "--wv-ff-pill-radius published");
+        assert.include(before.backgroundImage, "rgb(184, 156, 255)", "the ring painted from the variable");
         Zotero.Prefs.set(PREF, false);
         wv._wvEnsureSelectedTabRing(doc);
         assert.isNull(doc.getElementById("wv-selected-tab-ring"));

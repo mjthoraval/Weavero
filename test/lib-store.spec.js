@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, IOUtils, ChromeUtils */
+/* global describe, it, before, after, assert, Zotero, IOUtils, PathUtils, ChromeUtils */
 
 // src/lib/store.ts (survey 2026-10-06 §3.4): one persistence writer/reader
 // for the JSON files under <data dir>/weavero. Contracts: atomic writes on a
@@ -60,6 +60,29 @@ describe("Weavero — lib/store: one writer, three read answers", () => {
         assert.deepEqual((await lib.wvStoreRead(path)).doc, { v: "before" });
     });
 
+    // safety-4 (review 2026-12-02): a failed write was logged and the promise
+    // resolved as if written -- Export said "Written: <path>" with no file there.
+    it("a write that cannot land resolves; with report: true it says so and why, and the next write of the path still goes", async function () {
+        this.timeout(20000);
+        // Its folder is a FILE: the directory cannot be made, nothing can be written.
+        const blocker = path + ".blocker";
+        const bad = PathUtils.join(blocker, "x.json");
+        await IOUtils.writeUTF8(blocker, "not a folder");
+        try {
+            assert.isUndefined(await lib.wvStoreWrite(bad, { a: 1 }), "a caller that does not ask: resolved, nothing more (as before)");
+            const out = await lib.wvStoreWrite(bad, { a: 2 }, { report: true });
+            assert.isFalse(out.ok, "report: not written");
+            assert.ok(out.error, "with the error that refused it");
+            assert.isFalse(await IOUtils.exists(bad));
+            const good = await lib.wvStoreWrite(path, { b: 1 }, { report: true });
+            assert.deepEqual(good, { ok: true }, "report: written");
+            assert.deepEqual((await lib.wvStoreRead(path)).doc, { b: 1 });
+        }
+        finally {
+            try { await IOUtils.remove(blocker, { ignoreAbsent: true }); } catch (_) {}
+        }
+    });
+
     it("a corrupt file is moved aside and reported as parse-error; 'keep' leaves it in place", async () => {
         await lib.wvStoreChain(path);
         await IOUtils.writeUTF8(path, "{ not json", { tmpPath: path + ".tmp" });
@@ -107,7 +130,7 @@ describe("Weavero — lib/store: one writer, three read answers", () => {
         await lib.wvStoreWrite(path, { keep: "me" });
         const origGet = Zotero.File.getContentsAsync;
         let calls = 0;
-        Zotero.File.getContentsAsync = async function (p, ...rest) {
+        /** @type {any} */ (Zotero.File).getContentsAsync = async function (p, ...rest) {
             if (String(p) === String(path)) { calls++; throw new Error("EBUSY (simulated transient read failure)"); }
             return origGet.call(this, p, ...rest);
         };

@@ -26,13 +26,35 @@
 //            choice; the code using it checks these first). Settings
 //            greys a box under exactly masters + gate, closed
 //            transitively: test/prefs-gates.spec.js holds them together.
-//   devOnly  a feature still in testing: its default is ON on a build whose
-//            version has a pre-release suffix ("1.3.0-dev.91",
-//            "1.3.0-peoplenet.1") and OFF on a release ("1.3.0"); `def`
-//            is not read. The user's own setting wins either way.
+//   devOnly  a feature still in testing: its default is `def` on a build
+//            whose version has a pre-release suffix ("1.3.0-dev.91",
+//            "1.3.0-peoplenet.1") and OFF on a release ("1.3.0"); a trial
+//            with `def: false` is off everywhere until it is switched on.
+//            The user's own setting wins either way.
 //   betaOff  with devOnly: OFF on a public beta too ("1.3.0-beta.1"), ON on
 //            the other pre-releases (MJT 2026-11-28, the 1.3.0-beta.1 showcase:
 //            the saved-search folders trial stays off in it).
+//   layoutDef  the default under a bookmarks layout, by the layout SHOWN
+//            (bm-layouts.ts _wvBmLayout: the chosen one, v125 with the Extras
+//            master off), in place of `def` there. Re-registered on Zotero's
+//            default branch when the layout or the master changes
+//            (_wvPrefLayoutDefaultsSync), so a pref the user never set follows
+//            the layout and a value set by hand stays. The Feeds tab, off in
+//            "As in v1.2.5" (MJT 2026-12-06).
+//   choice   with layoutDef: the key of a hidden int pref (WV_PREF_VALUES, default
+//            -1) holding the user's own choice from Settings -- -1 none, 0 off,
+//            1 on. Set, it stands in place of the layout's default: the answer
+//            while the pref itself is unset, and the value registered on the
+//            default branch. Settings' box writes it (prefs/index.ts
+//            bindPrefChoices -> _wvPrefChoiceSet); a user value of the pref
+//            itself (a spec, about:config) still wins in the session and becomes
+//            the choice at the next start (_wvPrefChoiceMigrate). Why: Gecko
+//            does not save a user value equal to the default (Preferences.cpp
+//            Pref::UserValueToStringForSaving), so a box ticked in v125 and
+//            left on in the tabs layout was lost at a restart made there, and
+//            v125 came back without it. The int's 0 and 1 never equal its -1:
+//            always saved (the follow-up of 2026-12-06: the gap closed with no
+//            second visible setting).
 //
 // Getters keep their names (call sites unchanged); each body is now
 // `return this._wvPref("<key>")`. Enum / string prefs (ctrlClickSplit,
@@ -54,6 +76,13 @@ export interface WvPrefRow {
     gate?: string[];
     devOnly?: boolean;
     betaOff?: boolean;
+    layoutDef?: Record<string, boolean>;
+    choice?: string;
+}
+
+/** The plugin's layout reader (bm-layouts.ts), for a `layoutDef` row. */
+interface WvPtLayoutHost {
+    _wvBmLayout?: () => { id: string };
 }
 
 /** A pre-release build: its version carries a suffix after a "-"
@@ -106,7 +135,7 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     enableFilters: { def: true },
     enableTabsAndWindows: { def: true, strings: true },
 
-    // ---- Links & Relations: display mode and surfaces
+    // ---- Links and Relations: display mode and surfaces
     inlineLinks: { def: true },
     enableItemsList: { def: true, masters: [LR] },
     enableRightPane: { def: true, masters: [LR] },
@@ -209,12 +238,25 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // pre-release builds only -- not in a public beta (betaOff, MJT 2026-11-28).
     collectionsSearchFolders: { def: true, devOnly: true, betaOff: true, masters: [VE] },
     collectionsSearchFoldersNames: { def: true, devOnly: true, masters: [VE], gate: ["collectionsSearchFolders"] },
-    // The Bookmarks pane above the collections tree (bookmarks-pane.ts, MJT 2026-11-27): a
-    // trial beside the saved-search folders, on in pre-release builds only. It shows the
-    // library bookmarks, so their switch gates it too.
-    collectionsBookmarksPane: { def: true, devOnly: true, masters: [VE], gate: ["enableLibraryBookmarks"] },
+    // Zotero's feeds as a third tab of the collections column, [Collections][Bookmarks][Feeds]
+    // (feeds-tab.ts, work/feeds-tab-2026-12-05.md; a trial since 1.3.0-lefttabs.4). On by default,
+    // in releases too: MJT 2026-12-06, "The option I have just ticked should be ticked as a
+    // default setting in the coming release." Except in "As in v1.2.5" (v125), which keeps the
+    // exact old look: there the Feeds tab stays off unless turned on by hand (MJT 2026-12-06,
+    // "Ok for your recommendations"; the master's option A: the default follows the layout).
+    // Off by default in the layout "Button and Section" since layout D (MJT 2026-12-07, DEC-21: D
+    // the default there, the tabs "only as a Settings option"; Q5 (a): D only where row 1 is, the
+    // other layouts unchanged); left-jumps.ts _wvLjMigrateOnce clears a hand-set true once (Q3 (a)).
+    // `choice` (branch feedschoice): a tick or an untick in Settings is kept apart and stands in for
+    // the layout's default in every layout and across restarts. _wvLjMigrateOnce runs in onStartup,
+    // before init's _wvPrefChoiceMigrate, so its one-time clear still comes first.
+    leftTabFeeds: { def: true, masters: [VE], layoutDef: { v125: false, button: false }, choice: "leftTabFeedsChoice" },
+    // Row 1 of layout D, the Bookmarks Toolbar (left-pins.ts), shown (MJT 2026-12-07, "It should also be possible to
+    // hide the bookmarks toolbar. Then go back to the older design without row 1"; "Menu + Settings"): ONE setting for
+    // every window. Off, the layout "Button and Section" is shown as "As in v1.2.5" (bm-layouts.ts _wvBmLayout).
+    "bmToolbar.shown": { def: true, masters: [VE, "_getEnableLibraryBookmarks"] },
     // The funnel above the collections pane (coll-funnel.ts, MJT 2026-11-27): a trial beside
-    // the folders and the Bookmarks pane, on in pre-release builds only.
+    // the folders, on in pre-release builds only.
     collectionsFunnel: { def: true, devOnly: true, masters: [VE] },
     // Its default's Settings boxes, "Shown by default" (kept in step with the JSON
     // `collFunnelDefault` both ways, coll-funnel.ts _wvCfSetDefault / _wvCfSyncDefaultFromPrefs):
@@ -223,7 +265,6 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     collFunnelShowSearches: { def: true, gate: ["collectionsFunnel"] },
     collFunnelShowFeeds: { def: true, gate: ["collectionsFunnel"] },
     collFunnelShowSpecial: { def: true, gate: ["collectionsFunnel"] },
-    collFunnelShowBookmarks: { def: true, gate: ["collectionsFunnel", "collectionsBookmarksPane"] },
     collFunnelShowFolders: { def: true, gate: ["collectionsFunnel", "collectionsSearchFolders"] },
     collectionsPathTooltip: { def: true, masters: [VE] },
     collectionsIndentGuides: { def: true, masters: [VE] },
@@ -257,7 +298,7 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     enableTabsLibraryFilter: { def: true, masters: [FI] },
     enableTabsFileTypeFilter: { def: true, masters: [FI] },
     // The reader annotations pane: one switch for all of it,
-    // _wvAnnPaneEnabled -> Extras (prefs.4; Sort & Filters before).
+    // _wvAnnPaneEnabled -> Extras (prefs.4; Sort and Filters before).
     // The funnel above the reader has its own box beside the pane's
     // (MJT 2026-11-24, "separate settings options for each funnel").
     enableReaderAnnFilter: { def: true, gate: ["enableVisualExtras"] },
@@ -288,14 +329,14 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
 
     // ---- Notes (2026-11-03): the outline beside every note editor and
     // the heading fold arrows. Settings -> Extras greys them; they live in
-    // the editors Weavero wires only under Links & Relations -> Notes:
+    // the editors Weavero wires only under Links and Relations -> Notes:
     // Editor, so that switch gates them too.
     noteOutline: { def: true, masters: [VE], gate: ["enableNotes"] },
     noteFolding: { def: true, masters: [VE], gate: ["enableNotes"] },
     // The citation entries of a note's menu (note-cite.ts, 2026-11-09).
     noteLinkCitations: { def: true, masters: [VE], gate: ["enableNotes"] },
 
-    // ---- Tabs & Windows
+    // ---- Tabs and Windows
     compactTitleBar: { def: true, masters: [TW], strings: true },
     compactTitleBarMain: { def: true, masters: ["_getCompactTitleBar"], strings: true },
     compactTitleBarReader: { def: true, masters: ["_getCompactTitleBar"], strings: true },
@@ -338,9 +379,6 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // Import work whatever it says.
     "backup.auto": { def: true },
 
-    // ---- hidden
-    debug: { def: false },
-
     // ---- registered here, read elsewhere (no `_get*` getter): the table is
     // also the one list of boolean DEFAULTS (_wvRegisterDefaultPrefs).
     enableZoteroLinks: { def: true, gate: ["enableLinksAndRelations"] },
@@ -351,6 +389,9 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // scheme's own switch.
     remoteFileLinks: { def: false, gate: ["enableFileScheme"] },
     enableTabSessions: { def: true, gate: ["enableTabsAndWindows"] },
+    // A session bookmark asks before it switches sessions (session-bookmarks.ts;
+    // MJT Q1, 2026-12-06); the question's "Don't Ask Again" turns it off.
+    sessionBookmarkConfirm: { def: true, gate: ["enableTabSessions"] },
     sessionAutoReopen: { def: true, gate: ["newMainWindow"] },
     sessionSortReverse: { def: false },
     readerItemPane: { def: true, gate: ["enableTabsAndWindows"] },
@@ -370,6 +411,10 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     defattSortFirstDefault: { def: true },
     defattSortFirstAuto: { def: true },
     defattMarkAuto: { def: true },
+    // Merging duplicates: the most recently added item first, and the master item
+    // (merge-order.ts, WV-TEMP-3884; MJT 2026-12-03). Off: Zotero's order, oldest
+    // first. No master: it changes what a merge keeps, never a display.
+    mergeNewestFirst: { def: true },
     filterBuildMode: { def: true },
     itemCountBreakdown: { def: true, gate: ["enableFilters"] },
     collapseAdvancedToQuickSearch: { def: true, gate: ["enableFilters"] },
@@ -379,7 +424,7 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
 
 // The optional URL schemes (url.ts's URL_SCHEMES): off by default, read by
 // the link pattern only while App links is on (url.ts), so App links -- and
-// through it Links & Relations -- gate them, as Settings greys them.
+// through it Links and Relations -- gate them, as Settings greys them.
 for (const d of URL_SCHEMES as any[]) WV_PREFS[d.pref] = { def: false, gate: ["enableAppLinks"] };
 
 // The item pane sections' pinned toggles, a `paneScope.<kind>.pin.<cell>`
@@ -457,13 +502,28 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     "people.show": "all",
     "people.filters": "{}",
     "people.columns": "{}",
-    // The right pane's width and whether it is collapsed (JSON {w, c};
-    // people-pane.ts wvPpPaneParse; "{}" = 320 px, open).
+    // Citing my work's sort (citing.ts; lib/citing.ts WV_CT_SORTS): "new", "old",
+    // "seen" (first seen by Weavero), "title".
+    "people.citingSort": "new",
+    // The right pane's width and whether it is collapsed, whether the left
+    // pane is (JSON {w, c, s}; lib/people-list.ts wvPpPaneParse; "{}" = 320 px,
+    // both open).
     "people.pane": "{}",
     "people.names.list": "last",
     "people.names.title": "last",
     "people.names.links": "last",
     "people.names.tree": "last",
+    // TRIAL (MJT 2026-12-05, bookmarks-layouts plan): which bookmarks layout the collections pane
+    // shows, in every window (bm-layouts.ts WV_BM_LAYOUT_IDS: "button" | "v125" | "tree", and
+    // "tabs" | "dock" out of the menu; anything else reads as "button", the default since MJT
+    // 2026-12-07, DEC-21). Every spec runs under the
+    // default: those reading the collections toolbar or the tree's bottom rows without setting a
+    // layout depend on it -- test/group-libraries-fold.spec.js, test/hidden-collections.spec.js,
+    // test/collections-tree-aids.spec.js (named here so that test:pick runs them on a change).
+    bookmarksLayout: "button",
+    // The Feeds tab's choice made in Settings, whatever the layout: -1 none (the layout's
+    // default), 0 off, 1 on (the leftTabFeeds row's `choice`).
+    leftTabFeedsChoice: -1,
 };
 
 class _PrefsTableMixin {
@@ -505,7 +565,9 @@ class _PrefsTableMixin {
         const branch = Services.prefs.getDefaultBranch("extensions.zotero.weavero.");
         const note = (k: string, e: any) => Zotero.debug("[Weavero] default pref " + k + ": " + e);
         for (const k of Object.keys(WV_PREFS)) {
-            try { branch.setBoolPref(k, this._wvPrefDefault(k, version)); } catch (e) { note(k, e); }
+            // This build's registration takes the choice made in Settings (a `choice` row);
+            // another build's (`version`, the specs) the table's default alone.
+            try { branch.setBoolPref(k, version === undefined ? this._wvPrefBase(k) : this._wvPrefDefault(k, version)); } catch (e) { note(k, e); }
         }
         for (const k of Object.keys(WV_PREF_VALUES)) {
             const v = WV_PREF_VALUES[k];
@@ -528,12 +590,77 @@ class _PrefsTableMixin {
         }
         try {
             const v = Zotero.Prefs.get("weavero." + key);
-            if (v === undefined) return this._wvPrefDefault(key);
+            if (v === undefined) return this._wvPrefBase(key);
             if (row.strings && typeof v === "string") return v.toLowerCase() !== "false";
             return !!v;
         } catch (e) {
-            return this._wvPrefDefault(key);
+            return this._wvPrefBase(key);
         }
+    }
+
+    /** A `choice` row's stored choice: true / false, or undefined when none is made (the
+     *  int unset or -1, or no `choice` on the row). */
+    _wvPrefChoice(key: string): boolean | undefined {
+        const row = WV_PREFS[key];
+        if (!row || !row.choice) return undefined;
+        try {
+            const c = Zotero.Prefs.get("weavero." + row.choice);
+            if (c === 0 || c === 1) return c === 1;
+        }
+        catch (e) { /* unreadable: no choice */ }
+        return undefined;
+    }
+
+    /** What a pref answers while it has no user value: the choice made in Settings
+     *  (a `choice` row), else the default (_wvPrefDefault, the layout's for a `layoutDef`
+     *  row). The value registered on the default branch. */
+    _wvPrefBase(key: string): boolean {
+        const c = this._wvPrefChoice(key);
+        return c !== undefined ? c : this._wvPrefDefault(key);
+    }
+
+    /** Settings' box of a `choice` row was ticked or unticked (prefs/index.ts
+     *  bindPrefChoices): the choice stored, the default branch set to it, then the pref's
+     *  own user value cleared, so the choice answers in every layout and after a restart.
+     *  In that order: cleared first, the pref would read the old default for a moment and
+     *  its observers would hear two changes. The pref keeps its default when cleared, so
+     *  Gecko never drops the name (the NS_ERROR_UNEXPECTED of _wvRegisterTableDefaults). */
+    _wvPrefChoiceSet(key: string, on: boolean) {
+        const row = WV_PREFS[key];
+        if (!row || !row.choice) return;
+        try { Zotero.Prefs.set("weavero." + row.choice, on ? 1 : 0); }
+        catch (e) { Zotero.debug("[Weavero] choice " + key + ": " + ((e as Error | null)?.message ?? "?")); return; }
+        this._wvPrefLayoutDefaultsSync();
+        try {
+            if (Services.prefs.prefHasUserValue("extensions.zotero.weavero." + key)) Zotero.Prefs.clear("weavero." + key);
+        }
+        catch (e) { Zotero.debug("[Weavero] choice " + key + " clear: " + ((e as Error | null)?.message ?? "?")); }
+    }
+
+    /** At each start (init, after the defaults are registered): a user value of a `choice`
+     *  row's pref -- set before the choice existed, or by a spec or about:config since --
+     *  becomes the choice, then is cleared (it would otherwise keep winning, and be lost
+     *  at a restart made where it equals the default). The keys moved, for the specs. */
+    _wvPrefChoiceMigrate(): string[] {
+        const moved: string[] = [];
+        for (const k of Object.keys(WV_PREFS)) {
+            const row = WV_PREFS[k];
+            if (!row.choice) continue;
+            try {
+                if (!Services.prefs.prefHasUserValue("extensions.zotero.weavero." + k)) continue;
+                const v = Zotero.Prefs.get("weavero." + k);
+                const on = row.strings && typeof v === "string" ? v.toLowerCase() !== "false" : !!v;
+                Zotero.Prefs.set("weavero." + row.choice, on ? 1 : 0);
+                moved.push(k);
+            }
+            catch (e) { Zotero.debug("[Weavero] choice migrate " + k + ": " + ((e as Error | null)?.message ?? "?")); }
+        }
+        if (!moved.length) return moved;
+        this._wvPrefLayoutDefaultsSync();
+        for (const k of moved) {
+            try { Zotero.Prefs.clear("weavero." + k); } catch (e) { Zotero.debug("[Weavero] choice migrate clear " + k + ": " + ((e as Error | null)?.message ?? "?")); }
+        }
+        return moved;
     }
 
     /** A boolean pref's default: the row's, or -- a `devOnly` row -- whether
@@ -543,12 +670,40 @@ class _PrefsTableMixin {
      *  (_wvWireTag). A spec that did, for a moment, let a collections-tree
      *  refresh in that moment re-wrap under another tag, and the search
      *  folders' twisty layer was dropped for good (dev.99 triage, 2026-11-27). */
-    _wvPrefDefault(key: string, version?: any): boolean {
+    _wvPrefDefault(key: string, version?: any, layout?: string): boolean {
         const row = WV_PREFS[key];
         if (!row) return false;
+        if (row.layoutDef) {
+            // `layout` stands in for the layout shown (the specs); unset, the one shown now.
+            let id = layout;
+            if (id === undefined) {
+                try {
+                    const host = this as unknown as WvPtLayoutHost;
+                    id = typeof host._wvBmLayout === "function" ? host._wvBmLayout().id : undefined;
+                }
+                catch (e) { id = undefined; }
+            }
+            if (id !== undefined && typeof row.layoutDef[id] === "boolean") return row.layoutDef[id];
+        }
         if (!row.devOnly) return row.def;
         const v = version !== undefined ? version : (this as any)._version;
-        return wvIsPrerelease(v) && !(row.betaOff && wvIsBeta(v));
+        return row.def && wvIsPrerelease(v) && !(row.betaOff && wvIsBeta(v));
+    }
+
+    /** The `layoutDef` rows' defaults registered again on Zotero's default branch, for the
+     *  layout shown now. The ONE place that does it: bookmarks-pane.ts _wvBmpWatch's observer
+     *  of bookmarksLayout and enableVisualExtras calls it before the layout is wired again, so
+     *  every reader of the pref (`_wvPref`, Settings' checkbox) sees the new default. A value
+     *  the user set stays (Gecko's SetDefaultValue leaves a user value alone, and notifies the
+     *  pref's observers only when there is none). A `choice` row registers the choice made
+     *  in Settings instead (_wvPrefBase); the same observer calls this when the choice
+     *  changes (a reset or a restore of the settings), _wvPrefChoiceSet itself too. */
+    _wvPrefLayoutDefaultsSync() {
+        const branch = Services.prefs.getDefaultBranch("extensions.zotero.weavero.");
+        for (const k of Object.keys(WV_PREFS)) {
+            if (!WV_PREFS[k].layoutDef && !WV_PREFS[k].choice) continue;
+            try { branch.setBoolPref(k, this._wvPrefBase(k)); } catch (e) { Zotero.debug("[Weavero] default pref " + k + ": " + ((e as Error | null)?.message ?? "?")); }
+        }
     }
 
     /** wvIsPrerelease, for the specs. */

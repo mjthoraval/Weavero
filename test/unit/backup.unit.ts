@@ -1,0 +1,161 @@
+// Node-tier unit tests for src/lib/backup.ts (Weavero's backups, the pure part:
+// what is backed up, safe paths, folder names, the retention rule that decides
+// which backups are DELETED, record diffs, bytes) -- plain Node via
+// `npm run test:unit`. wvBkSha256Sync needs Gecko's nsICryptoHash: the async
+// wvBkSha256 is tested here through Node's WebCrypto. The in-Zotero
+// backups*.spec.js keep the files and the dialogs.
+import { expect } from "chai";
+import {
+    wvBkSkipDir, wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderName, wvBkParseName, wvBkLocalDay, wvBkKeepDaily,
+    wvBkRetention, wvBkPrefExcluded, wvBkStable, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkHex, wvBkSha256, wvBkUtf8,
+    wvBkFromUtf8, wvBkToBase64, wvBkFromBase64, wvBkErrorKind, WV_BK_KEEP_DAILY, WV_BK_KEEP_DAILY_MAX, WV_BK_KEEP_OTHER,
+} from "../../src/lib/backup";
+
+describe("lib/backup -- what is backed up", () => {
+    const rows: Array<[string, string, boolean]> = [
+        ["bookmarks.json", "data", true],
+        ["people.json", "data", true],
+        ["windows.json", "session", true],
+        ["feeds/scores.json", "cache", false],
+        ["cited-by/index.json", "cache", false],
+        ["backups/2026-11-29_100000_daily/x.json", "transient", false],
+        ["people.json.tmp", "transient", false],
+        ["people.json.corrupt-1700000000", "transient", false],
+        ["trace-boot.json", "transient", false],
+        ["filter-trace.prev.json", "transient", false],
+        // A folder name used deeper down is not the top-level folder.
+        ["notes/cited-by/x.json", "data", true],
+    ];
+    for (const [rel, cls, backed] of rows) {
+        it(rel + " -> " + cls, () => {
+            expect(wvBkClassify(rel)).to.equal(cls);
+            expect(wvBkBackedUp(rel)).to.equal(backed);
+        });
+    }
+    it("whole folders skipped: top level only", () => {
+        expect([wvBkSkipDir("backups"), wvBkSkipDir("people-cache"), wvBkSkipDir("notes"), wvBkSkipDir("x/backups")]).to.deep.equal([true, true, false, false]);
+    });
+});
+
+describe("lib/backup -- safe paths and reasons", () => {
+    const rels: Array<[unknown, boolean]> = [
+        ["bookmarks.json", true], ["feeds/a b.json", true], ["a/b/c/d/e/f.json", true],
+        ["a/b/c/d/e/f/g.json", false], ["../x.json", false], ["a/../x", false], ["./x", false], ["/abs.json", false], ["C:/x.json", false],
+        ["a//b", false], ["trailing.", false], ["trailing ", false], ["", false], [3, false], ["x".repeat(241), false],
+    ];
+    for (const [r, ok] of rels) it("wvBkValidRel(" + JSON.stringify(r).slice(0, 30) + ") = " + ok, () => expect(wvBkValidRel(r)).to.equal(ok));
+    it("reasons: lower case words with dashes, 24 characters at most", () => {
+        expect(["daily", "pre-restore", "pre-sync", "a".repeat(24)].map(wvBkValidReason)).to.deep.equal([true, true, true, true]);
+        expect(["Daily", "1x", "a b", "a".repeat(25), "", null].map(wvBkValidReason)).to.deep.equal([false, false, false, false, false, false]);
+    });
+});
+
+describe("lib/backup -- folder names", () => {
+    const d = new Date(2026, 10, 29, 8, 5, 3);
+    it("name and parse round-trip, with and without a counter", () => {
+        expect(wvBkFolderName(d, "daily")).to.equal("2026-11-29_080503_daily");
+        expect(wvBkFolderName(d, "manual", 2)).to.equal("2026-11-29_080503-2_manual");
+        expect(wvBkParseName(wvBkFolderName(d, "pre-restore", 3))).to.deep.equal({ day: "2026-11-29", n: 3, reason: "pre-restore", at: d.getTime() });
+        expect(wvBkParseName("2026-11-29_080503_daily")).to.deep.equal({ day: "2026-11-29", n: 0, reason: "daily", at: d.getTime() });
+    });
+    it("any other name is none", () => {
+        for (const s of ["", "2026-11-29_daily", "2026-11-29_080503_Daily", "x2026-11-29_080503_daily", "2026-11-29_080503-1234_daily"]) expect(wvBkParseName(s), s).to.equal(null);
+    });
+    it("the local day", () => expect(wvBkLocalDay(d.getTime())).to.equal("2026-11-29"));
+});
+
+describe("lib/backup -- wvBkRetention(): which backups are deleted", () => {
+    const day = (i: number, reason = "daily") => ({ name: "2026-11-" + String(i).padStart(2, "0") + "_000000_" + reason, reason, created: Date.UTC(2026, 10, i) });
+    it("keeps the newest keepDaily daily ones and the newest five of each other reason", () => {
+        const daily = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => day(i));
+        const manual = [1, 2, 3, 4, 5, 6, 7].map((i) => day(i, "manual"));
+        const gone = wvBkRetention([...daily, ...manual], 7);
+        // 10 daily - 7 kept = 3 gone; 7 manual - 5 kept = 2 gone.
+        expect(gone).to.deep.equal(["2026-11-01_000000_daily", "2026-11-01_000000_manual", "2026-11-02_000000_daily", "2026-11-02_000000_manual", "2026-11-03_000000_daily"]);
+        expect(gone.length).to.equal((10 - 7) + (7 - WV_BK_KEEP_OTHER));
+    });
+    it("`keep` stays whatever its rank, beside the newest ones", () => {
+        const daily = [1, 2, 3].map((i) => day(i));
+        // keepDaily 1: the newest (the 3rd) and `keep` (the 1st) stay.
+        expect(wvBkRetention(daily, 1, "2026-11-01_000000_daily")).to.deep.equal(["2026-11-02_000000_daily"]);
+    });
+    it("keepDaily is clamped and defaults when not a number", () => {
+        expect([wvBkKeepDaily("x"), wvBkKeepDaily(0), wvBkKeepDaily(1000), wvBkKeepDaily("3")]).to.deep.equal([WV_BK_KEEP_DAILY, 1, WV_BK_KEEP_DAILY_MAX, 3]);
+        const daily = [1, 2, 3].map((i) => day(i));
+        expect(wvBkRetention(daily, 0)).to.deep.equal(["2026-11-01_000000_daily", "2026-11-02_000000_daily"]);
+    });
+    it("nothing to delete: few backups, or none", () => {
+        expect(wvBkRetention([day(1), day(2)], 7)).to.deep.equal([]);
+        expect(wvBkRetention([], 7)).to.deep.equal([]);
+    });
+    it("never deletes more than (count - kept) of a reason, whatever the order given", () => {
+        const daily = [5, 1, 9, 3, 7, 2, 8, 4, 6].map((i) => day(i));
+        for (let k = 1; k <= 10; k++) {
+            const gone = wvBkRetention(daily, k);
+            expect(gone.length).to.equal(Math.max(0, daily.length - k));
+            const kept = daily.filter((e) => !gone.includes(e.name)).map((e) => e.created);
+            const newest = daily.map((e) => e.created).sort((a, b) => b - a).slice(0, k);
+            expect(kept.sort((a, b) => b - a)).to.deep.equal(newest);
+        }
+    });
+});
+
+describe("lib/backup -- settings and records", () => {
+    it("prefs that are this installation's state are excluded", () => {
+        expect(["_fold", "peopleMigrated", "nextWindowId", "windowsTransferred", "defaultChildLegacyPending", ""].map(wvBkPrefExcluded)).to.deep.equal([true, true, true, true, true, true]);
+        expect(["tabGroups", "filter.enabled"].map(wvBkPrefExcluded)).to.deep.equal([false, false]);
+    });
+    it("wvBkStable: key order is no change; a cycle does not throw", () => {
+        expect(wvBkStable({ b: 1, a: [{ d: 2, c: 3 }] })).to.equal(wvBkStable({ a: [{ c: 3, d: 2 }], b: 1 }));
+        const o: { self?: unknown; x: number } = { x: 1 };
+        o.self = o;
+        expect(wvBkStable(o)).to.equal('{"self":null,"x":1}');
+    });
+    it("bookmarks: by id, a folder without its children, reader bookmarks local and global", () => {
+        const doc = { bookmarks: [{ id: "f1", type: "folder", title: "F", children: [{ id: "b1", url: "u1" }] }, { id: "b2", url: "u2" }],
+            readerBookmarks: { K1: [{ id: "r1" }], K2: { local: [{ id: "r2" }], global: [{ id: "r3" }] } } };
+        const r = wvBkRecords("bookmarks.json", doc);
+        expect([...r.keys()]).to.deep.equal(["lib/f1", "lib/b1", "lib/b2", "doc/K1/r1", "doc/K2/r2", "doc/K2/r3"]);
+        expect(r.get("lib/f1")).to.equal('{"id":"f1","title":"F","type":"folder"}');
+    });
+    it("other documents: lists by element id, maps by key, metadata out", () => {
+        const r = wvBkRecords("x.json", { v: 3, savedAt: 1, people: [{ id: "p1" }, { name: "n" }, 7], map: { a: 1 }, flag: true });
+        expect([...r.keys()]).to.deep.equal(["people/p1", "people/n", "people/#2", "map/a", "flag"]);
+        expect([...wvBkRecords("y.json", ["s", { key: "k" }]).keys()]).to.deep.equal(["=s", "k"]);
+        expect([...wvBkRecords("z.json", 5).entries()]).to.deep.equal([["", "5"]]);
+    });
+    it("wvBkDiffRecords counts added, removed, changed", () => {
+        const cur = new Map([["a", "1"], ["b", "2"], ["c", "3"]]);
+        const next = new Map([["a", "1"], ["b", "9"], ["d", "4"], ["e", "5"]]);
+        expect(wvBkDiffRecords(cur, next)).to.deep.equal({ added: 2, removed: 1, changed: 1 });
+        expect(wvBkDiffRecords(cur, cur)).to.deep.equal({ added: 0, removed: 0, changed: 0 });
+    });
+    it("settings records: excluded prefs out, the tab groups apart (or kept whole when not JSON)", () => {
+        const s = wvBkSettingsRecords({ b: 1, _x: 2, tabGroups: JSON.stringify([{ id: "g1", n: 1 }, { id: "g2" }]), a: "s" });
+        expect([...s.settings.keys()]).to.deep.equal(["a", "b"]);
+        expect([...s.tabGroups.keys()]).to.deep.equal(["g1", "g2"]);
+        expect([...wvBkSettingsRecords({ tabGroups: "not json" }).settings.keys()]).to.deep.equal(["tabGroups"]);
+        expect(wvBkSettingsRecords(null).settings.size).to.equal(0);
+    });
+});
+
+describe("lib/backup -- bytes", () => {
+    it("UTF-8 and base64 round-trip; bad input is null", () => {
+        const s = "Émile — 参考文献 😀";
+        expect(wvBkFromUtf8(wvBkUtf8(s))).to.equal(s);
+        expect(wvBkFromUtf8(new Uint8Array([0xff, 0xfe]))).to.equal(null);
+        const big = new Uint8Array(70000).map((_, i) => i % 256);
+        expect(Array.from(wvBkFromBase64(wvBkToBase64(big)) as Uint8Array)).to.deep.equal(Array.from(big));
+        expect(wvBkFromBase64("%%%")).to.equal(null);
+    });
+    it("hex and SHA-256 (WebCrypto) of a known value", async () => {
+        expect(wvBkHex(new Uint8Array([0, 15, 16, 255]))).to.equal("000f10ff");
+        expect(await wvBkSha256(wvBkUtf8("abc"))).to.equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    });
+    it("error kinds", () => {
+        expect(wvBkErrorKind({ name: "NotReadableError", message: "Not enough space on the disk" })).to.equal("disk-full");
+        expect(wvBkErrorKind(new Error("EBUSY: resource busy or locked"))).to.equal("locked");
+        expect(wvBkErrorKind("whatever")).to.equal("error");
+        expect(wvBkErrorKind(null)).to.equal("error");
+    });
+});

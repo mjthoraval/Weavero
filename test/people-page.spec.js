@@ -91,11 +91,11 @@ describe("Weavero — Researchers: the page's view and edit modes; the family tr
         // One line per value: no box.
         const val = q("[data-wv-pp-fact='institution'] .wv-pp-val");
         assert.strictEqual(win.getComputedStyle(val).paddingTop, "0px", "compact");
-        // ⋮: Refresh, Mark as checked / to check, Remove.
+        // ⋮: Refresh, Mark as checked / to check, This Is Me (citing), Remove.
         q("[data-wv-pp-act='more']").click();
         const pop = await wvT.waitFor(() => doc.getElementById("wv-pp-pagemenu"), 3000, 30);
         assert.isOk(pop, "the menu");
-        assert.deepEqual(Array.from(pop.querySelectorAll("menuitem")).map((m) => m.getAttribute("data-wv-pp-rmenu")), ["refresh", "check", "remove"]);
+        assert.deepEqual(Array.from(pop.querySelectorAll("menuitem")).map((m) => m.getAttribute("data-wv-pp-rmenu")), ["refresh", "check", "self", "remove"]);
         try { pop.hidePopup(); } catch (e) {}
     });
 

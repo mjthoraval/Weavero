@@ -71,6 +71,7 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { wvLivePlugin } from "../lib/live";
+import { wvOnRealHover } from "../lib/hover";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
@@ -78,19 +79,25 @@ import { wvSvgEl } from "../lib/svg";
 import { wvLibBadgeEl, WV_LIB_BADGE_FILL, WV_LIB_BADGE_SHAPES } from "../lib/library-badge";
 import { wvPaperGlyphUri } from "../lib/link-glyph";
 import { wvStr, wvL10n, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
-import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
+import { wvMenuItem, wvMenuSeparator, wvMenuIconsEager, wvMenuImage } from "../lib/menu";
+import { WvRefAttKey, wvRefAttachmentOrder, wvRefRowsCap, wvRefSqlEqRank } from "../lib/ref-children";
 import { wvPopupHost, winOf, wvHtmlEl, wvSetBoolAttr, wvBoolAttrOn, wvPlaceOnPages } from "../lib/dom";
 import { wvListen, wvUnlisten } from "../lib/listen";
+import { wvAccelAny } from "../lib/keys";
 import { wvCloneFor } from "../lib/xray";
 import { WvSectionDesc } from "./backlinks";
 import { wvMainWins, wvIsLibraryTabID } from "../lib/windows";
 import {
     WvRefIndex, WvRefItem, WvRefMatch, WvRefSelf,
-    wvRefIndexNew, wvRefIndexPut, wvRefIndexDrop, wvRefIndexGet, wvRefMatch, wvRefSelfOf, wvRefCompact, wvRefCleanDOI,
+    wvRefIndexNew, wvRefIndexPut, wvRefIndexUpdate, wvRefIndexDropLib, wvRefIndexGet, wvRefMatch, wvRefSelfOf, wvRefCompact, wvRefCleanDOI,
 } from "../lib/ref-match";
-import { WvRefEntry, wvRefList } from "../lib/ref-list";
-import { WvRefWebTarget, wvRefWebOwnLink, wvRefWebPick, wvRefWebScholarUrl, wvRefWebCrossrefUrl, wvRefWebBare, wvRefDoiUrl } from "../lib/ref-web";
-import { WV_PREVHL_TINT } from "./preview-highlight";
+import { WvRefEntry, wvRefList, wvRefListsTrim } from "../lib/ref-list";
+import type { WvRefCite } from "../lib/ref-cites";
+import { wvRefCiteAround, wvRefCitesColumn } from "../lib/ref-cites";
+import { wvCiteRects } from "../lib/cite-box";
+import type { WvCbChar } from "../lib/cite-box";
+import { WvRefWebTarget, wvRefWebOwnLink, wvRefWebPick, wvRefWebScholarUrl, wvRefWebCrossrefUrl, wvRefWebBare, wvRefDoiUrl, wvRefWebKey, wvRefWebCardText, wvRefWebShownUrl } from "../lib/ref-web";
+import { WV_JUMP_MARK_COLOR, WV_JUMP_MARK_LIGHT, WV_JUMP_MARK_DARK, WV_JUMP_MARK_MS, wvJumpMarkLook } from "./constants";
 import { refsCardsMethods } from "./refs-cards";
 import { urlLinkClass, WV_LINK_SCAN_MAX } from "../lib/links";
 import { WV_LF_SECTION_BUTTONS, WvLfList, wvLfMarkEl, wvLfSortKey } from "./list-filter";
@@ -106,7 +113,17 @@ declare const Services: any;
 
 const STYLE_ID = "wv-refs-style";
 const MENU_ID = "wv-refs-menu";
+/** "Show N More"'s icon (refsMenuMoreRows): Zotero's options "⋯", drawn in the
+ *  menu's icon colour (_menu.scss: context-fill). */
+const REFS_MORE_ICON = "chrome://zotero/skin/16/universal/options.svg";
+/** The window's command listener while a menu with "Show N More" is up (refsMenuMoreCommand). */
+const REFS_MORE_KEY = "lazy:refs-more-command";
 const CTL_CLASS = "wv-refs-ctl";
+/** Zotero's 8-px chevron, verbatim: reader res/icons/8/chevron-8.svg (also the skin's
+ *  8/universal/chevron-8.svg), the ▾ of the reader's menu buttons (toolbar.js,
+ *  read-aloud-annotation-popup.js MenuButton). Copy As's menu button (DEC-23). */
+const CHEVRON_8_D = "M0 2.70711L4 6.70711L8 2.70711L7.29289 2L4 5.29289L0.707107 2L0 2.70711Z";
+const CHEVRON_8_URL = "chrome://zotero/skin/8/universal/chevron-8.svg";
 const SVG_NS = "http://www.w3.org/2000/svg";
 /** Zotero's accent blue (the split icon's active side, lib/split-glyph.ts). */
 const BLUE = "#4072e5";
@@ -183,6 +200,14 @@ const DOC_TYPES = ["application/pdf", "application/epub+zip"];
 
 /** One entry of a paper's reference list: its text and its boxes, [page, x1, y1, x2, y2]. */
 export type WvRefsEntry = WvRefEntry;
+/** What _wvRefsShowEntry shows: an entry, or a place citing one (`cite`: its boxes are then
+ *  found on the page's text before they are marked, lib/cite-box.ts). */
+type RefsShown = WvRefsEntry & { cite?: boolean };
+/** A PDF view as _wvRefsCiteRects reads it (waived): Zotero's page data, pdf.js's document. */
+interface RefsPageView {
+    _pdfPages?: { [i: number]: { chars?: ArrayLike<WvCbChar> } | undefined };
+    _iframeWindow?: Window & { PDFViewerApplication?: { pdfDocument?: { getPageData?(o: unknown): Promise<{ chars?: ArrayLike<WvCbChar> } | null> } } };
+}
 /** A row's answer: the copies of the cited work, best first, and whether one
  *  has a PDF. `away`: when no copy is in the citing paper's library, the
  *  library of the best copy (its mark carries that library's badge), else
@@ -194,6 +219,24 @@ export type WvRefsHit = { ids: number[]; how: string; pdf: boolean; away: number
 
 /** Reference lists by attachment id: plain data, no reader or window. */
 const entryCache: Map<number, Promise<WvRefsEntry[]>> = new Map();
+
+/** The attachments open in a reader, tab or window (Zotero.Reader._readers):
+ *  their lists are never let go (wvRefListsTrim, refs-ui-9). */
+function refsOpenAtts(): Set<number> {
+    const s = new Set<number>();
+    try {
+        for (const r of (Zotero.Reader._readers || []) as Array<{ itemID?: number }>) {
+            if (r && typeof r.itemID === "number") s.add(r.itemID);
+        }
+    }
+    catch (e) {}
+    return s;
+}
+
+/** `m` cut down to ENTRY_CACHE lists, those of open PDFs kept (refs-ui-9). */
+function refsTrim<V>(m: Map<number, V>): void {
+    if (m.size > ENTRY_CACHE) wvRefListsTrim(m, ENTRY_CACHE, refsOpenAtts());
+}
 /** The file each attachment's list was read from: "size:lastModified"
  *  (_wvRefsFileStamp). A list is valid for that file only (1.2.1-refs.9, MJT
  *  2026-11-20: a cover page deleted after the list was read left every mark a
@@ -209,6 +252,35 @@ const fileStamps: Map<number, string> = new Map();
  *  PDF; and the library pane leaves it for Zotero's structure once a cache is
  *  there (_wvRefsLibProbe). Keyed by the list itself: data only. */
 const ftLists: WeakMap<WvRefsEntry[], string> = new WeakMap();
+/** Empty lists that stand for a read that FAILED (the structure could not be read,
+ *  the library pane's cache unusable with no stored list), with when: never a real
+ *  empty list (a paper read fine, with no references). One was kept with the file's
+ *  stamp and trusted until a restart -- no marks, no References section for that PDF
+ *  (review 2026-12-02, refs-ui-5 / refs-read-2). Another tab's prepare (a reader
+ *  opened, the library pane: tab null) reads again at once; the same tab's after
+ *  REFS_FAILED_RETRY_MS (the section's render asks for a prepare: an at-once retry
+ *  there would read again at every render). Guard: test/refs.spec.js "a failed
+ *  read is tried again". */
+const failedLists: WeakMap<WvRefsEntry[], { at: number; tab: string | null }> = new WeakMap();
+const REFS_FAILED_RETRY_MS = 30000;
+/** What the failed-read marks read of a reader (or a library stand-in). */
+type WvRefsTabbed = { tabID?: string | number | null } | null | undefined;
+/** A new empty list marked as a failed read of `reader` (a library stand-in too). */
+function refsFailedList(reader: WvRefsTabbed): WvRefsEntry[] {
+    const l: WvRefsEntry[] = [];
+    let tab: string | null = null;
+    try { tab = reader && reader.tabID ? String(reader.tabID) : null; } catch (e) {}
+    failedLists.set(l, { at: Date.now(), tab });
+    return l;
+}
+/** `list` is a failed read that `reader`'s prepare reads again now. */
+function refsFailedRetry(list: WvRefsEntry[] | undefined, reader: WvRefsTabbed): boolean {
+    const f = list ? failedLists.get(list) : undefined;
+    if (!f) return false;
+    let tab: string | null = null;
+    try { tab = reader && reader.tabID ? String(reader.tabID) : null; } catch (e) {}
+    return f.tab !== tab || Date.now() - f.at >= REFS_FAILED_RETRY_MS;
+}
 /** The prepare running for each reader (or library stand-in), the next one
  *  chained after it (_wvRefsPrepare). Weak: a reader gone takes its entry. */
 const prepRuns: WeakMap<any, Promise<boolean>> = new WeakMap();
@@ -234,6 +306,32 @@ const secChips: WeakMap<any, { inc: string[]; exc: string[] }> = new WeakMap();
 const refsSecLast: WeakMap<any, { reader: any; data: any }> = new WeakMap();
 /** Title boxes watched for room (_wvRefsChipsPlace), disconnected in destroy(). */
 const chipBoxes: Set<any> = new Set();
+/** The References section's entries whose places are open (_wvRefsSecCites), per section
+ *  box, for the paper (reader or stand-in) it shows: a rebuild keeps them, another paper
+ *  starts closed. Weak: a box gone takes its entry. */
+const secCitesOpen: WeakMap<object, { reader: unknown; open: Set<number> }> = new WeakMap();
+/** A row of the References section as _wvRefsSecRow draws it. */
+type RefsSecRow = { i: number; entry: WvRefsEntry; hit: WvRefsHit | null };
+/** A main or reader window, as far as the column's "N more…" needs it (_wvRefsGoToCites). */
+type RefsGoWin = Window & { ZoteroContextPane?: { collapsed: boolean } };
+/** A reader (or the library pane's stand-in, `wvLib`), as far as _wvRefsGoToCites reads it. */
+type RefsGoReader = { _window?: RefsGoWin | null; tabID?: string; itemID?: number; wvLib?: boolean };
+/** A chrome document, as far as a menu built here needs it. */
+type RefsXulDoc = Document & { createXULElement(name: string): Element };
+/** Pages a reference's menu names in its "Cited on p." line, at most (_wvRefsMenuCites). */
+const CITES_MENU_PAGES = 12;
+/** Places the card's column lists, at most, before its "N more…" (_wvRefsCardCites; MJT
+ *  2026-12-02, "about 6 lines"; lib/ref-cites.ts wvRefCitesColumn). */
+const CITES_COL_LINES = 6;
+/** The column's header: Zotero's own 16-px cite drawing (chrome/skin/default/zotero/16/universal/
+ *  cite.svg in zotero/zotero; its 20-px twin is Settings' Cite pane icon, xpcom/preferencePanes.js
+ *  `chrome://zotero/skin/20/universal/cite.svg`), themed by `fill: currentColor` (context-fill). */
+const CITE_ICON = "chrome://zotero/skin/16/universal/cite.svg";
+/** A place's sentence in the References section, at most this many characters before the
+ *  citation and after it (wvRefCiteAround): with the 4-line clamp, the citation stays in view
+ *  in the narrowest pane (~23 characters a line). The whole sentence is the place's tooltip. */
+const CITES_PLACE_PRE = 50;
+const CITES_PLACE_POST = 80;
 
 const MARKS_STYLE_ID = "wv-refs-marks-style";
 /** The PDF view window's resize, which places the marks' page boxes again
@@ -244,18 +342,36 @@ const BESIDE_RESIZE_KEY = "refsBeside:resize";
 const BESIDE_COLOR = "var(--color-accent, var(--accent-blue, #4072e5))";
 const SEC_STYLE_ID = "wv-refs-sec-style";
 /** The mark a section row's click leaves on its entry in the PDF
- *  (_wvRefsEntryMark): how long it stays, its sheet, its press listener. */
-export const WV_REFS_ENTRY_HL_MS = 5000;
+ *  (_wvRefsEntryMark): its sheet, its press listener; it stays WV_JUMP_MARK_MS. */
 const ENTRYHL_STYLE_ID = "wv-refs-entryhl-style";
 const ENTRYHL_KEY = "refsEntryHl:press";
-/** The link preview's tint (Zotero's #f57b7b at 25 %, plain source-over), on
- *  every line of the entry; above the page, under nothing that takes presses. */
+/** The last entry mark asked for: a mark waiting for its page's text is drawn only if no other
+ *  was asked for meanwhile (_wvRefsEntryMark). */
+let entryMarkSeq = 0;
+/** The jump mark (constants.ts WV_JUMP_MARK_*: Zotero's own mark of a position,
+ *  page.js _pushHighlight), on every line of the entry; above the page, under
+ *  nothing that takes presses. The layer is a stacking context (its z-index),
+ *  so the blend is the LAYER's: each box at the look's opacity inside it, the
+ *  whole blended onto the page -- what page.js gives a box with both on it.
+ *  `data-wv-dark` when the view's page theme is dark (_wvRefsEntryMarkDraw). */
 const ENTRYHL_CSS = `
-.pdfViewer > .wv-refs-entryhl { position: absolute; inset: 0; pointer-events: none; z-index: 999998; }
+.pdfViewer > .wv-refs-entryhl { position: absolute; inset: 0; pointer-events: none; z-index: 999998; mix-blend-mode: ${WV_JUMP_MARK_LIGHT.blend}; }
+.pdfViewer > .wv-refs-entryhl[data-wv-dark] { mix-blend-mode: ${WV_JUMP_MARK_DARK.blend}; }
 .wv-refs-entryhl > .wv-refs-entryhl-page { position: absolute; width: 0; height: 0; }
-.wv-refs-entryhl-box { position: absolute; background: ${WV_PREVHL_TINT}; border-radius: 1px; }
-@media (forced-colors) { .wv-refs-entryhl-box { background: transparent; outline: 2px solid Highlight; } }
+.wv-refs-entryhl-box { position: absolute; background: ${WV_JUMP_MARK_COLOR}; opacity: ${WV_JUMP_MARK_LIGHT.opacity}; }
+.wv-refs-entryhl[data-wv-dark] .wv-refs-entryhl-box { opacity: ${WV_JUMP_MARK_DARK.opacity}; }
+@media (forced-colors) {
+  .pdfViewer > .wv-refs-entryhl, .pdfViewer > .wv-refs-entryhl[data-wv-dark] { mix-blend-mode: normal; }
+  .wv-refs-entryhl .wv-refs-entryhl-box, .wv-refs-entryhl[data-wv-dark] .wv-refs-entryhl-box { background: transparent; opacity: 1; outline: 2px solid Highlight; }
+}
 `;
+/** The entry mark's sheet, for the unit test of its forced-colors rules (src-ts-ui.md
+ *  "CSS overrides must out-rank what they override": the dark rules, 0,3,0, beat
+ *  the forced-colors ones, 0,2,0, and drew the High Contrast outline at 30 %
+ *  through plus-lighter; code review 2026-12-04). */
+export function wvRefsEntryMarkCss(): string {
+    return ENTRYHL_CSS;
+}
 /** Open in Browser (1.2.1-refs.9): Crossref's answer is waited for this long,
  *  then Google Scholar opens; the answers of this session are kept in memory
  *  (by the entry's text, at most WEB_CACHE), never on disk. */
@@ -316,14 +432,17 @@ export const BADGE_AT = { x: 0.4, y: 0.3 };
  *  after a turn on the dot's right at its height: "it would still be better to
  *  shift a bit down the library icon ... maybe half of the circle horizontally
  *  and vertically"; with the dots on the letters' middle it clears the next
- *  entry's dot). Every dot in one column, badge or not (_wvRefsMarkAnchor). */
+ *  entry's dot). Every dot of a printed column in one column, badge or not
+ *  (refsMarkLanes); `--wv-mark-s`, set on the marks of a column whose gutter is
+ *  too narrow for 6 points, makes that column's dots and badges smaller -- still
+ *  in page units, so a zoom stays CSS alone. */
 const MARKS_CSS = `
 .pdfViewer > .wv-refs-marks { position: absolute; inset: 0; pointer-events: none; z-index: 999999; }
 .wv-refs-marks > .wv-refs-marks-page { position: absolute; width: 0; height: 0; }
 .wv-refs-bibmark {
   position: absolute; display: block; pointer-events: auto; cursor: pointer;
-  width: calc(6px * var(--scale-factor, 1)); height: calc(6px * var(--scale-factor, 1));
-  min-width: 6px; min-height: 6px; transform: translate(-50%, -50%);
+  width: calc(var(--wv-mark-s, 6) * 1px * var(--scale-factor, 1)); height: calc(var(--wv-mark-s, 6) * 1px * var(--scale-factor, 1));
+  min-width: calc(var(--wv-mark-s, 6) * 1px); min-height: calc(var(--wv-mark-s, 6) * 1px); transform: translate(-50%, -50%);
   opacity: 0.75;
 }
 .wv-refs-bibmark:hover { opacity: 1; }
@@ -386,14 +505,41 @@ ${refsUrlCSS(".wv-refs-sec-text")}
 .wv-refs-sec-btns { position: absolute; inset-inline-end: 4px; top: 2px; display: none; gap: 1px; padding-inline-start: 4px; border-radius: 4px;
   background-color: var(--material-sidepane, Canvas); background-image: linear-gradient(var(--fill-quinary, rgba(128,128,128,0.12)), var(--fill-quinary, rgba(128,128,128,0.12))); }
 .wv-refs-sec-row:hover .wv-refs-sec-btns, .wv-refs-sec-row:focus-within .wv-refs-sec-btns { display: flex; }
-.wv-refs-sec-btns .wv-refs-btn {
-  display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center;
-  border-radius: 4px; color: var(--fill-secondary, #555);
-}
-.wv-refs-sec-btns .wv-refs-btn:hover { background: var(--fill-quinary, rgba(0,0,0,0.08)); color: var(--fill-primary, #222); }
+/* A row whose document is open keeps its marked button at rest, alone; the others
+   come with the pointer (MJT 2026-12-06: a mark seen only under the pointer was
+   never seen -- "Small icon at rest"). */
+.wv-refs-sec-row:not(:hover, :focus-within):has(.wv-refs-btn[data-wv-open]) .wv-refs-sec-btns { display: flex; }
+.wv-refs-sec-row:not(:hover, :focus-within) .wv-refs-sec-btns > .wv-refs-btn:not([data-wv-open]) { display: none; }
+${wvRefsBtnCSS(".wv-refs-sec-btns")}
 .wv-refs-sec-btns svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1; }
 .wv-refs-sec-btns svg .wv-fill { fill: currentColor; stroke: none; }
 ${BUSY_CSS(".wv-refs-sec-btns")}
+/* Where the paper cites the entry (_wvRefsSecCites): a muted line under its row, its words
+   under the entry's text (4 + 12 + 4 px; 4 px more after a library badge, as the row's
+   text), the row's own size and the Cited by section's "Show N more" geometry (cited-by.ts
+   .wv-cb-more: 5-px corners, the hover tint), the row's whole width -- with its own
+   inline-size contained, a line only as wide as its words had no width for them, and
+   "Cited once" broke after every word, 2026-12-02. Its fold mark is Zotero's tree twisty
+   (_virtualized-table.scss; note-nav.ts, bookmarks-pane.ts): chevron-8 turned -90deg when
+   shut. Its places one level in (16 px), each a row of Zotero's geometry: the page as
+   Backlinks writes it, then the sentence around the citation (CITES_PLACE_PRE / _POST),
+   the citation bold, at most 4 lines (the whole sentence in its tooltip), as the entry's
+   text is clamped. */
+.wv-refs-sec-cites { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 4px; border-radius: 5px;
+  color: var(--fill-secondary, GrayText); cursor: default; contain: inline-size; }
+.wv-refs-sec-row:has(> .wv-refs-mark[data-wv-refs-lib]) + .wv-refs-sec-cites { padding-inline-start: 8px; }
+.wv-refs-sec-cites::before { content: ""; flex: none; width: 12px; height: 12px;
+  background: url("chrome://zotero/skin/8/universal/chevron-8.svg") center / 8px 8px no-repeat;
+  -moz-context-properties: fill, fill-opacity; fill: var(--fill-secondary); transform: rotate(-90deg); transition: transform 0.125s ease; }
+.wv-refs-sec-cites[aria-expanded="true"]::before { transform: none; }
+.wv-refs-sec-cites:not([aria-expanded="true"]):-moz-locale-dir(rtl)::before { transform: rotate(90deg); }
+.wv-refs-sec-cites:hover, .wv-refs-sec-place:hover { background: var(--fill-quinary, rgba(128,128,128,0.12)); }
+.wv-refs-sec-places { display: flex; flex-direction: column; margin-inline-start: 16px; margin-bottom: 2px; contain: inline-size; }
+.wv-refs-sec-place { display: flex; align-items: baseline; gap: 4px; padding: 4px; border-radius: 5px; cursor: default; contain: inline-size; }
+.wv-refs-sec-place-page { flex: none; color: var(--fill-secondary, GrayText); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wv-refs-sec-place-text { flex: 1 1 auto; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow-wrap: anywhere; }
+.wv-refs-sec-place-text > b { font-weight: 600; }
+.wv-refs-sec-cites:focus-visible, .wv-refs-sec-place:focus-visible { outline: 2px solid var(--color-focus-outer, Highlight); outline-offset: -2px; }
 `;
 
 /** The popup's CSS, in the reader's page (reader.html). The controls float at
@@ -408,11 +554,16 @@ ${refsUrlCSS(".citation-popup .reference-row > .wv-refs-rowtext")}
    button is busy), on the row's hover tint -- the References section's rows (MJT
    2026-11-20, "The buttons could appear only on hover, to match the item pane design").
    Opaque, the popup's own background (the reader's popup mixin: --material-toolbar) under
-   the tint, so the text under them does not show through. */
+   the tint, so the text under them does not show through.
+   At rest they are see-through and let the pointer through, NOT display:none: the rows' box is
+   one group of the reader's FocusManager (data-tabstop, refsTabSync), whose Tab focuses the
+   group's first [tabindex="-1"] item and whose arrows step between the items -- a display:none
+   button cannot take the focus, and Tab stayed where it was (DEC-23 review, 2026-12-07). Focused,
+   :focus-within shows a row's buttons. */
 .citation-popup .reference-row:has(> .${CTL_CLASS}) { position: relative; }
 .citation-popup .reference-row:has(> .${CTL_CLASS}):hover { background: var(--fill-quinary, rgba(128, 128, 128, 0.12)); }
 .citation-popup .reference-row > .${CTL_CLASS} {
-  position: absolute; inset-inline-end: 4px; top: 3px; display: none; align-items: center; gap: 1px;
+  position: absolute; inset-inline-end: 4px; top: 3px; display: flex; opacity: 0; pointer-events: none; align-items: center; gap: 1px;
   padding-inline-start: 4px; border-radius: 4px;
   background-color: var(--material-toolbar, Canvas);
   background-image: linear-gradient(var(--fill-quinary, rgba(128, 128, 128, 0.12)), var(--fill-quinary, rgba(128, 128, 128, 0.12)));
@@ -420,7 +571,14 @@ ${refsUrlCSS(".citation-popup .reference-row > .wv-refs-rowtext")}
 }
 .citation-popup .reference-row:hover > .${CTL_CLASS},
 .citation-popup .reference-row:focus-within > .${CTL_CLASS},
-.citation-popup .reference-row > .${CTL_CLASS}:has(.wv-refs-btn[data-wv-refs-busy]) { display: flex; }
+.citation-popup .reference-row > .${CTL_CLASS}:has(.wv-refs-btn[data-wv-refs-busy]),
+/* A button whose document is open already keeps them shown, as a busy one does: the mark
+   reads at a glance, without a hover (open-state design, 2026-12-05). */
+.citation-popup .reference-row > .${CTL_CLASS}:has(.wv-refs-btn[data-wv-open]) { opacity: 1; pointer-events: auto; }
+/* The reader's own focus ring (its button rule, reader _base.scss). */
+.citation-popup .reference-row > .${CTL_CLASS} .wv-refs-btn:focus-visible {
+  outline: none; box-shadow: 0 0 0 var(--width-focus-border, 2px) var(--color-focus-search, Highlight);
+}
 /* ONE reference: Zotero's row first -- the citation as the PDF prints it, to check the
    match against (MJT 2026-11-20, "I would still keep the Zotero popup at the top") -- then
    the card under a line (_wvRefsPopupCard), then the buttons, always shown; no hover tint
@@ -443,7 +601,7 @@ ${refsUrlCSS(".citation-popup .reference-row > .wv-refs-rowtext")}
 }
 .citation-popup .reference-row > .wv-refs-pcard > .wv-refs-card { display: flex; flex-direction: column; gap: 1px; white-space: normal; }
 .citation-popup .reference-row:has(> .wv-refs-pcard) > .${CTL_CLASS} {
-  order: 2; position: static; display: flex; justify-content: flex-end; align-self: stretch;
+  order: 2; position: static; display: flex; opacity: 1; pointer-events: auto; justify-content: flex-end; align-self: stretch;
   margin: 0; margin-inline-start: -16px; padding: 0 6px 4px;
   background: var(--material-sidepane, rgba(128, 128, 128, 0.08));
   border: 1px solid var(--fill-quinary, rgba(128, 128, 128, 0.3)); border-top: none; border-radius: 0 0 5px 5px;
@@ -468,17 +626,16 @@ ${markColorCSS(".citation-popup .reference-row > .wv-refs-row-mark")}
 /* The badge's corner at BADGE_AT on its dot (as everywhere): the 10-px dot spans 1..11 of
    the 12-px column, centred in its 1lh height. */
 .citation-popup .reference-row > .wv-refs-row-mark > .wv-refs-libbadge { position: absolute; width: 9px; height: 9px; inset-inline-start: ${1 + BADGE_AT.x * 10}px; top: calc(50% - 5px + ${BADGE_AT.y * 10}px); ${LIBBADGE_LOOK} }
-.${CTL_CLASS} .wv-refs-btn {
-  display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center;
-  border-radius: 4px; color: var(--fill-secondary, #555); cursor: default;
-}
-.${CTL_CLASS} .wv-refs-btn:hover { background: var(--fill-quinary, rgba(0, 0, 0, 0.08)); color: var(--fill-primary, #222); }
+${wvRefsBtnCSS("." + CTL_CLASS)}
+/* Copy As apart from the buttons that open, as in the reference menu (CARD_CSS). A menu button
+   (DEC-23): the icon, 4 px, the 8-px chevron -- the reader's .menu-button gap
+   (_utility-popup.scss), 12 px wider than its siblings as the reader's 40-px menu button beside
+   its 28-px ones: 2 + 16 + 4 + 8 + 2. */
+.${CTL_CLASS} .wv-refs-btn[data-wv-refs-act="copy"] { margin-inline-start: 8px; width: auto; gap: 4px; padding-inline: 2px; }
+.${CTL_CLASS} .wv-refs-btn > svg.wv-refs-btn-chev { flex: none; width: 8px; height: 8px; fill: currentColor; stroke: none; }
 .${CTL_CLASS} .wv-refs-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1; overflow: visible; }
 .${CTL_CLASS} .wv-refs-btn > .wv-refs-btn-img { display: block; width: 16px; height: 16px; }
 .${CTL_CLASS} .wv-refs-btn svg .wv-fill { fill: currentColor; stroke: none; }
-@media (forced-colors) {
-  .${CTL_CLASS} .wv-refs-btn:hover { outline: 1px solid SelectedItem; }
-}
 ${BUSY_CSS("." + CTL_CLASS)}
 `;
 
@@ -499,22 +656,130 @@ const CARD_CSS = `
    design as the one appearing on the references in the text"; _wvRefsMenu): icon buttons at the
    card's foot, on the end side -- the popup's own entries (a menugroup of icon-only menu items, as
    Firefox's navigation row), so Up / Down and the highlight are the menu's. Their words are their
-   tooltips and accessible names. Copy As is a submenu without the arrow the popup's button has none
-   of either. They replaced the 2 x 2 grid of words (MJT 2026-11-22) and the Copy As row. */
-#${MENU_ID} > menugroup.wv-refs-btn-row { display: flex; justify-content: flex-end; gap: 2px; padding: 0 6px 4px; }
-#${MENU_ID} > menugroup.wv-refs-btn-row > :is(menuitem, menu) { flex: none; margin: 0; padding: 4px; min-width: 0; border-radius: 4px; }
-#${MENU_ID} > menugroup.wv-refs-btn-row > :is(menuitem, menu) > :is(.menu-text, .menu-highlightable-text, .menu-accel) { display: none; }
-#${MENU_ID} > menugroup.wv-refs-btn-row > :is(menuitem, menu) > .menu-icon { margin: 0; }
-#${MENU_ID} > menugroup.wv-refs-btn-row > menu::after { display: none; }
+   tooltips and accessible names. They replaced the 2 x 2 grid of words (MJT 2026-11-22) and the
+   Copy As row. */
+#${MENU_ID} menugroup.wv-refs-btn-row { display: flex; justify-content: flex-end; gap: 2px; padding: 0 6px 4px; }
+#${MENU_ID} menugroup.wv-refs-btn-row > :is(menuitem, menu) { flex: none; margin: 0; padding: 4px; min-width: 0; border-radius: 4px; }
+#${MENU_ID} menugroup.wv-refs-btn-row > :is(menuitem, menu) > :is(.menu-text, .menu-highlightable-text, .menu-accel) { display: none; }
+#${MENU_ID} menugroup.wv-refs-btn-row > :is(menuitem, menu) > .menu-icon { margin: 0; }
+/* Copy As, a MENU BUTTON (DEC-23, MJT 2026-12-07, "Click + ▾, both"; the submenu arrow had been
+   hidden on 2026-11-27, 7baf0162): its icon, then Zotero's 8-px chevron in the arrow's place, 4 px
+   after the icon -- the citation popup's button's ▾ (CTL CSS), the reader's menu buttons' drawing
+   (reader res/icons/8/chevron-8.svg, the skin's 8/universal/chevron-8.svg; the library's toolbar
+   dropmarker draws chevron-6, _toolbarbutton.scss: the card is a reader surface, so the reader's)
+   in the icon's colour. 12 px wider than its siblings, as the reader's 40-px menu button beside its
+   28-px ones: 4 + 16 + 4 + 8 + 4. A click or Enter drops its menu under it (refsCopyAsMenuButton). */
+#${MENU_ID} menugroup.wv-refs-btn-row > menu[data-wv-refs-act="copy-as"] { align-items: center; }
+#${MENU_ID} menugroup.wv-refs-btn-row > menu[data-wv-refs-act="copy-as"]::after {
+  content: ""; display: block; flex: none; width: 8px; height: 8px; margin: 0; margin-inline-start: 4px; padding: 0; border: 0;
+  background: url("${CHEVRON_8_URL}") center / 8px 8px no-repeat; list-style-image: none;
+  -moz-context-properties: fill; fill: currentColor; transform: none; opacity: 1;
+}
+#${MENU_ID} menugroup.wv-refs-btn-row > menu > .menu-right { display: none; }
+/* Copy As set apart from the buttons that open (MJT 2026-12-03, "All ok" to the designer's
+   report): it copies, the others open. A gap, not a line: Zotero's designer groups by space
+   (8 px between groups, 2 px inside one; zotero#4872) and dropped a line between two buttons
+   that looked wrong (same thread). The citation popup's row does the same (CTL CSS). */
+#${MENU_ID} menugroup.wv-refs-btn-row > [data-wv-refs-act="copy-as"] { margin-inline-start: 8px; }
+/* Where the paper cites the reference, as a column beside the card (_wvRefsCardCites; MJT
+   2026-12-02, plan row AC, mock-up version 1): the card and its buttons on the start side, the
+   column on the end side, one entry of the menu per place -- Up / Down reach them after the
+   buttons, the menu's own hover -- then "N more…". The card keeps its 420 px: the menu is wider
+   only by the column. The buttons stay at the card's foot when the column is the taller.
+   A SIDE PANE since MJT 2026-12-03 ("make it a side panel with a light tint, full height, and a
+   clearer line between it and the item"; work/card-design-zotero-designer-2026-12-03.md): what
+   Zotero draws for a column of another subject on the right, the citation dialog's annotations
+   pane (_citationDialog.scss: "background: var(--material-sidepane)", "border-inline-start:
+   var(--material-panedivider)") -- the pane line, not --fill-quinary, which Zotero keeps for
+   parts of ONE area (its designer's words on zotero#4872). Full height and to the menu's end
+   edge: the menu's own padding (--panel-padding on its content part, popup.css / menu.css) is
+   taken off while the column is there -- the inner scrollbox clips, so a negative margin could
+   not reach the edge -- and every other child takes the same inset back as a margin
+   (--wv-refs-pad). The content part's rounded clip rounds the column's corners. */
+#${MENU_ID} { --wv-refs-pad: 0px; }
+#${MENU_ID}:has(> menugroup.wv-refs-top) { --panel-padding: 0; --wv-refs-pad: var(--panel-padding-block, 4px); }
+#${MENU_ID}:has(> menugroup.wv-refs-top) > :not(menugroup.wv-refs-top) { margin-inline: var(--wv-refs-pad); }
+#${MENU_ID}:has(> menugroup.wv-refs-top) > :last-child:not(menugroup.wv-refs-top) { margin-bottom: var(--wv-refs-pad); }
+/* The line under the two, before the cited item's attachments: the same pane line, edge to edge,
+   so the two lines meet (the designer's report, 4.1). */
+#${MENU_ID}:has(> menugroup.wv-refs-top) > menugroup.wv-refs-top + menuseparator { margin-inline: 0; padding: 0; }
+#${MENU_ID}:has(> menugroup.wv-refs-top) > menugroup.wv-refs-top + menuseparator::before { border-top: var(--material-panedivider, 1px solid GrayText); }
+#${MENU_ID} > menugroup.wv-refs-top { display: flex; flex-direction: row; align-items: stretch; }
+#${MENU_ID} > menugroup.wv-refs-top > menugroup.wv-refs-top-main { display: flex; flex-direction: column; flex: none; padding-block-start: var(--wv-refs-pad); padding-inline-start: var(--wv-refs-pad); }
+#${MENU_ID} > menugroup.wv-refs-top > menugroup.wv-refs-top-main > menugroup.wv-refs-btn-row { margin-top: auto; }
+#${MENU_ID} > menugroup.wv-refs-top > menugroup.wv-refs-cites-col { display: flex; flex-direction: column; align-items: stretch; flex: none; box-sizing: border-box; min-width: 6em; max-width: 12em; margin: 0; padding: var(--wv-refs-pad) 8px 6px; background: var(--material-sidepane, rgba(128, 128, 128, 0.1)); border-inline-start: var(--material-panedivider, 1px solid GrayText); }
+/* Its header as Zotero heads an item-pane section (_collapsibleSection.scss .head: a 16-px icon,
+   4 px, the title semibold in --fill-secondary): Zotero's cite icon, then "Cited on · 7" -- the
+   words and how many places (MJT 2026-12-03, "The heading would become the words 'Cited on' with
+   the number of places, instead of the icon alone"). On the card's first line (4 px over the
+   column's top padding, as the card's own 4 px); its icon at the places' start (3 px in). */
+#${MENU_ID} .wv-refs-cites-head { display: flex; align-items: center; gap: 4px; padding: 4px 3px; white-space: nowrap; font-weight: 600; color: var(--fill-secondary, GrayText); }
+#${MENU_ID} .wv-refs-cites-head > img { display: block; flex: none; width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity; fill: currentColor; }
+#${MENU_ID} menugroup.wv-refs-cites-col > menuitem { margin: 0; padding: 1px 3px; min-width: 0; min-height: 0; border-radius: 4px; }
+#${MENU_ID} menugroup.wv-refs-cites-col > menuitem > .menu-icon { display: none; }
+#${MENU_ID} menugroup.wv-refs-cites-col > menuitem > :is(.menu-text, .menu-highlightable-text) { margin: 0; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+#${MENU_ID} menugroup.wv-refs-cites-col > menuitem > .menu-accel-container { display: none; }
+#${MENU_ID} menugroup.wv-refs-cites-col > menuitem[data-wv-refs-act="cites-more"]:not([_moz-menuactive]) { color: var(--fill-secondary, GrayText); }
+/* "Cited on pp. 3, 7, 12" (_wvRefsMenuCites), in a menu without a card, where the column above
+   cannot stand (the ⋯ menu of a cited item that is not a regular item): the lead and the commas in the card's lesser
+   colour, each page an entry of the menu -- Up / Down reach them, Left / Right move between
+   them (refsGridKey) -- drawn as words with the menu's own hover (no underline: Zotero's
+   menus have none, nor does the button row above), the card's padding, wrapping within the
+   card's width. The gap after the lead is the page's own padding (3 px), no margin more. */
+#${MENU_ID} > menugroup.wv-refs-cites-row { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 2px; max-width: 420px; box-sizing: border-box; padding: 2px 9px 4px; }
+#${MENU_ID} > menugroup.wv-refs-cites-row > :is(.wv-refs-cites-lead, .wv-refs-cites-sep, .wv-refs-cites-more) { color: var(--fill-secondary, GrayText); }
+#${MENU_ID} > menugroup.wv-refs-cites-row > .wv-refs-cites-more { padding-inline-start: 3px; }
+/* The comma right after its page, not after the page's 3-px padding ("776 ,781" in the fix
+   round's shot, 2026-12-02): 2 px into it, over the highlight's edge. */
+#${MENU_ID} > menugroup.wv-refs-cites-row > .wv-refs-cites-sep { margin-inline-start: -2px; }
+#${MENU_ID} > menugroup.wv-refs-cites-row > menuitem { flex: none; margin: 0; padding: 1px 3px; min-width: 0; min-height: 0; border-radius: 4px; }
+#${MENU_ID} > menugroup.wv-refs-cites-row > menuitem > .menu-icon { display: none; }
+#${MENU_ID} > menugroup.wv-refs-cites-row > menuitem > :is(.menu-text, .menu-highlightable-text) { margin: 0; padding: 0; font-variant-numeric: tabular-nums; }
+#${MENU_ID} > menugroup.wv-refs-cites-row > menuitem > .menu-accel-container { display: none; }
 /* The captions over the cited item's rows (refsMenuCaption) start where the rows' icons do, as
    the toolkit draws a menucaption on Zotero 11 (elements/menu.js MozMenuCaption: a label alone).
    Zotero 10's toolkit still gives it an empty icon box before the label, which put its words
    under the rows' words, 24 px further in, as if it were an entry without an icon (measured
    2026-11-25: 38 px against the icons' 14; refs-menu-children.spec.js). */
 #${MENU_ID} > menucaption > .menu-icon:not([src]) { display: none; }
+/* The cited item's rows (_wvRefsChildRow) in Zotero's item-pane row box (_notesBox.scss, the
+   clicky-item mixin; src-ts-ui.md "Item-pane sections take Zotero's row geometry"): 4 px of
+   padding, 4 px from the icon to the name, 5-px corners. Inset 5 px more than the menu's other
+   entries so each icon stands where the card's type icon and the captions' words start, 9 px in
+   (the card's padding; the captions take it below on every platform). "Show N More"
+   (refsMenuMoreRows) stands among them, in the same box: its words under theirs. */
+#${MENU_ID} > menucaption { padding-inline: 9px; }
+#${MENU_ID} menuitem:is([data-wv-refs-act="child"], [data-wv-refs-act="more"]) { padding: 4px; border-radius: 5px; }
+#${MENU_ID} menuitem:is([data-wv-refs-act="child"], [data-wv-refs-act="more"]) > .menu-icon { margin-block: 0; margin-inline: 0 4px; }
+#${MENU_ID} menuitem:is([data-wv-refs-act="child"], [data-wv-refs-act="more"]) > :is(.menu-text, .menu-highlightable-text) { margin: 0; padding: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#${MENU_ID} > :is(menuitem:is([data-wv-refs-act="child"], [data-wv-refs-act="more"]), menugroup.wv-refs-att-row),
+#${MENU_ID} menupopup > :is(menuitem:is([data-wv-refs-act="child"], [data-wv-refs-act="more"]), menugroup.wv-refs-att-row) { margin-inline: 5px; }
+#${MENU_ID} menupopup { --wv-refs-pad: 0px; }
+#${MENU_ID}:has(> menugroup.wv-refs-top) > :is(menuitem:is([data-wv-refs-act="child"], [data-wv-refs-act="more"]), menugroup.wv-refs-att-row) { margin-inline: calc(var(--wv-refs-pad) + 5px); }
+/* A document the reader shows: its row, then the card's open buttons on it (New Tab, Split View,
+   New Window), drawn as the card's (CARD_CSS .wv-refs-btn-row), at the row's end, shown while the
+   row is under the pointer or holds the menu's highlight -- hidden, never removed, so nothing
+   moves when they show (Zotero's row buttons, _mixins.scss; MJT 2026-12-03). In the menu the row
+   never sets its width (the card and the column do): a long name is cut with an ellipsis. */
+#${MENU_ID} menugroup.wv-refs-att-row { display: flex; flex-direction: row; align-items: center; gap: 2px; }
+#${MENU_ID} > menugroup.wv-refs-att-row { contain: inline-size; }
+#${MENU_ID} menugroup.wv-refs-att-row > menuitem[data-wv-refs-act="child"] { flex: 1 1 auto; min-width: 0; margin: 0; }
+#${MENU_ID} menugroup.wv-refs-att-row > menuitem.wv-refs-att-btn { flex: none; margin: 0; padding: 4px; min-width: 0; min-height: 0; border-radius: 4px; }
+#${MENU_ID} menugroup.wv-refs-att-row > menuitem.wv-refs-att-btn > :is(.menu-text, .menu-highlightable-text, .menu-accel, .menu-accel-container) { display: none; }
+#${MENU_ID} menugroup.wv-refs-att-row > menuitem.wv-refs-att-btn > .menu-icon { margin: 0; }
+/* ... except the button whose document is open already (modules/open-state.ts): it stays, marked,
+   so the row reads "open" at a glance (open-state design, 2026-12-05). */
+#${MENU_ID} menugroup.wv-refs-att-row:not(:hover, :has(> [_moz-menuactive])) > menuitem.wv-refs-att-btn:not([data-wv-open]) { visibility: hidden; }
+/* That mark, on the card's buttons and the rows' alike: Zotero's "selected" background
+   (scss/components/_toolbarbutton.scss [selected]: --fill-quarternary), under the menu's own
+   highlight, never on a greyed entry; a CanvasText outline under forced colors. */
+#${MENU_ID} menugroup:is(.wv-refs-btn-row, .wv-refs-att-row) > menuitem[data-wv-open]:not([_moz-menuactive], [disabled]) { background-color: var(--fill-quarternary); box-shadow: inset 0 0 0 1px var(--fill-tertiary); }
+@media (forced-colors) {
+  #${MENU_ID} menugroup:is(.wv-refs-btn-row, .wv-refs-att-row) > menuitem[data-wv-open]:not([_moz-menuactive], [disabled]) { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
 /* The card in its menu, and its off-screen double that decides "More" before the menu opens
    (refsCardMoreAhead): one rule, the same box. */
-:is(#${MENU_ID}, .wv-refs-card-measure) > .wv-refs-card { box-sizing: border-box; width: 420px; padding: 4px 9px 6px; display: flex; flex-direction: column; gap: 1px; white-space: normal; cursor: default; font-size: 1rem; }
+:is(#${MENU_ID}, .wv-refs-top-main, .wv-refs-card-measure) > .wv-refs-card { box-sizing: border-box; width: 420px; padding: 4px 9px 6px; display: flex; flex-direction: column; gap: 1px; white-space: normal; cursor: default; font-size: 1rem; }
 .wv-refs-card-title { font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .wv-refs-card-authors, .wv-refs-card-meta, .wv-refs-card-lib { font-size: 0.92em; color: var(--fill-secondary, GrayText); overflow-wrap: anywhere; }
 /* The type icon in a column of its own before the work (16 px, Zotero's drawing at its
@@ -548,21 +813,41 @@ ${refsUrlCSS(".wv-refs-card-bib")}
    fits inside it, at most 240 x 140, never enlarged. */
 .wv-refs-card-ga { margin-top: 6px; align-self: flex-start; box-sizing: content-box; }
 .wv-refs-card-ga > img { display: block; max-width: 100%; max-height: 100%; border-radius: 4px; cursor: pointer; }
+/* The grey ring's card (_wvRefsWebCard; MJT 2026-12-03, ring card): the ring in the item icon's
+   16-px box, drawn as the citation popup's rows draw it (10 px, the marks' grey, markColorCSS);
+   the entry's number semibold, as a work's title; "Not in your libraries" under the reference, in
+   the library line's look (.wv-refs-card-lib). */
+.wv-refs-card-type.wv-refs-card-ring { display: flex; align-items: center; justify-content: center; }
+.wv-refs-card-type.wv-refs-card-ring > svg { display: block; width: 10px; height: 10px; }
+${markColorCSS(".wv-refs-card-type.wv-refs-card-ring")}
+.wv-refs-card-webref { overflow-wrap: anywhere; }
+.wv-refs-card-num { font-weight: 600; }
+/* Its Open in Browser: where it leads at the entry's end, in the card's lesser colour (the colour
+   Zotero gives a menu's shortcut text), never wider than the card's line. */
+#${MENU_ID} > menuitem[data-wv-refs-act="web"] > .menu-accel-container { min-width: 0; max-width: 300px; overflow: hidden; }
+#${MENU_ID} > menuitem[data-wv-refs-act="web"] > .menu-accel-container > .menu-accel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#${MENU_ID} > menuitem[data-wv-refs-act="web"]:not([_moz-menuactive]) > .menu-accel-container { color: var(--fill-secondary, GrayText); }
 `;
 
-/** The icons, 16px, 1px lines on the half pixel as Zotero's 16/universal set.
- *  Zotero ships no tab / window drawing for this (checked 2026-11-18); the split
- *  one is the split view's menu icon (lib/split-glyph.ts), its left pane in the
- *  accent blue. Show in Library is not here: it is the library's own icon
- *  (libIcon). Shared with the Cited by section's rows (cited-by.ts). */
+/** The icons, 16px. New Tab and New Window are Zotero's own drawings, verbatim
+ *  (chrome://zotero/skin/16/universal/new-tab.svg and new-window.svg, the icons of
+ *  Zotero's "Open in New Tab / Window" menu entries, _menu.scss; MJT 2026-12-03,
+ *  "All ok" to the designer's report -- new-window.svg's full-size clip dropped):
+ *  inlined, not the chrome:// file, as the citation popup's buttons live in the
+ *  reader's page, which loads no chrome:// image. The split one is the split
+ *  view's drawing (lib/split-glyph.ts), all in the icon's grey: Zotero colours
+ *  icons for categories and statuses only, never actions (its designer on
+ *  zotero#4872; until 2026-12-03 its left pane was the accent blue). Show in
+ *  Library is not here: it is the library's own icon (libIcon). Shared with the
+ *  Cited by section's rows (cited-by.ts), the feeds' (feeds.ts) and every menu
+ *  entry drawn by refsActIconURI. */
 export const WV_REFS_ICONS: Record<string, Array<[string, Record<string, string>]>> = {
-    tab: [["path", { d: "M1.5 5.5h13v7a1.5 1.5 0 0 1-1.5 1.5H3a1.5 1.5 0 0 1-1.5-1.5z" }],
-        ["path", { d: "M1.5 5.5V3.5A1.5 1.5 0 0 1 3 2h3.5A1.5 1.5 0 0 1 8 3.5v2" }]],
-    window: [["rect", { x: "4.5", y: "1.5", width: "10", height: "9", rx: "1.5" }],
-        ["path", { d: "M4.5 4.5h10" }],
-        ["path", { d: "M11.5 12.5v.5a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 13V7A1.5 1.5 0 0 1 3 5.5h1.5" }]],
-    split: [["path", { d: "M8 2.5h5a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H8" }],
-        ["path", { d: "M8 2.5H3A1.5 1.5 0 0 0 1.5 4v8A1.5 1.5 0 0 0 3 13.5h5z", stroke: BLUE }]],
+    tab: [["path", { class: "wv-fill", "fill-rule": "evenodd", "clip-rule": "evenodd", d: "M14 2H10.5H9C8.44772 2 8 2.44772 8 3V4C8 4.55228 7.55228 5 7 5H1V13C1 13.5523 1.44772 14 2 14H14C14.5523 14 15 13.5523 15 13V3C15 2.44772 14.5523 2 14 2ZM14 1H10.5H9H2C0.895431 1 0 1.89543 0 3V13C0 14.1046 0.895431 15 2 15H14C15.1046 15 16 14.1046 16 13V3C16 1.89543 15.1046 1 14 1ZM2 2H7.26756C7.09739 2.29417 7 2.63571 7 3V4H1V3C1 2.44772 1.44772 2 2 2ZM8.70711 9L13.0002 4.70696L13.0002 6.94975H14V3L10.0503 3V3.99985L12.293 3.99985L8 8.29289L8.70711 9Z" }]],
+    window: [["path", { class: "wv-fill", "fill-rule": "evenodd", "clip-rule": "evenodd", d: "M14 1H5C4.44772 1 4 1.44772 4 2V11C4 11.5523 4.44772 12 5 12H14C14.5523 12 15 11.5523 15 11V2C15 1.44772 14.5523 1 14 1ZM5 0C3.89543 0 3 0.89543 3 2L2 2C0.895431 2 0 2.89543 0 4V14C0 15.1046 0.89543 16 2 16H12C13.1046 16 14 15.1046 14 14V13C15.1046 13 16 12.1046 16 11V2C16 0.895431 15.1046 0 14 0H5ZM2 3H3V11C3 12.1046 3.89543 13 5 13H13V14C13 14.5523 12.5523 15 12 15H2C1.44772 15 1 14.5523 1 14V4C1 3.44772 1.44772 3 2 3ZM8.70711 8L13.0002 3.70696L13.0002 5.94975H14V2L10.0503 2V2.99985L12.293 2.99985L8 7.29289L8.70711 8Z" }]],
+    // The divider on the half pixel, as every other line (x = 7.5): on x = 8 it fell
+    // between two pixel columns and showed as a wide, paler bar (MJT 2026-12-04).
+    split: [["path", { d: "M7.5 2.5h5.5a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H7.5" }],
+        ["path", { d: "M7.5 2.5H3A1.5 1.5 0 0 0 1.5 4v8A1.5 1.5 0 0 0 3 13.5h4.5z" }]],
     more: [["circle", { cx: "3", cy: "8", r: "1.25", class: "wv-fill" }],
         ["circle", { cx: "8", cy: "8", r: "1.25", class: "wv-fill" }],
         ["circle", { cx: "13", cy: "8", r: "1.25", class: "wv-fill" }]],
@@ -588,7 +873,7 @@ const ICONS = WV_REFS_ICONS;
 
 /** A button's drawing (WV_REFS_ICONS) as a menu image, stroked with `context-fill`, which
  *  Zotero's menu CSS paints as it paints its own menu icons (lib/link-glyph.ts
- *  WV_LINK_MENU_ICON); a part with its own colour (Split's blue pane) keeps it. The menu's
+ *  WV_LINK_MENU_ICON); a filled part (Zotero's tab and window drawings) filled with it. The menu's
  *  Open entries wear the buttons' icons (MJT 2026-11-20, "use the new hover icons on the
  *  left"). */
 /** Zotero's item-type drawing (chrome://zotero/skin/item-type/16/<theme>/<name>.svg, the
@@ -599,12 +884,41 @@ const ICONS = WV_REFS_ICONS;
 const typeSvgText = new Map<string, any>();
 
 /** The citation popup's hover card (_wvRefsHoverCardShow), per reader: the card shown,
- *  whose it is, its show and hide timers (the reader page's window clock). Off the
- *  reader object, and the rows wired, off React's elements: weak. */
-const refsHover = new WeakMap<any, { card: any; key: string; showT: any; hideT: any }>();
+ *  whose it is, its show and hide timers (the reader page's window clock), `hold` while a
+ *  row's Copy As menu is open (_wvRefsCopyAsMenu: the card neither goes nor changes). Off
+ *  the reader object, and the rows wired, off React's elements: weak. */
+const refsHover = new WeakMap<any, { card: any; key: string; showT: any; hideT: any; hold: number }>();
+/** Each Copy As opening's hold (refsHover `hold`): a menu replaced while up releases only its own. */
+let refsHoldSeq = 0;
+
+/** A citation popup's rows' box (React's `.inner`, the rows' parent) is ONE group of the reader's
+ *  FocusManager (reader src/common/focus-manager.js) while a row has Weavero's buttons: it takes
+ *  EVERY Tab in the reader's page and moves only between `[data-tabstop]:not(.hidden)` groups,
+ *  focusing a group's first `[tabindex="-1"]` item (the first row's first button: the buttons are
+ *  see-through at rest, never display:none, CSS); the arrows step between the group's items, so
+ *  along each row's buttons and on to the next row's. One stop for the whole popup, the arrows
+ *  inside (DEC-23 amendment, MJT 2026-12-07 ~18:00, "One stop, arrows inside (Recommended)";
+ *  rejected: a stop per row) -- as the References section since the 2 Dec review. No tabindex on
+ *  the box nor on a row: the FocusManager would focus it and never step into it (tabToItem returns
+ *  while the group itself holds the focus), and a click on a row's text would focus the row, its
+ *  buttons staying up (review 2026-12-07). The attribute is on React's own element (React sets
+ *  only its className there); the mark `data-wv-refs-tab` says it is Weavero's, taken off when no
+ *  row keeps buttons and at teardown (refsTabOff). DEC-23 review, 2026-12-07: the popup's Copy
+ *  As, tabindex 0 in no group, was never reached. */
+function refsTabSync(box: Element | null) {
+    if (!box) return;
+    if (!box.querySelector(":scope > .reference-row > ." + CTL_CLASS)) { refsTabOff(box); return; }
+    if (!box.hasAttribute("data-wv-refs-tab")) box.setAttribute("data-wv-refs-tab", "");
+    if (box.getAttribute("data-tabstop") !== "1") box.setAttribute("data-tabstop", "1");
+}
+function refsTabOff(box: Element) {
+    if (!box.hasAttribute("data-wv-refs-tab")) return;
+    box.removeAttribute("data-wv-refs-tab");
+    box.removeAttribute("data-tabstop");
+}
 function refsHoverOf(reader: any) {
     let s = refsHover.get(reader);
-    if (!s) { s = { card: null, key: "", showT: null, hideT: null }; refsHover.set(reader, s); }
+    if (!s) { s = { card: null, key: "", showT: null, hideT: null, hold: 0 }; refsHover.set(reader, s); }
     return s;
 }
 const refsHoverWired = new WeakSet<any>();
@@ -923,40 +1237,209 @@ function refsTypeIconInto(box: any, iconName: string) {
  *  (`activeChild` is a menu's or a menulist's): the highlight moves the way the pointer moves
  *  it, a mousemove on the cell, which Gecko's menu code takes from script too. Never onto a
  *  submenu (Show in Library with several libraries): a scripted move does not activate one,
- *  and its own key (Right in a left-to-right menu) opens it. */
+ *  and its own key (Right in a left-to-right menu) opens it.
+ *  The rows of the cited item's documents (_wvRefsChildRow, MJT 2026-12-03) are rows of entries
+ *  too: the row, then its open buttons. Right / Left (and Tab / Shift+Tab) move along a row; Up /
+ *  Down go from row to row, past the buttons, which Gecko would walk as the popup's next entries
+ *  (it skips only entries without a box: the buttons are hidden, not removed). */
 function refsGridKey(pop: any) {
     return (e: any) => {
         try {
-            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !pop.isConnected || pop.state !== "open") return;
-            const cur: any = pop.querySelector(":scope > menugroup.wv-refs-btn-row > [_moz-menuactive]");
-            if (!cur || (cur.localName !== "menuitem" && cur.localName !== "menu")) return;
+            if (!pop.isConnected || pop.state !== "open" || e.altKey || wvAccelAny(e)) return;
             const w = pop.ownerDocument.defaultView;
-            const toEnd = (e.key === "ArrowRight") !== (w.getComputedStyle(pop).direction === "rtl");
-            const next: any = toEnd ? cur.nextElementSibling : cur.previousElementSibling;
+            // Copy As, a menu button: Enter or Space opens it (DEC-23).
+            if (!e.shiftKey && refsCopyAsKey(pop, e, w.getComputedStyle(pop).direction === "rtl")) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                if (e.shiftKey) return;
+                const step = refsAttRowStep(pop, e.key === "ArrowDown");
+                if (!step) return;
+                e.preventDefault();
+                e.stopPropagation();
+                refsMoveHighlight(w, step.popup, step.cur, step.next);
+                return;
+            }
+            const tab = e.key === "Tab";
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && !tab) return;
+            if (e.shiftKey && !tab) return;
+            // The button row is the popup's own child, or in the card's half beside the column of
+            // places (_wvRefsCardCites); the column's entries are under each other: Up / Down. A
+            // document's row may be in the submenu of the cited item's rows.
+            const cur: any = tab ? refsActiveIn(pop, "menugroup.wv-refs-att-row > [_moz-menuactive]")
+                : pop.querySelector(":scope > menugroup:is(.wv-refs-btn-row, .wv-refs-cites-row) > [_moz-menuactive], "
+                + ":scope > menugroup.wv-refs-top > menugroup.wv-refs-top-main > menugroup.wv-refs-btn-row > [_moz-menuactive]")
+                || refsActiveIn(pop, "menugroup.wv-refs-att-row > [_moz-menuactive]");
+            if (!cur || (cur.localName !== "menuitem" && cur.localName !== "menu")) return;
+            const toEnd = tab ? !e.shiftKey : (e.key === "ArrowRight") !== (w.getComputedStyle(pop).direction === "rtl");
+            // Past what is not an entry: the commas between the cited pages.
+            let next: any = toEnd ? cur.nextElementSibling : cur.previousElementSibling;
+            while (next && next.localName === "span") next = toEnd ? next.nextElementSibling : next.previousElementSibling;
             if (!next || (next.localName !== "menuitem" && next.localName !== "menu") || wvBoolAttrOn(next, "disabled")) return;
             e.preventDefault();
             e.stopPropagation();
-            const move = () => {
-                const r = next.getBoundingClientRect();
-                next.dispatchEvent(new w.MouseEvent("mousemove", { bubbles: true, cancelable: true, view: w, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
-            };
-            move();
-            // Gecko moves the highlight a moment after the move (never within the dispatch),
-            // and not after every move: one Left moved nothing in the runner's right-to-left
-            // check, the next one did (2026-11-22). Again a few times, while the highlight is
-            // still on the cell the key left.
-            let tries = 0;
-            const again = () => {
-                try {
-                    if (tries++ >= 12 || pop.state !== "open" || next.hasAttribute("_moz-menuactive") || !cur.hasAttribute("_moz-menuactive")) return;
-                    move();
-                    w.setTimeout(again, 50);
-                } catch (er) {}
-            };
-            if (!next.hasAttribute("_moz-menuactive")) w.setTimeout(again, 50);
+            refsMoveHighlight(w, pop, cur, next);
         } catch (er) {}
     };
+}
+
+/** The entry matching `sel` that holds the highlight in the innermost open popup of `pop`
+ *  (itself or a submenu of it), or null. */
+function refsActiveIn(pop: Element, sel: string): Element | null {
+    let found: Element | null = null;
+    for (const el of Array.from(pop.querySelectorAll(sel))) {
+        const p = el.closest("menupopup") as (Element & { state?: string }) | null;
+        if (p && p.state === "open") found = el;
+    }
+    return found;
+}
+
+/** The entries Gecko walks with Up / Down in `popup`, in its order: its menu and menuitem
+ *  children, a menugroup's in their place (menugroups nest), each with a box. */
+function refsMenuStops(popup: Element): Element[] {
+    const out: Element[] = [];
+    const w = popup.ownerDocument.defaultView;
+    const walk = (p: Element) => {
+        for (const c of Array.from(p.children)) {
+            if (c.localName === "menugroup") walk(c);
+            else if ((c.localName === "menuitem" || c.localName === "menu") && w && w.getComputedStyle(c).display !== "none") out.push(c);
+        }
+    };
+    walk(popup);
+    return out;
+}
+
+/** Up (`down` false) or Down where the cited item's document rows are: from a row or one of its
+ *  buttons to the next entry that is not a row's button, wrapping as Gecko does; also from the
+ *  entry next to a row whose buttons Gecko would land on. Null where Gecko's own step is right. */
+function refsAttRowStep(pop: Element, down: boolean): { popup: Element; cur: Element; next: Element } | null {
+    let cur: Element | null = null;
+    for (const el of Array.from(pop.querySelectorAll("[_moz-menuactive]"))) {
+        if (el.localName !== "menuitem" && el.localName !== "menu") continue;
+        const p = el.closest("menupopup") as (Element & { state?: string }) | null;
+        if (p && p.state === "open") cur = el;
+    }
+    if (!cur) return null;
+    const popup = cur.closest("menupopup");
+    if (!popup || !popup.querySelector("menugroup.wv-refs-att-row")) return null;
+    const isBtn = (el: Element) => el.classList.contains("wv-refs-att-btn");
+    const stops = refsMenuStops(popup);
+    const n = stops.length;
+    const from = isBtn(cur) ? (cur.parentElement && cur.parentElement.firstElementChild) || cur : cur;
+    const i = stops.indexOf(from);
+    if (i < 0 || n < 2) return null;
+    const inRow = !!cur.closest("menugroup.wv-refs-att-row");
+    // Gecko's own next: a button only when it walks onto one from outside its row.
+    if (!inRow && !isBtn(stops[(i + (down ? 1 : -1) + n) % n])) return null;
+    for (let k = 1; k < n; k++) {
+        const c = stops[(i + (down ? k : -k) + n * k) % n];
+        if (!isBtn(c)) return c === cur ? null : { popup, cur, next: c };
+    }
+    return null;
+}
+
+/** The menu's highlight from `cur` onto `next`, the way the pointer moves it: a mousemove on
+ *  `next` (a menupopup has no script setter for its active item). */
+function refsMoveHighlight(w: Window & typeof globalThis, pop: Element & { state?: string }, cur: Element, next: Element) {
+    const move = () => {
+        const r = next.getBoundingClientRect();
+        next.dispatchEvent(new w.MouseEvent("mousemove", { bubbles: true, cancelable: true, view: w, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    };
+    move();
+    // Gecko moves the highlight a moment after the move (never within the dispatch),
+    // and not after every move: one Left moved nothing in the runner's right-to-left
+    // check, the next one did (2026-11-22). Again a few times, while the highlight is
+    // still on the cell the key left.
+    let tries = 0;
+    const again = () => {
+        try {
+            if (tries++ >= 12 || pop.state !== "open" || next.hasAttribute("_moz-menuactive") || !cur.hasAttribute("_moz-menuactive")) return;
+            move();
+            w.setTimeout(again, 50);
+        } catch (er) {}
+    };
+    if (!next.hasAttribute("_moz-menuactive")) w.setTimeout(again, 50);
+}
+
+/** Left / Right in `pop`'s rows of entries (refsGridKey) while it is up: ONE listener per
+ *  window, this menu's -- a menu replaced while open (a new one removes the old, MENU_ID)
+ *  may hear its popuphidden late or never. Both reference menus: the ⋯ menu and the grey
+ *  ring's card (_wvRefsWebMenu; until 2026-12-03 Open in Browser's menu, whose "Cited on p."
+ *  row had no Left / Right until the review of 2026-12-02). */
+function refsWireGridKeys(win: Window, pop: Element) {
+    const keyOf = "lazy:refs-grid-keys";
+    pop.addEventListener("popupshown", (e: any) => {
+        if (e.target !== pop) return;
+        const lp: any = wvLivePlugin();
+        wvUnlisten(win, keyOf);
+        if (lp) wvListen(win, keyOf, "keydown", refsGridKey(pop), true, lp._wvWireTag());
+    });
+    pop.addEventListener("popuphidden", (e: any) => {
+        if (e.target !== pop) return;
+        const cur = win.document.getElementById(MENU_ID);
+        if (!cur || cur === pop) wvUnlisten(win, keyOf);
+    });
+}
+
+/** The card's Copy As entries armed to open (refsCopyAsMenuButton): when, by a click or a key. */
+const copyAsArmed = new WeakMap<Element, number>();
+/** How long a click or a key keeps Copy As armed for the open it starts (Gecko opens within it). */
+const COPY_AS_ARM_MS = 1000;
+
+/** The reference card's Copy As (`btn`, a `<menu>` of the card's button row; `sub`, its
+ *  menupopup) as a MENU BUTTON (DEC-23, MJT 2026-12-07, "Should the Copy as button get the
+ *  sub-options from a click on it rather hover popup? Then it would get a dropdown arrow so
+ *  that the menu gets more discoverable?" -- "Click + ▾, both"). Zotero opens a button's menu
+ *  on a click and never on a hover outside submenus (libraryView.js, splitMenuButton.js; the
+ *  reader's MenuButton): a click (mousedown), Enter or Space (refsGridKey) opens it, a second
+ *  click closes it; Gecko's hover-open -- the entry highlighted, no click or key just before --
+ *  is refused at its popupshowing. A scripted `open = true` (the entry not highlighted) passes.
+ *  It drops under the button from its start ('after_start', as Zotero's split button,
+ *  showNativeElementPopup) where a submenu would open beside its entry. It stays a submenu of
+ *  the card's menu: a popup of its own would close that menu; this one is in its chain, so the
+ *  card stays up while it is open, and Up / Down / Left / Right keep walking the card. */
+function refsCopyAsMenuButton(btn: Element & { open?: boolean }, sub: Element & { state?: string; hidePopup?: () => void }) {
+    btn.setAttribute("aria-haspopup", "menu");
+    btn.setAttribute("aria-expanded", "false");
+    sub.setAttribute("position", "after_start");
+    btn.addEventListener("mousedown", (ev: Event) => {
+        try {
+            const e = ev as MouseEvent;
+            const t = e.target as Element | null;
+            // A press inside its own menu (an entry) bubbles here: not the button's.
+            if (e.button !== 0 || !t || !t.closest || t.closest("menupopup") === sub) return;
+            if (sub.state === "open" || sub.state === "showing") {
+                copyAsArmed.delete(btn);
+                if (sub.hidePopup) sub.hidePopup();
+                return;
+            }
+            copyAsArmed.set(btn, Date.now());
+            if (!btn.open) btn.open = true;
+        } catch (er) {}
+    });
+    sub.addEventListener("popupshowing", (e: Event) => {
+        if (e.target !== sub) return;
+        const at = copyAsArmed.get(btn);
+        copyAsArmed.delete(btn);
+        if (btn.hasAttribute("_moz-menuactive") && !(at && Date.now() - at < COPY_AS_ARM_MS)) e.preventDefault();
+    });
+    sub.addEventListener("popupshown", (e: Event) => { if (e.target === sub) btn.setAttribute("aria-expanded", "true"); });
+    sub.addEventListener("popuphidden", (e: Event) => { if (e.target === sub) btn.setAttribute("aria-expanded", "false"); });
+}
+
+/** Enter or Space on the card's Copy As while it holds the highlight opens its menu
+ *  (refsCopyAsMenuButton); Right (Left, right to left) arms it for Gecko's own submenu key.
+ *  True when the key was taken. */
+function refsCopyAsKey(pop: Element, e: KeyboardEvent, rtl: boolean): boolean {
+    const open = e.key === "Enter" || e.key === " ";
+    if (!open && e.key !== (rtl ? "ArrowLeft" : "ArrowRight")) return false;
+    const btn = pop.querySelector('menugroup.wv-refs-btn-row > menu[data-wv-refs-act="copy-as"][_moz-menuactive]') as (Element & { open?: boolean }) | null;
+    const sub = btn && btn.querySelector(":scope > menupopup") as (Element & { state?: string }) | null;
+    if (!btn || !sub || sub.state !== "closed") return false;
+    copyAsArmed.set(btn, Date.now());
+    if (!open) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    btn.open = true;
+    return true;
 }
 
 export function refsActIconURI(act: string): string {
@@ -1049,6 +1532,11 @@ const IDLE_MENU_ID = "wv-refs-menu-idle";
 function refsMenuPopup(doc: any, tag: string): any {
     const cur = doc.getElementById(MENU_ID);
     if (cur) { try { cur.hidePopup(); } catch (e) {} if (cur.id === MENU_ID) { try { cur.remove(); } catch (e) {} } }
+    // A menu replaced while up (its builder removes it before this) may hear its
+    // popuphidden late or never: its "Show N More" command listener goes at every
+    // new opening (a new menu with one wires its own at popupshown), never left
+    // holding the old menu (review 2026-12-02).
+    try { wvUnlisten(doc.defaultView, REFS_MORE_KEY); } catch (e) {}
     let pop = doc.getElementById(IDLE_MENU_ID);
     if (pop && (pop.localName !== "menupopup" || pop.getAttribute("data-wv-tag") !== tag || pop.state !== "closed")) { try { pop.remove(); } catch (e) {} pop = null; }
     if (!pop) {
@@ -1058,6 +1546,67 @@ function refsMenuPopup(doc: any, tag: string): any {
     }
     pop.id = MENU_ID;
     return pop;
+}
+
+/** The card's row at the top of `pop` (`menugroup.wv-refs-top`): its start half
+ *  (`.wv-refs-top-main`) takes the card and, when there is one, its button row; the
+ *  column of places goes into its end half (_wvRefsCardCites). The grey ring's card
+ *  (_wvRefsWebMenu) takes it with no button row and, without a place, no column: the
+ *  same insets and the same edge-to-edge line under it as a work you have (CARD_CSS).
+ *  Null when the card (or the row) is not `pop`'s own child. */
+function refsCardTop(doc: RefsXulDoc, pop: Element, card: Element, btnRow: Element | null): Element | null {
+    if (card.parentNode !== pop || (btnRow && btnRow.parentNode !== pop)) return null;
+    const top = doc.createXULElement("menugroup");
+    top.classList.add("wv-refs-top");
+    const main = doc.createXULElement("menugroup");
+    main.classList.add("wv-refs-top-main");
+    pop.insertBefore(top, card);
+    top.appendChild(main);
+    main.appendChild(card);
+    if (btnRow) main.appendChild(btnRow);
+    return top;
+}
+
+// A second click on a margin mark closes the menu it opened (MJT 2026-12-03, ring card).
+// The menu rolls up on the press itself -- the widget closes a popup at a press outside it,
+// before the page sees the event -- so the click that follows would open it again. Each
+// anchor's menu, open or when it closed, is kept here (WEAK: a closed reader's mark is never
+// held), and the mark's own PRESS decides (refsMarkPressed): it found the menu up, or came
+// right after the menu closed -- the roll-up of that very press. A menu closed otherwise
+// (Escape, a command, a script) never blocks the next click, however soon. Guard:
+// refs.spec.js "a second click on the ring closes", and the card tests that reopen a mark
+// at once (run rc1: a time window alone blocked them).
+const menuByAnchor = new WeakMap<object, { open: boolean; at: number; seq: number; press?: number }>();
+/** Each opening's number, and the one on screen (0: none): a record says "open" only for it. */
+let menuSeq = 0;
+let menuSeqOpen = 0;
+/** A press this soon after its mark's menu closed is the press that rolled it up. */
+const MENU_ROLLUP_MS = 150;
+/** How long a press's verdict waits for its click. */
+const MENU_PRESS_CLICK_MS = 1500;
+
+/** A press (pointerdown) on `mark`: when it closes the mark's menu -- the menu still up, or
+ *  closed by this press's roll-up just before -- its click opens nothing (refsMarkClosesMenu). */
+function refsMarkPressed(mark: object) {
+    const st = menuByAnchor.get(mark);
+    if (!st) return;
+    const now = Date.now();
+    if ((st.open && st.seq === menuSeqOpen) || (!st.open && now - st.at < MENU_ROLLUP_MS)) st.press = now;
+    else delete st.press;
+}
+
+/** True when a click on `mark` is the second one, closing the menu it opened (closed
+ *  here if still up): the caller then opens nothing. */
+function refsMarkClosesMenu(mark: object, doc: Document): boolean {
+    const st = menuByAnchor.get(mark);
+    if (!st) return false;
+    const pressed = st.press != null && Date.now() - st.press < MENU_PRESS_CLICK_MS;
+    delete st.press;
+    if (st.open && st.seq === menuSeqOpen) {
+        const m = doc.getElementById(MENU_ID) as (Element & { hidePopup?: () => void }) | null;
+        if (m && typeof m.hidePopup === "function") { try { m.hidePopup(); } catch (e) {} return true; }
+    }
+    return pressed;
 }
 
 // The reference menu is drawn by Gecko, never as a native macOS menu (1.3.0-beta.1
@@ -1147,9 +1696,96 @@ function refsReaderAtt(a: any): boolean {
     } catch (e) { return false; }
 }
 
-/** More rows of the cited item's own attachments and notes than this, and one
- *  submenu holds them (MJT 2026-11-24), named for what it holds (_wvRefsMenu). */
-const CHILD_ROWS_MAX = 5;
+/** A section's rows (the cited item's attachments, or its notes) appended to
+ *  `pop`: all of them up to lib/ref-children.ts WV_REF_ROWS_CAP; past it the
+ *  first ones, the rest hidden, and "Show N More" after them, an entry that
+ *  shows them in place and leaves the menu open (`closemenu="none"`; MJT
+ *  2026-12-02, "a cap only if the list is long ... opening in place"). The
+ *  hidden rows are in the menu from the start, so their icons load with the
+ *  others (wvMenuIconsEager); the menu grows when the user asks, never by
+ *  itself. Up and Down pass hidden entries. Its command is taken at the
+ *  window (refsMenuMoreCommand): Zotero closes the menu on any other way. */
+function refsMenuMoreRows(doc: Document, pop: Element, rows: Element[], kind: "attachments" | "notes") {
+    const { shown, more } = wvRefRowsCap(rows.length);
+    rows.forEach((r, i) => {
+        if (i >= shown) wvSetBoolAttr(r, "hidden", true);
+        pop.appendChild(r);
+    });
+    if (!more) return;
+    const rest = rows.slice(shown);
+    // An icon, so its words start under the rows' titles, not under their icons
+    // with the captions (menu.css draws no icon column for an entry without one,
+    // and this menu has no gutter): Zotero's own "more" drawing, the "⋯" of its
+    // options buttons, as the Undo list's "Show N older steps" has a "…" there
+    // (review 2026-12-02).
+    const entry = wvMenuItem(doc, {
+        l10n: { id: "weavero-menu-refs-more", args: { count: more } },
+        image: REFS_MORE_ICON,
+        attrs: { "data-wv-refs-act": "more", "data-wv-refs-more": kind, closemenu: "none" },
+    });
+    pop.insertBefore(entry, rest[0]);
+}
+
+/** "Show N More" (refsMenuMoreRows) done: the rows after it shown, the entry
+ *  hidden (not taken out of the menu it was chosen in). A row is an entry, or a
+ *  document's row with its buttons (`menugroup.wv-refs-att-row`, _wvRefsChildRow),
+ *  which carries no act of its own. */
+function refsMenuShowMore(entry: Element) {
+    try {
+        const isRow = (r: Element) => r.getAttribute("data-wv-refs-act") === "child" || r.classList.contains("wv-refs-att-row");
+        for (let r = entry.nextElementSibling; r && isRow(r); r = r.nextElementSibling) wvSetBoolAttr(r, "hidden", false);
+        wvSetBoolAttr(entry, "hidden", true);
+    } catch (e) {}
+}
+
+/** The window's capture `command` listener while a reference menu with a
+ *  "Show N More" is up. Zotero CLOSES a menupopup on any command from it,
+ *  whatever its closemenu says: customElements.js puts a capture listener on
+ *  the main window's DOCUMENT that hides the popup and re-dispatches the
+ *  command later (so that a dialog opened from a menu does not race the
+ *  closing popup) -- found 2026-12-02 by the stack of the menu's popuphiding
+ *  (runs cards1202green..green3). The window's capture listeners run before
+ *  the document's: the entry's command stops here and shows the rows; any
+ *  other command goes on as before. */
+function refsMenuMoreCommand(pop: Element) {
+    return (e: Event) => {
+        try {
+            const t = e.target as Element | null;
+            const entry = t && typeof t.closest === "function" ? t.closest('[data-wv-refs-act="more"]') : null;
+            if (!entry || entry.parentNode !== pop) return;
+            e.stopPropagation();
+            e.preventDefault();
+            refsMenuShowMore(entry);
+            refsMenuUndoMacFade(pop);
+            wvTimeout(() => refsMenuUndoMacFade(pop), 0);
+        } catch (er) {}
+    };
+}
+
+/** On macOS Zotero gives every menupopup, at its first opening, a capture
+ *  listener in the SYSTEM event group for `command` and `click`
+ *  (customElements.js, `Zotero.isMac`: MozMenuPopup.ensureInitialized ->
+ *  commandCallback) that readies the closing it expects: `animate="false-once"`
+ *  and an inline `pointer-events: none`. Gecko starts the system group afresh
+ *  (a stopPropagation in the default group does not reach it), and a pointer's
+ *  click is never stopped at all: after Show N More the menu stayed open but
+ *  took no pointer -- no hover, no click on the rows just shown. Undone at once
+ *  (the click comes before the command) and again after the command's own
+ *  system-group pass (a key's Enter: no click). Only while the menu is open; the
+ *  next popupshowing resets both anyway. Review of 2026-12-02, read in Zotero
+ *  10.0.8 and 11 customElements.js; guard test/refs-menu-children.spec.js "past
+ *  eight rows", with Zotero's listener installed off macOS. */
+function refsMenuUndoMacFade(pop: Element) {
+    try {
+        const p = pop as Element & { state?: string; style?: CSSStyleDeclaration };
+        if (p.state !== "open" && p.state !== "showing") return;
+        // "open" is the value it had: the same code of Zotero's sets it at every
+        // popupshowing, and false-once is only ever written over it (the close's fade
+        // then runs as usual).
+        if (pop.getAttribute("animate") === "false-once") pop.setAttribute("animate", "open");
+        if (p.style && p.style.pointerEvents === "none") p.style.removeProperty("pointer-events");
+    } catch (e) {}
+}
 
 /** A caption over a group of the reference menu's rows of the cited item's own
  *  (_wvRefsMenu): `id` is weavero-menu-refs-attachments or -notes, `count` the
@@ -1207,20 +1843,108 @@ function refsFetchable(att: any): boolean {
  *  as their tooltip ("File Not Found", pane.item.attachments.fileNotFound.title):
  *  at once from what Zotero last saw (fileExistsCached), then from the disk
  *  (fileExists: a stat; it writes nothing). Nothing changes size: the menu keeps
- *  the size it opened at (refs-menu-once.spec.js). */
+ *  the size it opened at (refs-menu-once.spec.js).
+ *  A button the open state watches (modules/open-state.ts `data-wv-open-watch`)
+ *  is marked again after each change: the stat lands after the mark, and its
+ *  "the file is there" wrote the button's own words back over the mark's ("New
+ *  Tab" beside an accessible name "Go to the open tab", review 2026-12-05); a
+ *  button the cached answer greyed takes its mark once the stat enables it. Its
+ *  words are the mark's while it carries `data-wv-open-tipped`. */
 function refsMarkMissing(els: any[], att: any) {
     if (refsFetchable(att)) return;
+    // A button's own tooltip (its words: the card's buttons, a row's) comes back with the file.
+    const own: Array<string | null> = els.map((el) => { try { return el.getAttribute("tooltiptext") as string | null; } catch (e) { return null; } });
     const set = (gone: boolean) => {
-        for (const el of els) {
+        els.forEach((el, i) => {
             try {
                 wvSetBoolAttr(el, "disabled", gone);
                 if (gone) el.setAttribute("tooltiptext", wvStr("weavero-refs-att-missing"));
+                else if (el.hasAttribute("data-wv-open-tipped")) { /* the mark's words stay */ }
+                else if (own[i]) el.setAttribute("tooltiptext", own[i]);
                 else el.removeAttribute("tooltiptext");
+                if (el.hasAttribute("data-wv-open-watch")) {
+                    const lp = wvLivePlugin() as unknown as { _wvDestroyed?: boolean; _wvOpenMarkEl(el: Element): void } | null;
+                    if (lp && !lp._wvDestroyed) lp._wvOpenMarkEl(el);
+                }
             } catch (e) {}
-        }
+        });
     };
     try { if (typeof att.fileExistsCached === "function" && att.fileExistsCached() === false) set(true); } catch (e) {}
     try { Promise.resolve(att.fileExists()).then((ok: any) => set(!ok), () => {}); } catch (e) {}
+}
+
+/** Zotero opens `item`'s document in another application: Settings > General >
+ *  Reader, "Open PDFs using" (the pref `fileHandler.<reader type>` that
+ *  fileHandlers.js open() reads; open-where.ts `external`). `item` is the
+ *  attachment, or a regular item standing for its best one (refsDocType). No tab
+ *  can show such a file: New Tab and Split View did nothing, silently (review
+ *  2026-12-02, refs-ui-3 / citedby-7). */
+export function wvRefsExternal(item: unknown): boolean {
+    try {
+        const it = item as { isAttachment?: () => boolean; attachmentReaderType?: string } | null | undefined;
+        if (!it) return false;
+        const t = it.isAttachment && it.isAttachment() ? String(it.attachmentReaderType || "") : refsDocType(it);
+        return !!t && !!Zotero.Prefs.get("fileHandler." + t);
+    } catch (e) { return false; }
+}
+
+/** Which document types Zotero opens in another application, for the signatures
+ *  of drawn rows: a change of that setting draws them again. */
+export function wvRefsExternalSig(): string {
+    let s = "";
+    for (const t of ["pdf", "epub"]) { try { s += Zotero.Prefs.get("fileHandler." + t) ? "1" : "0"; } catch (e) { s += "0"; } }
+    return s;
+}
+
+/** A New Tab or Split View button (`b`, an HTML button or a menu entry) greyed,
+ *  as Zotero greys a disabled toolbar button (_toolbarbutton.scss: transparent,
+ *  --fill-tertiary), its tooltip saying why (wvRefsExternal). Its click does
+ *  nothing (wvRefsBtnOff); the row's other opens go to that application. */
+export function wvRefsMarkExternal(b: Element) {
+    try {
+        const tip = wvStr("weavero-refs-act-external", null, "title");
+        if (String(b.localName) === "menuitem") {
+            wvSetBoolAttr(b, "disabled", true);
+            b.setAttribute("tooltiptext", tip);
+        }
+        else {
+            b.setAttribute("aria-disabled", "true");
+            b.setAttribute("title", tip);
+        }
+    } catch (e) {}
+}
+
+/** The look of the rows' icon buttons (`.wv-refs-btn`) inside `scope`, ONE rule
+ *  for every surface that draws them -- the citation popup's rows, the References
+ *  and Cited by sections, the feeds' Why relevant rows. It was written four times,
+ *  the same but for a cursor (the open-state design note's defect to unify,
+ *  2026-12-05). With it the open state (modules/open-state.ts): a button whose
+ *  document is open already (`data-wv-open`) takes Zotero's "selected" background,
+ *  --fill-quarternary, which Zotero gives a button that is on
+ *  (scss/components/_toolbarbutton.scss `[selected]`, after its hover rule, so it
+ *  stays under the pointer as Zotero's does; the reader's `.toolbar-button.active`,
+ *  reader _toolbar.scss), plus a 1-px --fill-tertiary ring: the background alone
+ *  barely showed in the dark theme (MJT 2026-12-06, a stated departure). The icon keeps its grey: Zotero colours icons for
+ *  categories and statuses, never for actions (zotero#4872). A greyed button wins
+ *  over the mark. Under forced colors the backgrounds go: the mark is a 1-px
+ *  CanvasText outline, the hover SelectedItem's. */
+export function wvRefsBtnCSS(scope: string): string {
+    const b = scope + " .wv-refs-btn";
+    return `
+${b} { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 4px; color: var(--fill-secondary, #555); cursor: default; }
+${b}:hover { background: var(--fill-quinary, rgba(0, 0, 0, 0.08)); color: var(--fill-primary, #222); }
+${b}[data-wv-open] { background: var(--fill-quarternary, rgba(0, 0, 0, 0.12)); box-shadow: inset 0 0 0 1px var(--fill-tertiary, rgba(0, 0, 0, 0.3)); }
+${b}[aria-disabled="true"], ${b}[aria-disabled="true"]:hover { background: transparent; color: var(--fill-tertiary, #999); }
+@media (forced-colors) {
+  ${b}:hover { outline: 1px solid SelectedItem; }
+  ${b}[data-wv-open]:not(:hover) { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
+`;
+}
+
+/** A greyed button (wvRefsMarkExternal): its click does nothing. */
+export function wvRefsBtnOff(b: Element | null): boolean {
+    try { return !!b && b.getAttribute("aria-disabled") === "true"; } catch (e) { return false; }
 }
 
 /** The file the menu's open entries open, for their words: "pdf" when the item
@@ -1243,12 +1967,17 @@ function refsDocType(item: any): "pdf" | "epub" {
     } catch (e) { return "pdf"; }
 }
 
-/** A page's text as [x, baseline, size] items (pdf.js getTextContent, PDF
- *  points), read once per page of a document: where the marks' dots go
- *  (_wvRefsMarkAnchor, the letters' middle). Keyed by the document, so it goes
- *  with it. */
-const pageTextCache: WeakMap<any, Map<number, Promise<Array<[number, number, number]>>>> = new WeakMap();
-function refsPageText(app: any, pageIndex: number): Promise<Array<[number, number, number]>> {
+/** A page's text item: [x, baseline, size, right end], PDF points. The right end
+ *  (pdf.js's item width added to x) tells where a column's lines end
+ *  (refsMarkLanes, the gutter); an item without it only places a dot's height. */
+export type RefsTextItem = [number, number, number, number?];
+
+/** A page's text as RefsTextItem (pdf.js getTextContent, PDF points), read once
+ *  per page of a document: where the marks' dots go (_wvRefsMarkAnchor, the
+ *  letters' middle; refsMarkLanes, the gutter). Keyed by the document, so it
+ *  goes with it. */
+const pageTextCache: WeakMap<any, Map<number, Promise<RefsTextItem[]>>> = new WeakMap();
+function refsPageText(app: any, pageIndex: number): Promise<RefsTextItem[]> {
     try {
         const wapp = Cu().waiveXrays(app);
         const pdfDoc = wapp && wapp.pdfDocument;
@@ -1261,21 +1990,165 @@ function refsPageText(app: any, pageIndex: number): Promise<Array<[number, numbe
             // getTextContent is not there (2026-11-20, dev.23's live check).
             p = Promise.resolve(pdfDoc.getPage(pageIndex + 1)).then((pg: any) => Cu().waiveXrays(pg).getTextContent()).then((tc0: any) => {
                 const tc = Cu().waiveXrays(tc0);
-                const out: Array<[number, number, number]> = [];
+                const out: RefsTextItem[] = [];
                 const items = (tc && tc.items) || [];
                 for (let i = 0; i < items.length; i++) {
                     const it = items[i];
                     const t = it && it.transform;
                     if (!t || !String(it.str || "").trim()) continue;
-                    out.push([Number(t[4]), Number(t[5]), Math.hypot(Number(t[2]), Number(t[3]))]);
+                    const w = Number(it.width);
+                    out.push([Number(t[4]), Number(t[5]), Math.hypot(Number(t[2]), Number(t[3])), w > 0 ? Number(t[4]) + w : undefined]);
                 }
                 return out;
-            }).catch(() => [] as Array<[number, number, number]>);
+            }).catch(() => [] as RefsTextItem[]);
             byPage.set(pageIndex, p);
         }
         return p;
     } catch (e) { return Promise.resolve([]); }
 }
+
+/** One page's marks in lanes: each mark's centre x and its size (PDF points), from
+ *  its entry's first box (`box0`, [page, x1, y1, x2, y2]), its centre's height `y`
+ *  (_wvRefsMarkAnchor) and whether it carries a library badge; `text`, the page's
+ *  text (refsPageText), finds the gutters. MJT 2026-11-29, a 1959 JASA paper's
+ *  two-column footnotes ("The circles are crowded"), chose this "column-aware
+ *  lane":
+ *  - One straight column of marks per PRINTED column, 8 points left of its
+ *    leftmost box (MJT 2026-11-20, "keep the horizontal alignment of the
+ *    circles"). Each box set its own x before: a first line indented after its
+ *    footnote number, a box over the continuation lines, a box starting after a
+ *    superscript gave three x's in one column. Columns are the boxes' x-ranges
+ *    that overlap, so a part starting mid-line (ref-list.ts boxesFrom) stays in
+ *    its column.
+ *  - A gutter under 12 points (the 6-point dot at 8 points left reaches 11 points
+ *    left of the text): the dots centred in it, and that column's dots (with
+ *    their badges, sized on the dot) made smaller until they fit -- the dot alone
+ *    when no mark there has a badge, else the badge's reach too (it ends 0.9 x the
+ *    size right of the centre, BADGE_AT), 0.5 points clear of each side; never
+ *    under 3 points. The gutter: the right ends of text lying left of the column
+ *    (starting 30 points or more left of it, so an entry's own hanging number does
+ *    not count), at the height of one of its marks. On the JASA page the gutter
+ *    was 260.1 to 268.1, 8 points: the right column's dots sat on the left
+ *    column's line ends.
+ *  - No two marks on one spot: a mark less than half a dot under the one before
+ *    in its column goes one dot and a fifth further left (a split entry's parts
+ *    both fall back on the parent's box when there is no text map).
+ *  Pure: refs.spec.js "B2: lanes" calls it with made-up pages. */
+export function refsMarkLanes(marks: Array<{ box0: number[]; y: number; badge?: boolean }>, text?: RefsTextItem[] | null): Array<{ x: number; s: number }> {
+    const MARK = 6, OFF = 8, CLEAR = 0.5, MIN_S = 3, GUTTER = 12, FAR = 30;
+    const out = marks.map(() => ({ x: 0, s: MARK }));
+    const L = marks.map((m) => Math.min(m.box0[1], m.box0[3]));
+    const R = marks.map((m) => Math.max(m.box0[1], m.box0[3]));
+    const cols: number[][] = [];
+    let colRight = -Infinity;
+    for (const i of marks.map((_, k) => k).sort((a, b) => L[a] - L[b])) {
+        // 2 points of slack: two columns' boxes may touch, they do not overlap.
+        if (cols.length && L[i] < colRight - 2) { cols[cols.length - 1].push(i); colRight = Math.max(colRight, R[i]); }
+        else { cols.push([i]); colRight = R[i]; }
+    }
+    for (const col of cols) {
+        const left = Math.min(...col.map((i) => L[i]));
+        let x = left - OFF, s = MARK;
+        let gutterLeft = -Infinity;
+        for (const t of text || []) {
+            const end = t[3];
+            if (end == null || !(t[2] > 0) || end > left + CLEAR || t[0] > left - FAR) continue;
+            const mid = t[1] + 0.33 * t[2];
+            if (col.some((i) => Math.abs(mid - marks[i].y) <= 0.5 * t[2] + MARK / 2 + 1)) gutterLeft = Math.max(gutterLeft, end);
+        }
+        const g = left - gutterLeft;
+        if (g > 0 && g < GUTTER) {
+            x = gutterLeft + g / 2;
+            const fit = col.some((i) => marks[i].badge) ? (g / 2 - CLEAR) / 0.9 : g - 2 * CLEAR;
+            s = Math.max(MIN_S, Math.min(MARK, fit));
+        }
+        const byY = col.slice().sort((a, b) => (marks[b].y - marks[a].y) || (a - b));
+        let baseY = Infinity, k = 0;
+        for (const i of byY) {
+            if (Math.abs(marks[i].y - baseY) < 0.5 * s) k++;
+            else { baseY = marks[i].y; k = 0; }
+            out[i] = { x: x - k * 1.2 * s, s };
+        }
+    }
+    return out;
+}
+
+/** A mark's first line in its page's text (_wvRefsMarkLine): its baseline and type size,
+ *  where its letters start and end (PDF points). */
+export type RefsMarkLine = { base: number; size: number; x0: number; x1: number };
+
+/** Where the PRINTED baseline is in a strip of the page's picture (`lum`: one luminance
+ *  0-255 per pixel, `w` x `h`, row 0 at the top): the bottom edge of the line's body --
+ *  the run of rows holding at least half the ink of the densest row, around it -- in rows
+ *  from the top, within a row (the steepest fall, below). Ink is what
+ *  differs from the strip's own background (its median), so a page drawn light on dark
+ *  reads the same. Null without ink. Pure: refs.spec.js "B2: the printed baseline". */
+export function refsInkBaseline(lum: ArrayLike<number>, w: number, h: number): number | null {
+    if (!(w > 0 && h > 0) || lum.length < w * h) return null;
+    const hist = new Array(256).fill(0);
+    for (let i = 0; i < w * h; i++) hist[Math.max(0, Math.min(255, Math.round(lum[i])))]++;
+    let bg = 0;
+    for (let acc = 0; bg < 256; bg++) { acc += hist[bg]; if (acc * 2 >= w * h) break; }
+    const dens: number[] = [];
+    for (let r = 0; r < h; r++) {
+        let s = 0;
+        for (let c = 0; c < w; c++) s += Math.min(1, Math.abs(lum[r * w + c] - bg) / 128);
+        dens.push(s / w);
+    }
+    let peak = 0;
+    for (let r = 1; r < h; r++) if (dens[r] > dens[peak]) peak = r;
+    if (!(dens[peak] > 0.02)) return null;
+    let top = peak, bot = peak;
+    while (top > 0 && dens[top - 1] >= 0.5 * dens[peak]) top--;
+    while (bot < h - 1 && dens[bot + 1] >= 0.5 * dens[peak]) bot++;
+    // The steepest fall of the ink at the body's bottom, between two rows, its place
+    // within a row from its neighbours (a parabola): unlike a threshold, it does not
+    // slide down with the descenders and commas under the line. Simulated on Franz
+    // p.1080 against an 8-pixels-per-point reading, median error at 1.67, 2, 2.5 and 4
+    // pixels per point -0.04, -0.03, -0.22, +0.01 point (a fixed share of the body's
+    // ink read 0.2 to 0.3 point low); at 1.33 (100 %, one pixel per CSS pixel) -0.74.
+    let best = -1, g0 = -Infinity;
+    for (let r = Math.max(top, bot - 2); r < Math.min(h - 1, bot + 3); r++) {
+        const g = dens[r] - dens[r + 1];
+        if (g > g0) { g0 = g; best = r; }
+    }
+    if (best < 0) return bot + 1;
+    const gm = best >= 1 ? dens[best - 1] - dens[best] : 0;
+    const gp = best + 2 < h ? dens[best + 1] - dens[best + 2] : 0;
+    const den = gm - 2 * g0 + gp;
+    const off = den < 0 ? (0.5 * (gm - gp)) / den : 0;
+    return best + 1 + Math.max(-0.5, Math.min(0.5, off));
+}
+
+/** How far each mark of a page goes up (PDF points) to sit on its PRINTED letters, from
+ *  `d`: each first line's printed baseline minus its text's baseline (refsInkBaseline,
+ *  null where none was read), `size` its type size. A scan's hidden text (OCR) can sit
+ *  off the print: on Franz 1959 (J. Acoust. Soc. Am. 31, 1080) its baselines lie 1.4 to
+ *  2.2 points under the printed ones, every line, both columns -- each dot 2 points under
+ *  its letters' middle (MJT 2026-11-29, "circles vertically centred on their first line's
+ *  letters (some look slightly low)"). A page's lines must agree before anything moves:
+ *  their median at least 0.4 point off (a page whose text is its print reads 0 within a
+ *  pixel's rounding) and at most 0.35 x the type size (more is another line's ink), half
+ *  of them or more within 0.75 point of it. Then each line takes its own reading when it
+ *  is that close to the median, else the median. All 0 otherwise. Pure: refs.spec.js
+ *  "B2: the printed baseline". */
+export function refsInkShifts(d: Array<number | null>, size: number[]): number[] {
+    const zero = d.map(() => 0);
+    const got = d.filter((v): v is number => v != null && Number.isFinite(v)).sort((a, b) => a - b);
+    if (!got.length) return zero;
+    const med = got.length % 2 ? got[(got.length - 1) / 2] : (got[got.length / 2 - 1] + got[got.length / 2]) / 2;
+    const sz = size.filter((v) => v > 0).sort((a, b) => a - b);
+    const s = sz.length ? sz[Math.floor(sz.length / 2)] : 0;
+    if (Math.abs(med) < 0.4 || !(s > 0) || Math.abs(med) > 0.35 * s) return zero;
+    if (got.filter((v) => Math.abs(v - med) <= 0.75).length * 2 < got.length) return zero;
+    return d.map((v) => (v != null && Number.isFinite(v) && Math.abs(v - med) <= 0.75 ? v : med));
+}
+
+/** Each page's printed-baseline readings (refsInkShifts' `d`), by its lines
+ *  (refsInkKey): a page is read off its picture once; a draw again (a list changed, a
+ *  view resized) places its marks at once. Keyed by the document, so it goes with it. */
+const pageInkCache: WeakMap<any, Map<number, Map<string, number | null>>> = new WeakMap();
+const refsInkKey = (l: RefsMarkLine) => l.base.toFixed(2) + ":" + l.x0.toFixed(1);
 
 /** The names of the libraries holding copies `libIDs` (best copy first, each
  *  once), as the UI language writes a list ("My Library and Dome Over"). The
@@ -1466,7 +2339,7 @@ function drawMark(doc: any, mark: any, kind: RefsMarkKind, svgAttrs: Record<stri
 class _RefsMixin {
     [k: string]: any;
 
-    /** The feature's switch (Settings: Links & Relations -> References in your library). */
+    /** The feature's switch (Settings: Links and Relations -> References in your library). */
     _wvRefsOn(): boolean {
         try { return !!this._wvPref("enableReferences"); } catch (e) { return false; }
     }
@@ -1479,26 +2352,29 @@ class _RefsMixin {
         const self: any = this;
         if (self._wvRefsIx) return Promise.resolve(self._wvRefsIx);
         if (self._wvRefsIxBuilding) return self._wvRefsIxBuilding;
-        self._wvRefsIxBuilding = (async () => {
+        // A build that References' switch-off overtook (_wvRefsRelease) is never published.
+        const gen = self._wvRefsIxGen || 0;
+        const p: Promise<WvRefIndex | null> = (async () => {
             const t0 = Date.now();
             try {
                 await Zotero.Schema.schemaUpdatePromise;
-                if (self._wvDestroyed) return null;
+                if (self._wvDestroyed || (self._wvRefsIxGen || 0) !== gen) return null;
                 const ix = wvRefIndexNew();
                 // The observer first: a change landing during the build is
                 // queued and re-read once the index is there.
                 this._wvRefsWireNotifier();
                 const n = await this._wvRefsLoad(ix, null);
-                if (self._wvDestroyed) return null;
+                if (self._wvDestroyed || (self._wvRefsIxGen || 0) !== gen) return null;
                 self._wvRefsIx = ix;
                 Zotero.debug("[Weavero] references index: " + n + " items in " + (Date.now() - t0) + " ms");
                 this._wvRefsFlushSoon();
                 return ix;
             }
             catch (e) { Zotero.debug("[Weavero] references index err: " + e); return null; }
-            finally { self._wvRefsIxBuilding = null; }
+            finally { if (self._wvRefsIxBuilding === p) self._wvRefsIxBuilding = null; }
         })();
-        return self._wvRefsIxBuilding;
+        self._wvRefsIxBuilding = p;
+        return p;
     }
 
     /** The index if it is built, else null (and its build started when the feature is on). */
@@ -1510,8 +2386,11 @@ class _RefsMixin {
     }
 
     /** Read the regular items `ids` (null: every one) of every library that
-     *  is not a feed into `ix`, in passes that yield. Returns the count. */
-    async _wvRefsLoad(ix: WvRefIndex, ids: number[] | null): Promise<number> {
+     *  is not a feed into `ix`, in passes that yield. Returns the count.
+     *  `upd` (with `ids`): each of `ids` updated in place -- put when its record
+     *  changed, dropped when the database no longer has it as a regular item --
+     *  and `upd.changed` counts those that changed (wvRefIndexUpdate). */
+    async _wvRefsLoad(ix: WvRefIndex, ids: number[] | null, upd?: { changed: number }): Promise<number> {
         const self: any = this;
         if (ids === null) {
             // The whole library in slices, a yield between: one pass over every row of
@@ -1548,14 +2427,19 @@ class _RefsMixin {
         }
         const recs = await this._wvRefsRead(ids);
         if (self._wvDestroyed) return 0;
+        if (upd) {
+            for (const id of ids) if (wvRefIndexUpdate(ix, id, recs.get(id) || null)) upd.changed++;
+            return recs.size;
+        }
         return this._wvRefsPut(ix, recs);
     }
 
     /** The index's fields of the regular items `ids` (null: every one; `range`: the
      *  ids from range[0] to range[1]), from the database: id -> { id, lib, itemType, title,
      *  DOI, url, extra, archiveID, date, originalDate, volume, pages, first, pdf }; the documents' attachment ->
-     *  parent ids go into the attachment map (_wvRefsAttMap) as they are read. */
-    async _wvRefsRead(ids: number[] | null, range?: [number, number]): Promise<Map<number, any>> {
+     *  parent ids go into the attachment map (_wvRefsAttMap) as they are read -- into
+     *  `attOut` instead when it is given (a re-read swaps them in itself, _wvRefsFlush). */
+    async _wvRefsRead(ids: number[] | null, range?: [number, number], attOut?: Map<number, number>): Promise<Map<number, any>> {
         const self: any = this;
         const F = Zotero.ItemFields;
         const fieldOf = new Map<number, string>();
@@ -1613,7 +2497,7 @@ class _RefsMixin {
                 if (r) r.first = String(row.getResultByIndex(1) || row.getResultByIndex(2) || "");
             } });
         if (self._wvDestroyed) return recs;
-        const att = this._wvRefsAttMap();
+        const att = attOut || this._wvRefsAttMap();
         const pIn = ids ? " AND a.parentItemID IN (" + ids.map(() => "?").join(",") + ")" : rg.length ? " AND a.parentItemID BETWEEN ? AND ?" : "";
         await Zotero.DB.queryAsync(
             "SELECT a.parentItemID, a.itemID FROM itemAttachments a JOIN items i ON i.itemID = a.itemID"
@@ -1659,6 +2543,66 @@ class _RefsMixin {
         return self._wvRefsAtt;
     }
 
+    /** Item `id` when its library's items are loaded, else null -- and that
+     *  library's items loaded, then every reader and section drawn again
+     *  (_wvRefsLibLoad). A group's items load on demand: until the group is
+     *  opened (no automatic sync, offline, a group left out of sync),
+     *  Zotero.Items.get THROWS for its ids (dataObjects.js UnloadedDataException),
+     *  and a reference held only there showed its dot while its buttons, its
+     *  card and its Cited by row did nothing (review 2026-12-02, refs-ui-4 /
+     *  refs-read-5 / upgrade-5 / citedby-6; guard test/refs.spec.js "a reference
+     *  held in a group whose items are not loaded").
+     *  `onUnloaded` is called when that is why the answer is null, before the
+     *  load is asked: a caller that draws less because of it knows from this
+     *  same read, not from a second Zotero.Items.get after the load started
+     *  (a load that marks the library loaded at once answers that one: Cited
+     *  by's Show more, 2026-12-04). */
+    _wvRefsItemNow(id: number, onUnloaded?: () => void): Zotero.Item | null {
+        try { return Zotero.Items.get(id) || null; }
+        catch (e) {
+            if (onUnloaded) { try { onUnloaded(); } catch (er) {} }
+            this._wvRefsLibLoad(id).catch(() => {});
+            return null;
+        }
+    }
+
+    /** Item `id`, its library's items loaded first when they are not. */
+    async _wvRefsItemLoad(id: number): Promise<Zotero.Item | null> {
+        try { return Zotero.Items.get(id) || null; } catch (e) {}
+        await this._wvRefsLibLoad(id);
+        try { return Zotero.Items.get(id) || null; } catch (e) { return null; }
+    }
+
+    /** The items of item `id`'s library loaded as Zotero loads them on demand
+     *  (Library.waitForDataLoad("item"), as reader.js and tabs.js do before using
+     *  an item): a READ of the database, nothing written. One load per library at a
+     *  time; when it is done, the marks and the sections are drawn again. */
+    _wvRefsLibLoad(id: number): Promise<void> {
+        const P = this as unknown as { _wvRefsLibLoads?: Map<number, Promise<void>> };
+        let libID = 0;
+        try { const lk = Zotero.Items.getLibraryAndKeyFromID(id) as { libraryID: number } | false; libID = lk ? lk.libraryID : 0; } catch (e) {}
+        if (!libID) return Promise.resolve();
+        const loads: Map<number, Promise<void>> = P._wvRefsLibLoads || (P._wvRefsLibLoads = new Map());
+        const had = loads.get(libID);
+        if (had !== undefined) return had;
+        const p = (async () => {
+            try {
+                const lib = Zotero.Libraries.get(libID) as unknown as { waitForDataLoad?: (type: string) => Promise<void> } | false;
+                if (lib && typeof lib.waitForDataLoad === "function") await lib.waitForDataLoad("item");
+            }
+            catch (e) { Zotero.debug("[Weavero] references: library " + libID + " not loaded: " + (e instanceof Error ? e.message : String(e as string))); return; }
+            const lp = wvLivePlugin();
+            if (!lp || lp._wvDestroyed) return;
+            try { lp._wvRefsRefreshAll(); } catch (e) {}
+            try { if (typeof lp._wvCbSecRefreshAll === "function") lp._wvCbSecRefreshAll(); } catch (e) {}
+            try { if (typeof lp._wvFdSecRefreshAll === "function") lp._wvFdSecRefreshAll(); } catch (e) {}
+        })();
+        loads.set(libID, p);
+        const done = () => { if (loads.get(libID) === p) loads.delete(libID); };
+        p.then(done, done);
+        return p;
+    }
+
     _wvRefsLinkedUrlMode(): number {
         try { const m = Zotero.Attachments.LINK_MODE_LINKED_URL; return typeof m === "number" ? m : 3; } catch (e) { return 3; }
     }
@@ -1679,14 +2623,15 @@ class _RefsMixin {
             }
             g._wvRefsObsVer = tag;
             g._wvRefsObsID = Zotero.Notifier.registerObserver({
-                notify: (event: string, type: string, ids: any[]) => {
+                notify: (event: string, type: string, ids: any[], extra?: unknown) => {
                     try {
                         const lp: any = wvLivePlugin();
-                        if (!lp || type !== "item" || lp._wvWireTag() !== tag) return;
-                        lp._wvRefsOnItems(event, ids || []);
+                        if (!lp || lp._wvWireTag() !== tag) return;
+                        if (type === "item") lp._wvRefsOnItems(event, ids || []);
+                        else if (type === "group") lp._wvRefsOnGroups(event, ids || [], extra);
                     } catch (e) {}
                 },
-            }, ["item"], "weavero-refs", 90);
+            }, ["item", "group"], "weavero-refs", 90);
         } catch (e) { Zotero.debug("[Weavero] references notifier err: " + e); }
     }
 
@@ -1699,23 +2644,62 @@ class _RefsMixin {
     }
 
     /** Queue the items an event names -- each one, its parent when it is an
-     *  attachment -- for a re-read. */
+     *  attachment -- for a re-read. An annotation or a note is not queued: the
+     *  index holds neither, and neither changes what it holds of the item they
+     *  hang on (refs-ui-1, 2026-12-02: each highlight re-read its PDF -- and
+     *  dropped that PDF's entry of the attachment map, its parent not queued). */
     _wvRefsOnItems(event: string, ids: any[]) {
         const self: any = this;
         if (!["add", "modify", "trash", "delete", "refresh", "move"].includes(event)) return;
+        // No index kept or being built (References switched off: _wvRefsRelease):
+        // nothing to keep current, nothing queued (upgrade-7). The index also serves
+        // People's "in your library" (people.ts), which builds it at need -- with
+        // its observer -- whatever References' switch says.
+        if (!self._wvRefsIx && !self._wvRefsIxBuilding) return;
         const q: Set<number> = self._wvRefsPending || (self._wvRefsPending = new Set());
         const att = this._wvRefsAttMap();
+        let n = 0;
         for (const raw of ids) {
             const id = typeof raw === "number" ? raw : parseInt(String(raw), 10);
             if (!Number.isFinite(id)) continue;
+            let it: Zotero.Item | false | null = null;
+            try { it = Zotero.Items.get(id); } catch (e) {}
+            try { if (it && ((it.isAnnotation && it.isAnnotation()) || (it.isNote && it.isNote()))) continue; } catch (e) {}
             q.add(id);
+            n++;
             if (att.has(id)) q.add(att.get(id));
-            try {
-                const it = Zotero.Items.get(id);
-                if (it && it.parentItemID) q.add(it.parentItemID);
-            } catch (e) {}
+            try { if (it && it.parentItemID) q.add(it.parentItemID); } catch (e) {}
         }
-        this._wvRefsFlushSoon();
+        if (n) this._wvRefsFlushSoon();
+    }
+
+    /** A group left or deleted: its items leave the index. Zotero erases a
+     *  group's library with no item event (library.js; group.js _finalizeErase
+     *  queues one 'delete' of type "group", its libraryID in the extra data), and
+     *  its references showed as in the library, their dots doing nothing, until a
+     *  restart (review 2026-12-02, refs-read-7). Read-only: nothing is written to
+     *  any library. Returns how many items left the index. */
+    _wvRefsOnGroups(event: string, ids: unknown[], extra: unknown): number {
+        const self: any = this;
+        if (event !== "delete") return 0;
+        const ex = (extra && typeof extra === "object" ? extra : {}) as Record<string, { libraryID?: unknown } | undefined>;
+        const ix: WvRefIndex | null = self._wvRefsIx || null;
+        const gone = new Set<number>();
+        for (const gid of ids) {
+            const d = typeof gid === "number" || typeof gid === "string" ? ex[gid] : undefined;
+            const lib = d && typeof d.libraryID === "number" ? d.libraryID : 0;
+            if (!lib) continue;
+            try { const loads = self._wvRefsLibLoads as Map<number, unknown> | undefined; if (loads) loads.delete(lib); } catch (e) {}
+            if (ix) for (const id of wvRefIndexDropLib(ix, lib)) gone.add(id);
+        }
+        if (!gone.size) return 0;
+        const att = this._wvRefsAttMap();
+        for (const [a, p] of Array.from(att)) { if (gone.has(p)) att.delete(a); }
+        const q: Set<number> | null = self._wvRefsPending || null;
+        if (q) for (const id of gone) q.delete(id);
+        void this._wvRefsRefreshAll();
+        try { if (typeof self._wvCbSecRefreshAll === "function") self._wvCbSecRefreshAll(); } catch (e) {}
+        return gone.size;
     }
 
     _wvRefsFlushSoon() {
@@ -1730,28 +2714,46 @@ class _RefsMixin {
         }, 400);
     }
 
-    /** Re-read the queued items: each is dropped, then put back when the
-     *  database still has it as a regular item. */
-    async _wvRefsFlush() {
+    /** Re-read the queued items: each is put in place when what the index holds
+     *  of it changed, dropped when the database no longer has it as a regular
+     *  item. Nothing changed (Zotero's "last read" save of a PDF, a child's
+     *  edit): nothing is redrawn and no reader's rows are matched again --
+     *  they are cached on `ix.seq` (refs-ui-1, 2026-12-02: every highlight with
+     *  ten PDFs open matched all ten lists again in one task). The new records and
+     *  attachment-map entries are all read first, 400 items a read, then swapped
+     *  in at once, in one task: a Cited by pass matching meanwhile sees the old
+     *  state or the new, never the queued items' PDFs gone from the attachment map
+     *  or half of a bulk edit (review 2026-12-02, citedby-10). Returns how many
+     *  items changed. */
+    async _wvRefsFlush(): Promise<number> {
         const self: any = this;
         const ix: WvRefIndex = self._wvRefsIx;
         const q: Set<number> = self._wvRefsPending;
-        if (!ix || !q || !q.size) return;
+        if (!ix || !q || !q.size) return 0;
         self._wvRefsPending = new Set();
         const ids = [...q];
+        const recs = new Map<number, WvRefItem>();
+        const attNew = new Map<number, number>();
+        for (let i = 0; i < ids.length; i += 400) {
+            const part = await this._wvRefsRead(ids.slice(i, i + 400), undefined, attNew);
+            if (self._wvDestroyed) return 0;
+            for (const [k, r] of part) recs.set(k, r as WvRefItem);
+        }
+        // The swap: no await from here on.
         const att = this._wvRefsAttMap();
         for (const [a, p] of [...att]) { if (q.has(p) || q.has(a)) att.delete(a); }
-        for (const id of ids) wvRefIndexDrop(ix, id);
-        for (let i = 0; i < ids.length; i += 400) {
-            await this._wvRefsLoad(ix, ids.slice(i, i + 400));
-            if (self._wvDestroyed) return;
-        }
-        ix.seq++;
+        for (const [a, p] of attNew) att.set(a, p);
+        let changed = 0;
+        for (const id of ids) if (wvRefIndexUpdate(ix, id, recs.get(id) || null)) changed++;
+        const upd = { changed };
+        if (!upd.changed) return 0;
         // The marks and the sections show what the index says now -- the Cited by
         // sections too: their rows are this index's records (cited-by.ts _wvCbWorksOf),
         // a paper put in the trash leaves them here.
-        this._wvRefsRefreshAll();
+        const drawn = this._wvRefsRefreshAll();
         try { if (typeof self._wvCbSecRefreshAll === "function") self._wvCbSecRefreshAll(); } catch (e) {}
+        await drawn;
+        return upd.changed;
     }
 
     // ---- a paper's reference list ---------------------------------------------
@@ -1778,20 +2780,15 @@ class _RefsMixin {
                 }
                 const rd = await wvSdtReader(id);
                 tlMark(reader, "sdt", { cache });
-                if (!rd || typeof rd.materialize !== "function") return [];
+                if (!rd || typeof rd.materialize !== "function") return refsFailedList(reader);
                 const s = await rd.materialize();
                 tlMark(reader, "mat");
-                // The walk in a task of its own: with the materialize, one block of a
-                // long document's read (the 214-page book: 85 + 174 ms, a 515-page
-                // workshop volume 141 + 156; work/refs-marks-speed-2026-11-21.md).
-                await wvSleep(0);
-                if ((this as any)._wvDestroyed) return [];
-                return this._wvRefsWalk(s, id);
+                return await this._wvRefsWalkLater(s, id);
             }
-            catch (e) { Zotero.debug("[Weavero] references: no structure data for " + id + ": " + e); return []; }
+            catch (e) { Zotero.debug("[Weavero] references: no structure data for " + id + ": " + (e instanceof Error ? e.message : String(e as string))); return refsFailedList(reader); }
         })();
         entryCache.set(id, p);
-        while (entryCache.size > ENTRY_CACHE) entryCache.delete(entryCache.keys().next().value);
+        refsTrim(entryCache);
         // A failed read is not kept: the next popup asks again.
         p.then((r) => { if (!r.length && entryCache.get(id) === p) entryCache.delete(id); }, () => entryCache.delete(id));
         return p;
@@ -1820,17 +2817,27 @@ class _RefsMixin {
             const path = PathUtils.join(Zotero.Attachments.getStorageDirectory(att).path, ".zotero-sdt-cache");
             if (!(await IOUtils.exists(path))) return null;
             if (!wvSdtModule()) return null;
-            const rd = await wvSdtOpen(await IOUtils.read(path));
+            const P = this as unknown as { _wvDestroyed?: boolean };
+            const bytes = await IOUtils.read(path);
+            // A task between the steps of a long book's read, as the reader side
+            // reads it: open, materialize and walk ran in one block here (162-594
+            // ms in the review's run; review 2026-12-02, refs-read-10).
+            await wvSleep(0);
+            if (P._wvDestroyed) return null;
+            const rd = await wvSdtOpen(bytes);
             if (!rd || !(await wvSdtVersionOk(rd))) return null;
             const md = await rd.getMetadata();
             if (!md || !md.processor || md.processor.type !== "pdf") return null;
             const hash = await att.attachmentHash;
             if (!hash || !md.source || md.source.hash !== hash) return null;
-            const entries = this._wvRefsWalk(await rd.materialize(), id);
+            await wvSleep(0);
+            if (P._wvDestroyed) return null;
+            const entries = await this._wvRefsWalkLater(await rd.materialize(), id);
+            if (P._wvDestroyed) return null;
             const p = Promise.resolve(entries);
             if (entries.length) {
                 entryCache.set(id, p);
-                while (entryCache.size > ENTRY_CACHE) entryCache.delete(entryCache.keys().next().value);
+                refsTrim(entryCache);
             }
             return entries;
         }
@@ -1879,7 +2886,7 @@ class _RefsMixin {
         const P: any = this;
         try {
             // A probe that ends after its window closed (_wvRefsLibProbe awaits)
-            // must not put the closed window back (_wvRefsLibForgetWindow).
+            // must not put the closed window back (_wvRefsReleaseWindow).
             if (!item || !win || win.closed) return null;
             const probes: Map<number, any> = P._wvRefsLibProbes || (P._wvRefsLibProbes = new Map());
             const got = probes.get(item.id);
@@ -1897,25 +2904,6 @@ class _RefsMixin {
             return ctx;
         } catch (e) {}
         return null;
-    }
-
-    /** A main window closes: its library panes' stand-in contexts go with it.
-     *  Each context names its window (`_window`), and the map outlives every
-     *  window, so a kept entry kept the closed window and its DOM
-     *  (test/reader-leak.spec.js, "plugin._wvRefsLibCtxs (in, in)", the
-     *  1.3.0-beta.3 gate fg3 on Zotero 10, 2026-12-06). Entries of any other
-     *  closed window go too. Called from _wvMainWindowTeardown (index.ts). */
-    _wvRefsLibForgetWindow(win: any): void {
-        const P: any = this;
-        try {
-            const ctxs: Map<number, any> | null = P._wvRefsLibCtxs || null;
-            if (!ctxs) return;
-            for (const [id, ctx] of Array.from(ctxs.entries())) {
-                let gone = true;
-                try { gone = !ctx || ctx._window === win || !ctx._window || !!ctx._window.closed; } catch (e) {}
-                if (gone) ctxs.delete(id);
-            }
-        } catch (e) {}
     }
 
     async _wvRefsLibProbe(item: any, win: any): Promise<void> {
@@ -1963,8 +2951,10 @@ class _RefsMixin {
             else if (kind === "ft" && ftList && now !== ftList && (!now || !now.length || ftLists.has(now))) {
                 this._wvRefsForget(found);
                 m.delete(found); m.set(found, ftList);
-                while (m.size > ENTRY_CACHE) m.delete(m.keys().next().value);
+                refsTrim(m);
                 swapped = true;
+                // citefind (modules/cite-zones.ts): a reader of it composes its pages again.
+                this._wvCzRefresh(found);
             }
         } catch (e) {}
         rec.att = found;
@@ -2010,6 +3000,19 @@ class _RefsMixin {
         } catch (e) { Zotero.debug("[Weavero] references recheck err: " + e); }
     }
 
+    /** _wvRefsWalk in a task of its own, after the materialize: with it, one
+     *  block of a long document's read (the 214-page book: 85 + 174 ms, a
+     *  515-page workshop volume 141 + 156; work/refs-marks-speed-2026-11-21.md).
+     *  The ONE way both sides walk a materialized structure -- the reader's
+     *  (_wvRefsEntries) and the library pane's (_wvRefsCachedEntries), which
+     *  walked in the materialize's task (review 2026-12-02, refs-read-10). [] once
+     *  the instance is destroyed. */
+    async _wvRefsWalkLater(s: unknown, attID?: number): Promise<WvRefsEntry[]> {
+        await wvSleep(0);
+        if ((this as unknown as { _wvDestroyed?: boolean })._wvDestroyed) return [];
+        return this._wvRefsWalk(s, attID);
+    }
+
     /** The entries of a materialized structure, with their boxes
      *  (lib/ref-list.ts): the blocks Zotero flagged `reference`, else a
      *  numbered list it did not flag (paper 02 of the test library, Physical
@@ -2023,8 +3026,14 @@ class _RefsMixin {
             const top = att && att.parentItem;
             if (top) title = String(top.getField("title") || "");
         } catch (e) {}
-        const r = wvRefList(s, { title });
+        // With each entry's places in the paper (lib/ref-cites.ts, from Zotero's backRefs:
+        // the References section's "cited N times", the menu's "Cited on p."): this paper's
+        // list only -- Cited by's reads of every PDF call wvRefList without them.
+        const r = wvRefList(s, { title, cites: true });
         if (r.how === "detected") Zotero.debug("[Weavero] references: Zotero flagged no entry; a numbered list of " + r.entries.length + " read instead");
+        // citefind (modules/cite-zones.ts, plan section 4): the document's captions and equation
+        // numbers, every page's, kept with the list for the references no link covers.
+        if (r.entries.length) this._wvCzSetDocTargets(r.entries, s);
         return r.entries;
     }
 
@@ -2172,7 +3181,9 @@ class _RefsMixin {
             // the library pane too (citations.6).
             const had: WvRefsEntry[] | undefined = P._wvRefsEntriesNow && P._wvRefsEntriesNow.get(id);
             const ftHad = !!had && ftLists.has(had) && !reader.wvLib;
-            if ((was === undefined || was === stamp) && !ftHad) {
+            // A failed read's empty list: read again (refs-ui-5, refsFailedRetry).
+            const retry = refsFailedRetry(had, reader);
+            if ((was === undefined || was === stamp) && !ftHad && !retry) {
                 const now: WvRefsEntry[] | undefined = had;
                 if (now) {
                     if (was === undefined) fileStamps.set(id, stamp);
@@ -2190,13 +3201,19 @@ class _RefsMixin {
                 // The library's item pane reads the structure cache alone (_wvRefsCachedEntries),
                 // else, with none, the entries the Cited by index stored from the full text
                 // (_wvRefsStoredEntries, citations.6).
-                entries = reader.wvLib ? ((await this._wvRefsCachedEntries(id)) || (await this._wvRefsStoredEntries(id)) || []) : await this._wvRefsEntries(id, reader);
+                // Neither in the library pane: a failed read, not an empty list (its
+                // structure cache unusable -- a page rotated or deleted earlier --
+                // with no stored list; a reader opened then reads it again, refs-ui-5).
+                entries = reader.wvLib ? ((await this._wvRefsCachedEntries(id)) || (await this._wvRefsStoredEntries(id)) || refsFailedList(reader)) : await this._wvRefsEntries(id, reader);
                 if (P._wvDestroyed) return false;
                 if (!P._wvRefsEntriesNow) P._wvRefsEntriesNow = new Map();
                 const m: Map<number, WvRefsEntry[]> = P._wvRefsEntriesNow;
                 m.delete(id); m.set(id, entries);
-                while (m.size > ENTRY_CACHE) m.delete(m.keys().next().value);
+                refsTrim(m);
                 tlMark(reader, "list", { entries: entries.length });
+                // citefind (modules/cite-zones.ts, plan 2.6): the list arrived after the pages
+                // were composed; they are composed again with Weavero's citations.
+                this._wvCzRefresh(id);
                 // A reader's structure in place of the full text's list: the library
                 // pane showing that list switches to this one.
                 if (ftHad) this._wvRefsLibRecheck(id);
@@ -2246,6 +3263,8 @@ class _RefsMixin {
         try { if (P._wvRefsEntriesNow) P._wvRefsEntriesNow.delete(attID); } catch (e) {}
         try { if (P._wvRefsRowCache) P._wvRefsRowCache.delete(attID); } catch (e) {}
         fileStamps.delete(attID);
+        // citefind (critique B2): Weavero's citations of the forgotten list go from its pages.
+        try { this._wvCzRefresh(attID); } catch (e) {}
     }
 
     /** Remove Built Data (sdt-build.ts _wvSbCleanRun): what was read from the
@@ -2268,6 +3287,26 @@ class _RefsMixin {
         P._wvRefsLibProbes = null;
         P._wvRefsLibCtxs = null;
         try { this._wvRefsSecRefreshFor(null); } catch (e) {}
+    }
+
+    /** Main window `win` closed (index.ts _wvMainWindowTeardown): the library
+     *  panes' stand-ins made for it go. Each names its window (`_window`) and
+     *  the map is plugin-wide, so an entry kept the closed window and its DOM
+     *  until a pane of another window asked for the same PDF (reader-leak.spec.js
+     *  on Zotero 10.0.8, the dev.114 gate, 2026-11-29). Entries of any other
+     *  closed window go too (1.3.0-beta.3's e2e192cc, the fg3 gate on Zotero 10,
+     *  2026-12-06). */
+    _wvRefsReleaseWindow(win: Window | null) {
+        try {
+            const ctxs: Map<number, { _window?: { closed?: boolean } | null }> | null = (this as { _wvRefsLibCtxs?: Map<number, { _window?: { closed?: boolean } | null }> | null })._wvRefsLibCtxs || null;
+            if (!ctxs || !win) return;
+            for (const [id, ctx] of Array.from(ctxs.entries())) {
+                let gone = true;
+                try { gone = !ctx || ctx._window === win || !ctx._window || !!ctx._window.closed; } catch (e) {}
+                if (gone) ctxs.delete(id);
+            }
+        }
+        catch (e) {}
     }
 
     // ---- the reader -------------------------------------------------------------
@@ -2349,8 +3388,19 @@ class _RefsMixin {
             try { wvClearTimeout(reader._wvRefsRmT); delete reader._wvRefsRmT; delete reader._wvRefsRm; } catch (e) {}
             try { wvClearTimeout(reader._wvRefsViewT); delete reader._wvRefsViewT; } catch (e) {}
             this._wvRefsMarksClear(reader);
+            (this as unknown as { _wvCpForget(r: unknown): void })._wvCpForget(reader);
             try { const sb = refsBeside.get(reader); if (sb && sb.t) wvClearTimeout(sb.t); refsBeside.delete(reader); } catch (e) {}
-            for (const v of this._wvRefsViews(reader)) { try { this._wvRefsBesideClearIn(v._iframeWindow.document); } catch (e) {} }
+            for (const v of this._wvRefsViews(reader)) {
+                try {
+                    const vdoc = v._iframeWindow.document;
+                    this._wvRefsBesideClearIn(vdoc);
+                    // The entry mark and its sheet live in the VIEW's page, which the
+                    // window sweep (_wvStripWindowChrome) never reaches: the sheet stayed
+                    // there after a disable (review 2026-12-02, refs-ui-10).
+                    this._wvRefsEntryMarkClear(vdoc);
+                    wvRemoveStyle(vdoc, ENTRYHL_STYLE_ID);
+                } catch (e) {}
+            }
             const doc = reader && reader._iframeWindow && reader._iframeWindow.document;
             if (!doc) return;
             for (const p of doc.querySelectorAll(".citation-popup") as any) {
@@ -2358,6 +3408,7 @@ class _RefsMixin {
             }
             for (const el of doc.querySelectorAll("." + CTL_CLASS + ", .wv-refs-row-mark, .wv-refs-pcard, .wv-refs-hcard")) el.remove();
             for (const row of doc.querySelectorAll(".reference-row")) this._wvRefsRowText(row, null);
+            for (const box of doc.querySelectorAll("[data-wv-refs-tab]")) refsTabOff(box);
             try { const s = refsHover.get(reader); if (s) { const w = doc.defaultView; if (s.showT) w.clearTimeout(s.showT); if (s.hideT) w.clearTimeout(s.hideT); refsHover.delete(reader); } } catch (e) {}
             wvRemoveStyle(doc, STYLE_ID);
             wvRemoveStyle(doc, CARD_STYLE_ID);
@@ -2397,7 +3448,11 @@ class _RefsMixin {
                 wvClearTimeout(reader._wvRefsViewT);
                 reader._wvRefsViewT = wvTimeout(() => {
                     const lp: any = wvLivePlugin();
-                    if (lp) lp._wvRefsViewsChanged(reader);
+                    if (!lp) return;
+                    // The views' own wiring first, whatever References' setting
+                    // (reader.ts _wvReaderViewsRewire; refs-ui-6).
+                    try { if (typeof lp._wvReaderViewsRewire === "function") lp._wvReaderViewsRewire(reader); } catch (e) {}
+                    lp._wvRefsViewsChanged(reader);
                 }, 300);
             } catch (e) {}
         }
@@ -2672,6 +3727,7 @@ class _RefsMixin {
         const clear = () => {
             if (old) old.remove();
             for (const m of Array.from(row.querySelectorAll(":scope > .wv-refs-row-mark")) as any[]) m.remove();
+            refsTabSync(row.parentElement);
         };
         if (!opts || (!hit && !web)) { clear(); return; }
         const canSplit = this._wvRefsCanSplit(reader);
@@ -2687,8 +3743,11 @@ class _RefsMixin {
         else if (hit.pdf) { acts.push("tab"); if (canSplit) acts.push("split"); acts.push("window", "copy"); }
         else acts.push("library", "copy");
         if (!acts.length) { clear(); return; }
-        const sig = (hit ? hit.ids.join(",") + "|" + (hit.pdf ? 1 : 0) + "|" + (hit.amb ? hit.amb.join(",") : "") : "web|" + (web!.url || "") + "|" + web!.text.length) + "|" + acts.join(",") + "|" + opts.view;
-        if (old && old.getAttribute("data-wv-refs-sig") === sig && (opts.smart || row.querySelector(":scope > .wv-refs-row-mark"))) return;
+        // Zotero opens the cited document in another application: New Tab and Split
+        // View greyed, saying why (refs-ui-3).
+        const ext = !!(hit && hit.pdf && wvRefsExternal(this._wvRefsItemNow(hit.ids[0])));
+        const sig = (hit ? hit.ids.join(",") + "|" + (hit.pdf ? 1 : 0) + "|" + (hit.amb ? hit.amb.join(",") : "") : wvRefWebKey(web!)) + "|" + acts.join(",") + "|" + opts.view + (ext ? "|x" : "");
+        if (old && old.getAttribute("data-wv-refs-sig") === sig && (opts.smart || row.querySelector(":scope > .wv-refs-row-mark"))) { P._wvOpenMarkIn(old); return; }
         clear();
         const doc = row.ownerDocument;
         const ctl = doc.createElement("span");
@@ -2726,23 +3785,37 @@ class _RefsMixin {
                 b.setAttribute("title", wvStr("weavero-menu-copy-as", null, "label"));
                 const icon = P._menuItemIconURL;
                 if (icon) { const im = wvHtmlEl(doc, "img", "wv-refs-btn-img", undefined, b); im.setAttribute("src", icon); im.setAttribute("alt", ""); }
+                // A menu button (DEC-23, MJT 2026-12-07, "Click + ▾, both"), the reader's own
+                // (read-aloud-annotation-popup.js MenuButton): the icon, then Zotero's 8-px chevron
+                // (reader res/icons/8/chevron-8.svg, drawn inline: the reader's page loads no
+                // chrome:// image); a press, Enter or Space drops the menu under it (`press`,
+                // `keys` below), never a hover. The keys reach it as every button of the row: Tab
+                // into the popup, the arrows along the buttons of every row (refsTabSync).
+                b.setAttribute("aria-haspopup", "menu");
+                b.setAttribute("aria-expanded", "false");
+                b.setAttribute("tabindex", "-1");
+                const chev = wvSvgEl(doc, "svg", { viewBox: "0 0 8 8", width: 8, height: 8, class: "wv-refs-btn-chev", "aria-hidden": "true" }, b);
+                wvSvgEl(doc, "path", { d: CHEVRON_8_D, class: "wv-fill" }, chev);
                 ctl.appendChild(b);
                 continue;
             }
+            b.setAttribute("tabindex", "-1");
             b.setAttribute("title", a === "web" ? this._wvRefsWebTip(reader, web!) : wvStr("weavero-refs-act-" + a, null, "title"));
+            if (ext && (a === "tab" || a === "split")) wvRefsMarkExternal(b);
+            // Its document open already: marked, its tooltip naming where the click goes
+            // (modules/open-state.ts); the row shows its controls while one is (CSS).
+            else if (!ext && hit && hit.pdf && (a === "tab" || a === "split" || a === "window")) P._wvOpenMark(b, a, hit.ids[0], reader.wvLib ? null : reader.tabID);
             const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", width: 16, height: 16 }, b);
             for (const [tagName, attrs] of (a === "library" ? libIcon(hit && hit.ids[0]) : ICONS[a]) || []) wvSvgEl(doc, tagName, attrs, svg);
             ctl.appendChild(b);
         }
         // FocusManager cancels presses in reader.html (src-ts.md): the press
         // itself acts. The handler resolves the live plugin when it fires.
-        const press = (ev: any) => {
+        // A press and Enter / Space on a focused button run the same act (`byKey`: no second-press
+        // close for Copy As -- its open menu takes the keys itself).
+        const run = (btn: Element | null, byKey: boolean) => {
             try {
-                if (ev.button !== 0) return;
-                const btn = ev.target && ev.target.closest ? ev.target.closest(".wv-refs-btn") : null;
-                ev.preventDefault();
-                ev.stopPropagation();
-                if (!btn) return;
+                if (!btn || wvRefsBtnOff(btn)) return;
                 const lp: any = wvLivePlugin();
                 if (!lp) return;
                 if (btn.getAttribute("data-wv-refs-act") === "web") {
@@ -2754,18 +3827,53 @@ class _RefsMixin {
                 }
                 const ids = String(ctl.getAttribute("data-wv-refs-ids") || "").split(",").map(Number).filter((x) => x > 0);
                 const act = String(btn.getAttribute("data-wv-refs-act"));
-                // Copy As: its choices at once (_wvRefsCopyAsMenu).
-                if (act === "copy") { lp._wvRefsHoverCardHide(reader, true); lp._wvRefsCopyAsMenu(reader, ids, btn); return; }
+                // Copy As: its choices at once (_wvRefsCopyAsMenu), the row's card kept beside the
+                // popup (DEC-23); a second press closes them -- the press that rolled the menu up
+                // included (refsMarkClosesMenu, as a margin mark's).
+                if (act === "copy") {
+                    if (!byKey) {
+                        refsMarkPressed(btn);
+                        if (refsMarkClosesMenu(btn, reader._window.document)) return;
+                    }
+                    lp._wvRefsCopyAsMenu(reader, ids, btn);
+                    return;
+                }
                 const p = lp._wvRefsAct(reader, act, ids, String(ctl.getAttribute("data-wv-refs-view")), btn);
                 if (p && typeof p.catch === "function") p.catch((e: any) => Zotero.debug("[Weavero] references act err: " + e));
             } catch (e) {}
         };
+        const press = (ev: any) => {
+            try {
+                if (ev.button !== 0) return;
+                const btn = ev.target && ev.target.closest ? ev.target.closest(".wv-refs-btn") : null;
+                ev.preventDefault();
+                ev.stopPropagation();
+                run(btn, false);
+            } catch (e) {}
+        };
         ctl.addEventListener("pointerdown", press, true);
+        // By keyboard, every button the reader's FocusManager reaches (refsTabSync): Enter or Space
+        // runs it, as a button's keys do; for Copy As that drops its menu (DEC-23 as amended, MJT
+        // 2026-12-07 "Enter/Space only"). Down and Right stay the FocusManager's steps between
+        // the buttons (focus-manager.js 147-153, which takes them first).
+        const keys = (ev: KeyboardEvent) => {
+            try {
+                if ((ev.key !== "Enter" && ev.key !== " ") || ev.altKey || ev.shiftKey || wvAccelAny(ev)) return;
+                const t = ev.target as Element | null;
+                const btn = t && t.closest ? t.closest(".wv-refs-btn") : null;
+                if (!btn) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                run(btn, true);
+            } catch (e) {}
+        };
+        ctl.addEventListener("keydown", keys);
         // React's own children stay after them: the controls are the row's first
         // child, the mark its second. No class on the row itself (React owns its
         // className): the row's indent keys on :has(> .wv-refs-row-mark).
         row.insertBefore(ctl, row.firstChild);
         if (mark) row.insertBefore(mark, ctl.nextSibling);
+        refsTabSync(row.parentElement);
     }
 
     /** A reference's card drawn in the reader's page (the citation popup's own row, or the
@@ -2773,7 +3881,7 @@ class _RefsMixin {
      *  out (the graphical abstract loads through the menu), "More" once laid out. */
     _wvRefsPageCard(reader: any, doc: any, hit: WvRefsHit, view: string): any {
         try {
-            const items = hit.ids.map((id: number) => { try { return Zotero.Items.get(id); } catch (e) { return null; } }).filter((x: any) => x);
+            const items = hit.ids.map((id: number) => this._wvRefsItemNow(id)).filter((x) => x);
             if (!items.length) return null;
             let citingLib: number | null = null;
             try { const a = Zotero.Items.get(reader.itemID); citingLib = a ? a.libraryID : null; } catch (e) {}
@@ -2830,7 +3938,8 @@ class _RefsMixin {
             if (refsHoverWired.has(row)) return;
             refsHoverWired.add(row);
             const win = row.ownerDocument.defaultView;
-            row.addEventListener("mouseenter", () => {
+            // MJT 2026-12-07 "Only on a real mouse move": armed by the first real move, not by an enter (lib/hover.ts).
+            wvOnRealHover(row, () => {
                 try {
                     const st = refsHoverOf(reader);
                     if (st.hideT) { win.clearTimeout(st.hideT); st.hideT = null; }
@@ -2860,6 +3969,8 @@ class _RefsMixin {
             const ctl = row.querySelector(":scope > ." + CTL_CLASS);
             const ids = ctl ? String(ctl.getAttribute("data-wv-refs-ids") || "").split(",").map(Number).filter((x: number) => x > 0) : [];
             const st = refsHoverOf(reader);
+            // A Copy As menu open from the popup: the card it was opened beside stays (DEC-23).
+            if (st.hold) return;
             if (!ids.length) { this._wvRefsHoverCardHide(reader, true); return; }
             const key = ids.join(",");
             if (st.card && st.card.isConnected && st.key === key) return;
@@ -2893,10 +4004,12 @@ class _RefsMixin {
     }
 
     /** The hover card away: at once (`now`), or after a moment the pointer may spend
-     *  crossing from the row into the card. */
+     *  crossing from the row into the card. Never while a row's Copy As menu is open
+     *  (`hold`, DEC-23): the pointer is in that menu, off the row and the card. */
     _wvRefsHoverCardHide(reader: any, now: boolean) {
         try {
             const st = refsHoverOf(reader);
+            if (st.hold) return;
             const card = st.card;
             if (!card) return;
             const win = card.ownerDocument && card.ownerDocument.defaultView;
@@ -2968,10 +4081,17 @@ class _RefsMixin {
     /** A mark's tooltip, ONE per kind on every surface -- the PDF's margin, the
      *  popup's rows, the References rows (MJT 2026-11-20): a dot says where the
      *  reference is and that a click opens its menu (weavero-refs-bibmark); the
-     *  grey ring, what a click opens online (weavero-refs-web-tip, the globe's
-     *  too). `entry`: the reference's entry, for the ring. */
+     *  grey ring in the PDF, that a click shows its card -- where it is cited when
+     *  the paper's places are known (weavero-refs-ring-tip; MJT 2026-12-03, ring
+     *  card: the link left it with the click that opened it). Elsewhere a ring does
+     *  not act and says where the reference is: the first line of the globe's own
+     *  tooltip (weavero-refs-web-tip), the same words. `entry`: the reference's
+     *  entry, for the ring. */
     _wvRefsMarkTip(reader: any, hit: WvRefsHit | null, entry: WvRefsEntry | null, selfDOIs?: string[], statusOnly?: boolean): string {
-        const tip = hit ? wvStr("weavero-refs-bibmark", this._wvRefsMarkArgs(hit), "title") : this._wvRefsWebTip(reader, entry || { text: "", rects: [] }, selfDOIs);
+        const ringEntry = entry || { text: "", rects: [] };
+        const tip = hit ? wvStr("weavero-refs-bibmark", this._wvRefsMarkArgs(hit), "title")
+            : statusOnly ? this._wvRefsWebTip(reader, ringEntry, selfDOIs)
+            : wvStr("weavero-refs-ring-tip", { places: Array.isArray(ringEntry.cites) && ringEntry.cites.length ? "yes" : "no" }, "title");
         // A mark that does not act (a popup row's, a References row's: the row's buttons
         // act there, MJT 2026-11-20) says where the reference is and no more: the
         // message's first line, every locale writing what a click does on a line of its
@@ -3005,26 +4125,6 @@ class _RefsMixin {
         return lines.length > 2 ? lines.join("\n") : "";
     }
 
-    /** A grey ring's tip in the PDF as lines (reader.ts _wvExtTipShow draws them
-     *  in the URL tip): weavero-refs-web-tip's lines, the one that is the link the
-     *  click opens marked to be drawn in the Weavero link colour (MJT 2026-11-20,
-     *  "Put the tooltip on different lines. Color the link in the same color as the
-     *  Weavero links"). Null when the ring's entry is not known. */
-    _wvRefsWebTipLines(reader: any, mark: any): Array<{ text: string; link?: boolean | string }> | null {
-        try {
-            const d = this._wvRefsDocRows(reader);
-            const row = d && d.rows.find((x: any) => String(x.i) === String(mark.getAttribute("data-wv-refs-entry")));
-            if (!row) return null;
-            const selfDOIs = this._wvRefsSelfDOIs(reader);
-            const own = wvRefWebOwnLink(row.entry.text, row.entry.url, selfDOIs);
-            // Fluent's isolation marks around the placeable go: the line compares to the URL.
-            const text = this._wvRefsWebTip(reader, row.entry, selfDOIs).replace(/[⁨⁩]/g, "");
-            // The link inside its line ("Click to open in your browser: <link>", MJT
-            // 2026-11-20, "Keep the link on the same line"): `link` names the part to colour.
-            return text.split("\n").filter((l: string) => l.trim()).map((l: string) => ({ text: l, link: own && l.indexOf(own.url) >= 0 ? own.url : undefined }));
-        } catch (e) { return null; }
-    }
-
     /** A mark's tooltip arguments (weavero-refs-bibmark):
      *  $where "other" with the badge's library and how many more hold a
      *  copy, else "here" with the best copy's library; $file, the kind of
@@ -3034,13 +4134,13 @@ class _RefsMixin {
     _wvRefsMarkArgs(hit: WvRefsHit): { pdf: string; file: string; where: string; library: string; others: number } {
         const b = this._wvRefsBadge(hit);
         let file = "pdf";
-        if (hit.pdf) { try { file = refsDocType(Zotero.Items.get(hit.ids[0])); } catch (e) {} }
+        if (hit.pdf) { try { file = refsDocType(this._wvRefsItemNow(hit.ids[0])); } catch (e) {} }
         // Away from the citing paper's library: every library holding a copy, named
         // ("Only in My Library and Dome Over"), not one name and a count.
         let library = b ? b.name : this._wvRefsLibName(hit.ids[0]);
         if (b) {
             const libs: number[] = [];
-            for (const id of hit.ids) { try { const it = Zotero.Items.get(id); if (it) libs.push(it.libraryID); } catch (e) {} }
+            for (const id of hit.ids) { try { const it = this._wvRefsItemNow(id); if (it) libs.push(it.libraryID); } catch (e) {} }
             library = refsLibNames(libs) || library;
         }
         return {
@@ -3052,13 +4152,13 @@ class _RefsMixin {
         };
     }
 
-    /** The main window (with tabs) `reader` is in, else Zotero's main window. */
+    /** The main window (with tabs) `reader` is in, else Zotero's main window: the
+     *  open-state mark's host too (open-where.ts _wvOpenActWin, one resolution). */
     _wvRefsHostWin(reader: any): any {
-        try {
-            const w = reader && reader._window;
-            if (w && w.Zotero_Tabs) return w;
-        } catch (e) {}
-        return Zotero.getMainWindow();
+        const P = this as unknown as { _wvOpenActWin(from?: unknown): unknown };
+        let w: unknown = null;
+        try { w = reader && reader._window; } catch (e) {}
+        try { return P._wvOpenActWin(w); } catch (e) { return Zotero.getMainWindow(); }
     }
 
     /** Close the citation popup of `reader`'s view `view` (Zotero's own path:
@@ -3075,7 +4175,8 @@ class _RefsMixin {
     async _wvRefsAct(reader: any, act: string, ids: number[], view: string, btn?: any): Promise<boolean> {
         const P: any = this;
         let item: any = null;
-        try { item = ids.length ? Zotero.Items.get(ids[0]) : null; } catch (e) { item = null; }
+        // Its library's items loaded first when they are not (refs-ui-4).
+        try { item = ids.length ? await this._wvRefsItemLoad(ids[0]) : null; } catch (e) { item = null; }
         if (!item) return false;
         if (act === "more") { this._wvRefsMenu(reader, ids, view, btn); return true; }
         this._wvRefsClosePopup(reader, view);
@@ -3091,6 +4192,10 @@ class _RefsMixin {
         if (act === "window") {
             const spec = await P._wvOpenSpecOf(item);
             if (!spec || spec.kind !== "reader") return this._wvRefsShowInLibrary(item, win);
+            // Open already: reached, another window first (modules/open-state.ts). Zotero's
+            // own Window goes to a LOADED tab only (xpcom/reader.js 3036-3051; an unloaded
+            // one is skipped under fileHandlers.js's allowDuplicate, 3024-3034).
+            if (!wvRefsExternal(spec.item) && await P._wvOpenReachFor(win, spec.item.id, "window")) return true;
             return !!(await P._wvOpenSpecWhere(win, spec, "window"));
         }
         if (act === "split") return this._wvRefsSplit(reader, item, btn);
@@ -3107,18 +4212,35 @@ class _RefsMixin {
         } catch (e) { Zotero.debug("[Weavero] references show err: " + e); return false; }
     }
 
-    /** The cited document in a tab of `win`, selected: an open one reused. */
+    /** The cited document in a tab of `win`, selected: an open one reached --
+     *  in this window first, else in another window (modules/open-state.ts; the
+     *  open-state design's question 1, "go there"), never a second copy. */
     async _wvRefsOpenTab(item: any, win: any): Promise<boolean> {
         const P: any = this;
         try {
             const spec = await P._wvOpenSpecOf(item);
             if (!spec || spec.kind !== "reader") return this._wvRefsShowInLibrary(item, win);
+            // Zotero opens this file in another application (its setting): no tab can
+            // show it -- opened there, as Zotero's own double-click does (fileHandlers.js
+            // open), not nothing (refs-ui-3 / citedby-7).
+            if (wvRefsExternal(spec.item)) return this._wvRefsOpenExternal(spec, win);
+            if (await P._wvOpenReachFor(win, spec.item.id, "tab")) return true;
             const r = await P._wvOpenTabFor(win, spec, null);
             if (!r) return false;
             win.Zotero_Tabs.select(r.id);
             try { if (win !== Services.focus.activeWindow) win.focus(); } catch (e) {}
             return true;
         } catch (e) { Zotero.debug("[Weavero] references tab err: " + e); return false; }
+    }
+
+    /** `spec`'s file opened as Zotero opens it -- its "Open PDFs using" application
+     *  (Zotero.FileHandlers.open; xpcom/fileHandlers.js). */
+    async _wvRefsOpenExternal(spec: { item: unknown; location?: unknown }, win: unknown): Promise<boolean> {
+        try {
+            const FH = (Zotero as unknown as { FileHandlers?: { open?: (item: unknown, params: object) => Promise<boolean> } }).FileHandlers;
+            if (!FH || typeof FH.open !== "function") return false;
+            return !!(await FH.open(spec.item, { location: spec.location || null, window: win }));
+        } catch (e) { Zotero.debug("[Weavero] references external open err: " + (e instanceof Error ? e.message : String(e as string))); return false; }
     }
 
     /** Split ("Open Beside This Paper"): the cited document beside the citing
@@ -3148,11 +4270,11 @@ class _RefsMixin {
     /** The reference's one menu, in the reader's own window under the button
      *  (or at the screen point `opts.at`): the card, then Show in Library and,
      *  with a PDF or EPUB, the open entries two by two (New Tab, Split View,
-     *  New Window) on it, then a row per other attachment and per note of the
+     *  New Window) on it, then a row per attachment and per note of the
      *  cited item (_wvRefsChildRow; each kind under its caption, refsMenuCaption;
-     *  in one submenu past CHILD_ROWS_MAX), then Copy As. `opens` is no longer read: every caller gets the open entries
+     *  "Show N More" past eight in a section, refsMenuMoreRows), then Copy As. `opens` is no longer read: every caller gets the open entries
      *  (2026-11-20). */
-    _wvRefsMenu(reader: any, ids: number[], view: string, btn: any, opts?: { opens?: boolean; at?: number[] }) {
+    _wvRefsMenu(reader: any, ids: number[], view: string, btn: any, opts?: { opens?: boolean; at?: number[]; entry?: WvRefsEntry | null }) {
         const P: any = this;
         try {
             const win: any = reader && reader._window;
@@ -3160,7 +4282,7 @@ class _RefsMixin {
             const doc = win.document;
             const old = doc.getElementById(MENU_ID);
             if (old) { try { old.hidePopup(); } catch (e) {} old.remove(); }
-            const items = ids.map((id) => { try { return Zotero.Items.get(id); } catch (e) { return null; } }).filter((x) => x);
+            const items = ids.map((id) => this._wvRefsItemNow(id)).filter((x) => x);
             if (!items.length) return;
             const best = items[0];
             const host = this._wvRefsHostWin(reader);
@@ -3235,7 +4357,8 @@ class _RefsMixin {
             // Library without one --, then Copy As. They stay the popup's own items, as
             // Firefox's navigation row (a menugroup of icon-only entries, CARD_CSS
             // .wv-refs-btn-row): Up and Down reach them, Left and Right move between them
-            // (refsGridKey), Copy As is a submenu (a popup of its own would close this menu).
+            // (refsGridKey). Copy As is a submenu -- one of this menu's own popups, so it never
+            // closes this menu -- made a menu button (DEC-23, refsCopyAsMenuButton).
             // Replaced the 2 x 2 grid of words (MJT 2026-11-22) and the Copy As row.
             const btnRow = doc.createXULElement("menugroup");
             btnRow.classList.add("wv-refs-btn-row");
@@ -3252,10 +4375,22 @@ class _RefsMixin {
                 const tip = wvStr("weavero-refs-act-" + a, null, "title");
                 mi.setAttribute("tooltiptext", tip);
                 mi.setAttribute("aria-label", tip);
-                if (!lib) opens.push(mi);
+                // Opened in another application (Zotero's setting): no tab can show it --
+                // New Tab and Split View greyed, saying why; New Window opens it there
+                // (refs-ui-3).
+                if ((a === "tab" || a === "split") && wvRefsExternal(gridAtt || best)) wvRefsMarkExternal(mi);
+                else if (!lib) opens.push(mi);
             }
             // Its file gone from the disk: the open buttons greyed out, as a row would be.
             if (gridAtt) refsMarkMissing(opens, gridAtt);
+            // Its document open already: each button marked, its tooltip naming where the
+            // click goes (modules/open-state.ts; kept up while the menu is open). Greyed
+            // buttons keep their own words (_wvOpenMarkEl); one opened in another
+            // application is never marked.
+            if (!wvRefsExternal(gridAtt || best)) {
+                const from = reader.wvLib ? this._wvRefsLibTabOf(host, btn) : reader.tabID;
+                for (const mi of opens) P._wvOpenMark(mi, mi.getAttribute("data-wv-refs-act"), gridAtt ? gridAtt.id : best.id, from);
+            }
             // Copy As, the items list's copies of the cited item (MJT 2026-11-20, "I would
             // like to get a Copy As, same as in the items list"): Citation, Bibliography,
             // Citation Key, Select Link (the former Copy Link), Open Link, Online Library
@@ -3265,7 +4400,7 @@ class _RefsMixin {
             const copyAs = doc.createXULElement("menu");
             copyAs.setAttribute("data-wv-refs-act", "copy-as");
             const copyIcon = P._menuItemIconURL;
-            if (copyIcon) { copyAs.classList.add("menu-iconic"); copyAs.setAttribute("image", copyIcon); }
+            if (copyIcon) { copyAs.classList.add("menu-iconic"); wvMenuImage(copyAs, copyIcon); }
             {
                 // Its words set here, NOT through a data-l10n-id: Fluent's translation of an
                 // element removes the localizable attributes its message lacks, so the
@@ -3278,9 +4413,12 @@ class _RefsMixin {
             }
             const copyPop = doc.createXULElement("menupopup");
             copyAs.appendChild(copyPop);
-            // popupshowing bubbles: only this submenu's own (src-ts.md).
+            // A menu button (DEC-23): opened by a click or a key only, under the button.
+            refsCopyAsMenuButton(copyAs, copyPop);
+            // popupshowing bubbles: only this submenu's own (src-ts.md); one the menu button
+            // refused (a hover) builds nothing.
             copyPop.addEventListener("popupshowing", (ev: any) => {
-                if (ev.target !== copyPop) return;
+                if (ev.target !== copyPop || ev.defaultPrevented) return;
                 try {
                     while (copyPop.firstChild) copyPop.firstChild.remove();
                     const lp: any = wvLivePlugin();
@@ -3289,62 +4427,64 @@ class _RefsMixin {
             });
             btnRow.appendChild(copyAs);
             pop.appendChild(btnRow);
-            // Left / Right between the buttons while the menu is up (refsGridKey): ONE
-            // listener per window, this menu's -- a menu replaced while open (a new one
-            // removes the old, refs.ts MENU_ID) may hear its popuphidden late or never.
-            {
-                const keyOf = "lazy:refs-grid-keys";
-                pop.addEventListener("popupshown", (e: any) => {
-                    if (e.target !== pop) return;
-                    const lp: any = wvLivePlugin();
-                    wvUnlisten(win, keyOf);
-                    if (lp) wvListen(win, keyOf, "keydown", refsGridKey(pop), true, lp._wvWireTag());
-                });
-                pop.addEventListener("popuphidden", (e: any) => {
-                    if (e.target !== pop) return;
-                    const cur = doc.getElementById(MENU_ID);
-                    if (!cur || cur === pop) wvUnlisten(win, keyOf);
-                });
-            }
+            refsWireGridKeys(win, pop);
+            // Where THIS paper cites the reference -- the entry the menu is opened from (a margin
+            // mark, a section row); not from the citation popup, which is at a citation already:
+            // a column beside the card (MJT 2026-12-02, plan row AC), else, with no card, the
+            // line "Cited on p. ..." at the menu's end (below).
+            const citeEntry = (opts && opts.entry) || this._wvRefsEntryOfEl(reader, btn);
+            const inColumn = !!card && this._wvRefsCardCites(doc, pop, reader, citeEntry, card, btnRow);
             // The cited item's own attachments and notes under Show in Library (MJT
             // 2026-11-24, on Carslaw & Jaeger's book, whose one attachment is a DjVu file:
             // "When the item cited in the reference has some attachment files or item notes,
             // I would like to get options to open them"; his pick, "Listed in the menu"): one
-            // row each, the items list's icon and the name, the grid's document left out --
-            // the grid opens it. More than CHILD_ROWS_MAX: one submenu holds them.
+            // row each, the items list's icon and the name. EVERY attachment (MJT 2026-12-02,
+            // "I should also be able to see all the attachments in the reference card"): the
+            // grid's document too, first when it is Zotero's best -- the order of Zotero's
+            // Attachments section (_wvRefsChildren) -- a submenu of the grid's entries like
+            // every document the reader shows.
             // Each kind under its caption (refsMenuCaption; MJT 2026-11-25): "Attachment(s)"
             // over the attachments, "Note(s)" over the notes. Two captions, not one
-            // "Attachments and Notes": the rows come as two blocks (_wvRefsChildren: the
-            // attachments, then the notes), as the item pane shows them in two sections, and
-            // each caption counts its own rows for its plural. The submenu holds no caption:
-            // its label names what it holds -- the captions' words when it holds one kind
-            // (with the note icon for notes alone), "Attachments and Notes" for both.
-            if (kids && kids.list.length) {
+            // "Attachments and Notes": the rows come as two blocks, as the item pane shows them
+            // in two sections, and each caption counts its section's rows for its plural.
+            // More than WV_REF_ROWS_CAP in a section: the first rows, then "Show N More"
+            // (refsMenuMoreRows), which shows the rest in place -- it replaced (2026-12-02) one
+            // "Attachments and Notes" submenu past five rows, which hid the rows a step away.
+            if (kids && (kids.atts.length || kids.notes.length)) {
                 wvMenuSeparator(doc, pop);
                 const dark = !!P._bmIsDark(win);
-                const rows = kids.list.map((it: any) => this._wvRefsChildRow(doc, reader, view, btn, it, dark, canSplit)).filter((x: any) => x);
-                const noteRows = rows.filter((r: any) => r.getAttribute("data-wv-refs-kind") === "note");
-                const attRows = rows.filter((r: any) => r.getAttribute("data-wv-refs-kind") !== "note");
-                if (rows.length > CHILD_ROWS_MAX) {
-                    const m = doc.createXULElement("menu");
-                    if (!noteRows.length) wvL10n(m, "weavero-menu-refs-attachments", { count: attRows.length });
-                    else if (!attRows.length) wvL10n(m, "weavero-menu-refs-notes", { count: noteRows.length });
-                    else wvL10n(m, "weavero-menu-refs-children");
-                    m.setAttribute("data-wv-refs-act", "children");
-                    m.classList.add("menu-iconic");
-                    m.setAttribute("image", "chrome://zotero/skin/16/universal/" + (attRows.length ? "attachment" : "note") + ".svg");
-                    const sub = doc.createXULElement("menupopup");
-                    m.appendChild(sub);
-                    for (const r of rows) sub.appendChild(r);
-                    pop.appendChild(m);
+                const rowsOf = (list: any[]) => list.map((it) => this._wvRefsChildRow(doc, reader, view, btn, it, dark, canSplit)).filter((x) => x);
+                const attRows = rowsOf(kids.atts);
+                const noteRows = rowsOf(kids.notes);
+                if (attRows.length) {
+                    pop.appendChild(refsMenuCaption(doc, "weavero-menu-refs-attachments", attRows.length));
+                    refsMenuMoreRows(doc, pop, attRows, "attachments");
                 }
-                else {
-                    if (attRows.length) pop.appendChild(refsMenuCaption(doc, "weavero-menu-refs-attachments", attRows.length));
-                    for (const r of attRows) pop.appendChild(r);
-                    if (noteRows.length) pop.appendChild(refsMenuCaption(doc, "weavero-menu-refs-notes", noteRows.length));
-                    for (const r of noteRows) pop.appendChild(r);
+                if (noteRows.length) {
+                    pop.appendChild(refsMenuCaption(doc, "weavero-menu-refs-notes", noteRows.length));
+                    refsMenuMoreRows(doc, pop, noteRows, "notes");
                 }
             }
+            // "Show N More" keeps the menu open (refsMenuMoreCommand): ONE window listener, this
+            // menu's, while it is up -- as the keys' above.
+            if (pop.querySelector(':scope > [data-wv-refs-act="more"]')) {
+                const keyMore = REFS_MORE_KEY;
+                pop.addEventListener("popupshown", (e: Event) => {
+                    if (e.target !== pop) return;
+                    const lp = wvLivePlugin();
+                    wvUnlisten(win, keyMore);
+                    if (lp) wvListen(win, keyMore, "command", refsMenuMoreCommand(pop), true, lp._wvWireTag());
+                });
+                pop.addEventListener("popuphidden", (e: Event) => {
+                    if (e.target !== pop) return;
+                    const cur = doc.getElementById(MENU_ID);
+                    if (!cur || cur === pop) wvUnlisten(win, keyMore);
+                });
+            }
+            // No card (the cited item is not a regular item): the places as the line "Cited on
+            // p. ...", last, under a separator, after the cited item's own entries, whose order
+            // and keys stay as they were.
+            if (!inColumn) this._wvRefsMenuCites(doc, pop, reader, citeEntry);
             this._wvRefsMenuOpen(doc, pop, btn, opts && opts.at);
         } catch (e) { Zotero.debug("[Weavero] references menu err: " + e); }
     }
@@ -3353,50 +4493,74 @@ class _RefsMixin {
      *  entries open -- the user's default file (attachments.ts _wvGetDefaultChild)
      *  when it is one, else the first in Zotero's best order (item.js
      *  getBestAttachments: a PDF first, then a file whose URL is the item's, then
-     *  the oldest; null without one: no grid); `list`, every other attachment in
-     *  the Attachments section's order (getAttachments), then the notes
-     *  (getNotes). Synchronous, from the item's loaded children: the menu is
-     *  built at once. Null when they are not loaded. */
-    _wvRefsChildren(item: any): { grid: any; list: any[] } | null {
+     *  one with another URL before one with none, then the oldest --
+     *  lib/ref-children.ts wvRefSqlEqRank; null without one: no grid); `atts`, EVERY attachment (MJT
+     *  2026-12-02, "I should also be able to see all the attachments in the
+     *  reference card"; the grid's had no row until then) in the Attachments
+     *  section's order -- the user's default first where the section puts it there
+     *  (a file always: Weavero's getBestAttachment; a link through
+     *  attachments.ts _wvDefPaneHoist), else Zotero's best, then
+     *  getAttachments' order (lib/ref-children.ts); `notes`, getNotes'.
+     *  Synchronous, from the item's loaded children: the menu is built at once.
+     *  Null when they are not loaded. */
+    _wvRefsChildren(item: any): { grid: any; atts: any[]; notes: any[] } | null {
         const P: any = this;
         try {
-            if (!item || !item.isRegularItem || !item.isRegularItem()) return { grid: null, list: [] };
-            const atts: any[] = item.getAttachments().map((id: number) => Zotero.Items.get(id)).filter((a: any) => a && !a.deleted);
-            const notes: any[] = item.getNotes().map((id: number) => Zotero.Items.get(id)).filter((n: any) => n && !n.deleted);
-            const docs = atts.filter((a: any) => refsReaderAtt(a) && DOC_TYPES.indexOf(a.attachmentContentType) >= 0);
-            let grid: any = null;
-            if (docs.length) {
-                let def: any = null;
-                try { def = typeof P._wvGetDefaultChild === "function" ? P._wvGetDefaultChild(item) : null; } catch (e) { def = null; }
-                grid = def ? docs.find((a: any) => a.id === def.id) || null : null;
-                if (!grid) {
-                    let url = "";
-                    try { url = String(item.getField("url") || ""); } catch (e) {}
-                    const key = (a: any): any[] => {
-                        let u = "";
-                        try { u = String(a.getField("url") || ""); } catch (e) {}
-                        return [a.attachmentContentType === "application/pdf" ? 0 : 1, url && u === url ? 0 : 1, String(a.dateAdded || ""), a.id];
-                    };
-                    grid = docs.slice().sort((a: any, b: any) => {
-                        const x = key(a), y = key(b);
-                        for (let i = 0; i < x.length; i++) { if (x[i] < y[i]) return -1; if (x[i] > y[i]) return 1; }
-                        return 0;
-                    })[0];
-                }
+            if (!item || !item.isRegularItem || !item.isRegularItem()) return { grid: null, atts: [], notes: [] };
+            const atts: any[] = (item.getAttachments() as number[]).map((id) => Zotero.Items.get(id)).filter((a) => a && !a.deleted);
+            const notes: any[] = (item.getNotes() as number[]).map((id) => Zotero.Items.get(id)).filter((n) => n && !n.deleted);
+            let def: { id: number } | null = null;
+            try { def = typeof P._wvGetDefaultChild === "function" ? P._wvGetDefaultChild(item) : null; } catch (e) { def = null; }
+            let url = "";
+            try { url = String(item.getField("url") || ""); } catch (e) {}
+            const keys: WvRefAttKey[] = atts.map((a) => {
+                let u = "";
+                try { u = String(a.getField("url") || ""); } catch (e) {}
+                return {
+                    id: a.id,
+                    linkedUrl: a.attachmentLinkMode === Zotero.Attachments.LINK_MODE_LINKED_URL,
+                    pdfRank: wvRefSqlEqRank(a.attachmentContentType, "application/pdf"),
+                    urlRank: wvRefSqlEqRank(u, url),
+                    dateAdded: String(a.dateAdded || ""),
+                };
+            });
+            const byID = new Map(atts.map((a) => [Number(a.id), a]));
+            const docIDs = atts.filter((a) => refsReaderAtt(a) && DOC_TYPES.indexOf(a.attachmentContentType) >= 0).map((a) => Number(a.id));
+            let gridID: number | null = null;
+            if (docIDs.length) {
+                gridID = def && docIDs.indexOf(def.id) >= 0 ? Number(def.id) : wvRefAttachmentOrder(keys.filter((k) => docIDs.indexOf(k.id) >= 0))[0];
             }
-            return { grid, list: atts.filter((a: any) => !grid || a.id !== grid.id).concat(notes) };
+            // The section's order, in its two steps. Zotero's: getBestAttachment() first --
+            // the user's default when it is a FILE, whatever the "default first" setting
+            // says (Weavero's getBestAttachment, attachments.ts), else Zotero's heuristic best
+            // -- then the rest (attachmentsBox.js _updateAttachmentIDs). Weavero's after it:
+            // the default of any kind moved to the front while that setting is on
+            // (_wvDefPaneHoist), so a default link has the best right behind it. Review
+            // 2026-12-02: an EPUB default with the setting off came second here, first in the
+            // section; a link default put the best last (run cards1202fixA).
+            let best: number | null = null;
+            let hoist: number | null = null;
+            try {
+                if (def && typeof P._wvIsFileAttachment === "function" && P._wvIsFileAttachment(def)) best = def.id;
+                if (def && Zotero.Prefs.get("weavero.defattSortFirstDefault") !== false) hoist = def.id;
+            }
+            catch (e) {}
+            const order = wvRefAttachmentOrder(keys, best, hoist);
+            return { grid: gridID == null ? null : byID.get(gridID) || null, atts: order.map((id) => byID.get(id)).filter((a) => a), notes };
         } catch (e) { return null; }
     }
 
     /** One row of the cited item's (_wvRefsChildren) in its menu: its icon as the
      *  items list draws it (refsItemIconURL), its name as the Attachments and Notes
      *  sections show it (the title; the file's name or the link where it has
-     *  none). A document the reader shows (a PDF, an EPUB, an HTML snapshot -- MJT
-     *  2026-11-24, "Should also work for snapshots") is a submenu of the grid's
-     *  entries on it -- New Tab, Split View where the grid has it, New Window --
-     *  through the same _wvRefsAct; anything else is an entry
-     *  (_wvRefsOpenChild). A file gone from the disk that Zotero cannot fetch is
-     *  greyed out (refsMarkMissing). Null for an item that is neither. */
+     *  none). Each is an entry a click opens (_wvRefsOpenChild). A document the
+     *  reader shows (a PDF, an EPUB, an HTML snapshot -- MJT 2026-11-24, "Should
+     *  also work for snapshots") is that entry in a row (`menugroup.wv-refs-att-row`)
+     *  with the card's open buttons on it at its end -- New Tab, Split View where
+     *  the card has it, New Window -- through the same _wvRefsAct, shown on hover
+     *  or with the highlight (MJT 2026-12-03; until then a submenu of the same
+     *  three). A file gone from the disk that Zotero cannot fetch is greyed out
+     *  (refsMarkMissing). Null for an item that is neither. */
     _wvRefsChildRow(doc: any, reader: any, view: string, btn: any, it: any, dark: boolean, canSplit: boolean): any {
         try {
             const isNote = !!(it.isNote && it.isNote());
@@ -3410,44 +4574,70 @@ class _RefsMixin {
             if (!label) { try { label = String(Zotero.ItemTypes.getLocalizedString(it.itemType) || ""); } catch (e) {} }
             const image = refsItemIconURL(it, dark);
             const attrs: { [k: string]: string } = { "data-wv-refs-act": "child", "data-wv-refs-child": String(it.id), "data-wv-refs-kind": kind };
-            let el: any;
-            if (kind === "reader") {
-                el = doc.createXULElement("menu");
-                el.setAttribute("label", label);
-                el.classList.add("menu-iconic");
-                el.setAttribute("image", image);
-                for (const k of Object.keys(attrs)) el.setAttribute(k, attrs[k]);
-                const sub = doc.createXULElement("menupopup");
-                el.appendChild(sub);
-                for (const a of canSplit ? ["tab", "split", "window"] : ["tab", "window"]) {
-                    wvMenuItem(doc, {
-                        l10n: { id: "weavero-menu-refs-open-short", args: { where: a, from: "here", library: "" } },
-                        attrs: { "data-wv-refs-act": a },
-                        image: refsActIconURI(a),
-                        onCommand: () => { const lp: any = wvLivePlugin(); return lp && lp._wvRefsAct(reader, a, [it.id], view, btn); },
-                    }, sub);
-                }
+            // Every row is an entry a click opens (_wvRefsOpenChild), as a row of Zotero's own
+            // Attachments section opens its file (attachmentRow.js: ZoteroPane.viewAttachment).
+            const el: any = wvMenuItem(doc, {
+                label,
+                image,
+                attrs,
+                onCommand: () => { const lp: any = wvLivePlugin(); return lp && lp._wvRefsOpenChild(reader, it.id, view); },
+            });
+            if (kind !== "reader") {
+                if (kind === "file") refsMarkMissing([el], it);
+                return el;
             }
-            else {
-                el = wvMenuItem(doc, {
-                    label,
-                    image,
-                    attrs,
-                    onCommand: () => { const lp: any = wvLivePlugin(); return lp && lp._wvRefsOpenChild(reader, it.id, view); },
-                });
+            // A document the reader shows: the row, then the card's own open buttons on that
+            // document at its end -- New Tab, Split View where the card has it, New Window: the
+            // same icons, tooltips and commands (_wvRefsAct) -- shown while the row is under the
+            // pointer or holds the menu's highlight, their room always kept (MJT 2026-12-03, "Ok"
+            // to the designer's report: "A click on a row should open the file. The same icon
+            // buttons as above appear at the row's end on hover or keyboard focus, in place of the
+            // chevron"; Zotero's row buttons, _mixins.scss, hidden until the row is active). They
+            // replace the row's submenu, whose entries were exactly these three. A menugroup of
+            // the popup's own entries, as the card's button row: Right / Left (and Tab) move
+            // along it, Up / Down from row to row (refsGridKey).
+            const row = doc.createXULElement("menugroup");
+            row.classList.add("wv-refs-att-row");
+            row.setAttribute("data-wv-refs-kind", kind);
+            row.appendChild(el);
+            const parts = [el];
+            // Opened in another application (Zotero's setting): New Tab and Split View greyed,
+            // saying why, as the card's (refs-ui-3) -- and kept out of refsMarkMissing, whose
+            // "the file is there" would enable them again (merge review 2026-12-04).
+            const ext = wvRefsExternal(it);
+            for (const a of canSplit ? ["tab", "split", "window"] : ["tab", "window"]) {
+                const b = wvMenuItem(doc, {
+                    cls: "wv-refs-att-btn",
+                    attrs: { "data-wv-refs-act": a, "data-wv-refs-child": String(it.id) },
+                    image: refsActIconURI(a),
+                    onCommand: () => { const lp: any = wvLivePlugin(); return lp && lp._wvRefsAct(reader, a, [it.id], view, btn); },
+                }, row);
+                const tip = wvStr("weavero-refs-act-" + a, null, "title");
+                b.setAttribute("tooltiptext", tip);
+                b.setAttribute("aria-label", tip);
+                if (ext && (a === "tab" || a === "split")) wvRefsMarkExternal(b);
+                else parts.push(b);
             }
-            if (kind === "reader" || kind === "file") refsMarkMissing([el], it);
-            return el;
+            refsMarkMissing(parts, it);
+            // This document open already: its buttons marked, their tooltips naming where
+            // the click goes (modules/open-state.ts); the row shows them while one is.
+            if (!ext) {
+                const from = reader.wvLib ? this._wvRefsLibTabOf(this._wvRefsHostWin(reader), btn) : reader.tabID;
+                for (const b of parts.slice(1)) this._wvOpenMark(b, b.getAttribute("data-wv-refs-act"), it.id, from);
+            }
+            return row;
         } catch (e) { Zotero.debug("[Weavero] references menu row err: " + e); return null; }
     }
 
-    /** A row of the cited item's that is not a document the reader shows: a note
-     *  in a note tab -- ZoteroPane.openNote with openInWindow false ONLY
-     *  (CLAUDE.md, hard invariant); a linked URL through the links' launcher
-     *  (url.ts _launchURL and its checks); any other file as Zotero opens an
-     *  attachment (ZoteroPane.viewAttachment: the system's application for a
-     *  DjVu, a Word file ..., a stored file downloaded first where file syncing
-     *  is on), after the links' check with no question (url.ts
+    /** A click on a row of the cited item's: a note in a note tab --
+     *  ZoteroPane.openNote with openInWindow false ONLY (CLAUDE.md, hard
+     *  invariant); a linked URL through the links' launcher (url.ts _launchURL
+     *  and its checks); a file as Zotero's Attachments section opens one
+     *  (ZoteroPane.viewAttachment: a PDF, EPUB or snapshot in Zotero's reader
+     *  -- since 2026-12-03 the row of such a document opens it too, its buttons
+     *  the other ways --, the system's application for a DjVu, a Word file ...,
+     *  a stored file downloaded first where file syncing is on), after the
+     *  links' check with no question (url.ts
      *  _wvMayOpenAttachment `askExternal: false`: a program refused). Nothing for
      *  a file gone from the disk that Zotero cannot fetch (refsFetchable).
      *  Weavero writes nothing. */
@@ -3472,6 +4662,10 @@ class _RefsMixin {
                 P._launchURL(url);
                 return true;
             }
+            // A document the reader shows, open already: reached wherever it is, this window
+            // first (modules/open-state.ts). Zotero's viewAttachment reaches a tab of this
+            // window only (xpcom/reader.js 3020-3021).
+            if (refsReaderAtt(it) && !wvRefsExternal(it) && await P._wvOpenReachFor(win, it.id, "tab")) return true;
             // Not on the disk: Zotero's own opening fetches it where it can.
             if ((!(await it.fileExists()) && !refsFetchable(it)) || P._wvDestroyed) return false;
             // The row names the file: it opens as Zotero's double-click opens it,
@@ -3489,10 +4683,20 @@ class _RefsMixin {
      *  reference menu (its grid, its rows): there already, or fetched first the
      *  way Zotero's own opening fetches it (zoteroPane.js viewAttachment: a stored
      *  file in a library with file syncing, Zotero.Sync.Runner.downloadFile, its
-     *  error shown by Zotero's alert). False when it cannot be had. Anything that
-     *  is not a file attachment (a regular item: a row's buttons) passes. */
+     *  error shown by Zotero's alert). False when it cannot be had. A regular item
+     *  (a row's buttons, a Cited by row) stands for the attachment it opens
+     *  (open-where.ts _wvOpenSpecOf: its best one): Zotero.Reader.open never
+     *  downloads, and Tab / Split / Window on a reference whose PDF was never
+     *  fetched opened a reader tab that never loaded (review 2026-12-02,
+     *  refs-ui-2; guard test/refs.spec.js "a missing file of a reference's
+     *  paper is fetched first"). Anything else passes. */
     async _wvRefsEnsureFile(att: any): Promise<boolean> {
         try {
+            if (att && att.isRegularItem && att.isRegularItem()) {
+                const spec = await (this as unknown as { _wvOpenSpecOf(i: unknown): Promise<{ kind: string; item?: unknown } | null> })._wvOpenSpecOf(att);
+                if (!spec || spec.kind !== "reader" || !spec.item || spec.item === att) return true;
+                att = spec.item;
+            }
             if (!att || !att.isAttachment || !att.isAttachment()) return true;
             if (att.attachmentLinkMode === Zotero.Attachments.LINK_MODE_LINKED_URL) return true;
             if (await att.fileExists()) return true;
@@ -3520,12 +4724,49 @@ class _RefsMixin {
             const doc = win.document;
             const old = doc.getElementById(MENU_ID);
             if (old) { try { old.hidePopup(); } catch (e) {} old.remove(); }
-            const best = ids.map((id) => { try { return Zotero.Items.get(id); } catch (e) { return null; } }).find((x) => x);
+            const best = ids.map((id) => this._wvRefsItemNow(id)).find((x) => x);
             if (!best) return;
             const pop = refsMenuPopup(doc, P._wvWireTag());
             pop.setAttribute("data-wv-refs-copyas", "true");
             if (P._wvBuildCopyAsSubmenu) P._wvBuildCopyAsSubmenu(doc, pop, () => best);
             if (!pop.firstElementChild) { refsMenuIdle(pop); return; }
+            // A menu button's state (DEC-23), and the row's card held beside the popup while the
+            // menu is up -- as Zotero's read-aloud popup holds its auto-hide while its MenuButton's
+            // menu is open (read-aloud-annotation-popup.js handleMenuClick). Closed, the card goes
+            // unless the pointer is back on the row or the card.
+            const isBtn = !!(btn && btn.getAttribute && btn.getAttribute("aria-haspopup") === "menu");
+            if (isBtn) btn.setAttribute("aria-expanded", "true");
+            const st = refsHoverOf(reader);
+            // The card held is the pressed row's (DEC-23 review, 2026-12-07): the hold kept whatever
+            // card was up -- another reference's when the pointer had just come from that row (its
+            // card stays until this row's 450-ms rest) or the keys pressed another row's button --
+            // beside a menu copying this one. A card up of another reference gives way to this
+            // row's; none up, none is made (nor by the rest timer, cleared). A previous opening's
+            // hold, its menu replaced above, is let go first: it would refuse both.
+            st.hold = 0;
+            const key = ids.join(",");
+            const row = btn && btn.closest ? btn.closest(".reference-row") : null;
+            try {
+                const rwin = row && row.ownerDocument && row.ownerDocument.defaultView;
+                if (rwin && st.showT) { rwin.clearTimeout(st.showT); st.showT = null; }
+                if (rwin && st.hideT && st.key === key) { rwin.clearTimeout(st.hideT); st.hideT = null; }
+                if (row && st.card && st.card.isConnected && st.key !== key) this._wvRefsHoverCardShow(reader, row);
+                if (st.card && st.key !== key) this._wvRefsHoverCardHide(reader, true);
+            } catch (e) {}
+            const hold = ++refsHoldSeq;
+            st.hold = hold;
+            pop.addEventListener("popuphidden", (e: Event) => {
+                if (e.target !== pop) return;
+                try { if (isBtn) btn.setAttribute("aria-expanded", "false"); } catch (er) {}
+                if (st.hold !== hold) return;
+                st.hold = 0;
+                try {
+                    const over = (el: Element | null) => { try { return !!el && el.isConnected && el.matches(":hover"); } catch (er) { return false; } };
+                    const row = btn && btn.closest ? btn.closest(".reference-row") : null;
+                    const lp = wvLivePlugin() as { _wvRefsHoverCardHide(r: unknown, now: boolean): void } | null;
+                    if (lp && st.card && !over(row) && !over(st.card)) lp._wvRefsHoverCardHide(reader, false);
+                } catch (er) {}
+            });
             this._wvRefsMenuOpen(doc, pop, btn);
         } catch (e) { Zotero.debug("[Weavero] references copy-as err: " + e); }
     }
@@ -3539,11 +4780,34 @@ class _RefsMixin {
         const host = wvPopupHost(doc);
         if (pop.parentNode !== host) host.appendChild(pop);
         // A card's "More" before the menu's first layout (refsCardMoreAhead).
-        try { const card = pop.querySelector(":scope > .wv-refs-card"); if (card) refsCardMoreAhead(pop, card); } catch (e) {}
+        try {
+            const card = pop.querySelector(":scope > .wv-refs-card, :scope > menugroup.wv-refs-top > menugroup.wv-refs-top-main > .wv-refs-card");
+            if (card) refsCardMoreAhead(pop, card);
+        } catch (e) {}
+        // Opened under a mark: a second click on it closes the menu (refsMarkClosesMenu).
+        const anchor = !at && btn && typeof btn === "object" ? btn : null;
+        const seq = ++menuSeq;
+        menuSeqOpen = seq;
+        if (anchor) menuByAnchor.set(anchor, { open: true, at: 0, seq });
         // Last of the opening's listeners: the builder's own popuphidden have run.
-        pop.addEventListener("popuphidden", (e: any) => { if (e.target === pop) { try { refsMenuIdle(pop); } catch (er) {} } });
+        pop.addEventListener("popuphidden", (e: any) => {
+            if (e.target !== pop) return;
+            if (menuSeqOpen === seq) menuSeqOpen = 0;
+            if (anchor) menuByAnchor.set(anchor, { open: false, at: Date.now(), seq });
+            try { refsMenuIdle(pop); } catch (er) {}
+        });
         // Gecko draws it and its submenus, never macOS (refsMenuNonNative).
         refsMenuNonNative(pop);
+        // Its icons drawn, not only their boxes (lib/menu.ts wvMenuIconsEager: Firefox 153's
+        // lazy menu icons left the button row an empty band, MJT 2026-12-02): now, and in each
+        // submenu as it fills (Copy As builds its entries at its own popupshowing, which has
+        // run when the event reaches this menu; it bubbles, so any submenu's comes here).
+        // Beside the window's pass (wvMenuIconsWire) on purpose: this one sits on the menu
+        // itself, so an ancestor that stops a popupshowing before the window (as the reader
+        // window's tab menu does, cac0b4e7) cannot leave this menu's icons lazy, and it takes
+        // every icon in it, set through wvMenuImage or not.
+        wvMenuIconsEager(pop);
+        pop.addEventListener("popupshowing", (e: Event) => { try { wvMenuIconsEager(e.target as ParentNode); } catch (er) {} });
         let x = 0, y = 0;
         if (at && at.length === 2) { x = Math.round(at[0]); y = Math.round(at[1]); }
         else {
@@ -3670,10 +4934,25 @@ class _RefsMixin {
                 let t = "";
                 try { t = String(img.getField("title") || ""); } catch (e) {}
                 box.setAttribute("title", wvStr("weavero-refs-card-image", { title: t }, "title"));
-                // Its room from the start (refsGaBoxSize), unless Zotero already
-                // knows the file is missing.
+                // Its room from the start (refsGaBoxSize), only for a file that is
+                // there: a box kept for a picture that never comes is an empty band,
+                // then a second resize when it goes (MJT 2026-12-02, "Why the empty
+                // space?"). One stat of the file, before the menu's first layout
+                // (src-ts-core.md, a XUL menu is sized by it): Zotero's cached answer
+                // (fileExistsCached) stays "there" for a file removed since. A STORED
+                // file only, in Zotero's own storage folder: a LINKED one may sit on a
+                // network share, where a stat on the main thread can hold the menu until
+                // the share's timeout -- for it, Zotero's cached answer, the box kept
+                // when it is unknown (a picture that then fails to load drops it,
+                // _wvRefsCardShown). Review 2026-12-02.
                 let gone = false;
-                try { gone = typeof img.fileExistsCached === "function" && img.fileExistsCached() === false; } catch (e) {}
+                try {
+                    if (img.attachmentLinkMode === Zotero.Attachments.LINK_MODE_LINKED_FILE) gone = img.fileExistsCached() === false;
+                    else {
+                        const path = img.getFilePath();
+                        gone = !path || !Zotero.File.pathToFile(path).exists();
+                    }
+                } catch (e) {}
                 if (gone) box.hidden = true;
                 else {
                     const [w, h] = refsGaBoxSize(img.id);
@@ -3904,8 +5183,9 @@ class _RefsMixin {
         webCache.clear();
     }
 
-    /** Open in Browser's tooltip, ONE message for the globe on a row and the grey
-     *  ring in the PDF, which do the same (MJT 2026-11-20, "I don't see why the
+    /** Open in Browser's tooltip, ONE message for the globe on a popup row and on a
+     *  References row (the grey ring in the PDF said the same until its click opened
+     *  its card, 2026-12-03: weavero-refs-ring-tip now; MJT 2026-11-20, "I don't see why the
      *  message and icon should be different", then "The globe is probably good
      *  to keep consistent with the icon in the item pane"): the link a click
      *  opens when the entry has one of its own ("does it make sense to show also
@@ -3957,8 +5237,9 @@ class _RefsMixin {
         return p;
     }
 
-    /** Open `entry` online (Zotero.launchURL), `btn` (a globe) showing that
-     *  it looks the reference up meanwhile. The target, or null. */
+    /** Open `entry` online (Zotero.launchURL), `btn` (a row's globe, or the grey ring
+     *  whose card's Open in Browser ran it) showing that it looks the reference up
+     *  meanwhile. The target, or null. */
     async _wvRefsWebOpen(reader: any, entry: WvRefsEntry, btn?: any): Promise<WvRefWebTarget | null> {
         if (!entry || !entry.text) return null;
         // A second press while the first one looks it up opens nothing more.
@@ -3978,9 +5259,9 @@ class _RefsMixin {
         catch (e) { Zotero.debug("[Weavero] references open in browser err: " + e); return null; }
         finally {
             if (btn) {
-                // Back to what it had -- none on the PDF's grey ring, whose words
-                // Weavero's URL tip draws: a lookup's title stayed there and showed
-                // beside that tip (MJT 2026-11-20, "Why 2 tooltips?").
+                // Back to what it had: the globe's title, the grey ring's own (its
+                // title since 2026-12-03); a lookup's title once stayed on the ring
+                // beside Weavero's URL tip (MJT 2026-11-20, "Why 2 tooltips?").
                 try {
                     btn.removeAttribute("data-wv-refs-busy");
                     if (tip != null) btn.setAttribute("title", tip);
@@ -3990,9 +5271,21 @@ class _RefsMixin {
         }
     }
 
-    /** The row menu of a reference in none of your libraries (a right-click
-     *  on its section row): Open in Browser. `anchor`: the row (its globe
-     *  shows the lookup), `at`: the screen point. */
+    /** The card of a reference in none of your libraries (MJT 2026-12-03, ring card: "Getting
+     *  to the link should not be done immediately on the first click. I will need to have a card
+     *  to be able to show the places where the reference is cited in the text"): the menu of a
+     *  work you have, with what there is to show. The grey ring in the PDF's margin opens it
+     *  (until then its click opened the browser at once), and so does a right-click on the
+     *  reference's References row (until then a menu of Open in Browser and a "Cited on p." line).
+     *  The reference as printed, under a ring in the item icon's place (_wvRefsWebCard); the
+     *  column of places beside it, the card's own (_wvRefsCardCites); under the edge-to-edge line,
+     *  Open in Browser, where it leads muted at its end -- the entry's own link without
+     *  "https://", else the lookup's words. No attachments, no open or Copy As buttons: nothing
+     *  of yours to act on. Nothing goes online before Open in Browser is chosen (its command,
+     *  _wvRefsWebOpen, the ring's former click, the ring or the row's globe showing the lookup).
+     *  Built whole before its first layout (src-ts-core.md, "A XUL MENU IS SIZED BY ITS FIRST
+     *  LAYOUT"): every word set here, none through Fluent's late translation. `anchor`: the ring,
+     *  or the row; `at`: a right-click's screen point. */
     _wvRefsWebMenu(reader: any, entry: WvRefsEntry, anchor: any, at?: number[]) {
         const P: any = this;
         try {
@@ -4002,18 +5295,56 @@ class _RefsMixin {
             const old = doc.getElementById(MENU_ID);
             if (old) { try { old.hidePopup(); } catch (e) {} old.remove(); }
             const pop = refsMenuPopup(doc, P._wvWireTag());
-            wvMenuItem(doc, {
-                l10n: { id: "weavero-menu-refs-web" },
+            wvInjectStyle(doc, CARD_STYLE_ID, CARD_CSS);
+            const card = this._wvRefsWebCard(doc, entry);
+            if (!card) { refsMenuIdle(pop); return; }
+            pop.appendChild(card);
+            if (!this._wvRefsCardCites(doc, pop, reader, entry, card, null)) refsCardTop(doc, pop, card, null);
+            wvMenuSeparator(doc, pop);
+            const own = wvRefWebOwnLink(entry.text, entry.url, this._wvRefsSelfDOIs(reader));
+            const isMark = !!(anchor && anchor.classList && anchor.classList.contains("wv-refs-bibmark"));
+            const mi = wvMenuItem(doc, {
+                label: wvStr("weavero-menu-refs-web", null, "label"),
                 attrs: { "data-wv-refs-act": "web" },
                 iconClass: "zotero-menuitem-view-online",   // the items list's View Online globe
                 onCommand: () => {
                     const lp: any = wvLivePlugin();
-                    const globe = anchor && anchor.querySelector ? anchor.querySelector('.wv-refs-btn[data-wv-refs-act="web"]') : null;
-                    return lp && lp._wvRefsWebOpen(reader, entry, globe);
+                    const busy = isMark ? anchor : (anchor && anchor.querySelector ? anchor.querySelector('.wv-refs-btn[data-wv-refs-act="web"]') : null);
+                    return lp && lp._wvRefsWebOpen(reader, entry, busy);
                 },
             }, pop);
+            // Where it leads, as a menu writes an entry's shortcut: muted, at its end.
+            mi.setAttribute("acceltext", own ? wvRefWebShownUrl(own.url) : wvStr("weavero-menu-refs-web-lookup", null, null));
+            if (own) mi.setAttribute("tooltiptext", own.url);
+            refsWireGridKeys(win, pop);
             this._wvRefsMenuOpen(doc, pop, anchor, at);
         } catch (e) { Zotero.debug("[Weavero] references web menu err: " + e); }
+    }
+
+    /** The grey ring's card (_wvRefsWebMenu) in `doc`: the ring where a work's card has its item
+     *  icon, the entry's number in bold, then the reference as the PDF prints it, without the
+     *  publisher's trailing link labels (lib/ref-web.ts wvRefWebCardText); under it, muted as
+     *  the library line of a work you have, "Not in your libraries". The card's box and type are
+     *  a work's card's (CARD_CSS). Null when the entry has no text. */
+    _wvRefsWebCard(doc: Document, entry: WvRefsEntry): HTMLElement | null {
+        try {
+            const { num, body } = wvRefWebCardText(entry.text, entry.label);
+            if (!num && !body) return null;
+            const card: HTMLElement = wvHtmlEl(doc, "div", "wv-refs-card");
+            card.setAttribute("data-wv-refs-web", "true");
+            const ref = wvHtmlEl(doc, "div", "wv-refs-card-ref", undefined, card);
+            const ring = wvHtmlEl(doc, "span", "wv-refs-card-type wv-refs-card-ring", undefined, ref);
+            drawMark(doc, ring, "web", {}, null);
+            const text = wvHtmlEl(doc, "div", "wv-refs-card-reftext", undefined, ref);
+            const line = wvHtmlEl(doc, "div", "wv-refs-card-webref", undefined, text);
+            if (num) {
+                wvHtmlEl(doc, "span", "wv-refs-card-num", num, line);
+                line.appendChild(doc.createTextNode(" "));
+            }
+            line.appendChild(doc.createTextNode(body));
+            wvHtmlEl(doc, "div", "wv-refs-card-lib", wvStr("weavero-refs-card-notlib", null, null), text);
+            return card;
+        } catch (e) { Zotero.debug("[Weavero] references web card err: " + ((e as Error | null)?.message ?? String(e as string))); return null; }
     }
 
     // ---- the paper's list, row by row (B2 marks, C section) -------------------
@@ -4074,7 +5405,7 @@ class _RefsMixin {
             const res = { rows, have: vis.filter((r) => r.hit).length, total: vis.length, ft: ftLists.has(entries) };
             tlMark(reader, "match", { have: res.have, total: res.total });
             cache.set(reader.itemID, { entries, seq, res });
-            while (cache.size > ENTRY_CACHE) cache.delete(cache.keys().next().value);
+            refsTrim(cache);
             return res;
         } catch (e) { Zotero.debug("[Weavero] references rows err: " + e); return null; }
     }
@@ -4082,13 +5413,21 @@ class _RefsMixin {
     /** A long list's rows built in short steps (BUILD_SLICE_MS of matching, then a
      *  yield), then what waits for them, a task each: the marks, the section. One build
      *  per paper at a time; a build overtaken by a change (another list read, the index
-     *  changed) drops its result and the next read starts another. */
+     *  changed) drops its result and ONE more build starts after it: a redraw asked
+     *  meanwhile got the running build back and queued nothing, so a cited paper added
+     *  during a book's build stayed grey until another change (review 2026-12-02,
+     *  refs-ui-8 / refs-read-6; guard test/refs.spec.js "a change during a long list's
+     *  build"). So does a change that lands once the rows are stored, while the build
+     *  waits to draw: it still counts as running then, and a redraw asked meanwhile
+     *  got it back too (2026-12-03). A finished build draws every open view of the
+     *  paper, not only the reader that started it. */
     _wvRefsDocRowsBuild(reader: any): Promise<void> {
         const P: any = this;
         const builds: Map<number, Promise<void>> = P._wvRefsRowBuilds || (P._wvRefsRowBuilds = new Map());
         const key = reader.itemID;
         const cur = builds.get(key);
         if (cur) return cur;
+        let again = false;
         const p: Promise<void> = Promise.resolve().then(async () => {
             try {
                 const ix: WvRefIndex = P._wvRefsIx;
@@ -4108,20 +5447,41 @@ class _RefsMixin {
                         t = Date.now();
                     }
                 }
-                if (P._wvDestroyed || P._wvRefsIx !== ix || ix.seq !== seq || !P._wvRefsEntriesNow || P._wvRefsEntriesNow.get(key) !== entries) return;
+                if (P._wvDestroyed) return;
+                const overtaken = () => P._wvRefsIx !== ix || ix.seq !== seq || !P._wvRefsEntriesNow || P._wvRefsEntriesNow.get(key) !== entries;
+                const canAgain = () => !!(P._wvRefsIx && P._wvRefsEntriesNow && P._wvRefsEntriesNow.get(key));
+                // Overtaken: the answers are the old index's or list's -- built again.
+                if (overtaken()) { again = canAgain(); return; }
                 this._wvRefsRowsSet(reader, entries, seq, hits);
                 await wvSleep(0);
-                const lp: any = wvLivePlugin();
+                const lp = wvLivePlugin();
                 if (!lp) return;
-                lp._wvRefsMarksDraw(reader);
+                // Every open view of this paper (a second tab or window of it): the
+                // rows are the paper's, cached per paper.
+                type WvRefsPaperReader = { itemID?: number; _wvRefsMO?: unknown; _iframeWindow?: unknown };
+                let same: WvRefsPaperReader[] = [];
+                try { same = ((Zotero.Reader as unknown as { _readers?: WvRefsPaperReader[] })._readers || []).filter((r) => r && r !== reader && r.itemID === key && r._wvRefsMO); } catch (e) {}
+                const all = [reader as WvRefsPaperReader].concat(same);
+                for (const r of all) { try { lp._wvRefsMarksDraw(r); } catch (e) {} }
                 await refsAfterNextPaint(reader._iframeWindow);
-                const l2: any = wvLivePlugin();
+                const l2 = wvLivePlugin();
                 if (!l2) return;
-                l2._wvRefsSecRefreshFor(reader);
-                l2._wvRefsBesideApply(reader);
+                for (const r of all) {
+                    try { l2._wvRefsSecRefreshFor(r); } catch (e) {}
+                    try { l2._wvRefsBesideApply(r); } catch (e) {}
+                }
+                // Overtaken while it waited to draw (above): nothing awaits from here to
+                // the end of this build.
+                if (overtaken()) again = canAgain();
             }
             catch (e) { Zotero.debug("[Weavero] references rows build err: " + e); }
-            finally { if (builds.get(key) === p) builds.delete(key); }
+            finally {
+                if (builds.get(key) === p) builds.delete(key);
+                if (again) {
+                    const lp = wvLivePlugin();
+                    if (lp && !lp._wvDestroyed) lp._wvRefsDocRowsBuild(reader).catch(() => {});
+                }
+            }
         });
         builds.set(key, p);
         return p;
@@ -4186,8 +5546,9 @@ class _RefsMixin {
      *  points under its top. A fixed 5 points sat low on small type: an RSC
      *  list's 7-point lines put each dot 1.4 points under the middle (MJT
      *  2026-11-20, "How is the horizontal alignment done between the circles
-     *  and the text?"). */
-    _wvRefsMarkAnchor(box0: number[], badge: boolean, text?: Array<[number, number, number]> | null): [number, number] {
+     *  and the text?"). The x is this box's own; a page's marks then take their
+     *  column's (refsMarkLanes, _wvRefsMarkLanes). */
+    _wvRefsMarkAnchor(box0: number[], badge: boolean, text?: RefsTextItem[] | null): [number, number] {
         const top0 = Math.max(box0[2], box0[4]), bot0 = Math.min(box0[2], box0[4]);
         const left = Math.min(box0[1], box0[3]), right = Math.max(box0[1], box0[3]);
         // One column for every dot, badge or not (MJT 2026-11-20: "I would like to
@@ -4203,18 +5564,121 @@ class _RefsMixin {
         // paper's entry: 19.3 points high, the dot 2 points under the letters'
         // middle) or reaches below the baseline (MJT 2026-11-20, "I would like to
         // get the vertical alignment on the text. It does not look correct").
-        if (text && text.length) {
-            const inBox = text.filter((t) => t[0] >= left - 2 && t[0] <= right && t[1] >= bot0 - 1 && t[1] <= top0 + 1 && t[2] > 0);
-            if (inBox.length) {
-                const maxS = Math.max(...inBox.map((t) => t[2]));
-                // The first line: the highest baseline at full size (not a superscript).
-                let first: [number, number, number] | null = null;
-                for (const t of inBox) if (t[2] >= 0.8 * maxS && (!first || t[1] > first[1])) first = t;
-                if (first) return [x, first[1] + 0.33 * first[2]];
-            }
-        }
+        // A scan's text may sit off its print: the page's picture moves the dot
+        // after (refsInkShifts, _wvRefsMarkInk).
+        const line = this._wvRefsMarkLine(box0, text);
+        if (line) return [x, line.base + 0.33 * line.size];
         const y = top0 - bot0 > 0 && top0 - bot0 <= 14 ? (top0 + bot0) / 2 : top0 - 5;
         return [x, y];
+    }
+
+    /** An entry's first line in its page's text (`text`, refsPageText): the highest
+     *  baseline at full size (not a superscript) among the items starting in its first
+     *  box, and where that line's items start and end. Null without the text. */
+    _wvRefsMarkLine(box0: number[], text?: RefsTextItem[] | null): RefsMarkLine | null {
+        if (!text || !text.length) return null;
+        const top0 = Math.max(box0[2], box0[4]), bot0 = Math.min(box0[2], box0[4]);
+        const left = Math.min(box0[1], box0[3]), right = Math.max(box0[1], box0[3]);
+        const inBox = text.filter((t) => t[0] >= left - 2 && t[0] <= right && t[1] >= bot0 - 1 && t[1] <= top0 + 1 && t[2] > 0);
+        if (!inBox.length) return null;
+        const maxS = Math.max(...inBox.map((t) => t[2]));
+        let first: RefsTextItem | null = null;
+        for (const t of inBox) if (t[2] >= 0.8 * maxS && (!first || t[1] > first[1])) first = t;
+        if (!first) return null;
+        const on = inBox.filter((t) => Math.abs(t[1] - first![1]) < 0.5);
+        const x0 = Math.min(...on.map((t) => t[0]));
+        const x1 = Math.max(...on.map((t) => (t[3] != null && t[3] > t[0] ? t[3] : t[0] + 0.5 * t[2])));
+        return { base: first[1], size: first[2], x0, x1 };
+    }
+
+    /** Each line's printed baseline minus its text's (PDF points; refsInkShifts' `d`),
+     *  read off the picture pdf.js drew of page view `pg` (its canvas, once the page is
+     *  FINISHED, renderingState 3): a strip of the first line from 0.3 x the size under
+     *  its text's baseline to 0.8 x it over, 160 points wide at most (refsInkBaseline).
+     *  Null while the page is not drawn (or turned: the strip's rows are not its lines).
+     *  The strip is copied into a canvas of Zotero's own window: read through the view's
+     *  Xray, a strip's pixels one by one took seconds (2026-11-29). */
+    _wvRefsMarkInk(pg: any, lines: Array<RefsMarkLine | null>): Array<number | null> | null {
+        try {
+            if (!pg || pg.renderingState !== 3 || !pg.viewport || !pg.div) return null;
+            const vp = pg.viewport;
+            if (((Number(vp.rotation) || 0) % 360) !== 0) return null;
+            const cv = pg.canvas || pg.div.querySelector(".canvasWrapper canvas");
+            if (!cv || !(cv.width > 0) || !(cv.height > 0) || !(vp.width > 0) || !(vp.height > 0)) return null;
+            const sx = cv.width / vp.width, sy = cv.height / vp.height;
+            const mw: any = Zotero.getMainWindow();
+            if (!mw) return null;
+            const own: any = wvHtmlEl(mw.document, "canvas");
+            const g: any = own.getContext("2d", { willReadFrequently: true });
+            return lines.map((l) => {
+                if (!l) return null;
+                try {
+                    const a = vp.convertToViewportPoint(l.x0, l.base + 0.8 * l.size);
+                    const b = vp.convertToViewportPoint(Math.min(l.x1, l.x0 + 160), l.base - 0.3 * l.size);
+                    const c0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) * sx)), c1 = Math.min(cv.width, Math.ceil(Math.max(a[0], b[0]) * sx));
+                    const r0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) * sy)), r1 = Math.min(cv.height, Math.ceil(Math.max(a[1], b[1]) * sy));
+                    const w = c1 - c0, h = r1 - r0;
+                    if (w < 4 || h < 4) return null;
+                    own.width = w; own.height = h;
+                    g.drawImage(cv, c0, r0, w, h, 0, 0, w, h);
+                    const px = g.getImageData(0, 0, w, h).data;
+                    const lum = new Float32Array(w * h);
+                    for (let i = 0; i < w * h; i++) lum[i] = 0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2];
+                    const row = refsInkBaseline(lum, w, h);
+                    if (row == null) return null;
+                    return vp.convertToPdfPoint(0, (r0 + row) / sy)[1] - l.base;
+                } catch (e) { return null; }
+            });
+        } catch (e) { return null; }
+    }
+
+    /** `fn` once page view `pg` is drawn (renderingState 3), until it says it is done
+     *  (true) or `layer` goes: looked at every 150 ms for 3 s, then again for 4.5 s
+     *  after each change in the page's elements (pdf.js puts its canvas and its text
+     *  layer there when it draws the page: a page scrolled to minutes later). */
+    _wvRefsInkWhenDrawn(layer: any, win: any, pg: any, fn: () => boolean) {
+        let obs: any = null, polling = false, over = false;
+        const stop = () => { over = true; try { if (obs) obs.disconnect(); } catch (e) {} };
+        const poll = (n: number) => {
+            if (over) return;
+            // A closed reader's layer is a dead object: reading it throws ("can't
+            // access dead object", 1.3.0-refsvc.3 on a closed tab, 2026-11-29).
+            let live = false;
+            try { live = !!layer.isConnected; } catch (e) {}
+            if (!live) { stop(); return; }
+            let ok = false;
+            try { ok = pg.renderingState === 3 && fn(); } catch (e) {}
+            if (ok) { stop(); return; }
+            polling = n > 0;
+            if (polling) wvTimeout(() => poll(n - 1), 150);
+        };
+        try {
+            obs = new win.MutationObserver(() => { if (!polling) poll(30); });
+            obs.observe(pg.div, wvCloneFor({ childList: true, subtree: true }, win));
+        } catch (e) {}
+        poll(20);
+    }
+
+    /** One page's marks in their lanes (refsMarkLanes), for the draw and the spec. */
+    _wvRefsMarkLanes(marks: Array<{ box0: number[]; y: number; badge?: boolean }>, text?: RefsTextItem[] | null): Array<{ x: number; s: number }> {
+        return refsMarkLanes(marks, text);
+    }
+
+    /** refsInkBaseline and refsInkShifts, for the spec ("B2: the printed baseline"). */
+    _wvRefsInkPure(): { baseline: typeof refsInkBaseline; shifts: typeof refsInkShifts } {
+        return { baseline: refsInkBaseline, shifts: refsInkShifts };
+    }
+
+    /** A mark at (x, y) PDF points on its page (`vp`, the page's viewport), `s`
+     *  points wide (refsMarkLanes): its place and size in page units times
+     *  pdf.js's `--scale-factor`, so a zoom moves and sizes it by CSS alone. */
+    _wvRefsMarkPut(m: any, vp: any, x: number, y: number, s: number) {
+        const sf = vp.scale || 1;
+        const q = vp.convertToViewportPoint(x, y);
+        m.style.left = "calc(" + (q[0] / sf) + "px * var(--scale-factor, 1))";
+        m.style.top = "calc(" + (q[1] / sf) + "px * var(--scale-factor, 1))";
+        if (s === 6) m.style.removeProperty("--wv-mark-s");
+        else m.style.setProperty("--wv-mark-s", String(Math.round(s * 100) / 100));
     }
 
     _wvRefsMarksDrawIn(reader: any, v: any, marks: any[], tries: number) {
@@ -4253,47 +5717,51 @@ class _RefsMixin {
             }
             return b;
         };
-        const placed: Array<{ m: any; box0: number[]; badge: boolean; pageIndex: number }> = [];
+        const placed: Array<{ m: any; box0: number[]; badge: boolean; pageIndex: number; y: number }> = [];
         const beside = this._wvRefsBesideEntries(reader);
         for (const r of marks) {
             const box0 = r.entry.rects[0];
             const pageIndex = box0[0];
             const pageView = pages[pageIndex];
             if (!pageView || !pageView.viewport) continue;
-            const vp = pageView.viewport;
-            const sf = vp.scale || 1;
             const badge = r.hit ? this._wvRefsBadge(r.hit) : null;
-            // Beside the first line: left of the entry's box, a little under
-            // its top; 3 points further left with a library badge, which
-            // reaches 6 points to the right of the mark's centre (MARKS_CSS),
-            // so it ends short of the entry's text.
+            // Beside the first line, a little under its box's top; the x is
+            // the column's, set below for the whole page (refsMarkLanes).
             const at = this._wvRefsMarkAnchor(box0, !!badge);
-            const p = vp.convertToViewportPoint(at[0], at[1]);
-            const ux = p[0] / sf, uy = p[1] / sf;
             const m = wvHtmlEl(doc, "span", "wv-refs-bibmark", undefined, boxOf(pageIndex));
             m.setAttribute("data-wv-refs-ids", r.hit ? r.hit.ids.join(",") : "");
             m.setAttribute("data-wv-refs-entry", String(r.i));
-            // A dot: its title tooltip (two lines). The grey ring: Weavero's URL tip
-            // draws its lines, the link coloured (reader.ts _wvExtTipShow,
-            // _wvRefsWebTipLines) -- no title, or the native one would show too; the
-            // same words as its label.
-            const tipText = this._wvRefsMarkTip(reader, r.hit, r.entry, selfDOIs);
-            if (r.hit) m.setAttribute("title", tipText);
-            else m.setAttribute("aria-label", tipText);
-            m.style.left = "calc(" + ux + "px * var(--scale-factor, 1))";
-            m.style.top = "calc(" + uy + "px * var(--scale-factor, 1))";
+            // Its title tooltip (two lines), the grey ring's too: its click opens its card
+            // now, and the link it opened at once until then has left its tooltip (MJT
+            // 2026-12-03) -- Weavero's URL tip drew it, coloured, until then.
+            m.setAttribute("title", this._wvRefsMarkTip(reader, r.hit, r.entry, selfDOIs));
             // Hidden until its page's text has placed it (below).
             m.setAttribute("data-wv-refs-wait", "");
             drawMark(doc, m, refsHitKind(r.hit), {}, badge, !!(r.hit && r.hit.amb));
             if (beside.has(r.i)) m.setAttribute("data-wv-refs-beside", "");
-            placed.push({ m, box0, badge: !!badge, pageIndex });
+            placed.push({ m, box0, badge: !!badge, pageIndex, y: at[1] });
+        }
+        // Each page's marks in their columns, from the boxes alone: where they
+        // show if the page's text never comes (the gutters need the text).
+        {
+            const pagesOf = new Map<number, typeof placed>();
+            for (const pm of placed) { const a = pagesOf.get(pm.pageIndex) || []; a.push(pm); pagesOf.set(pm.pageIndex, a); }
+            for (const [pi, list] of pagesOf) {
+                const vp = pages[pi].viewport;
+                const lanes = this._wvRefsMarkLanes(list);
+                list.forEach((pm, k) => this._wvRefsMarkPut(pm.m, vp, lanes[k].x, pm.y, lanes[k].s));
+            }
         }
         // A press on a mark is the mark's: pdf-view's own handlers (selection,
         // annotation tools) never see it; the click opens the menu (the view's
         // frame is not reader.html: no FocusManager there, as for the
         // annotation badges, reader.ts _processNoteAnnotationOverlays).
         const stop = (e: any) => { try { if (e.target && e.target.closest && e.target.closest(".wv-refs-bibmark")) { e.stopPropagation(); e.preventDefault(); } } catch (er) {} };
-        layer.addEventListener("pointerdown", stop, true);
+        layer.addEventListener("pointerdown", (e: PointerEvent) => {
+            // The press that closes a mark's menu: its click opens nothing (refsMarkPressed).
+            try { const t = e.target as Element | null; const mk = t && t.closest ? t.closest(".wv-refs-bibmark") : null; if (mk && e.button === 0) refsMarkPressed(mk); } catch (er) {}
+            stop(e);
+        }, true);
         layer.addEventListener("mousedown", stop, true);
         layer.addEventListener("click", (e: any) => {
             try {
@@ -4302,16 +5770,21 @@ class _RefsMixin {
                 e.stopPropagation(); e.preventDefault();
                 const lp: any = wvLivePlugin();
                 if (!lp) return;
-                // The grey ring: the reference online, at once (Open in Browser,
-                // _wvRefsWebOpen: its own link, a DOI, else a lookup).
+                // A second click on the mark closes its menu (refsMarkClosesMenu).
+                const rw = reader && reader._window;
+                if (rw && rw.document && refsMarkClosesMenu(m, rw.document)) return;
+                // The grey ring: its card, as a dot's menu -- the reference as printed, where the
+                // paper cites it, then Open in Browser, the only way online (MJT 2026-12-03,
+                // "Getting to the link should not be done immediately on the first click";
+                // until then the click opened the browser at once).
                 if (m.getAttribute("data-wv-refs-kind") === "web") {
                     const d = lp._wvRefsDocRows(reader);
                     const row = d && d.rows.find((x: any) => String(x.i) === m.getAttribute("data-wv-refs-entry"));
-                    if (row) { const p = lp._wvRefsWebOpen(reader, row.entry, m); if (p && typeof p.catch === "function") p.catch(() => {}); }
+                    if (row) lp._wvRefsWebMenu(reader, row.entry, m);
                     return;
                 }
                 const ids = String(m.getAttribute("data-wv-refs-ids") || "").split(",").map(Number).filter((x) => x > 0);
-                lp._wvRefsMenu(reader, ids, "none", m, { opens: true });
+                lp._wvRefsMenu(reader, ids, "none", m, { opens: true, entry: lp._wvRefsEntryOfEl(reader, m) });
             } catch (er) {}
         }, true);
         viewer.appendChild(layer);
@@ -4332,20 +5805,52 @@ class _RefsMixin {
             for (const pm of placed) { const a = byPage.get(pm.pageIndex) || []; a.push(pm); byPage.set(pm.pageIndex, a); }
             wvTimeout(() => { if (layer.isConnected) show(placed); }, MARK_TEXT_WAIT_MS);
             Promise.all(Array.from(byPage.entries()).map(([pi, list]) => refsPageText(app, pi).then((text) => {
+                let later = false;
                 try {
                     const lp: any = wvLivePlugin();
                     const pg = pages[pi];
                     const vp = pg && pg.viewport;
                     if (!lp || !layer.isConnected || !vp || !text.length) return;
-                    const sf = vp.scale || 1;
-                    for (const pm of list) {
-                        const at = lp._wvRefsMarkAnchor(pm.box0, pm.badge, text);
-                        const q = vp.convertToViewportPoint(at[0], at[1]);
-                        pm.m.style.left = "calc(" + (q[0] / sf) + "px * var(--scale-factor, 1))";
-                        pm.m.style.top = "calc(" + (q[1] / sf) + "px * var(--scale-factor, 1))";
-                    }
-                } catch (er) {}
-                finally { show(list); }
+                    // Each dot's height from its letters, then the page's lanes
+                    // (refsMarkLanes): its column's x, fitted into a narrow gutter.
+                    const lines: Array<RefsMarkLine | null> = list.map((pm) => lp._wvRefsMarkLine(pm.box0, text));
+                    const ys = list.map((pm) => lp._wvRefsMarkAnchor(pm.box0, pm.badge, text)[1]);
+                    const put = (d: Array<number | null> | null) => {
+                        const up = d ? refsInkShifts(d, lines.map((l) => (l ? l.size : 0))) : ys.map(() => 0);
+                        const ats = list.map((pm, k) => ({ box0: pm.box0, badge: pm.badge, y: ys[k] + (lines[k] ? up[k] : 0) }));
+                        const lanes = lp._wvRefsMarkLanes(ats, text);
+                        list.forEach((pm, k) => lp._wvRefsMarkPut(pm.m, vp, lanes[k].x, ats[k].y, lanes[k].s));
+                    };
+                    // ... and on its PRINTED letters: a scan's hidden text can sit off
+                    // its print (refsInkShifts, MJT 2026-11-29). Read off the page's
+                    // picture once it is drawn; until then the dot waits, hidden, as for
+                    // the text (MARK_TEXT_WAIT_MS shows it where the text put it), and
+                    // moves when the page is drawn -- a page not drawn shows nothing
+                    // around it. `data-wv-refs-ink` on the page's box says it is read.
+                    const pdfDoc = Cu().waiveXrays(app).pdfDocument;
+                    let byDoc = pdfDoc ? pageInkCache.get(pdfDoc) : undefined;
+                    if (pdfDoc && !byDoc) { byDoc = new Map(); pageInkCache.set(pdfDoc, byDoc); }
+                    const known = byDoc && byDoc.get(pi);
+                    const done = (d: Array<number | null>) => {
+                        if (byDoc) { const kept = byDoc.get(pi) || new Map(); lines.forEach((l, k) => { if (l) kept.set(refsInkKey(l), d[k]); }); byDoc.set(pi, kept); }
+                        put(d);
+                        try { const b = boxes.get(pi); if (b) b.setAttribute("data-wv-refs-ink", "1"); } catch (er) {}
+                    };
+                    if (known && lines.every((l) => !l || known.has(refsInkKey(l)))) { done(lines.map((l) => (l ? known.get(refsInkKey(l)) ?? null : null))); return; }
+                    const d = lp._wvRefsMarkInk(pg, lines);
+                    if (d) { done(d); return; }
+                    put(null);
+                    later = true;
+                    lp._wvRefsInkWhenDrawn(layer, win, pg, () => {
+                        const lp2: any = wvLivePlugin();
+                        const d2 = lp2 && layer.isConnected ? lp2._wvRefsMarkInk(pg, lines) : null;
+                        if (!d2) return false;
+                        try { done(d2); } catch (er) {}
+                        show(list);
+                        return true;
+                    });
+                } catch (er) { later = false; }
+                finally { if (!later) show(list); }
             }))).then(() => { try { layer.setAttribute("data-wv-refs-text", "1"); } catch (er) {} }, () => {});
         }
         const place = () => {
@@ -4495,7 +6000,15 @@ class _RefsMixin {
                 const pd: any = v._pdfPages || {};
                 const tag = P._wvWireTag();
                 let pre = ids.join(",") + "|";
-                for (let pi = 0; pi < pages.length; pi++) { const ovs = pd[pi] && pd[pi].overlays; if (ovs) pre += pi + ":" + ovs.length + ","; }
+                // With Weavero's added citations (citefind, critique A5): a recompose that hides k
+                // of Zotero's and adds k keeps the count, not the boxes.
+                for (let pi = 0; pi < pages.length; pi++) {
+                    const ovs = pd[pi] && pd[pi].overlays;
+                    if (!ovs) continue;
+                    let added = 0;
+                    for (let k = 0; k < ovs.length; k++) { try { if (ovs[k] && ovs[k]._wvCiteAdded) added++; } catch (e) {} }
+                    pre += pi + ":" + ovs.length + "+" + added + ",";
+                }
                 if (old && old.getAttribute("data-wv-tag") === tag && old.getAttribute("data-wv-refs-pre") === pre) continue;
                 const found: Array<{ pi: number; rect: number[] }> = [];
                 const cands: Array<{ pi: number; rects: number[][]; lo: number; key: string }> = [];
@@ -4905,7 +6418,7 @@ class _RefsMixin {
         const view = P._wvLfView(body, doc, this._wvRefsLfList(body, reader, data, todo, st));
         // "w": the rows not in your libraries carry the globe (1.2.1-refs.9).
         const sig = "w|" + st.inc.join("+") + "/" + st.exc.join("+") + "|" + data.rows.map((r: any) => r.shown ? r.i + ":" + (r.hit ? r.hit.ids.join("+") + (r.hit.pdf ? "p" : "") : "-") : "").join(",")
-            + "|" + (this._wvRefsCanSplit(reader) ? "s" : "") + "|" + (data.ft ? "ft" : "") + "|" + view.sig;
+            + "|" + (this._wvRefsCanSplit(reader) ? "s" : "") + "|" + (data.ft ? "ft" : "") + "|" + view.sig + "|" + wvRefsExternalSig();
         // The section's own box (bodyXHTML) inside Zotero's body element.
         let host: any = body.querySelector(":scope > .wv-refs-sec");
         if (!host) host = wvHtmlEl(doc, "div", "wv-refs-sec", undefined, body);
@@ -5039,11 +6552,18 @@ class _RefsMixin {
             // Browser, 1.2.1-refs.9).
             const btns = wvHtmlEl(doc, "span", "wv-refs-sec-btns", undefined, row);
             const acts = !r.hit ? ["web"] : r.hit.pdf ? ["tab"].concat(this._wvRefsCanSplit(reader) ? ["split"] : [], ["window", "more"]) : ["library", "more"];
+            // Opened in another application (Zotero's setting): New Tab and Split View
+            // greyed, saying why (refs-ui-3).
+            const ext = !!(r.hit && r.hit.pdf && wvRefsExternal(this._wvRefsItemNow(r.hit.ids[0])));
             for (const a of acts) {
                 const b = wvHtmlEl(doc, "span", "wv-refs-btn", undefined, btns);
                 b.setAttribute("role", "button");
                 b.setAttribute("data-wv-refs-act", a);
                 b.setAttribute("title", a === "web" ? this._wvRefsWebTip(reader, r.entry, selfDOIs) : wvStr("weavero-refs-act-" + a, null, "title"));
+                if (ext && (a === "tab" || a === "split")) wvRefsMarkExternal(b);
+                // Its document open already: marked, its tooltip naming where the click
+                // goes (modules/open-state.ts; kept up as tabs open and close).
+                else if (!ext && r.hit && r.hit.pdf && (a === "tab" || a === "split" || a === "window")) this._wvOpenMark(b, a, r.hit.ids[0], reader.wvLib ? null : reader.tabID);
                 const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", width: 16, height: 16 }, b);
                 for (const [tagName, attrs] of (a === "library" ? libIcon(r.hit && r.hit.ids[0]) : ICONS[a]) || []) wvSvgEl(doc, tagName, attrs, svg);
             }
@@ -5063,6 +6583,7 @@ class _RefsMixin {
                     const btn = e.target && e.target.closest ? e.target.closest(".wv-refs-btn") : null;
                     if (btn) {
                         e.stopPropagation();
+                        if (wvRefsBtnOff(btn)) return;
                         const act = String(btn.getAttribute("data-wv-refs-act"));
                         const p = act === "web" ? lp._wvRefsWebOpen(reader, r.entry, btn) : lp._wvRefsAct(reader, act, r.hit ? r.hit.ids : [], "none", btn);
                         if (p && typeof p.catch === "function") p.catch(() => {});
@@ -5081,7 +6602,7 @@ class _RefsMixin {
                 } catch (er) {}
             });
             // The row's menu on a right-click: the ⋯ menu (with the card) for
-            // a reference you have, Open in Browser for another.
+            // a reference you have, the grey ring's card for another (2026-12-03).
             row.addEventListener("contextmenu", (e: any) => {
                 try {
                     e.preventDefault();
@@ -5089,25 +6610,339 @@ class _RefsMixin {
                     const lp: any = wvLivePlugin();
                     if (!lp) return;
                     const at = [e.screenX, e.screenY];
-                    if (r.hit) lp._wvRefsMenu(reader, r.hit.ids, "none", row, { at });   // the one menu, open entries included
+                    if (r.hit) lp._wvRefsMenu(reader, r.hit.ids, "none", row, { at, entry: r.entry });   // the one menu, open entries included
                     else lp._wvRefsWebMenu(reader, r.entry, row, at);
                 } catch (er) {}
             });
+            this._wvRefsSecCites(list, doc, reader, r);
         }
+    }
+
+    /** Under a row of the References section, where the paper cites its entry (the entry's
+     *  `cites`, lib/ref-cites.ts: the places Zotero's structure data links to it): a muted
+     *  "Cited N times in the text" ("Cited once in the text": this paper's places, not a
+     *  citation count; sentence case, a line of its own -- whether it should rather be a
+     *  count at the row's end, as Zotero's attachment rows show their annotations, is MJT's
+     *  call, review of 2026-12-02) that opens, in place,
+     *  the list of the places -- the page, the sentence with the citation bold; a click on
+     *  one shows it in the PDF and marks the citation, as
+     *  a row's click marks its entry (_wvRefsShowEntry); pointing at one shows a picture of the
+     *  place beside the pane (cite-preview.ts). Nothing for an entry without a place:
+     *  never "0", never "not cited" (Zotero misses some citations: 13-30 % on the backrefs
+     *  study's papers). Up / Down and Enter as on the rows (list-filter.ts _wvLfListKeys:
+     *  `data-wv-lf-row`, no Tab stop), Space too, Right / Left to open / close. Which entries are open stays per section while its
+     *  paper stays (secCitesOpen). */
+    _wvRefsSecCites(list: HTMLElement, doc: Document, reader: unknown, r: RefsSecRow) {
+        try {
+            const cites: WvRefCite[] = (r.entry && Array.isArray(r.entry.cites)) ? r.entry.cites : [];
+            if (!cites.length) return;
+            const host = list.parentNode;
+            let st = host ? secCitesOpen.get(host) : undefined;
+            if (host && (!st || st.reader !== reader)) { st = { reader, open: new Set() }; secCitesOpen.set(host, st); }
+            const tg = wvHtmlEl(doc, "div", "wv-refs-sec-cites", wvStr("weavero-refs-cited", { count: cites.length }, null), list);
+            tg.setAttribute("role", "button");
+            // In the rows' Up / Down walk (data-wv-lf-row), no Tab stop of its own, as the rows:
+            // Tab leaves the section at once, not after every cited entry (review 2026-12-02).
+            tg.setAttribute("tabindex", "-1");
+            tg.setAttribute("data-wv-lf-row", "");
+            tg.setAttribute("data-wv-refs-cites", String(r.i));
+            tg.setAttribute("title", wvStr("weavero-refs-cited-tip", null, "title"));
+            const draw = (open: boolean) => {
+                tg.setAttribute("aria-expanded", open ? "true" : "false");
+                const old = tg.nextElementSibling && tg.nextElementSibling.classList.contains("wv-refs-sec-places") ? tg.nextElementSibling : null;
+                if (old) old.remove();
+                if (!open) return;
+                const box = wvHtmlEl(doc, "div", "wv-refs-sec-places");
+                box.setAttribute("role", "group");
+                cites.forEach((c, k) => {
+                    const pl: HTMLElement = wvHtmlEl(doc, "div", "wv-refs-sec-place", undefined, box);
+                    pl.setAttribute("role", "button");
+                    pl.setAttribute("tabindex", "-1");
+                    pl.setAttribute("data-wv-lf-row", "");
+                    pl.setAttribute("title", c.pre + c.cite + c.post);
+                    wvHtmlEl(doc, "span", "wv-refs-sec-place-page", wvStr("weavero-bl-page", { page: String(c.label) }, null), pl);
+                    const tx = wvHtmlEl(doc, "span", "wv-refs-sec-place-text", undefined, pl);
+                    const near = wvRefCiteAround(c, CITES_PLACE_PRE, CITES_PLACE_POST);
+                    tx.appendChild(doc.createTextNode(near.pre));
+                    wvHtmlEl(doc, "b", "", c.cite, tx);
+                    tx.appendChild(doc.createTextNode(near.post));
+                    const go = (e: Event) => {
+                        try {
+                            e.stopPropagation();
+                            const lp = wvLivePlugin();
+                            if (!lp) return;
+                            lp._wvCpLeave(pl);
+                            lp._wvRefsShowEntry(reader, { text: c.cite, rects: c.rects, cite: true });
+                        } catch (er) {}
+                    };
+                    // Its picture (cite-preview.ts) while the pointer rests on it (after the
+                    // house dwell), or at once on the keyboard's visible focus -- as a Links
+                    // row's card (backlinks.ts _wvBlCardHover).
+                    const enter = (now?: boolean) => { const lp = wvLivePlugin(); if (lp) lp._wvCpEnter(pl, reader, cites, k, null, now); };
+                    const leave = () => { const lp = wvLivePlugin(); if (lp) lp._wvCpLeave(pl); };
+                    // MJT 2026-12-07 "Only on a real mouse move": armed by the first real move, not by an enter (lib/hover.ts).
+                    wvOnRealHover(pl, () => enter());
+                    pl.addEventListener("mouseleave", leave);
+                    pl.addEventListener("focus", () => { if (pl.matches(":focus-visible")) enter(true); });
+                    pl.addEventListener("blur", leave);
+                    pl.addEventListener("click", (e: MouseEvent) => { if (e.button === 0) go(e); });
+                    pl.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === " " && e.target === pl) { e.preventDefault(); go(e); } });
+                });
+                tg.after(box);
+            };
+            const flip = (e: Event) => {
+                try {
+                    e.stopPropagation();
+                    const s = host ? secCitesOpen.get(host) : undefined;
+                    const open = tg.getAttribute("aria-expanded") !== "true";
+                    if (s) { if (open) s.open.add(r.i); else s.open.delete(r.i); }
+                    draw(open);
+                } catch (er) {}
+            };
+            tg.addEventListener("click", (e: MouseEvent) => { if (e.button === 0) flip(e); });
+            // Space as a click; Right opens and Left closes, as on Zotero's tree twisties (the
+            // page's direction turns them).
+            tg.addEventListener("keydown", (e: KeyboardEvent) => {
+                if (e.target !== tg || e.altKey || wvAccelAny(e) || e.shiftKey) return;
+                if (e.key === " ") { e.preventDefault(); flip(e); return; }
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                const rtl = (winOf(tg) as Window).getComputedStyle(tg).direction === "rtl";
+                const opening = (e.key === "ArrowRight") !== rtl;
+                if (opening !== (tg.getAttribute("aria-expanded") === "true")) { e.preventDefault(); flip(e); }
+            });
+            draw(!!(st && st.open.has(r.i)));
+        } catch (e) { Zotero.debug("[Weavero] references cites err: " + ((e as Error | null)?.message ?? String(e as string))); }
+    }
+
+    /** The entry of `reader`'s list an element stands for: a margin mark or a section row
+     *  (`data-wv-refs-entry`, the entry's index), else null. */
+    _wvRefsEntryOfEl(reader: unknown, el: Element | null): WvRefsEntry | null {
+        try {
+            const at = el && el.closest ? el.closest("[data-wv-refs-entry]") : null;
+            if (!at) return null;
+            const d = this._wvRefsDocRows(reader);
+            const row = d && d.rows.find((x) => String(x.i) === String(at.getAttribute("data-wv-refs-entry")));
+            return row ? row.entry : null;
+        } catch (e) { return null; }
+    }
+
+    /** "Cited on p. 3, 7, 12" in a reference's menu, each page a menu entry that shows the
+     *  first place on that page (_wvRefsShowEntry), as the References section's places do:
+     *  the same data (WvRefsEntry.cites), a second path (design §1.3). At most
+     *  CITES_MENU_PAGES pages, then "…" (the section lists them all). Built with the menu,
+     *  before its first layout (src-ts-core.md, "A XUL MENU IS SIZED BY ITS FIRST LAYOUT").
+     *  Pointing at a page (the menu's highlight, so the keys too) shows a picture of the place
+     *  beside the menu (cite-preview.ts). False when the entry has no place: nothing is added. */
+    _wvRefsMenuCites(doc: RefsXulDoc, pop: Element, reader: unknown, entry: WvRefsEntry | null | undefined): boolean {
+        try {
+            const cites = entry && Array.isArray(entry.cites) ? entry.cites : [];
+            if (!cites.length) return false;
+            const firsts: WvRefCite[] = [];
+            const seen = new Set<number>();
+            for (const c of cites) if (!seen.has(c.page)) { seen.add(c.page); firsts.push(c); }
+            const row = doc.createXULElement("menugroup");
+            row.classList.add("wv-refs-cites-row");
+            wvHtmlEl(doc, "span", "wv-refs-cites-lead", wvStr("weavero-refs-cited-on", { count: firsts.length }, null), row);
+            const shown = firsts.slice(0, CITES_MENU_PAGES);
+            const placeOf = new Map<EventTarget, WvRefCite>();
+            row.addEventListener("DOMMenuItemActive", (e: Event) => {
+                const c = e.target ? placeOf.get(e.target) : undefined;
+                const lp = wvLivePlugin();
+                if (c && lp) lp._wvCpEnter(e.target, reader, cites, cites.indexOf(c), pop);
+            });
+            row.addEventListener("DOMMenuItemInactive", (e: Event) => { const lp = wvLivePlugin(); if (lp) lp._wvCpLeave(e.target); });
+            pop.addEventListener("popuphiding", (e: Event) => { if (e.target === pop) { const lp = wvLivePlugin(); if (lp) lp._wvCpLeave(); } });
+            shown.forEach((c, k) => {
+                // The page alone is the entry (its hover is the menu's own highlight); the
+                // comma after it is the row's, muted, outside it.
+                if (k > 0) wvHtmlEl(doc, "span", "wv-refs-cites-sep", ",", row);
+                const mi = wvMenuItem(doc, {
+                    label: String(c.label),
+                    attrs: { "data-wv-refs-act": "cited-at", "data-wv-refs-page": String(c.page) },
+                    onCommand: () => { const lp = wvLivePlugin(); return lp && lp._wvRefsShowEntry(reader, { text: c.cite, rects: c.rects, cite: true }); },
+                }, row);
+                const tip = wvStr("weavero-refs-cited-page", { page: String(c.label) }, null);
+                mi.setAttribute("tooltiptext", tip);
+                mi.setAttribute("aria-label", tip);
+                placeOf.set(mi, c);
+            });
+            if (firsts.length > CITES_MENU_PAGES) {
+                wvHtmlEl(doc, "span", "wv-refs-cites-sep", ",", row);
+                wvHtmlEl(doc, "span", "wv-refs-cites-more", "…", row);
+            }
+            wvMenuSeparator(doc, pop);
+            pop.appendChild(row);
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] references menu cites err: " + ((e as Error | null)?.message ?? String(e as string))); return false; }
+    }
+
+    /** Where the paper cites the reference, as a column beside its card (MJT 2026-12-02, plan
+     *  row AC: "making the 'Cited on pp' as a vertical column on the right side of the card, with
+     *  the list of places below"; "A 'Cite' icon at the top right, with a tooltip to explain what
+     *  it is, instead of writing the text"; mock-up version 1). The card and its button row go
+     *  into the start half of a row (`menugroup.wv-refs-top`), the column into its end half, a
+     *  side pane (CARD_CSS; MJT 2026-12-03): its header Zotero's cite icon and "Cited on · N" (N:
+     *  every place), the column's description its tooltip; one menu entry per place, "p. 790",
+     *  "p. 790 (2)" for the next place on that page (lib/ref-cites.ts wvRefCitesColumn), at most
+     *  CITES_COL_LINES, then "N more…", which shows them all in the References section
+     *  (_wvRefsGoToCites). The cited item's attachments and notes stay under it all, the menu's
+     *  whole width. Real menu entries in nested menugroups: Up / Down reach them after the buttons
+     *  (Gecko walks a menugroup's entries as the popup's), Enter or a click goes to the place
+     *  (_wvRefsShowEntry), and the menu's highlight -- pointer and keys alike -- shows the place's
+     *  picture beside the menu, on its end side (cite-preview.ts). Built with the menu, before its
+     *  first layout (src-ts-core.md, "A XUL MENU IS SIZED BY ITS FIRST LAYOUT"): the menu is wider
+     *  only when the entry has places. False when it has none: nothing is changed. */
+    _wvRefsCardCites(doc: RefsXulDoc, pop: Element, reader: unknown, entry: WvRefsEntry | null | undefined, card: Element, btnRow: Element | null): boolean {
+        try {
+            const cites: WvRefCite[] = entry && Array.isArray(entry.cites) ? entry.cites : [];
+            if (!cites.length) return false;
+            const top = refsCardTop(doc, pop, card, btnRow);
+            if (!top) return false;
+            const col = doc.createXULElement("menugroup");
+            col.classList.add("wv-refs-cites-col");
+            const tip = wvStr("weavero-refs-cites-col", null, "title");
+            col.setAttribute("aria-label", tip);
+            const head = wvHtmlEl(doc, "div", "wv-refs-cites-head", undefined, col);
+            head.setAttribute("title", tip);
+            const icon = wvHtmlEl(doc, "img", "", undefined, head);
+            icon.setAttribute("src", CITE_ICON);
+            icon.setAttribute("alt", "");
+            icon.setAttribute("width", "16");
+            icon.setAttribute("height", "16");
+            // Its words and how many places, all of them ("Cited on · 7", MJT 2026-12-03).
+            wvHtmlEl(doc, "span", "wv-refs-cites-title", wvStr("weavero-refs-cites-col-head", { count: cites.length }, null), head);
+            const { lines, more } = wvRefCitesColumn(cites, CITES_COL_LINES);
+            const placeOf = new Map<EventTarget, number>();
+            for (const ln of lines) {
+                const c = cites[ln.index];
+                const mi = wvMenuItem(doc, {
+                    label: wvStr("weavero-refs-cites-col-place", { page: ln.label, n: ln.nth }, null),
+                    attrs: { "data-wv-refs-act": "cited-at", "data-wv-refs-page": String(c.page), "data-wv-refs-place": String(ln.index) },
+                    onCommand: () => { const lp = wvLivePlugin(); return lp && lp._wvRefsShowEntry(reader, { text: c.cite, rects: c.rects, cite: true }); },
+                }, col);
+                mi.setAttribute("tooltiptext", wvStr("weavero-refs-cited-page", { page: String(c.label) }, null));
+                placeOf.set(mi, ln.index);
+            }
+            if (more > 0) {
+                const mm = wvMenuItem(doc, {
+                    label: wvStr("weavero-refs-cites-col-more", { count: more }, null),
+                    attrs: { "data-wv-refs-act": "cites-more" },
+                    onCommand: () => { const lp = wvLivePlugin(); return lp && lp._wvRefsGoToCites(reader, entry); },
+                }, col);
+                mm.setAttribute("tooltiptext", wvStr("weavero-refs-cites-col-more-tip", { count: cites.length }, null));
+            }
+            // The menu's highlight says what is pointed at, for the pointer and the keys alike.
+            col.addEventListener("DOMMenuItemActive", (e: Event) => {
+                const k = e.target ? placeOf.get(e.target) : undefined;
+                const lp = wvLivePlugin();
+                if (k !== undefined && lp) lp._wvCpEnter(e.target, reader, cites, k, pop);
+            });
+            col.addEventListener("DOMMenuItemInactive", (e: Event) => { const lp = wvLivePlugin(); if (lp) lp._wvCpLeave(e.target); });
+            pop.addEventListener("popuphiding", (e: Event) => { if (e.target === pop) { const lp = wvLivePlugin(); if (lp) lp._wvCpLeave(); } });
+            top.appendChild(col);
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] references card cites err: " + ((e as Error | null)?.message ?? String(e as string))); return false; }
+    }
+
+    /** The column's "N more…" (_wvRefsCardCites): every place of `entry`, in the References
+     *  section of `reader`'s item pane -- the pane opened where it is folded away (a reader tab's
+     *  context pane), the section opened and brought into view (Zotero's own scrollToPane), the
+     *  entry's places opened under its row (_wvRefsSecCites, secCitesOpen), its "Cited N times"
+     *  line in view and focused. False when there is no such section (the setting off, a reader
+     *  window without its item pane). */
+    async _wvRefsGoToCites(reader: RefsGoReader | null | undefined, entry: WvRefsEntry | null | undefined): Promise<boolean> {
+        const gone = () => !!(this as { _wvDestroyed?: boolean })._wvDestroyed;
+        try {
+            if (!reader || !entry) return false;
+            const d = this._wvRefsDocRows(reader);
+            const row = d && d.rows.find((x) => x.entry === entry);
+            if (!row) return false;
+            const win: RefsGoWin | null = reader._window || this._wvRefsHostWin(reader) || null;
+            // The section body showing this paper: its own reader's, else one of the same item in
+            // this window (the library pane's stand-in is made again at each render). Among them,
+            // first one whose last build lists this very entry: a reader can have more than one
+            // section body, and the first one met need not list the entry -- the wait for its line
+            // then runs out and nothing opens (t5refs gate 2026-12-02, refs-cites.spec.js
+            // "N more…": a second section drawn for the same reader).
+            const lists = (last: { data?: { rows?: Array<{ entry?: unknown }> } | null } | undefined) => {
+                try { return !!(last && last.data && Array.isArray(last.data.rows) && last.data.rows.some((x) => x && x.entry === entry)); }
+                catch (e) { return false; }
+            };
+            const bodyNow = (): HTMLElement | null => {
+                let own: HTMLElement | null = null, near: HTMLElement | null = null, nearListed: HTMLElement | null = null;
+                for (const b of Array.from(secBodies.keys()) as HTMLElement[]) {
+                    try {
+                        if (!b || !b.isConnected) continue;
+                        const last = refsSecLast.get(b);
+                        const r: RefsGoReader | null = last ? last.reader : null;
+                        if (!r) continue;
+                        if (r === reader) {
+                            if (lists(last)) return b;
+                            if (!own) own = b;
+                        }
+                        else if (r.itemID === reader.itemID && winOf(b) === win) {
+                            if (!nearListed && lists(last)) nearListed = b;
+                            if (!near) near = b;
+                        }
+                    } catch (e) {}
+                }
+                return own || nearListed || near;
+            };
+            const shows = (b: HTMLElement | null) => !!b && b.getClientRects().length > 0;
+            const cp = win && win.ZoteroContextPane;
+            let body = bodyNow();
+            // A reader tab's item pane folded away: opened, as its own toggle opens it.
+            if (cp && reader.tabID && cp.collapsed && !shows(body)) cp.collapsed = false;
+            for (let k = 0; k < 30 && !shows(body); k++) {
+                await wvSleep(100);
+                if (gone()) return false;
+                body = bodyNow();
+            }
+            if (!body) return false;
+            const host: HTMLElement | null = body.querySelector(":scope > .wv-refs-sec");
+            // The entry's places open, now or when its row is drawn (a long list draws its rows a
+            // few at a time).
+            if (host) {
+                let st = secCitesOpen.get(host);
+                const last = refsSecLast.get(body);
+                const owner: unknown = (last && last.reader) || reader;
+                if (!st || st.reader !== owner) { st = { reader: owner, open: new Set() }; secCitesOpen.set(host, st); }
+                st.open.add(row.i);
+            }
+            const sec = body.closest("collapsible-section") as (Element & { open?: boolean }) | null;
+            if (sec && !sec.open) { try { sec.open = true; } catch (e) {} }
+            const det = body.closest("item-details") as (Element & { scrollToPane?: (id: string, how: string) => Promise<unknown> }) | null;
+            const pane = body.closest("[data-pane]") as HTMLElement | null;
+            const tgOf = (): HTMLElement | null => (host ? host.querySelector('.wv-refs-sec-cites[data-wv-refs-cites="' + row.i + '"]') : null);
+            if (det && pane && typeof det.scrollToPane === "function" && !tgOf()) {
+                try { await det.scrollToPane(String(pane.dataset.pane || ""), "instant"); } catch (e) {}
+            }
+            let tg = tgOf();
+            for (let k = 0; k < 20 && !tg; k++) {
+                await wvSleep(100);
+                if (gone()) return false;
+                tg = tgOf();
+            }
+            if (!tg) return !!host;
+            if (tg.getAttribute("aria-expanded") !== "true") tg.click();
+            tg.scrollIntoView({ block: "start", behavior: "instant" });
+            try { tg.focus({ focusVisible: true } as FocusOptions); } catch (e) {}
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] references go to places err: " + ((e as Error | null)?.message ?? String(e as string))); return false; }
     }
 
     /** The PDF at an entry, the whole entry marked (MJT 2026-11-19: "A click
      *  in the item pane of the reader should highlight the reference in the
      *  reader, same color as in the preview"): the view goes to the entry's
      *  first box through its own navigation (pdf-view.js navigate, so Back
-     *  returns), with Zotero's own 2-second outline of the position (the
-     *  selection colour, pdf-view.js _highlightPosition) taken off at once --
-     *  one mark, Weavero's: every box of the entry on every page it covers, in
-     *  the link preview's tint (preview-highlight.ts WV_PREVHL_TINT). The mark
-     *  goes at the next press in the view, at the next row's click, or after
-     *  WV_REFS_ENTRY_HL_MS. From the LIBRARY's pane (`reader` a stand-in,
+     *  returns), with Zotero's own mark of the position (the selection colour,
+     *  pdf-view.js _highlightPosition) taken off at once -- one mark,
+     *  Weavero's: every box of the entry on every page it covers, drawn as
+     *  Zotero's is (constants.ts WV_JUMP_MARK_*, MJT 2026-12-04: the same blue
+     *  both ways). The mark goes at the next press in the view, at the next
+     *  row's click, or after WV_JUMP_MARK_MS. From the LIBRARY's pane (`reader` a stand-in,
      *  _wvRefsLibCtx) the PDF opens in a tab first, then the same. */
-    _wvRefsShowEntry(reader: any, entry: WvRefsEntry): boolean {
+    _wvRefsShowEntry(reader: any, entry: RefsShown): boolean {
         const P: any = this;
         try {
             const b = entry && entry.rects && entry.rects[0];
@@ -5171,11 +7006,61 @@ class _RefsMixin {
 
     /** The entry mark of _wvRefsShowEntry in view `v`: a layer of its own in
      *  `.pdfViewer` (as B2's marks), a box per page in page units times
-     *  `--scale-factor`, a box per rect of the entry. */
-    _wvRefsEntryMark(reader: any, v: any, entry: WvRefsEntry) {
-        const P: any = this;
+     *  `--scale-factor`, a box per rect of the entry. A place citing an entry
+     *  (`entry.cite`) is marked where the page's own text spells it
+     *  (_wvRefsCiteRects): the box Zotero's structure data stores for it can be
+     *  off along its line (plan row AD, MJT 2026-12-02: "the highlighted text is
+     *  off", 8.7 pt in Josserand 2016 p. 775). */
+    _wvRefsEntryMark(reader: unknown, v: any, entry: RefsShown) {
         try {
             if (!v) return;
+            const doc = v._iframeWindow.document;
+            this._wvRefsEntryMarkClear(doc);
+            const seq = ++entryMarkSeq;
+            if (!entry.cite) { this._wvRefsEntryMarkDraw(v, entry.rects); return; }
+            const now = this._wvRefsCiteRects(v, entry.text, entry.rects);
+            if (now) { this._wvRefsEntryMarkDraw(v, now); return; }
+            // The page's text not loaded yet: asked for, the mark drawn when it comes (the
+            // stored boxes if it never does), unless another mark came first.
+            (async () => {
+                let rects = entry.rects;
+                try { rects = await this._wvRefsCiteRectsLoad(v, entry.text, entry.rects); } catch (e) {}
+                const lp = wvLivePlugin();
+                if (lp && seq === entryMarkSeq) lp._wvRefsEntryMarkDraw(v, rects);
+            })().catch(() => {});
+        } catch (e) { Zotero.debug("[Weavero] references entry mark err: " + ((e as Error | null)?.message ?? String(e as string))); }
+    }
+
+    /** A place's boxes ([page, x1, y1, x2, y2]) found on its page's text
+     *  (lib/cite-box.ts wvCiteRects), from Zotero's page data in `v`
+     *  (`_pdfPages[i].chars`); the stored boxes when the text does not spell
+     *  the citation, or when the place covers two pages. Null when that page's
+     *  text is not loaded (_wvRefsCiteRectsLoad asks for it). */
+    _wvRefsCiteRects(v: RefsPageView, text: string, rects: number[][]): number[][] | null {
+        const p = rects.length ? rects[0][0] : -1;
+        if (p < 0 || rects.some((r) => r[0] !== p)) return rects;
+        const d = v._pdfPages && v._pdfPages[p];
+        const chars = d && d.chars && d.chars.length ? d.chars : null;
+        return chars ? wvCiteRects(text, rects, () => chars) : null;
+    }
+
+    /** The same once pdf.js has given the page's text (getPageData, as
+     *  cite-preview.ts reads a page); the stored boxes when it cannot. */
+    async _wvRefsCiteRectsLoad(v: RefsPageView, text: string, rects: number[][]): Promise<number[][]> {
+        const now = this._wvRefsCiteRects(v, text, rects);
+        if (now) return now;
+        const iwin = v._iframeWindow;
+        const pdf = iwin && iwin.PDFViewerApplication && iwin.PDFViewerApplication.pdfDocument;
+        if (!iwin || !pdf || typeof pdf.getPageData !== "function") return rects;
+        const data = Cu().waiveXrays(await pdf.getPageData(wvCloneFor({ pageIndex: rects[0][0] }, iwin)));
+        const got = data && data.chars && data.chars.length ? data.chars : null;
+        return got ? wvCiteRects(text, rects, () => got) : rects;
+    }
+
+    /** Draw the entry mark: `rects` ([page, x1, y1, x2, y2]) in view `v`. */
+    _wvRefsEntryMarkDraw(v: any, rects: number[][]) {
+        const P: any = this;
+        try {
             const win = v._iframeWindow;
             const doc = win.document;
             const viewer = doc.querySelector(".pdfViewer");
@@ -5185,8 +7070,9 @@ class _RefsMixin {
             wvInjectStyle(doc, ENTRYHL_STYLE_ID, ENTRYHL_CSS);
             const layer = wvHtmlEl(doc, "div", "wv-refs-entryhl");
             layer.setAttribute("data-wv-tag", P._wvWireTag());
+            if (wvJumpMarkLook(Cu().waiveXrays(v)._themeColorScheme) === WV_JUMP_MARK_DARK) layer.setAttribute("data-wv-dark", "");
             const boxes = new Map<number, any>();
-            for (const r of entry.rects) {
+            for (const r of rects) {
                 const pv = pages[r[0]];
                 if (!pv || !pv.viewport || !pv.div) continue;
                 let box = boxes.get(r[0]);
@@ -5212,7 +7098,7 @@ class _RefsMixin {
             if (!boxes.size) return;
             viewer.appendChild(layer);
             const clear = () => { const lp: any = wvLivePlugin(); if (lp) lp._wvRefsEntryMarkClear(doc); else try { layer.remove(); } catch (e) {} };
-            layer._wvT = wvTimeout(clear, WV_REFS_ENTRY_HL_MS);
+            layer._wvT = wvTimeout(clear, WV_JUMP_MARK_MS);
             try { wvListen(win, ENTRYHL_KEY, "pointerdown", clear, true, P._wvWireTag()); } catch (e) {}
         } catch (e) { Zotero.debug("[Weavero] references entry mark err: " + e); }
     }
@@ -5251,17 +7137,37 @@ class _RefsMixin {
     }
 
     /** Every open reader's marks and every section again (the index or a
-     *  setting changed). */
-    _wvRefsRefreshAll() {
-        for (const r of (Zotero.Reader._readers || []) as any[]) {
-            try {
-                if (!r || !r._wvRefsMO) continue;
-                this._wvRefsMarksDraw(r);
-                const doc = r._iframeWindow && r._iframeWindow.document;
-                if (doc) for (const pop of doc.querySelectorAll(".citation-popup")) this._wvRefsDecorate(r, pop);
-            } catch (e) {}
-        }
-        this._wvRefsSecRefreshFor(null);
+     *  setting changed). The sections and the reader in front at once, each
+     *  other reader in a task of its own: drawing one matches its list again
+     *  (up to ROWS_SYNC_MAX entries in one block), and ten open PDFs were
+     *  ten such blocks in one task (refs-ui-1, 2026-12-02). A newer call
+     *  takes over from an older one still going. Resolves when all are drawn. */
+    _wvRefsRefreshAll(): Promise<void> {
+        const P = this as unknown as { _wvRefsRefreshGen?: number };
+        const gen = (P._wvRefsRefreshGen = (P._wvRefsRefreshGen || 0) + 1);
+        type WvRefsOpenReader = { _wvRefsMO?: unknown; tabID?: unknown; _iframeWindow?: { document?: Document } | null };
+        let readers: WvRefsOpenReader[] = [];
+        try { readers = ((Zotero.Reader as unknown as { _readers?: WvRefsOpenReader[] })._readers || []).filter((r) => r && r._wvRefsMO); } catch (e) {}
+        try {
+            const w = Zotero.getMainWindow() as unknown as { Zotero_Tabs?: { selectedID?: string } } | null;
+            const sel = w && w.Zotero_Tabs ? w.Zotero_Tabs.selectedID : null;
+            if (sel) readers.sort((a, b) => (b.tabID === sel ? 1 : 0) - (a.tabID === sel ? 1 : 0));
+        } catch (e) {}
+        try { this._wvRefsSecRefreshFor(null); } catch (e) {}
+        return (async () => {
+            for (let i = 0; i < readers.length; i++) {
+                if (i) await wvSleep(0);
+                const lp = wvLivePlugin();
+                if (!lp || lp._wvDestroyed || lp._wvRefsRefreshGen !== gen) return;
+                const r = readers[i];
+                try {
+                    if (!r._wvRefsMO) continue;
+                    lp._wvRefsMarksDraw(r);
+                    const doc = r._iframeWindow && r._iframeWindow.document;
+                    if (doc) for (const pop of doc.querySelectorAll(".citation-popup")) lp._wvRefsDecorate(r, pop);
+                } catch (e) {}
+            }
+        })().catch(() => {});
     }
 
     // ---- start, settings -------------------------------------------------------
@@ -5386,10 +7292,36 @@ class _RefsMixin {
             if (lp !== P || P._wvDestroyed) return;
             try { this._wvRefsApplySectionPref(); } catch (e) {}
             if (this._wvRefsOn()) {
+                // Switched on again: the index (and its observer) built again.
+                this._wvRefsIndexEnsure().catch(() => {});
                 for (const r of (Zotero.Reader._readers || []) as any[]) { try { if (r && r._wvRefsMO) this._wvRefsPrepare(r).catch(() => {}); } catch (e) {} }
             }
-            this._wvRefsRefreshAll();
+            else this._wvRefsRelease();
+            // citefind (critique B2): the open readers' pages without Weavero's citations, or
+            // with them again once the lists are read (the `.set` sites call it too).
+            try { this._wvCzRefresh(null); } catch (e) {}
+            void this._wvRefsRefreshAll();
         }, 50);
+    }
+
+    /** References switched off: the index, its item observer and the lists read
+     *  from the PDFs are let go -- they stayed in memory, kept current by the
+     *  observer, until a restart (review 2026-12-02, upgrade-7). A build under way
+     *  is never published (the generation moves). Switching on builds them again
+     *  (_wvRefsApplyPrefs). The section, the menus and the settings watch stay:
+     *  they follow the setting themselves. Cited by's own index is cited-by.ts's
+     *  (its switch needs References on, _wvCbOn). */
+    _wvRefsRelease() {
+        const P = this as unknown as Record<string, unknown> & { _wvRefsIxGen?: number; _wvRefsFlushT?: unknown; _wvRefsPreloadT?: unknown };
+        P._wvRefsIxGen = (P._wvRefsIxGen || 0) + 1;
+        try { this._wvRefsUnwireNotifier(); } catch (e) {}
+        wvClearTimeout(P._wvRefsFlushT); P._wvRefsFlushT = null;
+        wvClearTimeout(P._wvRefsPreloadT); P._wvRefsPreloadT = null;
+        P._wvRefsIx = null; P._wvRefsIxBuilding = null; P._wvRefsPending = null; P._wvRefsAtt = null;
+        P._wvRefsHitCache = null; P._wvRefsEntriesNow = null; P._wvRefsRowCache = null; P._wvRefsRowBuilds = null;
+        P._wvRefsLibProbes = null; P._wvRefsLibCtxs = null;
+        entryCache.clear();
+        fileStamps.clear();
     }
 
     /** destroy(): the observer, the caches, the menus. The reader pages are
@@ -5397,6 +7329,7 @@ class _RefsMixin {
     _wvRefsDestroy() {
         const P: any = this;
         try { P._wvBlUnregisterSectionFor(REFS_SECTION); } catch (e) {}
+        try { P._wvCpDestroy(); } catch (e) {}
         wvClearTimeout(P._wvRefsPrefT); P._wvRefsPrefT = null;
         P._wvRefsRowCache = null;
         P._wvRefsRowBuilds = null;

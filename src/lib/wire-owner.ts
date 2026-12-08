@@ -117,7 +117,14 @@ export function wvWireOwnedTake(win: any, id: string): WvOwnedRec[] {
     return out;
 }
 
-/** Drop every record of window `win` (its close, or the instance's end). */
-export function wvWireOwnedForget(win: any): void {
-    try { records.delete(win); } catch (e) {}
+/** Drop window `win`'s records (its close, or the instance's end), those of the
+ *  entries in `keep` aside: what they installed is still on the window, and a later
+ *  undo finds it by these records alone. */
+export function wvWireOwnedForget(win: any, keep?: Set<string>): void {
+    try {
+        const byId = records.get(win);
+        if (!byId) return;
+        if (keep) for (const id of Array.from(byId.keys())) { if (!keep.has(id)) byId.delete(id); }
+        if (!keep || !byId.size) records.delete(win);
+    } catch (e) {}
 }

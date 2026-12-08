@@ -30,6 +30,18 @@ declare const Components: any;
 
 const live = () => wvLivePlugin();
 
+/** WV-TEMP-134893c's view of an Abstract section and its window. */
+interface WvFdBox { _feedAbstractBrowser?: unknown; _asyncRenderDependencies?: unknown; _asyncRenderItemID?: unknown }
+interface WvFdProto extends WvFdBox {
+    _discardFeedAbstractBrowser?: (...a: unknown[]) => unknown;
+    _wvWraps?: { _discardFeedAbstractBrowser?: { native: unknown } };
+}
+interface WvFdWin {
+    closed: boolean;
+    customElements: { get(n: string): { prototype: WvFdProto } | undefined; whenDefined(n: string): Promise<unknown> };
+}
+interface WvFdHost { _wvDestroyed?: boolean; _wvWireTag(): string; _wvWireFeedDiscardFix(win: WvFdWin): void }
+
 /** WV-TEMP-132551: the row provider's members every expand / collapse gesture lands
  *  in (10.0.8 and 11.0-beta.4 itemTree.js; on Zotero 9 the items view's own). */
 const WV_ROW_TOGGLES = ["toggleOpenState", "expandRows", "collapseRows", "expandAllRows", "collapseAllRows"];
@@ -827,6 +839,62 @@ class _UpstreamFixesMixin {
             if (!remote) return;
             wvWrap(box, "_ensureFeedAbstractBrowserExists", WV_FAB_LAYER, (this as any)._wvWireTag(), () => wvFabSerial(box, remote));
         } catch (e) { Zotero.debug("[Weavero] _wvFeedLoadTake err: " + e); }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // WV-TEMP-134893c (forum 134893's third facet; feeds-graphical.spec.js red, 2026-12-07;
+    // upstream register #71). The Abstract section keeps two render records: the sync one
+    // (render) and the async one (asyncRender: the feed item's <browser>), each keyed on the
+    // item (itemPaneSectionElementBase.mjs _isAlreadyRendered, 133). Showing a regular item
+    // runs the sync render, which DISCARDS the feed browser (abstractBox.js _renderRegularItem
+    // -> _discardFeedAbstractBrowser, 189 / 294-299), while asyncRender runs only for a
+    // section in view (itemDetails.js). When the regular item's Abstract was out of view, the
+    // async record still names the feed item, so showing that feed item again finds it
+    // "already rendered" and makes no browser: the abstract stays blank. Measured with the
+    // probe zz-probe-ga (2026-12-07, Zotero 11, 19 of 20 loops): async record [pane, G1],
+    // no browser, asyncRender called twice and returning at its guard. Here: a discard also
+    // drops the async record, so the next asyncRender draws the item again.
+    // Plain Zotero (no Weavero) with a long Info section should show it too: NOT CHECKED yet.
+    //
+    // RETIRE WHEN Zotero's _discardFeedAbstractBrowser (or _renderRegularItem) resets the
+    // async record itself: the gate reads the method and installs nothing then.
+    // ─────────────────────────────────────────────────────────────────────────
+    _wvWireFeedDiscardFix(win: WvFdWin | null | undefined) {
+        try {
+            const CE = win && win.customElements;
+            const cls = CE ? CE.get("abstract-box") : undefined;
+            if (!cls) {
+                try {
+                    if (CE && win) CE.whenDefined("abstract-box").then(() => {
+                        try { const lp = live() as WvFdHost | null; if (lp && !lp._wvDestroyed && !win.closed) lp._wvWireFeedDiscardFix(win); } catch (e) {}
+                    }, () => {});
+                } catch (e) {}
+                return;
+            }
+            const proto = cls.prototype;
+            if (!proto || typeof proto._discardFeedAbstractBrowser !== "function") return;
+            const wraps = Object.prototype.hasOwnProperty.call(proto, "_wvWraps") && proto._wvWraps && proto._wvWraps._discardFeedAbstractBrowser;
+            const native = wraps ? wraps.native : proto._discardFeedAbstractBrowser;
+            const src = typeof native === "function" ? Function.prototype.toString.call(native) : "";
+            if (/asyncRender|_resetRenderedFlags|_forceRenderAll/.test(src)) return;   // Zotero resets it now
+            const tag = (this as unknown as WvFdHost)._wvWireTag();
+            wvWrap(proto, "_discardFeedAbstractBrowser", "feedDiscard", tag, (orig: (...a: unknown[]) => unknown) => function (this: WvFdBox, ...args: unknown[]) {
+                let had = false;
+                try { had = !!this._feedAbstractBrowser; } catch (e) {}
+                const r = orig.apply(this, args);
+                if (had) {
+                    try { delete this._asyncRenderDependencies; delete this._asyncRenderItemID; } catch (e) {}
+                }
+                return r;
+            });
+        } catch (e) { Zotero.debug("[Weavero] _wvWireFeedDiscardFix err: " + ((e as Error)?.message ?? "")); }
+    }
+
+    _wvUnwireFeedDiscardFix(win: WvFdWin | null | undefined) {
+        try {
+            const cls = win && win.customElements ? win.customElements.get("abstract-box") : undefined;
+            if (cls && cls.prototype) wvUnwrap(cls.prototype, "_discardFeedAbstractBrowser", "feedDiscard");
+        } catch (e) {}
     }
 
     _wvTeardownFeedLoadFix() {

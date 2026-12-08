@@ -33,6 +33,7 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { wvHtmlEl, wvPopupHost } from "../lib/dom";
+import { wvOnRealHover } from "../lib/hover";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
@@ -42,6 +43,7 @@ import { urlPattern, schemeAltPart, joinSchemeAlt, urlLinkClass, WV_LINK_SCAN_MA
 import { wvTrimTrailing } from "../lib/text";
 import { URL_SCHEMES } from "./url";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvPluginApiBatch } from "../lib/plugin-api-batch";
 import { wvListen } from "../lib/listen";
 import { wvLinkGlyphUri, wvLinkGlyphEl, wvRefMarkGlyphEl, WvRefMark } from "../lib/link-glyph";
 import { wvSvgEl } from "../lib/svg";
@@ -346,6 +348,10 @@ const BL_CSS = [
     "#" + BL_CARD_ID + " .wv-bl-card-node-author.wv-non-authoritative { opacity: 0.4; }",
     "#" + BL_CARD_ID + " .wv-bl-card-node-authored > .wv-bl-card-node-body { flex: 1 1 auto; }",
     "#" + BL_CARD_ID + " .wv-bl-card-node[data-kind='paper'] .wv-bl-card-node-main { font-weight: 600; }",
+    // A collection link's card (links.ts _wvLkCollCardShow): the collection
+    // itself in bold under its library and parents, as a paper heads an
+    // item's lineage.
+    "#" + BL_CARD_ID + " .wv-bl-card-node[data-wv-leaf] .wv-bl-card-node-main { font-weight: 600; }",
     "#" + BL_CARD_ID + " .wv-bl-card-node-sub { color: var(--fill-secondary, #6b6b6b); font-size: 0.92em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }",
     "#" + BL_CARD_ID + " .wv-bl-card-ref { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--fill-quinary, rgba(128,128,128,0.3)); }",
     "#" + BL_CARD_ID + " .wv-bl-card-ref-label { display: flex; align-items: center; gap: 4px; color: var(--fill-secondary, #6b6b6b); font-size: 0.92em; }",
@@ -2611,16 +2617,29 @@ class _BacklinksMixin {
             // OLD element (and its hooks) in every item pane, because the
             // removal notice arrives after the new registration. So the
             // registration waits for the notice to land first.
+            // The sections that wait go together: ONE timer for all of them,
+            // registered in one plugin-API batch -- one itempane refresh, not one
+            // per section (a reload re-registered six this way, each re-rendering
+            // every item pane; loadfx 2026-12-07, lib/plugin-api-batch.ts, guard
+            // test/zz-reload-refresh-storm.spec.js).
             if (g[desc.at] && Date.now() - g[desc.at] < 1500) {
-                if (!self[desc.timer]) {
-                    self[desc.timer] = wvTimeout(() => {
-                        self[desc.timer] = null;
-                        g[desc.at] = 0;
+                const q: WvSectionDesc[] = self._wvSecDeferQ || (self._wvSecDeferQ = []);
+                if (q.indexOf(desc) < 0) q.push(desc);
+                if (!self._wvSecDeferT) {
+                    self._wvSecDeferT = wvTimeout(() => {
+                        self._wvSecDeferT = null;
+                        const list: WvSectionDesc[] = (self._wvSecDeferQ || []).splice(0);
                         try {
-                            if (self._wvDestroyed || self[desc.inst]) return;
-                            if (wvLivePlugin() !== self) return;
-                            if (!desc.enabled(self)) return;
-                            self._wvBlRegisterSectionFor(desc);
+                            if (self._wvDestroyed || wvLivePlugin() !== self) return;
+                            wvPluginApiBatch(() => {
+                                for (const d of list) {
+                                    try {
+                                        g[d.at] = 0;
+                                        if (self[d.inst] || !d.enabled(self)) continue;
+                                        self._wvBlRegisterSectionFor(d);
+                                    } catch (e) {}
+                                }
+                            });
                         } catch (e) {}
                     }, 400);
                 }
@@ -2816,6 +2835,13 @@ class _BacklinksMixin {
         const self: any = this;
         try {
             wvClearTimeout(self[desc.timer]); self[desc.timer] = null;
+            // A registration still waiting (the shared deferral above) is called off.
+            const q: WvSectionDesc[] | undefined = self._wvSecDeferQ;
+            if (q) {
+                const i = q.indexOf(desc);
+                if (i >= 0) q.splice(i, 1);
+                if (!q.length && self._wvSecDeferT) { wvClearTimeout(self._wvSecDeferT); self._wvSecDeferT = null; }
+            }
             const M = Zotero.ItemPaneManager;
             const g: any = Zotero;
             const key = self[desc.inst] || g[desc.glob];
@@ -3505,7 +3531,8 @@ class _BacklinksMixin {
         // keyboard focus; a mouse press focuses the row too, and that focus
         // is not asking for it.
         const win = doc.defaultView;
-        row.addEventListener("mouseenter", () => {
+        // MJT 2026-12-07 "Only on a real mouse move": armed by the first real move, not by an enter (lib/hover.ts).
+        wvOnRealHover(row, () => {
             try { win.clearTimeout(row._wvBlCardT); } catch (e) {}
             row._wvBlCardT = win.setTimeout(() => { if (row.matches(":hover")) o.card(row); }, BL_CARD_DELAY);
         });

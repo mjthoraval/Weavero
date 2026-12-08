@@ -10,10 +10,29 @@
     "moduleResolution": "Bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
 
-    // Don't fight the existing JS — start permissive, tighten later.
+    // Strictness, in steps (strict1, 2026-11-29).
+    // ON: the strict family, flag by flag (strictFunctionTypes,
+    //   strictBindCallApply, noImplicitThis, useUnknownInCatchVariables,
+    //   strictBuiltinIteratorReturn), noImplicitReturns,
+    //   noFallthroughCasesInSwitch; alwaysStrict is always on in TypeScript 7.
+    // NOT "strict": true -- esbuild (the build) reads this file, and `strict`
+    //   or `alwaysStrict` makes it emit "use strict" atop every bundle: a
+    //   RUNTIME change (sloppy -> strict mode) that needs its own step and a
+    //   full suite. strictPropertyInitialization needs strictNullChecks.
+    // STAGED: strictNullChecks for src/ next, module by module, after the
+    //   refsvc and speed-work merges (work/TODO.md).
+    // OFF: noImplicitAny -- the explicit `any` count is held by a ratchet
+    //   instead (scripts/check-any.mjs, run by prebuild).
     "strict": false,
     "noImplicitAny": false,
     "strictNullChecks": false,
+    "strictFunctionTypes": true,
+    "strictBindCallApply": true,
+    "noImplicitThis": true,
+    "useUnknownInCatchVariables": true,
+    "strictBuiltinIteratorReturn": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
 
     "esModuleInterop": true,
     "skipLibCheck": true,

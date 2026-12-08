@@ -182,22 +182,65 @@ describe("Weavero — tab-group chip resilience", function () {
     // cancelled gesture on it can skip dragend -- so dragstart must never arm the
     // drag flag for it. On a Zotero with its own windows a library tab Zotero
     // lets move drags like any tab, through the same gap drag (MJT 2026-11-10).
-    it("arms drag-state for the library ('zotero-pane') tab only on a Zotero with its own windows", function () {
+    it("arms drag-state for the library ('zotero-pane') tab only on a Zotero with its own windows", async function () {
         if (!group || typeof p._wvTabGroupDnDDragStart !== "function") this.skip();
-        win._wvTabGroupDragTabID = null;
-        const zp = Array.from(win.document.querySelectorAll('#tab-bar-container .tab[data-id="zotero-pane"]')).find(n => n.getBoundingClientRect().width > 0);
-        expect(zp, "zotero-pane tab node not found").to.exist;
-        const t = win.Zotero_Tabs._tabs.find(x => x.id === "zotero-pane");
-        const want = (wvT.lib().wvNativeWindows() && t && t.movable !== false) ? "zotero-pane" : null;
-        const ev = { target: zp, clientX: 0, dataTransfer: { setData() {}, setDragImage() {} } };
+        // The library tab as the user grabs it, pinned or not. A pinned tab where Zotero pins
+        // tabs (11.0-beta.5 starts the first window with My Library pinned, zotero 0883f08887)
+        // is drawn by its MIRROR in the pinned row, its own node hidden (tabs.ts
+        // _wvApplyZoteroPins / _wvSyncPinnedMirrors), and the mirror is the drag source
+        // _wvTabGroupDnDDragStart resolves. Until 2026-12-02 the test looked for the node
+        // alone and passed only when an earlier spec had left My Library unpinned: the second
+        // trial1202 gate's part 3 on Zotero 11 left it pinned, and the node was not found.
+        // Both states are checked where Zotero pins tabs, and the pin is put back.
+        const grab = () => Array.from(win.document.querySelectorAll('#tab-bar-container .tab[data-id="zotero-pane"], #tab-bar-container .wv-pinned-mirror[data-tab-id="zotero-pane"]'))
+            .find(n => n.getBoundingClientRect().width > 0) || null;
+        const libTab = () => win.Zotero_Tabs._tabs.find(x => x.id === "zotero-pane");
+        const pinnedNow = () => !!wvT.lib().wvLibraryTabPinned(libTab());
+        // What the window held when the node was missing (the second trial gate's Zotero 11
+        // run, 2026-12-02, after other specs; it passed in the gates before).
+        const diag = () => {
+            const o = {};
+            const at = (k, f) => { try { o[k] = f(); } catch (e) { o[k] = "err " + e; } };
+            at("nodes", () => Array.from(win.document.querySelectorAll('.tab[data-id="zotero-pane"]')).map(n => {
+                const r = n.getBoundingClientRect();
+                return (n.parentNode && (n.parentNode.id || n.parentNode.className)) + " " + Math.round(r.width) + "x" + Math.round(r.height) + (n.hidden ? " hidden" : "") + " " + win.getComputedStyle(n).display + " cls=" + n.className;
+            }));
+            at("tabs", () => win.Zotero_Tabs._tabs.map(x => x.id + ":" + x.type + (x.pinned ? ":pinned" : "")).join(" "));
+            at("sel", () => win.Zotero_Tabs.selectedID);
+            at("wins", () => Zotero.getMainWindows().length + (Zotero.getMainWindows()[0] === win ? " first" : " not first"));
+            at("bar", () => { const b = win.document.getElementById("tab-bar-container"); return b ? Math.round(b.getBoundingClientRect().width) + (b.hidden ? " hidden" : "") : "none"; });
+            return JSON.stringify(o);
+        };
+        const check = (state) => {
+            win._wvTabGroupDragTabID = null;
+            const zp = grab();
+            expect(zp, "zotero-pane tab not on screen (" + state + "); " + (zp ? "" : diag())).to.exist;
+            const t = libTab();
+            const want = (wvT.lib().wvNativeWindows() && t && t.movable !== false) ? "zotero-pane" : null;
+            const ev = { target: zp, clientX: 0, dataTransfer: { setData() {}, setDragImage() {} } };
+            try {
+                p._wvTabGroupDnDDragStart(win, ev);
+                expect(win._wvTabGroupDragTabID, "the group drag flag for a library-tab drag (" + state + ")").to.equal(want);
+            }
+            finally {
+                // No dragend follows this synthetic start: put the lifted tab down.
+                try { p._wvClearGap(win); } catch (e) {}
+                win._wvTabGroupDragTabID = null;
+            }
+        };
+        const was = pinnedNow();
+        check(was ? "pinned" : "unpinned");
+        if (!wvT.lib().wvNativeWindows() || typeof p._wvSetLibraryTabPinned !== "function") return;   // an older Zotero's library tab is fixed, never pinned
         try {
-            p._wvTabGroupDnDDragStart(win, ev);
-            expect(win._wvTabGroupDragTabID, "the group drag flag for a library-tab drag").to.equal(want);
+            p._wvSetLibraryTabPinned(win, "zotero-pane", !was);
+            const ok = await wvT.waitFor(() => pinnedNow() !== was && grab() ? true : null, 8000);
+            expect(ok, "fixture: My Library " + (was ? "unpinned" : "pinned") + " and on screen; " + diag()).to.equal(true);
+            check(was ? "unpinned" : "pinned");
         }
         finally {
-            // No dragend follows this synthetic start: put the lifted tab down.
-            try { p._wvClearGap(win); } catch (e) {}
-            win._wvTabGroupDragTabID = null;
+            try { if (pinnedNow() !== was) p._wvSetLibraryTabPinned(win, "zotero-pane", was); } catch (e) {}
+            try { p._applyPinnedTabs(win); } catch (e) {}
+            await wvT.waitFor(() => pinnedNow() === was || null, 5000);
         }
     });
 

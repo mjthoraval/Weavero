@@ -203,7 +203,7 @@ export const WV_FILTER_DIMS: WvDim[] = [
     // Has Backlinks (issue #60, 2026-10-22): an item, a child or one of its
     // annotations is linked from another annotation comment or note
     // (modules/backlinks.ts). No scope. Dormant while the Backlinks switch
-    // (Links & Relations -> Relations) is off, like Read Status.
+    // (Links and Relations -> Relations) is off, like Read Status.
     { id: "hasBacklinks", shape: "tri", noFeed: true, chipL10n: "weavero-filter-dim-has-backlinks", dormant: wvBacklinksDormant },
     { id: "hasTag", shape: "tri", kids: true, sel: { rowScope: "hasTagScope" }, noFeed: true, chipL10n: "weavero-filter-dim-has-tag" },
     // ---- note / standalone rows (strict per row) ----

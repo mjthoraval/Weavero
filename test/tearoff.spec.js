@@ -253,12 +253,12 @@ describe("Weavero — reader tear-off / merge-back lifecycle", function () {
                     r._isUninitialized = false;
                     r.uninit();
                     forensics += " [reUninit completed]";
-                } catch (e2) {
+                } catch (/** @type {any} */ e2) {
                     forensics += " [reUninit THREW: " + e2.message + " @ " + String(e2.stack).split("\n").slice(0, 2).join(" | ") + "]";
                 } finally {
                     try { r._isUninitialized = true; } catch (e3) {}
                 }
-            } catch (e) { forensics = " [forensics threw: " + e.message + "]"; }
+            } catch (/** @type {any} */ e) { forensics = " [forensics threw: " + e.message + "]"; }
         }
         expect(gone, "reader instance leaked in Zotero.Reader._readers" + forensics).to.be.ok;
         // The zombie poisoned Reader.open pre-dev.34 — reopening must work.

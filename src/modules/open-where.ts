@@ -71,6 +71,9 @@ const OPEN_SEVERAL_ID = "wv-itemmenu-open-one-window";
 /** The kinds with a word of their own in that message; else attachment / item. */
 const OPEN_SEVERAL_KINDS = ["pdf", "epub", "snapshot", "note"];
 
+/** A tab of Zotero_Tabs, the fields _wvOpenTabFor reads. */
+interface OwTab { id: string; type?: string; data?: { itemID?: number } }
+
 class _OpenWhereMixin {
     /** The open event `e` asks for (lib/keys.ts wvOpenWhere): "here", "beside",
      *  "window", "background", or null -- not an open (leave the event alone). */
@@ -91,6 +94,16 @@ class _OpenWhereMixin {
             if (w && w.Zotero_Tabs) return w;
         } catch (e) {}
         return null;
+    }
+
+    /** The main window a reference button's click acts in, from `from` (a node, or
+     *  a window): the one holding it (_wvOpenHostWin), else -- a Zotero 10 reader
+     *  window, nothing named -- Zotero's main window, where its Tab opens. ONE
+     *  resolution for the click (refs.ts _wvRefsHostWin) and the open-state mark
+     *  (open-state.ts _wvOpenMarkEl): the mark's "this window" was null in a
+     *  reader window while the click acted in the main one (review 2026-12-05). */
+    _wvOpenActWin(from?: unknown): unknown {
+        return this._wvOpenHostWin(from) || Zotero.getMainWindow() || null;
     }
 
     /** The tab an open comes from: `from` itself when it is a tab id of `win`,
@@ -214,17 +227,19 @@ class _OpenWhereMixin {
      *  selected), a note through ZoteroPane.openNote (selected: no background
      *  mode). `{ id, fresh }`, `fresh` when it was just made, at the place asked. A
      *  tab of the same document as `notTab` does not count: that view never moves
-     *  (a duplicate reader is made). Null when no tab can show it. */
-    async _wvOpenTabFor(win: any, spec: WvOpenSpec, notTab?: string | null): Promise<{ id: string; fresh: boolean } | null> {
+     *  (a duplicate reader is made). `prefer`: the tab to take when it is one of
+     *  them (Split's pick, open-state.ts _wvOpenSplitTab); else the first in tab
+     *  order. Null when no tab can show it. */
+    async _wvOpenTabFor(win: any, spec: WvOpenSpec, notTab?: string | null, prefer?: string | null): Promise<{ id: string; fresh: boolean } | null> {
         try {
             const Z = win && win.Zotero_Tabs;
             if (!Z || !spec || spec.kind === "select") return null;
             const it = spec.item;
             const kind = spec.kind === "note" ? "note" : "reader";
             if (kind === "reader" && (!readerAtt(it) || external(it))) return null;
-            const find = () => Z._tabs.find((t: any) => t && t.data && t.data.itemID === it.id
-                && t.id !== notTab && String(t.type || "").startsWith(kind)) || null;
-            const ex = find();
+            const ok = (t: OwTab | null) => !!t && !!t.data && t.data.itemID === it.id && t.id !== notTab && String(t.type || "").startsWith(kind);
+            const find = () => Z._tabs.find(ok) || null;
+            const ex = (prefer ? Z._tabs.find((t: OwTab | null) => ok(t) && !!t && t.id === prefer) : null) || find();
             if (ex) return { id: ex.id, fresh: false };
             if (kind === "reader") {
                 const r: any = await Zotero.Reader.open(it.id, (spec as any).location || null,
@@ -314,7 +329,10 @@ class _OpenWhereMixin {
                 }
                 return spec.kind === "note";
             }
-            const r = await this._wvOpenTabFor(win, spec, src);
+            // The tab its tooltip names (lib/open-state.ts wvOpenSplitPick): the side
+            // already beside the paper, else the first in tab order -- one pick for both.
+            const prefer = typeof P._wvOpenSplitTab === "function" ? P._wvOpenSplitTab(win, spec.item.id, src) : null;
+            const r = await this._wvOpenTabFor(win, spec, src, prefer);
             if (!r) return false;
             await this._wvOpenArrange(win, src, r.id, spec.kind === "reader" ? spec.location : null, !r.fresh);
             return true;

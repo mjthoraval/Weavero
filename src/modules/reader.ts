@@ -25,7 +25,7 @@
 
 import {
     PANEL_ID, BTN_CLASS, BTN_SIDEBAR_CLASS, BTN_POPUP_CLASS,
-    WV_FUNNEL_DATA_URI,
+    WV_FUNNEL_DATA_URI, WV_JUMP_MARK_MS, wvJumpMarkSig, wvJumpMarkPages,
 } from "./constants";
 import { winOf, wvIsHiddenOrCollapsed, wvSetBoolAttr, wvBoolAttrOn, wvWithin, wvHtmlEl } from "../lib/dom";
 import { wvRemoveStyle, wvFilterTileRules, wvDataColor } from "../lib/style";
@@ -33,10 +33,10 @@ import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead, wvStoreRemove } from "../lib/store";
-import { wvTimeout } from "../lib/timers";
+import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvListen, wvListener, wvUnlisten, wvEventOpts } from "../lib/listen";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
-import { urlPattern, wvLinkVars, wvLinkColor, wvLabelMisleads, MD_LINK_SRC, WV_LINK_SCAN_MAX } from "../lib/links";
+import { urlPattern, wvLinkVars, wvLabelMisleads, MD_LINK_SRC, WV_LINK_SCAN_MAX } from "../lib/links";
 import { wvTrimTrailing } from "../lib/text";
 import { wvMainWins, wvNativeWindows, wvWinType } from "../lib/windows";
 import { wvAccel } from "../lib/keys";
@@ -47,8 +47,18 @@ import { wvStageNativeUndo } from "./undo";
 import { wvRefTitle, type WvRefKind } from "./backlinks";
 import { wvAltReveal, wvMenubarTakesNonMenus, wvMenubarSafeBefore } from "../lib/menubar";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
-import { wvMenuItemByLabel } from "../lib/menu";
+import { wvMenuItemByLabel, wvMenuImage, wvMenuIconsWire, wvMenuIconsEagerOwned } from "../lib/menu";
 import { wvUIRoot } from "../lib/ui-roots";
+import { wvTabSessionErrText } from "../lib/tab-session";
+
+/** A separate reader window, as _wvReaderNotesStop reads it. */
+interface WvReaderPaneWin {
+    document: Document;
+    Function: FunctionConstructor;
+    Object: ObjectConstructor;
+    ZoteroContextPane?: { context: unknown; splitter: unknown };
+    _wvReaderNotesObsID?: string;
+}
 
 class _ReaderMixin {
     [k: string]: any;
@@ -474,7 +484,6 @@ class _ReaderMixin {
         a.addEventListener("auxclick", e => { if (e.button === 1) go(e, "background"); });
         return a;
     }
-
 
     /**
      * Render a string as inline-markdown into a DocumentFragment.
@@ -1421,7 +1430,7 @@ class _ReaderMixin {
                 if (b) { group.appendChild(b); appended++; }
             }
         } catch (e) {
-            Zotero.debug("[Weavero] sidebar relations icon err: " + e.message);
+            Zotero.debug("[Weavero] sidebar relations icon err: " + (e as Error).message);
         }
 
         if (appended) append(group);
@@ -1935,7 +1944,7 @@ class _ReaderMixin {
                             const mi = byLabel(popup, MENU_LABEL);
                             if (mi) {
                                 mi.classList.add("menuitem-iconic");
-                                mi.setAttribute("image", iconURL);
+                                wvMenuImage(mi, iconURL);
                                 stamped = true;
                             }
                             // "Copy Link to This Position" gets the same pin
@@ -1946,7 +1955,7 @@ class _ReaderMixin {
                                 const mi2 = byLabel(popup, MENU_LABEL_2);
                                 if (mi2) {
                                     mi2.classList.add("menuitem-iconic");
-                                    mi2.setAttribute("image", (this as any)._wvReaderPinMenuIconURL());
+                                    wvMenuImage(mi2, (this as any)._wvReaderPinMenuIconURL());
                                 }
                             }
                             // not ours — leave the listener for the next popup
@@ -2239,6 +2248,36 @@ class _ReaderMixin {
         }
     }
 
+    /** A separate reader window's notes list stops checking (Zotero 9 and 10). Told of a
+     *  change while it is not shown, Zotero's list looks again a second later, and so on
+     *  until it IS shown (notesContext.js _updateNotesList, its `update` an own field), on
+     *  a timer that closing the window does not stop: each look read `mode` of the context
+     *  Weavero put there, so a closed window, and after a reload or a disable the previous
+     *  instance, stayed in use until Zotero quit (zz-stale-instance-calls.spec.js, "get
+     *  mode" x18, 2026-12-03). At the window's close, before the pane goes, and in
+     *  destroy(): `update` is a function of the window's own that does nothing -- the look
+     *  already due is the last --, the context one with nothing of Weavero's, and the
+     *  item observer goes. */
+    _wvReaderNotesStop(win: WvReaderPaneWin | null) {
+        try {
+            if (!win) return;
+            if (win._wvReaderNotesObsID) {
+                try { Zotero.Notifier.unregisterObserver(win._wvReaderNotesObsID); } catch (e) {}
+                delete win._wvReaderNotesObsID;
+            }
+            const nc = win.document.getElementById("wv-reader-notes-context") as (Element & { update?: unknown }) | null;
+            if (!nc) return;
+            nc.update = win.Function.prototype;
+            const zcp = win.ZoteroContextPane;
+            if (zcp && zcp.context) {
+                const plain = new win.Object() as { mode?: string };
+                plain.mode = "item";
+                zcp.context = plain;
+            }
+            if (zcp) zcp.splitter = null;
+        } catch (e) { Zotero.debug("[Weavero] reader notes stop: " + wvTabSessionErrText(e)); }
+    }
+
     /** Optional item/context pane in a standalone `zotero:reader` window
      *  (pref `weavero.readerItemPane`, default off). Reuses Zotero's own
      *  `item-details` + `item-pane-sidenav` — `item-details` guards its
@@ -2262,6 +2301,7 @@ class _ReaderMixin {
                 // Teardown (takes effect on the next reader render / reload).
                 // The section lock's observers and listeners go with the pane (pane-lock.ts).
                 try { const od: any = doc.getElementById("wv-reader-item-details"); if (od) (this as any)._wvPaneLockUnwireDet(od); } catch (e) {}
+                this._wvReaderNotesStop(win);
                 if (existing) existing.remove();
                 const sp = doc.getElementById("wv-reader-pane-splitter"); if (sp) sp.remove();
                 // Clear the bind cache so a re-enable rebinds the rebuilt pane
@@ -2459,6 +2499,7 @@ class _ReaderMixin {
             let carryCollapsed: boolean | null = null;
             if (existing && existing.dataset.wvBuild !== String(this._wvWireTag())) {
                 try { const od: any = doc.getElementById("wv-reader-item-details"); carryCollapsed = !!(od && od._collapsed); } catch (e) {}
+                this._wvReaderNotesStop(win);
                 try { existing.remove(); } catch (e) {}
                 try { const osp = doc.getElementById("wv-reader-pane-splitter"); if (osp) osp.remove(); } catch (e) {}
                 try { delete win._wvReaderPaneItemID; } catch (e) {}
@@ -2644,10 +2685,11 @@ class _ReaderMixin {
                     try { if (win._wvReaderNotesObsID) Zotero.Notifier.unregisterObserver(win._wvReaderNotesObsID); } catch (e) {}
                     win._wvReaderNotesObsID = notifierID;
                     ((this as any)._notifierIDs || ((this as any)._notifierIDs = [])).push(notifierID);
-                    // The window's CURRENT observer at unload: a rebuilt pane
-                    // (same instance) keeps this listener, not its closure.
+                    // The window's CURRENT observer and list at unload: a rebuilt
+                    // pane (same instance) keeps this listener, not its closure.
                     wvListen(win, "readerNotes:unload", "unload", () => {
-                        try { if (win._wvReaderNotesObsID) Zotero.Notifier.unregisterObserver(win._wvReaderNotesObsID); } catch (e) {}
+                        const lp = wvLivePlugin();
+                        if (lp) lp._wvReaderNotesStop(win);
                     }, { once: true } as any, (this as any)._wvWireTag());
                 } catch (e) {}
             } else {
@@ -3775,6 +3817,8 @@ class _ReaderMixin {
             // the strip, and note windows had no Ctrl+Shift+T at all.
             try { (this as any)._wvWireNewWindowShortcut(win); } catch (e) {}
             try { (this as any)._wvWireReopenClosedShortcut(win); } catch (e) {}
+            // Weavero's menu icons load at once (lib/menu.ts wvMenuImage).
+            try { wvMenuIconsWire(win, this._wvWireTag()); } catch (e) {}
             if (!this._getCompactTitleBarNote?.()) {
                 this._removeNoteWindowTabStrip(win);
                 return;
@@ -5018,8 +5062,10 @@ class _ReaderMixin {
                 // tab keeps its group stamp (`grp`) and the entry remembers which
                 // groups this close PARKED, so reopen restores the grouping AND
                 // un-parks them (Firefox: reopening consumes the saved group).
+                // Not for a window put away by a move (Move to Session's last tab,
+                // Move Window to: `_wvNoClosedPush`): its documents went elsewhere.
                 try {
-                    if (!lp._wvQuitting && !((Zotero as any).Weavero && (Zotero as any).Weavero._quitting)) {
+                    if (!lp._wvQuitting && !((Zotero as any).Weavero && (Zotero as any).Weavero._quitting) && !win._wvNoClosedPush) {
                         const st = win._wvWT;
                         const tabs = ((st && st.tabs) ? st.tabs : [])
                             .filter((t: any) => t && t.itemID != null)
@@ -6126,16 +6172,25 @@ class _ReaderMixin {
      *  the native `ReaderWindow`, we can't call its close() while others
      *  remain (that closes the window), so we uninit it WITHOUT closing the
      *  window and hide its `#reader` browser; once it's gone the last-tab
-     *  branch falls back to win.close(). */
-    _wvWTCloseTab(win: any, tabId: any) {
+     *  branch falls back to win.close().
+     *  `noHistory` (Move to Session, sessions.ts): the document MOVED, it was not
+     *  closed -- nothing goes on the window's Reopen Closed Tab stack, and when it
+     *  is the last tab the window closes as a put-away: neither Reopen Closed
+     *  Window (`_wvNoClosedPush`) nor the closed-in-series buffer that a quit folds
+     *  back into the open windows (`_wvSavedParkClose`, Save and Close's flag). */
+    _wvWTCloseTab(win: any, tabId: any, opts?: { noHistory?: boolean }) {
         try {
             const st = this._wvWTState(win);
             if (!st) return;
             const idx = st.tabs.findIndex((t: any) => t.id === tabId);
             if (idx < 0) return;
             const tab = st.tabs[idx];
+            const noHistory = !!(opts && opts.noHistory);
 
             if (st.tabs.length === 1) {
+                if (noHistory) {
+                    try { win._wvSavedParkClose = true; win._wvNoClosedPush = true; } catch (e) {}
+                }
                 const native = this._wvWTFindNativeReader(win);
                 try { if (native && typeof native.close === "function") native.close(); else win.close(); }
                 catch (e) { try { win.close(); } catch (e2) {} }
@@ -6148,7 +6203,7 @@ class _ReaderMixin {
             // before teardown; only non-last closes reach here (the single-tab
             // case above closes the window instead).
             try {
-                if (tab && tab.itemID != null) {
+                if (tab && tab.itemID != null && !noHistory) {
                     const stack = (win._wvWTClosed || (win._wvWTClosed = []));
                     stack.push({ itemID: tab.itemID });
                     if (stack.length > 25) stack.shift();
@@ -9456,7 +9511,7 @@ class _ReaderMixin {
                 if (changed) wvStageNativeUndo("undo-action-add-related");
             });
         } catch (e) {
-            Zotero.debug("[Weavero] _addRelatedItemDialog err: " + e.message);
+            Zotero.debug("[Weavero] _addRelatedItemDialog err: " + (e as Error).message);
         }
     }
 
@@ -9592,7 +9647,7 @@ class _ReaderMixin {
                     existingRel.remove();
                 }
             } catch (e) {
-                Zotero.debug("[Weavero] popup relations icon err: " + e.message);
+                Zotero.debug("[Weavero] popup relations icon err: " + (e as Error).message);
             }
 
             // --- Links and Backlinks icons (MJT 2026-10-28) -----------------
@@ -9614,7 +9669,7 @@ class _ReaderMixin {
                         if (b) { if (before) target.insertBefore(b, before); else target.appendChild(b); }
                     }
                 } catch (e) {
-                    Zotero.debug("[Weavero] popup " + kind + " icon err: " + e.message);
+                    Zotero.debug("[Weavero] popup " + kind + " icon err: " + (e as Error).message);
                 }
             }
 
@@ -9697,7 +9752,7 @@ class _ReaderMixin {
                 || target.querySelector("button.more");
             if (before) target.insertBefore(btn, before); else target.appendChild(btn);
         } catch (err) {
-            Zotero.debug("[Weavero] _injectIconIntoPopup error: " + err.message);
+            Zotero.debug("[Weavero] _injectIconIntoPopup error: " + (err as Error).message);
         }
     }
 
@@ -10144,7 +10199,12 @@ class _ReaderMixin {
      *  (Zotero forums #122030). We replace it with the SAME behaviour (set
      *  `_highlightedPosition` + `_render`, identical visual) but storing the timer
      *  handle and clearing the prior one first, so each highlight gets its full
-     *  display time. Runs the timer on the view's own iframe window. */
+     *  display time. Runs the timer on the view's own iframe window.
+     *  That time is WV_JUMP_MARK_MS, not Zotero's 2 s (MJT 2026-12-04, "5 s both
+     *  ways"): a click on a citation lands on the reference under this mark, and
+     *  the way back (refs.ts _wvRefsEntryMark) stays as long. Every position
+     *  Zotero itself marks gets it too -- a matched link, a note's citation,
+     *  Weavero's own link jumps (_wvNavigateView). */
     _wvEnsureResettableHighlight(view) {
         try {
             if (!view || view._wvHlPatched) return;
@@ -10160,13 +10220,37 @@ class _ReaderMixin {
                     if (typeof this._render === "function") this._render();
                     if (this._wvHlTimer) { try { clearT(this._wvHlTimer); } catch (e) {} }
                     const self = this;
+                    const sig = wvJumpMarkSig(position);
                     this._wvHlTimer = setT(function () {
                         try {
-                            self._highlightedPosition = null;
-                            if (typeof self._render === "function") self._render();
+                            // Only this mark: an outline or bookmark jump since
+                            // then paints its own (reader-panels.ts
+                            // _wvOutlineHighlightInPlace) without coming here, and
+                            // this timer wiped it after 2 s (code review 2026-12-04).
+                            // A position already null is this mark's too: Zotero's
+                            // right-click nulls it without drawing again
+                            // (pdf-view.js _handlePointerDown returns at button 2),
+                            // and the mark stayed drawn past its 5 s.
+                            const cur = self._highlightedPosition;
+                            if (cur == null || wvJumpMarkSig(cur) === sig) {
+                                self._highlightedPosition = null;
+                                if (typeof self._render === "function") self._render();
+                            }
+                            else if (typeof self._render === "function") {
+                                // Another mark now: this one is still drawn on its
+                                // pages, since the outline paint refreshes only its
+                                // own page (reader-panels.ts _wvOutlinePaint). Draw
+                                // again the pages the new mark does not touch: they
+                                // show nothing of it (page.js _positionAffectsPage),
+                                // so this mark goes and the new one stays (pre-merge
+                                // review 2026-12-04).
+                                const theirs = wvJumpMarkPages(cur);
+                                const left = wvJumpMarkPages(position).filter((i) => theirs.indexOf(i) < 0);
+                                if (left.length) self._render(wvCloneFor(left, self._iframeWindow));
+                            }
                         } catch (e) {}
                         self._wvHlTimer = null;
-                    }, 2000);
+                    }, WV_JUMP_MARK_MS);
                 } catch (e) {}
             };
         } catch (e) { Zotero.debug("[Weavero] _wvEnsureResettableHighlight err: " + e); }
@@ -10909,10 +10993,11 @@ class _ReaderMixin {
         for (const v of [ir._primaryView, ir._secondaryView, ir._lastView]) {
             if (!v) continue;
             try { wvUnwrap(v, "_onSetOverlayPopup"); } catch (e) {}
-            // WV-TEMP-CITEZONES (cite-zones.ts): Zotero's own citation areas back.
+            // WV-TEMP-CITEZONES (cite-zones.ts): Zotero's own citation areas back, and
+            // without Weavero's added citations and references (citefind), their memo gone.
             try {
                 const dd = v._documentData;
-                if (dd && wvUnwrap(dd, "_composePage", "citeZones")) (this as any)._wvCzRecompose(dd);
+                if (dd && wvUnwrap(dd, "_composePage", "citeZones")) { (this as any)._wvCzRecompose(dd); (this as unknown as { _wvCzForget(d: unknown): void })._wvCzForget(dd); }
             } catch (e) {}
             try {
                 if (v._wvPrevZonesOrig) back(v, "_onSetOverlayPopup", v._wvPrevZonesOrig);   // an older build's
@@ -10923,8 +11008,19 @@ class _ReaderMixin {
             try {
                 if (v._wvHlOrig) back(v, "_highlightPosition", v._wvHlOrig);
                 else if (v._wvHlPatched) delete v._highlightPosition;   // an older build's
+                // A mark still showing goes with its timer: that timer was the only
+                // thing that cleared it, and the stock method restored arms none for
+                // a mark set before (code review 2026-12-04: a disable within 5 s
+                // of a citation click left the blue mark for good). The outline's
+                // clear timer (reader-panels.ts _wvOutlineHighlightInPlace) the same.
+                const pending = !!v._wvHlTimer || !!v._wvHlClearTimer;
                 if (v._wvHlTimer && v._iframeWindow) v._iframeWindow.clearTimeout(v._wvHlTimer);
-                delete v._wvHlOrig; delete v._wvHlPatched; delete v._wvHlTimer;
+                if (v._wvHlClearTimer) wvClearTimeout(v._wvHlClearTimer);
+                delete v._wvHlOrig; delete v._wvHlPatched; delete v._wvHlTimer; delete v._wvHlClearTimer; delete v._wvHlPage;
+                if (pending && v._highlightedPosition) {
+                    v._highlightedPosition = null;
+                    if (typeof v._render === "function") v._render();
+                }
             } catch (e) {}
             try {
                 // The outline recovery's navigate is an own wrapper over the
@@ -11109,30 +11205,43 @@ class _ReaderMixin {
             for (const p of idoc.querySelectorAll(".annotation-popup"))
                 this._injectIconIntoPopup(p, reader);
 
-            // Verbose edit-flow trace — observe every .content element
-            // for mutations during edit. Track only the first ~5 elements
-            // we encounter so we don't drown the log; reset on new doc.
+            // Verbose edit-flow trace: every comment's .content is watched for
+            // mutations during edit, by ONE observer for the page, kept in the
+            // page's record and disconnected by _wvReaderPageTeardown. Until
+            // loadfx it was one observer per comment, never disconnected: each
+            // held this instance, and every reload left another set in each
+            // open reader page (2026-12-07; guard
+            // test/reader-trace-observer-leak.spec.js).
             const _editTracedContents = new WeakSet();
+            const traceObserver = new iwin.MutationObserver(muts => {
+                if (wvLivePlugin() !== this) {
+                    try { traceObserver.disconnect(); } catch (err) {}
+                    return;
+                }
+                // Lazy: the lines (a JSON of the comment's text, the focused
+                // element's summary) are built only when debug output is on.
+                try { if (!this._getDebug()) return; } catch (err) { return; }
+                for (const m of muts) {
+                    try {
+                        const t = m.target as Node | null;
+                        const el = t ? (t.nodeType === 1 ? t as Element : t.parentNode as Element | null) : null;
+                        const content = el && el.closest ? el.closest(".content") : null;
+                        if (!content) continue;
+                        this._dbg("[Weavero][edit] content-mutation"
+                            + " type=" + m.type
+                            + " added=" + m.addedNodes.length
+                            + " removed=" + m.removedNodes.length
+                            + " kids=" + content.children.length
+                            + " text=" + JSON.stringify(String(content.textContent || "").slice(0, 40))
+                            + " active=" + (idoc.activeElement === content ? "ME"
+                                : this._elSummary(idoc.activeElement)));
+                    } catch(err) {}
+                }
+            });
             const traceContent = (content) => {
                 if (!content || _editTracedContents.has(content)) return;
                 _editTracedContents.add(content);
-                try {
-                    const mo = new iwin.MutationObserver(muts => {
-                        for (const m of muts) {
-                            try {
-                                this._dbg("[Weavero][edit] content-mutation"
-                                    + " type=" + m.type
-                                    + " added=" + m.addedNodes.length
-                                    + " removed=" + m.removedNodes.length
-                                    + " kids=" + content.children.length
-                                    + " text=" + JSON.stringify(String(content.textContent || "").slice(0, 40))
-                                    + " active=" + (idoc.activeElement === content ? "ME"
-                                        : this._elSummary(idoc.activeElement)));
-                            } catch(err) {}
-                        }
-                    });
-                    mo.observe(content, { childList: true, characterData: true, subtree: true });
-                } catch(err) {}
+                try { traceObserver.observe(content, { childList: true, characterData: true, subtree: true }); } catch(err) {}
             };
             // Initial sidebar pass after traceContent is defined.
             this._processReaderSidebar(idoc);
@@ -11554,7 +11663,7 @@ class _ReaderMixin {
             // _readerObservers.set has to happen first so the click
             // handler can find the data record.
             this._readerObservers.set(reader, {
-                observer, sidebarMouseDown, sidebarFocusIn, sidebarFocusOut,
+                observer, traceObserver, sidebarMouseDown, sidebarFocusIn, sidebarFocusOut,
                 sidebarPreviewClick, popupPointerDown,
                 proactiveOuterDoc, proactiveOuterWin,
                 proactiveOuterWindow: iwin
@@ -11587,7 +11696,7 @@ class _ReaderMixin {
             catch(e) { Zotero.debug("[Weavero] inner setup error: " + e); }
             installed = true;
         } catch (err) {
-            Zotero.debug("[Weavero] _setupReaderObserver error: " + err.message);
+            Zotero.debug("[Weavero] _setupReaderObserver error: " + (err as Error).message);
         } finally {
             // Drop the claim unless a real record replaced it, so a reader
             // whose setup bailed (dead instance, no document, error) is not
@@ -13604,7 +13713,7 @@ class _ReaderMixin {
                     }
                 }
             } catch(e) {
-                Zotero.debug("[Weavero] DOM-view wireUp: _reader resolve err: " + e.message);
+                Zotero.debug("[Weavero] DOM-view wireUp: _reader resolve err: " + (e as Error).message);
             }
 
             // Single debounced recompute, shared across every trigger
@@ -13776,7 +13885,7 @@ class _ReaderMixin {
                 }
             } catch(e) {
                 this._dbg("[Weavero] DOM-view: range strategy err for "
-                    + key + ": " + e.message);
+                    + key + ": " + (e as Error).message);
             }
 
             // Strategy 2 (fallback, type-aware DOM lookup): used when
@@ -14448,8 +14557,6 @@ class _ReaderMixin {
             ph.remove();
         }
 
-
-
         // Icons-only mode (Mode 2): the user's pref says "comments stay
         // plain text", so tear down any preview overlay and let .content
         // show the raw source. The 🔗 icon button is the access path to
@@ -14596,17 +14703,44 @@ class _ReaderMixin {
         // Under the Item Links switch, here and at the gesture
         // (_wvLkHoverCardShow; MJT 2026-11-03).
         if ((this as any)._wvLkCardOn()) try {
+            // The annotation, read through the live plugin at the gesture.
+            const annOf = (): Zotero.Item | null => {
+                try {
+                    const lp = wvLivePlugin();
+                    const row = commentEl.closest("[data-sidebar-annotation-id]");
+                    const key = row && row.getAttribute("data-sidebar-annotation-id");
+                    const reader = lp ? lp._findReaderForDoc(doc) : null;
+                    const lib = reader ? lp.libraryIDFromReader(reader) : null;
+                    return (key && lib != null && Zotero.Items.getByLibraryAndKey(lib, key)) || null;
+                } catch (e) { return null; }
+            };
+            const tag = this._wvWireTag();
             for (const span of preview.querySelectorAll(".wv-url-span.wv-link-zotero")) {
                 (this as any)._wvBlCardHover(span, "lkcard", (lp: any) => {
                     try {
-                        const row = commentEl.closest("[data-sidebar-annotation-id]");
-                        const key = row && row.getAttribute("data-sidebar-annotation-id");
-                        const reader = lp._findReaderForDoc(doc);
-                        const lib = reader ? lp.libraryIDFromReader(reader) : null;
-                        const ann = key && lib != null ? Zotero.Items.getByLibraryAndKey(lib, key) : null;
+                        const ann = annOf();
                         if (ann) lp._wvLkHoverCardShow(span, ann, preview);
                     } catch (e) {}
                 });
+                // The span's address tooltip (emitUrlSpan's `title`; the
+                // reader's browser shows it, reader.js _createBrowser
+                // `tooltip="html-tooltip"`) is set aside while the pointer is
+                // on a span that HAS a card, never doubled with it, and given
+                // back when it leaves; a link with no card keeps it -- as the
+                // items list's restore does (pane.ts; review of 2026-12-04).
+                wvListen(span, "lktip:enter", "mouseenter", () => {
+                    try {
+                        const lp = wvLivePlugin();
+                        const ann = lp ? annOf() : null;
+                        if (ann && lp._wvLkHoverHasCard(span, ann, preview)) span.removeAttribute("title");
+                    } catch (e) {}
+                }, false, tag);
+                wvListen(span, "lktip:leave", "mouseleave", () => {
+                    try {
+                        const href = span.getAttribute("data-href");
+                        if (href && !span.hasAttribute("title")) span.setAttribute("title", href);
+                    } catch (e) {}
+                }, false, tag);
             }
         } catch (e) {}
         return true;
@@ -15987,7 +16121,7 @@ class _ReaderMixin {
                     const img = srcEl.getAttribute("image");
                     if (img) {
                         dstEl.classList.add(iconicCls);
-                        dstEl.setAttribute("image", img);
+                        wvMenuImage(dstEl, img);
                         return;
                     }
                     let any = false;
@@ -17188,7 +17322,7 @@ class _ReaderMixin {
                         // left of the label, matching the main-window tab
                         // context menu's iconic items.
                         it.setAttribute("class", "menuitem-iconic");
-                        it.setAttribute("image", opts.icon);
+                        wvMenuImage(it, opts.icon);
                     }
                     it.addEventListener("command", (e: any) => {
                         try { e.stopPropagation(); } catch (er) {}
@@ -17375,7 +17509,7 @@ class _ReaderMixin {
                 const copyAs = doc.createXULElement("menu");
                 wvL10n(copyAs, "weavero-menu-copy-as");
                 copyAs.setAttribute("class", "menu-iconic");
-                if (wvIcon) copyAs.setAttribute("image", wvIcon);
+                if (wvIcon) wvMenuImage(copyAs, wvIcon);
                 // Gated by the URI-utilities option like the main window's
                 // (2026-10-21; before, this window showed it regardless).
                 (copyAs as any)._wvGetVisible = () => { try { return !!((this as any)._getEnableCopyItemLink && (this as any)._getEnableCopyItemLink()); } catch (e) { return false; } };
@@ -17405,6 +17539,10 @@ class _ReaderMixin {
                             return Zotero.Items.get(targetItemID());
                         });
                     } catch (e) {}
+                    // The stop above keeps this popupshowing from the window's
+                    // menu-icon pass (lib/menu.ts wvMenuIconsWire): load the
+                    // rebuilt entries' icons here.
+                    try { wvMenuIconsEagerOwned(copyAsPop); } catch (e) {}
                 });
 
                 // "Open Notes" — mount the item's (parent's) child notes as note
@@ -17455,7 +17593,13 @@ class _ReaderMixin {
 
                 // popupshowing handler updates pref-gated visibility, the reopen
                 // disabled state, and the external-viewer icon for the target tab.
-                menu.addEventListener("popupshowing", () => {
+                menu.addEventListener("popupshowing", (ev: Event) => {
+                    // The menu's OWN opening only: a submenu's popupshowing bubbles
+                    // here (Move Tab's, Move to Session's), and this pass rebuilds
+                    // Move Tab -- under the pointer, as the submenu opens. Every
+                    // section below builds for the menu's opening; none waits for a
+                    // submenu's (src-ts-core.md; guard test/menu-bubble-guard.spec.js).
+                    if (ev && ev.target !== menu) return;
                     try {
                         for (const child of Array.from(menu.children) as any[]) {
                             if (typeof child._wvGetVisible === "function") child.hidden = !child._wvGetVisible();
@@ -17502,6 +17646,9 @@ class _ReaderMixin {
                                 }
                                 mvTargetsSep.hidden = !added;
                             } catch (e) {}
+                            // "Move to Session ▸" last, as in the main window's Move Tab
+                            // (sessions.ts; rebuilt here on every opening).
+                            try { if (lpMv && lpMv._wvBuildMoveToSessionMenu) lpMv._wvBuildMoveToSessionMenu(doc, movePopup, win, moveSelIDs(), true); } catch (e) {}
                         } catch (e) {}
                         // Group commands: label by selection size, popup rebuilt
                         // from the live group list.
@@ -17525,7 +17672,7 @@ class _ReaderMixin {
                                     const mi = doc.createXULElement("menuitem");
                                     if (typeof what === "string") wvL10n(mi, what);
                                     else wvDataLabel(mi, what.data);
-                                    if (icon) { mi.setAttribute("class", "menuitem-iconic"); mi.setAttribute("image", icon); }
+                                    if (icon) { mi.setAttribute("class", "menuitem-iconic"); wvMenuImage(mi, icon); }
                                     mi.addEventListener("command", (ev: any) => {
                                         try { ev.stopPropagation(); fn(); } catch (er) {}
                                     });
@@ -17573,7 +17720,7 @@ class _ReaderMixin {
                             const it = targetItem();
                             for (const en of lpE._wvTabMenuEntries()) {
                                 const img = en.icon(lpE, it);
-                                if (img) { entryItems[en.key].setAttribute("class", "menuitem-iconic"); entryItems[en.key].setAttribute("image", img); }
+                                if (img) { entryItems[en.key].setAttribute("class", "menuitem-iconic"); wvMenuImage(entryItems[en.key], img); }
                             }
                         } catch (e) {}
                         // "Show in Library" — library-aware icon, exactly as the main
@@ -17583,7 +17730,7 @@ class _ReaderMixin {
                             const it: any = Zotero.Items.get(targetItemID());
                             if (it && it.libraryID != null && (this as any)._bmShowInLibraryIcon) {
                                 const iconURL = (this as any)._bmShowInLibraryIcon({ libraryID: it.libraryID }, win);
-                                if (iconURL) { showInLibrary.setAttribute("class", "menuitem-iconic"); showInLibrary.setAttribute("image", iconURL); }
+                                if (iconURL) { showInLibrary.setAttribute("class", "menuitem-iconic"); wvMenuImage(showInLibrary, iconURL); }
                             }
                         } catch (e) {}
                         // Disable "Move to Start"/"Move to End" when the target tab is
@@ -17664,7 +17811,7 @@ class _ReaderMixin {
                     else wvL10n(it, w.id, w.args);
                     if (opts?.icon) {
                         it.setAttribute("class", "menuitem-iconic");
-                        it.setAttribute("image", opts.icon);
+                        wvMenuImage(it, opts.icon);
                     }
                     it.addEventListener("command", (e: any) => {
                         try { e.stopPropagation(); } catch (er) {}
@@ -17862,98 +18009,151 @@ class _ReaderMixin {
         try {
             const n = tries || 0;
             const ir = reader && reader._internalReader;
-            const pv = ir && ir._primaryView;
-            const win = pv && pv._iframeWindow;
-            const isPdf = !!(win && win.PDFViewerApplication);
-            if (!pv || typeof pv._onSetOverlayPopup !== "function" || !isPdf) {
+            const pv0 = ir && ir._primaryView;
+            const ready = (v: typeof pv0) => !!(v && typeof v._onSetOverlayPopup === "function" && v._iframeWindow && v._iframeWindow.PDFViewerApplication);
+            if (!ready(pv0)) {
                 if (n < 40) {
                     wvTimeout(
                         () => { try { this._wvWirePreviewLinkZones(reader, n + 1); } catch (_) {} }, 250);
                 }
                 return;
             }
-            const tag = this._wvWireTag();
-            // A layer of wvWrap since 1.0.5-dev.7, beside the link-modifier
-            // layer (_wvWireReaderLinkClicks): one table holds the native, so a
-            // disable gives it back whichever layer came first. A view wired by
-            // an older build (own `_wvPrevZonesOrig`) is put back first.
-            try {
-                if (pv._wvPrevZonesOrig) {
-                    const T = Object.prototype.hasOwnProperty.call(pv, "_wvWraps") && pv._wvWraps;
-                    const e = T && T._onSetOverlayPopup;
-                    // The table's native is the old zones wrapper only when that
-                    // one was installed first; then the native is its saved one.
-                    if (e) { if (String(e.native).indexOf("_wvPreviewInjectZones") !== -1) e.native = pv._wvPrevZonesOrig; }
-                    else pv._onSetOverlayPopup = pv._wvPrevZonesOrig;
-                    delete pv._wvPrevZonesOrig;
-                    delete pv._wvPrevZonesWired;
-                }
-            } catch (_) {}
-            wvWrap(pv, "_onSetOverlayPopup", "previewZones", tag, (origSet: any) => {
-                const deliver = (self: any, popup: any) => {
-                    const ret = origSet.call(self, popup);
-                    try {
-                        const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                        if (lp && popup && popup.type === "internal-link" && popup.image
-                                && popup.destinationPosition) {
-                            const seq = (pv._wvPrevZonesSeq = (pv._wvPrevZonesSeq || 0) + 1);
-                            lp._wvPreviewInjectZones(reader, pv, popup, 0, seq);
-                        }
-                    } catch (_) {}
-                    return ret;
-                };
-                return function (this: any, popup: any) {
-                    // UPSTREAM BUG FIX (2026-08-27): hover a link -> popup shows;
-                    // popup closes; stop on the SAME link again -> nothing. The
-                    // hover handler only opens when `_selectedOverlay !== overlay`
-                    // (pdf-view.js), and while every close path upstream TRIES to
-                    // clear `_selectedOverlay`, the open-callback sets it BEFORE a
-                    // fire-and-forget `await renderPreviewPage()` -- a silent
-                    // render failure (reproduced live: pdf.js "startCleanup: Page
-                    // is currently rendering") or any close that skips the reset
-                    // strands the guard, and that link never previews again.
-                    // Enforce the invariant at the one choke point every close
-                    // passes through: no popup => no hover guard. Standard hover
-                    // UI re-triggers on dwell (browser tooltips, Wikipedia
-                    // previews, VS Code hovers), so reappearing is the correct
-                    // behaviour.
-                    if (!popup) { try { (this as any)._selectedOverlay = null; } catch (_) {} }
-                    // WV-TEMP-134867 (preview-highlight.ts _wvCitCardFor): a PDF link's
-                    // picture over a reference card shows the card -- one popup per
-                    // citation. Before the hold below, which then leaves the card alone.
-                    try {
-                        const lp0: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                        if (lp0 && popup && popup.type === "internal-link" && typeof lp0._wvCitCardFor === "function") {
-                            const cit = lp0._wvCitCardFor(pv, popup);
-                            if (cit) lp0._wvCitCardSwap(pv, popup, cit);
-                        }
-                    } catch (_) {}
-                    // R2 (refs-cards.ts _wvRefsCardSwap): a PDF link no card of Zotero's
-                    // crosses, landing on an entry of Weavero's reference list, shows
-                    // that entry as Zotero's card. After the swap above, before the hold.
-                    try {
-                        const lp1: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                        if (lp1 && popup && popup.type === "internal-link" && typeof lp1._wvRefsCardSwap === "function") lp1._wvRefsCardSwap(reader, pv, popup);
-                    } catch (_) {}
-                    // The entry highlight (preview-highlight.ts) HOLDS an
-                    // internal-link preview until its own picture is ready. Every
-                    // call settles a held one first: a close or a newer popup
-                    // replaces it, and the held popup is then dropped, never shown
-                    // late over what replaced it.
-                    let seq = 0;
-                    try { seq = pv._wvPrevHlSeq = (pv._wvPrevHlSeq || 0) + 1; } catch (_) {}
-                    try {
-                        const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                        if (seq && lp && popup && typeof lp._wvPrevHlWanted === "function" && lp._wvPrevHlWanted(popup)) {
-                            const self = this;
-                            lp._wvPrevHlHold(reader, pv, popup, seq, (p: any) => { deliver(self, p); });
-                            return undefined;
-                        }
-                    } catch (_) {}
-                    return deliver(this, popup);
-                };
-            });
+            // Every view of the reader, the split's second one too: each is wired
+            // on its own, and again when the reader makes new ones (a reload after
+            // Rotate / Delete Page, a split: _wvReaderViewsRewire; refs-ui-6).
+            for (const pv of [pv0, ir._secondaryView]) {
+                if (!ready(pv)) continue;
+                const tag = this._wvWireTag();
+                // A layer of wvWrap since 1.0.5-dev.7, beside the link-modifier
+                // layer (_wvWireReaderLinkClicks): one table holds the native, so a
+                // disable gives it back whichever layer came first. A view wired by
+                // an older build (own `_wvPrevZonesOrig`) is put back first.
+                try {
+                    if (pv._wvPrevZonesOrig) {
+                        const T = Object.prototype.hasOwnProperty.call(pv, "_wvWraps") && pv._wvWraps;
+                        const e = T && T._onSetOverlayPopup;
+                        // The table's native is the old zones wrapper only when that
+                        // one was installed first; then the native is its saved one.
+                        if (e) { if (String(e.native).indexOf("_wvPreviewInjectZones") !== -1) e.native = pv._wvPrevZonesOrig; }
+                        else pv._onSetOverlayPopup = pv._wvPrevZonesOrig;
+                        delete pv._wvPrevZonesOrig;
+                        delete pv._wvPrevZonesWired;
+                    }
+                } catch (_) {}
+                wvWrap(pv, "_onSetOverlayPopup", "previewZones", tag, (origSet: any) => {
+                    const deliver = (self: any, popup: any) => {
+                        const ret = origSet.call(self, popup);
+                        try {
+                            const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
+                            if (lp && popup && popup.type === "internal-link" && popup.image
+                                    && popup.destinationPosition) {
+                                const seq = (pv._wvPrevZonesSeq = (pv._wvPrevZonesSeq || 0) + 1);
+                                lp._wvPreviewInjectZones(reader, pv, popup, 0, seq);
+                            }
+                        } catch (_) {}
+                        return ret;
+                    };
+                    return function (this: any, popup: any) {
+                        // UPSTREAM BUG FIX (2026-08-27): hover a link -> popup shows;
+                        // popup closes; stop on the SAME link again -> nothing. The
+                        // hover handler only opens when `_selectedOverlay !== overlay`
+                        // (pdf-view.js), and while every close path upstream TRIES to
+                        // clear `_selectedOverlay`, the open-callback sets it BEFORE a
+                        // fire-and-forget `await renderPreviewPage()` -- a silent
+                        // render failure (reproduced live: pdf.js "startCleanup: Page
+                        // is currently rendering") or any close that skips the reset
+                        // strands the guard, and that link never previews again.
+                        // Enforce the invariant at the one choke point every close
+                        // passes through: no popup => no hover guard. Standard hover
+                        // UI re-triggers on dwell (browser tooltips, Wikipedia
+                        // previews, VS Code hovers), so reappearing is the correct
+                        // behaviour.
+                        if (!popup) { try { (this as any)._selectedOverlay = null; } catch (_) {} }
+                        // WV-TEMP-134867 (preview-highlight.ts _wvCitCardFor): a PDF link's
+                        // picture over a reference card shows the card -- one popup per
+                        // citation. Before the hold below, which then leaves the card alone.
+                        try {
+                            const lp0: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
+                            if (lp0 && popup && popup.type === "internal-link" && typeof lp0._wvCitCardFor === "function") {
+                                const cit = lp0._wvCitCardFor(pv, popup);
+                                if (cit) lp0._wvCitCardSwap(pv, popup, cit);
+                            }
+                        } catch (_) {}
+                        // R2 (refs-cards.ts _wvRefsCardSwap): a PDF link no card of Zotero's
+                        // crosses, landing on an entry of Weavero's reference list, shows
+                        // that entry as Zotero's card. After the swap above, before the hold.
+                        try {
+                            const lp1: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
+                            if (lp1 && popup && popup.type === "internal-link" && typeof lp1._wvRefsCardSwap === "function") lp1._wvRefsCardSwap(reader, pv, popup);
+                        } catch (_) {}
+                        // The entry highlight (preview-highlight.ts) HOLDS an
+                        // internal-link preview until its own picture is ready. Every
+                        // call settles a held one first: a close or a newer popup
+                        // replaces it, and the held popup is then dropped, never shown
+                        // late over what replaced it.
+                        let seq = 0;
+                        try { seq = pv._wvPrevHlSeq = (pv._wvPrevHlSeq || 0) + 1; } catch (_) {}
+                        try {
+                            const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
+                            if (seq && lp && popup && typeof lp._wvPrevHlWanted === "function" && lp._wvPrevHlWanted(popup)) {
+                                const self = this;
+                                lp._wvPrevHlHold(reader, pv, popup, seq, (p: any) => { deliver(self, p); });
+                                return undefined;
+                            }
+                        } catch (_) {}
+                        return deliver(this, popup);
+                    };
+                });
+            }
+            // A second view still loading: again shortly (the first one's layer is
+            // the same build's, kept as it is).
+            if (ir._secondaryView && !ready(ir._secondaryView) && n < 40) {
+                wvTimeout(() => { try { this._wvWirePreviewLinkZones(reader, n + 1); } catch (_) {} }, 250);
+            }
         } catch (e) { Zotero.debug("[Weavero] _wvWirePreviewLinkZones err: " + e); }
+    }
+
+    /** The reader made new views: the per-view wiring of each again -- the link
+     *  preview's zones and cards, one area per citation, the URL tip. Zotero's
+     *  Rotate / Delete Page reload the reader (xpcom/reader.js onRotatePages /
+     *  onDeletePages -> reload(); reader.js reload() sets both views to null and
+     *  makes new ones), and a split makes its second view later; this wiring ran
+     *  once per reader, on the views there then, and the new views had none of it
+     *  until the tab was closed and opened again (review 2026-12-02, refs-ui-6;
+     *  guard test/refs.spec.js "a page rotated: the new view is wired again").
+     *  Idempotent per build (wvWrap layers, wvListen keys); the old views' wraps
+     *  go with their objects, their frames' listeners at their unload. Called
+     *  from the reader UI's observer (refs.ts _wvRefsOnMutations). */
+    _wvReaderViewsRewire(reader: unknown) {
+        const P = this as unknown as Record<"_wvWirePreviewLinkZones" | "_wvWireCiteZones" | "_wvWireExternalLinkTip", (r: unknown) => void>;
+        try { P._wvWirePreviewLinkZones(reader); } catch (_) {}
+        try { P._wvWireCiteZones(reader); } catch (_) {}
+        try { P._wvWireExternalLinkTip(reader); } catch (_) {}
+        // The link-click layer too (_wvWireReaderLinkClicks, idempotent per view): it holds the
+        // view's resettable jump mark (_wvEnsureResettableHighlight) and Ctrl/Shift+click on
+        // internal links. Without it a reloaded view's mark went back to Zotero's 2 s timer,
+        // which cleared an outline mark early (forums #122030), and the modifier clicks were
+        // dead (merge review 2026-12-04; guard test/refs.spec.js "a page rotated: the new view
+        // gets the link-click layer again").
+        this._wvRewireLinkClicks(reader, 0);
+    }
+
+    /** _wvReaderViewsRewire's link-click step: each view of the reader once its frame is
+     *  there, again shortly while one is still loading (as _wvWirePreviewLinkZones). */
+    _wvRewireLinkClicks(reader: unknown, tries: number) {
+        try {
+            const ir = (reader as { _internalReader?: { _primaryView?: { _iframeWindow?: unknown }; _secondaryView?: { _iframeWindow?: unknown } } } | null)?._internalReader;
+            if (!ir) return;
+            let pending = false;
+            for (const v of [ir._primaryView, ir._secondaryView]) {
+                if (!v) continue;
+                if (!v._iframeWindow) { pending = true; continue; }
+                try { (this as unknown as { _wvWireReaderLinkClicks: (r: unknown, v: unknown) => void })._wvWireReaderLinkClicks(reader, v); } catch (_) {}
+            }
+            if (pending && tries < 40) {
+                wvTimeout(() => { try { const lp = wvLivePlugin(); if (lp && lp._wvRewireLinkClicks) lp._wvRewireLinkClicks(reader, tries + 1); } catch (_) {} }, 250);
+            }
+        } catch (e) { Zotero.debug("[Weavero] _wvRewireLinkClicks err: " + (e instanceof Error ? e.message : String(e as string))); }
     }
 
     /** EXTERNAL-LINK URL TIP — a managed tooltip with correct dwell
@@ -17974,49 +18174,58 @@ class _ReaderMixin {
         try {
             const n = tries || 0;
             const ir = reader && reader._internalReader;
-            const pv = ir && ir._primaryView;
-            const win = pv && pv._iframeWindow;
-            const isPdf = !!(win && win.PDFViewerApplication);
-            if (!pv || typeof pv.pointerEventToPosition !== "function" || !isPdf) {
+            const pv0 = ir && ir._primaryView;
+            const ready = (v: typeof pv0) => !!(v && typeof v.pointerEventToPosition === "function" && v._iframeWindow && v._iframeWindow.PDFViewerApplication);
+            if (!ready(pv0)) {
                 if (n < 40) {
                     wvTimeout(
                         () => { try { this._wvWireExternalLinkTip(reader, n + 1); } catch (_) {} }, 250);
                 }
                 return;
             }
-            const tag = this._wvWireTag();
-            // Peel an older build's listener (stored ref, before lib/listen).
-            // Both phases: the pdf.js frame could not read its options
-            // object, so it went on as a BUBBLE listener (lib/listen.ts
-            // wvEventOpts) and the capture-phase removal never matched.
-            if (pv._wvExtTipHandler) {
-                for (const c of [true, false]) {
-                    try { win.removeEventListener("pointermove", pv._wvExtTipHandler, c); } catch (_) {}
-                    try { win.document.removeEventListener("scroll", pv._wvExtTipHandler, c); } catch (_) {}
+            // Every view, each in its own frame (refs-ui-6: see _wvWirePreviewLinkZones).
+            for (const pv of [pv0, ir._secondaryView]) {
+                if (!ready(pv)) continue;
+                const win = pv._iframeWindow;
+                const tag = this._wvWireTag();
+                // Peel an older build's listener (stored ref, before lib/listen).
+                // Both phases: the pdf.js frame could not read its options
+                // object, so it went on as a BUBBLE listener (lib/listen.ts
+                // wvEventOpts) and the capture-phase removal never matched.
+                if (pv._wvExtTipHandler) {
+                    for (const c of [true, false]) {
+                        try { win.removeEventListener("pointermove", pv._wvExtTipHandler, c); } catch (_) {}
+                        try { win.document.removeEventListener("scroll", pv._wvExtTipHandler, c); } catch (_) {}
+                    }
+                    try { delete pv._wvExtTipHandler; delete pv._wvExtTipWired; } catch (_) {}
                 }
-                try { delete pv._wvExtTipHandler; delete pv._wvExtTipWired; } catch (_) {}
+                const handler = function (ev: any) {
+                    try {
+                        const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
+                        if (lp) lp._wvExtTipOnMove(reader, ev && ev.clientX !== undefined ? ev : null, pv);
+                    } catch (_) {}
+                };
+                wvListen(win, "extTip:pointermove", "pointermove", handler, { capture: true, passive: true }, tag);
+                // Wheel-scrolling moves the content under a stationary pointer:
+                // hide + re-dwell with the same client point (the hit-test at
+                // fire time re-resolves what is under it).
+                wvListen(win.document, "extTip:scroll", "scroll", handler, { capture: true, passive: true }, tag);
             }
-            const handler = function (ev: any) {
-                try {
-                    const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                    if (lp) lp._wvExtTipOnMove(reader, ev && ev.clientX !== undefined ? ev : null);
-                } catch (_) {}
-            };
-            wvListen(win, "extTip:pointermove", "pointermove", handler, { capture: true, passive: true }, tag);
-            // Wheel-scrolling moves the content under a stationary pointer:
-            // hide + re-dwell with the same client point (the hit-test at
-            // fire time re-resolves what is under it).
-            wvListen(win.document, "extTip:scroll", "scroll", handler, { capture: true, passive: true }, tag);
+            if (ir._secondaryView && !ready(ir._secondaryView) && n < 40) {
+                wvTimeout(() => { try { this._wvWireExternalLinkTip(reader, n + 1); } catch (_) {} }, 250);
+            }
         } catch (e) { Zotero.debug("[Weavero] _wvWireExternalLinkTip err: " + e); }
     }
 
     /** Move/scroll step of the URL tip: hide, remember the pointer event,
      *  restart the dwell timer (chrome-window timer — content-compartment
      *  timers are the note-editor dead-timer family). */
-    _wvExtTipOnMove(this: any, reader: any, ev: any) {
+    _wvExtTipOnMove(this: any, reader: any, ev: any, view?: unknown) {
         try {
             const ir = reader && reader._internalReader;
-            const pv = ir && ir._primaryView;
+            // The view whose frame heard the move (the split's second view too);
+            // the primary one for an older build's listener.
+            const pv = view || (ir && ir._primaryView);
             const win = pv && pv._iframeWindow;
             if (!pv || !win) return;
             const rw0: any = reader._window || Zotero.getMainWindow();
@@ -18081,21 +18290,11 @@ class _ReaderMixin {
         try {
             const ev = pv._wvExtTipEvt;
             if (!ev) return;
-            // A grey ring beside a reference-list entry (refs.ts): its tip, the link
-            // on a line of its own in the Weavero link colour (MJT 2026-11-20, "Put
-            // the tooltip on different lines. Color the link in the same color as the
-            // Weavero links") -- this tip, as a title tooltip cannot colour a part.
+            // A reference mark beside the list (refs.ts) has its own title tooltip, the
+            // grey ring's too since its click opens its card (MJT 2026-12-03): no tip here.
+            // Until then this tip drew the ring's lines, its link coloured.
             try {
-                const mk = ev.target && ev.target.closest ? ev.target.closest(".wv-refs-bibmark[data-wv-refs-kind='web']") : null;
-                if (mk && mk.isConnected) {
-                    const lines = this._wvRefsWebTipLines ? this._wvRefsWebTipLines(reader, mk) : null;
-                    if (lines && lines.length) {
-                        this._wvExtTipRenderIn(reader, pv._iframeWindow, lines, ev.clientX, ev.clientY);
-                        pv._wvExtTipShownAt = { x: ev.clientX, y: ev.clientY };
-                        pv._wvExtTipOv = mk;
-                        return;
-                    }
-                }
+                if (ev.target && ev.target.closest && ev.target.closest(".wv-refs-bibmark")) return;
             } catch (_) {}
             const pos = pv.pointerEventToPosition(ev);
             if (!pos) return;
@@ -18302,7 +18501,7 @@ class _ReaderMixin {
      *  hosts the tip div -- the PDF iframe for in-page links, READER.html
      *  for links inside overlay popups (a div in the pdf iframe would sit
      *  UNDER the popup, which floats in the reader document). */
-    _wvExtTipRenderIn(this: any, reader: any, tw: any, url: string | Array<{ text: string; link?: boolean | string }>, cx: number, cy: number) {
+    _wvExtTipRenderIn(this: any, reader: any, tw: any, url: string, cx: number, cy: number) {
         try {
             // IN-CONTENT overlay div, not an OS popup. Two popup-widget
             // renderers died in one day (2026-08-27): a manual <tooltip>
@@ -18352,38 +18551,9 @@ class _ReaderMixin {
                 const dmw = cs.maxWidth;
                 tip.style.maxWidth = (dmw && dmw !== "none") ? dmw : "40em";
             } catch (_) {}
-            if (typeof url === "string") tip.textContent = url;
-            else {
-                // Lines (a reference mark's tip, refs.ts _wvRefsWebTipLines): one per
-                // line, a link in the Weavero link colour -- the dark variant on a dark
-                // tooltip (the donor's background, as the tip takes it).
-                tip.textContent = "";
-                let dark = false;
-                try {
-                    const m = String(tip.style.background || "").match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-                    if (m) dark = (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3]) < 128;
-                } catch (_) {}
-                for (const ln of url) {
-                    const d = idoc.createElement("div");
-                    const at = typeof ln.link === "string" ? ln.text.indexOf(ln.link) : -1;
-                    if (at >= 0) {
-                        // The link inside its line: only that part in the link colour.
-                        const lk = String(ln.link);
-                        if (at > 0) d.appendChild(idoc.createTextNode(ln.text.slice(0, at)));
-                        const sp = idoc.createElement("span");
-                        sp.className = "wv-exttip-link";
-                        sp.textContent = lk;
-                        sp.style.color = wvLinkColor("http", dark);
-                        d.appendChild(sp);
-                        if (at + lk.length < ln.text.length) d.appendChild(idoc.createTextNode(ln.text.slice(at + lk.length)));
-                    }
-                    else {
-                        d.textContent = ln.text;
-                        if (ln.link === true) { d.className = "wv-exttip-link"; d.style.color = wvLinkColor("http", dark); }
-                    }
-                    tip.appendChild(d);
-                }
-            }
+            // The URL alone (until 2026-12-03 also the grey ring's lines, its link coloured:
+            // the ring has its own title since its click opens its card, refs.ts).
+            tip.textContent = url;
             tip.style.display = "block";
             // +21: the native tooltip frame margin (PopupType::Tooltip only);
             // client coords ARE the div's fixed coords -- no screen math.

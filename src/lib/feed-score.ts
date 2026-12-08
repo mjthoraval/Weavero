@@ -10,6 +10,7 @@
 // The same rules on both sides, so the two scores read alike.
 
 import { wvRefCleanDOI } from "./ref-match";
+import { CB_PARTICLES } from "./ref-citedby";
 
 /** The weights, ONE table (MJT 2026-11-22: "Consolidate later based on the
  *  new features being developed"). A raw score is their sum; `half` is the
@@ -58,9 +59,17 @@ const STOPWORDS = new Set(("a about above across after again against all almost 
     + "provided important considered consider including include includes key main case cases large small "
     + "high low higher lower increase increases increased decrease decreases decreased").split(" "));
 
-/** Lower case, accents dropped, ligatures split (the scored feed's folding). */
+/** Lower case, accents dropped, ligatures split (the scored feed's folding).
+ *  Only the combining accents of Latin, Greek and Cyrillic go (U+0300-036F);
+ *  the rest is composed again (NFC), so a kana keeps its voicing mark and a
+ *  Hangul syllable stays one character (feeds-6). */
 export function wvFdFold(s: any): string {
-    return String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\u0131/g, "i").toLowerCase();
+    return String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\u0131/g, "i").toLowerCase().normalize("NFC");
+}
+
+/** A journal's key: its folded words, of any script ("物理学报" kept: feeds-6). */
+export function wvFdJournalKey(pub: unknown): string {
+    return wvFdFold(pub).replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 }
 
 /** A light stemming, the scored feed's own. */
@@ -95,9 +104,62 @@ export function wvFdPlainText(s: any): string {
         .replace(/\b(?:doi|urn):[^\s"'<>]+/gi, " ");
 }
 
-/** The words of `text` as plain text, folded: [a-z][a-z0-9]*. */
+/** A character of a script written without spaces between words: Chinese,
+ *  Japanese (kanji, kana, the prolonged-sound mark), Korean. */
+const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]/u;
+const isCjk = (t: string) => CJK_CHAR.test(t);
+/** A word of the Latin script (digits allowed): the only ones stemmed. */
+const LATIN_WORD = /^[\p{Script=Latin}\p{N}]+$/u;
+
+/** The units of `text` as plain text, folded (feeds-6, review 2026-12-02: the
+ *  words were [a-z][a-z0-9]*, so Chinese, Russian, Japanese and Greek gave no
+ *  word at all and "5G" became "g", which "6G" matched too):
+ *  - a run of letters, marks and digits of any script is a word, digits kept
+ *    inside it ("5g", "h2o", "турбулентность");
+ *  - a run of CJK characters is cut into its overlapping character BIGRAMS
+ *    ("气泡动力" -> 气泡, 泡动, 动力; one character alone stays itself). These
+ *    scripts put no space between words, so the run itself (a whole clause)
+ *    would never meet another text, and a dictionary segmenter is out of reach
+ *    here; bigrams are what search engines index CJK text by (Lucene's
+ *    CJKAnalyzer): a two-character word -- most Chinese words -- is one bigram,
+ *    and a longer word is found as its bigrams in a row. Korean, which spaces
+ *    its phrases but glues particles to them, is cut the same way. */
+function units(text: unknown): Array<{ cjk: boolean; t: string[] }> {
+    const out: Array<{ cjk: boolean; t: string[] }> = [];
+    const runs = wvFdFold(wvFdPlainText(text)).replace(/-/g, " ").match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+    for (const run of runs) {
+        // The run's pieces: CJK characters (a mark stays with the one before it) or not.
+        let piece = "", pieceCjk = false;
+        const flush = () => {
+            if (!piece) return;
+            if (pieceCjk) {
+                const ch = Array.from(piece);
+                const bi: string[] = [];
+                for (let i = 0; i + 1 < ch.length; i++) bi.push(ch[i] + ch[i + 1]);
+                out.push({ cjk: true, t: bi.length ? bi : ch });
+            }
+            else out.push({ cjk: false, t: [piece] });
+            piece = "";
+        };
+        for (const c of Array.from(run)) {
+            const k = /\p{M}/u.test(c) && piece ? pieceCjk : isCjk(c);
+            if (piece && k !== pieceCjk) flush();
+            pieceCjk = k;
+            piece += c;
+        }
+        flush();
+    }
+    return out;
+}
+
+/** A word stemmed when it is Latin; every other script as it is. */
+const stemOf = (w: string) => (LATIN_WORD.test(w) ? wvFdStem(w) : w);
+
+/** The words of `text`, folded, CJK runs as their bigrams (in text order). */
 function words(text: any): string[] {
-    return wvFdFold(wvFdPlainText(text)).replace(/-/g, " ").match(/[a-z][a-z0-9]*/g) || [];
+    const out: string[] = [];
+    for (const u of units(text)) out.push(...u.t);
+    return out;
 }
 
 /** A correction notice, not a paper: "<title> – CORRIGENDUM" (Cambridge),
@@ -117,9 +179,24 @@ export function wvFdIsNotice(title: any): boolean {
 /** The text's terms: stemmed words without stopwords, then the adjacent-word
  *  bigrams (the scored feed's tokens). */
 export function wvFdTokenize(text: any, bigrams = true): string[] {
-    const seq: Array<string | null> = words(text).map((w) => (w.length < 3 || STOPWORDS.has(w) || /^\d+$/.test(w)) ? null : wvFdStem(w));
-    const terms = seq.filter((t) => t) as string[];
-    if (bigrams) for (let i = 0; i + 1 < seq.length; i++) if (seq[i] && seq[i + 1] && seq[i] !== seq[i + 1]) terms.push(seq[i] + " " + seq[i + 1]);
+    // A word: out when a stopword, a number, or under 3 characters -- unless it
+    // mixes letters and digits ("2d", "5g": feeds-6). A CJK bigram is a term of
+    // its own (a lone CJK character is too common to say anything); no word
+    // bigram is made with one: the character bigrams already hold the order.
+    const seq: Array<{ t: string; cjk: boolean } | null> = [];
+    for (const u of units(text)) {
+        if (u.cjk) { for (const t of u.t) seq.push(Array.from(t).length >= 2 ? { t, cjk: true } : null); continue; }
+        const w = u.t[0];
+        const short = Array.from(w).length < 3 && !(/\p{N}/u.test(w) && /\p{L}/u.test(w));
+        seq.push(short || STOPWORDS.has(w) || /^\p{N}+$/u.test(w) ? null : { t: stemOf(w), cjk: false });
+    }
+    const terms = seq.flatMap((x) => (x ? [x.t] : []));
+    if (bigrams) {
+        for (let i = 0; i + 1 < seq.length; i++) {
+            const a = seq[i], b = seq[i + 1];
+            if (a && b && !a.cjk && !b.cjk && a.t !== b.t) terms.push(a.t + " " + b.t);
+        }
+    }
     return terms;
 }
 
@@ -234,10 +311,18 @@ export function wvFdNeighbours(c: WvFdCorpus, vec: WvFdVec, k: number, skip?: Se
  *  initial is a one-letter part). */
 export interface WvFdName { last: string; inits: string; given?: string[] }
 
-const letters = (s: string) => wvFdFold(s).replace(/[^a-z]+/g, "");
+// Letters of every script (feeds-6: "Иванов, Пётр" and 孙鹏楠 parsed to null).
+const letters = (s: string) => wvFdFold(s).replace(/[^\p{L}\p{M}]+/gu, "");
 /** The given names' parts: "Peng-Nan (孙鹏楠)" -> peng, nan; "T.-C." -> t, c. */
-const givenParts = (given: string) => wvFdFold(String(given || "").replace(/\([^)]*\)/g, " ")).match(/[a-z]+/g) || [];
-const initialsOf = (given: string) => givenParts(given).map((w) => w[0]).join("");
+const givenParts = (given: string) => wvFdFold(String(given || "").replace(/\([^)]*\)/g, " ")).match(/[\p{L}\p{M}]+/gu) || [];
+const initialsOf = (given: string) => givenParts(given).map((w) => (/^./u.exec(w) || [""])[0]).join("");
+/** A name written in CJK characters only: family name first, no initials to
+ *  compare ("孙鹏楠", "孙 鹏楠", "孙, 鹏楠", or a creator { 孙, 鹏楠 }): the whole
+ *  name is the key. */
+const cjkName = (s: string): WvFdName | null => {
+    const l = letters(s);
+    return l && Array.from(l).every(isCjk) ? { last: l, inits: "", given: [] } : null;
+};
 const hasFull = (n: WvFdName) => !!(n.given && n.given.some((p) => p.length > 1));
 
 /** Two written-out given names of one person: the same letters ("Tianyu",
@@ -260,15 +345,17 @@ function sameGiven(a: string[], b: string[]): boolean {
 export function wvFdNameParse(s: any): WvFdName | null {
     const t = String(s || "").replace(/\s+/g, " ").trim();
     if (!t) return null;
+    const cn = cjkName(t);
+    if (cn) return cn;
     const comma = t.indexOf(",");
     if (comma >= 0) {
-        const last = letters(t.slice(0, comma));
-        const g = t.slice(comma + 1);
+        const [g, sur] = particlesToSurname(t.slice(comma + 1), t.slice(0, comma));
+        const last = letters(sur);
         return last ? { last, inits: initialsOf(g), given: givenParts(g) } : null;
     }
     const ws = t.split(" ");
     let i = ws.length - 1;
-    while (i > 0 && /^[a-z]/.test(ws[i - 1]) && !/\.$/.test(ws[i - 1])) i--;
+    while (i > 0 && /^\p{Ll}/u.test(ws[i - 1]) && !/\.$/.test(ws[i - 1])) i--;
     const last = letters(ws.slice(i).join(""));
     const g = ws.slice(0, i).join(" ");
     return last ? { last, inits: initialsOf(g), given: givenParts(g) } : null;
@@ -277,17 +364,70 @@ export function wvFdNameParse(s: any): WvFdName | null {
 /** A Zotero creator ({ lastName, firstName } or a one-field name). */
 export function wvFdCreatorName(c: { lastName?: string; firstName?: string; name?: string } | null): WvFdName | null {
     if (!c) return null;
-    if (c.firstName) { const last = letters(c.lastName || ""); return last ? { last, inits: initialsOf(c.firstName), given: givenParts(c.firstName) } : null; }
+    if (c.firstName) {
+        const cn = cjkName((c.lastName || "") + c.firstName);
+        if (cn) return cn;
+        const [g, sur] = particlesToSurname(c.firstName, c.lastName || "");
+        const last = letters(sur);
+        return last ? { last, inits: initialsOf(g), given: givenParts(g) } : null;
+    }
     return wvFdNameParse(c.lastName || c.name || "");
 }
 
-/** The same person: the same surname; given names that are the same where
- *  both are written out (`sameGiven`), else initials that agree as far as both
- *  go ("M." and "M.-J."; none on either side is no objection). Matching on
+/** A given name's trailing lower-case particles moved to the surname:
+ *  ("Devaraj van der", "Meer") -> ("Devaraj", "van der Meer"). Zotero's feed
+ *  reader splits a name without a comma at its LAST space (feedReader.js
+ *  cleanAuthor), so a feed's "Devaraj van der Meer" arrives as first name
+ *  "Devaraj van der", last name "Meer" (feeds-7, review 2026-12-02). The
+ *  particles are References' list (ref-citedby.ts CB_PARTICLES), of two
+ *  letters or more: a lower-case one-letter word is more likely an initial. */
+function particlesToSurname(given: string, last: string): [string, string] {
+    const ws = String(given || "").trim().split(/\s+/).filter((w) => w);
+    let i = ws.length;
+    while (i > 0 && /^\p{Ll}{2,}$/u.test(ws[i - 1]) && CB_PARTICLES.has(wvFdFold(ws[i - 1]))) i--;
+    if (i === ws.length) return [given, last];
+    return [ws.slice(0, i).join(" "), ws.slice(i).join(" ") + " " + last];
+}
+
+/** `n` with its last one or two written-out given names taken into the
+ *  surname: the compound surnames a feed split at their last space ("Gabriel
+ *  García" / "Márquez" -> "garciamarquez", given "gabriel"; feeds-7). Without
+ *  `n` itself; none for initials or a CJK name. */
+function surnameVariants(n: WvFdName): WvFdName[] {
+    const g = n.given || [];
+    const out: WvFdName[] = [];
+    for (let k = 1; k <= 2 && k <= g.length; k++) {
+        const moved = g.slice(g.length - k);
+        if (moved.some((p) => p.length < 2)) break;
+        const rest = g.slice(0, g.length - k);
+        out.push({ last: moved.join("") + n.last, inits: rest.map((p) => (/^./u.exec(p) || [""])[0]).join(""), given: rest });
+    }
+    return out;
+}
+
+/** `n` and the compound surnames it may hide (surnameVariants): the author
+ *  table keys a feed author is looked up under (modules/feeds.ts). */
+export function wvFdNameVariants(n: WvFdName | null): WvFdName[] {
+    return n ? [n, ...surnameVariants(n)] : [];
+}
+
+/** The same person: the same surname -- or the same once one side's last
+ *  written-out given names join its surname, either way round (a compound
+ *  surname a feed split, feeds-7); given names that are the same where both
+ *  are written out (`sameGiven`), else initials that agree as far as both go
+ *  ("M." and "M.-J."; none on either side is no objection). Matching on
  *  surname and initials alone took "Gao, Tian" and "Gao, Tong" for "Gao,
  *  Tian-Yu" (MJT 2026-11-22). */
 export function wvFdNameMatches(a: WvFdName | null, b: WvFdName | null): boolean {
-    if (!a || !b || a.last !== b.last) return false;
+    if (!a || !b) return false;
+    if (a.last === b.last) return sameHolder(a, b);
+    for (const v of surnameVariants(a)) if (v.last === b.last && sameHolder(v, b)) return true;
+    for (const v of surnameVariants(b)) if (v.last === a.last && sameHolder(a, v)) return true;
+    return false;
+}
+
+/** Two names of one surname: their given names agree (wvFdNameMatches). */
+function sameHolder(a: WvFdName, b: WvFdName): boolean {
     if (!a.inits || !b.inits) return true;
     if (hasFull(a) && hasFull(b)) return sameGiven(a.given as string[], b.given as string[]);
     const n = Math.min(a.inits.length, b.inits.length);
@@ -308,31 +448,57 @@ export function wvFdNameKey(n: WvFdName | null): string {
 // ---- keyword alerts --------------------------------------------------------------
 
 /** An alert: every word present, every "quoted phrase" present as it is
- *  written, no -excluded word. Words are compared folded and stemmed, so
+ *  written, no -excluded word and no -"excluded phrase" (`notPhrases`: a
+ *  quoted phrase, a hyphenated word or a CJK run, excluded only where its
+ *  words stand in a row). Words are compared folded and stemmed, so
  *  "bubble" finds "bubbles". */
-export interface WvFdAlert { q: string; words: string[]; phrases: string[][]; not: string[] }
+export interface WvFdAlert { q: string; words: string[]; phrases: string[][]; not: string[]; notPhrases: string[][] }
 
-const stemWords = (s: string) => words(s).map(wvFdStem);
+const stemWords = (s: string) => words(s).map(stemOf);
 
+/** An alert's words: a CJK run is a PHRASE of its bigrams ("机器学习" -> 机器,
+ *  器学, 学习 in a row: the word itself, wherever a text has it); every other
+ *  word stemmed when Latin (feeds-6). */
 export function wvFdAlertParse(q: any): WvFdAlert {
-    const a: WvFdAlert = { q: String(q || "").trim(), words: [], phrases: [], not: [] };
+    const a: WvFdAlert = { q: String(q || "").trim(), words: [], phrases: [], not: [], notPhrases: [] };
+    // An exclusion is ONE thing, whatever its words: -"large eddy" excludes the
+    // phrase, -non-newtonian the hyphenated word. Each word went into `not` on its
+    // own, so "Turbulence in a large pipe" and "Drop impact on a Newtonian liquid"
+    // were rejected (review 2026-12-02, feeds-10).
+    const exclude = (p: string[]) => {
+        if (p.length === 1) a.not.push(p[0]);
+        else if (p.length) a.notPhrases.push(p);
+    };
     const rx = /(-?)"([^"]*)"|(-?)(\S+)/g;
     let m: RegExpExecArray | null;
     while ((m = rx.exec(a.q))) {
         if (m[2] !== undefined) {
             const p = stemWords(m[2]);
             if (!p.length) continue;
-            if (m[1]) a.not.push(...p);
+            if (m[1]) exclude(p);
             else if (p.length === 1) a.words.push(p[0]);
             else a.phrases.push(p);
         }
+        else if (m[3]) exclude(stemWords(m[4]));
         else {
-            const p = stemWords(m[4]);
-            if (m[3]) a.not.push(...p);
-            else a.words.push(...p);
+            for (const u of units(m[4])) {
+                const p = u.t.map(stemOf);
+                if (p.length === 1) a.words.push(p[0]);
+                else a.phrases.push(p);
+            }
         }
     }
     return a;
+}
+
+/** Does the word sequence `seq` hold `p`'s words in a row? */
+function seqHas(seq: string[], p: string[]): boolean {
+    for (let i = 0; i + p.length <= seq.length; i++) {
+        let ok = true;
+        for (let j = 0; j < p.length && ok; j++) ok = seq[i + j] === p[j];
+        if (ok) return true;
+    }
+    return false;
 }
 
 /** Does `text` satisfy the alert? An alert with nothing to find matches nothing. */
@@ -340,18 +506,31 @@ export function wvFdAlertMatches(a: WvFdAlert, text: any): boolean {
     if (!a || (!a.words.length && !a.phrases.length)) return false;
     const seq = stemWords(text);
     const set = new Set(seq);
-    if (a.not.some((w) => set.has(w))) return false;
-    if (!a.words.every((w) => set.has(w))) return false;
-    for (const p of a.phrases) {
-        let found = false;
-        for (let i = 0; i + p.length <= seq.length && !found; i++) {
-            let ok = true;
-            for (let j = 0; j < p.length && ok; j++) ok = seq[i + j] === p[j];
-            found = ok;
-        }
-        if (!found) return false;
-    }
-    return true;
+    // A one-character CJK word is inside a text's bigrams, not one of them.
+    const cjk1 = (w: string) => isCjk(w) && Array.from(w).length === 1;
+    const has = (w: string) => set.has(w) || (cjk1(w) && seq.some((t) => t.includes(w)));
+    if (a.not.some(has)) return false;
+    if ((a.notPhrases || []).some((p) => seqHas(seq, p))) return false;
+    if (!a.words.every(has)) return false;
+    return a.phrases.every((p) => seqHas(seq, p));
+}
+
+// ---- the library's own copies of a feed paper ------------------------------------
+
+/** The library items that are this feed paper ("Already in your library"):
+ *  those of its DOI, else those of its title -- but never by title a library
+ *  item with a DOI when the feed paper has another one: two DOIs that differ
+ *  are two papers. A recurring title ("Acknowledgment of Reviewers") in the
+ *  library marked every later issue's as owned, and the Not In Your Library
+ *  chip hid them (review 2026-12-02, feeds-11). A preprint without a DOI, on
+ *  either side, keeps the title fallback. `doi` and `title` are the keys the
+ *  maps use (cleaned DOI, compacted title; "" for none); `doiOf` gives a
+ *  library item's DOI key. */
+export function wvFdOwnCopies(doi: string, title: string, byDOI: Map<string, number[]>, byTitle: Map<string, number[]>, doiOf: Map<number, string>): number[] {
+    const d = doi ? byDOI.get(doi) || [] : [];
+    if (d.length || !title) return d;
+    const t = byTitle.get(title) || [];
+    return doi ? t.filter((id) => !doiOf.get(id)) : t;
 }
 
 // ---- a scored feed's two lines ----------------------------------------------------
@@ -416,6 +595,34 @@ export function wvFdParseRadar(text: any): WvFdRadar | null {
         fields,
         abstract: after.trim(),
     };
+}
+
+// ---- what a score reads, and when to read it again ------------------------------------
+
+/** What the scores read of one item (modules/feeds.ts FdDoc). */
+export interface WvFdDocData { lib: number; key: string; title: string; abs: string; doi: string; pub: string; cr: Array<{ lastName: string; firstName: string }> }
+
+/** A print of exactly what the score reads of an item -- its library, key,
+ *  title, abstract, DOI, journal and creators; not its tags, date, notes,
+ *  attachments or annotations: a change elsewhere moves no score (feeds-2,
+ *  review 2026-12-02: a highlight in a PDF rebuilt the whole index). */
+export function wvFdDocPrint(d: WvFdDocData): string {
+    const s = [d.lib, d.key, d.title, d.abs, d.doi, d.pub].concat(d.cr.map((c) => c.lastName + "\u0002" + c.firstName)).join("\u0001");
+    let h = 2166136261, h2 = 5381;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        h = Math.imul(h ^ c, 16777619) >>> 0;
+        h2 = (Math.imul(h2, 33) + c) >>> 0;
+    }
+    return s.length.toString(36) + "." + h.toString(36) + "." + h2.toString(36);
+}
+
+/** When a check of library changes is due: `delay` after the LAST change
+ *  (`now`), but never more than `max` after the first one (`first`) of the
+ *  run, so a sync that goes on for an hour still gets its scores (feeds-2:
+ *  the first change's time was kept, against "a minute after the last"). */
+export function wvFdDueAt(now: number, first: number, delay: number, max: number): number {
+    return Math.max(now, Math.min(now + delay, (first || now) + max));
 }
 
 // ---- the score -------------------------------------------------------------------

@@ -217,6 +217,14 @@ export interface WvPpRecord {
     /** The user's tags (MJT 2026-11-26: "tag authors, same as for the Zotero
      *  items"; lib/people-tags.ts): names, each once; people.json only. */
     tags?: string[];
+    /** "This Is Me" (Citing my work, MJT 2026-12-06): the user's own record, one
+     *  record at most (people.ts _wvPeopleSetFlag clears it on every other).
+     *  Not `me`: that word already marks a value the user typed. */
+    self?: true;
+    /** On the You record: the works the user switched on (`add`) or off (`drop`)
+     *  against the type defaults of "Count as My Paper" (lib/citing.ts wvCtCounted):
+     *  OpenAlex W ids, or `item:<libraryID>/<key>`. Not `mine`: that means "in My Library". */
+    own?: { add: string[]; drop: string[] };
     /** ISO dates. */
     created: string;
     modified: string;
@@ -676,6 +684,14 @@ export function wvPpNormalizeRecord(r: any): WvPpRecord | null {
     }
     if (tags.length) out.tags = tags;
     if (/^\d+$/.test(str(r.aft))) out.aft = r.aft;
+    // Citing my work: the You flag and the counted works' departures (each list's
+    // strings once). A field missed here is erased at the next load.
+    if (r.self === true) out.self = true;
+    if (r.own && typeof r.own === "object") {
+        const list = (a: unknown): string[] => { const o: string[] = []; for (const x of Array.isArray(a) ? (a as unknown[]) : []) if (typeof x === "string" && x && !o.includes(x)) o.push(x); return o; };
+        const own = { add: list(r.own.add), drop: list(r.own.drop) };
+        if (own.add.length || own.drop.length) out.own = own;
+    }
     if (r.from && typeof r.from === "object" && str(r.from.key)) {
         out.from = { lib: typeof r.from.lib === "number" ? r.from.lib : null, key: r.from.key, title: str(r.from.title) };
         if (str(r.from.doi)) out.from.doi = r.from.doi;

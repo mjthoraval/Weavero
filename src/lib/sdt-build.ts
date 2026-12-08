@@ -30,6 +30,52 @@ export interface WvSbCand {
     has: boolean;
     /** The PDF's stamp (size:mtime): the failure memo's way to know a NEW file. */
     stamp: string;
+    /** The bytes of its `.zotero-sdt-cache` when it has one (Settings' "Disk space used"). */
+    cache?: number;
+}
+
+/** Why a PDF has no structure data: `failed` Zotero could not read it (the memo),
+ *  `slow` not built within the time limit (the memo's `slow`), `file` no file on
+ *  this computer, `library` in a library the hidden skip list leaves out, `todo`
+ *  not built yet (the run's queue). */
+export type WvSbWhy = "failed" | "slow" | "file" | "library" | "todo";
+
+/** Every PDF of the libraries in exactly ONE count (Settings' "Your Libraries", the
+ *  Details window): `pdfs` = have + failed + slow + file + library + todo. `failedList`
+ *  and `otherList` (slow, file, library) name the PDFs, for the Details window. */
+export interface WvSbTally {
+    pdfs: number; have: number; haveBytes: number;
+    failed: number; slow: number; file: number; library: number; todo: number;
+    failedList: WvSbCand[];
+    otherList: Array<{ c: WvSbCand; why: WvSbWhy }>;
+}
+
+/** The tally of `cands` (the module's list), with the memo's `failed` and `slow` and
+ *  the skipped libraries. The reasons in wvSbQueue's order: a cache, else no file,
+ *  else a skipped library, else the memo (failed, then slow) on this same file, else
+ *  to build -- so `todo` is wvSbQueue's length for the same arguments. A memo entry
+ *  for an older file counts as to build (the run tries it again). Until 4 Dec 2026
+ *  Settings said "every PDF has its structure data but { $failed }" from the memo
+ *  alone, and MJT's 38 PDFs without a file or in a skipped library were in no figure. */
+export function wvSbTally(cands: WvSbCand[], failed: Record<string, string>, slow: Record<string, string>, skipLibs?: Set<number> | number[]): WvSbTally {
+    const skip = skipLibs instanceof Set ? skipLibs : new Set(skipLibs || []);
+    const t: WvSbTally = { pdfs: 0, have: 0, haveBytes: 0, failed: 0, slow: 0, file: 0, library: 0, todo: 0, failedList: [], otherList: [] };
+    for (const c of cands) {
+        t.pdfs++;
+        if (c.has) { t.have++; t.haveBytes += c.cache && c.cache > 0 ? c.cache : 0; continue; }
+        if (!(c.bytes > 0)) { t.file++; t.otherList.push({ c, why: "file" }); continue; }
+        if (skip.has(c.lib)) { t.library++; t.otherList.push({ c, why: "library" }); continue; }
+        const k = wvSbMemoKey(c);
+        if (failed[k] !== undefined && failed[k] === c.stamp) { t.failed++; t.failedList.push(c); continue; }
+        if (slow[k] !== undefined && slow[k] === c.stamp) { t.slow++; t.otherList.push({ c, why: "slow" }); continue; }
+        t.todo++;
+    }
+    return t;
+}
+
+/** PDFs with no structure data for another reason than Zotero's (Settings' row). */
+export function wvSbTallyOther(t: { slow: number; file: number; library: number }): number {
+    return t.slow + t.file + t.library;
 }
 
 /** The measured model (above). */

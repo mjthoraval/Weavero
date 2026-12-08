@@ -191,6 +191,8 @@ describe("Weavero — backups of Weavero's own data", function () {
             // window session state, the raw source records a cache a Refresh rebuilds.
             ["people.json", "data"], ["people-tabs.json", "session"],
             ["people-cache/p1abc.jsonlz4", "cache"],
+            // Citing my work (2026-12-06, MJT "Keep and back it up"): the seen state, data.
+            ["citing/p1abc.json", "data"],
         ];
         const bad = T.filter(([rel, kind]) => lib.wvBkClassify(rel) !== kind).map(([rel, kind]) => rel + ": " + lib.wvBkClassify(rel) + " (want " + kind + ")");
         assert.deepEqual(bad, []);
@@ -729,22 +731,25 @@ describe("Weavero — backups of Weavero's own data", function () {
             const target = Object.assign({}, lib.wvBkPrefsSnapshot());
             delete target[NODEF];
             delete target["backup.keepDaily"];
-            target.debug = !Zotero.Prefs.get("weavero.debug");
-            const wasDebug = B.prefHasUserValue("debug") ? Zotero.Prefs.get("weavero.debug") : undefined;
+            // A sample pref the apply sets: its observer only logs (prefs-observer.spec.js).
+            // weavero.debug until citetab.15, gone since (debug-zotero.spec.js).
+            const SAMPLE = "enableAnnPaneFilter";
+            target[SAMPLE] = !Zotero.Prefs.get("weavero." + SAMPLE);
+            const wasSample = B.prefHasUserValue(SAMPLE) ? Zotero.Prefs.get("weavero." + SAMPLE) : undefined;
             try {
                 // Present at "startup": kept, not cleared.
                 const r1 = lib.wvBkPrefsApply(target, lib.wvBkPrefsSnapshot());
                 assert.include(r1.kept, NODEF);
                 assert.strictEqual(B.getStringPref(NODEF), "x");
                 assert.isFalse(B.prefHasUserValue("backup.keepDaily"), "a pref with a default goes back to it");
-                assert.strictEqual(Zotero.Prefs.get("weavero.debug"), target.debug, "set");
+                assert.strictEqual(Zotero.Prefs.get("weavero." + SAMPLE), target[SAMPLE], "set");
                 // Created after startup: cleared.
                 const r2 = lib.wvBkPrefsApply(target, {});
                 assert.notInclude(r2.kept, NODEF);
                 assert.isFalse(B.prefHasUserValue(NODEF));
             }
             finally {
-                if (wasDebug === undefined) { try { Zotero.Prefs.clear("weavero.debug"); } catch (e) {} } else Zotero.Prefs.set("weavero.debug", wasDebug);
+                if (wasSample === undefined) { try { Zotero.Prefs.clear("weavero." + SAMPLE); } catch (e) {} } else Zotero.Prefs.set("weavero." + SAMPLE, wasSample);
             }
         }
         finally { try { B.clearUserPref(NODEF); } catch (e) {} clearKeep(); }

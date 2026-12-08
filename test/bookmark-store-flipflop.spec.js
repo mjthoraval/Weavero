@@ -65,7 +65,7 @@ describe("Weavero — the reader-bookmark store never flip-flops on state that i
                 const E = Z.Exception && Z.Exception.UnloadedDataException;
                 throw E ? new E("Item " + k + " not yet loaded") : new Error("Item " + k + " not yet loaded");
             }
-            return orig.apply(this, arguments);
+            return orig.apply(this, /** @type {any} */ (arguments));
         };
         stubPlugin("_bmPersistSilent", () => {});
         try { wv._bmMigrateSectionPlacement(); }

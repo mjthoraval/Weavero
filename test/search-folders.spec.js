@@ -113,7 +113,7 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
         const live = wv._wvWireTag();
         const layers = () => lib.wvWrapLayers(cv, "toggleOpenState").map(l => l.layer + "@" + (l.tag === live ? "live" : l.tag));
         assert.include(layers(), "srchfold@live", "fixture: the tree's folder layer is on");
-        lib.wvWrap(cv, "toggleOpenState", "wv-test-other", "wv@test#other", (orig) => function () { return orig.apply(this, arguments); });
+        lib.wvWrap(cv, "toggleOpenState", "wv-test-other", "wv@test#other", (orig) => /** @this {any} */ function () { return orig.apply(this, arguments); });
         try {
             assert.notInclude(layers(), "srchfold@live", "fixture: another tag's wrap dropped it: " + JSON.stringify(layers()));
             await cv.refresh();

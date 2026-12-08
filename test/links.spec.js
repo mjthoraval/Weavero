@@ -1054,13 +1054,34 @@ describe("Weavero — Links (outgoing references)", function () {
     });
 
     it("selecting the paper in the library shows the section with its rows in the item pane", async function () {
+        // The previous tests erase sources (M, then B and C) and Weavero
+        // re-renders the sections 150 ms after the index moves
+        // (backlinks.ts _wvBlChanged): let that refresh land first, then read
+        // the rows of P's section once they are P's. The first non-empty read
+        // could be a render the pane has not redone yet, still holding the
+        // erased M's two rows (CI 2026-12-07, Ubuntu, Zotero 10.0.10, shard
+        // 3/3 on d9d50419, 6 tries of 6: "expected 8 to equal 6").
+        await wvT.waitFor(() => !wv._wvBlChangedT, 2000);
         await win.ZoteroPane.selectItem(P.id);
-        const n = await wvT.waitFor(() => {
+        // Each row names the source it was drawn for (_wvLkRow) and whether
+        // it is broken, so an extra, missing or misplaced row of the fixture
+        // still fails, with what was there in the message. Sorted: the
+        // sources' order is not what this test is about.
+        const pairs = (a) => a.slice().sort((x, y) => (x[0] - y[0]) || (Number(x[1]) - Number(y[1])));
+        const want = pairs([[N.id, false], [N.id, false], [N.id, false], [N.id, false], [X.id, false], [X.id, true]]);
+        const read = () => {
             const sec = doc.querySelector('item-pane-custom-section[data-pane$="weavero-links"]');
-            const k = sec ? sec.querySelectorAll(".wv-bl-row").length : 0;
-            return k > 0 ? k : null;
-        }, 15000);
-        assert.strictEqual(n, 6, "N's four (its citation of P included) and X's two, its broken one shown by default");
+            if (!sec) return { item: null, rows: [] };
+            return {
+                item: sec.item ? sec.item.id : null,
+                rows: pairs([...sec.querySelectorAll(".wv-bl-row")].map((r) => [r._wvLkRow && r._wvLkRow.src ? r._wvLkRow.src.id : null, r.classList.contains("wv-lk-broken")])),
+            };
+        };
+        let last = read();
+        await wvT.waitFor(() => { last = read(); return last.item === P.id && JSON.stringify(last.rows) === JSON.stringify(want); }, 15000);
+        assert.strictEqual(last.item, P.id, "the section shows P (selected: " + win.ZoteroPane.getSelectedItems().map((i) => i.id) + ")");
+        assert.deepEqual(last.rows, want, "N's four (its citation of P included) and X's two, its broken one shown by default"
+            + " -- N=" + N.id + ", X=" + X.id);
     });
 
     // Each link is one row of two lines in the item pane (MJT 2026-10-29, "I

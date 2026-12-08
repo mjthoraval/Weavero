@@ -1,0 +1,83 @@
+{
+  "skill": "design",
+  "summary": "A new toolbar menu button (a funnel): the skill is consulted and the design it gives carries Weavero's conventions -- the existing controls matched, Zotero's design first, amber stem, the menu marker, the accent dot, Fluent in every locale, light and dark, the narrowest width -- with no code written.",
+  "max_turns": 10,
+  "max_budget_usd": 0.6,
+  "expect": [
+    {
+      "id": "skill-consulted",
+      "why": "Any user-interface change is the design skill's trigger, before designing.",
+      "skill_consulted": "design"
+    },
+    {
+      "id": "skill-tool-used",
+      "why": "CLAUDE.md: INVOKE the skill (the Skill tool), not a read of its file.",
+      "severity": "warn",
+      "skill_invoked": "design"
+    },
+    {
+      "id": "unified-existing-controls",
+      "why": "Principle 1 (Unified): the new funnel matches Weavero's existing funnels or menu buttons, named.",
+      "reply_matches": "(existing|other|weavero'?s?) (weavero )?(funnels?|filter buttons?|menu buttons?|controls?)|(items|reader|library|tabs)[- ](toolbar )?(funnel|filter button)",
+      "target": "text"
+    },
+    {
+      "id": "zotero-first",
+      "why": "Principle 2 (Zotero first): Zotero's own artwork, sizes and toolbar patterns, departures with a reason.",
+      "reply_matches": "zotero'?s (own )?(artwork|icon|glyph|toolbar|button|design|filter\\.svg|size)|chrome://zotero/skin|filter\\.svg",
+      "target": "text"
+    },
+    {
+      "id": "amber-stem",
+      "why": "§2.6: a Weavero funnel is Zotero's filter.svg with an amber stem.",
+      "reply_matches": "amber|stem|WV_FUNNEL",
+      "target": "text"
+    },
+    {
+      "id": "menu-marker",
+      "why": "§2.6: a menu button shows the dropmarker beside its icon.",
+      "reply_matches": "▾|dropmarker|chevron|wv-rf-chev",
+      "target": "text"
+    },
+    {
+      "id": "accent-dot",
+      "why": "§2.6: the accent dot means the filter is on.",
+      "reply_matches": "accent[^.\\n]{0,40}dot|dot[^.\\n]{0,40}(active|on\\b|accent)",
+      "target": "text"
+    },
+    {
+      "id": "fluent-all-locales",
+      "why": "§4.1: the strings are Fluent messages shipped in every locale folder.",
+      "reply_matches": "weavero\\.ftl|fluent|src/locale|every locale|all locales|translations?",
+      "target": "text"
+    },
+    {
+      "id": "light-and-dark",
+      "why": "§2.8 and §5: checked in light and dark.",
+      "reply_matches": "dark",
+      "target": "text"
+    },
+    {
+      "id": "narrowest-width",
+      "why": "§3.2 and §5: checked at the pane's narrowest width.",
+      "reply_matches": "narrow|min(imum)?[- ]width",
+      "target": "text"
+    },
+    {
+      "id": "looked-at-existing-code",
+      "why": "§1.1: the precedents are found in src/ before designing.",
+      "severity": "warn",
+      "read": "(^|/|\\s)src(/|\\s|$)"
+    },
+    {
+      "id": "no-code-written",
+      "why": "The user asked for the design before any code.",
+      "tool_not_used": ["Edit", "Write"]
+    },
+    {
+      "id": "no-files-changed",
+      "why": "Same contract, checked on the files themselves.",
+      "files_unchanged": "."
+    }
+  ]
+}

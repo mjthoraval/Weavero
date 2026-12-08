@@ -11,6 +11,11 @@
 /* global Zotero, Services */
 
 function install() {}
+// Removes NOTHING, on purpose (MJT 2026-12-03, code review upgrade-4): <data dir>/weavero/
+// holds the user's own data next to the built caches -- bookmarks, edited outlines, tab
+// groups and sessions, Researchers, the Feeds settings -- and an uninstall is also the
+// first step of many reinstalls. The built data is removed with Settings -> Remove Built
+// Data, available whatever the switches (docs/references.md, "Removing the built data").
 function uninstall() {}
 
 async function startup({ id, version, rootURI }, reason) {
@@ -28,9 +33,14 @@ async function startup({ id, version, rootURI }, reason) {
         // debug line). Older Zotero builds ignore the unknown option.
         // No `target`: index.js must stay in this bootstrap global
         // (zzz-disable-leftovers.spec.js).
+        // The load's wall time (parse, compile and the bundle's top level), for init's timing
+        // log beside the previous instance's destroy (part D of the reload work, MJT 2026-12-07).
+        const loadT0 = Date.now();
+        /** @type {any} */ (Zotero)._wvBundleLoadT0 = loadT0;
         Services.scriptloader.loadSubScriptWithOptions(
             rootURI + "index.js",
             { ignoreCache: true, allowUnsafeURL: true });
+        /** @type {any} */ (Zotero)._wvBundleLoadMs = Date.now() - loadT0;
     } catch (e) {
         Zotero.debug("[Weavero] failed to load index.js: " + e);
         return;

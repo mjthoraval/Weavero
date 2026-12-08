@@ -9,7 +9,7 @@
 // made after an await or a timer are not part of the record: they live
 // inside the branch bodies, which the dispatch table carries over verbatim.
 // RECORDED on 0.22.2-prefs.2 and embedded; the table must reproduce it.
-// prefs.4 (MJT 2026-10-17): Links & Relations also re-applies Firefox's
+// prefs.4 (MJT 2026-10-17): Links and Relations also re-applies Firefox's
 // app-link prompt settings (skip-confirm follows that master).
 // 1.2.1-defpane.1: the default attachment's four options also clear the
 // derived default/automatic pair and redraw the item panes
@@ -118,7 +118,11 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         try { await IOUtils.writeUTF8(PathUtils.join(PathUtils.tempDir, "wv-prefs-observer.json"), JSON.stringify(got, null, 1)); } catch (_) {}
         assert.isOk(EXPECTED, "EXPECTED is recorded (see the file the run just wrote)");
         for (const k of Object.keys(EXPECTED)) assert.deepEqual(got[k], EXPECTED[k], k);
-        assert.deepEqual(Object.keys(got).filter(k => got[k].length), Object.keys(EXPECTED).filter(k => EXPECTED[k].length), "the keys that do something");
+        // The SET of keys that do something: `got` follows keysToFire's sort, EXPECTED its literal order, and
+        // entries added by hand since the recording (leftTabFeeds, bookmarksLayout, bmToolbar.shown) sit
+        // where they were written, so an order-sensitive compare failed with every per-key record equal
+        // (bmlT2, bmlayouts 87016523, both legs: the same 216 keys, three out of place). Both sides sorted.
+        assert.deepEqual(Object.keys(got).filter(k => got[k].length).sort(), Object.keys(EXPECTED).filter(k => EXPECTED[k].length).sort(), "the keys that do something");
     });
 
     it("the record is stable (a second pass gives the same calls)", function () {
@@ -149,16 +153,15 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.backup.auto": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.backup.auto\")"],
         "extensions.zotero.weavero.bookmarkCollectionScroll": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.bookmarkCollectionScroll\")"],
         "extensions.zotero.weavero.bookmarkPageNumbers": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.bookmarkPageNumbers\")"],
-        "extensions.zotero.weavero.collFunnelShowBookmarks": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collFunnelShowBookmarks\")"],
         "extensions.zotero.weavero.collFunnelShowCollections": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collFunnelShowCollections\")"],
         "extensions.zotero.weavero.collFunnelShowFeeds": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collFunnelShowFeeds\")"],
         "extensions.zotero.weavero.collFunnelShowFolders": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collFunnelShowFolders\")"],
         "extensions.zotero.weavero.collFunnelShowSearches": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collFunnelShowSearches\")"],
         "extensions.zotero.weavero.collFunnelShowSpecial": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collFunnelShowSpecial\")"],
         "extensions.zotero.weavero.collapseAdvancedToQuickSearch": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collapseAdvancedToQuickSearch\")"],
-        // The Bookmarks pane (1.3.0-bmpane): logs only here; its own observer (bookmarks-pane.ts
-        // _wvBmpWatch, Zotero.Prefs.registerObserver) builds or removes the panes.
-        "extensions.zotero.weavero.collectionsBookmarksPane": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collectionsBookmarksPane\")"],
+        // TRIAL (1.3.0-lefttabs.4): the collections column's Feeds tab, the same watch
+        // (_wvBmpWatch re-applies every window).
+        "extensions.zotero.weavero.leftTabFeeds": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.leftTabFeeds\")"],
         // The collections funnel (1.3.0-collfunnel, a devOnly trial), its default and its Settings
         // boxes (the collFunnelShow* lines above): logs only here; its own observers
         // (coll-funnel.ts _wvCfWatch, Zotero.Prefs.registerObserver) act.
@@ -178,7 +181,6 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.compactTitleBarPluginsManager": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.compactTitleBarPluginsManager\")", "_wvPMReapplyChrome()", "_applyCompactTitleBar(win:navigator:browser)", "_wvReaderWindowTargets()"],
         "extensions.zotero.weavero.compactTitleBarReader": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.compactTitleBarReader\")", "_wvPMReapplyChrome()", "_applyCompactTitleBar(win:navigator:browser)", "_wvReaderWindowTargets()"],
         "extensions.zotero.weavero.ctrlClickSplit": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.ctrlClickSplit\")"],
-        "extensions.zotero.weavero.debug": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.debug\")"],
         "extensions.zotero.weavero.defattMarkAuto": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.defattMarkAuto\")", "_wvDefattPrefChanged()"],
         "extensions.zotero.weavero.defattSortFirstAuto": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.defattSortFirstAuto\")", "_wvDefattPrefChanged()"],
         "extensions.zotero.weavero.defattSortFirstDefault": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.defattSortFirstDefault\")", "_wvDefattPrefChanged()"],
@@ -252,8 +254,9 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.enableSplitView": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableSplitView\")", "_wvTabSplitSync(win:navigator:browser)"],
         "extensions.zotero.weavero.enableSpotifyScheme": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableSpotifyScheme\")", "_applyAppLinkConfirmPref()", "_refreshAllNoteEditorStyles()", "_refreshNoteLinkifyRegex()", "_stripRightPane()", "_applySurfacePref(\"itemsList\")", "_applySurfacePref(\"rightPane\")", "_applySurfacePref(\"readerSidebar\")", "_applySurfacePref(\"readerView\")"],
         "extensions.zotero.weavero.enableTabGroups": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabGroups\")", "_applyTabGroups(win:navigator:browser)"],
-        "extensions.zotero.weavero.enableTabSessions": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabSessions\")"],
-        "extensions.zotero.weavero.enableTabsAndWindows": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabsAndWindows\")", "_wvPMReapplyChrome()", "_applyCompactTitleBar(win:navigator:browser)", "_wvReaderWindowTargets()", "_wvTabSplitSync(win:navigator:browser)", "_applyTabGroups(win:navigator:browser)", "_wvRefreshWindowIcons(false)", "_wvRefreshTaskbarOverlays(false)", "_wvRefreshWindowTaskbarIdentities()", "_wvRefreshTitleGlyphs(false)", "_wvReaderWindowTargets()"],
+        // The session bookmarks' rows redraw with the gate and its master (sessbm.2, 2026-12-06).
+        "extensions.zotero.weavero.enableTabSessions": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabSessions\")", "_wvSessBmSessionsChanged()"],
+        "extensions.zotero.weavero.enableTabsAndWindows": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabsAndWindows\")", "_wvPMReapplyChrome()", "_applyCompactTitleBar(win:navigator:browser)", "_wvReaderWindowTargets()", "_wvTabSplitSync(win:navigator:browser)", "_applyTabGroups(win:navigator:browser)", "_wvRefreshWindowIcons(false)", "_wvRefreshTaskbarOverlays(false)", "_wvRefreshWindowTaskbarIdentities()", "_wvRefreshTitleGlyphs(false)", "_wvReaderWindowTargets()", "_wvSessBmSessionsChanged()"],
         "extensions.zotero.weavero.enableTabsFileTypeFilter": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabsFileTypeFilter\")", "_teardownTabsMenuLibrarySort(win:navigator:browser)", "_setupTabsMenuLibrarySort(win:navigator:browser)"],
         "extensions.zotero.weavero.enableTabsLibraryFilter": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabsLibraryFilter\")", "_teardownTabsMenuLibrarySort(win:navigator:browser)", "_setupTabsMenuLibrarySort(win:navigator:browser)"],
         "extensions.zotero.weavero.enableTagsCountAuto": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTagsCountAuto\")"],
@@ -273,6 +276,8 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.itemCountBreakdown": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemCountBreakdown\")", "_wvCountMessageRedraw(win:navigator:browser)"],
         // Pinned section headers in the item pane (2026-11-03): every main window.
         "extensions.zotero.weavero.itemPaneStickyHeaders": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneStickyHeaders\")", "_wvApplyItemPaneStickyHeadsAll()"],
+        // Merging duplicates, newest first (merge-order.ts, 2026-12-03): the open merge panes.
+        "extensions.zotero.weavero.mergeNewestFirst": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.mergeNewestFirst\")", "_wvMergeOrderPrefChanged()"],
         "extensions.zotero.weavero.newMainWindow": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.newMainWindow\")"],
         "extensions.zotero.weavero.noteFolding": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.noteFolding\")", "_wvNoteNavRefreshAll()"],
         "extensions.zotero.weavero.noteLinkCitations": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.noteLinkCitations\")"],
@@ -333,6 +338,10 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         // The Researchers button (people-toolbar.ts, 1.3.0-rsbtn) logs only here: the
         // Researchers switch's own watch (people.ts _wvPeopleWirePrefWatch) acts on it.
         "extensions.zotero.weavero.peopleToolbarButton": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.peopleToolbarButton\")"],
+        // TRIAL: the bookmarks layout (bm-layouts.ts, 2026-12-05); its own watch (bookmarks-pane.ts _wvBmpWatch)
+        // switches every window.
+        "extensions.zotero.weavero.bookmarksLayout": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.bookmarksLayout\")"],
+        "extensions.zotero.weavero.bmToolbar.shown": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.bmToolbar.shown\")"],
         // A pinned library tab's name (dev.68, MJT 2026-11-21): the pins drawn again.
         "extensions.zotero.weavero.pinnedLibraryTabName": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.pinnedLibraryTabName\")", "_applyPinnedTabs(win:navigator:browser)"],
         // Read when a preview opens (preview-highlight.ts): nothing to re-apply.
@@ -357,6 +366,8 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.selectedTabRing": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.selectedTabRing\")", "_wvEnsureSelectedTabRing(doc:navigator:browser)", "_wvTabGroupApplyEverywhere()"],
         "extensions.zotero.weavero.separateTaskbarButtons": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.separateTaskbarButtons\")", "_wvRefreshWindowIcons(false)", "_wvRefreshTaskbarOverlays(false)", "_wvRefreshWindowTaskbarIdentities()", "_wvRefreshTitleGlyphs(false)"],
         "extensions.zotero.weavero.sessionAutoReopen": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.sessionAutoReopen\")"],
+        // Session bookmarks ask before they switch (sessbm, 2026-12-06): read at the click only.
+        "extensions.zotero.weavero.sessionBookmarkConfirm": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.sessionBookmarkConfirm\")"],
         "extensions.zotero.weavero.sessionSort": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.sessionSort\")"],
         "extensions.zotero.weavero.sessionSortReverse": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.sessionSortReverse\")"],
         "extensions.zotero.weavero.showLibraryBookmarksInReader": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.showLibraryBookmarksInReader\")", "_teardownBookmarksToolbarButton(win:navigator:browser)", "_setupBookmarksToolbarButton(win:navigator:browser)"],

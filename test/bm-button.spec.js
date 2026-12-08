@@ -1,0 +1,431 @@
+/* global describe, it, before, after, assert, Zotero, Services */
+
+// The bookmarks layout "Button and Section" (bm-layout-button.ts, bm-section.ts; plan
+// work/bookmarks-button-section-plan-2026-12-07.md, approved by MJT 2026-12-07, DEC-21):
+// - row 1: [toggle] ... [Bookmarks ▾] at its end, the strip only with two views or more (Q5);
+// - the button opens today's dropdown with entries of its own on top: Bookmark "{name}" and the
+//   section's locks;
+// - the section: hidden on a new profile; shown under the tree (Q2), moved to the top from its
+//   head's menu, folded, hidden again; per window, the last choice for a new window;
+// - since 1.3.0-citetab.14 the section is a LOCK, as the item pane's locked sections (MJT on
+//   citetab.11, "The bookmarks section should be done in a similar way as the locked section in the
+//   item pane, with similar icons, both top and bottom"; window "Full lock model (Recommended)",
+//   DEC-21 amended 2026-12-07 21:3x): the padlock before the twisty in its head (a click hides it),
+//   the divider band, the one padlock at the Bookmarks ▾ button's top or bottom end, and Lock at
+//   Top / Lock at Bottom / Unlock in every menu (row 1's, the ▾ dropdown, the head's) where "Bookmarks
+//   Section" and "Show / Hide Bookmarks Section" were; no entry of the dropdown draws an empty image
+//   box (the empty square MJT saw before "Show Bookmarks Section");
+// - the one-time migration of the older layouts' settings.
+//
+// The runner's bookmarks.json holds this spec's entries while it runs (put back after); the
+// collection it makes is erased at the end.
+
+describe("Weavero — bookmarks layout \"Button and Section\"", function () {
+    this.timeout(90000);
+    let wv, win, doc, lib, cv, L, A;
+    let savedTree = null, stateFound = null;
+    const P = "WVBMB ";
+    const LAYOUT = "weavero.bookmarksLayout";
+    const FEEDS = "weavero.leftTabFeeds";
+    const LAST = "weavero.bmSection.last";
+    const LASTH = "weavero.bmSection.lastH";
+    const had = {};
+    const userVal = (k) => Services.prefs.getBranch("extensions.zotero.").prefHasUserValue(k) ? Zotero.Prefs.get(k) : undefined;
+    const putBack = (k) => { try { if (had[k] === undefined) Zotero.Prefs.clear(k); else Zotero.Prefs.set(k, had[k]); } catch (e) {} };
+
+    const colPane = () => lib.wvViewEl(doc, "zotero-collections-pane");
+    const row1 = () => { const c = colPane(); return c ? c.querySelector(":scope > .wv-lt-bar") : null; };
+    const bmBtn = () => { const r = row1(); return r ? r.querySelector(":scope > .wv-bm-tb-button") : null; };
+    const host = () => { const c = colPane(); return c ? c.querySelector(".wv-bmpane") : null; };
+    const head = () => { const h = host(); return h ? h.querySelector(":scope > .wv-ltk-head") : null; };
+    const shown = (el) => !!el && win.getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0;
+    const settle = async (pred, what, ms = 8000) => {
+        const ok = await wvT.waitFor(() => { try { return pred() || null; } catch (e) { return null; } }, ms, 50);
+        assert.ok(ok, what);
+    };
+    const click = (el) => el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    const command = (mi) => {
+        const ev = doc.createEvent("XULCommandEvent");
+        ev.initCommandEvent("command", true, true, win, 0, false, false, false, false, 0, null, 0);
+        mi.dispatchEvent(ev);
+    };
+    const badgeOf = () => { const b = bmBtn(); return b ? b.querySelector(":scope > .wv-ltk-badge") : null; };
+    /** The padlock on the ▾ button: inside its box, 12 px, at its top or bottom end. */
+    const badgeAt = (where) => {
+        const b = bmBtn(), g = badgeOf();
+        assert.ok(g, "the padlock on the button");
+        assert.equal(b.getAttribute("data-wv-ltk"), where, "the button marked " + where);
+        const br = b.getBoundingClientRect(), gr = g.getBoundingClientRect();
+        assert.approximately(gr.width, 12, 0.5, "12 px");
+        assert.isAtLeast(gr.left, br.left - 0.5, "inside the box (start)");
+        assert.isAtMost(gr.right, br.right + 0.5, "inside the box (end)");
+        assert.isAtLeast(gr.top, br.top - 0.5, "inside the box (top)");
+        assert.isAtMost(gr.bottom, br.bottom + 0.5, "inside the box (bottom)");
+        const mid = br.top + br.height / 2;
+        if (where === "top") assert.isBelow(gr.bottom, mid + 0.5, "at its top end");
+        else assert.isAbove(gr.top, mid - 0.5, "at its bottom end");
+        return g;
+    };
+
+    before(async function () {
+        wv = wvT.plugin();
+        if (!wv) wvT.absent("plugin");
+        lib = wvT.lib();
+        for (const m of ["_wvBmSecState", "_wvBmSecSet", "_wvBmSecToggle", "_wvBmSecMove", "_wvBmSecMigrate", "_wvBmLayout",
+            "_openBookmarksPopup", "_bmHidePopup", "_wvBmpCapture", "_wvBmpRestore", "_bmInit", "_bmPersistSilent", "_wvLtkHeadMenu"]) wvT.method(m);
+        for (const k of [LAYOUT, FEEDS, LAST, LASTH]) had[k] = userVal(k);
+        win = Zotero.getMainWindow();
+        doc = win.document;
+        cv = win.ZoteroPane.collectionsView;
+        L = Zotero.Libraries.userLibraryID;
+        Zotero.Prefs.clear(LAYOUT);
+        Zotero.Prefs.set(FEEDS, false);
+        Zotero.Prefs.clear(LAST);
+        Zotero.Prefs.clear(LASTH);
+        assert.equal(wv._wvBmLayout().id, "button", "the default layout is \"Button and Section\"");
+        A = new Zotero.Collection({ libraryID: L, name: P + "Alpha" });
+        await A.saveTx();
+        await wv._bmInit();
+        savedTree = JSON.parse(JSON.stringify(wv._bmDoc.bookmarks));
+        wv._bmDoc.bookmarks.splice(0, wv._bmDoc.bookmarks.length);
+        await wv._bmPersistSilent();
+        stateFound = wv._wvBmpCapture(win) || null;
+        wv._wvBmpRestore(win, null);
+        await cv.selectLibrary(L);
+    });
+
+    after(async function () {
+        try { wv._bmHidePopup(win); } catch (e) {}
+        try { wv._wvBmpRestore(win, stateFound); } catch (e) {}
+        for (const k of [LAYOUT, FEEDS, LAST, LASTH]) putBack(k);
+        try { if (savedTree) { wv._bmDoc.bookmarks.splice(0, wv._bmDoc.bookmarks.length, ...savedTree); await wv._bmPersistSilent(); } } catch (e) {}
+        try { wv._wvUndoClear(wv._wvBmUndoScope("lib")); } catch (e) {}
+        try { if (A) await A.eraseTx(); } catch (e) {}
+        try { await cv.selectLibrary(L); } catch (e) {}
+    });
+
+    // One view: no strip. Since layout D (MJT 2026-12-07, DEC-21) row 1 then carries the section jumps after the
+    // divider (left-jumps.ts; their own guard: left-pane-toolbar.spec.js): the divider is shown again. It was
+    // hidden with one view from Q5 (2026-12-06) to 1.3.0-citetab.7.
+    it("row 1: the Bookmarks button at its end with Zotero's ▾; one view: no strip, the divider before the jumps (layout D)", async () => {
+        await settle(() => bmBtn(), "row 1 holds the Bookmarks button");
+        const r = row1(), b = bmBtn();
+        assert.strictEqual(r.lastElementChild, b, "the button ends row 1");
+        assert.isTrue(b.classList.contains("wv-bm-tb-row1"));
+        const mark = b.querySelector(":scope > .toolbarbutton-menu-dropmarker");
+        assert.ok(mark && shown(mark), "Zotero's ▾ shown");
+        assert.approximately(b.getBoundingClientRect().width, 40, 0.5, "Zotero's menu-button width");
+        assert.approximately(b.getBoundingClientRect().right, r.getBoundingClientRect().right - 8, 1, "on row 1's content end");
+        const strip = r.querySelector(":scope > .wv-lt-strip"), div = r.querySelector(":scope > .wv-lt-div");
+        assert.isFalse(shown(strip), "no strip with one view");
+        const jumps = r.querySelector(":scope > .wv-lt-jumps");
+        assert.isTrue(shown(div), "the divider (layout D)");
+        assert.isTrue(shown(jumps), "the section jumps (layout D)");
+        assert.isAbove(jumps.getBoundingClientRect().left, div.getBoundingClientRect().left, "the jumps after the divider");
+        const zbar = lib.wvViewEl(doc, "zotero-collections-toolbar");
+        assert.isNull(zbar.querySelector(":scope > .wv-bm-tb-button"), "none left in Zotero's toolbar");
+        assert.isNull(host(), "the section hidden on a new profile");
+    });
+
+    it("the Feeds view on: [Collections][Feeds] between the divider and the button", async () => {
+        Zotero.Prefs.set(FEEDS, true);
+        try {
+            await settle(() => { const s = row1() && row1().querySelector(":scope > .wv-lt-strip"); return s && shown(s) && s.querySelectorAll(".wv-lt-tab").length === 2; }, "the strip with two views");
+            assert.strictEqual(row1().lastElementChild, bmBtn(), "the button still ends row 1");
+        }
+        finally { Zotero.Prefs.set(FEEDS, false); }
+        await settle(() => !shown(row1().querySelector(":scope > .wv-lt-strip")), "one view again");
+    });
+
+    it("the dropdown: Bookmark \"{name}\", then Lock at Top and Lock at Bottom with the padlock, then the Bookmarks Toolbar check entry, checked; the button open while it is", async () => {
+        await cv.selectByID("C" + A.id);
+        await settle(() => { const r = cv.getRow(cv.selection.focused); return r && r.id === "C" + A.id; }, "Alpha selected");
+        wv._openBookmarksPopup(bmBtn());
+        try {
+            const inner = doc.getElementById("wv-bookmarks-inner");
+            assert.ok(inner, "the dropdown");
+            assert.equal(bmBtn().getAttribute("open"), "true", "the button reads open");
+            const add = doc.getElementById("wv-bm-popup-bookmark-current");
+            const top = doc.getElementById("wv-bm-popup-lock-top");
+            const bot = doc.getElementById("wv-bm-popup-lock-bottom");
+            assert.ok(add && top && bot, "the three entries");
+            assert.isNull(doc.getElementById("wv-bm-popup-unlock"), "no Unlock: the section is not shown");
+            assert.isNull(doc.getElementById("wv-bm-popup-section-toggle"), "no Show Bookmarks Section any more");
+            assert.strictEqual(inner.firstElementChild, add, "first");
+            assert.strictEqual(add.nextElementSibling, top, "then Lock at Top");
+            assert.strictEqual(top.nextElementSibling, bot, "then Lock at Bottom");
+            assert.include(add.textContent, P + "Alpha", "names what the view shows");
+            assert.equal(top.textContent, lib.wvStr("weavero-panelock-menu-lock-top"));
+            assert.equal(bot.textContent, lib.wvStr("weavero-panelock-menu-lock"));
+            for (const r of [top, bot]) {
+                const ico = r.querySelector(":scope > .wv-bm-popup-ico");
+                assert.ok(ico && ico.classList.contains("wv-bm-popup-padlock"), r.id + ": the padlock");
+                assert.match(win.getComputedStyle(ico).backgroundImage, /^url\(/, r.id + ": the padlock drawn");
+            }
+            // TAKEN OVERNIGHT on MJT's word of 22:1x (2026-12-07), to review: the dropdown's "Show Bookmarks
+            // Toolbar" became row 1's "Bookmarks Toolbar" check entry, in both states; after the locks (lock, then
+            // show / hide: design skill 3.10).
+            const tb = doc.getElementById("wv-bm-popup-bm-toolbar");
+            assert.ok(tb, "the Bookmarks Toolbar check entry");
+            assert.strictEqual(bot.nextElementSibling, tb, "right after the locks");
+            assert.equal(tb.getAttribute("role"), "menuitemcheckbox");
+            assert.equal(tb.getAttribute("aria-checked"), "true", "checked: row 1 shows");
+            assert.equal(tb.textContent, lib.wvStr("weavero-bm-popup-bookmarks-toolbar"), "row 1's menu's words");
+            const tick = tb.querySelector(":scope > .wv-bm-popup-ico");
+            assert.ok(tick && tick.classList.contains("wv-bm-popup-check"), "its icon box");
+            assert.include(win.getComputedStyle(tick).backgroundImage, "menu-check.svg", "the check mark drawn (Firefox's menu check, as row 1's menu)");
+            click(add);
+            await settle(() => wv._bmFlatten().some(b => b.type === "collection" && b.collectionKey === A.key), "Alpha bookmarked");
+            assert.isNull(doc.getElementById("wv-bookmarks-popup"), "the pick closed the dropdown");
+            assert.isFalse(bmBtn().hasAttribute("open"), "the button no longer open");
+            wv._openBookmarksPopup(bmBtn());
+            const add2 = doc.getElementById("wv-bm-popup-bookmark-current");
+            assert.isTrue(add2.classList.contains("wv-bm-disabled"), "disabled once bookmarked");
+            assert.equal(add2.getAttribute("title"), lib.wvStr("weavero-bm-popup-bookmarked-tip", { name: P + "Alpha" }));
+        }
+        finally { wv._bmHidePopup(win); }
+    });
+
+    it("the dropdown's Bookmarks Toolbar check entry, checked: a click hides row 1, the one setting row 1's menu uses", async () => {
+        const TBS = "weavero.bmToolbar.shown";
+        const tbHad = userVal(TBS);
+        try {
+            wv._openBookmarksPopup(bmBtn());
+            let tb = null;
+            try {
+                await settle(() => (tb = doc.getElementById("wv-bm-popup-bm-toolbar")), "the check entry");
+                assert.equal(tb.getAttribute("aria-checked"), "true");
+                click(tb);
+            }
+            finally { try { wv._bmHidePopup(win); } catch (e) {} }
+            await settle(() => Zotero.Prefs.get(TBS) === false, "the setting off");
+            await settle(() => { const c = colPane(); return c && !c.querySelector(":scope > .wv-lt-bar"); }, "row 1 gone");
+        }
+        finally {
+            try { if (tbHad === undefined) Zotero.Prefs.clear(TBS); else Zotero.Prefs.set(TBS, tbHad); } catch (e) {}
+        }
+        await settle(() => bmBtn(), "the button back on row 1");
+    });
+
+    // The empty square MJT saw before "Show Bookmarks Section" was an <img> with no picture (citetab.11-13,
+    // bookmarks.ts _bmRenderPopupTop). Every entry of the dropdown is checked, the toolbar shown and hidden.
+    it("no entry of the dropdown draws an empty image box (the toolbar shown, and hidden)", async () => {
+        const TBS = "weavero.bmToolbar.shown";
+        const tbHad = userVal(TBS);
+        const btn = () => { const c = colPane(); return c ? c.querySelector(".wv-bm-tb-button") : null; };
+        const check = (what) => {
+            const inner = doc.getElementById("wv-bookmarks-inner");
+            assert.ok(inner, what + ": the dropdown");
+            const empty = Array.from(inner.querySelectorAll("img")).filter(im => !im.getAttribute("src"));
+            assert.deepEqual(empty.map(im => { const r = im.closest("[id]"); return r ? r.id : im.className; }), [], what + ": an img with no picture");
+        };
+        wv._openBookmarksPopup(bmBtn());
+        try { check("toolbar shown"); }
+        finally { wv._bmHidePopup(win); }
+        try {
+            Zotero.Prefs.set(TBS, false);
+            await settle(() => btn() && !btn().classList.contains("wv-bm-tb-row1"), "the toolbar hidden: the button in Zotero's toolbar");
+            wv._openBookmarksPopup(btn());
+            try {
+                await settle(() => doc.getElementById("wv-bm-popup-bm-toolbar"), "the Bookmarks Toolbar check entry at the dropdown's head");
+                check("toolbar hidden");
+            }
+            finally { wv._bmHidePopup(win); }
+        }
+        finally {
+            try { if (tbHad === undefined) Zotero.Prefs.clear(TBS); else Zotero.Prefs.set(TBS, tbHad); } catch (e) {}
+        }
+        await settle(() => bmBtn(), "the button back on row 1");
+    });
+
+    it("Lock at Bottom: the section under the tree, its head's padlock before the twisty, the divider; the padlock at the button's bottom end", async () => {
+        wv._openBookmarksPopup(bmBtn());
+        click(doc.getElementById("wv-bm-popup-lock-bottom"));
+        await settle(() => host() && head(), "the section");
+        assert.isNull(doc.getElementById("wv-bookmarks-popup"), "the pick closed the dropdown");
+        const tb = lib.wvViewEl(doc, "zotero-collections-tree-container");
+        assert.strictEqual(host().parentNode, tb, "in the tree's container (under the tree)");
+        assert.strictEqual(tb.lastElementChild, host(), "last in it");
+        const lock = head().querySelector(".wv-ltk-padlock"), tw = head().querySelector(".wv-ltk-twisty");
+        assert.ok(lock && tw, "the padlock and the twisty");
+        assert.strictEqual(lock.nextElementSibling, tw, "the padlock right before the twisty (the item pane's locked sections)");
+        await settle(() => lock.getAttribute("tooltiptext") === lib.wvStr("weavero-panelock-button-unlock", undefined, "tooltiptext"), "the padlock's tooltip: Unlock");
+        const band = host().querySelector(":scope > .wv-ltk-band");
+        assert.ok(band && shown(band), "the divider band");
+        assert.strictEqual(host().firstElementChild, band, "on the part's top edge (a bottom part)");
+        assert.equal(colPane().getAttribute("data-wv-ltk"), "bottom");
+        await settle(() => badgeOf(), "the padlock on the button");
+        const g = badgeAt("bottom");
+        assert.equal(win.getComputedStyle(g).backgroundImage, win.getComputedStyle(lock).listStyleImage, "the one padlock (the head's)");
+        assert.deepEqual(wv._wvBmpCapture(win).by.button, { shown: true }, "the window's own state");
+        assert.equal(Zotero.Prefs.get(LAST), "bottom", "the last choice");
+        await settle(() => host().querySelector(".wv-bmp-row"), "its rows");
+        // The dropdown now: Lock at Top and Unlock.
+        wv._openBookmarksPopup(bmBtn());
+        try {
+            assert.ok(doc.getElementById("wv-bm-popup-lock-top"), "Lock at Top");
+            assert.isNull(doc.getElementById("wv-bm-popup-lock-bottom"), "no Lock at Bottom (already there)");
+            const un = doc.getElementById("wv-bm-popup-unlock");
+            assert.ok(un, "Unlock");
+            assert.equal(un.textContent, lib.wvStr("weavero-panelock-menu-unlock"));
+            assert.isTrue(un.querySelector(":scope > .wv-bm-popup-ico").classList.contains("wv-bm-popup-padlock"), "Unlock: the padlock");
+        }
+        finally { wv._bmHidePopup(win); }
+    });
+
+    it("the head's menu: Lock at Top / Lock at Bottom / Unlock with the padlock, no Move / Hide entries; the head's padlock hides it", async () => {
+        const menuOf = () => doc.getElementById("wv-ltk-menu");
+        const open = () => wv._wvLtkHeadMenu(win, colPane(), { preventDefault() {}, stopPropagation() {}, screenX: 10, screenY: 10 });
+        const vis = (m, id) => { const mi = m.querySelector("#" + id); assert.ok(mi, id); return !mi.hasAttribute("hidden"); };
+        open();
+        let m = menuOf();
+        assert.ok(m, "the menu");
+        assert.isTrue(vis(m, "wv-ltk-mi-lock-top"), "Lock at Top offered");
+        assert.isFalse(vis(m, "wv-ltk-mi-lock"), "Lock at Bottom not (already there)");
+        assert.isTrue(vis(m, "wv-ltk-mi-unlock"), "Unlock offered");
+        for (const id of ["wv-ltk-mi-lock-top", "wv-ltk-mi-lock", "wv-ltk-mi-unlock"]) {
+            assert.isTrue(m.querySelector("#" + id).classList.contains("wv-ltk-mi-padlock"), id + ": the padlock");
+        }
+        assert.isNull(m.querySelector("#wv-ltk-mi-move-top, #wv-ltk-mi-move-bottom, #wv-ltk-mi-hide-section"), "no Move / Hide entries");
+        command(m.querySelector("#wv-ltk-mi-lock-top"));
+        try { m.hidePopup(); } catch (e) {}
+        await settle(() => colPane().getAttribute("data-wv-ltk") === "top" && host() && host().parentNode === colPane(), "Lock at Top: at the top");
+        assert.strictEqual(row1().nextElementSibling, host(), "right under row 1");
+        assert.strictEqual(host().lastElementChild, host().querySelector(":scope > .wv-ltk-band"), "the divider on its bottom edge (a top part)");
+        assert.equal(Zotero.Prefs.get(LAST), "top");
+        await settle(() => bmBtn().getAttribute("data-wv-ltk") === "top", "the button marked top");
+        badgeAt("top");
+        open();
+        m = menuOf();
+        assert.isFalse(vis(m, "wv-ltk-mi-lock-top"), "Lock at Top not (already there)");
+        assert.isTrue(vis(m, "wv-ltk-mi-lock"), "Lock at Bottom offered");
+        try { m.hidePopup(); } catch (e) {}
+        // The head's padlock: a click unlocks, i.e. hides the section (the item pane's padlock unlocks).
+        head().querySelector(".wv-ltk-padlock").doCommand();
+        await settle(() => !host() && !colPane().hasAttribute("data-wv-ltk"), "the padlock hid it");
+        assert.isNull(badgeOf(), "no padlock left on the button");
+        assert.isFalse(bmBtn().hasAttribute("data-wv-ltk"), "the button's mark gone");
+        assert.equal(Zotero.Prefs.get(LAST), "", "hidden is the last choice");
+        assert.deepEqual(wv._wvBmpCapture(win).by.button, { shown: false, top: true }, "kept hidden, its place remembered");
+    });
+
+    it("the twisty folds it, kept in the window's state; a height is the window's", async () => {
+        wv._wvBmSecSet(win, { shown: true, top: false });
+        await settle(() => head(), "shown");
+        click(head().querySelector(".wv-ltk-twisty"));
+        await settle(() => host().classList.contains("wv-ltk-folded"), "folded");
+        assert.isTrue(wv._wvBmSecState(win).folded);
+        click(head().querySelector(".wv-ltk-twisty"));
+        await settle(() => !host().classList.contains("wv-ltk-folded"), "open again");
+        wv._wvBmSecSet(win, { h: 120 });
+        await settle(() => Math.abs(host().getBoundingClientRect().height - 120) < 2 || host().getBoundingClientRect().height < 120, "the height taken (or what the column leaves)");
+        assert.equal(Zotero.Prefs.get(LASTH), 120, "the last height");
+        wv._wvBmSecToggle(win, false);
+        await settle(() => !host(), "hidden again");
+    });
+
+    it("row 1's menu: Lock at Top / Lock at Bottom / Unlock for the section, where \"Bookmarks Section\" was", async () => {
+        const openMenu = () => {
+            wv._wvLtMenuOpen(win, row1(), { preventDefault() {}, stopPropagation() {}, screenX: 10, screenY: 10 });
+            return doc.getElementById("wv-lt-menu");
+        };
+        let pop = openMenu();
+        const mi = (k) => pop.querySelector("#wv-lt-mi-bmsec-" + k);
+        try {
+            await settle(() => mi("lock-top"), "the entries");
+            assert.isNull(pop.querySelector("#wv-lt-mi-show-bmsection"), "no \"Bookmarks Section\" check entry any more");
+            for (const k of ["lock-top", "lock", "unlock"]) {
+                assert.ok(mi(k), k);
+                assert.isTrue(mi(k).classList.contains("wv-ltk-mi-padlock"), k + ": the padlock");
+            }
+            assert.isFalse(mi("lock-top").hasAttribute("hidden"), "Lock at Top offered");
+            assert.isFalse(mi("lock").hasAttribute("hidden"), "Lock at Bottom offered");
+            assert.isTrue(mi("unlock").hasAttribute("hidden"), "no Unlock while hidden");
+            command(mi("lock"));
+        }
+        finally { try { pop.hidePopup(); } catch (e) {} }
+        await settle(() => host() && colPane().getAttribute("data-wv-ltk") === "bottom", "Lock at Bottom from row 1's menu");
+        pop = openMenu();
+        try {
+            await settle(() => mi("unlock"), "the entries again");
+            assert.isFalse(mi("unlock").hasAttribute("hidden"), "Unlock offered");
+            assert.isTrue(mi("lock").hasAttribute("hidden"), "no Lock at Bottom (already there)");
+            command(mi("unlock"));
+        }
+        finally { try { pop.hidePopup(); } catch (e) {} }
+        await settle(() => !host() && !colPane().hasAttribute("data-wv-ltk"), "Unlock from row 1's menu: hidden");
+    });
+
+    // The plan's keyboard line (§5): Alt+Down opens the dropdown as a menu button's menu; Escape closes it and gives
+    // the focus back to the button (bookmarks.ts _bmMakeToolbarButton keydown, _openBookmarksPopup onKey).
+    it("the keyboard: Alt+Down opens the dropdown; Escape closes it and the button takes the focus back", async () => {
+        const popup = () => doc.getElementById("wv-bookmarks-popup");
+        wv._bmHidePopup(win);
+        await settle(() => !popup(), "no dropdown to start with");
+        const b = bmBtn();
+        b.focus();
+        b.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
+        try {
+            await settle(() => popup() && doc.getElementById("wv-bookmarks-inner"), "Alt+Down opened the dropdown");
+            assert.equal(bmBtn().getAttribute("open"), "true", "the button reads open");
+            doc.documentElement.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            await settle(() => !popup(), "Escape closed it");
+            assert.isFalse(bmBtn().hasAttribute("open"), "the button no longer open");
+            assert.strictEqual(doc.activeElement, bmBtn(), "the focus back on the button");
+        }
+        finally { wv._bmHidePopup(win); }
+    });
+
+    // A drop of Zotero objects on the button bookmarks them at the top level (bookmarks.ts drop -> _bmDropAdd).
+    it("a collection dropped on the button is bookmarked at the top level", async () => {
+        const B = new Zotero.Collection({ libraryID: L, name: P + "Beta" });
+        await B.saveTx();
+        try {
+            assert.isFalse(wv._bmFlatten().some(x => x.type === "collection" && x.collectionKey === B.key), "not bookmarked yet");
+            const dt = new win.DataTransfer();
+            dt.setData("zotero/collection", String(B.id));
+            const over = new win.DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt });
+            bmBtn().dispatchEvent(over);
+            assert.isTrue(over.defaultPrevented, "the button takes the drag");
+            bmBtn().dispatchEvent(new win.DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+            await settle(() => wv._bmDoc.bookmarks.some(x => x.type === "collection" && x.collectionKey === B.key), "Beta bookmarked at the top level");
+            assert.equal(bmBtn().style.outline, "", "the drop outline gone");
+        }
+        finally {
+            try {
+                const i = wv._bmDoc.bookmarks.findIndex(x => x.type === "collection" && x.collectionKey === B.key);
+                if (i >= 0) { wv._bmDoc.bookmarks.splice(i, 1); await wv._bmPersistSilent(); }
+            } catch (e) {}
+            try { await B.eraseTx(); } catch (e) {}
+        }
+    });
+
+    it("the migration: a lock at the top becomes the last choice, an older layout value goes", () => {
+        const MIG = "weavero.bmSection.migrated", LOCK = "weavero.leftTabLock", LH = "weavero.leftTabLock.heights";
+        const h0 = { mig: userVal(MIG), lock: userVal(LOCK), lh: userVal(LH), layout: userVal(LAYOUT), last: userVal(LAST), lasth: userVal(LASTH) };
+        try {
+            // Staged with the guard still set: each of these prefs re-wires the layout (bookmarks-pane.ts
+            // _wvBmpWatch), and a wire runs the migration -- unguarded, it would run on the first pref,
+            // before the heights are there.
+            Zotero.Prefs.set(MIG, true);
+            Zotero.Prefs.set(LOCK, '["top:bookmarks"]');
+            Zotero.Prefs.set(LH, '{"bookmarks":150}');
+            Zotero.Prefs.set(LAYOUT, "tabs");
+            Zotero.Prefs.clear(LAST);
+            Zotero.Prefs.clear(LASTH);
+            Zotero.Prefs.clear(MIG);
+            wv._wvBmSecMigrate();
+            assert.equal(Zotero.Prefs.get(LAST), "top");
+            assert.equal(Zotero.Prefs.get(LASTH), 150);
+            assert.isUndefined(userVal(LAYOUT), "the \"tabs\" value cleared: the default reads");
+            assert.isTrue(Zotero.Prefs.get(MIG), "done once");
+            Zotero.Prefs.set(LAYOUT, "tabs");
+            wv._wvBmSecMigrate();
+            assert.equal(Zotero.Prefs.get(LAYOUT), "tabs", "not again");
+        }
+        finally {
+            const back = (k, v) => { try { if (v === undefined) Zotero.Prefs.clear(k); else Zotero.Prefs.set(k, v); } catch (e) {} };
+            back(MIG, h0.mig); back(LOCK, h0.lock); back(LH, h0.lh); back(LAYOUT, h0.layout); back(LAST, h0.last); back(LASTH, h0.lasth);
+        }
+    });
+});

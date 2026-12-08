@@ -253,6 +253,9 @@ weavero-pref-tabs-library-pin-name-desc = 固定的“我的文库”（或群�
 weavero-pref-tabs-sessions =
     .label = 标签页会话
 weavero-pref-tabs-sessions-desc = 在“列出所有标签页”弹窗中保存并切换已命名的标签页集合。您当前的标签页始终属于当前会话；“+ 新建会话”会打开一个全新的工作区，切换只需单击一次。关闭此项会隐藏会话界面并冻结已保存的会话——它们保持休眠（绝不会被覆盖），重新启用后会再次出现。
+weavero-pref-tabs-session-bm-confirm =
+    .label = 会话书签切换会话前询问
+weavero-pref-tabs-session-bm-confirm-desc = 标签页会话的书签会关闭打开的标签页和窗口并打开该会话；它们仍保存在当前会话中。关闭此项可不经询问直接切换。
 weavero-pref-tabs-window-icons =
     .label = 每个窗口独立的任务栏图标（Windows）
 weavero-pref-tabs-window-icons-desc = 为每个额外窗口提供自己的图标：主窗口为带彩色方形徽标的 Zotero 图标，阅读器窗口为带彩色圆形徽标的 Zotero 图标（首要窗口保留原图标）。这样任务栏预览、任务视图和 Alt+Tab 能一眼区分各个窗口，就像 Chrome 为其个人资料窗口加徽标一样。仅限 Windows。
@@ -415,24 +418,57 @@ weavero-sf-folder-name-title = 已保存搜索的文件夹
 weavero-sf-folder-name-prompt = 文件夹名称：
 weavero-sf-delete-confirm = 删除文件夹“{ $name }”及其 { $count } 个子文件夹？其中的已保存搜索仍保留在您的文库中，不属于任何文件夹。
 weavero-sf-name-folder = 来自搜索名称：{ $path }
-weavero-pref-collections-bookmarks-pane =
-    .label = 在分类上方显示书签窗格
-weavero-pref-collections-bookmarks-pane-desc = 在分类树上方的窗格中显示文库书签，两者之间有分隔条。点击其标题可折叠；其 ⇕ 按钮只显示书签，取代分类树。文件夹就地展开；拖放到某个分类书签上的条目会加入该分类。每个窗口保留自己的布局，并随其会话保存。分类上方的“书签”按钮依然保留。
 weavero-bmpane-fold-tip = { $folded ->
         [yes] 展开书签
        *[other] 折叠书签
     }
-weavero-bmpane-only-tip = { $on ->
-        [yes] 重新显示分类树
-       *[other] 仅显示书签：隐藏分类树
-    }
+weavero-pref-bm-layout = 分类窗格中的书签布局（试用）
+weavero-pref-bm-layout-desc = 用于比较的试用布局，在此切换后所有窗口同时生效。“按钮和区块”（默认）：分类窗格顶栏末端的“书签”按钮打开文库书签，“书签”区块可保持打开在分类树下方或顶部。“同 v1.2.5”：仅“书签”按钮及其下拉菜单，与以前相同。
+weavero-pref-bm-layout-v125 =
+    .label = 同 v1.2.5
+weavero-pref-bm-layout-tree =
+    .label = 在分类树中
+weavero-pref-bm-layout-button =
+    .label = 按钮和区块
+# The layout "Button and Section" (bm-layout-button.ts): the Bookmarks dropdown's own entries, the section's menus.
+weavero-bm-popup-bookmark = 将“{ $name }”加入书签
+weavero-bm-popup-bookmarked-tip = “{ $name }”已在书签中
+# The collections pane's Collections tab (left-tabs.ts), its tooltip.
+weavero-lt-tab-collections = 分类
+# Row 1's Home button (left-tabs.ts, the header redesign 2026-12-06): its tooltip, and its checkbox in the bar's right-click menu.
+weavero-lt-home = 主页
+weavero-lt-menu-show-home =
+    .label = 主页
+# Row 1's section jumps, layout D (left-jumps.ts, 2026-12-07): a jump's tooltip, and the bar menu's entries; $section is Zotero's own name of the section (My Library, Group Libraries, Feeds).
+weavero-lt-jump-menu-goto = 转到{ $section }
+weavero-lt-jump-menu-only = 仅显示{ $section }
+weavero-lt-jump-menu-all = 显示所有部分
+# A locked left-pane part's twisty (left-tabs-lock.ts), Zotero's section twisty words.
+weavero-ltk-collapse = 折叠此部分
+weavero-ltk-expand = 展开此部分
+# The left-pane tabs' order: a strip button's right-click menu (left-tabs.ts _wvLtMenuFill; Zotero's "Move Column Left", "Reset Section Order").
+weavero-lt-menu-move-left =
+    .label = 向左移动标签页
+weavero-lt-menu-move-right =
+    .label = 向右移动标签页
+weavero-lt-menu-reset =
+    .label = 重置标签页顺序
+# The bookmarks list's empty text in the dock and tree layouts (bm-layouts.ts emptyL10n; the tabs layout says the reader tab's hint).
+weavero-lt-bm-empty = 还没有书签。在此处右键单击以添加书签。
+weavero-pref-left-tab-feeds =
+    .label = 在分类窗格中显示订阅标签页
+weavero-pref-left-tab-feeds-desc = “分类”标签页旁的“订阅”标签页单独显示您的订阅，“分类”标签页则显示不含订阅的文库。每个窗口保留自己的标签页，每个标签页回到上次显示的行。启用期间，“订阅”部分不能再整体隐藏；单个订阅仍可隐藏。
+weavero-lt-feeds-unread = { $count } 条未读
+weavero-lt-feeds-error = { $count } 个订阅无法更新
+weavero-lt-feeds-empty = 尚无订阅
+weavero-bmpane-current = 当前
 weavero-bmpane-now-tip = 正在显示：{ $name }。点击可显示分类树并定位到它。
 weavero-bmpane-now-add = 添加书签
 weavero-bmpane-folder-current = 此文件夹包含当前显示的内容
 # The funnel above the collections pane (coll-funnel.ts): Settings.
 weavero-pref-collections-funnel =
     .label = 分类窗格上方的漏斗
-weavero-pref-collections-funnel-desc = 分类窗格工具栏中的漏斗按钮可筛选窗格显示的内容：分类、已保存的搜索、订阅、特殊行（重复条目、未分类条目、回收站…）、每个文库以及 Weavero 自己的区域。单击一个标签只显示它，Alt+单击隐藏它。每个窗口保留自己的筛选，随其会话保存；漏斗中的“设为默认”使其成为每个窗口开始时的筛选。
+weavero-pref-collections-funnel-desc = 漏斗按钮可筛选分类窗格显示的内容：分类、已保存的搜索、订阅、特殊行（重复条目、未分类条目、回收站…）、每个文库以及 Weavero 自己的区域。它位于窗格的工具栏中：在 Zotero 的“筛选分类”栏末尾（单击放大镜可打开该栏），或在放大镜旁边；筛选启用时，它会留在放大镜旁边，并带有一个圆点。单击一个标签只显示它，Alt+单击隐藏它。每个窗口保留自己的筛选，随其会话保存；漏斗中的“设为默认”使其成为每个窗口开始时的筛选。
 weavero-pref-collfunnel-defaults-title = 默认显示
 weavero-pref-collfunnel-show-collections =
     .label = 分类
@@ -442,8 +478,6 @@ weavero-pref-collfunnel-show-feeds =
     .label = 订阅
 weavero-pref-collfunnel-show-special =
     .label = 特殊行
-weavero-pref-collfunnel-show-bookmarks =
-    .label = 书签窗格
 weavero-pref-collfunnel-show-folders =
     .label = 已保存搜索的文件夹
 # The libraries the default leaves out. $mode: hidden, only or none; $names: the libraries.
@@ -467,7 +501,6 @@ weavero-cf-kind-searches = 已保存的搜索
 weavero-cf-kind-feeds = 订阅
 weavero-cf-kind-special = 特殊行
 weavero-cf-kind-special-tip = 重复条目、未分类条目、最近阅读、已撤稿条目、我的出版物和回收站
-weavero-cf-sec-bookmarks = 书签窗格
 weavero-cf-sec-folders = 已保存搜索的文件夹
 weavero-cf-hint = 单击：只显示此项。Alt+单击：隐藏。
 # What a row filters, in the button's tooltip. $mode: only or hide; $names: the chips.
@@ -504,6 +537,38 @@ weavero-pref-plugins-title = 插件管理器
 weavero-pref-plugins-extras =
     .label = 插件管理器增强（搜索框、卡片详情、普通窗口）
 weavero-pref-plugins-extras-desc = “工具 → 插件”会获得一个搜索框（Ctrl+F 聚焦，× 清空）、显示作者 [GitHub 所有者] · 版本 · 最后更新时间的卡片、一个可最小化/最大化的普通窗口（开启<em>隐藏标题栏 → 插件管理器</em>时使用主窗口的标题栏布局；关闭时使用系统自己的标题栏和菜单栏），以及始终可见的“最近更新”，其标题上有一个菜单，可选择回溯多久（从最近一天到全部；Zotero 自己的只到 2 天），并会被记住。管理器重新打开时显示插件列表。在 Zotero 11 上，管理器隐藏了侧边栏，此时侧边栏会恢复，并显示“插件”和“最近更新”（有待安装的更新时还会显示“可用更新”）。
+
+weavero-pref-merge-title = 合并重复条目
+weavero-pref-merge-newest =
+    .label = 将最近添加的条目排在最前，并将其作为主条目
+weavero-pref-merge-newest-desc = 合并条目时（在“重复条目”中，或对所选条目使用“合并条目…”），Zotero 按添加日期排列，最早的在前，并保留最早的条目作为主条目。开启此项后，最近添加的条目排在最前并作为主条目；您仍可在列表中选择其他条目。关闭：使用 Zotero 自己的顺序。
+## Not Duplicates in Duplicate Items (nondup.ts).
+weavero-nondup-button = 不是重复条目
+weavero-nondup-remove-mark = 移除标记
+weavero-nondup-menu =
+    .label = 不是重复条目
+weavero-nondup-menu-remove-mark =
+    .label = 移除标记
+weavero-nondup-notice-title = 不是重复条目
+weavero-nondup-marked = 已将 { $count } 个条目标记为不是重复条目。
+weavero-nondup-undo = 撤销
+weavero-nondup-pairs-marked = { $count } 对已标记为不是重复条目
+weavero-nondup-mode-title = 重复条目
+weavero-nondup-mode-dup = 重复条目
+weavero-nondup-mode-not = 不是重复条目
+weavero-nondup-mode-both = 两者
+weavero-pref-nondup-title = 不是重复条目
+weavero-pref-nondup-desc = 在“重复条目”中，“不是重复条目”会将一组条目移出列表，并记录在 Weavero 的数据中；不会写入条目本身。下面的文件采用 Zoplicate 的格式。
+weavero-pref-nondup-count =
+    { $count ->
+        [0] 没有标记为不是重复条目的条目对。
+       *[other] { $count } 对已标记为不是重复条目。
+    }
+weavero-pref-nondup-waiting = 其中 { $count } 对在等待不在此计算机上的条目。
+weavero-pref-nondup-import = 从 Zoplicate 导入…
+weavero-pref-nondup-export = 导出…
+weavero-pref-nondup-imported = 已导入 { $added } 对；{ $already } 对已存在；{ $waiting } 对在等待不在此计算机上的条目；{ $missing } 个文库未找到。
+weavero-pref-nondup-import-failed = 此文件不是 Zoplicate 的“不是重复条目”文件。
 
 weavero-pref-defatt-title = 默认附件
 weavero-pref-defatt-enable =
@@ -596,10 +661,6 @@ weavero-pref-annpane-type-ink =
 weavero-pref-annpane-type-text =
     .label = 文本
 
-weavero-pref-debug-title = 调试
-weavero-pref-debug-enable =
-    .label = 启用调试日志
-weavero-pref-debug-desc = 通过 Zotero.debug 输出详细的活动信息（帮助 → 调试日志 → 查看输出日志）。正常使用时请保持关闭。
 
 weavero-pref-about-title = 关于
 weavero-pref-about-homepage = 主页 — GitHub
@@ -698,6 +759,8 @@ weavero-menu-file-new-main-window =
     .label = 新建主窗口
 weavero-menu-file-people =
     .label = 研究人员
+weavero-menu-file-citing =
+    .label = 引用我的研究
 weavero-menu-edit-advanced-search-new-window =
     .label = 在新窗口中打开高级搜索
     .acceltext = Shift+单击
@@ -864,6 +927,8 @@ weavero-menu-window-save-close =
     .label = 保存并关闭窗口
 weavero-menu-window-move-to =
     .label = 将窗口移动到
+weavero-menu-tab-move-to-session =
+    .label = 移动到会话
 weavero-menu-window-reopen =
     .label = 重新打开窗口
 weavero-menu-window-delete-saved =
@@ -1124,11 +1189,19 @@ weavero-menu-bm-collection =
             [yes] 移除文库书签
            *[no] 将文库加入书签
         }
+        [session] { $bookmarked ->
+            [yes] 移除会话书签
+           *[no] 将会话加入书签
+        }
        *[collection] { $bookmarked ->
             [yes] 移除分类书签
            *[no] 将分类加入书签
         }
     }
+weavero-menu-bm-bookmark-session =
+    .label = 将会话加入书签
+weavero-menu-bm-session-current =
+    .label = 当前会话
 
 weavero-menu-items-default-attachment =
     .label = { $marked ->
@@ -1363,6 +1436,11 @@ weavero-card-side-source = 来源
 weavero-card-side-target = 目标
 weavero-card-side-item = 条目
 weavero-card-side-related = 相关
+weavero-coll-card-items = { $count ->
+        [0] 没有条目
+       *[other] { $count } 个条目
+    }
+weavero-coll-card-foot = 点击在文献库中显示
 
 # ---- Annotation comments (annotation.ts) ----
 weavero-ann-comment-popup = 评论弹窗
@@ -1846,6 +1924,25 @@ weavero-bm-title = 书签
 weavero-bm-search-tip = 搜索书签
 weavero-bm-search-placeholder = 搜索书签…
 weavero-bm-filter-tip = 筛选书签
+# The same button's tooltip while a chip of that popup is on (the bookmarks
+# tools of the library window). $parts: what is filtered, one part per row of
+# the popup, each worded by weavero-cf-part and joined with " · ".
+weavero-bm-filter-tip-on = 书签筛选：{ $parts }
+# A bookmark kind's name in that tooltip. $kind: as in
+# weavero-bm-filter-kind-tip below, the same names.
+weavero-bm-filter-kind-name = { $kind ->
+        [library] 文库
+        [collection] 分类
+        [search] 已保存的搜索
+        [special] 特殊行
+        [pin] 钉住的位置
+        [page] 页面书签
+        [text] 文本选区
+        [annotation] 注释
+        [item] 条目
+        [session] 会话
+       *[link] 链接
+    }
 weavero-bm-search-no-match = 没有与“{ $query }”匹配的书签。
 weavero-bm-filter-no-match = 没有与当前筛选匹配的书签。
 weavero-bm-sort-tip = { $field ->
@@ -1882,13 +1979,19 @@ weavero-bm-filter-type-tip = { $type ->
        *[ink] 笔迹注释
     }——{ $count }——Alt+单击以排除
 weavero-bm-filter-kind-tip = { $kind ->
+        [library] 文库
+        [collection] 分类
+        [search] 已保存的搜索
+        [special] 特殊行
         [pin] 钉住的位置
         [page] 页面书签
         [text] 文本选区
         [annotation] 注释
         [item] 条目
+        [session] 会话
        *[link] 链接
     }——{ $count }——Alt+单击以排除
+weavero-bm-filter-place-tip = { $name }——{ $count } 个书签——Alt+单击以排除
 weavero-bm-page-name = { $anchor ->
         [bottom] 第 { $page } 页（底部）
        *[top] 第 { $page } 页
@@ -1952,6 +2055,7 @@ weavero-bm-hover-kind = { $kind ->
         [library] 文库
         [search] 已保存搜索
         [missing] 条目（未找到）
+        [session] 会话
        *[item] 条目
     }
 weavero-bm-hover-page = 第 { $page } 页
@@ -2726,6 +2830,8 @@ weavero-window-save-no-documents = 此窗口没有可保存的文档标签页。
 weavero-window-move-no-tabs = 此窗口没有可移动的标签页。
 weavero-window-move-last-main = 这是最后一个主窗口——无法将其移动到另一个会话。
 weavero-window-move-no-documents = 此窗口没有可移动的文档标签页。
+weavero-tab-move-session-last-window = 这是唯一的窗口：其最后一个标签页无法移动到另一个会话。
+weavero-tab-move-session-read-only = 无法写入标签页会话文件：未移动任何内容。
 
 # ---- Saved windows (tabs.ts) ----
 weavero-savedwin-header = 已保存的窗口
@@ -2745,6 +2851,12 @@ weavero-session-unnamed = 会话
 weavero-session-dot = 会
 weavero-session-current = 当前会话
 weavero-session-current-tip = 右键单击可重命名此会话
+weavero-bm-session-switch-title = 切换会话
+weavero-bm-session-switch-confirm = 切换到“{ $to }”？打开的标签页和窗口将关闭；它们仍保存在“{ $from }”中。
+weavero-bm-session-switch-button = 切换
+weavero-bm-session-current-tip = 当前会话
+weavero-bm-session-off-tip = 标签页会话已关闭
+weavero-bm-session-unreadable = 无法读取已保存的会话，现在无法切换会话。
 weavero-session-created = 创建时间：{ $date }
 weavero-session-last-used = 上次使用：{ $date }
 weavero-session-header = 会话
@@ -2818,7 +2930,7 @@ weavero-tabgroup-reopen = 重新打开此已保存的组
 
 weavero-pref-relations-references =
     .label = 在 PDF 的引注弹出窗口中标记您已有的参考文献
-weavero-pref-relations-references-desc = 将指针悬停在正文中的引注上时，Zotero 会列出它所指向的参考文献。凡是您某个文库中的条目，都会带有标记（● 表示有 PDF，○ 表示没有），以及用于打开其 PDF 的按钮：在新标签页中、在新窗口中，或在您正在阅读的论文旁（拆分视图：该论文锁定在其一侧）。⋯ 可在文库中显示它、打开它在另一个文库中的副本，或复制其链接。参考文献通过 DOI、标题，或卷号和起始页查找，仅限此计算机上的文库：不会联网，也不会更改您文库中的任何内容。
+weavero-pref-relations-references-desc = 将指针悬停在正文中的引注上时，Zotero 会列出它所指向的参考文献。凡是您某个文库中的条目，都会带有标记（● 表示有 PDF，○ 表示没有），以及用于打开其 PDF 的按钮：在新标签页中、在新窗口中，或在您正在阅读的论文旁（拆分视图：该论文锁定在其一侧）。⋯ 可在文库中显示它、打开它在另一个文库中的副本，或复制其链接。参考文献通过 DOI、标题，或卷号和起始页查找，仅限此计算机上的文库，也不会更改您文库中的任何内容。除非您对不在文库中的参考文献点击“在浏览器中打开”（或地球图标、灰色圆环），否则不会联网：届时会打开其链接，或在 Crossref 上查找，否则在 Google 学术中搜索。
 weavero-pref-relations-references-marks =
     .label = 标记参考文献列表中的条目
 weavero-pref-relations-references-marks-desc = 在论文参考文献列表中您已有的每个条目旁的页边空白处显示一个小标记；单击它可打开该参考文献、在文库中显示它或复制其链接。在阅读模式下不显示。
@@ -2831,7 +2943,7 @@ weavero-pref-relations-references-citedby-desc = 您文库中参考文献列表�
 # Build Zotero's structure data for all PDFs (modules/sdt-build.ts, citations M5).
 weavero-pref-relations-references-sdt-build =
     .label = 为所有 PDF 构建 Zotero 的结构数据
-weavero-pref-relations-references-sdt-build-desc = 当您在 Zotero 阅读器中打开 PDF 时，Zotero 会构建该 PDF 的结构数据（包括其参考文献列表）。此选项让 Zotero 在后台为您所有文库中的每个 PDF 构建这些数据，一次一个，最近添加的优先，使“参考文献”和“被引用”读取精确的列表。仅在您不使用电脑时进行，您打开的内容从不需要等待它。默认关闭：对于大型文库，这需要数小时的工作（分散在您离开电脑的时间里）和一些磁盘空间，开始前会向您显示。
+weavero-pref-relations-references-sdt-build-desc = 当您在 Zotero 阅读器中打开 PDF 时，Zotero 会构建该 PDF 的结构数据（包括其参考文献列表）。此选项让 Zotero 在后台为您所有文库中的每个 PDF 构建这些数据，一次一个，最近添加的优先，使“参考文献”和“被引用”读取精确的列表。仅在您不使用电脑时进行，您打开的内容从不需要等待它。默认关闭；下方显示您的文库所需的时间与空间。
 weavero-sdt-build-warn-title = 为您的所有 PDF 构建结构数据？
 weavero-sdt-build-warn-intro = Zotero 将为尚无结构数据的 { $count } 个 PDF 构建结构数据，就像您在 Zotero 阅读器中把每个 PDF 打开一次：一次一个，最近添加的优先。
 weavero-sdt-build-warn-time = 时间：约 { $time } 的后台工作。仅在您不使用电脑时进行（一分钟内未使用键盘和鼠标），因此会分散在这些时间里；进行时一个处理器核心保持忙碌。您在 Zotero 中打开的内容从不需要等待它。重启后继续。
@@ -2872,15 +2984,42 @@ weavero-sdt-build-status-run =
     }
 weavero-sdt-build-status-start = 等待开始。
 weavero-sdt-build-status-paused = 已暂停。
-weavero-sdt-build-status-done =
-    { $failed ->
-        [0] 完成：每个 PDF 都有结构数据。
-       *[other] 完成：除 { $failed } 个 Zotero 无法读取的 PDF 外，每个 PDF 都有结构数据。
-    }
 weavero-sdt-build-status-zotero = Zotero 会自行构建您的 PDF 的结构数据。
 weavero-sdt-build-pause = 暂停
 weavero-sdt-build-resume = 继续
 weavero-sdt-build-stop = 停止
+weavero-sdt-build-status-uptodate = 结构数据已是最新
+weavero-sdt-build-status-later = 还有 { $n } 个 PDF 留待下次构建。
+weavero-sdt-build-details = 详细信息…
+weavero-sdt-stats-title = 您的文库
+weavero-sdt-stats-pdfs = PDF：{ $n }
+weavero-sdt-stats-built = 有结构数据：{ $n }
+weavero-sdt-stats-failed = Zotero 无法读取：{ $n }
+weavero-sdt-stats-other = 因其他原因未构建：{ $n }
+weavero-sdt-stats-todo = 尚未构建：{ $n }
+weavero-sdt-stats-disk = 已用磁盘空间：{ $size }
+weavero-sdt-stats-missing = 没有结构数据的 PDF：{ $n }
+weavero-sdt-stats-time = 预计构建时间：{ $time }
+weavero-sdt-stats-space = 预计磁盘空间：{ $size }
+weavero-sdt-det-title = 结构数据构建
+weavero-sdt-det-progress = 进度
+weavero-sdt-det-off = 构建已关闭。
+weavero-sdt-det-run = 本次构建：已检查 { $done } / { $total } 个 PDF，已构建 { $built } 个。
+weavero-sdt-det-current = 正在构建：{ $title }
+weavero-sdt-det-left = 剩余时间：约 { $left }
+weavero-sdt-det-failed-title = Zotero 无法读取的 PDF
+weavero-sdt-det-other-title = 因其他原因未构建的 PDF
+weavero-sdt-det-none = 无。
+weavero-sdt-det-more = …另有 { $n } 个 PDF。
+weavero-sdt-det-why =
+    { $why ->
+        [file] 其文件不在此电脑上
+        [library] 位于不参与构建的文库中
+        [slow] 未在 { $min } 分钟内构建完成
+       *[other] 尚未构建
+    }
+weavero-sdt-det-why-after = ——{ $why }
+weavero-sdt-det-show = 在文库中显示
 # Remove Built Data (modules/sdt-build.ts): see en-US.
 weavero-pref-relations-references-sdt-clean-desc = Zotero 保存在您文档旁边的结构数据，以及 Weavero 根据您的文库构建的缓存（包括“被引用”索引）会占用磁盘空间。删除它们不会丢失任何内容：需要时会重新构建。您自己的数据保持不变。
 weavero-sdt-clean-measuring = 正在测量已构建的数据…
@@ -2913,6 +3052,12 @@ weavero-sdt-clean-warn-back = 不会丢失任何内容：当您在阅读器中�
 weavero-sdt-clean-warn-off = “为所有 PDF 构建 Zotero 的结构数据”将被关闭。
 weavero-sdt-clean-warn-kept = 您自己的数据保持不变：您编辑过的大纲、书签、标签页组和会话、研究人员以及订阅设置。
 weavero-sdt-clean-warn-ok = 删除
+# Cited by paused for the free space on the disk of Zotero's data directory ($free,
+# $min: sizes as Settings writes them), or writes of its index that failed lately
+# ($count files): Settings' note under Remove Built Data (cited-by.ts
+# _wvCbDiskNoteL10n; code review safety-5).
+weavero-citedby-low-disk = “被引用”已暂停：Zotero 数据目录所在磁盘的可用空间为 { $free }，少于 { $min }。空间充足后会自动继续。
+weavero-citedby-write-failed = “被引用”最近有 { $count } 个索引文件无法保存。请检查 Zotero 数据目录的可用空间和权限。
 weavero-menu-split-close-tab =
     .label = 关闭标签页
 weavero-refs-act-tab =
@@ -2921,10 +3066,21 @@ weavero-refs-act-window =
     .title = 在新窗口中打开
 weavero-refs-act-split =
     .title = 在拆分视图中打开
+# New Tab / Split View greyed: Zotero is set to open this kind of file in another
+# application (Settings > General > Reader, "Open PDFs using"); a tab cannot show it.
+weavero-refs-act-external =
+    .title = Zotero 在其他应用程序中打开此文件（设置 → 常规 → 阅读器）
 weavero-refs-act-library =
     .title = 在文库中显示
 weavero-refs-act-more =
     .title = 更多
+weavero-open-go-tab = 转到已打开的标签页“{ $title }”
+weavero-open-go-tab-in = 转到{ $window }中已打开的标签页“{ $title }”
+weavero-open-go-reader-window = 转到其阅读器窗口：{ $window }
+weavero-open-beside-go = 已显示在此论文旁：转到“{ $title }”
+weavero-open-split-move = 将已打开的标签页“{ $title }”移到此论文旁
+weavero-open-also = 也在{ $places }中打开
+weavero-open-this-window = 此窗口
 weavero-menu-refs-show-in =
     .label = 在 { $library } 中显示
 weavero-refs-bibmark =
@@ -2942,17 +3098,8 @@ weavero-refs-bibmark =
         }。{ "\u000A" }单击查看详情及打开方式。
        *[no] 没有 PDF。{ "\u000A" }单击查看详情。
     }
-weavero-menu-refs-open-short =
-    .label = { $where ->
-        [window] 在新窗口打开
-        [split] 在拆分视图中打开
-       *[tab] 在新标签页中打开
-    }{ $from ->
-        [other] （{ $library }）
-       *[here] { "" }
-    }
-weavero-menu-refs-children =
-    .label = 附件和笔记
+weavero-menu-refs-more =
+    .label = 再显示 { $count } 项
 weavero-menu-refs-attachments =
     .label = 附件
 weavero-menu-refs-notes =
@@ -2966,6 +3113,20 @@ weavero-refs-header =
 weavero-refs-sidenav =
     .tooltiptext = 参考文献
 weavero-refs-sec-fulltext = 来自 PDF 的全文。打开 PDF 可获得精确的列表。
+weavero-refs-cited = 文中引用 { $count } 次
+weavero-refs-cited-tip =
+    .title = 显示或隐藏正文中 Zotero 链接到此参考文献的位置
+weavero-refs-cited-on = 引用页码：
+weavero-refs-cited-page = 在 PDF 中显示第 { $page } 页
+weavero-refs-cites-col =
+    .title = 本文引用此参考文献的位置：正文中 Zotero 链接到此参考文献的地方
+weavero-refs-cites-col-head = 引用位置 · { $count }
+weavero-refs-cites-col-place = { $n ->
+        [1] 第 { $page } 页
+       *[other] 第 { $page } 页（{ $n }）
+    }
+weavero-refs-cites-col-more = 还有 { $count } 处…
+weavero-refs-cites-col-more-tip = 在“参考文献”部分显示全部 { $count } 处位置
 weavero-refs-web-tip =
     .title = { $how ->
         [link] 不在您的文库中。{ "\u000A" }点击在浏览器中打开：{ $url }
@@ -3053,6 +3214,13 @@ weavero-refs-act-web-busy =
     .title = 正在在线查找该参考文献…
 weavero-menu-refs-web =
     .label = 在浏览器中打开
+weavero-refs-ring-tip =
+    .title = { $places ->
+        [yes] 不在您的文库中。{ "\u000A" }点击查看引用位置。
+       *[no] 不在您的文库中。{ "\u000A" }点击查看详情。
+    }
+weavero-refs-card-notlib = 不在您的文库中
+weavero-menu-refs-web-lookup = 先在 Crossref 中查找，再在 Google 学术中搜索
 weavero-refs-card-et-al = et al.
 weavero-refs-card-library = { $where ->
         [other] 仅在 { $library } 中
@@ -3172,6 +3340,7 @@ weavero-pref-feeds-import = 导入…
 weavero-feeds-export-as-title = 导出提醒文件
 weavero-feeds-import-title = 导入 Google 学术提醒
 weavero-pref-feeds-exported = 已写入：{ $path }
+weavero-pref-feeds-export-failed = 未写入：{ $path }（{ $reason }）
 weavero-pref-feeds-imported = { $count ->
         [0] 没有可添加的新内容。
        *[other] 已添加 { $count } 项。
@@ -3285,18 +3454,22 @@ weavero-people-event-bad-link = 链接必须是网址。
 weavero-people-event-remove-confirm = 移除活动“{ $what }”（{ $date }）？
 # The researchers table (the centre pane with no researcher open). $col: name, institution, country,
 # papers (their items in your libraries), phd (the year of their PhD).
-weavero-people-back = 返回研究者列表
+weavero-people-back = 返回研究人员列表
 weavero-people-table-count =
     { $count ->
-        [one] 1 位研究者
-       *[other] { $count } 位研究者
+        [one] 1 位研究人员
+       *[other] { $count } 位研究人员
     }
 weavero-people-table-col =
     { $col ->
         [name] 姓名
+        [disagree] 不一致
         [institution] 机构
         [country] 国家
+        [papersMine] 我的文库
+        [papersGroups] 群组文库
         [papers] 您文库中的论文
+        [advisor] 博士导师
        *[phd] 博士年份
     }
 weavero-people-table-sort-tip = 按此列排序；再次点击可反向
@@ -3369,9 +3542,22 @@ weavero-people-row-restore =
 weavero-people-page-edit = ✎ 编辑
 weavero-people-page-edit-tip = 显示所有字段，空字段带有“添加”
 weavero-people-sec-empty = 尚无已知信息。点击“编辑”（✎）显示所有字段，以添加内容。
-weavero-people-add-researcher = 添加研究者
-weavero-people-add-researcher-tip = 按姓名添加研究者：OpenAlex 列出同名的个人档案供您选择（仅在此次点击时联网）
-weavero-people-add-researcher-prompt = 研究者姓名（名 姓，或 姓, 名）：
+weavero-people-add-researcher = 添加研究人员
+weavero-people-add-researcher-tip = 按姓名添加研究人员：OpenAlex 列出同名的个人档案供您选择（仅在此次点击时联网）
+weavero-people-add-researcher-prompt = 研究人员姓名（名 姓，或 姓, 名）：
+# The menu of the left pane's add button (MJT 2026-12-02: the actions out of the views list). $act: new (a
+# researcher by name), build (from the authors you follow), file (the same from an alerts file).
+weavero-people-add-menu =
+    .label = { $act ->
+            [new] 新建研究人员…
+            [build] 根据关注的作者生成
+           *[file] 从文件导入…
+        }
+    .tooltiptext = { $act ->
+            [new] { weavero-people-add-researcher-tip }
+            [build] { weavero-people-build-tip }
+           *[file] { weavero-people-build-file-tip }
+        }
 # The "Suggested links" queue: every link a source suggested, for all researchers. $count: how many;
 # $fact: the link kind (advisor, coadvisor, postdoc, lab, student, linked); $other: the linked researcher; $name: the researcher whose record holds the link.
 weavero-people-queue-btn =
@@ -3379,7 +3565,7 @@ weavero-people-queue-btn =
         [0] 建议的关系
        *[other] 建议的关系（{ $count }）
     }
-weavero-people-queue-tip = 所有研究者中，由来源建议、您尚未保留或拒绝的每个关系
+weavero-people-queue-tip = 所有研究人员中，由来源建议、您尚未保留或拒绝的每个关系
 weavero-people-queue-title = 建议的关系
 weavero-people-queue-count =
     { $count ->
@@ -3396,6 +3582,11 @@ weavero-people-queue-q =
         [student] { $other } 是否为 { $name } 的博士生？
        *[linked] { $other } 是否与 { $name } 有关联？
     }
+# The Suggested links screen as pictures (MJT 2026-12-02), one group of cards per researcher. -group: what a
+# screen reader calls a group ($name: the researcher). -card-tip: a suggested card's tooltip, with its two keys
+# (the letters K and R, the same in every language).
+weavero-people-queue-group = { $name } 的建议关系
+weavero-people-queue-card-tip = 建议的关系：按 K 保留，按 R 拒绝
 # Dates that do not fit in the academic family. $kind: advisor (an advisor's PhD not before the
 # student's), years (the student's PhD outside the link's years); $advisor, $student: names; $ay, $sy:
 # their PhD years; $years: the link's years, as the record writes them; $text: one issue in words.
@@ -3438,7 +3629,7 @@ weavero-people-dupe-reason =
     }
 weavero-people-dupe-merge = 合并到 { $name }
 weavero-people-dupe-notsame = 不是同一个人
-weavero-people-dupe-confirm-title = 合并两位研究者
+weavero-people-dupe-confirm-title = 合并两位研究人员
 weavero-people-dupe-confirm = 将 { $drop } 合并到 { $keep }？{ $drop } 的所有信息将并入 { $keep }，{ $drop } 将被移除。
 # Evidence on the user's own value: an item of a library, its page, a quote. $field: link (the item), quote;
 # $title: the item's title; $page: its page label, or none; $quote: the words, or none.
@@ -3488,6 +3679,21 @@ weavero-people-agree = { $count } 个来源一致
 weavero-people-new = 新
 weavero-people-conflict = { $count } 个值：来源不一致
 weavero-people-conflict-new = 某个来源给出了新值
+# The Disagreement column of the Sources disagree view, and the same list at the top of the details pane (MJT
+# 2026-12-02): one value with the sources that give it ($value, $sources: their names, comma-separated; $new: yes
+# for a value that arrived after the others), then a fact with its values ($fact: its label; $values: the values,
+# " · " between them).
+weavero-people-disagree-value =
+    { $new ->
+        [yes] { $value } { $sources }（新）
+       *[no] { $value } { $sources }
+    }
+weavero-people-disagree-fact = { $fact }：{ $values }
+# The Disagreement column's punctuation (string literals, spaces kept): between the sources of one value, between the values of one fact, between the facts.
+weavero-people-disagree-sep =
+    .sources = {"、"}
+    .values = {" · "}
+    .facts = {"；"}
 weavero-people-status-chosen = 由您保留
 weavero-people-status-confirmed = 已确认
 weavero-people-status-suggested = 建议
@@ -3556,7 +3762,7 @@ weavero-people-s2-tip = Semantic Scholar，{ $date }：{ $url }
 weavero-people-s2-ask = 查询 Semantic Scholar
 weavero-people-s2-again = 重新查询
 weavero-people-s2-busy = 正在查询……
-weavero-people-s2-ask-tip = 通过此研究者带 DOI 的一篇论文在 Semantic Scholar 上查找（仅在此次点击时联网）
+weavero-people-s2-ask-tip = 通过此研究人员带 DOI 的一篇论文在 Semantic Scholar 上查找（仅在此次点击时联网）
 weavero-people-s2-failed =
     { $why ->
         [nodoi] 其出版物都没有可用于查找的 DOI。
@@ -3677,6 +3883,8 @@ weavero-people-filter-clear-close = 清除并关闭
 weavero-people-filter-gesture = 单击以包含，Alt+单击以排除。
 # Tooltip of a value's chip. $value: the value (a position, a country, a decade, Unknown...); $count: the researchers with it.
 weavero-people-filter-value-tip = { $value }（{ $count }）——单击以包含，Alt+单击以排除
+# Tooltip of a tag's chip in the Researchers funnel's panel: a tag is selected or not, as in the tag selector (no Alt+click). $tag: the tag; $count: the researchers with it.
+weavero-people-filter-tag-tip = { $tag }（{ $count }）——单击以选择或取消选择；标签不能被排除
 # Researchers, the right pane (see en-US).
 weavero-people-pane-none = 未选择研究人员
 weavero-people-pane-count = 已选择 { $count } 位研究人员
@@ -3686,6 +3894,48 @@ weavero-people-pane-toggle =
         [open] 隐藏详细信息面板
        *[closed] 显示详细信息面板
     }
+# The tooltip of the left pane's toggle, as weavero-pane-toggle-collections in the library tab (the details
+# pane's toggle says Zotero's own toggle-item-pane; weavero-people-pane-toggle only where Zotero lacks it).
+weavero-people-side-toggle = 开/合导航窗格
+# The right pane's part on a researcher's items in your libraries (MJT 2026-12-02, people-pane.ts). A "work" is
+# one publication: its copies in several libraries (the same DOI, or the same title and year) count once. The
+# section's title stays weavero-people-dupe-items (how many items).
+# $count: the works.
+weavero-people-pane-wk-count =
+    { $count ->
+        [1] 1 篇出版物
+       *[other] { $count } 篇出版物
+    }
+# $mine, $groups: how many of the works have a copy in My Library, in a group library (a work in both counts in both).
+weavero-people-pane-wk-split = “我的文库”中 { $mine } 篇 · 群组文库中 { $groups } 篇
+# The bar chart's tooltip on one year, or on a group of years. $year: "2003" or "1990–1994"; $count: its works.
+weavero-people-pane-wk-year =
+    { $count ->
+        [1] { $year }：1 篇出版物
+       *[other] { $year }：{ $count } 篇出版物
+    }
+# The chart's name for screen readers. $list: each year with its works, as weavero-people-pane-wk-year writes them.
+weavero-people-pane-wk-chart = 每年出版物：{ $list }
+# The parts' headings.
+weavero-people-pane-wk-coauthors = 您文库中的合著者
+weavero-people-pane-wk-venues = 发表于
+weavero-people-pane-wk-collections = 所在分类
+weavero-people-pane-wk-latest = 最新出版物
+# A co-author's chip tooltip. $name: the co-author; $count: the works they share with the researcher.
+weavero-people-pane-wk-coauthor-tip =
+    { $count ->
+        [1] { $name }：1 篇合著出版物
+       *[other] { $name }：{ $count } 篇合著出版物
+    }
+# Its second line when the co-author is a researcher of the tab.
+weavero-people-pane-wk-coauthor-open = 点击打开其页面。
+# A collection's tooltip. $library: the library that holds it.
+weavero-people-pane-wk-collection-tip = 在 { $library } 中显示此分类
+# The "×2" badge after a latest work, for screen readers. $count: its copies.
+weavero-people-pane-wk-copies = 您的文库中有 { $count } 个副本
+# The button under the part, and its tooltip. $library: the library it searches; $name: the researcher's last name.
+weavero-people-pane-wk-show-all = 在条目列表中全部显示
+weavero-people-pane-wk-show-all-tip = 在 { $library } 中搜索“{ $name }”
 # Researchers, page modes and family-tree dates (see en-US).
 weavero-people-page-done = 完成
 weavero-people-lt-when =
@@ -3706,7 +3956,6 @@ weavero-people-nav =
         [dupes] 重复项
         [conflict] 来源不一致
         [noOrcid] 无 ORCID
-        [import] 从文件导入…
        *[all] 研究人员
     }
 weavero-people-nav-head =
@@ -3754,14 +4003,20 @@ weavero-people-row-menu =
             [check] 标记为待核对
             [checked] 标记为已核对
             [refresh] 刷新
+            [self] 这是我
+            [notself] 这不是我
            *[remove] 移除…
         }
 weavero-people-table-colmenu =
     .label = { $col ->
             [name] 姓名
+            [disagree] 不一致
             [institution] 机构
             [country] 国家
+            [papersMine] “我的文库”中的论文
+            [papersGroups] 群组文库中的论文
             [papers] 您文库中的论文
+            [advisor] 博士导师
            *[phd] 博士年份
         }
 weavero-people-table-colreset =
@@ -3789,9 +4044,9 @@ weavero-people-tag-remove = 移除 { $name }
 weavero-people-bulk-tag = 标签
 weavero-people-bulk-tag-new =
     .label = 新建标签…
-weavero-people-tag-new-prompt = 为所选研究者添加标签：
-weavero-people-tag-rename-prompt = 为所有研究者重命名“{ $name }”：
-weavero-people-tag-delete-ask = 从 { $count } 位研究者中移除标签“{ $name }”？
+weavero-people-tag-new-prompt = 为所选研究人员添加标签：
+weavero-people-tag-rename-prompt = 为所有研究人员重命名“{ $name }”：
+weavero-people-tag-delete-ask = 从 { $count } 位研究人员中移除标签“{ $name }”？
 weavero-people-tag-colors-full = 最多只能有九个标签设置颜色。
 weavero-pref-nav-people = 研究人员
 weavero-pref-people-title = 研究人员
@@ -3874,6 +4129,52 @@ weavero-backups-ask-restart = 立即重启 Zotero
 weavero-backups-ask-later = 下次启动时
 weavero-backups-export-title = 导出 Weavero 的数据
 weavero-backups-import-title = 导入 Weavero 的数据
+# Reset All Settings to Default, Restore Settings from a Saved Copy (modules/prefs-reset.ts): see en-US.
+weavero-pref-prefs-reset-title = 重置设置
+weavero-pref-prefs-reset-desc = 将 Weavero 的每项设置恢复为默认值：本页的选项，以及 Weavero 在其菜单和工具栏中记住的选择。您的数据保持不变，您的窗口、标签页和窗格也保持不变。您当前的设置会先保存到备份文件夹中，“从已保存的副本恢复设置…”可以将其恢复。
+weavero-pref-prefs-reset-button = 将所有设置恢复为默认值…
+weavero-pref-prefs-restore-button = 从已保存的副本恢复设置…
+weavero-prefs-reset-warn-title = 重置 Weavero 的设置？
+weavero-prefs-reset-warn-intro = { $count ->
+        [1] 您更改过的那项 Weavero 设置将恢复为默认值：包括 Weavero 设置页面中的选项，以及 Weavero 在其菜单和工具栏中记住的选择，例如排序、默认筛选和键盘快捷键。
+       *[other] 您更改过的 { $count } 项 Weavero 设置将恢复为默认值：包括 Weavero 设置页面中的选项，以及 Weavero 在其菜单和工具栏中记住的选择，例如排序、默认筛选和键盘快捷键。
+    }
+weavero-prefs-reset-warn-data = 您的数据保持不变：书签、大纲、链接、研究人员、订阅列表、标签页组、会话和已保存的窗口，以及 Weavero 构建的数据。
+weavero-prefs-reset-warn-state = 您的窗口、标签页和窗格保持不变：固定的标签页、窗口名称、窗口和窗格的大小。
+weavero-prefs-reset-warn-saved = 您当前的设置会先保存到 { $path }。“从已保存的副本恢复设置…”可以将其恢复。
+weavero-prefs-reset-warn-restart = 大多数设置会立即更改；有些设置要在 Zotero 重启后才会更改。
+weavero-prefs-reset-warn-ok = 重置设置
+weavero-prefs-reset-failed-title = Weavero 的设置未被重置
+weavero-prefs-reset-failed = 无法将您当前的设置保存到 { $path }，因此没有重置任何设置。请检查该文件夹是否可写、磁盘是否已满，然后重试。
+weavero-prefs-reset-done-title = Weavero 的设置已重置
+weavero-prefs-reset-done = { $count } 项设置已恢复为默认值。您之前的设置已保存在 { $path }。
+weavero-prefs-reset-done-failed = 有 { $count } 项设置无法重置：{ $keys }。
+weavero-prefs-reset-done-restart = 有些设置要在 Zotero 重启后才会更改。
+weavero-prefs-reset-later = 稍后
+weavero-prefs-reset-status-nothing = Weavero 的所有设置都已是默认值。
+weavero-prefs-reset-status = { $failed ->
+        [0] 已重置：{ $count } 项设置已恢复为默认值。
+       *[other] 已重置：{ $count } 项设置已恢复为默认值，{ $failed } 项无法重置。
+    }之前的设置：{ $path }
+weavero-prefs-restore-pick-title = 恢复 Weavero 的设置
+weavero-prefs-restore-warn-title = 恢复 Weavero 的设置？
+weavero-prefs-restore-warn-intro = { $count } 项设置将改为 { $date } 保存在 { $file } 中的值。
+weavero-prefs-restore-warn-kept = 您的数据、窗口、标签页和窗格保持不变。
+weavero-prefs-restore-warn-saved = 您当前的设置会先保存到 { $path }。
+weavero-prefs-restore-warn-ok = 恢复设置
+weavero-prefs-restore-failed-title = Weavero 的设置未被恢复
+weavero-prefs-restore-failed = 无法将您当前的设置保存到 { $path }，因此没有恢复任何设置。请检查该文件夹是否可写、磁盘是否已满，然后重试。
+weavero-prefs-restore-partial-title = 有些设置需要重启
+weavero-prefs-restore-partial = 有 { $count } 项设置在本次会话中无法恢复：{ $keys }。请重启 Zotero，然后再次恢复同一副本。
+weavero-prefs-restore-status = { $failed ->
+        [0] 已从 { $file } 恢复：更改了 { $count } 项设置。
+       *[other] 已从 { $file } 恢复：更改了 { $count } 项设置，{ $failed } 项等待 Zotero 重启。
+    }
+weavero-prefs-restore-status-nothing = 该副本中的设置与您当前的设置相同：无需恢复。
+weavero-prefs-restore-unreadable = 无法读取该文件。
+weavero-prefs-restore-not-settings = 该文件不是 Weavero 设置的副本。
+weavero-prefs-restore-newer = 该副本由更新版本的 Weavero 创建：请先更新 Weavero 再恢复。
+weavero-prefs-restore-damaged = 该副本已损坏：没有恢复任何设置。
 weavero-backups-row = { $date } — { $reason } — { $size }
 weavero-backups-reason-daily = 每日
 weavero-backups-reason-manual = 立即备份
@@ -3960,3 +4261,69 @@ weavero-people-strip-only = 仅显示其条目
 weavero-people-strip-only-tip = 仅显示作者为 { $form } 的条目（Weavero 的作者筛选）
 weavero-people-strip-close = 对本次搜索隐藏
 weavero-people-strip-open-tip = 在“研究人员”中打开
+## 引用我的研究 (citing.ts).
+weavero-citing-sec = 施引文献
+weavero-citing-count = { $count } · { $new } 篇新
+weavero-citing-asof = 来自您文库中的 PDF
+weavero-citing-new-tip = { $count } 篇新的施引文献
+weavero-citing-counted = { $total } 篇中有 { $counted } 篇计为您的论文
+weavero-citing-refresh-hint = 刷新以应用默认类型
+weavero-citing-own-tip = 计为我的论文
+weavero-citing-menu-count =
+    .label = 计为我的论文
+weavero-citing-menu-uncount =
+    .label = 不是我的论文
+weavero-citing-empty = { $state ->
+        [off] 在设置中开启“被引用”以查看引用您论文的文献。
+        [reading] “被引用”正在首次读取您文库中的 PDF…
+        [nocounted] 您的论文尚未在您的文库中。
+        [nomatch] 没有匹配的施引文献。
+       *[none] 您文库中尚无文献引用您的论文。
+    }
+weavero-citing-sort = { $sort ->
+        [old] 最早的在前
+        [seen] 最近看到
+        [title] 标题
+       *[new] 最新的在前
+    }
+weavero-citing-sort-tip = 排序施引文献
+weavero-citing-funnel-tip = 筛选施引文献
+weavero-citing-filter = { $filter ->
+        [new] 新的
+        [self] 自引
+        [type] 类型
+       *[since] 发表于最近
+    }
+weavero-citing-since = { $days ->
+        [30] 30 天
+        [90] 90 天
+       *[365] 一年
+    }
+weavero-citing-seen = { $seen ->
+        [true] 标记为未看
+       *[false] 标记为已看
+    }
+weavero-citing-mark-all =
+    .label = 全部标记为已看
+weavero-citing-self = 自引
+weavero-citing-cites = 引用：{ $titles }
+weavero-citing-you = 您 · { $name }
+weavero-citing-choose = 右键单击您自己的记录并选择“这是我”，即可查看引用您论文的文献。
+weavero-citing-undated = 无日期
+
+## Row 1's Bookmarks Toolbar, layout D (left-pins.ts)
+weavero-bm-toolbar-folder = 书签工具栏
+weavero-bm-pin-to-toolbar =
+    .label = 固定到工具栏
+weavero-bm-remove-from-toolbar =
+    .label = 从工具栏移除
+weavero-lt-menu-restore-default-bookmarks =
+    .label = 恢复默认书签
+weavero-lt-menu-bookmarks-toolbar =
+    .label = 书签工具栏
+weavero-lt-menu-researchers-button =
+    .label = “研究人员”按钮
+weavero-bm-popup-bookmarks-toolbar = 书签工具栏
+weavero-pref-bm-toolbar-shown =
+    .label = 在分类窗格顶部显示书签工具栏
+weavero-pref-bm-toolbar-shown-desc = 在“按钮和区块”布局中：一行显示您固定的书签，以及跳转到“我的文库”“群组文库”和“订阅”的按钮，所有窗口通用。关闭后，窗格与 v1.2.5 相同。该行的右键菜单也可隐藏它，书签按钮的下拉菜单可重新显示它。

@@ -342,6 +342,8 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
         const stat = (id) => { const m = wv._wvPeopleLibStats(); const s = m && m.get(id); return s ? [s.n, s.thesis] : null; };
         assert.ok(await wvT.waitFor(() => stat("p-ppl-r1"), 5000, 50), "counted");
         assert.deepEqual([stat("p-ppl-r1"), stat("p-ppl-r2"), stat("p-ppl-r3"), stat("p-ppl-r4")], [[3, 1], [0, 0], [1, 0], [0, 0]]);
+        // The same items by library (test/people-table.spec.js has a group library too): all of them in My Library here.
+        for (const id of ["p-ppl-r1", "p-ppl-r2", "p-ppl-r3", "p-ppl-r4"]) { const s = wv._wvPeopleLibStats().get(id); assert.deepEqual([s.mine, s.groups], [s.n, 0], id + ": in My Library"); }
         wv._wvPeopleSetFilter(win, "thesis", true);
         assert.ok(await wvT.waitFor(() => JSON.stringify(rowIds()) === JSON.stringify(["p-ppl-r1"]), 3000, 30), "PhD thesis in your libraries");
         wv._wvPeopleClearFilters(win);
@@ -355,7 +357,7 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
         const orig = Zotero.DB.queryAsync;
         let n = 0;
         // Every query of People's library index and of the name fallback carries this mark.
-        Zotero.DB.queryAsync = function (sql) { if (/wv-people-lib/.test(String(sql))) n++; return orig.apply(this, arguments); };
+        Zotero.DB.queryAsync = function (sql) { if (/wv-people-lib/.test(String(sql))) n++; return orig.apply(this, /** @type {any} */ (arguments)); };
         try {
             for (let i = 0; i < 5; i++) { wv._wvPeopleTabRender(win); await sleep(60); }
             // Back to the table, a search typed.

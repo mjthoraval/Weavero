@@ -68,6 +68,16 @@
 //   link's text crosses into the reader's compartment for every character);
 //   a link landing near no entry reads no character. Nothing runs at a
 //   reader's open (0 calls while a paper opens and settles, measured).
+//   REVISED BY R3 (branch citefind, 2026-12-04): Weavero now does put
+//   citations in the page data, on Zotero 11 pages with structure data only
+//   (modules/cite-zones.ts, the citeZones layer of _composePage, lib/cite-find.ts):
+//   the first three effects above are wanted there (Zotero's colour, its
+//   keyboard stop, its click to the entry), and the re-publish is the compose
+//   hook itself, memoised so a page keeps the same objects. A PDF link inside
+//   such a citation is dropped from the page, so this popup swap no longer
+//   sees it; the swap stays for the links R3 leaves (a number tied to no
+//   entry, a page before its structure data, Zotero 10). The destination rules
+//   both use are lib/ref-dest.ts.
 //
 // Only the reader's primary view (the wrapper's own scope, as
 // WV-TEMP-134867). Nothing is written anywhere; nothing is kept per reader.
@@ -76,225 +86,29 @@
 
 import { wvCloneFor } from "../lib/xray";
 import { WvRefEntry } from "../lib/ref-list";
+// The pure rules live in lib/ref-dest.ts (citefind, 2026-12-04: lib/cite-find.ts uses them too):
+// one copy, imported here and re-exported under their old names.
+import {
+    WV_NOT_CITE_BEFORE as NOT_CITE_BEFORE, wvRect4 as rect4, wvPosRects as rectsOf, wvRefsNumbered as isNumbered,
+    wvRefEntryPosition as entryPosition, wvRefsCardGroupEntries, wvRefsCardResolve, wvRefsCardEntryFor,
+} from "../lib/ref-dest";
+export { wvRefsCardNumbers, wvRefsCardGroupEntries, wvRefsCardNumberLike, wvRefsCardEntryFor, wvRefsCardResolve } from "../lib/ref-dest";
+export type { WvRefsCardOpts } from "../lib/ref-dest";
 
 declare const Zotero: any;
 declare const Components: any;
 
-/** How far above an entry's first line a destination point may sit and
- *  still be that entry's (PDF points): LaTeX's hyperref anchors a
- *  \bibitem one \baselineskip above its baseline -- about half a line above
- *  the line's top -- and other producers at the line's top. */
-const MAX_ABOVE = 30;
-/** How far left of an entry's box the point may sit (the label's column). */
-const MAX_LEFT = 20;
 /** At most this many characters read from a link's text. */
 const MAX_LINK_CHARS = 40;
 
 const num = (v: any) => Number(v);
 
-/** A rect as [x1, y1, x2, y2] with x1 <= x2, y1 <= y2; null when not one. */
-function rect4(r: any): number[] | null {
-    try {
-        if (!r || r.length < 4) return null;
-        const a = [num(r[0]), num(r[1]), num(r[2]), num(r[3])];
-        if (!a.every(Number.isFinite)) return null;
-        return [Math.min(a[0], a[2]), Math.min(a[1], a[3]), Math.max(a[0], a[2]), Math.max(a[1], a[3])];
-    }
-    catch (e) { return null; }
-}
-
-function rectsOf(pos: any): number[][] {
-    const out: number[][] = [];
-    try {
-        const rs = pos && pos.rects;
-        const n = rs ? rs.length : 0;
-        for (let i = 0; i < n; i++) { const r = rect4(rs[i]); if (r) out.push(r); }
-    }
-    catch (e) {}
-    return out;
-}
-
 function crosses(a: number[], b: number[]): boolean {
     return Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 0 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 0;
 }
 
-/** The numbers a link's text names, in order: "12", "[12]", "12,13", and a
- *  range "12–15" spelled out (at most 30 wide). */
-export function wvRefsCardNumbers(text: string): number[] {
-    const t = String(text || "").replace(/\s+/g, "");
-    const out: number[] = [];
-    const re = /(\d{1,4})(?:[–—−-](\d{1,4}))?/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(t))) {
-        const a = Number(m[1]);
-        const b = m[2] ? Number(m[2]) : a;
-        if (b >= a && b - a <= 30) { for (let k = a; k <= b; k++) out.push(k); }
-        else out.push(a);
-    }
-    return out;
-}
-
-/** An entry's number ("[12]", "12.", "(12)", "12" -> 12), or null. */
-function labelNum(label: any): number | null {
-    const m = /\d+/.exec(String(label || ""));
-    return m ? Number(m[0]) : null;
-}
-
-/** Is the list numbered: most entries carry a label. */
-function isNumbered(entries: WvRefEntry[]): boolean {
-    return (entries || []).filter((e) => labelNum(e.label) !== null).length * 2 > (entries || []).length;
-}
-
 /** At most this many characters read on each side of a link for its group. */
 const MAX_GROUP_SIDE = 40;
-
-/** The entries a citation group names, `entry` (the one its link landed on) among
- *  them, in the group's order: [entry] when the group names no other. Only in a
- *  numbered list, each number its own entry's. */
-export function wvRefsCardGroupEntries(entries: WvRefEntry[], entry: WvRefEntry, groupText: string): WvRefEntry[] {
-    const own = labelNum(entry && entry.label);
-    if (own === null || !isNumbered(entries) || !wvRefsCardNumberLike(groupText)) return [entry];
-    const ns = wvRefsCardNumbers(groupText);
-    if (ns.length < 2 || ns.indexOf(own) < 0) return [entry];
-    const out: WvRefEntry[] = [];
-    const seen = new Set<number>();
-    for (const n of ns) {
-        if (seen.has(n)) continue;
-        seen.add(n);
-        const e = n === own ? entry : (entries || []).find((x) => labelNum(x.label) === n);
-        if (e && e.text) out.push(e);
-    }
-    return out.length ? out : [entry];
-}
-
-/** Does a link's text read as a numbered citation: numbers, brackets,
- *  commas, dashes, a "Ref." before them -- not "Fig. 4", "Eq. (4)", "1(d)"
- *  (Backhaus et al. 2011 links "1(d)" to a figure panel). */
-export function wvRefsCardNumberLike(text: string): boolean {
-    const t = String(text || "").trim().replace(/^(?:refs?\.?|references?)\s*/i, "");
-    return /\d/.test(t) && /^[\s[\](),;.\d–—−-]+$/.test(t);
-}
-
-/** The entry of `entries` a link lands on -- its destination `dest`
- *  ({ pageIndex, rects }, PDF space; Zotero's own destinations are a point
- *  [x, y, x, y]) and its `text` -- or null. The point is a point's own, a
- *  box's top-left corner. Candidates: the entries with a box on that page
- *  whose column holds the point (from MAX_LEFT left of the box to its right
- *  edge; any column when the point sits on the page's left edge,
- *  `opts.leftEdge`: an /XYZ destination with no left, which Zotero puts
- *  there, pdf-view.js _getPositionFromDestination) and whose first line
- *  there is at most MAX_ABOVE below the point -- or whose box holds it.
- *  Then:
- *    - a numbered list (most entries carry a label): the candidate whose
- *      number is the first the link's text names, when that text reads as a
- *      numbered citation (wvRefsCardNumberLike), else none -- a footnote
- *      mark, "Fig. 4" or a number no entry near the destination carries is
- *      no citation of this list;
- *    - an unnumbered list: the candidate whose first line is the nearest at
- *      or below the point. Not the entry the point is inside: hyperref's
- *      anchor sits on the baseline of the line ABOVE the entry's first,
- *      inside the previous entry's last line;
- *    - else the one entry holding the point.
- *  A destination far from its entry (André et al. 2026: every /XYZ 74 pt
- *  above its entry, on a page cropped after the anchors were set) lands on
- *  none: the picture stays. */
-export function wvRefsCardEntryFor(entries: WvRefEntry[], dest: any, linkText: string | (() => string), opts?: WvRefsCardOpts): WvRefEntry | null {
-    const r = wvRefsCardResolve(entries, dest, linkText, opts);
-    return r ? r.entry : null;
-}
-
-/** What wvRefsCardResolve may read besides the destination and the link's text. */
-export interface WvRefsCardOpts {
-    /** The destination page's left edge (see wvRefsCardEntryFor). */
-    leftEdge?: number;
-    /** Does the link read as a citation by its look (_wvRefsCardCiteLook: a superscript, a
-     *  bracketed group, "Ref." before it; not after "Fig." or "Eq.")? Asked only for the
-     *  resolution by label; without it there is none. */
-    cites?: () => boolean;
-}
-
-/** How a link's destination is resolved against the paper's list:
- *  - null: the link is no citation of the list Weavero answers for (as wvRefsCardEntryFor's
- *    rule above; Zotero's picture stays, its tint as it was);
- *  - `how: "dest"`: the entry at the destination (wvRefsCardEntryFor's rule);
- *  - `how: "label"` (refsfix, 2026-11-24): a citation of a NUMBERED list whose destination is not
- *    its entry. AIP's Physics of Fluids PDFs (Skrbek & Sreenivasan 2012, MJT's library) put every
- *    destination far above its entry: "2"-"6" land in the text above the list on its first page
- *    (the PDF's /FitR at y 430-367, the entries at y 36-162; Zotero's structure ties those links to
- *    the paragraph at the page's top), "7" and "9" on entry 5. A link whose text names a number,
- *    that reads as a citation by its look (`opts.cites`), and whose destination lands at the list
- *    -- near an entry, or on a page of the list above all of its entries there -- is the entry
- *    the list prints with that number (`entry`), when exactly one does; `entry` null when none
- *    does (a citation of the list all the same: no entry of it to show or tint).
- *  A destination on the entry the link's number names is "dest", as before. */
-export function wvRefsCardResolve(entries: WvRefEntry[], dest: any, linkText: string | (() => string), opts?: WvRefsCardOpts): { entry: WvRefEntry | null; how: "dest" | "label" } | null {
-    const page = num(dest && dest.pageIndex);
-    const r = rectsOf(dest)[0];
-    if (!r || !Number.isInteger(page)) return null;
-    const px = r[0], py = r[3];
-    const anyColumn = px <= num((opts && opts.leftEdge) || 0) + 0.5;
-    const cands: Array<{ e: WvRefEntry; d: number; inside: boolean }> = [];
-    // The highest line of the list on that page (any column): a point above it is above the list.
-    let listTop = -Infinity;
-    for (const e of entries || []) {
-        let top = -Infinity, bottom = Infinity, any = false;
-        for (const b of e.rects || []) {
-            if (num(b[0]) !== page) continue;
-            listTop = Math.max(listTop, num(b[2]), num(b[4]));
-            const x1 = Math.min(num(b[1]), num(b[3])), x2 = Math.max(num(b[1]), num(b[3]));
-            if (!anyColumn && (px < x1 - MAX_LEFT || px > x2 + 2)) continue;
-            any = true;
-            top = Math.max(top, num(b[2]), num(b[4]));
-            bottom = Math.min(bottom, num(b[2]), num(b[4]));
-        }
-        if (!any) continue;
-        const d = py - top;
-        const inside = py >= bottom - 2 && py <= top + 2;
-        if (inside || (d >= -2 && d <= MAX_ABOVE)) cands.push({ e, d, inside });
-    }
-    // A numbered list answers a link by its number only. Without one the link
-    // is no citation of it: Baggaley et al. 2012's "*" (the author's footnote,
-    // printed just above [1] in APS's list) went to [1] by position alone.
-    if (isNumbered(entries)) {
-        const above = !cands.length && py > listTop + 2 && listTop > -Infinity;
-        // A link landing near no entry, and not above the list on one of its pages, reads no
-        // character.
-        if (!cands.length && !above) return null;
-        // Read only now: the page's characters are the costly part (a pass
-        // over every one of them through the reader's wrappers).
-        const text = typeof linkText === "function" ? linkText() : String(linkText || "");
-        if (!wvRefsCardNumberLike(text)) return null;
-        const n = wvRefsCardNumbers(text)[0];
-        const hit = cands.find((c) => labelNum(c.e.label) === n);
-        if (hit) return { entry: hit.e, how: "dest" };
-        // refsfix: by its number, only for a link that looks like a citation (a figure's "4", an
-        // equation's "(4)" or a footnote mark of the same page never does).
-        if (!(opts && typeof opts.cites === "function" && opts.cites())) return null;
-        const named = (entries || []).filter((e) => labelNum(e.label) === n && e.text);
-        return { entry: named.length === 1 ? named[0] : null, how: "label" };
-    }
-    if (!cands.length) return null;
-    const below = cands.filter((c) => c.d >= -2).sort((a, b) => a.d - b.d);
-    if (below.length) return { entry: below[0].e, how: "dest" };
-    const ins = cands.filter((c) => c.inside);
-    return ins.length === 1 ? { entry: ins[0].e, how: "dest" } : null;
-}
-
-/** Words before a number that make it no citation: a figure, an equation, a table, a section, a
- *  page, a volume ("Fig. 4", "Eqs. (45) and", "Sec. 3", "p. 12"). */
-const NOT_CITE_BEFORE = /(?:\bfig(?:ure)?s?|\beq(?:uation)?s?|\btab(?:le)?s?|\bsec(?:tion)?s?|§|\bchap(?:ter)?s?|\bappendi(?:x|ces)|\bpanels?|\bpp?|\bpages?|\bvols?|\bnos?|\bsteps?|\bcases?)\.?\s*(?:\(?\d{1,4}\)?\s*(?:[,–—−-]|and|&)\s*)*\(?$/i;
-
-/** A Zotero reference's `position` for an entry's boxes, [page, x1, y1, x2, y2]:
- *  its first page's rects, and the next page's as `nextPageRects`. */
-function entryPosition(e: WvRefEntry): any {
-    const rs = (e.rects || []).filter((b) => b && b.length >= 5 && Number.isInteger(num(b[0])));
-    if (!rs.length) return null;
-    const p0 = num(rs[0][0]);
-    const pos: any = { pageIndex: p0, rects: rs.filter((b) => num(b[0]) === p0).map((b) => [num(b[1]), num(b[2]), num(b[3]), num(b[4])]) };
-    const next = rs.filter((b) => num(b[0]) === p0 + 1).map((b) => [num(b[1]), num(b[2]), num(b[3]), num(b[4])]);
-    if (next.length) pos.nextPageRects = next;
-    return pos;
-}
 
 class _RefsCardsMixin {
     [k: string]: any;

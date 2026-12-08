@@ -20,7 +20,9 @@
 //   - tag NAMES: the researchers' own list; typing suggests the items' tags
 //     too (Zotero.Tags.getAll, read only), one spelling across both;
 //   - the page's tags (a chip each; in the edit mode a remove button and a
-//     field with suggestions, as elements/tagsBox.js adds tags), the bar's Tag
+//     field with suggestions, as elements/tagsBox.js adds tags); the right
+//     pane's, Zotero's own Tags section of the item pane (MJT 2026-12-02,
+//     _wvPeoplePaneTags), the bar's Tag
 //     menu for the checked researchers, the table's search finding tags, an
 //     optional Tags column (lib/people-list.ts, people-table.ts).
 // Stored in people.json (the record's `tags`, the store's `tagColors`), never
@@ -33,7 +35,9 @@ import { wvLivePlugin } from "../lib/live";
 import { wvStr, wvL10n } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
 import { wvMenuItem } from "../lib/menu";
+import { wvAccelAny } from "../lib/keys";
 import { WvPpRecord } from "../lib/people-record";
+import { WV_PP_TABLE_ID } from "./people-table";
 import {
     WV_PP_TAG_PALETTE, WvPpTagColor,
     wvPpTagClean, wvPpTagColorRename, wvPpTagColorSet, wvPpTagCounts, wvPpTagList, wvPpTagPaint, wvPpTagSet, wvPpTagSpelling,
@@ -50,6 +54,13 @@ const MENU_BULKTAG = "wv-pp-bulktag-menu";
 /** The items' tag names are read again after this long (a suggestion's source). */
 const ITEM_TAGS_TTL = 60000;
 const FILTER_ICON = "chrome://zotero/skin/16/universal/filter.svg";
+
+/** What the right pane sets on Zotero's collapsible-section
+ *  (elements/collapsibleSection.js): its save and restore of the open state. */
+interface WvZSection extends XULElement {
+    _saveOpenState?: () => void;
+    _restoreOpenState?: () => void;
+}
 
 /** A filled circle of `color` for a menu entry's icon. */
 const swatch = (color: string) => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="' + color + '"/></svg>');
@@ -93,6 +104,39 @@ export const WV_PP_TAGS_CSS = `
 .wv-pp-tagchip > button:hover { background: var(--fill-quinary, rgba(127,127,127,.25)); }
 .wv-pp-tagadd { margin-top: 6px; max-width: 22em; }
 .wv-pp-tagadd input { width: 100%; box-sizing: border-box; }
+/* The right pane's Tags (_wvPeoplePaneTags): Zotero's own collapsible-section draws the header and the fold
+   (scss/elements/_collapsibleSection.scss); the body takes tags-box's rows, whose rules Zotero keys on the element
+   name tags-box (scss/elements/_tagsBox.scss), so they are written here with its values: the body 16 px in, a row
+   a grid of the 12-px icon, the name and a 20-px button with 4-px gaps; the icon Zotero's 12-px tag.svg at the skin
+   root in --accent-blue (a user tag), tag-fill.svg in the tag's colour for a coloured tag, its name bold; the
+   button shown on hover or focus (_mixins.scss contains-toolbarbutton-show-on-hover); the name's box an
+   editable-text's, tight (_editableText.scss). Contained: no line of it sets the pane's width (src-ts-ui.md). */
+.wv-pp-pane > .wv-pp-sec.wv-pp-tagsbox { contain: inline-size; margin-top: 6px; }
+/* The names in the window's own text colour, as the item pane's rows (they inherit the window's -moz-dialogtext,
+   global-shared.css): the Researchers tab's root sets the 90 % --fill-primary, which drew them greyer than Zotero's
+   (design review 2026-12-02, measured on the shots: 36 against 0 in light, 234 against 251 in dark). */
+.wv-pp-tagsbody { display: flex; flex-direction: column; margin: 0; padding-inline-start: 16px; color: -moz-dialogtext; }
+.wv-pp-tagrows { display: flex; flex-direction: column; }
+.wv-pp-tagrow { display: grid; grid-template-columns: 12px 1fr 20px; align-items: center; column-gap: 4px; }
+.wv-pp-tagrow > .wv-pp-tagicon { grid-column: 1; width: 12px; height: 12px; -moz-context-properties: fill;
+  background: url("chrome://zotero/skin/tag.svg") center no-repeat; fill: var(--tag-color, var(--accent-blue)); }
+.wv-pp-tagrow.colored > .wv-pp-tagicon { background-image: url("chrome://zotero/skin/tag-fill.svg"); }
+.wv-pp-tagrow > .wv-pp-taglabel { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: var(--editable-text-tight-padding-block, 1px) var(--editable-text-tight-padding-inline, 3px); border: 1px solid transparent; }
+.wv-pp-tagrow.colored > .wv-pp-taglabel { font-weight: 600; }
+.wv-pp-tagrow > toolbarbutton { grid-column: 3; margin-inline-start: auto; }
+.wv-pp-tagrow > toolbarbutton > image { visibility: hidden; }
+.wv-pp-tagrow:is(:hover, :focus-within) > toolbarbutton > image { visibility: visible; }
+.wv-pp-tagrow > .wv-pp-tagadd { grid-column: 2; min-width: 0; margin: 0; max-width: none; }
+/* The new row's field: an editable-text's look (_editableText.scss .input: 1-px transparent border, 5-px corners,
+   the tight padding; unfocused transparent, the quinary fill on hover; focused the material background and the
+   1-px accent ring Zotero draws on every platform: its Windows rule, and focus-ring(true) elsewhere), not the
+   native field, which stood taller than the rows. */
+.wv-pp-tagrow > .wv-pp-tagadd input { appearance: none; margin: 0; font: inherit; line-height: inherit; color: inherit;
+  padding: var(--editable-text-tight-padding-block, 1px) var(--editable-text-tight-padding-inline, 3px);
+  border: 1px solid transparent; border-radius: 5px; background: transparent; outline: none; }
+.wv-pp-tagrow > .wv-pp-tagadd input:hover:not(:focus) { background: var(--fill-quinary); box-shadow: 0 0 0 1px var(--fill-quinary); }
+.wv-pp-tagrow > .wv-pp-tagadd input:focus { background: var(--material-background, Field); box-shadow: 0 0 0 1px var(--color-accent, AccentColor); }
 `;
 
 class _PeopleTagsMixin {
@@ -448,18 +492,27 @@ class _PeopleTagsMixin {
 
     // ---- the page -------------------------------------------------------------------------
 
-    /** The page's Tags: a chip each (coloured first, by position); in the edit
-     *  mode a remove button on each and a field adding one, with suggestions
-     *  -- the researchers' tags, then the items'. Nothing in the view mode
-     *  when there is no tag. */
-    _wvPeopleRenderTagsSec(win: any, col: any, rec: WvPpRecord, v: any) {
-        const doc = win.document;
-        const edit = !!(v && v.pageEdit);
-        const tags = wvPpTagsOf(rec);
-        if (!edit && !tags.length) return;
+    /** The tags of `rec` in the order every Tags list shows them: the
+     *  coloured first, by position, then by name. */
+    _wvPeopleTagsSorted(rec: WvPpRecord): string[] {
+        const tags = wvPpTagsOf(rec).slice();
         const colors = this._wvPeopleTagColors();
         const pos = (n: string) => { const i = colors.findIndex((c) => c.name === n); return i < 0 ? 99 : i; };
         tags.sort((a, b) => pos(a) - pos(b) || a.toLowerCase().localeCompare(b.toLowerCase()));
+        return tags;
+    }
+
+    /** The page's Tags: a chip each (coloured first, by position); in the edit
+     *  mode a remove button on each and a field adding one, with suggestions
+     *  -- the researchers' tags, then the items'. Nothing in the view mode
+     *  when there is no tag. (The right pane draws Zotero's Tags section
+     *  instead: _wvPeoplePaneTags.) */
+    _wvPeopleRenderTagsSec(win: any, col: any, rec: WvPpRecord, v: any) {
+        const doc = win.document;
+        const edit = !!(v && v.pageEdit);
+        const tags = this._wvPeopleTagsSorted(rec);
+        if (!edit && !tags.length) return;
+        const colors = this._wvPeopleTagColors();
         const sec = wvHtmlEl(doc, "div", "wv-pp-sec", undefined, col);
         sec.setAttribute("data-wv-pp-sec", "tags");
         wvHtmlEl(doc, "div", "wv-pp-sectitle", wvStr("weavero-people-tags", null, null), sec);
@@ -479,49 +532,73 @@ class _PeopleTagsMixin {
             x.setAttribute("aria-label", tip);
             x.addEventListener("click", () => { const lp: any = live(); if (lp) lp._wvPeopleTagApply(win, [rec.id], t, false).catch(() => {}); });
         }
+        if (!chips.firstChild) chips.remove();
         if (!edit) return;
-        const box = wvHtmlEl(doc, "div", "wv-pp-pickbox wv-pp-tagadd", undefined, sec);
-        const inp = wvHtmlEl(doc, "input", undefined, undefined, box);
+        const box = this._wvPeopleTagField(win, sec, rec, false);
+        const inp = box.querySelector("input");
+        if (inp) inp.setAttribute("placeholder", wvStr("weavero-people-tag-add", null, "placeholder"));
+    }
+
+    /** A field adding a tag to `rec` (Enter, or a suggestion picked), with
+     *  suggestions -- the researchers' tags, then the items' --, in `parent`:
+     *  the page's edit mode, or the right pane's new row (`inPane`). What was
+     *  typed survives a redraw of the tab (the view's tagDraft). Returns the
+     *  field's box. */
+    _wvPeopleTagField(win: Window, parent: Element, rec: WvPpRecord, inPane: boolean): HTMLElement {
+        const doc = win.document;
+        const box: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-pickbox wv-pp-tagadd", undefined, parent);
+        const inp: HTMLInputElement = wvHtmlEl(doc, "input", undefined, undefined, box);
         inp.setAttribute("type", "text");
         inp.setAttribute("data-wv-pp-focus", "tagadd");
-        inp.setAttribute("placeholder", wvStr("weavero-people-tag-add", null, "placeholder"));
         inp.setAttribute("aria-label", wvStr("weavero-people-tag-add", null, "placeholder"));
         inp.setAttribute("role", "combobox");
         inp.setAttribute("aria-autocomplete", "list");
         inp.setAttribute("aria-expanded", "false");
+        // What was typed before a redraw of the tab took the field away (the
+        // view's tagDraft): the new field starts from it. The redraw gives the
+        // focus and the caret back (people.ts _wvPeopleTabRender), and the
+        // focus opens the suggestions again.
+        const view: { tagDraft?: { id: string; pane: boolean; text: string } | null } | null = this._wvPeopleViewOf(win);
+        const draft = view && view.tagDraft;
+        if (draft && draft.id === rec.id && draft.pane === inPane) inp.value = draft.text;
+        const keepDraft = () => {
+            const lp = live(); const vv = lp && lp._wvPeopleViewOf(win);
+            if (vv) vv.tagDraft = inp.value ? { id: rec.id, pane: inPane, text: inp.value } : null;
+        };
         // Not a <datalist>: Zotero's main window never shows one (the Links' add row).
-        const pick = wvHtmlEl(doc, "div", "wv-pp-pick", undefined, box);
+        const pick: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-pick", undefined, box);
         pick.setAttribute("role", "listbox");
         pick.hidden = true;
-        let opts: Array<{ el: any; name: string }> = [];
+        let opts: Array<{ el: HTMLElement; name: string }> = [];
         let active = -1;
         const close = () => { pick.hidden = true; active = -1; inp.setAttribute("aria-expanded", "false"); };
         const setActive = (i: number) => { active = i; opts.forEach((o, j) => o.el.setAttribute("aria-selected", j === i ? "true" : "false")); };
         const choose = (name: string) => {
             close();
-            const lp: any = live();
+            const lp = live();
             if (!lp) return;
             const t = lp._wvPeopleTagSpell(name);
             if (!t) return;
             inp.value = "";
+            keepDraft();
             lp._wvPeopleTagApply(win, [rec.id], t, true).catch(() => {});
         };
         const fill = () => {
-            const lp: any = live();
+            const lp = live();
             if (!lp) return;
             pick.textContent = "";
             opts = [];
             active = -1;
             if (!inp.value.trim()) { close(); return; }
-            const list = wvPpTagSuggest(inp.value, lp._wvPeopleTagNames(), lp._wvPeopleItemTagsSync(), wvPpTagsOf(lp._wvPeopleGetRec(rec.id)));
+            const list: Array<{ name: string; from: string }> = wvPpTagSuggest(inp.value, lp._wvPeopleTagNames(), lp._wvPeopleItemTagsSync(), wvPpTagsOf(lp._wvPeopleGetRec(rec.id)));
             for (const s of list) {
-                const o = wvHtmlEl(doc, "div", "wv-pp-pickopt", undefined, pick);
+                const o: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-pickopt", undefined, pick);
                 o.setAttribute("role", "option");
                 o.setAttribute("aria-selected", "false");
                 o.setAttribute("data-wv-pp-tagsugg", s.name);
                 o.setAttribute("data-from", s.from);
                 wvHtmlEl(doc, "div", "wv-pp-rowname", s.name, o);
-                o.addEventListener("mousedown", (e: any) => { e.preventDefault(); });
+                o.addEventListener("mousedown", (e: MouseEvent) => { e.preventDefault(); });
                 o.addEventListener("click", () => { try { choose(s.name); } catch (e) {} });
                 opts.push({ el: o, name: s.name });
             }
@@ -529,12 +606,12 @@ class _PeopleTagsMixin {
             inp.setAttribute("aria-expanded", opts.length ? "true" : "false");
         };
         inp.addEventListener("focus", () => {
-            const lp: any = live();
+            const lp = live();
             if (lp) lp._wvPeopleItemTags().then(() => { if (inp.isConnected && inp.value.trim()) fill(); }).catch(() => {});
         });
         inp.addEventListener("blur", () => { try { close(); } catch (e) {} });
-        inp.addEventListener("input", () => { try { fill(); } catch (e) {} });
-        inp.addEventListener("keydown", (e: any) => {
+        inp.addEventListener("input", () => { try { keepDraft(); fill(); } catch (e) {} });
+        inp.addEventListener("keydown", (e: KeyboardEvent) => {
             try {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                     e.preventDefault();
@@ -547,21 +624,244 @@ class _PeopleTagsMixin {
                     e.stopPropagation();
                     if (!pick.hidden && opts[active]) choose(opts[active].name);
                     else if (inp.value.trim()) choose(inp.value);
+                    // The pane's field, empty: put away, as Zotero's empty new
+                    // row goes on Enter (tagsBox.js handleKeyDown -> saveTag).
+                    else if (inPane) {
+                        const lp = live();
+                        if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, false);
+                    }
                 }
                 else if (e.key === "Escape" && !pick.hidden) {
                     e.preventDefault();
                     e.stopPropagation();
                     close();
                 }
+                // The pane's field: Escape puts it away, what was typed with it --
+                // Zotero's editable-text goes back to its first value (empty for a
+                // new row, editableText.js) and the empty new row goes
+                // (tagsBox.js saveTag).
+                else if (e.key === "Escape" && inPane) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const lp = live();
+                    if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, false);
+                }
             }
             catch (err) {}
         });
+        return box;
     }
 
-    /** The right pane's tags: the chips, as the page's view mode. */
-    _wvPeopleTagPaneChips(win: any, pane: any, rec: WvPpRecord) {
-        if (!wvPpTagsOf(rec).length) return;
-        this._wvPeopleRenderTagsSec(win, pane, rec, { pageEdit: false });
+    /** The right pane's Tags (MJT 2026-12-02: "The tags on the researchers
+     *  should appear in the researcher pane", then, on its line with only a
+     *  "+": "For tags, use the same kind of section as for the item pane of
+     *  PDF files"): the item pane's Tags section, for every researcher, with
+     *  no tag too. Zotero's own collapsible-section (elements/
+     *  collapsibleSection.js) with the Tags section's pane id draws the
+     *  header -- Zotero's Tags icon, "N Tags" (zotero.ftl section-tags), its
+     *  "+" (extra-buttons="add") and its twisty -- and folds the body as in
+     *  the item pane; no tag: its empty state (the twisty greyed, nothing to
+     *  open). The body: a row per tag as tags-box draws one (elements/
+     *  tagsBox.js addDynamicRow; WV_PP_TAGS_CSS) -- Zotero's 12-px tag icon,
+     *  the name, Zotero's minus (zotero-clicky-minus) shown on hover --; "+"
+     *  adds a new row with the icon and the field, as tagsBox.js newTag.
+     *  Its open state is the window's own (the view's paneTagsOpen): the
+     *  section's Zotero methods that read and write panes.<pane>.open are
+     *  replaced on the element by a no-op -- the item pane's Tags section keeps
+     *  its own state, and no pref of Zotero's is written for Weavero. No
+     *  section menu: Zotero's acts on the item pane (Pin Section, Collapse
+     *  Other Sections). The storage is the researchers' (people.json, through
+     *  _wvPeopleTagApply), as the page's. */
+    _wvPeoplePaneTags(win: Window, pane: Element, rec: WvPpRecord) {
+        const doc = win.document;
+        const v: { paneTagAdd?: string | null; paneTagsOpen?: boolean; tagDraft?: { id: string; pane: boolean; text: string } | null } | null = this._wvPeopleViewOf(win);
+        if (v && v.paneTagAdd && v.paneTagAdd !== rec.id) {
+            // Another researcher shown with the field open: what was typed is
+            // added to the one it was typed for, as Zotero saves an open tag
+            // field before the item changes (tagsBox.js item setter ->
+            // blurOpenField); a click on the list's row redraws the pane before
+            // any blur.
+            const d = v.tagDraft;
+            if (d && d.pane && d.id === v.paneTagAdd && d.text.trim()) {
+                const t = this._wvPeopleTagSpell(d.text);
+                if (t) this._wvPeopleTagApply(win, [d.id], t, true).catch(() => {});
+            }
+            v.paneTagAdd = null;
+            if (v.tagDraft && v.tagDraft.pane) v.tagDraft = null;
+        }
+        const adding = !!(v && v.paneTagAdd === rec.id);
+        const tags = this._wvPeopleTagsSorted(rec);
+        const colors = this._wvPeopleTagColors();
+        const wrap: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-sec wv-pp-tagsbox", undefined, pane);
+        wrap.setAttribute("data-wv-pp-sec", "tags");
+        // It holds Zotero's element and classes: the shutdown sweep removes it
+        // whole, never unwraps it (src-ts-ui.md, data-wv-owned).
+        wrap.setAttribute("data-wv-owned", "people-tags");
+        const sec = doc.createXULElement("collapsible-section") as WvZSection;
+        sec.setAttribute("data-pane", "tags");
+        sec.setAttribute("extra-buttons", "add");
+        sec.setAttribute("no-context-menu", "true");
+        sec.setAttribute("data-l10n-id", "section-tags");
+        sec.setAttribute("data-l10n-args", JSON.stringify({ count: tags.length }));
+        // The header's words at once (Fluent writes the same a moment later).
+        const label = wvStr("section-tags", { count: tags.length }, "label");
+        if (label && label !== "section-tags") sec.setAttribute("label", label);
+        wvSetBoolAttr(sec, "empty", !tags.length && !adding);
+        wvSetBoolAttr(sec, "open", adding || !(v && v.paneTagsOpen === false));
+        // Zotero's save and restore of panes.tags.open, replaced on this element
+        // by a function of its own window that does nothing (the window's
+        // Function.prototype): no Weavero function is left on Zotero's element or
+        // in its pref observer, whatever outlives the plugin. The state is
+        // recorded from the section's own "toggle" event below.
+        const noop = (win as Window & { Function: FunctionConstructor }).Function.prototype as () => void;
+        sec._saveOpenState = noop;
+        sec._restoreOpenState = noop;
+        const body: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-tagsbody", undefined, sec);
+        const list: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-tagrows", undefined, body);
+        list.setAttribute("role", "list");
+        let userTag = "";
+        try { userTag = String(Zotero.getString("pane.item.tags.icon.user") || ""); }
+        catch (e) {}
+        if (userTag === "pane.item.tags.icon.user") userTag = "";
+        // Zotero's minus at a row's end (zotero.ftl section-button-remove), its
+        // icon shown on hover or focus.
+        const minus = (r: HTMLElement): Element => {
+            const del = doc.createXULElement("toolbarbutton");
+            del.className = "zotero-clicky zotero-clicky-minus";
+            del.setAttribute("tabindex", "0");
+            wvL10n(del, "section-button-remove");
+            r.appendChild(del);
+            return del;
+        };
+        const row = (name: string | null): HTMLElement => {
+            const r: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-tagrow", undefined, list);
+            r.setAttribute("role", "listitem");
+            const icon: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-tagicon", undefined, r);
+            icon.setAttribute("aria-hidden", "true");
+            // Zotero's words on the icon, as tags-box's updateRow sets them: a
+            // researcher's tag is always a user's.
+            if (userTag) icon.setAttribute("title", userTag);
+            if (name == null) { r.classList.add("wv-pp-tagnew"); return r; }
+            r.setAttribute("data-wv-pp-tag", name);
+            const c = colors.find((x) => x.name === name);
+            if (c) { r.classList.add("colored"); r.setAttribute("data-color", c.color); r.style.setProperty("--tag-color", wvPpTagPaint(c.color)); }
+            const lab: HTMLElement = wvHtmlEl(doc, "span", "wv-pp-taglabel", name, r);
+            lab.setAttribute("title", name);
+            const del = minus(r);
+            del.setAttribute("data-wv-pp-tagdel", "true");
+            // The row goes with its minus, and the focus with it: it goes to the
+            // researchers' list, as Zotero's minus sends it to the items list
+            // (tagsBox.js updateRow) -- only when it went nowhere.
+            del.addEventListener("command", () => {
+                const lp = live();
+                if (!lp) return;
+                lp._wvPeopleTagApply(win, [rec.id], name, false).then(() => {
+                    const lp2 = live();
+                    const root = lp2 && lp2._wvPeopleRootOf(win);
+                    const tbl: HTMLElement | null = root ? root.querySelector("#" + WV_PP_TABLE_ID) : null;
+                    const ae = doc.activeElement;
+                    if (tbl && (!ae || !ae.isConnected || ae === doc.documentElement || ae === doc.body)) tbl.focus();
+                }).catch(() => {});
+            });
+            return r;
+        };
+        for (const t of tags) row(t);
+        if (adding) {
+            // The new row as tagsBox.js newTag draws it: the icon, the field,
+            // and Zotero's minus, which drops the row (its click on a row with
+            // no tag). The focus leaving the field ends the row as Zotero's
+            // saveTag does on blur: a tag typed is added (design review
+            // 2026-12-02: it stayed typed and unsaved, and went with the next
+            // researcher), and the row goes. Not when the window only loses
+            // the focus (the field stays the document's active element) nor
+            // when a redraw took the field away (the draft is kept); the focus
+            // gone to the section's own buttons (Tab to the minus) comes back
+            // to "+", as the redraw replaces them.
+            const nr = row(null);
+            const box = this._wvPeopleTagField(win, nr, rec, true);
+            const cancel = minus(nr);
+            cancel.setAttribute("data-wv-pp-tagcancel", "true");
+            cancel.addEventListener("command", () => { const lp = live(); if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, false); });
+            const inp = box.querySelector("input");
+            if (inp) {
+                inp.addEventListener("blur", () => {
+                    win.setTimeout(() => {
+                        try {
+                            if (!inp.isConnected || doc.activeElement === inp) return;
+                            const lp = live();
+                            const vv = lp && lp._wvPeopleViewOf(win);
+                            if (!vv || vv.paneTagAdd !== rec.id) return;
+                            const back = wrap.contains(doc.activeElement);
+                            const t = inp.value.trim() ? lp._wvPeopleTagSpell(inp.value) : "";
+                            if (!t) { lp._wvPeoplePaneTagAdd(win, rec.id, false, back); return; }
+                            // Put away first, so the save's redraw draws no field.
+                            vv.paneTagAdd = null;
+                            if (vv.tagDraft && vv.tagDraft.pane) vv.tagDraft = null;
+                            const done = () => { const lp2 = live(); if (lp2) lp2._wvPeoplePaneTagAdd(win, rec.id, false, back); };
+                            lp._wvPeopleTagApply(win, [rec.id], t, true).then(done, done);
+                        }
+                        catch (e) {}
+                    }, 0);
+                });
+            }
+        }
+        // Connected last: Zotero's section builds its header around the body.
+        wrap.appendChild(sec);
+        const add = sec.querySelector(":scope > .head > toolbarbutton.add");
+        if (add) {
+            add.setAttribute("data-wv-pp-act", "tag-add");
+            // A redraw of the tab under "+" gives it the focus back (people.ts
+            // _wvPeopleTabRender keeps it on a data-wv-pp-focus key only): the
+            // people.json save of a tag added on blur redraws before its
+            // continuation puts the focus on "+", and any later redraw dropped
+            // it (gate m119f123, Z11, 2026-12-05: "the focus back on '+'").
+            add.setAttribute("data-wv-pp-focus", "tagplus");
+        }
+        sec.addEventListener("add", () => { const lp = live(); if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, true); });
+        sec.addEventListener("toggle", () => {
+            const lp = live();
+            const vv = lp && lp._wvPeopleViewOf(win);
+            if (vv && !sec.hasAttribute("empty")) vv.paneTagsOpen = sec.hasAttribute("open");
+        });
+        // Zotero's section menu acts on the item pane: never opened from here
+        // (no-context-menu above; a Zotero without it stops here too).
+        wrap.addEventListener("contextmenu", (e: MouseEvent) => {
+            const t = e.target as Element | null;
+            if (t && t.closest && t.closest(".head")) e.stopPropagation();
+        }, true);
+        // Space or Enter on "+" or a row's minus clicks it: the section leaves
+        // that to its owner ("Let itemPane.js listener handle space or Enter
+        // clicks", collapsibleSection.js), as zoteroSearch.js handleKeyPress
+        // does for its own toolbarbuttons.
+        wrap.addEventListener("keydown", (e: KeyboardEvent) => {
+            const t = e.target as XULElement | null;
+            if (!t || t.localName !== "toolbarbutton" || (e.key !== " " && e.key !== "Enter")) return;
+            if (wvAccelAny(e) || e.altKey || e.repeat) return;
+            e.preventDefault();
+            e.stopPropagation();
+            t.click();
+        });
+    }
+
+    /** The pane's tag field opened (`on`, the section open with it) or put
+     *  away for the researcher `id`; the focus goes to the field, or back to
+     *  "+" -- unless `focus` is false (the field put away because the focus
+     *  went elsewhere). */
+    _wvPeoplePaneTagAdd(win: Window, id: string, on: boolean, focus = true) {
+        try {
+            const v = this._wvPeopleViewOf(win);
+            if (!v) return;
+            v.paneTagAdd = on ? id : null;
+            if (on) v.paneTagsOpen = true;
+            // The field put away, or opened anew: nothing typed in it.
+            if (v.tagDraft && v.tagDraft.pane) v.tagDraft = null;
+            this._wvPeoplePaneFill(win);
+            if (!focus) return;
+            const r = this._wvPeopleRootOf(win);
+            const el: HTMLElement | null = r ? r.querySelector(on ? ".wv-pp-pane [data-wv-pp-focus='tagadd']" : ".wv-pp-pane [data-wv-pp-act='tag-add']") : null;
+            if (el) el.focus();
+        }
+        catch (e) { Zotero.debug("[Weavero] people pane tag add err: " + (e instanceof Error ? e.message : "")); }
     }
 }
 

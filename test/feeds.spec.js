@@ -413,6 +413,91 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         else assert.ok(!lc || lc.hidden, "hidden in My Library");
     });
 
+    // feeds-5 + upgrade-3 (review 2026-12-02): Zotero's sort takes ONE direction for
+    // every sort field and appends firstCreator, date, title, dateAdded, so under
+    // Relevance descending equal scores read Z to A by author; and Relevance was the
+    // sort of every feed view with no saved sort, hidden or not, scored or not, so
+    // Zotero's own feed order (and its Feeds sort order setting) never applied.
+    it("ties are newest first; Zotero's own feed order, with its setting, when Relevance is hidden or not computed", async function () {
+        await showRow("L" + feedA.libraryID);
+        const v = iv();
+        assert.equal(v.getSortField(), colKey());
+        assert.deepEqual(v.getSortFields(), [colKey(), "id"], "Relevance, then Zotero's feed order -- no author tie-break");
+        await v.sort();
+        const ids = rowIDs();
+        const cell = (id) => wv._wvFdCell(Zotero.Items.get(id));
+        for (let i = 1; i < ids.length; i++) {
+            if (cell(ids[i - 1]) === cell(ids[i])) assert.isAbove(ids[i - 1], ids[i], "equal scores: the newest first, at " + i + " " + JSON.stringify(ids.map(cell)));
+        }
+        const zoteroOrder = async (why) => {
+            assert.equal(v.getSortField(), "id", why + ": Zotero's feed sort field");
+            for (const asc of [true, false]) {
+                await wvT.withPref("feeds.sortAscending", asc, async () => {
+                    assert.equal(v.getSortDirection(), asc ? 1 : -1, why + ": Settings > Advanced > Feeds sort order, ascending " + asc);
+                });
+            }
+        };
+        // Both ways, whatever an earlier test left: no sort saved (Weavero's default), and
+        // Relevance saved by a header click.
+        const W = /** @type {any} */ (wv);
+        const relIdx = () => v._getColumns().findIndex(c => c.dataKey === colKey());
+        const unsave = () => { for (const x of Object.values(v._getColumnPrefs())) if (x && x.sortDirection) delete x.sortDirection; };
+        const savedKeys = () => Object.entries(v._getColumnPrefs()).filter(([, x]) => x && x.sortDirection).map(([k]) => k);
+        // A header click, ended: Zotero stores the sort (and rebuilds the columns) in the
+        // redraw's callback, where it lets the selection events go again (itemTree.jsx).
+        const click = async (dir) => {
+            await v._handleColumnSort(relIdx(), dir);
+            await wvT.waitFor(() => !v.selection.selectEventsSuppressed, 5000, 20);
+        };
+        const hiddenToo = async (why) => {
+            const col = v._getColumns().find(c => c.dataKey === colKey());
+            col.hidden = true;
+            try { await zoteroOrder("Relevance hidden, " + why); }
+            finally { col.hidden = false; }
+            assert.equal(v.getSortField(), colKey(), why + ", shown again: Relevance again");
+        };
+        const recs = W._wvFdRecs;
+        try {
+            // Nothing saved, not computed yet: Zotero's order. Scores back: Relevance.
+            unsave();
+            W._wvFdRefresh = async () => {};   // no pass fills the stand-in
+            W._wvFdRecs = new Map();
+            await zoteroOrder("no sort saved, no scores yet");
+            W._wvFdRecs = recs;
+            assert.equal(v.getSortField(), colKey(), "scores back: Relevance again");
+            assert.deepEqual(savedKeys(), [], "fixture: still nothing saved");
+            await hiddenToo("no sort saved");
+            // Relevance saved, not computed yet: the user's sort stays theirs, and a click on
+            // the header moves the list (from 3e55e7ef to 2026-12-03 its arrow flipped and the
+            // list did not).
+            await click(-1);
+            assert.deepEqual(savedKeys(), [colKey()], "fixture: Relevance saved");
+            W._wvFdRecs = new Map();
+            for (const asc of [true, false]) {
+                await wvT.withPref("feeds.sortAscending", asc, async () => {
+                    for (const dir of [1, -1]) {
+                        await click(dir);
+                        assert.equal(v.getSortField(), colKey(), "Relevance saved, no scores yet: the user's sort");
+                        assert.equal(v.getSortDirection(), dir, "in the direction clicked, Feeds sort order ascending " + asc);
+                        const now = rowIDs();
+                        assert.isAbove(now.length, 1, "fixture: rows to order");
+                        assert.deepEqual(now, now.slice().sort((a, b) => dir * (a - b)), "the list follows the click, " + dir);
+                    }
+                });
+            }
+            assert.equal(W._wvFdRecs.size, 0, "fixture: no scores all along");
+            W._wvFdRecs = recs;
+            assert.equal(v.getSortField(), colKey(), "scores back: still Relevance");
+            await hiddenToo("Relevance saved");
+        }
+        finally {
+            W._wvFdRecs = recs;
+            delete W._wvFdRefresh;
+            // As the test before left it: Relevance saved, most relevant first.
+            await click(-1);
+        }
+    });
+
     it("the Why relevant section shows the reasons and the related papers of the library for a feed item, nothing for a library item", async function () {
         await showRow("L" + feedA.libraryID);
         await iv().selectItem(F1.id);
@@ -472,6 +557,49 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
             const s = pane.querySelector('item-pane-custom-section[data-pane$="weavero-feeds"]');
             return !s || s.hidden;
         }, 5000, 100), "hidden for a library item");
+    });
+
+    // feeds-4 (review 2026-12-02): an unscored item A's async render awaited a pass,
+    // then checked only that the body was still in the document and drew A -- over
+    // B, selected meanwhile and drawn by the render (or by the pass's own refresh).
+    it("Why relevant draws the item the pane shows, never an older one whose scoring ended later", async function () {
+        for (const m of ["_wvFdSecRender", "_wvFdSecAsyncRender", "_wvFdSecBuild"]) wvT.method(m);
+        const doc = win.document;
+        const body = doc.createElement("div");
+        body.hidden = true;
+        doc.documentElement.appendChild(body);
+        const W = /** @type {any} */ (wv);
+        const recs = W._wvFdRecs;
+        const drawn = [];
+        /** @type {(v?: unknown) => void} */
+        let release = () => {};
+        W._wvFdSecBuild = (b, d, it) => { drawn.push(it.id); };
+        W._wvFdRefresh = () => new Promise((r) => { release = r; });
+        try {
+            // A (F3) unscored, B (F2) scored.
+            W._wvFdRecs = new Map(recs);
+            W._wvFdRecs.delete(F3.id);
+            assert.ok(W._wvFdRecs.get(F2.id), "B has a score");
+            const pA = wv._wvFdSecAsyncRender({ body, item: F3, doc });
+            // B selected: Zotero renders it.
+            wv._wvFdSecRender({ body, item: F2, doc });
+            wv._wvFdSecAsyncRender({ body, item: F2, doc });
+            release();
+            await pA;
+            assert.deepEqual(drawn, [F2.id, F2.id], "B drawn, A never over it");
+            // Nothing else drawn meanwhile: A's own scoring ends, A is drawn.
+            drawn.length = 0;
+            const pA2 = wv._wvFdSecAsyncRender({ body, item: F3, doc });
+            release();
+            await pA2;
+            assert.deepEqual(drawn, [F3.id], "A drawn when it is still the one shown");
+        }
+        finally {
+            delete W._wvFdSecBuild;
+            delete W._wvFdRefresh;
+            W._wvFdRecs = recs;
+            body.remove();
+        }
     });
 
     it("the lists are edited through the store, counted, exported as an alerts file and imported from Scholar alert lists", async function () {
@@ -578,13 +706,202 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         }
     });
 
+    // feeds-1 (review 2026-12-02): a settings.json the OS refused to read (an antivirus
+    // or a sync tool holding it) was taken for empty lists and cached; the next change
+    // in Settings wrote the WHOLE file with that one list. The same for alerts.json at
+    // an export. Now an unreadable file is never cached nor written over: the read is
+    // retried on the store's schedule, then the call rejects and nothing is written.
+    it("an unreadable settings file is not taken for empty lists nor written over; so for alerts.json", async function () {
+        this.timeout(30000);
+        const dir = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "feeds");
+        const sPath = PathUtils.join(dir, "settings.json");
+        await wv._wvFdSettingsSet({ myNames: ["Thoraval, M.-J."], followed: ["Zed, Q.", "Kept, K."], alerts: ["leidenfrost -review"], watched: [], citedPersons: [] });
+        const before = String(await Zotero.File.getContentsAsync(sPath));
+        const ZF = /** @type {any} */ (Zotero.File);
+        const origGet = ZF.getContentsAsync;
+        let refused = 0;
+        const lock = (path) => {
+            ZF.getContentsAsync = async function (p, ...rest) {
+                if (String(p) === path) { refused++; throw new Error("NotReadableError: the file is held by another process (test)"); }
+                return origGet.call(this, p, ...rest);
+            };
+        };
+        try {
+            wv._wvFdSettings = null;   // a fresh start: nothing cached yet
+            lock(sPath);
+            let err = null;
+            try { await wv._wvFdSettingsGet(); } catch (e) { err = e; }
+            assert.ok(err, "the read rejects: no empty lists");
+            assert.ok(err && err.wvFdUnreadable, "marked unreadable");
+            assert.isAbove(refused, 2, "read again on the store's schedule before giving up");
+            assert.isNotOk(wv._wvFdSettings, "nothing cached");
+            let setErr = null;
+            try { await wv._wvFdSettingsSet({ followed: ["Only, O."] }); } catch (e) { setErr = e; }
+            assert.ok(setErr, "a change refuses to write");
+            let expErr = null;
+            try { await wv._wvFdExport(PathUtils.join(PathUtils.tempDir, "wv-fd-never-" + Date.now() + ".json")); } catch (e) { expErr = e; }
+            assert.ok(expErr, "an export refuses too");
+            ZF.getContentsAsync = origGet;
+            assert.equal(String(await Zotero.File.getContentsAsync(sPath)), before, "the file on disk is untouched");
+            // Readable again: the lists come back whole, and a change keeps the others.
+            const s = await wv._wvFdSettingsGet();
+            assert.deepEqual(s.followed, ["Zed, Q.", "Kept, K."], "the real lists");
+            await wv._wvFdSettingsSet({ watched: ["10.1/wv.kept"] });
+            const after = JSON.parse(String(await Zotero.File.getContentsAsync(sPath)));
+            assert.deepEqual(after.followed, ["Zed, Q.", "Kept, K."], "the other lists kept on disk");
+            // alerts.json held at the export: refused, the file kept as it was.
+            const ap = PathUtils.join(PathUtils.tempDir, "wv-fd-held-" + Date.now() + ".json");
+            const owned = JSON.stringify({ format: "example-tool/alerts/1", followed_authors: [{ name: "Q. Zed", openalex: ["A1"], enabled: true }] });
+            await IOUtils.writeUTF8(ap, owned);
+            lock(ap);
+            let aErr = null;
+            try { await wv._wvFdExport(ap); } catch (e) { aErr = e; }
+            ZF.getContentsAsync = origGet;
+            assert.ok(aErr, "an unreadable alerts file is not written over");
+            assert.equal(String(await IOUtils.readUTF8(ap)), owned, "its content kept");
+            try { await IOUtils.remove(ap); } catch (e) {}
+            // A MISSING settings file is still empty lists (a first start).
+            const bak = sPath + ".wvtest-" + Date.now();
+            await IOUtils.move(sPath, bak);
+            try {
+                wv._wvFdSettings = null;
+                const e0 = await wv._wvFdSettingsGet();
+                assert.deepEqual(e0.followed, [], "no file: empty lists");
+            }
+            finally {
+                wv._wvFdSettings = null;
+                await IOUtils.move(bak, sPath, { noOverwrite: false });
+            }
+        }
+        finally {
+            ZF.getContentsAsync = origGet;
+            wv._wvFdSettings = null;
+            await wv._wvFdSettingsSet({ myNames: ["Thoraval, M.-J."], followed: ["Zed, Q."], alerts: ["leidenfrost -review"], watched: [], citedPersons: [] });
+        }
+    });
+
+    // safety-4 (review 2026-12-02): the store swallowed a failed write and Export
+    // returned the path, so Settings said "Written: <path>" with no file there.
+    it("an export that cannot be written rejects with the path and the reason, never 'written'", async function () {
+        this.timeout(20000);
+        const blocker = PathUtils.join(PathUtils.tempDir, "wv-fd-blocker-" + Date.now());
+        await IOUtils.writeUTF8(blocker, "a file where a folder should be");
+        const target = PathUtils.join(blocker, "alerts.json");
+        try {
+            let err = null, got = null;
+            try { got = await wv._wvFdExport(target); } catch (e) { err = e; }
+            assert.isNull(got, "no path returned");
+            assert.ok(err && err.wvFdNotWritten === target, "rejected, marked with the path");
+            assert.ok(err.message, "and the reason");
+            assert.isFalse(await IOUtils.exists(target));
+        }
+        finally {
+            try { await IOUtils.remove(blocker, { ignoreAbsent: true }); } catch (e) {}
+        }
+    });
+
+    // ---- UNPROVEN in the review of 2026-12-02 (feeds-3, feeds-9): checks only, no code change.
+    // Each fails if the fault exists; the workstation run decides.
+
+    /** Scores of `its` replaced (fresh record objects) in a copy of the scores; returns the restore. */
+    function withScores(pairs) {
+        const W = /** @type {any} */ (wv);
+        const recs = W._wvFdRecs;
+        const m = new Map(recs);
+        for (const [it, score] of pairs) {
+            const r = m.get(it.id) || { g: "", score: 0, inLib: false, libIDs: [], reasons: [], rel: [] };
+            m.set(it.id, Object.assign({}, r, { score }));
+        }
+        W._wvFdRecs = m;
+        return () => { W._wvFdRecs = recs; };
+    }
+
+    // feeds-3: _wvFdRefreshViews re-sorts a feed view after a pass with no filter call. Under a
+    // filter chip the rows the user sees must stay the filter's: the same items, none of
+    // those the chip hides, in the new order.
+    it("feeds-3 (check): a re-sort after a pass under a filter chip keeps the filter's rows, in the new order", async function () {
+        await showRow("L" + feedA.libraryID);
+        const v = iv();
+        assert.equal(v.getSortField(), colKey(), "fixture: sorted by Relevance");
+        const inWin = (fn) => wv._wvWithFilterWin(win, fn);
+        try {
+            inWin(() => {
+                wv._filterState = { groups: [Object.assign(wv._emptyFilterGroup(), { feedNotInLibrary: true })], activeGroupIndex: 0 };
+                wv._renderFilterBar();
+                wv._applyItemsListFilter({ deliberate: true });
+            });
+            assert.ok(await wvT.waitFor(() => rowIDs().length && !rowIDs().includes(F2.id), 10000, 100), "fixture: the chip hides F2 (" + JSON.stringify(rowIDs()) + ")");
+            const before = rowIDs().slice().sort((a, b) => a - b);
+            // New scores that turn the order around: F3 first, F1 last.
+            const restore = withScores([[F3, 99], [F1, 1], [F4, 50], [F5, 40], [F6, 30]]);
+            try {
+                wv._wvFdRefreshViews(true);
+                assert.ok(await wvT.waitFor(() => rowIDs()[0] === F3.id, 10000, 100), "re-sorted: F3 first (" + JSON.stringify(rowIDs()) + ")");
+                await wvT.sleep(500); // fixed-wait: a late re-apply or a second paint of the rows lands within this
+                const after = rowIDs();
+                assert.notInclude(after, F2.id, "the chip still hides F2: " + JSON.stringify(after));
+                assert.deepEqual(after.slice().sort((a, b) => a - b), before, "the same rows as before the re-sort");
+                const scores = after.map(x => (wv._wvFdRecOf(x) || { score: -1 }).score);
+                for (let i = 1; i < scores.length; i++) assert.isAtLeast(scores[i - 1], scores[i], "in the new order: " + JSON.stringify(scores));
+            }
+            finally { restore(); wv._wvFdRefreshViews(true); }
+        }
+        finally {
+            try { inWin(() => wv._clearAllFilters()); } catch (e) {}
+        }
+    });
+
+    // feeds-9: the same re-sort must not scroll the list back to the selected row (the user
+    // reading elsewhere in a long feed). A long feed of its own, its scores set here.
+    it("feeds-9 (check): a re-sort after a pass leaves the list where the user scrolled it", async function () {
+        const feedC = await makeFeed("WV-TEST long feed");
+        try {
+            const items = [];
+            for (let i = 0; i < 80; i++) items.push(await feedItem(feedC, { title: "Long feed paper number " + i + " on drop impact", date: "2026-10-" + String(1 + (i % 28)).padStart(2, "0") }, [["Long" + i, "L."]]));
+            await wv._wvFdRefresh("spec");
+            await showRow("L" + feedC.libraryID);
+            const v = iv();
+            assert.equal(v.getSortField(), colKey(), "fixture: sorted by Relevance");
+            const restore = withScores(items.map((it, i) => [it, 10 + i]));
+            try {
+                await v.sort();
+                const ids = rowIDs();
+                assert.equal(ids[0], items[79].id, "fixture: the highest score first");
+                // The selection near the bottom, then the list scrolled back to the top by the user.
+                const sel = items[5];
+                await v.selectItem(sel.id);
+                // The windowed list's own scroller (components/windowed-list.js targetElement).
+                const scroller = v.tree._jsWindow.targetElement;
+                assert.ok(scroller, "fixture: the list's scroller");
+                scroller.scrollTop = 0;
+                assert.ok(await wvT.waitFor(() => scroller.scrollTop === 0, 3000, 50), "fixture: the list at the top");
+                const rowH = v.tree._rowHeight || 20;
+                assert.isAbove(scroller.scrollHeight, scroller.clientHeight + 10 * rowH, "fixture: a list taller than its view (" + scroller.scrollHeight + " / " + scroller.clientHeight + ")");
+                // A pass that moves scores (no row the user sees changes place at the top).
+                const restore2 = withScores(items.map((it, i) => [it, 10 + i + (i === 6 ? 0.5 : 0)]));
+                try {
+                    wv._wvFdRefreshViews(true);
+                    await wvT.sleep(800); // fixed-wait: the re-sort and Zotero's selection restore land within this
+                    assert.equal(scroller.scrollTop, 0, "the list stays where the user scrolled it (scrollTop " + scroller.scrollTop + ")");
+                    assert.deepEqual(v.getSelectedItems(true), [sel.id], "the selection kept");
+                }
+                finally { restore2(); }
+            }
+            finally { restore(); wv._wvFdRefreshViews(true); }
+        }
+        finally {
+            try { await showRow("L" + feedA.libraryID); } catch (e) {}
+            try { await feedC.eraseTx(); } catch (e) {}
+        }
+    });
+
     it("asks nothing of the network and writes nothing to any library", async function () {
         const calls = [];
         const H = Zotero.HTTP;
         const origReq = H.request;
         const wins = [win, globalThis];
         const origFetch = wins.map(w => w.fetch);
-        H.request = function () { calls.push("HTTP " + arguments[1]); return origReq.apply(this, arguments); };
+        H.request = function () { calls.push("HTTP " + arguments[1]); return origReq.apply(this, /** @type {any} */ (arguments)); };
         wins.forEach((w, i) => { w.fetch = function () { calls.push("fetch " + arguments[0]); return origFetch[i].apply(this, arguments); }; });
         try {
             await wv._wvFdRefresh("spec-network", { rebuild: true });
@@ -601,8 +918,87 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         assert.equal(await fingerprint(), fpBefore, "the libraries unchanged");
     });
 
+    // feeds-2 (review 2026-12-02): the signature counted every row of `items`, so a
+    // highlight, a note or a tag rebuilt the whole index and scored every feed item
+    // again; and the pass was due a minute after the FIRST change. (After the
+    // "writes nothing to any library" test: this one changes the library.)
+    it("only a change to what the scores read rebuilds the index; it is looked at a minute after the LAST change", async function () {
+        this.timeout(60000);
+        for (const m of ["_wvFdLibCheck", "_wvFdLibChanged", "_wvFdSig"]) wvT.method(m);
+        // The queue emptied first: the items earlier specs made and erased wait in it for a
+        // quiet minute, and above 400 of them a look takes everything as changed (_wvFdLibCheck).
+        const left = wv._wvFdLibIds ? wv._wvFdLibIds.size : 0;
+        await wv._wvFdLibCheck();
+        await wv._wvFdRefresh("spec-f2");
+        const sig0 = await wv._wvFdSig();
+        const ix0 = wv._wvFdIx;
+        assert.ok(ix0, "an index");
+        // A child note and a tag on a library paper: Zotero notifies, nothing the score reads moved.
+        const note = new Zotero.Item("note");
+        note.libraryID = LIB2.libraryID;
+        note.parentID = LIB2.id;
+        note.setNote("<p>a note on LIB2</p>");
+        await note.saveTx();
+        made.push(note);
+        LIB2.addTag("wv-f2-tag");
+        await LIB2.saveTx();
+        assert.ok(await wvT.waitFor(() => !!(wv._wvFdLibIds && wv._wvFdLibIds.has(LIB2.id)), 5000, 20), "a regular item is looked at");
+        assert.isNotOk(wv._wvFdLibIds.has(note.id), "a note is not");
+        const at1 = wv._wvFdLibAt;
+        assert.isAbove(at1, Date.now() + 30000, "about a minute away");
+        await wvT.sleep(300); // fixed-wait: a later change must land at a later clock time
+        LIB2.addTag("wv-f2-tag2");
+        await LIB2.saveTx();
+        assert.ok(await wvT.waitFor(() => wv._wvFdLibAt > at1, 5000, 20), "due a minute after the LAST change, not the first");
+        const queued = wv._wvFdLibIds ? wv._wvFdLibIds.size : 0;
+        assert.isFalse(await wv._wvFdLibCheck(), "a tag is no change for the scores (" + queued + " queued, " + left + " left by earlier tests)");
+        assert.equal(await wv._wvFdSig(), sig0, "the signature holds");
+        await wv._wvFdRefresh("spec-f2-after-tag");
+        assert.strictEqual(wv._wvFdIx, ix0, "the index is not built again");
+        // A feed item read again with its data unchanged keeps its record; one whose
+        // data changed is scored again.
+        const r1 = rec(F1), r3 = rec(F3);
+        F3.setField("title", F3.getField("title") + " revisited");
+        await F3.saveTx();
+        await wv._wvFdRefresh("spec-f2-feed", { ids: [F1.id, F3.id] });
+        assert.strictEqual(rec(F1), r1, "an unchanged feed item is not scored again");
+        assert.notStrictEqual(rec(F3), r3, "a feed item whose data changed is");
+        // A title change: the score reads it.
+        const title = LIB2.getField("title");
+        LIB2.setField("title", title + " (revised)");
+        await LIB2.saveTx();
+        try {
+            assert.isTrue(await wv._wvFdLibCheck(), "a title change is one");
+            assert.notEqual(await wv._wvFdSig(), sig0, "the signature moved");
+        }
+        finally {
+            LIB2.setField("title", title);
+            await LIB2.saveTx();
+            await wv._wvFdLibCheck();
+            await wv._wvFdRefresh("spec-f2-end");
+        }
+    });
+
     it("switched off, Zotero's own feed order is back and nothing of the feature is left; on again, all of it", async function () {
         await showRow("L" + feedA.libraryID);
+        // feeds-8 (review 2026-12-02): off kept the index and the scores in memory
+        // until a restart, and a pending scores.json write still landed after.
+        const W = /** @type {any} */ (wv);
+        await wv._wvFdRefresh("spec-f8");
+        let saves = 0;
+        W._wvFdSave = () => { saves++; return Promise.resolve(); };
+        W._wvFdSaveSoon();
+        assert.ok(W._wvFdSaveT, "a write of the scores pending");
+        try {
+            await wvT.withPref("weavero.enableFeeds", false, async () => {
+                assert.ok(await wvT.waitFor(() => !W._wvFdIx && !W._wvFdRecs, 5000, 50), "the index and the scores freed");
+                assert.isNotOk(W._wvFdSaveT, "the pending write cancelled");
+                await wvT.sleep(5500); // fixed-wait: the scores' write delay (SAVE_MS, 5 s) must pass for a forgotten write to show
+                assert.equal(saves, 0, "scores.json not written after the switch");
+            });
+        }
+        finally { delete W._wvFdSave; }
+        assert.ok(await wvT.waitFor(() => !!(W._wvFdRecs && wv._wvFdRecOf(F1.id)), 30000, 100), "on again: the scores back");
         await wvT.withPref("weavero.enableFeeds", false, async () => {
             assert.ok(await wvT.waitFor(() => !wv._wvFdColKey, 5000, 50), "the column unregistered");
             assert.isNotOk(wv._wvFdLibColKey, "the In Library column unregistered");
@@ -626,6 +1022,32 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         assert.ok(back, "on again: the column sorts " + JSON.stringify({ key: wv._wvFdColKey, on: wv._wvFdOn(), sf: v2.getSortField(), wraps: Object.keys(v2._wvWraps || {}),
             cols: v2._getColumns().map(c => c.dataKey + (c.hidden ? "(h)" : "") + (c.sortDirection ? "(" + c.sortDirection + ")" : "")), sorted: v2._sortedColumn && v2._sortedColumn.dataKey,
             prefs: Object.keys(v2._getColumnPrefs ? v2._getColumnPrefs() : {}) }));
+        await showRow("L" + Zotero.Libraries.userLibraryID);
+    });
+
+    // Merge review 2026-12-04 (trial1202): Feeds off then on in the same session left an open
+    // feed view in Zotero's order. Off frees the scores (_wvFdStop, feeds-8); on again, the
+    // views were wired and sorted before the scores were read back, so _wvFdEnsureSort found
+    // none and dropped Relevance; the pass that reads them found nothing new to score and
+    // sorted nothing. The rows themselves are checked -- never through getSortField(), whose
+    // answer sets the column without sorting a row.
+    it("off then on in the same session: an open feed view is sorted by Relevance again, with no click", async function () {
+        this.timeout(60000);
+        const W = /** @type {any} */ (wv);
+        await showRow("L" + feedA.libraryID);
+        await wv._wvFdRefresh("spec-onoff");
+        // scores.json as memory holds them: on again, the pass then finds nothing to score
+        // (the case in which nothing sorted the view again).
+        await W._wvFdSave();
+        const score = new Map(rowIDs().map(id => [id, (wv._wvFdRecOf(id) || { score: -1 }).score]));
+        const byRelevance = (ids) => ids.every((id, i) => !i || score.get(ids[i - 1]) >= score.get(id));
+        await wvT.withPref("weavero.enableFeeds", false, async () => {
+            assert.ok(await wvT.waitFor(() => !W._wvFdRecs && !wv._wvFdColKey, 5000, 50), "off: the scores freed, the column gone");
+            const zot = await wvT.waitFor(() => { const ids = rowIDs(); return ids.length > 1 && !byRelevance(ids) ? ids : null; }, 5000, 50);
+            assert.ok(zot, "fixture: off, Zotero's order is not the Relevance order " + JSON.stringify(rowIDs().map(id => score.get(id))));
+        });
+        const ok = await wvT.waitFor(() => (W._wvFdRecs && wv._wvFdColKey && byRelevance(rowIDs())) || null, 15000, 100);
+        assert.ok(ok, "on again: the rows by Relevance, most relevant first " + JSON.stringify({ scores: rowIDs().map(id => score.get(id)), recs: !!W._wvFdRecs, key: wv._wvFdColKey }));
         await showRow("L" + Zotero.Libraries.userLibraryID);
     });
 });

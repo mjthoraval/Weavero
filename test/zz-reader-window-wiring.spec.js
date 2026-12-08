@@ -357,7 +357,7 @@ const WIRING2_EXPECTED = {
             "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
             "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
-            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen newWindowKey", "listen ovFollow:unload",
+            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
             "listen readerDragOverlay:diag", "listen readerNewTabKey", "listen readerNotes:unload",
             "listen readersCleanup:unload", "listen reopenClosedKey", "listen tabGroupWinDnD:dragover",
             "listen tabGroupWinDnD:drop", "listen winControls:resize", "listen winControls:sizemodechange",
@@ -407,7 +407,7 @@ const WIRING2_EXPECTED = {
         window: [
             "_wvCompactMenubar:object", "_wvNoteAltOff:function", "_wvNoteAltWired:boolean",
             "_wvReaderMergeAbsorberWired:boolean", "_wvRedoKeyH:function", "_wvTabStrip:object",
-            "listen newWindowKey", "listen reopenClosedKey", "listen winControls:resize",
+            "listen menuIconsEager", "listen newWindowKey", "listen reopenClosedKey", "listen winControls:resize",
             "listen winControls:sizemodechange",
         ],
         "#menu_EditPopup": [
@@ -442,7 +442,7 @@ const WIRING2_EXPECTED = {
             "_wvRedoKeyH:function", "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object",
             "_wvThemeMQ:object", "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTClosed:object",
             "_wvWTMultiSelOff:function", "_wvWTRestored:boolean", "_wvWinIconName:string",
-            "listen lazy:uiRoots:unload", "listen newWindowKey", "listen ovFollow:unload", "listen readerDragOverlay:diag",
+            "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload", "listen readerDragOverlay:diag",
             "listen readerNewTabKey", "listen readerNotes:unload", "listen readersCleanup:unload",
             "listen reopenClosedKey", "listen tabGroupWinDnD:dragover", "listen tabGroupWinDnD:drop",
             "listen winControls:resize", "listen winControls:sizemodechange", "listen wvWT:teardown",
@@ -489,7 +489,7 @@ const WIRING2_EXPECTED = {
             "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
             "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
-            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen newWindowKey", "listen ovFollow:unload",
+            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
             "listen readerDragOverlay:diag", "listen readerNewTabKey", "listen readerNotes:unload",
             "listen readersCleanup:unload", "listen reopenClosedKey", "listen tabGroupWinDnD:dragover",
             "listen tabGroupWinDnD:drop", "listen winControls:resize", "listen winControls:sizemodechange",
@@ -539,7 +539,7 @@ const WIRING2_EXPECTED = {
         window: [
             "_wvCompactMenubar:object", "_wvNoteAltOff:function", "_wvNoteAltWired:boolean",
             "_wvReaderMergeAbsorberWired:boolean", "_wvRedoKeyH:function", "_wvTabStrip:object",
-            "listen newWindowKey", "listen reopenClosedKey", "listen winControls:resize",
+            "listen menuIconsEager", "listen newWindowKey", "listen reopenClosedKey", "listen winControls:resize",
             "listen winControls:sizemodechange",
         ],
         "#menu_EditPopup": [
@@ -574,7 +574,7 @@ const WIRING2_EXPECTED = {
             "_wvRedoKeyH:function", "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object",
             "_wvThemeMQ:object", "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTClosed:object",
             "_wvWTMultiSelOff:function", "_wvWTRestored:boolean", "_wvWinIconName:string",
-            "listen lazy:uiRoots:unload", "listen newWindowKey", "listen ovFollow:unload", "listen readerDragOverlay:diag",
+            "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload", "listen readerDragOverlay:diag",
             "listen readerNewTabKey", "listen readerNotes:unload", "listen readersCleanup:unload",
             "listen reopenClosedKey", "listen tabGroupWinDnD:dragover", "listen tabGroupWinDnD:drop",
             "listen winControls:resize", "listen winControls:sizemodechange", "listen wvWT:teardown",
@@ -620,7 +620,7 @@ const WIRING2_EXPECTED = {
             "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number",
             "_wvRedoKeyH:function", "_wvTabGroupWinDnDOff:function", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
-            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen newWindowKey", "listen ovFollow:unload",
+            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
             "listen readerDragOverlay:diag", "listen readerNewTabKey", "listen readerNotes:unload",
             "listen readersCleanup:unload", "listen reopenClosedKey", "listen tabGroupWinDnD:dragover",
             "listen tabGroupWinDnD:drop", "listen wvWT:teardown",
@@ -660,7 +660,7 @@ const WIRING2_EXPECTED = {
     "note1.toOff.pref": {
         window: [
             "_wvNoteAltOff:function", "_wvNoteAltWired:boolean", "_wvReaderMergeAbsorberWired:boolean",
-            "listen newWindowKey", "listen reopenClosedKey",
+            "listen menuIconsEager", "listen newWindowKey", "listen reopenClosedKey",
         ],
         ids: [
             "wv-note-window-tab-context-menu", "wv-window-tabstrip-styles",
@@ -678,7 +678,7 @@ const WIRING2_EXPECTED = {
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
             "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
-            "_wvTitleGlyphIdx:number", "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen newWindowKey",
+            "_wvTitleGlyphIdx:number", "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey",
             "listen ovFollow:unload", "listen readerNotes:unload", "listen readersCleanup:unload",
             "listen reopenClosedKey", "listen wvWT:teardown",
         ],
@@ -715,7 +715,7 @@ const WIRING2_EXPECTED = {
     },
     "note2.off.open": {
         window: [
-            "listen newWindowKey", "listen reopenClosedKey",
+            "listen menuIconsEager", "listen newWindowKey", "listen reopenClosedKey",
         ],
         ids: [],
         classes: ["wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip", "wv-note-outline-list", "wv-note-outline-search", "wv-note-outline-search-btn", "wv-note-outline-search-input", "wv-note-outline-title"],
@@ -738,7 +738,7 @@ const WIRING2_EXPECTED = {
             "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number",
             "_wvRedoKeyH:function", "_wvTabGroupWinDnDOff:function",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
-            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen newWindowKey", "listen ovFollow:unload",
+            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
             "listen readerNotes:unload", "listen readersCleanup:unload", "listen reopenClosedKey",
             "listen wvWT:teardown",
         ],
@@ -777,7 +777,7 @@ const WIRING2_EXPECTED = {
     "note1.off.reload": {
         window: [
             "_wvNoteAltOff:function", "_wvNoteAltWired:boolean", "_wvReaderMergeAbsorberWired:boolean",
-            "listen newWindowKey", "listen reopenClosedKey",
+            "listen menuIconsEager", "listen newWindowKey", "listen reopenClosedKey",
         ],
         ids: [
             "wv-note-window-tab-context-menu", "wv-window-tabstrip-styles",
@@ -795,7 +795,7 @@ const WIRING2_EXPECTED = {
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
             "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
-            "_wvTitleGlyphIdx:number", "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen newWindowKey",
+            "_wvTitleGlyphIdx:number", "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey",
             "listen ovFollow:unload", "listen readerNotes:unload", "listen readersCleanup:unload",
             "listen reopenClosedKey", "listen wvWT:teardown",
         ],
@@ -832,7 +832,7 @@ const WIRING2_EXPECTED = {
     },
     "note2.off.reload": {
         window: [
-            "listen newWindowKey", "listen reopenClosedKey",
+            "listen menuIconsEager", "listen newWindowKey", "listen reopenClosedKey",
         ],
         ids: [],
         classes: ["wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip", "wv-note-outline-list", "wv-note-outline-search", "wv-note-outline-search-btn", "wv-note-outline-search-input", "wv-note-outline-title"],
@@ -852,7 +852,7 @@ const WIRING2_EXPECTED = {
             "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
             "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
-            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen newWindowKey", "listen ovFollow:unload",
+            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
             "listen readerDragOverlay:diag", "listen readerNewTabKey", "listen readerNotes:unload",
             "listen readersCleanup:unload", "listen reopenClosedKey", "listen tabGroupWinDnD:dragover",
             "listen tabGroupWinDnD:drop", "listen winControls:resize", "listen winControls:sizemodechange",
@@ -902,7 +902,7 @@ const WIRING2_EXPECTED = {
         window: [
             "_wvCompactMenubar:object", "_wvNoteAltOff:function", "_wvNoteAltWired:boolean",
             "_wvReaderMergeAbsorberWired:boolean", "_wvRedoKeyH:function", "_wvTabStrip:object",
-            "listen newWindowKey", "listen reopenClosedKey", "listen winControls:resize",
+            "listen menuIconsEager", "listen newWindowKey", "listen reopenClosedKey", "listen winControls:resize",
             "listen winControls:sizemodechange",
         ],
         "#menu_EditPopup": [
@@ -936,7 +936,7 @@ const WIRING2_EXPECTED = {
             "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
             "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
-            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen newWindowKey", "listen ovFollow:unload",
+            "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
             "listen readerDragOverlay:diag", "listen readerNewTabKey", "listen readerNotes:unload",
             "listen readersCleanup:unload", "listen reopenClosedKey", "listen tabGroupWinDnD:dragover",
             "listen tabGroupWinDnD:drop", "listen winControls:resize", "listen winControls:sizemodechange",
@@ -986,7 +986,7 @@ const WIRING2_EXPECTED = {
         window: [
             "_wvCompactMenubar:object", "_wvNoteAltOff:function", "_wvNoteAltWired:boolean",
             "_wvReaderMergeAbsorberWired:boolean", "_wvRedoKeyH:function", "_wvTabStrip:object",
-            "listen newWindowKey", "listen reopenClosedKey", "listen winControls:resize",
+            "listen menuIconsEager", "listen newWindowKey", "listen reopenClosedKey", "listen winControls:resize",
             "listen winControls:sizemodechange",
         ],
         "#menu_EditPopup": [

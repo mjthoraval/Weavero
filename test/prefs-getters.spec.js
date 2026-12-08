@@ -46,7 +46,7 @@ describe("Weavero — pref getters (characterization)", () => {
         "_getEnableItemsTreeFilter", "_getEnableAnnSort", "_getEnableReadStatusFilter", "_getEnableSelectionTarget",
         "_getEnableTabsLibraryFilter", "_getEnableTabsFileTypeFilter", "_getEnableAnnotationsCountColumn",
         "_getSelectedTabRing", "_getEnableGroupLibraryGlyph", "_getEnableTagsCountAuto", "_tagsColumnWidth",
-        "_getDebug",
+        // (_getDebug reads no pref since citetab.15: it follows Zotero.Debug.enabled; debug-zotero.spec.js.)
         // module bundles
         "_getEnableOutlineTakeover", "_getRecolorAmLinks", "_getEnableTabGroups", "_getEnableWindowTitleGlyphs",
         "_getWindowTitleNameMode", "_getEnableWindowIcons", "_getEnableSeparateTaskbarButtons",
@@ -230,7 +230,6 @@ describe("Weavero — pref getters (characterization)", () => {
             "_getEnableGroupLibraryGlyph": {"unset":"true","keys":["weavero.enableVisualExtras","weavero.enableGroupLibraryGlyph"],"byKey":{"weavero.enableVisualExtras":["true","true","false","true","true","false","true","false","true","true"],"weavero.enableGroupLibraryGlyph":["true","true","false","true","true","false","true","false","true","true"]}},
             "_getEnableTagsCountAuto": {"unset":"true","keys":["weavero.enableVisualExtras","weavero.enableTagsCountAuto"],"byKey":{"weavero.enableVisualExtras":["true","true","false","true","true","false","true","false","true","true"],"weavero.enableTagsCountAuto":["true","true","false","true","true","false","true","false","true","true"]}},
             "_tagsColumnWidth": {"unset":"48","keys":["weavero.enableVisualExtras","weavero.enableTagsCountAuto"],"byKey":{"weavero.enableVisualExtras":["48","48","34","48","48","34","48","34","48","48"],"weavero.enableTagsCountAuto":["48","48","34","48","48","34","48","34","48","48"]}},
-            "_getDebug": {"unset":"false","keys":["weavero.debug"],"byKey":{"weavero.debug":["false","true","false","true","true","false","true","false","true","false"]}},
             "_getEnableOutlineTakeover": {"unset":"true","keys":["weavero.readerOutlineTakeover"],"byKey":{"weavero.readerOutlineTakeover":["true","true","false","true","true","false","true","false","true","true"]}},
             "_getRecolorAmLinks": {"unset":"true","keys":["weavero.recolorAmLinks"],"byKey":{"weavero.recolorAmLinks":["true","true","false","true","true","false","true","false","true","true"]}},
             "_getEnableTabGroups": {"unset":"true","keys":["weavero.enableTabsAndWindows","weavero.enableTabGroups"],"byKey":{"weavero.enableTabsAndWindows":["true","true","false","true","false","true","true","false","true","true"],"weavero.enableTabGroups":["true","true","false","true","true","false","true","false","true","true"]}},
@@ -263,7 +262,6 @@ describe("Weavero — pref getters (characterization)", () => {
             "weavero.compactTitleBarPluginsManager": true,
             "weavero.compactTitleBarReader": true,
             "weavero.ctrlClickSplit": "s:horizontal",
-            "weavero.debug": false,
             "weavero.enableAddRelatedMenu": true,
             "weavero.enableAddedByColors": true,
             "weavero.enableAnnPaneFilter": true,

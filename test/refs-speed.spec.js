@@ -194,7 +194,10 @@ describe("Weavero — references: the marks come soon after a PDF opens", functi
         // index's re-read of changed items (_wvRefsFlush, below) -- has no slice of it: its read
         // (made in its first synchronous step, refs.ts _wvRefsLoad with ids) and its put (into
         // the live index) pass through, listed apart. Until 1.3.0-betafix.1 they were counted
-        // as the load's own and failed it.
+        // as the load's own and failed it. Since the re-read swaps its records in at once
+        // (refs.ts _wvRefsFlush, crfix 7e74a3ad) it reads by ids (_wvRefsRead(ids)), not
+        // through _wvRefsLoad: a read by an id list is that re-read -- the load's own
+        // slices read id RANGES (_wvRefsRead(null, [lo, hi])).
         let foreign = 0;
         const others = [];
         wv._wvRefsLoad = function (into, ...rest) {
@@ -219,7 +222,7 @@ describe("Weavero — references: the marks come soon after a PDF opens", functi
         let k = 0;
         const ranges = [];
         wv._wvRefsRead = function (...a) {
-            if (foreign) { others.push("ids:" + (a[0] ? a[0].length : "?")); return origRead.apply(this, a); }
+            if (foreign || Array.isArray(a[0])) { others.push("ids:" + (a[0] ? a[0].length : "?")); return origRead.apply(this, a); }
             const i = k++;
             ev.push("read" + i + "+");
             ranges.push(a[0] === null && Array.isArray(a[1]) ? a[1][0] + "-" + a[1][1] : "ids:" + (a[0] ? a[0].length : "?"));
@@ -323,23 +326,36 @@ describe("Weavero — references: the marks come soon after a PDF opens", functi
     it("one prepare of a reader at a time: callers at once wait for the one running, then each runs its own; another reader's is not held", async function () {
         wvT.method("_wvRefsPrepareRun");
         const proto = Object.getPrototypeOf(wv);
-        let running = 0, most = 0, runs = 0;
-        wv._wvRefsPrepareRun = async function (r) {
-            running++; runs++;
-            most = Math.max(most, running);
-            try { await wvT.sleep(60); return await proto._wvRefsPrepareRun.call(this, r); }
-            finally { running--; }
-        };
         const a = fakeReader({ _pages: [] }), b = fakeReader({ _pages: [] });
         b.itemID = -2;
+        // Its own two readers, each counted apart. A prepare of another reader -- the library
+        // pane's stand-in, the real PDF still open -- is none of this test's (a fourth run was
+        // counted once, Zotero 10, 2026-12-03); it is named when a count is wrong.
+        const fresh = () => ({ running: 0, most: 0, runs: 0 });
+        let of = new Map([[a, fresh()], [b, fresh()]]), together = 0, others = [];
+        const again = () => { of = new Map([[a, fresh()], [b, fresh()]]); together = 0; others = []; };
+        wv._wvRefsPrepareRun = async function (r) {
+            const n = of.get(r);
+            if (!n) {
+                others.push({ itemID: r && r.itemID, lib: !!(r && r.wvLib) });
+                return proto._wvRefsPrepareRun.call(this, r);
+            }
+            n.running++; n.runs++;
+            n.most = Math.max(n.most, n.running);
+            together = Math.max(together, of.get(a).running + of.get(b).running);
+            try { await wvT.sleep(60); return await proto._wvRefsPrepareRun.call(this, r); }
+            finally { n.running--; }
+        };
         try {
             const got = await Promise.all([wv._wvRefsPrepare(a), wv._wvRefsPrepare(a), wv._wvRefsPrepare(a)]);
-            assert.equal(runs, 3, "each caller's prepare ran: " + JSON.stringify(got));
-            assert.equal(most, 1, "one at a time for one reader");
-            runs = 0; most = 0;
+            const what = () => JSON.stringify({ got, a: of.get(a), b: of.get(b), others });
+            assert.equal(of.get(a).most, 1, "one at a time for one reader: " + what());
+            assert.equal(of.get(a).runs, 3, "each caller's prepare ran: " + what());
+            assert.equal(of.get(b).runs, 0, "none of the other reader's: " + what());
+            again();
             await Promise.all([wv._wvRefsPrepare(a), wv._wvRefsPrepare(b)]);
-            assert.equal(runs, 2);
-            assert.equal(most, 2, "two readers' at once");
+            assert.deepEqual([of.get(a).runs, of.get(b).runs], [1, 1], "one each: " + what());
+            assert.equal(together, 2, "two readers' at once: " + what());
         }
         finally {
             delete wv._wvRefsPrepareRun;

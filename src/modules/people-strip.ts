@@ -27,7 +27,7 @@ import { wvListen } from "../lib/listen";
 import { wvAccelAny } from "../lib/keys";
 import { wvMainWins, wvViewEl } from "../lib/windows";
 import { WvPpRecord, wvPpFold, wvPpNameAs, wvPpNameForms, wvPpShown, wvPpSplitName } from "../lib/people-record";
-import { WvPpLibIndex, wvPpLibCreatorsOf, wvPpLibStatOf } from "../lib/people-list";
+import { WvPpLibIndex, wvPpEm, wvPpLibCreatorsOf, wvPpLibStatOf } from "../lib/people-list";
 import { WvPsPerson, wvPsMatch, wvPsQueryWords, WV_PS_MIN } from "../lib/people-strip";
 import { WvAftSource } from "../lib/people-aft";
 
@@ -39,25 +39,29 @@ const KEY_DOWN = "lazy:people-strip-key";
 const SOON_MS = 150;
 const MAX_SHOWN = 3;
 
+// The sizes follow Zotero's font size (MJT 2026-12-02; lib/people-list.ts wvPpEm): the strip sits in the library
+// view, a root Zotero registers itself. At the default they are what they were (12, 11 and 14 px), but the
+// source's link, 10.5 px, now Zotero's smallest text size (11 px); the initials stay 9.5 px there, two letters in
+// a 20-px circle that grows with them -- a mark, not a line to read.
 const CSS = `
 #${STRIP_ID} { display: flex; align-items: flex-start; gap: 6px; padding: 4px 6px 4px 8px; min-width: 0; box-sizing: border-box;
   border-bottom: 1px solid var(--material-panedivider, rgba(127,127,127,.3)); background: var(--material-sidepane, var(--material-background, Canvas));
-  color: var(--fill-primary, CanvasText); font: message-box; font-size: 12px; }
+  color: var(--fill-primary, CanvasText); font: message-box; font-size: ${wvPpEm(12)}; }
 #${STRIP_ID}[hidden] { display: none; }
 #${STRIP_ID} .wv-ps-rows { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 #${STRIP_ID} .wv-ps-row { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; row-gap: 0; }
-#${STRIP_ID} .wv-ps-av { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
-  font-size: 9.5px; font-weight: 600; background: var(--fill-quinary, rgba(127,127,127,.2)); }
+#${STRIP_ID} .wv-ps-av { flex: none; width: ${wvPpEm(20)}; height: ${wvPpEm(20)}; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: ${wvPpEm(9.5)}; font-weight: 600; background: var(--fill-quinary, rgba(127,127,127,.2)); }
 #${STRIP_ID} .wv-ps-name { font-weight: 600; white-space: nowrap; }
 #${STRIP_ID} .wv-ps-name[role="link"] { cursor: pointer; }
 #${STRIP_ID} .wv-ps-name[role="link"]:hover { text-decoration: underline; }
 #${STRIP_ID} .wv-ps-meta, #${STRIP_ID} .wv-ps-counts { color: var(--fill-secondary, GrayText); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #${STRIP_ID} .wv-ps-meta[data-tree="true"] { font-style: italic; }
-#${STRIP_ID} .wv-ps-aft { font-size: 10.5px; color: var(--wv-link-http, LinkText); cursor: pointer; white-space: nowrap; }
+#${STRIP_ID} .wv-ps-aft { font-size: ${wvPpEm(11)}; color: var(--wv-link-http, LinkText); cursor: pointer; white-space: nowrap; }
 #${STRIP_ID} .wv-ps-aft:hover { text-decoration: underline; }
-#${STRIP_ID} .wv-ps-only { margin: 0 0 0 auto; padding: 0 8px; font: inherit; font-size: 11px; }
+#${STRIP_ID} .wv-ps-only { margin: 0 0 0 auto; padding: 0 8px; font: inherit; font-size: ${wvPpEm(11)}; }
 #${STRIP_ID} .wv-ps-close { flex: none; appearance: none; margin: 0; padding: 0; width: 20px; height: 20px; border: none; border-radius: 4px;
-  background: transparent; color: var(--fill-secondary, GrayText); font: inherit; font-size: 14px; line-height: 20px; cursor: pointer; }
+  background: transparent; color: var(--fill-secondary, GrayText); font: inherit; font-size: ${wvPpEm(14)}; line-height: 20px; cursor: pointer; }
 #${STRIP_ID} .wv-ps-close:hover { background: var(--fill-quinary, rgba(127,127,127,.2)); }
 #${STRIP_ID} :focus-visible { outline: 2px solid var(--color-focus-outline, var(--accent-blue, #4072e5)); outline-offset: 1px; }
 `;
@@ -204,7 +208,7 @@ class _PeopleStripMixin {
             const pid = rec ? pidOf.get(rec.id) || null : h.key.slice(2);
             const ap = pid && src ? src.person(pid) : null;
             const who: any = rec || { last: h.person.last, first: h.person.first };
-            const stat = ix ? wvPpLibStatOf(who, ix) : { n: 0, thesis: 0, items: [] as number[] };
+            const stat = ix ? wvPpLibStatOf(who, ix) : { n: 0, thesis: 0, mine: 0, groups: 0, items: [] as number[] };
             const items = (stat.items || []).filter((id) => {
                 if (libID == null) return true;
                 try { const it = Zotero.Items.get(id); return !!it && it.libraryID === libID; } catch (e) { return false; }

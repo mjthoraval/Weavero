@@ -3,11 +3,20 @@
 // an icon here" -- the collections pane's toolbar -- then "Ok" to the proposal).
 // Until then File -> Researchers (pane.ts) was the only general way in.
 //
-// Where: right after Weavero's Bookmarks button (bookmarks.ts), after New
-// Collection when Bookmarks is off -- Toggle Collections Pane, New Collection,
-// Bookmarks, Researchers, then Zotero's spacer and search. Bookmarks puts itself
-// right after New Collection whenever it is built, so the order holds whichever
-// comes first. In EVERY library view's collections toolbar: on a Zotero with its
+// Where (MJT 2026-12-07 ~17:5x on citetab.11, arrow at row 1's empty end before Bookmarks ▾: "I want to put the
+// researchers icon here. With option to hide it also."; window "Row 1 end, trial ends (Recommended)"; it ends the
+// 4-place trial `weavero.peopleButtonPlace` of 5-6 Dec, work/decisions.md DEC-20 superseded):
+//   - a column with row 1 (left-tabs.ts `.wv-lt-bar`: layout D, the tabs layout, a [Collections][Feeds] strip):
+//     row 1's END, right before row 1's Bookmarks ▾ when it is there, else last -- never in the switch (MJT
+//     2026-12-05: "the Researchers button does not belong here. It has a different effect compared to the
+//     bookmark tab"); it yields first at a narrow pane (CSS below);
+//   - a column without row 1 (the v1.2.5 layout, chosen or the Bookmarks Toolbar hidden; tree or dock without the
+//     Feeds strip): the v1.2.5 place, right after Weavero's Bookmarks button (bookmarks.ts), after New Collection
+//     when Bookmarks is off -- Toggle Collections Pane, New Collection, Bookmarks, Researchers, then Zotero's spacer
+//     and search. Bookmarks puts itself right after New Collection whenever it is built, so the order holds
+//     whichever comes first.
+// Each column asks its own DOM (row 1 there or not), so a row 1 built or removed later places it again
+// (bm-layouts.ts _wvBmLayoutWire, left-tabs.ts _wvLtEnsure). In EVERY library view's collections toolbar: on a Zotero with its
 // own windows each library tab has its own (libraryView.js, ids suffixed past the
 // window's first view), as the collections-pane toggle does (pane.ts
 // `_wvApplyCollectionsPaneToggle`); hence the wiring entry's `views` + `perView`.
@@ -24,7 +33,9 @@
 // (people.ts), so there is no window of its own to open it in.
 //
 // A right-click: Hide Researchers Button (MJT's rule: the show/hide control sits
-// on its target) sets `weavero.peopleToolbarButton` off; Settings brings it back.
+// on its target) sets `weavero.peopleToolbarButton` off; the row menu's check entry
+// "Researchers Button" (left-tabs.ts _wvLtMenuFill, next to "Bookmarks Toolbar") and
+// Settings bring it back.
 // The pref is watched with the Researchers switch (people.ts
 // `_wvPeopleWirePrefWatch`); both act in every main window, live.
 //
@@ -53,10 +64,25 @@ const STYLE_ID = "wv-pp-tb-style";
  *  toolbar's start): Zotero hides New Collection there, as it "may show on top of
  *  'New Item'" (_toolbar.scss); the button after it goes the same way. The pane's
  *  id reaches every library tab's (lib/style.ts wvViewIdsCss). */
-const CSS = `#zotero-collections-pane[collapsed] #${BTN_ID} { visibility: hidden; }`;
+const CSS = `#zotero-collections-pane[collapsed] #${BTN_ID} { visibility: hidden; }
+#${BTN_ID}.wv-pp-tb-apart { margin-inline-start: 6px !important; padding-inline-start: 4px;
+    border-inline-start: 1px solid var(--fill-quinary, rgba(0,0,0,.15)); border-radius: 0; }
+/* Row 1's end (MJT 2026-12-07 ~17:5x, "Row 1 end, trial ends (Recommended)"). Zotero's
+   toolbar button box (28 x 28, the 20-px icon, padding 0 4px: _toolbar.scss; design skill 3.1), pushed to the end
+   by its auto start margin, no separator (the empty stretch sets it apart). It yields first at a narrow pane
+   (design skill 3.2): its shrink factor is far above the tabs' (left-tabs.ts LT_CSS, 24-28 px each), down to 0,
+   clipped, before any tab gives up a pixel. */
+.wv-lt-bar > #${BTN_ID}.wv-pp-tb-apart { margin-inline-start: auto !important; margin-inline-end: 0 !important;
+    padding-inline-start: 4px; border-inline-start: none; border-radius: var(--zotero-toolbarbutton-radius, 5px);
+    flex: 0 1000 28px; width: auto; min-width: 0; max-width: 28px; overflow: hidden; }`;
 const PREF = "weavero.peopleToolbarButton";
-/** Weavero's Bookmarks button (bookmarks.ts BM_BTN_ID), the one this follows. */
-const BM_BTN_ID = "wv-bookmarks-toolbar-button";
+/** Weavero's Bookmarks button in one toolbar, the one this follows. Each library view has its
+ *  own, its id SUFFIXED past the window's first (bookmarks.ts _bmMakeToolbarButton, since
+ *  6c886020; Zotero 11 suffixes the view's ids with "-<tabID>", libraryView.js:288-324): found
+ *  by its class or id prefix, as bookmarks.ts BM_BTN_SEL does, never by the plain id -- in a
+ *  second library tab the plain id found nothing and the button went after New Collection,
+ *  before that view's Bookmarks button (bmlT2 triage E, 2026-12-05). */
+const BM_BTN_IN = ":scope > :is(.wv-bm-tb-button, [id^='wv-bookmarks-toolbar-button'])";
 
 const live = (): any => wvLivePlugin();
 
@@ -68,9 +94,9 @@ class _PeopleToolbarMixin {
         try { return this._wvPeopleOn() && this._wvPref("peopleToolbarButton"); } catch (e) { return false; }
     }
 
-    /** Main window `win` (WV_MAIN_WIRES "people-toolbar-button", and every pref
-     *  change): a button in each library view's collections toolbar, in its place
-     *  -- or none, when off. Idempotent: a button of this instance in its place is
+    /** Main window `win` (WV_MAIN_WIRES "people-toolbar-button", every pref change, a row 1
+     *  built or removed): a button per library view's collections pane, in its place (the head
+     *  of the file) -- or none, when off. Idempotent: a button of this instance in its place is
      *  left alone; one of another instance (its `data-wv-tag`) is built again. */
     _wvPpTbWire(win: any) {
         try {
@@ -79,12 +105,25 @@ class _PeopleToolbarMixin {
             const doc = win.document;
             const tag = this._wvWireTag();
             wvInjectStyle(doc, STYLE_ID, CSS);
+            const keep = new Set<Element>();
             for (const bar of wvViewEls(doc, "zotero-collections-toolbar")) {
                 if (!bar) continue;
-                let btn: any = bar.querySelector(":scope > #" + BTN_ID);
+                const col = bar.closest("[id^='zotero-collections-pane']");
+                const row1: Element | null = col ? col.querySelector(":scope > .wv-lt-bar") : null;
+                const host: Element = row1 || bar;
+                let btn: Element | null = host.querySelector(":scope > #" + BTN_ID);
                 if (btn && btn.getAttribute("data-wv-tag") !== tag) { btn.remove(); btn = null; }
-                if (!btn) btn = this._wvPpTbMake(win, tag);
-                const anchor = bar.querySelector(":scope > #" + BM_BTN_ID)
+                if (!btn) btn = this._wvPpTbMake(win, tag) as Element;
+                btn.classList.toggle("wv-pp-tb-apart", !!row1);
+                keep.add(btn);
+                if (row1) {
+                    // Row 1's end, before its Bookmarks ▾ (layout D's, which ends the row).
+                    const bm = row1.querySelector(":scope > .wv-bm-tb-button");
+                    if (bm) { if (btn.parentNode !== row1 || btn.nextElementSibling !== bm) row1.insertBefore(btn, bm); }
+                    else if (btn.parentNode !== row1 || row1.lastElementChild !== btn) row1.appendChild(btn);
+                    continue;
+                }
+                const anchor = bar.querySelector(BM_BTN_IN)
                     || bar.querySelector(":scope > #zotero-tb-collection-add, :scope > .zotero-tb-collection-add");
                 if (anchor) {
                     if (btn.parentNode !== bar || btn.previousElementSibling !== anchor) anchor.after(btn);
@@ -95,6 +134,8 @@ class _PeopleToolbarMixin {
                     else bar.appendChild(btn);
                 }
             }
+            // Every other button of the window (a closed view's, a row 1 gone, an older build's place).
+            for (const b of Array.from(doc.querySelectorAll("#" + BTN_ID)) as Element[]) { if (!keep.has(b)) b.remove(); }
         }
         catch (e) { Zotero.debug("[Weavero] researchers button err: " + e); }
     }

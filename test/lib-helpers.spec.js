@@ -51,9 +51,9 @@ describe("Weavero — shared helpers (src/lib)", () => {
     // window's first; a rule naming the plain id reached that first tab alone (2026-11-07).
     it("wvViewIdsCss: a library-view id matches its tab-suffixed copies, nothing else changes", () => {
         const css = lib.wvViewIdsCss("#zotero-items-tree .row, #item-tree-main-default .x, #item-tree-main .y, #zotero-items-tree-foo .z, #other { }");
-        assert.include(css, ':is(#zotero-items-tree,[id^="zotero-items-tree-tab-"]) .row');
-        assert.include(css, ':is(#item-tree-main-default,[id^="item-tree-main-default-tab-"]) .x');
-        assert.include(css, ':is(#item-tree-main,[id^="item-tree-main-tab-"]) .y', "the shorter id on its own");
+        assert.include(css, ':is(#zotero-items-tree,[id^="zotero-items-tree-tab-"],#zotero-items-tree-zotero-pane) .row');
+        assert.include(css, ':is(#item-tree-main-default,[id^="item-tree-main-default-tab-"],#item-tree-main-default-zotero-pane) .x');
+        assert.include(css, ':is(#item-tree-main,[id^="item-tree-main-tab-"],#item-tree-main-zotero-pane) .y', "the shorter id on its own");
         assert.include(css, "#zotero-items-tree-foo .z", "a longer id left alone");
         assert.include(css, "#other", "an unknown id left alone");
         const doc = win.document;
@@ -63,8 +63,38 @@ describe("Weavero — shared helpers (src/lib)", () => {
         try {
             assert.isTrue(probe.matches(lib.wvViewIdsCss("#zotero-items-tree")), "the rewritten selector matches a suffixed id");
             assert.isFalse(probe.matches("#zotero-items-tree"), "the plain one does not");
+            // The window's first library tab ("zotero-pane") loaded while another view is the
+            // primary one carries "-zotero-pane" (libraryView.js init; review 2026-12-05).
+            probe.id = "zotero-items-tree-zotero-pane";
+            assert.isTrue(probe.matches(lib.wvViewIdsCss("#zotero-items-tree")), "the first tab's suffixed id matches");
+            assert.isTrue(probe.matches(lib.wvViewIdSel("zotero-items-tree")), "wvViewIdSel finds it too");
+            probe.id = "zotero-items-tree-tab-AbC123";
+            assert.isTrue(probe.matches(lib.wvViewIdSel("zotero-items-tree")), "wvViewIdSel finds a further tab's");
+            probe.id = "zotero-items-tree-zotero-pane-x";
+            assert.isFalse(probe.matches(lib.wvViewIdsCss("#zotero-items-tree")), "a longer id is not taken for the first tab's");
         }
         finally { probe.remove(); }
+        // The collection tree: its rows are named after it ("<tree id>-row-N"), so the prefix leaves rows out.
+        assert.include(lib.wvViewIdsCss("#collection-tree .row.wv-ctx-row { }"), ':is(#collection-tree,[id^="collection-tree-tab-"]:not(.row),#collection-tree-zotero-pane) .row.wv-ctx-row');
+        assert.include(lib.wvViewIdsCss("#collection-tree-x { }"), "#collection-tree-x", "a longer id left alone");
+        const tree = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        tree.id = "collection-tree-tab-AbC123";
+        const row = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        row.id = "collection-tree-tab-AbC123-row-3";
+        row.className = "row wv-ctx-row";
+        tree.appendChild(row);
+        doc.documentElement.appendChild(tree);
+        try {
+            assert.isTrue(tree.matches(lib.wvViewIdsCss("#collection-tree")), "a further tab's tree matches");
+            assert.isFalse(row.matches(lib.wvViewIdsCss("#collection-tree")), "its row is not taken for the tree");
+            tree.id = "collection-tree-zotero-pane";
+            row.id = "collection-tree-zotero-pane-row-3";
+            assert.isTrue(tree.matches(lib.wvViewIdsCss("#collection-tree")), "the first tab's suffixed tree matches");
+            assert.isFalse(row.matches(lib.wvViewIdsCss("#collection-tree")), "its row is not taken for the tree");
+            assert.isTrue(row.matches(lib.wvViewIdsCss("#collection-tree .row.wv-ctx-row")), "the outline's rule reaches its row");
+            assert.isTrue(row.matches(lib.wvViewIdsCss("#collection-tree .row.wv-ctx-row")), "the outline's rule reaches the row");
+        }
+        finally { tree.remove(); }
     });
 
     it("wvWrap: layers rebuild from the native, a foreign instance's layer drops, unwrap restores exactly", () => {
@@ -72,7 +102,7 @@ describe("Weavero — shared helpers (src/lib)", () => {
         const host = Object.create(proto);
         host.own = function (x) { return "o" + x; };
         const T1 = "wv@t#one", T2 = "wv@t#two";
-        const layer = (L) => (orig) => function (x) { return L + "(" + orig.call(this, x) + ")"; };
+        const layer = (L) => (orig) => /** @this {any} */ function (x) { return L + "(" + orig.call(this, x) + ")"; };
         assert.isTrue(lib.wvWrap(host, "m", "a", T1, layer("A")));
         assert.isFalse(lib.wvWrap(host, "m", "a", T1, layer("never")), "same layer under the same tag: no-op");
         assert.isTrue(lib.wvWrap(host, "m", "b", T1, layer("B")));
@@ -123,8 +153,8 @@ describe("Weavero — shared helpers (src/lib)", () => {
     // back (an older instance's stub) is swapped for this instance's by wvWrapSettle.
     it("wvWrap: another plugin's function over Weavero's stays through re-wraps, a reload and the last unwrap", () => {
         const T1 = "wv@t#one", T2 = "wv@t#two";
-        const layer = (L) => (orig) => function (x) { return L + "(" + orig.call(this, x) + ")"; };
-        const over = (found) => function (x) { return "F(" + found.call(this, x) + ")"; };
+        const layer = (L) => (orig) => /** @this {any} */ function (x) { return L + "(" + orig.call(this, x) + ")"; };
+        const over = (found) => /** @this {any} */ function (x) { return "F(" + found.call(this, x) + ")"; };
         // An own member (a class field, as the tree's isContainerEmpty).
         const host = { own(x) { return "o" + x; } };
         const nat = host.own;
@@ -232,7 +262,7 @@ describe("Weavero — shared helpers (src/lib)", () => {
     // five fallbacks became one helper.
     it("wvMainWins: Zotero's main windows, nulls dropped; no method spells the list out any more", () => {
         let wins;
-        try { wins = lib.wvMainWins(); } catch (e) { assert.fail("wvMainWins threw: " + e + "\n" + (e && e.stack)); }
+        try { wins = lib.wvMainWins(); } catch (/** @type {any} */ e) { assert.fail("wvMainWins threw: " + e + "\n" + (e && e.stack)); }
         assert.isTrue(Array.isArray(wins), "an array: " + typeof wins + " / lib has: " + Object.keys(lib).join(","));
         assert.isTrue(wins.includes(win), "the focused main window is among them (" + wins.length + ")");
         // Identity, not chai's deep equality (windows are cross-compartment objects).

@@ -1,4 +1,4 @@
-/* global describe, it, before, expect, Zotero, Components */
+/* global describe, it, before, after, expect, Zotero, Components, wvT, PathUtils, IOUtils */
 
 // Regression tests for the popup-panel infrastructure used by
 // openCommentPopup / openRelationsPopup. These cover four bugs
@@ -275,33 +275,275 @@ describe("Weavero — popup infrastructure", () => {
     describe("the collections funnel's panel", () => {
         // Review 2026-11-28 (M): the in-place check compared one query with itself, nothing in
         // between -- it could not fail. Now the panel is opened and a chip clicked between them.
+        // The Feeds tab off, set explicitly: on (its default since 2026-12-06) the Collections tab's
+        // tree leaves the feeds out, and the funnel draws no Feeds chip (feeds-tab.spec.js).
         it("is its button's child, a type=\"menu\" toggle, auto-hiding; a chip redraws it in place, open", async function () {
             this.timeout(20000);
-            const main = Zotero.getMainWindow();
-            const btn = lib.wvViewEl(main.document, "zotero-collections-toolbar").querySelector(".wv-cf-tb-button");
-            expect(btn, "the funnel button").to.exist;
-            expect(btn.getAttribute("type")).to.equal("menu");
-            /** @type {any} */
-            const panel = btn.querySelector(":scope > panel");
-            expect(panel, "its panel, a child of the button").to.exist;
-            expect(panel.hasAttribute("noautohide"), "Gecko's own outside-click dismissal").to.equal(false);
-            const was = wv._wvCfCapture(main);
+            await wvT.withPref("weavero.leftTabFeeds", false, async () => {
+                const main = Zotero.getMainWindow();
+                const btn = lib.wvViewEl(main.document, "zotero-collections-toolbar").querySelector(".wv-cf-tb-button");
+                expect(btn, "the funnel button").to.exist;
+                expect(btn.getAttribute("type")).to.equal("menu");
+                /** @type {any} */
+                const panel = btn.querySelector(":scope > panel");
+                expect(panel, "its panel, a child of the button").to.exist;
+                expect(panel.hasAttribute("noautohide"), "Gecko's own outside-click dismissal").to.equal(false);
+                const was = wv._wvCfCapture(main);
+                // The funnel sits at the end of the collections search field, and beside the magnifier only
+                // while a filter is on (1.3.0-searchfunnel, "one magnifier, the funnel in the field"): with the
+                // search closed and nothing filtered it has no frame to open a panel from. Until
+                // 1.3.0-dev.118 the panel was opened on a closed search; now the search is opened first, as
+                // its magnifier opens it.
+                const bar = btn.parentNode;
+                const field = bar.querySelector("[id^='zotero-collections-search']"), sbtn = bar.querySelector("[id^='zotero-tb-collections-search']");
+                const hidden = () => main.getComputedStyle(btn).display === "none";
+                try {
+                    if (hidden()) {
+                        expect(field && sbtn, "the collections search box and its magnifier").to.be.ok;
+                        await wvT.sleep(400);   // fixed-wait: the magnifier swallows a click for 350 ms after a close (pane.ts)
+                        sbtn.click();
+                        expect(await wvT.waitFor(() => field.classList.contains("visible") || null, 5000, 50), "the collections search opened").to.be.ok;
+                    }
+                    expect(hidden(), "the funnel shown: a panel opens from it").to.equal(false);
+                    panel.openPopup(btn, "after_end", 0, 0, false, false);
+                    expect(await wvT.waitFor(() => panel.state === "open" || null, 5000, 50), "the panel opened").to.be.ok;
+                    const inner = panel.querySelector(".wv-cf-inner");
+                    const chip = inner.querySelector(".wv-cf-chip[data-cf-row='kinds'][data-cf-value='feeds']");
+                    expect(chip, "the Feeds chip").to.exist;
+                    chip.dispatchEvent(new main.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, altKey: true }));
+                    await wvT.sleep(250);
+                    expect(panel.state, "still open after a chip's click").to.equal("open");
+                    expect(panel.querySelector(".wv-cf-inner"), "one content box, redrawn in place").to.equal(inner);
+                    const again = inner.querySelector(".wv-cf-chip[data-cf-row='kinds'][data-cf-value='feeds']");
+                    expect(again && again.getAttribute("data-excluded"), "redrawn from the new state").to.equal("true");
+                }
+                finally {
+                    try { panel.hidePopup(); } catch (e) {}
+                    try { await wv._wvCfRestore(main, was || null); } catch (e) {}
+                    try { if (field && field.classList.contains("visible")) { field.value = ""; field.blur(); main.ZoteroPane.hideCollectionSearch(); } } catch (e) {}
+                }
+            });
+        });
+    });
+
+    // -------- 4c. The Researchers funnel's panel -----------------------
+
+    // The funnel at the end of the Researchers tab's search (people-table.ts, MJT 2026-12-02: "Add Weavero
+    // funnel to filter here"). Its panel is NOT the funnel's child: the tab's root, the funnel with it, is
+    // drawn again at every change, so the panel hangs on the tab's box and takes the new funnel after each
+    // redraw. Contracts: the host window is the funnel's own; a tile redraws the panel in place, open, on the
+    // new funnel; it has no filter state of its own (a value chosen in it shows in the left pane's Browse by,
+    // and the other way round); a second click on the funnel closes; a press outside closes, a press inside
+    // -- its own scrollbar parts included (wvWithin) -- does not. Invented records only.
+    describe("the Researchers funnel's panel", function () {
+        this.timeout(60000);
+        let main, doc;
+        const PREFS = ["people.show", "people.filters", "people.columns", "people.pane"];
+        const storePath = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people.json");
+        const root = () => wv._wvPeopleRootOf(main);
+        const q = (sel) => { const r = root(); return r ? r.querySelector(sel) : null; };
+        const funnel = () => q("#wv-pp-rfunnel");
+        const panel = () => /** @type {any} */ (doc.getElementById("wv-pp-rfilter-popup"));
+        const tile = (key, val) => Array.from(panel().querySelectorAll("[data-wv-pp-rfkey='" + key + "']")).find((b) => (val == null ? true : b.getAttribute("data-wv-pp-rfval") === val));
+        const click = (el, opts) => el.dispatchEvent(new main.MouseEvent("click", Object.assign({ bubbles: true, cancelable: true, button: 0 }, opts || {})));
+        const press = (el) => el.dispatchEvent(new main.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+        const L = (fact, value) => ({ fact, value, source: "me", status: "chosen" });
+
+        before(async function () {
+            for (const m of ["_wvPeopleTabOpen", "_wvPeopleViewOf", "_wvPeopleCreate", "_wvPeopleRFilterToggle", "_wvPeopleRFilterSync", "_wvPeopleRFilterClose"]) wvT.method(m);
+            main = Zotero.getMainWindow(); doc = main.document;
+            for (const k of PREFS) { try { Zotero.Prefs.clear("weavero." + k); } catch (e) {} }
+            try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
+            wv._wvPeopleDB = null;
+            await wv._wvPeopleLoad();
+            const a = await wv._wvPeopleCreate("Testalpha", "Ann");
+            a.lines.push(L("institution", "Univ. One"), L("country", "FR"), L("orcid", "0000-0002-0000-0081"));
+            a.tags = ["wv-test-tag"];
+            const b = await wv._wvPeopleCreate("Testbeta", "Bob");
+            b.lines.push(L("institution", "Univ. Two"), L("country", "NL"));
+            const c = await wv._wvPeopleCreate("Testgamma", "Cy");
+            c.lines.push(L("institution", "Univ. Two"));
+            await wv._wvPeopleSave([a, b, c]);
+            wv._wvPeopleTabOpen(main, {});
+            const v = wv._wvPeopleViewOf(main);
+            v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = ""; v.ff = {}; v.tagSel = []; v.browseOpen = ["institution"];
+            wv._wvPeopleTabRender(main);
+            expect(await wvT.waitFor(() => (funnel() ? true : null), 8000, 40), "the funnel").to.be.ok;
+        });
+
+        after(async function () {
+            try { wv._wvPeopleRFilterClose(main); } catch (e) {}
+            try { wv._wvPeopleTabClose(main); } catch (e) {}
+            try { for (const r of wv._wvPeopleAllSync().slice()) await wv._wvPeopleRemove(r.id); } catch (e) {}
+            try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
+            wv._wvPeopleDB = null;
+            for (const k of PREFS) { try { Zotero.Prefs.clear("weavero." + k); } catch (e) {} }
+            try { const ZT = main.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
+        });
+
+        it("opens in the funnel's own window, under it; one panel: the on/off filters, a section per value filter, the tags", async function () {
+            expect(panel(), "closed at first").to.equal(null);
+            const f = funnel();
+            // Through the button's own command (review 2026-12-02: the block called the toggle directly and passed
+            // with the button's listener gone).
+            f.doCommand();
+            const p = await wvT.waitFor(() => panel(), 3000, 30);
+            expect(p, "the panel").to.exist;
+            expect(p.ownerDocument, "the funnel's document").to.equal(f.ownerDocument);
+            expect(p.parentNode, "on the tab's box, outside the root a redraw replaces").to.equal(root().parentNode);
+            expect(root().contains(p)).to.equal(false);
+            expect([f.getAttribute("open"), f.getAttribute("aria-expanded"), f.hasAttribute("tooltiptext")]).to.deep.equal(["true", "true", false]);
+            const pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect();
+            expect(pr.top, "under the funnel").to.be.at.least(fr.bottom);
+            expect(Math.abs(pr.right - fr.right), "its end on the funnel's").to.be.at.most(9);
+            expect(Array.from(p.querySelectorAll("[data-wv-pp-fsec]")).map((s) => s.getAttribute("data-wv-pp-fsec")),
+                "the sections: no section for a value nobody has").to.deep.equal(["toggles", "institution", "country", "tags"]);
+            expect(Array.from(p.querySelectorAll("[data-wv-pp-fsec='toggles'] [data-wv-pp-rfkey]")).map((b) => b.getAttribute("data-wv-pp-rfkey")),
+                "every on/off filter of the list").to.deep.equal(lib.WV_PP_TOGGLES.slice());
+            expect(tile("institution", "Univ. Two").querySelector(".wv-pp-fn").textContent, "a value's count").to.equal("2");
+            expect(tile("tags", "wv-test-tag"), "the tag selector's tag").to.exist;
+            expect(p.querySelector(".wv-filter-top-hint").textContent).to.equal("Alt+click to exclude");
+            // The keyboard starts in the panel.
+            expect(doc.activeElement, "the focus in the panel at its opening").to.equal(p);
+        });
+
+        it("Escape closes it from wherever the focus is -- the panel, the search -- before the search hears it; the focus stays on a tile pressed from the keyboard", async function () {
+            // A tile pressed: drawn again with the focus back on it (before, the focused tile was removed).
+            const t0 = tile("country", "NL");
+            t0.focus();
+            click(t0);
+            expect(await wvT.waitFor(() => (wv._wvPeopleTableIds(main).length === 1 ? true : null), 4000, 30), "filtered by the tile").to.be.ok;
+            expect(t0.isConnected, "the tile was drawn again").to.equal(false);
+            expect(doc.activeElement, "the focus on the same tile, drawn again").to.equal(tile("country", "NL"));
+            click(tile("country", "NL"));
+            expect(await wvT.waitFor(() => (wv._wvPeopleTableIds(main).length === 3 ? true : null), 4000, 30), "cleared again").to.be.ok;
+            // Escape with the focus in the panel.
+            const esc = (el) => el.dispatchEvent(new main.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            esc(doc.activeElement || panel());
+            expect(panel(), "Escape in the panel closes it").to.equal(null);
+            expect(doc.activeElement, "the focus back on the funnel").to.equal(funnel());
+            // Escape with the caret in the search: the panel closes, the search keeps its text.
+            funnel().doCommand();
+            expect(await wvT.waitFor(() => panel(), 3000, 30), "open again").to.exist;
+            const s = q(".wv-pp-search");
+            const input = s && (s.inputField || s.querySelector("input") || s);
+            input.focus();
+            input.value = "Test";
+            esc(input);
+            expect(panel(), "Escape in the search closes the panel").to.equal(null);
+            expect(input.value, "and does not clear the search").to.equal("Test");
+            input.value = "";
+            input.dispatchEvent(new main.Event("input", { bubbles: true }));
+            // Closed: its Escape listener on the window went with it.
+            expect(!!(main._wvListen && main._wvListen["lazy:pp-rfilter-esc"]), "no Escape listener left on the window").to.equal(false);
+            funnel().doCommand();
+            expect(await wvT.waitFor(() => panel(), 3000, 30), "open for the next test").to.exist;
+        });
+
+        it("a tag's tile: a click selects it, Alt+click does nothing (a tag is never excluded), its tooltip says so", async function () {
+            const tagTile = () => tile("tags", "wv-test-tag");
+            expect(tagTile().getAttribute("title"), "what a click does").to.include("cannot be excluded");
+            click(tagTile(), { altKey: true });
+            await wvT.sleep(60);
+            expect(wv._wvPeopleViewOf(main).tagSel, "Alt+click selected nothing").to.deep.equal([]);
+            expect(wv._wvPeopleTableIds(main).length, "the table as it was").to.equal(3);
+        });
+
+        it("a tile redraws it in place, open, on the new funnel; the state is the list's own: Browse by, the pills and the dot show it", async function () {
+            const p = panel();
+            const f0 = funnel();
+            click(tile("institution", "Univ. Two"));
+            expect(await wvT.waitFor(() => (wv._wvPeopleTableIds(main).length === 2 ? true : null), 4000, 30), "the table filtered").to.be.ok;
+            expect(panel(), "the same panel, still open").to.equal(p);
+            expect(f0.isConnected, "the funnel was drawn again").to.equal(false);
+            expect(p._wvAnchor, "re-anchored on the new funnel").to.equal(funnel());
+            expect([funnel().getAttribute("open"), funnel().classList.contains("wv-pp-rfunnel-active")]).to.deep.equal(["true", true]);
+            expect(main.getComputedStyle(funnel().querySelector(".wv-pp-rfunnel-dot")).display, "the dot").to.equal("block");
+            expect(tile("institution", "Univ. Two").getAttribute("data-selected"), "redrawn from the new state").to.equal("true");
+            expect(JSON.parse(String(Zotero.Prefs.get("weavero.people.filters"))), "the list's own filters").to.deep.equal({ institution: ["Univ. Two"] });
+            expect(q(".wv-pp-side [data-wv-pp-fkey='institution'][data-wv-pp-fval='Univ. Two']").getAttribute("data-state"), "the left pane's Browse by").to.equal("in");
+            expect(q(".wv-pp-factive [data-wv-pp-fkey='institution']"), "its pill above the table").to.exist;
+            // The other way round: Browse by's Alt+click shows in the panel (a click event alone: no press dismisses it here).
+            click(q(".wv-pp-side [data-wv-pp-fkey='institution'][data-wv-pp-fval='Univ. One']"), { altKey: true });
+            expect(await wvT.waitFor(() => (panel() && tile("institution", "Univ. One").getAttribute("data-excluded") === "true" ? true : null), 4000, 30), "excluded there, shown here").to.be.ok;
+            // Clear: everything off, the panel stays.
+            const cleared = async (why) => {
+                click(panel().querySelector("[data-wv-pp-rfclear]"));
+                expect(await wvT.waitFor(() => (wv._wvPeopleTableIds(main).length === 3 ? true : null), 4000, 30), why).to.be.ok;
+                expect(panel(), "still open").to.equal(p);
+                expect([wv._wvPeopleViewOf(main).tagSel.length, funnel().classList.contains("wv-pp-rfunnel-active"), String(Zotero.Prefs.get("weavero.people.filters"))]).to.deep.equal([0, false, "{}"]);
+            };
+            await cleared("the list's filters cleared");
+            // A tag: the tag selector's own selection; it lights the funnel too.
+            click(tile("tags", "wv-test-tag"));
+            expect(await wvT.waitFor(() => (wv._wvPeopleTableIds(main).length === 1 ? true : null), 4000, 30), "the table, by the tag").to.be.ok;
+            expect(wv._wvPeopleViewOf(main).tagSel, "the tag selector's selection").to.deep.equal(["wv-test-tag"]);
+            expect(q(".wv-pp-tagsel [data-wv-pp-tag='wv-test-tag']").getAttribute("aria-checked"), "in the tag selector").to.equal("true");
+            expect([tile("tags", "wv-test-tag").getAttribute("data-selected"), funnel().classList.contains("wv-pp-rfunnel-active")]).to.deep.equal(["true", true]);
+            await cleared("the tags cleared too");
+        });
+
+        it("a press inside it never closes it; a second click on the funnel closes; a press outside closes; a page opened closes it", async function () {
+            expect(panel(), "open from the test before").to.exist;
+            // Inside: a tile, and the panel's own scrollbar part (not retargeted for a real press: the handler gets it as its target).
+            press(panel().querySelector(".wv-filter-opt"));
+            expect(panel(), "a press on a tile").to.exist;
+            expect(lib.wvWithin(panel(), panel().querySelector(".wv-filter-options")), "wvWithin tells inside").to.equal(true);
+            // The funnel itself: the press is kept for its click, which closes.
+            press(funnel());
+            expect(panel(), "a press on the funnel does not dismiss").to.exist;
+            funnel().doCommand();
+            expect(await wvT.waitFor(() => (panel() ? null : true), 3000, 30), "the second click closes").to.be.ok;
+            expect([funnel().hasAttribute("open"), funnel().getAttribute("aria-expanded"), funnel().getAttribute("tooltiptext")]).to.deep.equal([false, "false", "Filter researchers"]);
+            // Outside.
+            wv._wvPeopleRFilterToggle(funnel());
+            const p1 = panel();
+            expect(p1).to.exist;
+            expect(p1._wvDismissOff, "its dismisser").to.be.a("function");
+            press(q(".wv-pp-main"));
+            expect(panel(), "a press outside closes").to.equal(null);
+            expect(p1._wvDismissOff, "the dismisser taken off with it").to.equal(null);
+            // A page: no funnel on screen any more.
+            wv._wvPeopleRFilterToggle(funnel());
+            expect(panel()).to.exist;
+            wv._wvPeopleTableOpen(main, wv._wvPeopleTableIds(main)[0], false);
+            expect(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record]") ? true : null), 4000, 30), "the page").to.be.ok;
+            expect(panel(), "closed with the table").to.equal(null);
+        });
+
+        // Merge review 2026-12-04 (trial1202): the panel's window-level Escape listener acted in
+        // any tab. Open, then Ctrl+Tab to the library: an Escape there (its quick search) was
+        // swallowed and the focus sent to the funnel of the hidden People tab.
+        it("Escape in another tab: the panel's listener leaves it alone; back in the People tab, Escape closes it", async function () {
+            const ZT = main.Zotero_Tabs;
+            const people = wv._wvPeopleTabOf(main);
+            const libTab = ZT._tabs.find((t) => String(t.type).startsWith("library"));
+            expect(people && libTab, "fixture: the People tab and a library tab").to.be.ok;
+            const v = wv._wvPeopleViewOf(main);
+            v.sel = null; v.view = "table";
+            ZT.select(people.id);
+            wv._wvPeopleTabRender(main);
+            expect(await wvT.waitFor(() => (funnel() ? true : null), 8000, 40), "the table's funnel").to.be.ok;
+            funnel().doCommand();
+            expect(await wvT.waitFor(() => panel(), 3000, 30), "open").to.exist;
+            const esc = (el) => el.dispatchEvent(new main.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
             try {
-                panel.openPopup(btn, "after_end", 0, 0, false, false);
-                expect(await wvT.waitFor(() => panel.state === "open" || null, 5000, 50), "the panel opened").to.be.ok;
-                const inner = panel.querySelector(".wv-cf-inner");
-                const chip = inner.querySelector(".wv-cf-chip[data-cf-row='kinds'][data-cf-value='feeds']");
-                expect(chip, "the Feeds chip").to.exist;
-                chip.dispatchEvent(new main.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, altKey: true }));
-                await wvT.sleep(250);
-                expect(panel.state, "still open after a chip's click").to.equal("open");
-                expect(panel.querySelector(".wv-cf-inner"), "one content box, redrawn in place").to.equal(inner);
-                const again = inner.querySelector(".wv-cf-chip[data-cf-row='kinds'][data-cf-value='feeds']");
-                expect(again && again.getAttribute("data-excluded"), "redrawn from the new state").to.equal("true");
+                ZT.select(libTab.id);
+                expect(await wvT.waitFor(() => (ZT.selectedID === libTab.id ? true : null), 3000, 30), "the library tab selected").to.be.ok;
+                const qs = doc.getElementById("zotero-tb-search");
+                const target = (qs && (qs.inputField || qs.querySelector("input"))) || doc.documentElement;
+                const before = target.value;
+                esc(target);
+                expect(panel(), "an Escape in the library tab leaves the People tab's panel alone").to.exist;
+                expect(doc.activeElement === funnel(), "the focus not sent to the hidden funnel").to.equal(false);
+                if (before !== undefined) expect(target.value, "the quick search as it was").to.equal(before);
+                ZT.select(people.id);
+                expect(await wvT.waitFor(() => (ZT.selectedID === people.id ? true : null), 3000, 30), "back in the People tab").to.be.ok;
+                esc(panel());
+                expect(panel(), "Escape there closes it").to.equal(null);
             }
             finally {
-                try { panel.hidePopup(); } catch (e) {}
-                try { await wv._wvCfRestore(main, was || null); } catch (e) {}
+                try { wv._wvPeopleRFilterClose(main); } catch (e) {}
             }
         });
     });

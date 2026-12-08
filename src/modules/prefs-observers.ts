@@ -16,6 +16,7 @@
 
 import { wvMainWins, wvWinType } from "../lib/windows";
 import { wvScopePrefKeys } from "../lib/pane-scope-defaults";
+import { wvPluginApiBatch } from "../lib/plugin-api-batch";
 /* eslint-disable */
 declare const Zotero: any;
 declare const Services: any;
@@ -558,8 +559,8 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                             else p._teardownLibrariesBoxHighlight(w);
                         } catch (e) {}
                     }
-                    p._unregisterItemTreeColumns();
-                    p._registerItemTreeColumns();
+                    // One refresh of each items list, not one per column (lib/plugin-api-batch.ts).
+                    wvPluginApiBatch(() => { p._unregisterItemTreeColumns(); p._registerItemTreeColumns(); });
                     // Surfaces — re-apply each so the cascade
                     // takes effect (rebuild or strip).
                     p._applySurfacePref("itemsList");
@@ -585,8 +586,8 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
         run(p: any, data: string) {
             if (data === "extensions.zotero.weavero.enableVisualExtras") {
                 try {
-                    p._unregisterItemTreeColumns();
-                    p._registerItemTreeColumns();
+                    // One refresh of each items list, not one per column (lib/plugin-api-batch.ts).
+                    wvPluginApiBatch(() => { p._unregisterItemTreeColumns(); p._registerItemTreeColumns(); });
                     // Tabs-strip group-library glyph + per-row Added By tints
                     // — re-apply by re-running the tabs setup and the
                     // items-tree paint pass, in every main window (2026-11-26,
@@ -782,8 +783,8 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                 || data === "extensions.zotero.weavero.enableExtLinksColumn"
                 || data === "extensions.zotero.weavero.enableRelations") {
                 try {
-                    p._unregisterItemTreeColumns();
-                    p._registerItemTreeColumns();
+                    // One refresh of each items list, not one per column (lib/plugin-api-batch.ts).
+                    wvPluginApiBatch(() => { p._unregisterItemTreeColumns(); p._registerItemTreeColumns(); });
                 } catch (e) {
                     Zotero.debug("[Weavero] re-register cols err: " + e);
                 }
@@ -918,7 +919,7 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
     {
         // The item pane's detailed count (filter.ts _wvWireItemCountBreakdown) is
         // drawn only when Zotero renders the message or the batch-edit prompt: its
-        // option, or the Sort & Filters master, draws them again in every main
+        // option, or the Sort and Filters master, draws them again in every main
         // window. No observer until 1.2.1-countcard.1: unticked, the card stayed
         // until the next redraw (MJT 2026-11-19; guard item-count-card.spec.js).
         keys: ["extensions.zotero.weavero.itemCountBreakdown", "extensions.zotero.weavero.enableFilters"],
@@ -1066,7 +1067,7 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
             }
         },
     },
-    // Firefox's app-link prompt settings follow Links & Relations too: the
+    // Firefox's app-link prompt settings follow Links and Relations too: the
     // skip-confirm option is greyed with it (prefs.4, MJT 2026-10-17).
     {
         keys: ["extensions.zotero.weavero.enableLinksAndRelations"],
@@ -1083,6 +1084,16 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
             if (data === "extensions.zotero.weavero.itemPaneStickyHeaders"
                 || data === "extensions.zotero.weavero.enableVisualExtras") {
                 try { p._wvApplyItemPaneStickyHeadsAll(); } catch (e) {}
+            }
+        },
+    },
+    // Merging duplicates, newest first (merge-order.ts, WV-TEMP-3884): every open
+    // merge pane takes the new order and master at once; the next merge reads it anyway.
+    {
+        keys: ["extensions.zotero.weavero.mergeNewestFirst"],
+        run(p, data) {
+            if (data === "extensions.zotero.weavero.mergeNewestFirst") {
+                try { p._wvMergeOrderPrefChanged(); } catch (e) {}
             }
         },
     },
@@ -1110,6 +1121,18 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                 || data === "extensions.zotero.weavero.defattSortFirstDefault"
                 || data === "extensions.zotero.weavero.defattSortFirstAuto") {
                 try { p._wvDefattPrefChanged(); } catch (e) {}
+            }
+        },
+    },
+    // Session bookmarks (session-bookmarks.ts, sessbm 2026-12-06): a row is dimmed
+    // while tab sessions are off; the gate or its master redraws the rows at once
+    // (nothing else is written while sessions sleep, so no store write would).
+    {
+        keys: ["extensions.zotero.weavero.enableTabSessions", "extensions.zotero.weavero.enableTabsAndWindows"],
+        run(p: { _wvSessBmSessionsChanged(): void }, data: string) {
+            if (data === "extensions.zotero.weavero.enableTabSessions"
+                || data === "extensions.zotero.weavero.enableTabsAndWindows") {
+                try { p._wvSessBmSessionsChanged(); } catch (e) {}
             }
         },
     },

@@ -77,6 +77,11 @@ widened Tags / Related; each cost a build on 2026-10-29):
 - A header changed through `data-l10n-args` gets an explicit
   `doc.l10n.translateElements([section])`: Fluent's own observer left
   Zotero's "5 Tags" in place (backlinks.ts `_wvBlSetHeader` met the same).
+- A section's `refresh()` while its tab is hidden draws nothing (Zotero's
+  `skipRender`), and Zotero does not redo it when the tab is selected again:
+  the `owed-sections` wiring entry does (tabs.ts `_wvWireOwedSections`), for
+  Weavero's sections in view. Guard: refs-fulltext.spec.js, cited-by.spec.js
+  (2026-12-03).
 - Find Zotero's item-pane sections by their pane id (`tags-box[data-pane=
   "tags"]`): the note editor's links box holds a `tags-box` and a
   `related-box` of its own, without one, and with no item.

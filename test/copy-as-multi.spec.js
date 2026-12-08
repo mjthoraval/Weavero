@@ -156,7 +156,7 @@ describe("Weavero — tab-menu Copy As is multi-select aware", () => {
 		const SENTINEL = [999];
 		const mkStubWin = (selIds, tabs, activeTabID) => {
 			const calls = [];
-			const rawCopy = function (asCitations) {
+			const rawCopy = /** @this {any} */ function (asCitations) {
 				// What upstream reads, at call top, through `this`.
 				calls.push({
 					sel: this.getSelectedItems(true),

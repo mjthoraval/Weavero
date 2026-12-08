@@ -1,0 +1,1 @@
+I want a new menu button in the notes pane's toolbar (the notes list beside the reader): a funnel that opens a menu to filter the notes by tag. Before any code, tell me exactly how the button should look and read: icon, size, markers, states, wording, and how you will check it before handing it over.

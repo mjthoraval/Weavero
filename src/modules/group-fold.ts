@@ -84,6 +84,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap, wvWrapSettle } from "../lib/wrap";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvMainWins, wvLibraryViews } from "../lib/windows";
+import { wvTimeout, wvClearTimeout } from "../lib/timers";
 
 declare const Zotero: any;
 
@@ -93,8 +94,41 @@ const GF_PREF = "weavero.groupLibrariesCollapsed";
 // "refresh": 1.2.1-grpfold.1 / .2's layer, taken off too. "selectItems", "selectCollection",
 // "selectSearch", "selectTrash": the collections funnel's navigation layers, laid with these
 // (coll-funnel.ts _wvCfNavEnter, _wvCfRevealFor; second review 2026-11-28).
+// "_expandToID": the feed rows under a closed Feeds row (_wvGfOpenFeedsFor; Zotero 11 only, 10.0.9
+// has no such member: 2026-12-07).
 const GF_CLASS_MEMBERS = ["_refreshRowMap", "refresh", "selectLibrary", "expandToCollection", "expandLibrary", "notify",
-    "selectItems", "selectCollection", "selectSearch", "selectTrash"];
+    "selectItems", "selectCollection", "selectSearch", "selectTrash", "setFilter", "_expandToID"];
+// Zotero's Feeds row (collectionTree.jsx refresh: `new CollectionTreeRow(this, 'feeds', ...)`, id "F1").
+const GF_FEEDS_ROW = "F1";
+
+/** The part of Zotero's CollectionTree that _wvGfOpenFeedsFor reads (2026-12-07). */
+interface WvGfFeedsTree {
+    _rowMap?: Record<string, number | undefined>;
+    _rows?: unknown[];
+    isContainerOpen(index: number): boolean;
+    toggleOpenState(index: number): unknown;
+    _includedInTree?(obj: unknown): boolean;
+}
+
+/** The live plugin's Feeds-row opener, as the class layers call it. */
+interface WvGfFeedsOpener {
+    _wvGfOpenFeedsFor?(cv: unknown, libraryID: unknown): Promise<void>;
+}
+
+/** A library as Zotero.Libraries.get answers it (a Feed is one, libraryType "feed"). */
+interface WvGfLibrary {
+    libraryID: number;
+    libraryType?: string;
+}
+
+/** A caught error's text for the debug log: its message (duck-typed: an error from another global
+ *  fails `instanceof Error`), else "?". */
+function gfErrText(e: unknown): string {
+    try {
+        const m = e && typeof e === "object" ? (e as { message?: unknown }).message : e;
+        return typeof m === "string" || typeof m === "number" ? String(m) : "?";
+    } catch (x) { return "?"; }
+}
 // toggleOpenState is a class field: each tree's own property.
 const GF_TREE_MEMBERS = ["toggleOpenState"];
 
@@ -122,6 +156,153 @@ interface WvGfState {
 
 // Per tree, keyed by the tree (window-wiring.spec.js records expandos).
 const WV_GF: WeakMap<any, WvGfState> = new WeakMap();
+
+// _wvGfReloadKeep: the reloads running on a tree's selection now, each told of a row selected
+// meanwhile, through one layer on that selection's select / toggleSelect while any runs.
+const GF_KEEP_LAYER = "grpfold-keep";
+const GF_KEEP_MEMBERS = ["select", "toggleSelect"];
+const GF_SEL_WATCH: WeakMap<object, Set<() => void>> = new WeakMap();
+// _wvGfReloadKeep: how many reloads run on a tree's selection now (the last one lets its select
+// events through again).
+const GF_RELOADS: WeakMap<object, number> = new WeakMap();
+/** The select waits after a release (_wvGfReleaseSelectWait), counted for _wvGfSelWaitStats. */
+const GF_SEL_WAIT = { waits: 0, capped: 0, maxMs: 0 };
+
+// Zotero's own operations on a tree that release its select events at their end and wait
+// for the event of that release, per tree: how many run, and a release of Weavero's held
+// back meanwhile (_wvGfReleaseSelect). Zotero's setFilter and notify suppress the events
+// (refresh() leaves them suppressed), work across awaits, then register `waitForSelect()`
+// and set `selectEventsSuppressed = false` -- whose setter fires the select event only when
+// the flag CHANGES (virtualized-table.jsx). A Weavero reload that had suppressed the events
+// itself (the owner pattern of _wvGfReloadKeep, coll-funnel.ts _wvCfReloadKeep, pane.ts
+// _wvHidRefreshWin) and released them inside that window -- its select event already
+// emitted when Zotero registers its wait -- left Zotero's release a no-op: no event, and its
+// promise waits for the tree's NEXT select event (a click, any later flip of the flag); a
+// waiting notify holds the Notifier's trigger and whatever awaits it meanwhile. NOT the
+// cause of gfB1 Z11's hang (2026-12-05, coll-funnel.spec.js "AND with the collections
+// search", every later test on its "zqs"): the funnel's next reloads flipped the flag and
+// would have ended such a wait; nothing in that run resumed (review of 3c774b32, B1). The
+// spec's failure probe records what did block there.
+// The hold is BOUNDED: an operation of Zotero's running for GF_ZOP_HOLD_MS or more counts as
+// dead (one that never settles: a hang elsewhere, a setFilter whose own release was lost), and
+// a release held for it is given at that bound. Unbounded, one hung promise kept every later
+// Weavero reload's release held for good, and clicks on a collection reached the items list no
+// more (review of 7fb5ea4e, 2026-12-05). The bound assumes (not measured) that a live setFilter /
+// notify ends well within it; one that runs longer gets the release inside it, as before the hold.
+const GF_ZOP_HOLD_MS = 10000;
+
+/** The part of Zotero's CollectionTree the hold reads and writes. */
+interface WvGfTree {
+    selection: { selectEventsSuppressed: boolean };
+}
+
+/** One of Zotero's operations under way on a tree: when it started (ms). */
+interface WvGfZopOp {
+    t: number;
+}
+
+interface WvGfZop {
+    /** Zotero's operations under way on the tree. */
+    ops: Set<WvGfZopOp>;
+    /** Weavero's reloads under way on the tree that release its select events at their end
+     *  (_wvGfOwnSelect): a held release is theirs to give while one runs (gfZopPay). */
+    own: Set<WvGfZopOp>;
+    /** A release of Weavero's held back while they run. */
+    owed: boolean;
+    /** The bound's timer while a release is held (`wvTimeout`), else null. */
+    timer: unknown;
+}
+
+const WV_GF_ZOP: WeakMap<WvGfTree, WvGfZop> = new WeakMap();
+
+/** The tree's record, made on first use. */
+function gfZopOf(cv: WvGfTree): WvGfZop {
+    let z = WV_GF_ZOP.get(cv);
+    if (!z) { z = { ops: new Set(), own: new Set(), owed: false, timer: null }; WV_GF_ZOP.set(cv, z); }
+    return z;
+}
+
+/** The start of the newest token of `set` still inside the bound, -1 when none is. */
+function gfZopNewestLive(set: Set<WvGfZopOp>, now: number): number {
+    let newest = -1;
+    for (const op of set) if (now - op.t < GF_ZOP_HOLD_MS && op.t > newest) newest = op.t;
+    return newest;
+}
+
+/** The record dropped once nothing runs and nothing is owed; tokens past the bound pruned. */
+function gfZopTidy(cv: WvGfTree, z: WvGfZop) {
+    const now = Date.now();
+    for (const op of z.own) if (now - op.t >= GF_ZOP_HOLD_MS) z.own.delete(op);
+    if (z.ops.size || z.own.size || z.owed) return;
+    wvClearTimeout(z.timer);
+    z.timer = null;
+    if (WV_GF_ZOP.get(cv) === z) WV_GF_ZOP.delete(cv);
+}
+
+/** Weavero's held-back release given: the events back on if they are still suppressed (Zotero's
+ *  own release went first otherwise) -- unless another reload of Weavero's has started on the
+ *  tree since: the suppression is then that reload's, mid-rebuild, and its own release is the
+ *  one to give (review of 3c774b32, S3, 2026-12-05: setFilter's tail ran, a new reload
+ *  suppressed, and the old debt released the events under it -- its restoreSelection ran with
+ *  the events live, the items list saw the rows in between). */
+function gfZopPay(cv: WvGfTree, z: WvGfZop) {
+    z.owed = false;
+    wvClearTimeout(z.timer);
+    z.timer = null;
+    if (gfZopNewestLive(z.own, Date.now()) >= 0) return;
+    if (cv.selection && cv.selection.selectEventsSuppressed) cv.selection.selectEventsSuppressed = false;
+}
+
+/** The start of the newest token still inside the bound, Zotero's operations and Weavero's
+ *  reloads together: what a held release waits for. -1 when none is. */
+function gfZopNewestHolder(z: WvGfZop, now: number): number {
+    return Math.max(gfZopNewestLive(z.ops, now), gfZopNewestLive(z.own, now));
+}
+
+/** The bound of a held release: when the newest holder still inside it -- one of Zotero's
+ *  operations, or another reload of Weavero's (_wvGfReleaseSelect: the last one releases) --
+ *  passes GF_ZOP_HOLD_MS, the release is given and the holders it waited for are dropped as
+ *  dead. Armed only while a release is owed, so it outlives a disable by GF_ZOP_HOLD_MS at most
+ *  and only flips Zotero's own flag (the give-back of the hold, not a Weavero action). */
+function gfZopArm(cv: WvGfTree, z: WvGfZop) {
+    if (z.timer != null) return;
+    const newest = gfZopNewestHolder(z, Date.now());
+    if (newest < 0) return;
+    z.timer = wvTimeout(() => {
+        try {
+            z.timer = null;
+            if (!z.owed) return;
+            if (gfZopNewestHolder(z, Date.now()) >= 0) { gfZopArm(cv, z); return; }
+            Zotero.debug("[Weavero] group fold: Zotero's setFilter / notify, or a reload of Weavero's, still running on a tree after " + GF_ZOP_HOLD_MS + " ms: the held release given");
+            z.ops.clear();
+            z.own.clear();
+            gfZopPay(cv, z);
+            gfZopTidy(cv, z);
+        } catch (e) {}
+    }, Math.max(50, newest + GF_ZOP_HOLD_MS - Date.now()));
+}
+
+/** One of Zotero's operations on `cv` starts: its token, for gfZopLeave. */
+function gfZopEnter(cv: WvGfTree): WvGfZopOp | null {
+    try {
+        const op = { t: Date.now() };
+        gfZopOf(cv).ops.add(op);
+        return op;
+    } catch (e) { return null; }
+}
+
+/** One of Zotero's operations on `cv` ended: once none inside the bound runs, Weavero's
+ *  held-back release is given -- unless a reload of Weavero's still runs: its own release,
+ *  the last, gives it (_wvGfReleaseSelect), and the debt stays owed under the bound until then. */
+function gfZopLeave(cv: WvGfTree, op: WvGfZopOp | null) {
+    try {
+        const z = WV_GF_ZOP.get(cv);
+        if (!z) return;
+        if (op) z.ops.delete(op);
+        if (z.owed && gfZopNewestHolder(z, Date.now()) < 0) gfZopPay(cv, z);
+        gfZopTidy(cv, z);
+    } catch (e) {}
+}
 
 class _GroupFoldMixin {
     // ---- what folds ----
@@ -438,6 +619,72 @@ class _GroupFoldMixin {
         } catch (e) { Zotero.debug("[Weavero] group fold: toggle err: " + e); }
     }
 
+    /** The line folded (`folded` true) or open, explicitly -- never a toggle: nothing done when it
+     *  is already so. For the left pane's Show Only / Show All Sections (left-pane-toolbar-D plan
+     *  §6, 2026-12-07), where a toggle would open a line the user had folded. `persist`: write the
+     *  remembered state, as the user's toggle does. True when the line ends in the wanted state;
+     *  false on a refusal, logged: no line (no group shown), not foldable here (a collections search
+     *  under way, Extras off, a tree not taken over yet: _wvGfIsFoldHeader), or no row outside the
+     *  groups to take the selection (_wvGfCanCollapseAt). Waits for an unfold in flight. */
+    async _wvGfSetFolded(cv: unknown, folded: boolean, persist: boolean): Promise<boolean> {
+        try {
+            const st = this._wvGfStateOf(cv);
+            if (!st) { Zotero.debug("[Weavero] group fold: set " + folded + " refused: tree not taken over"); return false; }
+            if (st.busy !== null) { try { await st.busy; } catch (e) {} }
+            const h = this._wvGfHeaderIndex(cv);
+            if (h < 0) { Zotero.debug("[Weavero] group fold: set " + folded + " refused: no Group Libraries line"); return false; }
+            // Open and meant to stay open: true before the foldability test, which answers false for
+            // an open line with no row outside the groups (and with Extras off, where the line is
+            // Zotero's, always open). Not while a collections search shows the groups of a folded
+            // line (`collapsed` kept): that fold returns when the search clears, so it is refused.
+            if (!folded && this._wvGfBlockEnd(cv, h) > h + 1 && !st.collapsed) return true;
+            if (!this._wvGfIsFoldHeader(cv, h)) {
+                Zotero.debug("[Weavero] group fold: set " + folded + " refused: the line does not fold here (collections search, Extras off, or no row outside the groups)");
+                return false;
+            }
+            const open = this._wvGfBlockEnd(cv, h) > h + 1;
+            if (open === !folded) return true;
+            if (folded) {
+                // _wvGfIsFoldHeader asked it already for an open line; asked again so the refusal
+                // has its own reason in the log.
+                if (!this._wvGfCanCollapseAt(cv, h)) { Zotero.debug("[Weavero] group fold: set true refused: no row outside the groups to select"); return false; }
+                if (!this._wvGfFold(cv, true, true, true)) { Zotero.debug("[Weavero] group fold: set true refused: the fold found no row for the selection"); return false; }
+                st.collapsed = true;
+            }
+            else {
+                if (!(await this._wvGfUnfold(cv, true, true))) { Zotero.debug("[Weavero] group fold: set false refused: the unfold failed"); return false; }
+                st.collapsed = false;
+            }
+            if (persist) { try { Zotero.Prefs.set(GF_PREF, st.collapsed); } catch (e) {} }
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] group fold: set err: " + gfErrText(e)); return false; }
+    }
+
+    /** A feed's row is about to be looked up (selectLibrary, Zotero 11's _expandToID): open the
+     *  Feeds row first when it is closed. Zotero's selectLibrary finds only rows on screen
+     *  (collectionTree.jsx: getRowIndexByID), and no path of Zotero's opens "F1" first, so a feed
+     *  under a folded Feeds row is never selected -- startup restore, a library tab's restore, Add
+     *  Feed's select, restoreSelection (left-pane-toolbar-D plan, fact c, 2026-12-07). WV-TEMP until
+     *  upstream fixes it (register: zotero-upstream-bugs.md). Opened through Zotero's own
+     *  toggleOpenState (a toggle: tested first), which writes `sourceList.persist` as
+     *  expandToCollection does for a library. Nothing for a library that is not a feed, a feed
+     *  this tree leaves out (a hidden feed stays unreachable, as any hidden row), or a tree with no
+     *  Feeds row (Hide the Feeds section, the Feeds tab's Collections tab). */
+    async _wvGfOpenFeedsFor(cv: WvGfFeedsTree | null, libraryID: unknown): Promise<void> {
+        try {
+            if (libraryID == null || !cv || !cv._rowMap || !Array.isArray(cv._rows) || typeof cv.toggleOpenState !== "function") return;
+            const lib = (Zotero.Libraries.get(libraryID) || null) as WvGfLibrary | null;
+            if (!lib || lib.libraryType !== "feed") return;
+            const f = cv._rowMap[GF_FEEDS_ROW];
+            if (typeof f !== "number" || !cv._rows[f]) return;
+            if (cv._rowMap["L" + lib.libraryID] !== undefined) return;
+            if (cv.isContainerOpen(f)) return;
+            try { if (typeof cv._includedInTree === "function" && !cv._includedInTree(lib)) return; } catch (e) {}
+            Zotero.debug("[Weavero] group fold: feed " + lib.libraryID + " asked for under a closed Feeds row: opened first");
+            await cv.toggleOpenState(f);
+        } catch (e) { Zotero.debug("[Weavero] group fold: feeds open err: " + gfErrText(e)); }
+    }
+
     /** A group (or a row of one) is about to be selected: unfold so the
      *  selection shows. Not remembered: the user did not fold or unfold. */
     async _wvGfRevealFor(cv: any, kind: string, arg: any): Promise<void> {
@@ -549,27 +796,96 @@ class _GroupFoldMixin {
 
     /** A group deleted while its row is out of the tree: a reload, the
      *  selection kept by id (Zotero's notify would throw, see the header). */
-    async _wvGfReloadKeep(cv: any): Promise<void> {
+    async _wvGfReloadKeep(cv: any, opts?: { settleFeeds?: boolean; notify?: boolean }): Promise<void> {
+        // `settleFeeds` (the teardown): the Feeds tab's rebuild of this window's trees (feeds-tab.ts
+        // _wvFtSync, queued per window) rebuilds the rows and selects a row of its own -- one queued
+        // now lands first, so the selection read below is the one the user sees, and one queued
+        // while this reload runs is followed by the kept row again (pre-merge review d, 2026-12-06:
+        // with the Feeds tab on by default the teardown's reload ended on My Library now and then).
+        // Not from Zotero's notify (the layer below): the notifier awaits its observers in turn.
+        const ft = this as unknown as { _wvFtPending?: (w: unknown) => Promise<void> | null };
+        const win = (() => { try { return opts && opts.settleFeeds && cv.domEl ? cv.domEl.ownerDocument.defaultView : null; } catch (e) { return null; } })();
+        const pending = () => { try { return win && typeof ft._wvFtPending === "function" ? ft._wvFtPending(win) : null; } catch (e) { return null; } };
+        try { const j = pending(); if (j !== null) await j; } catch (e) {}
         const sel = cv.selection;
-        let ids: string[] = [];
-        let focusedID: string | null = null;
+        // The selection by row id, read against the rows the tree holds at that moment.
+        const read = (): { ids: string[]; focusedID: string | null } => {
+            const out: { ids: string[]; focusedID: string | null } = { ids: [], focusedID: null };
+            try {
+                out.ids = Array.from((sel.selected || []) as Iterable<number>).map((i) => { const r = cv.getRow(i); return r && r.id; }).filter(Boolean);
+                const fr = cv.getRow(sel.focused);
+                out.focusedID = fr && fr !== cv._hiddenFocusedRow ? fr.id : null;
+            } catch (e) {}
+            return out;
+        };
+        let { ids, focusedID } = read();
+        // A row selected while the refresh below runs (a click, a navigation's selectByID, another
+        // reload's restore) is newer than the selection read here: that one is kept. Pre-merge review
+        // d, 2026-12-06: a reload queued by the saved-search folders (search-folders.ts _wvSfReload)
+        // read My Library, a collection was selected during its refresh, and its restore put My
+        // Library back 50-100 ms later (Zotero 10 through selectByID, Zotero 11 through
+        // restoreSelection; group-libraries-fold.spec.js's teardown test, 2 runs of 4).
+        let late: { ids: string[]; focusedID: string | null } | null = null;
+        const onSel = () => { late = read(); };
+        const watch = (on: boolean) => {
+            try {
+                let set = GF_SEL_WATCH.get(sel);
+                if (on) {
+                    if (!set) { set = new Set(); GF_SEL_WATCH.set(sel, set); }
+                    set.add(onSel);
+                    const tag = (this as unknown as { _wvWireTag(): string })._wvWireTag();
+                    for (const m of GF_KEEP_MEMBERS) {
+                        wvWrap(sel, m, GF_KEEP_LAYER, tag, (orig: (...a: unknown[]) => unknown) => function (this: object, ...args: unknown[]): unknown {
+                            const r = orig.apply(this, args);
+                            try { const s = GF_SEL_WATCH.get(this); if (s) for (const f of Array.from(s)) f(); } catch (e) {}
+                            return r;
+                        });
+                    }
+                }
+                else if (set) {
+                    set.delete(onSel);
+                    if (!set.size) {
+                        GF_SEL_WATCH.delete(sel);
+                        for (const m of GF_KEEP_MEMBERS) wvUnwrap(sel, m, GF_KEEP_LAYER);
+                    }
+                }
+            } catch (e) {}
+        };
+        const jobBefore = pending();
+        // Select events held while the tree is rebuilt; the LAST of this tree's reloads to end lets
+        // them through again. Zotero's refresh ends with them held (collectionTree.jsx refresh:
+        // "selectEventsSuppressed = true"; its callers let them go), so a reload that found them
+        // held by another one, and let that one let them go, left them held if it refreshed after
+        // the other had ended -- the likely cause of "the last group leaving ... the tree hears
+        // selections" (4 runs of 8 on 2704abb7, ★ Weavero 2's mjt runs; not seen at the source).
+        GF_RELOADS.set(sel, (GF_RELOADS.get(sel) || 0) + 1);
+        // Registered as a reload of Weavero's while it runs (gatefix123, review of 3c774b32, S3): a
+        // release held for an earlier reload is not paid under it -- its own is the one given.
+        const own = this._wvGfOwnSelect(cv);
+        sel.selectEventsSuppressed = true;
         try {
-            ids = Array.from((sel.selected || []) as Iterable<number>).map((i) => { const r = cv.getRow(i); return r && r.id; }).filter(Boolean);
-            const fr = cv.getRow(sel.focused);
-            focusedID = fr ? fr.id : null;
-        } catch (e) {}
-        const owner = !sel.selectEventsSuppressed;
-        if (owner) sel.selectEventsSuppressed = true;
-        try {
-            await cv.refresh();
+            watch(true);
+            try { await cv.refresh(); }
+            finally { watch(false); }
+            const newer = late as { ids: string[]; focusedID: string | null } | null;
+            if (newer !== null && newer.ids.length) {
+                Zotero.debug("[Weavero] group fold: reload keeps the row selected meanwhile (" + (newer.focusedID || "?") + ", not " + (focusedID || "none") + ")");
+                ids = newer.ids;
+                focusedID = newer.focusedID;
+            }
             let ok: any = false;
             if (typeof cv.restoreSelection === "function" && ids.length) {
                 try { ok = await cv.restoreSelection(ids, { focusedID }); } catch (e) {}
             }
-            else if (focusedID && cv.getRowIndexByID(focusedID) !== false) {
+            // Zotero 10 has no restoreSelection (zotero#6035, Zotero 11), and getRowIndexByID sees
+            // shown rows only: selectByID expands to the row (src-ts-windows.md, getRowIndexByID).
+            if (!ok && focusedID) {
                 try { ok = await cv.selectByID(focusedID, false); } catch (e) {}
             }
-            if (!ok) { try { ok = await cv.selectLibrary(Zotero.Libraries.userLibraryID); } catch (e) {} }
+            if (!ok) {
+                Zotero.debug("[Weavero] group fold: reload kept no selection (" + (focusedID || "none") + "): My Library");
+                try { ok = await cv.selectLibrary(Zotero.Libraries.userLibraryID); } catch (e) {}
+            }
             if (!ok) {
                 for (let i = 0; i < cv._rows.length; i++) { if (cv.isSelectable(i)) { cv.selection.select(i); break; } }
             }
@@ -577,7 +893,139 @@ class _GroupFoldMixin {
             try { if (typeof cv.forceUpdate === "function") cv.forceUpdate(); } catch (e) {}
         }
         catch (e) { Zotero.debug("[Weavero] group fold: reload err: " + e); }
-        finally { if (owner) sel.selectEventsSuppressed = false; }
+        // In place of Zotero's notify (`opts.notify`): the select its release fires is waited for, as
+        // that notify does (collectionTree.jsx, the end of notify: waitForSelect, then the release;
+        // _wvGfReleaseSelectWait).
+        let wait = false;
+        try {
+            const n = (GF_RELOADS.get(sel) || 1) - 1;
+            if (n > 0) {
+                GF_RELOADS.set(sel, n);
+                // Not the last: no release, its token only goes (the last one's release is given).
+                try { const z = WV_GF_ZOP.get(cv); if (z && own) { z.own.delete(own); gfZopTidy(cv, z); } } catch (e) {}
+            }
+            else {
+                GF_RELOADS.delete(sel);
+                // The release goes through the hold: held while one of Zotero's own setFilter /
+                // notify runs on the tree, so that Zotero's release is the one that fires.
+                if (opts && opts.notify) wait = true;
+                else this._wvGfReleaseSelect(cv, own);
+            }
+        }
+        catch (e) {}
+        if (wait) await this._wvGfReleaseSelectWait(cv, own, "notify reload");
+        // A Feeds tab rebuild queued while this one ran selected after it: the kept row again.
+        try {
+            const j = pending();
+            if (j !== null && j !== jobBefore && focusedID) {
+                await j;
+                const fr = cv.getRow(cv.selection.focused);
+                if (!fr || fr.id !== focusedID) await cv.selectByID(focusedID, false);
+            }
+        } catch (e) {}
+    }
+
+    /** The select waits after a release so far (_wvGfReleaseSelectWait): how many, how many
+     *  reached the cap, the longest in ms. For the suite and a probe. */
+    _wvGfSelWaitStats(): { waits: number; capped: number; maxMs: number } {
+        return { waits: GF_SEL_WAIT.waits, capped: GF_SEL_WAIT.capped, maxMs: GF_SEL_WAIT.maxMs };
+    }
+
+    /** How many of _wvGfReloadKeep's reloads run on tree `cv` now (the suite's messages). */
+    _wvGfReloadsRunning(cv: { selection?: object } | null): number {
+        try { return (cv && cv.selection && GF_RELOADS.get(cv.selection)) || 0; } catch (e) { return 0; }
+    }
+
+    /** A reload of Weavero's that will release tree `cv`'s select events at its end starts:
+     *  its token, handed back to _wvGfReleaseSelect. While it runs, a release held for an
+     *  earlier reload is not given (gfZopPay): the suppression is this one's. Bounded as
+     *  Zotero's operations (GF_ZOP_HOLD_MS): a reload that never ends stops counting. */
+    _wvGfOwnSelect(cv: WvGfTree): WvGfZopOp | null {
+        try {
+            const op = { t: Date.now() };
+            gfZopOf(cv).own.add(op);
+            return op;
+        } catch (e) { return null; }
+    }
+
+    /** The end of a Weavero reload of tree `cv` that suppressed its select events: released
+     *  now -- or held while another holder runs on the tree, and given by the last of them:
+     *  another reload of Weavero's (its own release, here), or one of Zotero's own setFilter /
+     *  notify (so that its release is the one that fires, WV_GF_ZOP). At most GF_ZOP_HOLD_MS
+     *  after the newest holder started (gfZopArm). Every reload of Weavero's that re-enables
+     *  the events after an await goes through here, with the token _wvGfOwnSelect gave it.
+     *  "The last holder releases" (review of the dev.124 merge, 347a5769, 2026-12-06): the
+     *  first of two overlapping reloads released the events directly while the other was
+     *  mid-rebuild (its restoreSelection with the events live), and a funnel reload that found
+     *  them held took no token, refreshed after the other's release -- Zotero's refresh leaves
+     *  them suppressed -- and left them so: clicks on a collection no longer reached the items
+     *  list. Guard: coll-funnel.spec.js "overlapping fold and funnel reloads". */
+    _wvGfReleaseSelect(cv: WvGfTree, own?: WvGfZopOp | null) {
+        try {
+            const z = WV_GF_ZOP.get(cv);
+            if (z && own) z.own.delete(own);
+            if (z && gfZopNewestHolder(z, Date.now()) >= 0) { z.owed = true; gfZopArm(cv, z); return; }
+            if (z) {
+                // The last holder: a debt held for an earlier one is this release too.
+                z.owed = false;
+                wvClearTimeout(z.timer);
+                z.timer = null;
+                gfZopTidy(cv, z);
+            }
+            cv.selection.selectEventsSuppressed = false;
+        } catch (e) {}
+    }
+
+    /** _wvGfReleaseSelect, then the select that release fires, waited for -- as Zotero's own
+     *  selectWait and notify do (collectionTree.jsx: waitForSelect armed, the events released,
+     *  the promise awaited). The select runs the pane's onCollectionSelected to its end, the items
+     *  view's load of the new row included (libraryTree.js _onSelectionChange): a caller that goes
+     *  on before it leaves that load in flight. The Feeds tab's reload (_wvFtReload) returned with
+     *  the items view still loading the feed it had selected; the feed erased at once, the load
+     *  ended behind the erase's transaction on a disabled feed -- itemSelected, "Feed N has been
+     *  disabled", Zotero.crash() (2026-12-07; guard test/feeds-tab-last-feed.spec.js). And a
+     *  reload in place of Zotero's notify let the notifier's next observer meet the items view on
+     *  a row that is gone. No wait when the release is held for one of Zotero's own operations
+     *  (its release fires then, and it waits); bounded by GF_ZOP_HOLD_MS, a give-up counted
+     *  (_wvGfSelWaitStats) and logged. */
+    async _wvGfReleaseSelectWait(cv: WvGfTree, own: WvGfZopOp | null | undefined, why: string): Promise<void> {
+        let selWait: Promise<unknown> | null = null;
+        try {
+            const c = cv as unknown as { waitForSelect?: () => Promise<unknown> };
+            if (cv.selection && cv.selection.selectEventsSuppressed && typeof c.waitForSelect === "function") selWait = c.waitForSelect();
+        }
+        catch (e) { selWait = null; }
+        this._wvGfReleaseSelect(cv, own);
+        try { if (cv.selection && cv.selection.selectEventsSuppressed) selWait = null; } catch (e) { selWait = null; }
+        if (selWait === null) return;
+        let t: unknown = null;
+        const t0 = Date.now();
+        const cap = { hit: false };
+        try { await Promise.race([selWait, new Promise<void>((res) => { t = wvTimeout(() => { cap.hit = true; res(); }, GF_ZOP_HOLD_MS); })]); }
+        catch (e) {}
+        finally { wvClearTimeout(t); }
+        const ms = Date.now() - t0;
+        GF_SEL_WAIT.waits++;
+        if (ms > GF_SEL_WAIT.maxMs) GF_SEL_WAIT.maxMs = ms;
+        if (cap.hit) {
+            GF_SEL_WAIT.capped++;
+            Zotero.debug("[Weavero] group fold: no select " + GF_ZOP_HOLD_MS + " ms after a " + why + "'s release: the wait gave up");
+        }
+    }
+
+    /** What the hold holds on tree `cv`, for a failure's message (coll-funnel.spec.js): Zotero's
+     *  operations under way (inside the bound, and past it), Weavero's reloads under way, a
+     *  release owed, its timer armed. */
+    _wvGfZopDiag(cv: WvGfTree): { ops: number; deadOps: number; own: number; owed: boolean; timer: boolean } | null {
+        try {
+            const z = WV_GF_ZOP.get(cv);
+            if (!z) return null;
+            const now = Date.now();
+            let live = 0, own = 0;
+            for (const op of z.ops) if (now - op.t < GF_ZOP_HOLD_MS) live++;
+            for (const op of z.own) if (now - op.t < GF_ZOP_HOLD_MS) own++;
+            return { ops: live, deadOps: z.ops.size - live, own, owed: z.owed, timer: z.timer != null };
+        } catch (e) { return null; }
     }
 
     /** The library row an added / modified collection or search goes under is
@@ -588,6 +1036,22 @@ class _GroupFoldMixin {
             if (!o || o.libraryID == null) return true;
             return cv._rowMap["L" + o.libraryID] !== undefined;
         } catch (e) { return true; }
+    }
+
+    /** A feed deleted whose row Zotero's notify would read out of the tree, or the last one
+     *  where the Feeds row has no separator before it (Zotero removes the row before it):
+     *  collectionTree.jsx notify, `getLevel(undefined)` / `_removeRow(-1)`. TRIAL (feeds tab,
+     *  1.3.0-lefttabs.4). */
+    _wvGfFeedRowMissing(cv: { _rowMap: Record<string, number | undefined> }, ids: Array<number | string>, extraData: Record<string, { libraryID?: number } | undefined> | null): boolean {
+        try {
+            const missing = ids.some((id) => {
+                const lib = extraData && extraData[String(id)] && extraData[String(id)]!.libraryID;
+                return lib != null && cv._rowMap["L" + lib] === undefined;
+            });
+            if (missing) return true;
+            const f1 = cv._rowMap["F1"];
+            return !Zotero.Feeds.haveFeeds() && (f1 === undefined || f1 === 0);
+        } catch (e) { return false; }
     }
 
     _wvGfGroupRowMissing(cv: any, ids: any[], extraData: any): boolean {
@@ -632,6 +1096,12 @@ class _GroupFoldMixin {
         });
         const reveal = (member: string, kind: string) => wvWrap(proto, member, GF_LAYER, tag, (orig: any) => async function (this: any) {
             try { const p: any = wvLivePlugin(); if (p) await p._wvGfRevealFor(this, kind, arguments[0]); } catch (e) {}
+            // A feed under a closed Feeds row: "F1" opened BEFORE the original looks the row up,
+            // so the funnel's fallback below never reads that miss as a library left out
+            // (_wvGfOpenFeedsFor, 2026-12-07). Zotero 10 and 11: selectByID("L...") comes here.
+            if (kind === "library") {
+                try { const p = wvLivePlugin() as WvGfFeedsOpener | null; if (p && typeof p._wvGfOpenFeedsFor === "function") await p._wvGfOpenFeedsFor(this, arguments[0]); } catch (e) {}
+            }
             const r = await orig.apply(this, arguments);
             // A library the collections funnel left out of this tree, asked for by a navigation
             // (zotero://select links and Show Item in Library come through selectItems, below):
@@ -645,11 +1115,32 @@ class _GroupFoldMixin {
         reveal("selectLibrary", "library");
         reveal("expandToCollection", "collection");
         reveal("expandLibrary", "libraries");
+        // Zotero 11's _expandToID (restoreSelection, selectByID for every id but "L") answers
+        // `getRowIndexByID` for an "L" id without expanding anything: a feed under a closed Feeds
+        // row read as absent (restoreSelection after a reload, a library tab's restore). Zotero
+        // 10.0.9 has no such member: wvWrap leaves it (2026-12-07, mirror tags 10.0.9 / main).
+        if (typeof proto._expandToID === "function") {
+            wvWrap(proto, "_expandToID", GF_LAYER, tag, (orig: (...a: unknown[]) => unknown) => async function (this: unknown, ...args: unknown[]): Promise<unknown> {
+                try {
+                    const id = args[0];
+                    const s = typeof id === "string" || typeof id === "number" ? String(id) : "";
+                    if (s[0] === "L") {
+                        const p = wvLivePlugin() as WvGfFeedsOpener | null;
+                        if (p && typeof p._wvGfOpenFeedsFor === "function") await p._wvGfOpenFeedsFor(this, parseInt(s.slice(1), 10));
+                    }
+                } catch (e) {}
+                return orig.apply(this, args);
+            });
+        }
         // Zotero's selectItems -- a zotero://select link to an item, Show Item in Library, a new
         // item shown: the navigation during which the funnel shows a library it left out
         // (coll-funnel.ts _wvCfNavEnter; second review 2026-11-28, 1).
         wvWrap(proto, "selectItems", GF_LAYER, tag, (orig: any) => async function (this: any, itemIDs: any) {
             let leave: any = null;
+            // TRIAL (feeds tab, 1.3.0-lefttabs.4): a user jump to items of the other tab -- Show in
+            // Library from a feed item, Show in Feed, a link -- switches the column's tab first
+            // (feeds-tab.ts). The tab comes from the items' library.
+            try { const p0 = wvLivePlugin(); if (p0 && typeof p0._wvFtBeforeSelectItems === "function") await p0._wvFtBeforeSelectItems(this, itemIDs); } catch (e) {}
             try {
                 const p: any = wvLivePlugin();
                 if (p && typeof p._wvCfNavEnter === "function") leave = p._wvCfNavEnter(this, p._wvCfItemLibs(itemIDs));
@@ -663,6 +1154,12 @@ class _GroupFoldMixin {
         // bookmark clicks -- that the collections funnel left out: shown while it is selected
         // (coll-funnel.ts _wvCfRevealFor; second review 2026-11-28, 3, 4, 6, 7).
         const navTo = (member: string, kind: string) => wvWrap(proto, member, GF_LAYER, tag, (orig: any) => async function (this: any) {
+            // TRIAL (feeds tab, 1.3.0-lefttabs.4): a collection or saved search asked for from the
+            // Feeds tab -- the Collections tab first (feeds-tab.ts). The Trash comes from
+            // selectItems, which switched already.
+            if (kind === "collection" || kind === "search") {
+                try { const p0 = wvLivePlugin(); if (p0 && typeof p0._wvFtBeforeNav === "function") await p0._wvFtBeforeNav(this); } catch (e) {}
+            }
             const r = await orig.apply(this, arguments);
             if (r === false) {
                 try { const p: any = wvLivePlugin(); if (p && typeof p._wvCfRevealFor === "function") return await p._wvCfRevealFor(this, kind, arguments[0]); } catch (e) {}
@@ -692,7 +1189,7 @@ class _GroupFoldMixin {
                 if (p && st && Array.isArray(list) && list.length) {
                     if (st.collapsed) st.dirty = true;
                     if (type === "group" && action === "delete" && p._wvGfGroupRowMissing(this, list, extraData)) {
-                        return await p._wvGfReloadKeep(this);
+                        return await p._wvGfReloadKeep(this, { notify: true });
                     }
                     if ((type === "collection" || type === "search") && (action === "add" || action === "modify") && p._wvGfFilterEmpty(this)) {
                         const shown = list.filter((id: any) => p._wvGfLibraryRowShown(this, type, id));
@@ -702,8 +1199,47 @@ class _GroupFoldMixin {
                         }
                     }
                 }
+                // TRIAL (feeds tab, 1.3.0-lefttabs.4; the note's L10): the rows the column's Feeds
+                // tab leaves out (feeds-tab.ts) -- and the hidden Feeds rows of before -- on every
+                // pane tree, fold state or not, a filter text or not.
+                if (p && Array.isArray(list) && list.length && this._rowMap) {
+                    // (a)/(b) A feed deleted while its row is out (the Collections tab), or the last
+                    // feed while the Feeds row has no separator before it (the Feeds tab).
+                    if (type === "feed" && action === "delete" && p._wvGfFeedRowMissing(this, list, extraData)) return await p._wvGfReloadKeep(this, { notify: true });
+                    // (d) A group deleted while its row is out (the Feeds tab).
+                    if (type === "group" && action === "delete" && p._wvGfGroupRowMissing(this, list, extraData)) return await p._wvGfReloadKeep(this, { notify: true });
+                    // (c) A collection or saved search added, changed or restored for a library whose
+                    // row is out (the Feeds tab).
+                    if ((type === "collection" || type === "search") && (action === "add" || action === "modify")) {
+                        const shown = list.filter((id: unknown) => p._wvGfLibraryRowShown(this, type, id));
+                        if (shown.length !== list.length) {
+                            // A filter text: its matches may bring a library row in -- rebuilt.
+                            if (!p._wvGfFilterEmpty(this)) return await p._wvGfReloadKeep(this, { notify: true });
+                            if (!shown.length) return;
+                            list = shown;
+                        }
+                    }
+                    // A feed added alone, which Zotero selects in the active window's tree
+                    // (collectionTree.jsx notify): that window on its Feeds tab first.
+                    if (type === "feed" && action === "add" && list.length === 1 && typeof p._wvFtEnsureTab === "function") {
+                        const skip = !!(extraData && extraData[list[0]] && extraData[list[0]].skipSelect);
+                        const ZP = typeof Zotero.getActiveZoteroPane === "function" ? Zotero.getActiveZoteroPane() : null;
+                        if (!skip && ZP && ZP.collectionsView === this && this.domEl) await p._wvFtEnsureTab(this, "feeds", { skip: this });
+                    }
+                }
             } catch (e) {}
-            return list === ids ? orig.apply(this, arguments) : orig.call(this, action, type, list, ...rest);
+            // Zotero's notify counted while it runs (WV_GF_ZOP): it releases the select events
+            // at its end and waits for that event.
+            const zop = gfZopEnter(this);
+            try { return await (list === ids ? orig.apply(this, arguments) : orig.call(this, action, type, list, ...rest)); }
+            finally { gfZopLeave(this, zop); }
+        });
+        // Zotero's collections search (libraryView's input handler, Weavero's "Filter
+        // collections" box): counted while it runs, as notify (WV_GF_ZOP).
+        wvWrap(proto, "setFilter", GF_LAYER, tag, (orig) => async function (this: WvGfTree) {
+            const zop = gfZopEnter(this);
+            try { return await orig.apply(this, arguments); }
+            finally { gfZopLeave(this, zop); }
         });
     }
 
@@ -888,7 +1424,7 @@ class _GroupFoldMixin {
                     cv._rows[h].isOpen = false;
                     if (cv.tree) cv.tree.invalidate();
                     this._wvGfClearAria(cv);
-                    if (!whole || (st && st.dirty)) jobs.push(this._wvGfReloadKeep(cv).then(() => this._wvGfClearAria(cv)));
+                    if (!whole || (st && st.dirty)) jobs.push(this._wvGfReloadKeep(cv, { settleFeeds: true }).then(() => this._wvGfClearAria(cv)));
                 } catch (e) { Zotero.debug("[Weavero] group fold: teardown err: " + e); }
             }
         }

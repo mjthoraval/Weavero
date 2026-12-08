@@ -5,13 +5,10 @@ paths:
 
 # TypeScript source rules: index
 
-The rules for `src/**/*.ts` were this one file until 2026-11-25. At 66,000
-characters it was past what Claude Code loads of a single file (about
-40,000 characters on 200K-context sessions, per its docs), so its end was
-lost there. The text is now four files with the same `paths:`, all loaded
-together, unchanged and in the same order:
+The rules for `src/**/*.ts` are four files with the same `paths:`, all
+loaded together, each small enough to load whole, in this order:
 
-- [src-ts-core.md](src-ts-core.md) -- After every Edit/Write; Naming is
+- [src-ts-core.md](src-ts-core.md) -- After editing; No new any; Naming is
   namespacing; Structure (one URL rule, one undo rule); Survival rules,
   first part: defensive boundaries, the live plugin at event time, objects
   handed to the reader, a reader event's `doc`, window drag areas,
@@ -26,7 +23,8 @@ together, unchanged and in the same order:
 - [src-ts-dom.md](src-ts-dom.md) -- Survival rules, continued: padding
   between tabs, native class names inside Weavero containers, DOM reads
   before writes, tab-bar drags, window-level drag handlers, background
-  layers, window geometry across monitors, `winOf(node)`, `el.hidden`,
+  layers, window geometry across monitors, `display: none` and a scroll
+  (Zotero's virtualized tables), `winOf(node)`, `el.hidden`,
   boolean XUL attributes, reader plugin-menu items, menu icons on Zotero
   11, search inputs, Zotero 9 selection APIs, `data-item-type` values,
   innerHTML SVG, items-tree column min-width.

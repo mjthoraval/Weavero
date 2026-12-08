@@ -55,6 +55,7 @@ describe("Weavero — translations: every locale file matches en-US", function (
         "weavero-refs-card-et-al": "the Latin abbreviation, written so in these languages' author lists",
         "weavero-sdt-build-size": "a size: numbers and the unit, MB or GB as German, Spanish and Chinese write them (French: Mo, Go)",
         "weavero-sdt-build-size-one": "a size: a number and the unit, MB or GB as German, Spanish and Chinese write them (French: Mo, Go)",
+        "weavero-sdt-stats-pdfs": "the file format's name (German writes PDFs too) and a count",
         "weavero-people-work-cited-tip": "a source's name (OpenAlex) and a date",
         "weavero-people-s2-tip": "a source's name (Semantic Scholar), a date and an address",
     };

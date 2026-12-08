@@ -1,0 +1,31 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/index.ts",
+    "src/bootstrap.js",
+    "src/prefs/index.ts",
+    "src/doc-layer-worker.ts",
+    "src/note-editor-inject.ts",
+    "src/features.ts",
+    "test/**/*.{js,ts}",
+    "scripts/**/*.mjs",
+    "ci/**/*.{js,mjs}",
+    "bench/**/*.js",
+    "zotero-plugin.config.ts"
+  ],
+  "project": [
+    "src/**/*.{ts,js,mjs}",
+    "test/**/*.{js,ts}",
+    "scripts/**/*.mjs",
+    "ci/**/*.{js,mjs}",
+    "bench/**/*.js"
+  ],
+  "ignore": [
+    "test/archived/**",
+    "ci/*.archived.js",
+    "ci/chai.js"
+  ],
+  "ignoreDependencies": [
+    "prosemirror-model"
+  ]
+}

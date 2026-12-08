@@ -123,6 +123,32 @@ function fnv(s: string): string {
     return h.toString(36) + ":" + s.length.toString(36);
 }
 
+/** What a notifier event takes out of the document layer (review 2026-12-02,
+ *  safety-7: nothing was ever removed): `files`, the layer files of items
+ *  ERASED (`delete` of "item": deleted for good, never a move to the trash),
+ *  each [library segment, key]; `segs`, the folders of groups left or deleted
+ *  (`delete` of "group", its ids the group ids: their segment is `g<groupID>`,
+ *  modules/doc-layer.ts _wvDlLibSeg). `segOf` answers an item's library
+ *  segment from its libraryID (null: no layer files there). Zotero's extra data
+ *  of a deleted item: { libraryID, key } (dataObject.js erase). */
+export function wvDlGone(event: string, type: string, ids: unknown[], extra: unknown, segOf: (libraryID: number) => string | null): { files: Array<[string, string]>; segs: string[] } {
+    const out: { files: Array<[string, string]>; segs: string[] } = { files: [], segs: [] };
+    if (event !== "delete") return out;
+    const ex = (extra && typeof extra === "object" ? extra : {}) as Record<string, { libraryID?: unknown; key?: unknown } | undefined>;
+    if (type === "group") {
+        for (const id of ids) { const g = Number(id); if (Number.isInteger(g) && g > 0) out.segs.push("g" + g); }
+    }
+    else if (type === "item") {
+        for (const id of ids) {
+            const d = typeof id === "number" || typeof id === "string" ? ex[id] : undefined;
+            if (!d || typeof d.libraryID !== "number" || typeof d.key !== "string" || !/^[A-Z0-9]{8}$/.test(d.key)) continue;
+            const seg = segOf(d.libraryID);
+            if (seg) out.files.push([seg, d.key]);
+        }
+    }
+    return out;
+}
+
 /** Each component's fingerprint from its own code's (`code[c]`, a build-time
  *  source hash; "" for a component without rules), chained through its inputs
  *  (WV_DL_DEPS): fp(c) = c + H(code(c), fp(inputs)). */

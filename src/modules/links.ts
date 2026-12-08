@@ -23,6 +23,7 @@ import { wvHtmlEl, wvPopupHost, winOf } from "../lib/dom";
 import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { wvItemsTreeEls, wvMainWins } from "../lib/windows";
 import { wvLinkGlyphUri } from "../lib/link-glyph";
+import { wvParseCollectionLink, wvCollChain, wvCollPathText, wvCollTrashed } from "../lib/coll-link";
 import { WvSectionDesc, WvLkRow, WvBlEnd, wvBlCardFoot, wvBlBodyRegister, wvBlBodyForget, wvBlCardHide, wvBlCardHost, wvBlHtmlToText, wvBlAttOf, wvBlAnnText, wvBlTargetHl } from "./backlinks";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import type { WvOpenWhere } from "../lib/keys";
@@ -235,6 +236,47 @@ class _LinksMixin {
         } catch (e) { return null; }
     }
 
+    /** Whether `node` has a card to show: a citation or a quote always (no
+     *  tooltip of its own to give back), a link when the index has its row
+     *  or it selects a collection that is there. A hook that takes a node
+     *  over -- and puts its address tooltip away -- asks this first, so a
+     *  link with no card keeps its tooltip (a saved search's, a library's, a
+     *  gone collection's, an address the index does not read): until
+     *  1.3.0-trial1202.15 a collection link showed nothing at all (MJT
+     *  2026-12-04, screenshot of "Collection RainDrone" in a note). */
+    _wvLkHoverHasCard(node: Element | null, srcItem: Zotero.Item | null, scope?: ParentNode): boolean {
+        try {
+            if (!this._wvLkCardOn()) return false;
+            const kind = this._wvLkHoverKind(node);
+            if (!kind) return false;
+            if (kind !== "link") return true;
+            return !!(this._wvLkHoverRow(node, srcItem, scope) || this._wvLkCollOf(node));
+        } catch (e) { return false; }
+    }
+
+    /** The collection a link node selects (lib/coll-link.ts, Zotero's own
+     *  select routes), when it is in this profile and out of the trash; null
+     *  otherwise. A collection in the trash -- itself or a parent, Zotero's
+     *  Delete Collection moves it there -- has no row a click can select, so
+     *  its link keeps the address tooltip, as a gone one does (review of
+     *  2026-12-04: `getByLibraryAndKey` returns it, and it got the card). */
+    _wvLkCollOf(node: Element | null): Zotero.Collection | null {
+        try {
+            if (!node || !node.getAttribute) return null;
+            const href = String(node.getAttribute("href") || node.getAttribute("data-wv-href") || node.getAttribute("data-href") || "");
+            const cl = wvParseCollectionLink(href);
+            if (!cl) return null;
+            // A group not in this profile: no library, no card.
+            const libID: number | false = cl.group == null ? Zotero.Libraries.userLibraryID : Zotero.Groups.getLibraryIDFromGroupID(cl.group);
+            if (!libID || !Zotero.Libraries.get(libID)) return null;
+            const coll: Zotero.Collection | false = Zotero.Collections.getByLibraryAndKey(libID, cl.key);
+            if (!coll) return null;
+            const parentOf = (c: Zotero.Collection) => (c.parentID ? Zotero.Collections.get(c.parentID) || null : null);
+            if (wvCollTrashed(coll, parentOf, (c) => !!c.deleted)) return null;
+            return coll;
+        } catch (e) { return null; }
+    }
+
     /** The card for the reference `node` stands for; true when there is
      *  one. The node carries what the card reads, as a row does. */
     _wvLkHoverCardShow(node: any, srcItem: any, scope?: any): boolean {
@@ -244,7 +286,14 @@ class _LinksMixin {
             // still holds (MJT 2026-11-03).
             if (!this._wvLkCardOn()) return false;
             const row = this._wvLkHoverRow(node, srcItem, scope);
-            if (!row) return false;
+            if (!row) {
+                // A collection link names no item, so the index has no row
+                // for it: its own card (MJT 2026-12-04).
+                const coll = this._wvLkHoverKind(node) === "link" ? this._wvLkCollOf(node) : null;
+                if (!coll) return false;
+                this._wvLkCollCardShow(node, coll);
+                return true;
+            }
             // The Item Links card, source on the left: a reference read where
             // it is written goes out from here. Only a Backlinks card is
             // mirrored (from dev.169 to 1.0.0-beta.4-dev.4 this opened that one).
@@ -266,8 +315,9 @@ class _LinksMixin {
     // item its source. Zotero rebuilds a row's cells in place on every
     // render (itemTree.jsx renderItem: `div.innerHTML = ""`), so each new
     // span is wired as it is drawn, with the rows' rest and dismissal
-    // (backlinks.ts _wvBlCardHover). Its address tooltip goes: the card says
-    // more (the tree's restore skips it, pane.ts).
+    // (backlinks.ts _wvBlCardHover). Its address tooltip goes when it has a
+    // card: the card says more (the tree's restore, pane.ts; a link with no
+    // card keeps it, MJT 2026-12-04).
 
     /** The card for a tree span, its row's item the source; true when shown.
      *  The row's index is the DISPLAYED one (virtualized-table.jsx
@@ -276,16 +326,36 @@ class _LinksMixin {
      *  window. */
     _wvTreeLkCardShow(span: any): boolean {
         try {
+            const src = this._wvTreeLkSrc(span);
+            return !!src && this._wvLkHoverCardShow(span, src.item, src.scope);
+        } catch (e) { return false; }
+    }
+
+    /** Whether a tree span has a card (`_wvLkHoverHasCard`, its row's item
+     *  the source): the tree's tooltip restore (pane.ts) takes the address
+     *  tooltip off only then, so a link with no card keeps it -- a
+     *  collection gone, a saved search, a library (MJT 2026-12-04). */
+    _wvTreeLkCardHas(span: Element): boolean {
+        try {
+            const src = this._wvTreeLkSrc(span);
+            return !!src && this._wvLkHoverHasCard(span, src.item, src.scope);
+        } catch (e) { return false; }
+    }
+
+    /** A tree span's source -- its row's note or annotation -- and the cell
+     *  its text is drawn in. */
+    _wvTreeLkSrc(span: Element): { item: Zotero.Item; scope: ParentNode } | null {
+        try {
             const row = span && span.closest && span.closest(".row");
             const m = row && /-row-(\d+)$/.exec(row.id || "");
-            if (!m) return false;
-            const win = span.ownerDocument.defaultView;
+            if (!m) return null;
+            const win = span.ownerDocument.defaultView as (Window & { ZoteroPane?: { itemsView?: { getRow(i: number): { ref?: Zotero.Item } | null } } }) | null;
             const view = win && win.ZoteroPane && win.ZoteroPane.itemsView;
-            const r: any = view && view.getRow(parseInt(m[1], 10));
+            const r = view && view.getRow(parseInt(m[1], 10));
             const item = r && r.ref;
-            if (!item || !(item.isAnnotation() || item.isNote())) return false;
-            return this._wvLkHoverCardShow(span, item, span.closest(".cell") || row);
-        } catch (e) { return false; }
+            if (!item || !(item.isAnnotation() || item.isNote())) return null;
+            return { item, scope: span.closest(".cell") || row! };
+        } catch (e) { return null; }
     }
 
     /** Whether the card opens where a reference is written -- a note's
@@ -306,7 +376,10 @@ class _LinksMixin {
                 // No expando to skip a wired span: the keyed listeners are the
                 // record, and a reloaded instance re-wires what an old one left.
                 for (const span of tree.querySelectorAll(".row .wv-url-span.wv-link-zotero") as any) {
-                    if (span.hasAttribute("title")) span.removeAttribute("title");
+                    // The address tooltip is taken off at the hover, by the
+                    // tree's restore (pane.ts), and only when the span has a
+                    // card: a link with none keeps it (MJT 2026-12-04; until
+                    // 1.3.0-trial1202.15 it went here, for every span).
                     (this as any)._wvBlCardHover(span, "lkcard", (lp: any) => lp._wvTreeLkCardShow(span));
                 }
             }
@@ -590,6 +663,77 @@ class _LinksMixin {
             wvHtmlEl(doc, "div", "wv-bl-card-foot", wvBlCardFoot(), card);
         });
     }
+
+    /** The hover card of a collection link (MJT 2026-12-04, "Card for
+     *  collections (Recommended)"): the collection's lineage as a link card
+     *  draws an item's (backlinks.ts _wvBlCardNode) -- its library on top,
+     *  each parent collection under it, the collection last, with how many
+     *  items it holds --, each line with the icon Zotero's Libraries and
+     *  Collections section gives it (librariesCollectionsBox.js _buildRow:
+     *  getCSSIcon("library" | "library-group" | "collection"), the classes
+     *  `icon icon-css icon-<name>` that Zotero's rules draw); then what a
+     *  click does. The click itself is the link's, unchanged. */
+    _wvLkCollCardShow(node: Element, coll: Zotero.Collection) {
+        const host = this as unknown as WvLkCardOpener;
+        host._wvBlCardOpen(node, (card: HTMLElement, doc: Document) => {
+            const chain = wvCollChain(coll, (c) => (c.parentID ? Zotero.Collections.get(c.parentID) || null : null));
+            const libID = coll.libraryID;
+            // The library's name as Zotero's own rows show it (`Library.name`;
+            // Zotero.Libraries.getName is deprecated, libraries.js).
+            let libName = "", group = false;
+            try {
+                const lib = Zotero.Libraries.get(libID);
+                libName = String((lib && lib.name) || "");
+                group = !!lib && lib.libraryType === "group";
+            } catch (e) {}
+            const box = wvHtmlEl(doc, "div", "wv-lk-coll", undefined, card);
+            box.setAttribute("aria-label", wvCollPathText(libName, chain.map((c) => String(c.name || ""))));
+            const line = (icon: string, name: string, depth: number, leaf: boolean) => {
+                const n = wvHtmlEl(doc, "div", "wv-bl-card-node", undefined, box);
+                n.setAttribute("data-depth", String(Math.min(depth, 3)));
+                n.setAttribute("data-kind", icon === "collection" ? "collection" : "library");
+                if (leaf) n.setAttribute("data-wv-leaf", "true");
+                // Zotero's own icon element, drawn by Zotero's rules (src-ts-dom.md,
+                // "To SHOW a Zotero icon elsewhere"); the card sizes the box.
+                wvHtmlEl(doc, "span", "icon icon-css icon-" + icon + " wv-bl-kind", undefined, n);
+                const body = wvHtmlEl(doc, "div", "wv-bl-card-node-body", undefined, n);
+                wvHtmlEl(doc, "div", "wv-bl-card-node-main", name, body);
+                return body;
+            };
+            line(group ? "library-group" : "library", libName, 0, false);
+            chain.forEach((c, i) => {
+                const body = line("collection", String(c.name || ""), i + 1, i === chain.length - 1);
+                if (i !== chain.length - 1) return;
+                const n = wvLkCollItemCount(c);
+                if (n != null) wvHtmlEl(doc, "div", "wv-bl-card-node-sub", wvStr("weavero-coll-card-items", { count: n }), body);
+            });
+            wvHtmlEl(doc, "div", "wv-bl-card-foot", wvStr("weavero-coll-card-foot"), card);
+        });
+    }
+}
+
+/** What the card opener of backlinks.ts gives this module. */
+interface WvLkCardOpener {
+    _wvBlCardOpen(row: Element, fill: (card: HTMLElement, doc: Document) => void): void;
+}
+
+/** How many items `coll` holds, as Zotero counts them for the collection's
+ *  own menu (zoteroPane.js, the collection menu's hasItems): with "Show
+ *  Items from Subcollections" on, the items of its subcollections too
+ *  (`getDescendents(false, "item", false)`, each item once), else its own
+ *  (`getChildItems(true)`); none in the trash. Null when Zotero cannot say
+ *  (its items not loaded). */
+function wvLkCollItemCount(coll: Zotero.Collection): number | null {
+    try {
+        if (Zotero.Prefs.get("recursiveCollections")) {
+            const ids = new Set<number>();
+            // Flat (`nested` false) and of the one type asked: items only,
+            // an item in two subcollections listed twice (collection.js).
+            for (const d of coll.getDescendents(false, "item", false) as Array<{ id: number }>) ids.add(d.id);
+            return ids.size;
+        }
+        return coll.getChildItems(true, false).length;
+    } catch (e) { return null; }
 }
 
 const _linksDescriptors = Object.getOwnPropertyDescriptors(_LinksMixin.prototype);

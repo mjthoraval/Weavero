@@ -1,0 +1,158 @@
+/* global describe, it, before, after, assert, Zotero, wvT, PathUtils, IOUtils */
+
+// Citing my work beside Cited by (src/modules/citing.ts, cited-by.ts `_wvCbPass`; plan
+// work/my-citations-mvp-plan-2026-12-06.md §3.4, M-g, approved by MJT 2026-12-06):
+// "new" is stamped at the end of Cited by's own pass -- no pass of its own (DEC-14
+// gentle pacing kept):
+//  - the pass end calls the diff once, never awaited, and an error there never stops
+//    Cited by's scheduling;
+//  - a citer found by a pass gets its first sighting once; an unchanged index writes nothing;
+//  - no diff before the first full pass (a half-built index would make the rest "new" later);
+//  - a reset (Remove Built Data) during the diff writes nothing;
+//  - the diff schedules no pass;
+//  - 2,000 citers: the diff's slices stay under Cited by's budget (8 ms, a step may
+//    run 7 over: cited-by.ts _wvCbPace).
+
+describe("Weavero — Citing my work: the diff at the end of Cited by's pass", function () {
+    this.timeout(180000);
+    let wv, lib, win, you, M, C1, C2, ixSaved, passedSaved, rixSaved, ix;
+    const made = [];
+    const storePath = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people.json");
+    const citingDir = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "citing");
+    const keyOf = (it) => "L" + it.libraryID + "/" + it.key;
+
+    async function mk(type, title, date) {
+        const it = new Zotero.Item(type);
+        it.setField("title", title);
+        if (date) it.setField("date", date);
+        it.setCreators([{ firstName: "A.", lastName: "Citer", creatorType: "author" }]);
+        await it.saveTx();
+        made.push(it);
+        return it;
+    }
+
+    before(async function () {
+        wv = wvT.plugin();
+        lib = wvT.lib();
+        for (const m of ["_wvCitingAfterPass", "_wvCitingStoreRead", "_wvCbPass"]) wvT.method(m);
+        win = Zotero.getMainWindow();
+        try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
+        try { await IOUtils.remove(citingDir(), { recursive: true, ignoreAbsent: true }); } catch (e) {}
+        wv._wvPeopleDB = null;
+        await wv._wvPeopleLoad();
+        M = await mk("journalArticle", "WV-CTP my paper", "2012-03-01");
+        C1 = await mk("journalArticle", "WV-CTP citer one", "2020-05-01");
+        C2 = await mk("journalArticle", "WV-CTP citer two", "2021-05-01");
+        you = await wv._wvPeopleCreate("Passtest", "Wv");
+        await wv._wvPeopleSetFlag(you.id, "self", true);
+        you.own = { add: ["item:" + M.libraryID + "/" + M.key], drop: [] };
+        await wv._wvPeopleSave([you]);
+        ixSaved = wv._wvCbIx; passedSaved = wv._wvCbPassedGen; rixSaved = wv._wvRefsIx;
+        ix = lib.wvCbIndexNew();
+        lib.wvCbPut(ix, 980001, { s: "ft:1:1", src: "ft", p: C1.id, l: C1.libraryID, g: 1, c: [[0, M.id]] });
+        wv._wvCbIx = ix;
+        wv._wvCbPassedGen = ix.gen;
+    });
+
+    after(async function () {
+        wv._wvCbIx = ixSaved; wv._wvCbPassedGen = passedSaved; wv._wvRefsIx = rixSaved;
+        try { for (const r of wv._wvPeopleAllSync().slice()) await wv._wvPeopleRemove(r.id); } catch (e) {}
+        try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
+        try { await IOUtils.remove(citingDir(), { recursive: true, ignoreAbsent: true }); } catch (e) {}
+        wv._wvPeopleDB = null;
+        for (const it of made) { try { await it.eraseTx(); } catch (e) {} }
+    });
+
+    it("the pass end calls the diff once, not awaited; an error in it leaves Cited by's schedule alone", async function () {
+        const orig = wv._wvCitingAfterPass;
+        const origSched = wv._wvCbSchedule;
+        let calls = 0, scheds = 0;
+        wv._wvCitingAfterPass = function () { calls++; return Promise.reject(new Error("citing spec: a failing diff")); };
+        // Counted, not armed: a real pass scheduled from here would run over the
+        // seeded index during the next tests.
+        wv._wvCbSchedule = function () { scheds++; };
+        // A real pass over the seeded index (the runner's PDFs: few).
+        try { await wv._wvCbPass("citing spec"); }
+        finally { wv._wvCitingAfterPass = orig; wv._wvCbSchedule = origSched; }
+        assert.strictEqual(calls, 1, "called once at the pass end");
+        assert.isAtLeast(scheds, 1, "the next pass still scheduled after the failing diff");
+        // The pass worked on the seeded index itself (_wvCbLoad hands it over) and
+        // dropped C1's record, whose attachment does not exist (green1, 2026-12-06):
+        // seed it back.
+        wv._wvCbIx = ix; wv._wvCbPassedGen = ix.gen;
+        lib.wvCbPut(ix, 980001, { s: "ft:1:1", src: "ft", p: C1.id, l: C1.libraryID, g: 1, c: [[0, M.id]] });
+    });
+
+    it("a citer found: its first sighting stamped once; an unchanged index writes nothing", async function () {
+        await wv._wvCitingAfterPass();
+        let st = await wv._wvCitingStoreRead(you.id);
+        assert.isOk(st.citers[keyOf(C1)], "C1 known");
+        const first1 = st.citers[keyOf(C1)].first;
+        const nDiffs = st.diffs.length;
+        await wv._wvCitingAfterPass();
+        st = await wv._wvCitingStoreRead(you.id);
+        assert.strictEqual(st.diffs.length, nDiffs, "the same index: no diff");
+        lib.wvCbPut(ix, 980002, { s: "ft:1:1", src: "ft", p: C2.id, l: C2.libraryID, g: 1, c: [[0, M.id]] });
+        await wv._wvCitingAfterPass();
+        st = await wv._wvCitingStoreRead(you.id);
+        assert.isOk(st.citers[keyOf(C2)], "C2 found");
+        assert.strictEqual(st.citers[keyOf(C2)].seen, false, "after the baseline: new, whatever its date");
+        assert.strictEqual(st.citers[keyOf(C1)].first, first1, "C1's first sighting kept");
+        assert.strictEqual(st.diffs.length, nDiffs + 1);
+    });
+
+    it("no diff before the first full pass", async function () {
+        lib.wvCbDrop(ix, 980002);
+        wv._wvCbPassedGen = 0;
+        try {
+            const before = JSON.stringify(await wv._wvCitingStoreRead(you.id));
+            await wv._wvCitingAfterPass();
+            assert.strictEqual(JSON.stringify(await wv._wvCitingStoreRead(you.id)), before, "nothing written");
+        }
+        finally { wv._wvCbPassedGen = ix.gen; }
+    });
+
+    it("a reset (Remove Built Data) during the diff writes nothing", async function () {
+        const before = JSON.stringify(await wv._wvCitingStoreRead(you.id));
+        const p = wv._wvCitingAfterPass();
+        wv._wvCbEpoch = (wv._wvCbEpoch || 0) + 1;
+        await p;
+        assert.strictEqual(JSON.stringify(await wv._wvCitingStoreRead(you.id)), before, "nothing written after the reset");
+    });
+
+    it("the diff schedules no pass", async function () {
+        const orig = wv._wvCbSchedule, origPass = wv._wvCbPass;
+        let n = 0;
+        wv._wvCbSchedule = function () { n++; };
+        wv._wvCbPass = function () { n++; return Promise.resolve(); };
+        try {
+            lib.wvCbPut(ix, 980002, { s: "ft:1:1", src: "ft", p: C2.id, l: C2.libraryID, g: 1, c: [[0, M.id]] });
+            await wv._wvCitingAfterPass();
+        }
+        finally { wv._wvCbSchedule = orig; wv._wvCbPass = origPass; }
+        assert.strictEqual(n, 0);
+    });
+
+    it("2,000 citers: in slices under Cited by's budget", async function () {
+        // Synthetic citers known to a stand-in References index (no 2,000 items saved).
+        const big = lib.wvCbIndexNew();
+        const items = new Map();
+        for (let i = 0; i < 2000; i++) {
+            const id = 5000000 + i;
+            items.set(id, { id, lib: 1, title: "WV-CTP synthetic citer " + i, ct: "wvctpsyntheticciter" + i, dois: ["10.9999/wv-ctp-" + i], first: "citer", year: String(1990 + (i % 35)) });
+            lib.wvCbPut(big, 6000000 + i, { s: "ft:1:1", src: "ft", p: id, l: 1, g: 1, c: [[0, M.id]] });
+        }
+        const rix = wv._wvRefsIx || (await wv._wvRefsIndexEnsure());
+        wv._wvRefsIx = Object.assign(Object.create(Object.getPrototypeOf(rix)), rix, { items: new Map([...rix.items, ...items]), seq: (rix.seq || 0) + 1 });
+        wv._wvCbIx = big; wv._wvCbPassedGen = big.gen;
+        try {
+            await wv._wvCitingAfterPass();
+            const st = wv._wvCitingStat;
+            assert.isOk(st, "the diff's own measure");
+            assert.strictEqual(st.citers, 2000);
+            assert.isAtLeast(st.slices, 2, "more than one slice");
+            assert.isAtMost(st.maxSliceMs, 8 + 7, "no slice over the budget: " + JSON.stringify(st));
+        }
+        finally { wv._wvRefsIx = rixSaved; wv._wvCbIx = ix; wv._wvCbPassedGen = ix.gen; }
+    });
+});

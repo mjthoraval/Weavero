@@ -318,8 +318,15 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
         calls = [];
         await wv._wvSbRun("spec again");
         assert.deepEqual(calls, [], "B not retried, the others have their cache");
-        assert.equal(wv._wvSbStatusL10n().id, "weavero-sdt-build-status-done");
-        assert.deepEqual(wv._wvSbStatusL10n().args, { failed: 1 });
+        // Nothing left to build: up to date; B is in the counts, not in the status line
+        // (it said "every PDF has its structure data but 1" until 4 Dec 2026, from the memo
+        // alone, and hid every PDF left out for another reason).
+        assert.deepEqual(wv._wvSbStatusL10n(), { id: "weavero-sdt-build-status-uptodate" });
+        const t = wv._wvSbTallyM.tally;
+        assert.deepEqual([t.pdfs, t.have, t.failed, t.slow, t.file, t.library, t.todo], [4, 3, 1, 0, 0, 0, 0], "every PDF in one count");
+        const rows = wv._wvSbStatsL10n().rows;
+        assert.deepEqual(rows.map(r => r.key), ["pdfs", "built", "failed", "disk"], "on: the lines, none for a count of nothing else");
+        assert.deepEqual(rows.find(r => r.key === "failed").args, { n: 1 });
         // B's file changes: tried again.
         const p = await B.getFilePathAsync();
         await IOUtils.writeUTF8(p, wvT.minimalPDFBytes() + "%" + "y".repeat(2500) + "\n");
@@ -456,6 +463,13 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
             await setPrefs(true, false);
             await wv._wvSbRun("spec skip");
             assert.deepEqual(calls, [], "nothing in that library built");
+            // In the counts all the same: "Not built for another reason" (MJT's library,
+            // 4 Dec 2026: 28 such PDFs were in no figure).
+            const t = wv._wvSbTallyM.tally;
+            assert.deepEqual([t.pdfs, t.have, t.library, t.todo], [4, 1, 3, 0], "C has its cache; A, B, D left out with their library");
+            const other = wv._wvSbStatsL10n().rows.find(r => r.key === "other");
+            assert.deepEqual(other && other.args, { n: 3 });
+            assert.deepEqual(wv._wvSbStatusL10n(), { id: "weavero-sdt-build-status-uptodate" }, "nothing left to build");
         }
         finally {
             G.getLibraryIDFromGroupID = orig;
@@ -489,8 +503,12 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
             assert.isFalse(cb.checked, "unchecked");
             const status = pw.document.getElementById("wv-sdt-build-status");
             const btns = pw.document.getElementById("wv-sdt-build-btns");
+            const pause = pw.document.getElementById("wv-sdt-build-pause");
+            const stop = pw.document.getElementById("wv-sdt-build-stop");
             assert.isTrue(status.hidden, "no status line while off");
-            assert.isTrue(btns.hidden, "no buttons while off");
+            // Off: Details… alone (MJT 2026-12-04, sdtui Q4); Pause and Stop only while on.
+            assert.isFalse(btns.hidden, "off: the row stays, for Details…");
+            assert.isTrue(pause.hidden && stop.hidden, "off: no Pause, no Stop");
             // Checked -> the warning; Cancel.
             cb.click();
             assert.ok(await wvT.waitFor(() => prompted === 1 && !wv._wvSbAsking, 15000, 50),
@@ -502,17 +520,15 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
             answer = true;
             cb.click();
             assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PREF) === true, 15000, 50), "Build: on");
-            assert.ok(await wvT.waitFor(() => cb.checked && !status.hidden && !btns.hidden, 5000, 50), "checked, a status line, the buttons");
-            const pause = pw.document.getElementById("wv-sdt-build-pause");
+            assert.ok(await wvT.waitFor(() => cb.checked && !status.hidden && !btns.hidden && !pause.hidden && !stop.hidden, 5000, 50), "checked, a status line, the buttons");
             assert.equal(pause.getAttribute("data-l10n-id"), "weavero-sdt-build-pause");
             pause.click();
             assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PAUSE) === true, 5000, 50), "Pause");
             assert.ok(await wvT.waitFor(() => pause.getAttribute("data-l10n-id") === "weavero-sdt-build-resume" && status.getAttribute("data-l10n-id") === "weavero-sdt-build-status-paused", 5000, 50), "Resume offered, the line says paused");
             pause.click();
             assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PAUSE) === false, 5000, 50), "Resume");
-            const stop = pw.document.getElementById("wv-sdt-build-stop");
             stop.click();
-            assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PREF) === false && !cb.checked && btns.hidden, 5000, 50), "Stop: off, unchecked, no buttons");
+            assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PREF) === false && !cb.checked && !btns.hidden && pause.hidden && stop.hidden, 5000, 50), "Stop: off, unchecked, Details… alone");
         }
         finally {
             try { pw.close(); } catch (e) {}

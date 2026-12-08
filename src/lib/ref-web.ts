@@ -4,10 +4,11 @@
 // strings (test/refs-web.spec.js).
 //
 // What a click opens, in this order:
-//   1. the entry's own link: a DOI written in it (https://doi.org/<DOI>), a
-//      URL written in it, or the link Zotero's structure data puts on its
-//      text (a link annotation over the entry: WvRefEntry.url) -- never the
-//      citing paper's own DOI (a page footer read into the entry);
+//   1. the entry's own link: the link Zotero's structure data puts on its
+//      text (a link annotation over the entry: WvRefEntry.url; first since
+//      refs-read-4, 2026-12-02), a DOI written in it (https://doi.org/<DOI>),
+//      or a URL written in it -- never the citing paper's own DOI (a page
+//      footer read into the entry);
 //   2. else Crossref's answer for the entry (api.crossref.org/works,
 //      query.bibliographic = the entry, rows=2), when one of its two rows is
 //      CONFIDENT: a relevance score of WV_REF_WEB_MIN_SCORE or more, AND the
@@ -22,7 +23,7 @@
 // cited book, same title and year, author Squire -- refused by the author
 // check), 41.9 (another APS paper), 36.4 (a made-up reference).
 
-import { wvRefCleanDOI, wvRefYears, wvRefFirstAuthorIs } from "./ref-match";
+import { wvRefCleanDOI, wvRefYears, wvRefFirstAuthorIs, WV_REF_DOI_BODY } from "./ref-match";
 import { buildUrlRegex, joinSchemeAlt, schemeAltPart } from "./links";
 import { wvTrimTrailing } from "./text";
 
@@ -40,7 +41,37 @@ export interface WvRefWebTarget {
 }
 
 const HTTP_URL = buildUrlRegex(joinSchemeAlt([schemeAltPart("https", "://"), schemeAltPart("http", "://")]));
-const DOI_ANY = /\b10\.\d{4,9}\/[^\s"<>]+/gi;
+/** A DOI as the matcher reads one (ref-match.ts WV_REF_DOI_BODY): a SICI's "<...>"
+ *  part kept. Its own copy cut at "<": "10.1002/(SICI)...29:1<1::AID-FLD777>..." opened
+ *  as "10.1002/(sici)...29:1", not found at doi.org (refs-read-4, code review 2026-12-02). */
+const DOI_ANY = new RegExp("\\b" + WV_REF_DOI_BODY, "gi");
+
+/** The DOI found at `m` in `raw`, joined to what a line break cut off (refs-read-4):
+ *  "10.1017/jfm. 2017.424", "10.1016/j. jcp.2012.01.001", "10.1093/mnras/ stw1234",
+ *  "10.1007/978-3-319- 24574-4_28". The next piece is taken only when it looks like
+ *  the rest of a DOI -- a digit in it, nothing but DOI characters, no DOI of its own --
+ *  and the DOI stops where no DOI ends: after "/", "-" or "_", or after a "." that
+ *  follows a journal code of letters, the piece then holding a "." "/" or "-" itself
+ *  ("2017.424", not a year: "05172.x. 2006", nor "12(3)" after "abcd.12."), or AIP's
+ *  "10.1063/5." before five digits or more. */
+function doiJoinCut(raw: string, m: RegExpMatchArray): string {
+    let d = m[0];
+    let at = (m.index || 0) + d.length;
+    for (let k = 0; k < 3; k++) {
+        const next = /^\s{1,3}(\S+)/.exec(raw.slice(at));
+        if (!next) break;
+        const tok = wvTrimTrailing(next[1], ".,;:)]}");
+        if (!/\d/.test(tok) || !/^[\p{L}\p{N}][\p{L}\p{N}._\-;()/:<>]*$/u.test(tok) || /^10\.\d{4,9}\//.test(tok)) break;
+        const sep = d[d.length - 1];
+        const seg = (d.slice(0, -1).match(/[^./_-]*$/) || [""])[0];
+        if (!("/-_".indexOf(sep) >= 0 || (sep === "." && /^\p{L}+$/u.test(seg) && /[./-]/.test(tok))
+            // AIP's "10.1063/5. 0129427" (refs-match.spec.js, the layout's split).
+            || (sep === "." && /^\d{1,2}$/.test(seg) && /^\d{5,}$/.test(tok) && /^10\.\d{4,9}\/\d{1,2}\.$/.test(d)))) break;
+        d += next[1];
+        at += next[0].length;
+    }
+    return d;
+}
 
 /** The entry without its number ("[12]", "(12)", "12.", AIP's "12"
  *  glued to the first initial) and with its spaces collapsed. */
@@ -49,31 +80,60 @@ export function wvRefWebBare(text: any): string {
         .replace(/^(?:\[\s*\d{1,4}\s*\]|\(\s*\d{1,4}\s*\)|\d{1,4}[.)](?=\s|\p{L})|\d{1,3}(?=\s+\p{Lu}|\p{Lu}))\s*/u, "");
 }
 
+/** The link labels a publisher prints after an entry (MDPI's "[Google Scholar]", "[CrossRef]",
+ *  "[PubMed]", "[Green Version]"...): links of the PDF, not words of the reference. */
+const LINK_LABELS = /(?:\s*\[(?:cross\s?ref|google\s+scholar|pub\s?med(?:\s+central)?|pmc(?:\s+free\s+article)?|green\s+version|scopus|web\s+of\s+science|isi|medline|cas|ref\s+list|(?:free\s+|publisher\s+)?full\s+text|abstract|link|article)\])+\s*$/i;
+
+/** The entry as the grey ring's card prints it (refs.ts _wvRefsWebCard; MJT 2026-12-03, ring
+ *  card): `num`, its number as the paper prints it ("[3]", "6.", "12") -- the list's `label`,
+ *  which the text starts with; "" without one (an unnumbered list: an author-year entry may
+ *  start with a number of its own, "3M Company", "100 Years of ...", never taken for one, the
+ *  skeptic review of 2026-12-03) -- and `body`, the rest as printed, its spaces collapsed,
+ *  without the trailing link labels (LINK_LABELS). */
+export function wvRefWebCardText(text: string | null | undefined, label?: string | null): { num: string; body: string } {
+    const flat = String(text || "").replace(/\s+/g, " ").trim();
+    const lab = String(label || "").trim();
+    const numbered = !!lab && flat.startsWith(lab);
+    const rest = numbered ? flat.slice(lab.length).trim() : flat;
+    return { num: numbered ? lab : "", body: rest.replace(LINK_LABELS, "").trim() };
+}
+
+/** Where Open in Browser leads, at the end of its entry in the ring's card: the address without
+ *  "https://", a long one cut in its middle so that its host and its end stay (`max` characters). */
+export function wvRefWebShownUrl(url: string, max = 56): string {
+    const s = String(url || "").replace(/^https:\/\//i, "");
+    if (s.length <= max) return s;
+    const tail = Math.min(20, max - 2);
+    return s.slice(0, max - tail - 1) + "…" + s.slice(-tail);
+}
+
 /** https://doi.org/<doi>, each part of the DOI escaped (a DOI may hold
  *  "<", ";" or "#"). */
 export function wvRefDoiUrl(doi: string): string {
-    return "https://doi.org/" + String(doi).split("/").map((p) => encodeURIComponent(p)).join("/");
+    return "https://doi.org/" + String(doi).split("/").map((p) => encodeURIComponent(wellFormed(p))).join("/");
 }
 
-/** The entry's own link: a DOI it writes, a URL it writes, else the PDF's
- *  link on it (`pdfUrl`, WvRefEntry.url); null when none. `selfDOIs`: the
- *  citing paper's (lower case), never taken. */
+/** The entry's own link: the PDF's link on it (`pdfUrl`, WvRefEntry.url),
+ *  else a DOI it writes, else a URL it writes; null when none. `selfDOIs`: the
+ *  citing paper's (lower case), never taken. The PDF's link first since
+ *  refs-read-4 (code review 2026-12-02): the publisher put it on the entry,
+ *  where the text's DOI may be cut by the layout or misread. */
 export function wvRefWebOwnLink(text: any, pdfUrl?: string | null, selfDOIs?: string[]): WvRefWebTarget | null {
     const raw = String(text || "");
     const self = new Set((selfDOIs || []).map((d) => String(d).toLowerCase()));
+    const p = String(pdfUrl || "");
+    if (/^https?:\/\//i.test(p)) {
+        const d = wvRefCleanDOI(p);
+        if (!d || !self.has(d)) return { url: p, how: "pdf" };
+    }
     for (const m of raw.matchAll(DOI_ANY)) {
-        const d = wvRefCleanDOI(m[0]);
+        const d = wvRefCleanDOI(doiJoinCut(raw, m));
         if (d && !self.has(d)) return { url: wvRefDoiUrl(d), how: "doi" };
     }
     const u = raw.match(HTTP_URL);
     if (u) {
         const url = wvTrimTrailing(u[0], ".,;:");
         if (url.length > 10 && !/doi\.org\//i.test(url)) return { url, how: "url" };
-    }
-    const p = String(pdfUrl || "");
-    if (/^https?:\/\//i.test(p)) {
-        const d = wvRefCleanDOI(p);
-        if (!d || !self.has(d)) return { url: p, how: "pdf" };
     }
     return null;
 }
@@ -160,6 +220,15 @@ export function wvRefWebTitle(text: any): string {
     return "";
 }
 
+/** `s` with every half of a surrogate pair standing alone dropped -- a cut at a
+ *  number of UTF-16 units may split a pair, and a PDF's text may hold one --
+ *  so that encodeURIComponent takes it: it throws URIError on a lone
+ *  surrogate, and the ring then opened nothing, without a message
+ *  (refs-read-13, code review 2026-12-02). */
+function wellFormed(s: string): string {
+    return s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+}
+
 /** A Google Scholar search for the entry: its title, first author and year,
  *  or -- no title read -- the entry itself (its links and DOIs out, cut at
  *  250 characters on a word). */
@@ -174,7 +243,16 @@ export function wvRefWebScholarUrl(text: any): string {
         q = wvRefWebBare(text).replace(/\bhttps?:\/\/\S+/gi, " ").replace(DOI_ANY, " ").replace(/\bdoi:\s*/gi, " ").replace(/\s+/g, " ").trim();
         if (q.length > 250) q = q.slice(0, 250).replace(/\s+\S*$/, "");
     }
-    return "https://scholar.google.com/scholar?q=" + encodeURIComponent(q);
+    return "https://scholar.google.com/scholar?q=" + encodeURIComponent(wellFormed(q));
+}
+
+/** What the popup's Open in Browser button of an unowned reference stands
+ *  for, in the row's "same button" key (refs.ts _wvRefsRowSet): another key,
+ *  another button. The text itself, not its length: two link-less entries of
+ *  the same length kept the previous one's button, and the globe opened the
+ *  previous reference (review 2026-12-02, refs-read-11). */
+export function wvRefWebKey(web: { url?: string | null; text: string }): string {
+    return "web|" + (web.url || "") + "|" + web.text;
 }
 
 /** Crossref's query for the entry: its text without the number, at most
@@ -182,5 +260,5 @@ export function wvRefWebScholarUrl(text: any): string {
 export function wvRefWebCrossrefUrl(text: any): string {
     let q = wvRefWebBare(text);
     if (q.length > 500) q = q.slice(0, 500).replace(/\s+\S*$/, "");
-    return "https://api.crossref.org/works?query.bibliographic=" + encodeURIComponent(q) + "&rows=2";
+    return "https://api.crossref.org/works?query.bibliographic=" + encodeURIComponent(wellFormed(q)) + "&rows=2";
 }

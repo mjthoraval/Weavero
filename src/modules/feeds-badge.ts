@@ -35,8 +35,9 @@ function copiesOf(P: any, feedItem: any): any[] {
     const u = Zotero.Libraries.userLibraryID;
     const out: any[] = [];
     for (const id of r.libIDs) {
+        // A group's items not loaded yet: loaded then (refs.ts _wvRefsItemNow, refs-ui-4).
         let it: any = null;
-        try { it = Zotero.Items.get(id); } catch (e) { it = null; }
+        try { it = typeof P._wvRefsItemNow === "function" ? P._wvRefsItemNow(id) : Zotero.Items.get(id); } catch (e) { it = null; }
         if (it && !it.deleted && it.isRegularItem && it.isRegularItem()) out.push(it);
     }
     out.sort((a, b) => (a.libraryID === u ? 0 : 1) - (b.libraryID === u ? 0 : 1));

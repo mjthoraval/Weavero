@@ -23,9 +23,7 @@ when they ask (or when the report clearly requests one).
 - Track the bug on Weavero ALONE: disable every other plugin the bug does
   not need (Better Notes, Better BibTeX, …) before the first repro, and
   re-enable them afterwards. Keep a companion only when the bug is about
-  Weavero's interaction with it. (2026-10-12: a five-run restart series
-  chased a tab-order failure that was Better Notes' own note-tab rebuild;
-  with it disabled the protocol passed at once.)
+  Weavero's interaction with it.
 
 ## Step 2: Instrument correctly
 
@@ -42,9 +40,7 @@ when they ask (or when the report clearly requests one).
   (`document.hidden`), which plugins are active -- and re-checks them after
   any state change it makes (a plugin disable/enable, a pref write), aborting
   on a mismatch instead of recording. Record the precondition in every
-  sample so a flip mid-run is visible. (2026-11-02: a Weavero-disabled run
-  measured the pinned section's offset for nine switches while the pin had
-  silently become another section; every number was meaningless.)
+  sample so a flip mid-run is visible.
 - Filter bugs: suspect GENERATION MISMATCH first (state from one apply read
   during another). Verify across TWO consecutive applies, never one. Measure
   through `rowProvider` (`iv.rowCount`/`getRow` bypass the filter patch).
@@ -65,6 +61,9 @@ when they ask (or when the report clearly requests one).
 The comment states the constraint and the incident date, so the next reader
 knows why the code refuses to be simplified.
 
+A UI change (anything a user sees): INVOKE the `design` skill before the fix
+and tick its checklist in the report.
+
 ## Step 5: Verify like it's release day
 
 - INVOKE the /verify skill for the cycle (version bump, build, install,
@@ -73,8 +72,10 @@ knows why the code refuses to be simplified.
   fix could plausibly break (e.g. same-state vs cross-state, both apply
   orders, with and without an active filter).
 - Popup code touched → run `test/popups.spec.js`. Suite-covered machinery
-  touched → run the affected specs. Full `npm test` only pre-release or on
-  request.
+  touched → run the affected specs. Full `npm test` where the verify skill's
+  "The merge tier, then one full run a day" calls for it, or on request.
+- An agent that thinks a test is wrong stops and reports it; it never
+  weakens or deletes a test to get green.
 - After a hot reload, open reader tabs hold STALE DOM handlers — reopen the
   tab before judging reader-side behaviour, and say so in the report.
 
@@ -86,7 +87,8 @@ knows why the code refuses to be simplified.
    - a check in the matching live suite (`test/live/*.js`) when it needs the
      real Zotero,
    - an entry in the matching manual-protocol page (docs/gesture-testing,
-     docs/restart-testing, …) when only human gestures can reproduce it.
+     docs/real-input-testing, docs/restart-testing, …) when only human
+     gestures can reproduce it.
    The guard must be one that WOULD have failed on the pre-fix code — not
    merely one that passes now. If genuinely no guard is possible, write the
    exemption down (in the fix commit and the report), never silently.
@@ -106,3 +108,17 @@ knows why the code refuses to be simplified.
 Cause first, in one sentence a teammate can repeat. Then the fix, the
 verification evidence, the guard added in Step 6, and anything still only
 testable by hand.
+
+## Revisit when
+
+- A fixed bug comes back while its guard still passes: Step 6's guard rule
+  did not hold; tighten it here.
+- The live bridge (its JS eval and log tools) is replaced, or Zotero gains a
+  tracing or logging API an agent can read: Step 2's instrumentation follows.
+- The agent can make trusted gestures itself: manual-only guards become live
+  checks, and Step 1's "scripts can't reproduce gestures" weakens.
+- Zotero rewrites the items tree's row model or merges search into the main
+  pane (zotero/zotero#5658): Step 2's filter notes (generation mismatch,
+  `rowProvider`) are re-checked.
+
+Eval: [../../skill-evals/bugfix/](../../skill-evals/bugfix/) -- run it after editing this file.

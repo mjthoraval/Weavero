@@ -434,7 +434,32 @@ describe("Weavero — tab-level undo choice", () => {
         ir._updateState = (s) => log.push("select:" + JSON.stringify(s.selectedAnnotationIDs));
         ir._lastView = { navigate: (loc) => log.push("navigate:" + JSON.stringify(loc)) };
         ir.navigate = (loc) => { log.push("reader-navigate:" + JSON.stringify(loc)); return Promise.resolve(); };
-        const tick = () => new Promise(r => setTimeout(r, 30));
+        // The reveal scrolls on the main window's clock, one or two 0-ms timers
+        // later (reader-panels.ts _wvRevealReaderStep: this stand-in document
+        // has no window, so Zotero.getMainWindow()'s). A plain 30-ms timer of
+        // the runner page raced the redo's two nested ones and read the log
+        // before the navigate (trial1202 gate 2026-12-02, Zotero 11, the spec
+        // in another part than in the dev.118 gate): wait for the entries
+        // through wvT.waitFor (tests.md), give a stray extra entry the same
+        // 30 ms as before to show up, then compare them whole.
+        // Past those 30 ms the run prints how long it took and the clock's window.
+        const tick = async (n) => {
+            const t0 = Date.now();
+            await wvT.waitFor(() => (log.length >= n ? true : null), 3000, 10);
+            const took = Date.now() - t0;
+            if (took > 30) {
+                try {
+                    const mw = Zotero.getMainWindow();
+                    let active = null;
+                    try { active = Services.focus.activeWindow === mw; } catch (e) {}
+                    const line = "[wv-test] tab-undo reveal: " + n + " entries after " + took + " ms (Zotero " + Zotero.version + "; main windows "
+                        + Zotero.getMainWindows().length + "; the clock's window hidden " + !!(mw && mw.document && mw.document.hidden) + ", active " + active + ")";
+                    if (typeof globalThis.debug === "function") globalThis.debug(line);
+                }
+                catch (e) {}
+            }
+            await wvT.sleep(30);
+        };
         sc.className = "";
         const A = { id: "A", position: { pageIndex: 3 } };
         // Undo of a delete: A comes back -> selected, view on A.
@@ -443,13 +468,13 @@ describe("Weavero — tab-level undo choice", () => {
         am._undoStack.push({ id: 7, revision: 0, action: "delete-annotations", count: 1, _wvAt: Date.now(), annotations: new Map([["A", A]]) });
         ir.undo = function () { const p = am._undoStack.pop(); if (!p) return false; am._annotations = [A]; am._redoStack.push({ ...p, annotations: new Map([["A", null]]) }); return true; };
         assert.strictEqual(await wv._wvTabUndoRedo(reader, idoc, "undo", { reader: true }), "Delete Annotation");
-        await tick();
+        await tick(4);
         assert.deepEqual(log, ["sidebar:true", "view:annotations", 'select:["A"]', 'navigate:{"annotationID":"A"}'], "scroll one tick later, by the view (no re-selection)");
         // Redo of that delete: A goes again -> nothing to select, view on where A was.
         log.length = 0;
         ir.redo = function () { const p = am._redoStack.pop(); if (!p) return false; am._annotations = []; am._undoStack.push({ ...p, annotations: new Map([["A", A]]) }); return true; };
         assert.strictEqual(await wv._wvTabUndoRedo(reader, idoc, "redo", { reader: true }), "Delete Annotation");
-        await tick();
+        await tick(3);
         assert.deepEqual(log, ["view:annotations", "select:[]", 'reader-navigate:{"position":{"pageIndex":3}}'], "sidebar already open; the reader's navigate goes to A's place");
         am._undoStack.length = 0; am._redoStack.length = 0;
     });

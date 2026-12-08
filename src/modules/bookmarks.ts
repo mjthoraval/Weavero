@@ -33,22 +33,26 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
-import { BOOKMARK_PATH, BOOKMARK_PATH_20, URL_GLOBE_SVG, URL_EXTERNAL_SVG, WV_FUNNEL_PATH, WV_FUNNEL_STEM_COLOR } from "./constants";
+import { URL_GLOBE_SVG, URL_EXTERNAL_SVG, WV_AMBER_THEMED, WV_FUNNEL_STEM_COLOR, wvRibbonSvg } from "./constants";
+import { WV_LOCK_ICON_DARK, WV_LOCK_ICON_LIGHT } from "./tab-split-dock";
 import { BM_HOVERCARD_CSS, WV_PIN_ICON_URI } from "./reader-panels";
-import { wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvWithin, wvHtmlEl } from "../lib/dom";
+import { wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvWithin, wvHtmlEl, winOf } from "../lib/dom";
+import { wvOnRealHover } from "../lib/hover";
 import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvTimeout } from "../lib/timers";
-import { wvMenuItem } from "../lib/menu";
-import { wvMainWins, wvOpenLibraryView } from "../lib/windows";
+import { wvMenuItem, wvMenuImage } from "../lib/menu";
+import { wvMainWins, wvOpenLibraryView, wvViewEls } from "../lib/windows";
 import { wvAccel } from "../lib/keys";
 import { wvSvgEl } from "../lib/svg";
+import { wvFunnelHtmlParts, wvFunnelBoxCss } from "../lib/funnel";
 import { wvDataColor, wvSetIconFill } from "../lib/style";
 import { wvLinkColor, wvLinkClassRules } from "../lib/links";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import { wvOutlineBuildFp } from "../lib/outline-build";
+import type { WvPinHooks } from "./left-pins";
 
 // Gecko globals — not in the project's TS lib set (cf. tabs.ts).
 declare const IOUtils: any;
@@ -56,6 +60,25 @@ declare const PathUtils: any;
 declare const Services: any;
 
 const BM_BTN_ID = "wv-bookmarks-toolbar-button";
+/** Every Bookmarks button of a window: one per library view, the first view's id plain, the
+ *  others' suffixed as their view's ids (Zotero 11); the class since 1.3.0-bml. */
+const BM_BTN_SEL = ".wv-bm-tb-button, [id^='" + BM_BTN_ID + "']";
+/** A collections tree's view, as the library-row drag source reads it. */
+interface WvBmTreeView { selectedTreeRow?: { ref?: { libraryID?: number } } | null }
+/** One library-row drag source: its tree and listener. */
+interface WvBmLibDrag { tree: Element; onDragStart: (e: Event) => void }
+/** A collections tree, as the top-scroll reads it (its virtualized table's windowed list). */
+interface WvBmRowTree {
+    getRowIndexByID?(id: string): number | false | null;
+    tree?: { _jsWindow?: { scrollTo?(px: number): void; getRowPosition?: unknown; _getItemPosition?: unknown }; _rowHeight?: number } | null;
+}
+/** The window whose clock runs the top-scroll's second pass. */
+interface WvBmTickWin { closed?: boolean; setTimeout?(f: () => void, ms: number): unknown }
+/** Per main window (never one plugin-wide slot: the last window wired took the others' away,
+ *  bookmarks-layouts plan 2026-12-05, shared defect (c)): its collections-menu entry's listeners,
+ *  its trees' library-row drag sources. Module WeakMaps, so nothing shows on the window. */
+const BM_COLL_MENU: WeakMap<object, { menu: Element; onShowing: (ev: Event) => void; onHidden: (ev: Event) => void }> = new WeakMap();
+const BM_LIB_DRAG: WeakMap<object, WvBmLibDrag[]> = new WeakMap();
 const BM_POPUP_ID = "wv-bookmarks-popup";       // the <panel>
 const BM_INNER_ID = "wv-bookmarks-inner";
 const BM_CHIP_POPUP_ID = "wv-bookmarks-chip-popup";   // sibling XUL <panel>
@@ -112,12 +135,9 @@ const BM_ANNOTATION_ICONS: { [k: string]: string } = {
 // tab: at 20px render, 1 SVG unit = 1 device pixel and the outer
 // edges (top, sides, bottom corners, V-apex) land on integer pixel
 // rows — razor-sharp top stripe, matching the tab.
-const BOOKMARK_SVG =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" '
-    + 'viewBox="0 0 20 20" fill="context-fill">'
-    + '<path fill-rule="evenodd" clip-rule="evenodd" '
-    + 'd="' + BOOKMARK_PATH_20 + '"/>'
-    + '</svg>';
+// Weavero's ribbon (constants.ts wvRibbonSvg): the bottom half amber through `context-stroke`,
+// the button's `stroke` (WV_AMBER_THEMED, _bmMakeToolbarButton).
+const BOOKMARK_SVG = wvRibbonSvg(20, "context-fill", "context-stroke");
 
 // Neutral-gray fallback for a row whose target can't be resolved.
 const BM_FALLBACK_DATA_URI = "data:image/svg+xml," + encodeURIComponent(
@@ -166,9 +186,9 @@ const BM_MENU_ADD_ICON = "data:image/svg+xml," + encodeURIComponent(
 // Collection" menu item — the SAME glyph as the collections-pane toolbar
 // button (shared BOOKMARK_PATH), at the menu's native 16×16 slot and themed
 // via `context-fill` like Zotero's own menu icons.
+// Its bottom half in the baked funnel amber: Zotero's menu CSS passes `fill` only.
 const BM_MENU_BOOKMARK_ICON = "data:image/svg+xml," + encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'
-    + '<path fill="context-fill" fill-rule="evenodd" clip-rule="evenodd" d="' + BOOKMARK_PATH + '"/></svg>');
+    wvRibbonSvg(16, "context-fill", WV_FUNNEL_STEM_COLOR));
 // Globe glyph for the "Add Link…" menu item — the same world icon URL
 // bookmarks use, redrawn so its strokes pick up `context-fill` (exposed by
 // the menupopup CSS via `-moz-context-properties: fill`) and theme like
@@ -262,22 +282,35 @@ const BM_POPUP_CSS = [
     "#" + BM_INNER_ID + ",.wv-bm-flyout-inner{position:relative;display:flex;flex-direction:column;min-width:230px;max-width:340px;max-height:460px;padding:4px;}",
     ".wv-bm-flyout-inner{overflow:auto;}",
     "#" + BM_INNER_ID + " .wv-bm-actions{display:flex;align-items:center;gap:2px;padding:2px 4px;}",
-    ".wv-bm-iconbtn{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border:none;background:none;cursor:pointer;border-radius:5px;}",
-    // The funnel variant carries an extra ▾ chevron — widen the box
-    // (keyed off the chevron child via `:has()` so it targets the
-    // funnel button specifically, not the search button which uses
-    // the `wv-bm-funnel-spacer` margin-helper class).
-    ".wv-bm-iconbtn:has(.wv-bm-funnel-chev){width:auto;min-width:28px;padding:0 4px;gap:1px;position:relative;}",
-    // Accent-blue dot at the funnel icon's top-right when any chip is
-    // selected — same convention as the library filter and reader
-    // bookmarks filter (see constants.ts `.wv-filter-tb-dot` and
-    // reader-panels.ts `.wv-bm-filter-active`). Funnel sits at x=4..24
-    // inside the button; dot at top:3, left:18 lands at its top-right.
-    ".wv-bm-iconbtn.wv-bm-lib-filter-active::after{content:'';position:absolute;top:3px;left:18px;width:6px;height:6px;border-radius:50%;background:var(--color-accent,#5e6ad2);pointer-events:none;}",
+    // padding 0: Zotero's Linux skin pads every button 0.3em 1.5em (_button.scss, the fx140 fix),
+    // which a 28-px border box cannot hold -- each tool came out 39 px wide there and the
+    // Bookmarks tab's row ran past the collections toolbar (1.3.0-lefttabs on Linux, Zotero 10
+    // and 11). The tools' own paddings (Sort, the funnel box) come after this rule.
+    ".wv-bm-iconbtn{display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:none;background:none;cursor:pointer;border-radius:5px;}",
+    // The funnel: the left pane's one funnel box (lib/funnel.ts), 2 + 16 + 8 + 2 = 28 px, Zotero's
+    // 16-px funnel at 16 px and its 8-px arrow, the accent dot on the icon's top corner while a
+    // chip is on (`wv-bm-lib-filter-active`) -- the collections funnel's box and dot place
+    // (coll-funnel.ts CF_CSS). Until 1.3.0-dev.118 it was a 38-px box with the funnel stretched
+    // to 20 px. The doubled class out-ranks the tools' 20-px image rule below.
+    wvFunnelBoxCss(".wv-bm-iconbtn.wv-bm-funnelbtn", ".wv-bm-lib-filter-active"),
+    // In the tools' row (search row closed) the funnel is put away unless it is lit or its
+    // popup is open (_bmSyncToolMarks). Three classes: over the box rule's display.
+    // PROVISIONAL (open point 1 of the bookmarks-tabs plan's "Open since 2 Dec" list, MJT has
+    // not answered): lit, it stays on row 1 right BEFORE the magnifier while the field is closed.
+    ".wv-bm-iconbtn.wv-bm-funnelbtn.wv-bm-funnel-off{display:none;}",
+    // The row's end group: the magnifier, last and never moving (it gives no width up when
+    // the row is short), with the lit funnel right before it. The room goes before the group.
+    ".wv-bm-actions>.wv-bm-searchbtn{flex:none;margin-inline-start:auto;}",
+    ".wv-bm-actions>.wv-bm-funnelbtn{margin-inline-start:auto;}",
+    ".wv-bm-actions>.wv-bm-funnelbtn:not(.wv-bm-funnel-off)+.wv-bm-searchbtn{margin-inline-start:0;}",
+    // `funnelAfter` (_bmRenderTools): the funnel right of the magnifier, against it.
+    ".wv-bm-actions>.wv-bm-searchbtn+.wv-bm-funnelbtn{margin-inline-start:0;}",
     ".wv-bm-iconbtn:hover{background:var(--fill-quinary,rgba(128,128,128,.16));}",
     ".wv-bm-iconbtn.wv-active{background:var(--fill-quarternary,rgba(128,128,128,.24));}",
     // Sort button grows to fit its FIELD + triangle label when a sort is active.
-    ".wv-bm-lib-sortbtn{width:auto;min-width:28px;padding:0 5px;gap:3px;}",
+    // In a row too short for it (the narrowest pane, a sort on, the lit funnel) it is the one
+    // that gives way, its end first and cut at its own edge -- never drawn over the next tool.
+    ".wv-bm-lib-sortbtn{width:auto;min-width:28px;padding:0 5px;gap:3px;justify-content:flex-start;overflow:hidden;}",
     ".wv-bm-sortlabel{font-size:10px;font-weight:600;color:var(--fill-secondary,#666);white-space:nowrap;}",
     // The triangle is a direct asc/desc toggle (separate from the menu-opening
     // rest of the button) -- pad it into a real hit target with its own hover.
@@ -294,13 +327,25 @@ const BM_POPUP_CSS = [
     ".wv-bm-lib-sortbtn.wv-active:hover img{fill:var(--color-accent,#5e6ad2);stroke:var(--color-accent,#5e6ad2);}",
     ".wv-bm-lib-sortbtn.wv-active .wv-bm-sortlabel,.wv-bm-lib-sortbtn.wv-active .wv-bm-sortdir{color:var(--color-accent,#5e6ad2);}",
     ".wv-bm-lib-sortbtn.wv-active .wv-bm-sortdir:hover{background:rgba(94,102,210,.30);}",
-    "#" + BM_INNER_ID + " .wv-bm-funnel-spacer{margin-left:auto;}",
-    "#" + BM_INNER_ID + " .wv-bm-search{display:flex;padding:0 6px 4px;position:relative;}",
-    ".wv-bm-search-input{flex:1;padding:4px 24px 4px 8px;font-size:13px;border:1px solid rgba(127,127,127,.35);border-radius:4px;background:rgba(127,127,127,.06);color:inherit;}",
+    // The search row: [field][funnel], 4 px apart as Zotero's Tag Selector row
+    // (_tagSelector.scss .tag-selector-filter-container), its sides on the tools row's
+    // (4 px), so the funnel ends under the magnifier's column. The field takes what the
+    // funnel leaves and may get narrower than an input's own width (min-width 0), or the
+    // funnel is pushed out of a narrow pane.
+    // The input's side margins are 0, as Zotero's own field there (_search.scss `.search input`,
+    // margin 6px 0): Gecko gives every HTML input of a chrome window side margins (global-shared.css
+    // `html|input { margin: var(--space-xxsmall) var(--space-xsmall) }`: 3.25 px on Zotero 11,
+    // 4 px on Zotero 10, measured as the field's offsets), so the field's box started that far
+    // into the row and the funnel sat 7.25 to 8 px after it, not 4 (first run of the guard,
+    // 2026-12-02). The block margins stay Gecko's: the row keeps its height.
+    "#" + BM_INNER_ID + " .wv-bm-search{display:flex;align-items:center;gap:4px;padding:0 4px 4px;}",
+    ".wv-bm-search-field{flex:1 1 auto;min-width:0;display:flex;position:relative;}",
+    ".wv-bm-search-input{flex:1;min-width:0;margin-inline:0;padding:4px 24px 4px 8px;font-size:13px;border:1px solid rgba(127,127,127,.35);border-radius:4px;background:rgba(127,127,127,.06);color:inherit;}",
     ".wv-bm-search-input:focus{outline:none;border-color:var(--color-accent,#5e6ad2);}",
     // Clear ("x") inside the field, shown only with a query -- same affordance
-    // as the reader bookmark / tabs-menu / native annotation search.
-    ".wv-bm-search-clear{position:absolute;right:12px;top:0;bottom:4px;width:16px;display:none;align-items:center;justify-content:center;padding:0;border:none;background:transparent;cursor:pointer;opacity:.75;}",
+    // as the reader bookmark / tabs-menu / native annotation search. Placed
+    // against the FIELD (its wrapper), which no longer spans the row.
+    ".wv-bm-search-clear{position:absolute;right:6px;top:0;bottom:0;width:16px;display:none;align-items:center;justify-content:center;padding:0;border:none;background:transparent;cursor:pointer;opacity:.75;}",
     ".wv-bm-search-clear:hover{opacity:1;}",
     ".wv-bm-search-clear.wv-visible{display:flex;}",
     ".wv-bm-search-clear svg{width:14px;height:14px;display:block;}",
@@ -332,12 +377,9 @@ const BM_POPUP_CSS = [
     // a sizing class — pin them to 16×16 so they fill the icon area.
     "#" + BM_CHIP_INNER_ID + " .wv-filter-opt-icon svg{width:16px;height:16px;display:block;}",
     // 20px icons in 28px buttons, matching the collections toolbar; dimmed
-    // like the toolbar icons and brightening on hover.
+    // like the toolbar icons and brightening on hover. (The funnel's two
+    // pictures keep their own sizes, 16 and 8 px: wvFunnelBoxCss above.)
     ".wv-bm-iconbtn img{width:20px;height:20px;-moz-context-properties:fill,stroke;fill:var(--fill-secondary,rgba(127,127,127,.85));stroke:var(--fill-secondary,rgba(127,127,127,.85));}",
-    // Funnel chevron — narrower than the icon, sits after it with 1px
-    // gap. Same -moz-context-properties as the funnel img so it picks
-    // up the same currentColor tint.
-    ".wv-bm-iconbtn img.wv-bm-funnel-chev{width:8px;height:8px;margin-left:1px;}",
     ".wv-bm-iconbtn:hover img{fill:var(--fill-primary,currentColor);stroke:var(--fill-primary,currentColor);}",
     ".wv-bm-iconbtn svg{width:22px;height:22px;color:var(--fill-secondary,rgba(127,127,127,.85));}",
     ".wv-bm-iconbtn:hover svg{color:var(--fill-primary,currentColor);}",
@@ -346,6 +388,18 @@ const BM_POPUP_CSS = [
     ".wv-bm-scroll{overflow:auto;min-height:0;}",
     ".wv-bm-row{display:flex;align-items:center;gap:6px;padding:4px 8px;cursor:pointer;border-radius:4px;}",
     ".wv-bm-row:hover{background:var(--fill-quinary,rgba(128,128,128,.16));}",
+    // The dropdown's own entries of the layout "Button and Section" (_bmRenderPopupTop).
+    ".wv-bm-row.wv-bm-popup-top .wv-bm-popup-ico{flex:none;width:16px;height:16px;}",
+    // The section's locks (citetab.14): the one padlock (design skill §2.6), its gold per theme.
+    ".wv-bm-row.wv-bm-popup-top .wv-bm-popup-ico.wv-bm-popup-padlock{background:url(\"" + WV_LOCK_ICON_LIGHT + "\") center/16px 16px no-repeat;}",
+    "@media (prefers-color-scheme: dark){.wv-bm-row.wv-bm-popup-top .wv-bm-popup-ico.wv-bm-popup-padlock{background-image:url(\"" + WV_LOCK_ICON_DARK + "\");}}",
+    // The Bookmarks Toolbar check entry (citetab.14): Firefox's menu check, the mark row 1's native check entry
+    // draws, in the text's colour (both themes) and only while checked.
+    ".wv-bm-row.wv-bm-popup-top .wv-bm-popup-ico.wv-bm-popup-check{-moz-context-properties:fill;fill:currentColor;}",
+    ".wv-bm-row.wv-bm-popup-top[aria-checked=\"true\"] .wv-bm-popup-ico.wv-bm-popup-check{background:url(\"chrome://global/skin/icons/menu-check.svg\") center/16px 16px no-repeat;}",
+    ".wv-bm-row.wv-bm-popup-top .wv-bm-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
+    ".wv-bm-row.wv-bm-disabled{opacity:.5;cursor:default;}",
+    ".wv-bm-row.wv-bm-disabled:hover{background:none;}",
     ".wv-bm-row.wv-bm-dragging{opacity:.4;}",
     ".wv-bm-row.wv-bm-dragover{box-shadow:inset 0 2px 0 0 var(--color-accent,#4072e5);}",
     ".wv-bm-row.wv-bm-dragover-bottom{box-shadow:inset 0 -2px 0 0 var(--color-accent,#4072e5);}",
@@ -364,6 +418,8 @@ const BM_POPUP_CSS = [
     // strike the label, and show a ⚠ badge. Clicking flashes the row (the
     // click feedback for a missing target) instead of silently doing nothing.
     ".wv-bm-row.wv-bm-missing{opacity:.55;}",
+    // A session bookmark while tab sessions are off (session-bookmarks.ts).
+    ".wv-bm-session-off{opacity:.55;}",
     ".wv-bm-row.wv-bm-missing .wv-bm-label{text-decoration:line-through;text-decoration-color:rgba(224,72,59,.55);}",
     ".wv-bm-missing-badge{flex:0 0 auto;margin-left:4px;color:#e0483b;font-size:11px;line-height:1;cursor:help;}",
     "@keyframes wv-bm-missing-pulse{0%,100%{background:transparent;}30%{background:rgba(224,72,59,.30);}}",
@@ -425,6 +481,8 @@ export interface WvBmSurface {
     refresh(): void;
     /** The box the funnel's side popup opens beside (at its right edge). */
     side(): any;
+    /** The box the tools are drawn in (it stays; its buttons are replaced by a redraw). */
+    tools(): Element | null;
     /** The funnel button drawn now, whose marks follow the chips. */
     funnel(): any;
     /** The side popup just opened (a pane dismisses it on an outside click). */
@@ -456,8 +514,85 @@ class _BookmarksMixin {
             render: () => this._bmRenderPopupList(win),
             refresh: () => this._bmRefreshPopupList(win),
             side: () => win.document.getElementById(BM_POPUP_ID),
+            tools: () => win.document.getElementById(BM_INNER_ID),
             funnel: () => { const i = win.document.getElementById(BM_INNER_ID); return i ? i.querySelector(".wv-bm-iconbtn:has(.wv-bm-funnel-chev)") : null; },
         };
+    }
+
+    /** The tools' marks, set IN PLACE on the buttons drawn now -- never by drawing the tools
+     *  again: a redraw replaces the node under the pointer between its mousedown and its
+     *  click, and the click is lost (a press on Sort or the magnifier while the chip popup was
+     *  open only closed the popup, until 1.3.0-dev.118). The funnel: `wv-active` (Zotero's
+     *  pressed fill) while its popup is OPEN, and only then -- Zotero keeps that fill for
+     *  pressed and open (_toolbarbutton.scss `:active`, `[open="true"]`), and "a filter is on"
+     *  is the dot's to say, alone, as on the collections funnel (coll-funnel.ts
+     *  `.wv-cf-active`): until the review of 2026-12-02 a chip kept the fill on with the popup
+     *  closed, and the two lit funnels of the pane showed two states. `wv-bm-lib-filter-active`
+     *  while a chip is on (the dot, which stays once the popup is closed), and, in the tools'
+     *  row (the search row closed), `wv-bm-funnel-off` unless one of the two holds -- a lit
+     *  funnel is never hidden, an unlit one waits at the end of the search field. A class, not
+     *  `hidden`: the button's own `display: flex` would out-rank the attribute. The magnifier:
+     *  `wv-active` while the search row is open. The funnel's tooltip follows the chips too
+     *  (design rule 4.6: the action, and when the control is on, what is on): lit beside a
+     *  closed search row the funnel is the only sign that the list is filtered, and its
+     *  collections twin names what it filters (weavero-cf-tb-tip). One place for every path
+     *  that changes them: a draw of the tools, a chip, the funnel's click, the popup dismissed,
+     *  a surface's refresh. */
+    _bmSyncToolMarks(sf: WvBmSurface) {
+        try {
+            const chips = this._bmChipsOnOf(sf.fs), open = this._bmChipOpen(sf);
+            const fb = sf.funnel();
+            if (fb) {
+                fb.classList.toggle("wv-active", open);
+                fb.classList.toggle("wv-bm-lib-filter-active", chips);
+                const inRow1 = !!(fb.parentNode && fb.parentNode.classList && fb.parentNode.classList.contains("wv-bm-actions"));
+                fb.classList.toggle("wv-bm-funnel-off", inRow1 && !fb.classList.contains("wv-bm-funnel-always") && !(open || chips));
+                const tip = chips ? wvStr("weavero-bm-filter-tip-on", { parts: this._bmDescribeChips(sf.fs) }) : wvStr("weavero-bm-filter-tip");
+                if (fb.getAttribute("title") !== tip) fb.setAttribute("title", tip);
+            }
+            const box = sf.tools();
+            const sb = box ? box.querySelector(".wv-bm-searchbtn") : null;
+            if (sb) sb.classList.toggle("wv-active", !!(sf.fs.searchOpen || sf.fs.text));
+        } catch (e) {}
+    }
+
+    /** What a surface's chips filter, for its funnel's tooltip: one part per row of the chip
+     *  popup and direction that has a chip on, in the popup's order of rows (Kind, Place,
+     *  colors, annotation types, tags, people), worded as the collections funnel words its
+     *  rows (weavero-cf-part, "only A, B" / "hiding C"; coll-funnel.ts _wvCfDescribe). A color
+     *  by Zotero's name for it, one outside the palette by its hex code, as its chip. "" with
+     *  no chip on. */
+    _bmDescribeChips(fs: WvBmSurface["fs"]): string {
+        const s = fs && fs.chips;
+        if (!s) return "";
+        const palette: { value: string; label: string }[] = this._ANNOTATION_COLORS || [];
+        const ANN_TYPES = ["highlight", "underline", "note", "text", "image", "ink"];
+        const name: { [dim: string]: (v: string) => string } = {
+            bmTypes: (v) => wvStr("weavero-bm-filter-kind-name", { kind: v }),
+            places: (v) => this._wvBmPlaceName(Number(v)),
+            colors: (v) => { const c = palette.find((d) => d.value === v.toLowerCase()); return c ? c.label : v.toUpperCase(); },
+            types: (v) => (ANN_TYPES.includes(v) ? wvStr("weavero-filter-ann-type-" + v) : v),
+            tags: (v) => v,
+            authors: (v) => v,
+        };
+        const parts: string[] = [];
+        for (const dim of ["bmTypes", "places", "colors", "types", "tags", "authors"]) {
+            const inc: string[] = this._wvIsSet(s[dim]) ? Array.from(s[dim], String) : [];
+            const exc: string[] = Array.from(this._wvBmChipExcl(s, dim), String);
+            if (inc.length) parts.push(wvStr("weavero-cf-part", { mode: "only", names: inc.map(name[dim]).join(", ") }, null));
+            if (exc.length) parts.push(wvStr("weavero-cf-part", { mode: "hide", names: exc.map(name[dim]).join(", ") }, null));
+        }
+        return parts.join(" · ");
+    }
+
+    /** Where the caret is in the search field of the tools in `box`, when the field has the
+     *  focus (null otherwise): taken before a redraw, which puts it back (_bmRenderTools). */
+    _bmSearchCaret(box: Element | null): { start: number; end: number } | null {
+        try {
+            const inp = box && box.querySelector<HTMLInputElement>(".wv-bm-search-input");
+            if (!inp || inp.ownerDocument.activeElement !== inp) return null;
+            return { start: inp.selectionStart || 0, end: inp.selectionEnd || 0 };
+        } catch (e) { return null; }
     }
 
     /** The funnel's side popup is open for surface `sf`. */
@@ -1312,6 +1447,10 @@ class _BookmarksMixin {
                     } catch (_) {}
                     return null;
                 }
+                case "session":
+                    // The session's live name (session-bookmarks.ts): null while the
+                    // session store cannot tell, never a guess.
+                    return this._wvSessBmDefaultName(bm);
                 case "text":
                     // A text bookmark OWNS its selected text (`bm.text`, kept
                     // current by Edit Region), so THAT is its default name --
@@ -2015,6 +2154,12 @@ class _BookmarksMixin {
             } catch (e) {
                 Zotero.debug("[Weavero] post-init reader refresh err: " + e);
             }
+            // Every collections-column pane drawn before the store was read drew nothing
+            // (_bmListView "loading"): draw them now, under the liveness gate below.
+            const live = (this as any)._wvLive();
+            if (live) {
+                try { if (typeof this._wvBmpRefreshAll === "function" && this._wvBmpOn()) this._wvBmpRefreshAll(true); } catch (e) {}
+            }
             // Same race for the library toolbar button: if
             // autoHideEmptyLibraryBookmarks is on, `_setupBookmarksToolbarButton`
             // ran before `_bmDoc` was loaded and skipped the empty-check,
@@ -2023,7 +2168,7 @@ class _BookmarksMixin {
             // Liveness gate: this continuation runs after the async store
             // read -- a reload mid-read would otherwise have the DEAD
             // instance mounting UI here (issue #27 bug class).
-            if ((this as any)._wvLive() && this._getAutoHideEmptyLibraryBookmarks()) {
+            if (live && this._getAutoHideEmptyLibraryBookmarks()) {
                 try {
                     const wins: any = Zotero.getMainWindows && Zotero.getMainWindows();
                     if (wins) for (const w of wins) {
@@ -2260,10 +2405,16 @@ class _BookmarksMixin {
                 tags: new Set<string>(),
                 authors: new Set<string>(),
                 types: new Set<string>(),
+                // Kind and Place (bmkind, 2026-11-29): the reader popup's
+                // dimensions, on every bookmark (`_wvBmKindPlaceOK`).
+                bmTypes: new Set<string>(),
+                places: new Set<string>(),
                 colorsExcl: new Set<string>(),
                 tagsExcl: new Set<string>(),
                 authorsExcl: new Set<string>(),
                 typesExcl: new Set<string>(),
+                bmTypesExcl: new Set<string>(),
+                placesExcl: new Set<string>(),
             };
         }
         return fs.chips;
@@ -2281,25 +2432,30 @@ class _BookmarksMixin {
     _bmChipsOnOf(fs: any): boolean {
         const s = fs && fs.chips;
         if (!s) return false;
-        return (s.colors.size + s.tags.size + s.authors.size + s.types.size
+        return (s.colors.size + s.tags.size + s.authors.size + s.types.size + this._wvBmKindPlaceOnCount(s)
             + (this as any)._wvBmChipExcl(s, "colors").size + (this as any)._wvBmChipExcl(s, "tags").size
             + (this as any)._wvBmChipExcl(s, "authors").size + (this as any)._wvBmChipExcl(s, "types").size) > 0;
     }
 
     /** Walk the library bookmarks tree and collect facet counts for the
      *  chip popup. Mirrors `_wvReaderBmChipFacets` but only over the
-     *  library store (no per-attachment doc bookmarks). */
+     *  library store (no per-attachment doc bookmarks). `bmTypes` (Kind) and
+     *  `places` (Place) count EVERY leaf -- a library or collection bookmark
+     *  too; the other facets only bookmarked items. */
     _bmLibChipFacets() {
         const colors = new Map<string, number>();
         const tags = new Map<string, { color: string, count: number, position: number }>();
         const authors = new Map<string, number>();
         const types = new Map<string, number>();
+        const bmTypes = new Map<string, number>();
+        const places = new Map<string, number>();
         try {
             const userLib = (Zotero as any).Libraries && (Zotero as any).Libraries.userLibraryID;
             const collect = (nodes: any[]) => {
                 for (const n of (nodes || [])) {
                     if (!n) continue;
                     if (n.type === "folder") { collect(n.children); continue; }
+                    this._wvBmCountKindPlace(n, bmTypes, places);
                     if (n.type !== "item") continue;
                     let it: any = null;
                     try { it = Zotero.Items.getByLibraryAndKey(n.libraryID, n.itemKey); } catch (_) {}
@@ -2346,7 +2502,7 @@ class _BookmarksMixin {
             };
             collect((this._bmDoc && this._bmDoc.bookmarks) || []);
         } catch (_) {}
-        return { colors, tags, authors, types };
+        return { colors, tags, authors, types, bmTypes, places };
     }
 
     /** Render the chip rows (colors / types / tags / authors) into the
@@ -2360,7 +2516,10 @@ class _BookmarksMixin {
         const st = this._bmChipBagOf(sf.fs);
         const facets = this._bmLibChipFacets();
         const TYPE_ORDER = ["highlight", "underline", "note", "text", "image", "ink"];
-        const anyFacets = facets.colors.size || facets.tags.size || facets.authors.size || facets.types.size;
+        // The Kind row shows whenever the list holds a bookmark (a single kind
+        // too, as a single colour or tag does), so the message is left for a
+        // list of empty folders.
+        const anyFacets = facets.bmTypes.size || facets.colors.size || facets.tags.size || facets.authors.size || facets.types.size;
         if (!anyFacets) {
             const empty = wvHtmlEl(doc, "div");
             empty.className = "wv-bm-chip-bar-lib-empty";
@@ -2382,21 +2541,14 @@ class _BookmarksMixin {
             try {
                 sf.refresh();
                 this._bmRenderLibChipBar(doc, win, bar, sf);
-                // Funnel reflects "popup open OR any selection" (sticky bg
-                // tint via wv-active) AND "any chip selected" (blue dot via
-                // wv-bm-lib-filter-active). `:has(.wv-bm-funnel-chev)` picks
-                // the filter button — the prior selector matched the SEARCH
-                // button instead (it carries `.wv-bm-funnel-spacer`).
-                const fb = sf.funnel();
-                if (fb) {
-                    fb.classList.toggle("wv-active",
-                        this._bmChipOpen(sf) || this._bmChipsOnOf(sf.fs));
-                    fb.classList.toggle("wv-bm-lib-filter-active",
-                        this._bmChipsOnOf(sf.fs));
-                }
+                this._bmSyncToolMarks(sf);
             } catch (_) {}
         };
 
+        // Kind and Place rows first, the reader popup's own drawing
+        // (reader-panels.ts `_wvBmRenderKindPlaceRows`): they apply to every
+        // bookmark, the rows below to bookmarked items only.
+        this._wvBmRenderKindPlaceRows(doc, bar, facets, st, () => mkRow(), rerender);
         // Colors row — same SVG tile (IconColor16 path + black-0.1 stroke
         // ring) the reader chip popup uses, in canonical Zotero palette
         // order with extras alphabetical at the end.
@@ -2663,6 +2815,8 @@ class _BookmarksMixin {
         // The collections column's pane draws the store: every write redraws it
         // (bookmarks-pane.ts; coalesced, and a no-op when the tree is unchanged).
         try { if (typeof this._wvBmpStoreChanged === "function") this._wvBmpStoreChanged(); } catch (_) {}
+        // Row 1's pins draw the Bookmarks Toolbar folder (left-pins.ts; coalesced over every window).
+        try { (this as unknown as WvPinHooks)._wvTbPinRefreshAll(); } catch (_) {}
         return this._bmWriteChain;
     }
 
@@ -3315,7 +3469,7 @@ class _BookmarksMixin {
                 } catch (_) {}
             }
             this._bmShowEditDialog(win.document, win, {
-                titleValue: entry.label || entry.itemKey || entry.collectionKey || "",
+                titleValue: this._wvSessBmShownLabel(entry) || entry.label || entry.itemKey || entry.collectionKey || "",
                 originalTitle,
                 commentValue: curComment,
                 // A plain URL bookmark's target IS a link, so expose it as an
@@ -3402,6 +3556,10 @@ class _BookmarksMixin {
                     try { return !Zotero.Libraries.get(bm.libraryID); } catch (_) { return true; }
                 case "item":
                     return !Zotero.Items.getIDFromLibraryAndKey(bm.libraryID, bm.itemKey);
+                case "session":
+                    // Gone only when the session store says so: before it loads, or when
+                    // it was unreadable, it cannot tell (never an orphan then).
+                    return this._wvSessBmState(bm) === "missing";
                 case "position":
                 case "page":
                 case "text":
@@ -3446,8 +3604,13 @@ class _BookmarksMixin {
         try {
             if (!bm) return;
             if (event && event.wvShowInLibrary) { await this._bmShowInLibrary(bm, win); return; }
+            // A default of the Bookmarks Toolbar (left-pins.ts): its section's jump, from any list.
+            if (bm.jump) { await (this as unknown as WvPinHooks)._wvTbPinJump(bm, event, win); return; }
             const where = (this as any)._wvOpenWhere(event);
             if (where === null) return;   // macOS Control+click: the row's menu
+            // A session bookmark: every gesture asks, then switches the whole workspace
+            // (session-bookmarks.ts; MJT Q1 and Q4, 2026-12-06).
+            if (bm.type === "session") { await this._wvTabSessionSwitchFromBookmark(win || null, bm, event); return; }
             const from = (event && event.target && event.target.nodeType) ? event.target : null;
             // URL / app-link bookmarks: route through Weavero's
             // `_launchURL`, the same helper note-editor / annotation
@@ -3491,10 +3654,18 @@ class _BookmarksMixin {
      *  Applied after the select and once more on the next tick, so a late
      *  ensureRowIsVisible from the select cannot undo it. */
     _bmPlaceCollectionRow(zp: any, rowID: string) {
+        try { if (String(Zotero.Prefs.get("weavero.bookmarkCollectionScroll") || "top") === "native") return; }
+        catch (e) { return; }
+        this._bmPlaceRowTop(zp && zp.collectionsView, rowID, Zotero.getMainWindow());
+    }
+
+    /** `rowID`'s row at the top of tree `cv` (under its pinned parents), now and once more on
+     *  `win`'s next tick: the bookmark click's scroll (above) and the left pane's jumps
+     *  (left-jumps.ts), which act on their own view's tree and window whatever
+     *  `weavero.bookmarkCollectionScroll` says (D plan §4, 2026-12-07). */
+    _bmPlaceRowTop(cv: WvBmRowTree | null | undefined, rowID: string, win: WvBmTickWin | null | undefined) {
         const place = (): boolean => {
             try {
-                if (String(Zotero.Prefs.get("weavero.bookmarkCollectionScroll") || "top") === "native") return false;
-                const cv = zp && zp.collectionsView;
                 if (!cv || typeof cv.getRowIndexByID !== "function") return false;
                 const idx = cv.getRowIndexByID(rowID);
                 if (idx === false || idx == null || idx < 0) return false;
@@ -3515,10 +3686,7 @@ class _BookmarksMixin {
             }
         };
         if (!place()) return;
-        try {
-            const w: any = Zotero.getMainWindow();
-            if (w && w.setTimeout) w.setTimeout(place, 0);
-        } catch (_) {}
+        try { if (win && !win.closed && win.setTimeout) win.setTimeout(place, 0); } catch (_) {}
     }
 
     /** `inWin`: the main window to show it in (default: the one focused last). */
@@ -3548,8 +3716,15 @@ class _BookmarksMixin {
                 try { return !!obj && typeof (this as any)._wvHidReveal === "function" && await (this as any)._wvHidReveal(win, obj); }
                 catch (_) { return false; }
             };
+            // TRIAL (feeds tab, 1.3.0-lefttabs.4): the column's tab that holds the row first
+            // (feeds-tab.ts) -- a feed or the Feeds row on Feeds, the rest on Collections -- in the
+            // library view the jump lands in (the window's active one: per library tab, lefttabs.5).
+            const toTab = async (tab: string) => {
+                try { if (typeof this._wvFtEnsureTab === "function" && zp.collectionsView) await this._wvFtEnsureTab(zp.collectionsView, tab); } catch (_) {}
+            };
             if (bm.type === "library") {
                 await jumpToLibrary();
+                await toTab(typeof this._wvFtIsFeedLib === "function" && this._wvFtIsFeedLib(bm.libraryID) ? "feeds" : "collections");
                 const cv = zp.collectionsView;
                 if (cv && typeof cv.selectLibrary === "function") {
                     let ok: any = false;
@@ -3563,6 +3738,7 @@ class _BookmarksMixin {
             }
             if (bm.type === "treerow") {
                 await jumpToLibrary();
+                if (typeof this._wvFtTabForRowID === "function") await toTab(this._wvFtTabForRowID(bm.rowID));
                 const cv = zp.collectionsView;
                 if (cv && typeof cv.selectByID === "function") {
                     const search = /^S\d+$/.test(String(bm.rowID)) ? Zotero.Searches.get(parseInt(String(bm.rowID).slice(1), 10)) : null;
@@ -3836,6 +4012,8 @@ class _BookmarksMixin {
     /** `{ image, fill? }` for a bookmark row. */
     _bmIconInfo(bm: any, win: any): any {
         try {
+            // The List All Tabs session badge, as an image (session-bookmarks.ts).
+            if (bm.type === "session") return { image: this._wvSessBmIcon() };
             if (bm.type === "library") {
                 return { image: this._bmShowInLibraryIcon(bm, win) };
             }
@@ -3854,6 +4032,8 @@ class _BookmarksMixin {
                     S: "search.svg", D: "duplicates.svg", U: "unfiled.svg",
                     T: "trash.svg", P: "publications.svg", Y: "retracted.svg",
                     F: "feed-library.svg",
+                    // H: the Group Libraries head ("HG"), a default of the Bookmarks Toolbar (left-pins.ts).
+                    H: "groups.svg",
                 };
                 const name = map[(bm.rowID || "")[0]] || "search.svg";
                 return { image: "chrome://zotero/skin/collection-tree/16/" + theme + "/" + name };
@@ -3953,13 +4133,28 @@ class _BookmarksMixin {
             }
             const doc = win.document;
             if (!doc) return;
-            const toolbar = doc.getElementById("zotero-collections-toolbar");
-            if (!toolbar) {
+            // Every library view's collections toolbar (Zotero 11: one per library tab, its ids
+            // suffixed), not the window's first alone (getElementById): the wiring entry is
+            // perView, and a second library tab had no button (bookmarks-layouts plan 2026-12-05,
+            // shared defect (b)).
+            const bars: Element[] = wvViewEls(doc, "zotero-collections-toolbar");
+            if (!bars.length) {
                 const attempt = _attempt || 0;
                 if (attempt < 40 && typeof win.setTimeout === "function") {
                     win.setTimeout(
                         () => this._setupBookmarksToolbarButton(win, attempt + 1), 250);
                 }
+                return;
+            }
+            // A bookmarks layout without the button (bm-layouts.ts `dropdownButton: false`): none
+            // in any toolbar; the collections menu's entry and the library-row drag source stay.
+            let noBtn = false;
+            try { noBtn = typeof this._wvBmLayoutOn === "function" && this._wvBmLayoutOn() && this._wvBmLayout().dropdownButton === false; } catch (e) {}
+            if (noBtn) {
+                for (const b of Array.from(doc.querySelectorAll(BM_BTN_SEL)) as Element[]) { try { b.remove(); } catch (e) {} }
+                this._setupCollectionsBookmarkMenu(win);
+                this._setupLibraryDragSource(win);
+                this._bmInit();
                 return;
             }
             // TRUE no-op when the button already exists: this method runs on
@@ -3971,66 +4166,28 @@ class _BookmarksMixin {
             // (issue #27, reproduced 2026-08-04: one reader-store add = two
             // library-button rebuilds). The button carries no variable state
             // (static icon, popup built on open), so presence == correct.
-            if (doc.getElementById(BM_BTN_ID)) return;
-            this._teardownBookmarksToolbarButton(win);
-            const addBtn = doc.getElementById("zotero-tb-collection-add");
-            const btn = doc.createXULElement("toolbarbutton");
-            btn.id = BM_BTN_ID;
-            btn.setAttribute("tabindex", "-1");
-            btn.setAttribute("class", "zotero-tb-button");
-            btn.setAttribute("tooltiptext", wvStr("weavero-bm-title"));
-            const dataURI = "data:image/svg+xml," + encodeURIComponent(BOOKMARK_SVG);
-            btn.style.setProperty("list-style-image", 'url("' + dataURI + '")');
-            btn.style.setProperty("-moz-context-properties", "fill, stroke");
-            btn.style.setProperty("fill", "currentColor");
-            btn.style.setProperty("stroke", "currentColor");
-            // The toolbar's 8-px rhythm (Zotero's buttons carry `margin: 0
-            // 4px`; New Collection, which this follows, carries none) --
-            // it abutted New Collection (MJT, 2026-09-22).
-            btn.style.setProperty("margin-inline-start", "8px");
-            btn.addEventListener("command", () => {
-                // Live-resolve (reload-proof wiring trap #2): wire-time
-                // `this` would open the popup from a dead instance's store --
-                // and so would a `|| this` fallback; no plugin, no popup.
-                const P: any = wvLivePlugin();
-                if (!P) return;
-                try { P._openBookmarksPopup(btn); }
-                catch (e) { Zotero.debug("[Weavero] open bookmarks popup err: " + e); }
-            });
-            // Drop target: drag items/collections from Zotero onto the icon
-            // to bookmark them.
-            const dtHasZotero = (dt: any) => {
+            // A view's button may sit on row 1 (the layout "Button and Section", left-tabs.ts).
+            const missing = bars.filter((b) => !b.querySelector(":scope > :is(.wv-bm-tb-button, [id^='" + BM_BTN_ID + "'])")
+                && !doc.getElementById(BM_BTN_ID + String(b.id || "").slice("zotero-collections-toolbar".length)));
+            if (!missing.length) return;
+            // The window's first button: what goes with it starts fresh (the dropdown, its menus).
+            if (!doc.querySelector(BM_BTN_SEL)) this._teardownBookmarksToolbarButton(win);
+            for (const toolbar of missing) {
+                const sfx = String(toolbar.id || "").slice("zotero-collections-toolbar".length);
+                const btn = this._bmMakeToolbarButton(win, sfx);
+                const addBtn = toolbar.querySelector(":scope > #zotero-tb-collection-add, :scope > .zotero-tb-collection-add");
+                if (addBtn) addBtn.after(btn);
+                else toolbar.appendChild(btn);
+                // The layout "Button and Section": at row 1's end when row 1 is there (left-tabs.ts
+                // _wvLtEnsure puts it there too, when row 1 comes after).
                 try {
-                    const t = dt && dt.types;
-                    if (!t) return false;
-                    const has = (k: string) => (typeof t.includes === "function")
-                        ? t.includes(k) : (Array.prototype.indexOf.call(t, k) >= 0);
-                    return has("zotero/item") || has("zotero/collection")
-                        || has("zotero/search") || has("weavero/library");
-                } catch (e) { return false; }
-            };
-            btn.addEventListener("dragover", (e: any) => {
-                if (!dtHasZotero(e.dataTransfer)) return;
-                e.preventDefault();
-                try { e.dataTransfer.dropEffect = "copy"; } catch (_) {}
-                btn.style.outline = "2px solid var(--color-accent,#4072e5)";
-                btn.style.outlineOffset = "-2px";
-            });
-            btn.addEventListener("dragleave", () => { btn.style.outline = ""; });
-            btn.addEventListener("drop", (e: any) => {
-                btn.style.outline = "";
-                if (!dtHasZotero(e.dataTransfer)) return;
-                e.preventDefault();
-                // Read synchronously — dataTransfer is neutered after an await.
-                let itemData = "", colData = "", searchData = "", libData = "";
-                try { itemData = e.dataTransfer.getData("zotero/item") || ""; } catch (_) {}
-                try { colData = e.dataTransfer.getData("zotero/collection") || ""; } catch (_) {}
-                try { searchData = e.dataTransfer.getData("zotero/search") || ""; } catch (_) {}
-                try { libData = e.dataTransfer.getData("weavero/library") || ""; } catch (_) {}
-                this._bmDropAdd(itemData, colData, searchData, libData);
-            });
-            if (addBtn && addBtn.parentNode === toolbar) addBtn.after(btn);
-            else toolbar.appendChild(btn);
+                    if (typeof this._wvBmLayoutRow1Btn === "function" && this._wvBmLayoutRow1Btn()) {
+                        const col = toolbar.closest("[id^='zotero-collections-pane']");
+                        const lbar = col && col.querySelector(":scope > .wv-lt-bar");
+                        if (lbar) { lbar.appendChild(btn); btn.classList.add("wv-bm-tb-row1"); }
+                    }
+                } catch (e) {}
+            }
             this._setupCollectionsBookmarkMenu(win);
             this._setupLibraryDragSource(win);
             this._bmInit();
@@ -4039,14 +4196,109 @@ class _BookmarksMixin {
         }
     }
 
+    /** One Bookmarks button (`sfx`: its library view's id suffix, "" for the window's first):
+     *  the icon, the dropdown on command, a drop target for Zotero objects. */
+    _bmMakeToolbarButton(win: { document: Document }, sfx: string) {
+        const doc = win.document;
+        const btn = doc.createXULElement("toolbarbutton") as Element & ElementCSSInlineStyle;
+        btn.id = BM_BTN_ID + sfx;
+        btn.setAttribute("tabindex", "-1");
+        btn.setAttribute("class", "zotero-tb-button wv-bm-tb-button");
+        btn.setAttribute("tooltiptext", wvStr("weavero-bm-title"));
+        const dataURI = "data:image/svg+xml," + encodeURIComponent(BOOKMARK_SVG);
+        btn.style.setProperty("list-style-image", 'url("' + dataURI + '")');
+        btn.style.setProperty("-moz-context-properties", "fill, stroke");
+        btn.style.setProperty("fill", "currentColor");
+        btn.style.setProperty("stroke", WV_AMBER_THEMED);
+        // The toolbar's 8-px rhythm (Zotero's buttons carry `margin: 0
+        // 4px`; New Collection, which this follows, carries none) --
+        // it abutted New Collection (MJT, 2026-09-22).
+        btn.style.setProperty("margin-inline-start", "8px");
+        // Its picture and, on row 1 (the layout "Button and Section"), Zotero's ▾ beside it: the
+        // menu button's children built explicitly, as the collections funnel's (coll-funnel.ts);
+        // the ▾ shown by left-tabs.ts LT_CSS on row 1 only.
+        const icon = doc.createXULElement("image");
+        icon.className = "toolbarbutton-icon";
+        btn.appendChild(icon);
+        const mark = doc.createXULElement("image");
+        mark.className = "toolbarbutton-menu-dropmarker";
+        btn.appendChild(mark);
+        // Alt+Down opens it, as a menu button (Gecko's menu buttons; the plan's keyboard line).
+        btn.addEventListener("keydown", (ev: Event) => {
+            const e = ev as KeyboardEvent;
+            if (!(e.key === "ArrowDown" && e.altKey)) return;
+            e.preventDefault();
+            const P = wvLivePlugin();
+            if (P && !btn.ownerDocument.getElementById(BM_POPUP_ID)) { try { P._openBookmarksPopup(btn); } catch (err) {} }
+        });
+        btn.addEventListener("command", () => {
+            // Live-resolve (reload-proof wiring trap #2): wire-time
+            // `this` would open the popup from a dead instance's store --
+            // and so would a `|| this` fallback; no plugin, no popup.
+            const P: any = wvLivePlugin();
+            if (!P) return;
+            try { P._openBookmarksPopup(btn); }
+            catch (e) { Zotero.debug("[Weavero] open bookmarks popup err: " + e); }
+        });
+        // Drop target: drag items/collections from Zotero onto the icon
+        // to bookmark them.
+        const dtHasZotero = (dt: any) => {
+            try {
+                const t = dt && dt.types;
+                if (!t) return false;
+                const has = (k: string) => (typeof t.includes === "function")
+                    ? t.includes(k) : (Array.prototype.indexOf.call(t, k) >= 0);
+                return has("zotero/item") || has("zotero/collection")
+                    || has("zotero/search") || has("weavero/library");
+            } catch (e) { return false; }
+        };
+        btn.addEventListener("dragover", (e: any) => {
+            if (!dtHasZotero(e.dataTransfer)) return;
+            e.preventDefault();
+            try { e.dataTransfer.dropEffect = "copy"; } catch (_) {}
+            btn.style.outline = "2px solid var(--color-accent,#4072e5)";
+            btn.style.outlineOffset = "-2px";
+        });
+        btn.addEventListener("dragleave", () => { btn.style.outline = ""; });
+        btn.addEventListener("drop", (e: any) => {
+            btn.style.outline = "";
+            if (!dtHasZotero(e.dataTransfer)) return;
+            e.preventDefault();
+            // Read synchronously — dataTransfer is neutered after an await.
+            let itemData = "", colData = "", searchData = "", libData = "";
+            try { itemData = e.dataTransfer.getData("zotero/item") || ""; } catch (_) {}
+            try { colData = e.dataTransfer.getData("zotero/collection") || ""; } catch (_) {}
+            try { searchData = e.dataTransfer.getData("zotero/search") || ""; } catch (_) {}
+            try { libData = e.dataTransfer.getData("weavero/library") || ""; } catch (_) {}
+            this._bmDropAdd(itemData, colData, searchData, libData);
+        });
+        return btn;
+    }
+
     _teardownBookmarksToolbarButton(win?: any) {
         try {
             win = win || Zotero.getMainWindow();
             const doc = win && win.document;
             if (doc) {
                 this._bmHidePopup(win);
-                doc.getElementById(BM_BTN_ID)?.remove();
-                doc.getElementById(BM_STYLE_ID)?.remove();
+                // Every library view's button (_setupBookmarksToolbarButton).
+                for (const b of Array.from(doc.querySelectorAll(BM_BTN_SEL)) as Element[]) b.remove();
+                // The sheet is shared: the collections column's Bookmarks tab draws its tools
+                // with it (bookmarks-pane.ts; left-tabs.ts row 1's `.wv-lt-bmsearch`, row 2's
+                // `.wv-lt-bmtools`). Every rebuild of this button (the wiring, the 250-ms
+                // retries, the auto-hide and the setting observers, a store write) took it
+                // away under them, and the tools showed unstyled -- dark, Zotero's Linux and
+                // Windows button skin -- until the pane's next render put it back (MJT, each
+                // lefttabs install). It goes with the last of its users: the pane's teardown
+                // (_wvBmpRemoveWin) removes it then. Which layouts draw tools is the registry's to
+                // say (bm-layouts.ts _wvBmLayoutNeedsSheet: every layout's hosts -- the list host,
+                // the tabs' boxes; review of bml.1, should-fix 1: a live switch from tree or
+                // dock took it from under the new layout's tools).
+                // The left tabs' empty boxes are no user by themselves: the registry asks the layout
+                // that draws into them (_wvBmLayoutNeedsSheet, 2026-12-08).
+                let used = !!doc.querySelector(".wv-bmpane");
+                try { if (!used && typeof this._wvBmLayoutNeedsSheet === "function") used = !!this._wvBmLayoutNeedsSheet(doc); } catch (e) {}
+                if (!used) doc.getElementById(BM_STYLE_ID)?.remove();
                 doc.getElementById(BM_ROW_MENU_ID)?.remove();
             }
             this._teardownCollectionsBookmarkMenu(win);
@@ -4075,11 +4327,17 @@ class _BookmarksMixin {
 
     /** Toggle the bookmarks dropdown: a XUL <panel> hosting an HTML list. */
     _openBookmarksPopup(anchorBtn: any) {
-        const win = Zotero.getMainWindow();
-        const doc: any = win && win.document;
+        // The button's own window, never the most recent one: with two main windows the
+        // dropdown opened (and acted) in the other window (bookmarks-layouts plan, defect (a),
+        // 2026-12-05; design skill 3.4).
+        const win = winOf(anchorBtn);
+        const doc: any = win && !win.closed && win.document;
         if (!doc) return;
         if (doc.getElementById(BM_POPUP_ID)) { this._bmHidePopup(win); return; }
         this._bmEnsurePopupStyles(doc);
+        // Open: Zotero's open menu button fill (_toolbarbutton.scss [open="true"]); the dropdown's
+        // own entries read the column from it (_bmRenderPopupTop). _bmHidePopup takes it off.
+        try { if (anchorBtn && typeof anchorBtn.setAttribute === "function") anchorBtn.setAttribute("open", "true"); } catch (_e) {}
         const panel = doc.createXULElement("panel");
         panel.id = BM_POPUP_ID;
         panel.setAttribute("animate", "false");
@@ -4149,6 +4407,7 @@ class _BookmarksMixin {
         this._bmCloseAllFlyouts();
         this._bmRemoveDismiss();
         doc.getElementById(BM_ROW_MENU_ID)?.remove();
+        try { for (const b of Array.from(doc.querySelectorAll(".wv-bm-tb-button[open]")) as Element[]) b.removeAttribute("open"); } catch (_) {}
         const panel = doc.getElementById(BM_POPUP_ID);
         if (panel) {
             try { panel.hidePopup(); } catch (e) {}
@@ -4159,7 +4418,12 @@ class _BookmarksMixin {
     _bmInstallDismiss(win: any, panel: any, anchorBtn: any) {
         const doc = win.document;
         const onKey = (e: any) => {
-            if (e.key === "Escape") { e.preventDefault(); this._bmHidePopup(win); }
+            if (e.key === "Escape") {
+                e.preventDefault();
+                this._bmHidePopup(win);
+                // Row 1's menu button takes the focus back, as a menu's button does.
+                try { if (anchorBtn && anchorBtn.classList && anchorBtn.classList.contains("wv-bm-tb-row1")) anchorBtn.focus(); } catch (_) {}
+            }
         };
         // Presses inside the side chip-filter popup (a sibling XUL panel,
         // not a child of the bookmarks panel), a flyout or the row menu keep
@@ -4193,8 +4457,16 @@ class _BookmarksMixin {
         const inner = doc.getElementById(BM_INNER_ID);
         if (!inner) return;
         this._bmCloseAllFlyouts();
+        const caret = this._bmSearchCaret(inner);
         while (inner.firstChild) inner.firstChild.remove();
-        this._bmRenderTools(doc, win, this._bmPopupSurface(win), inner);
+        try {
+            if (typeof this._wvBmLayoutRow1Btn === "function" && this._wvBmLayoutRow1Btn()) this._bmRenderPopupTop(doc, win, inner);
+            else if (typeof this._wvBmToolbarHidden === "function" && this._wvBmToolbarHidden()) {
+                this._bmRenderPopupToolbarCheck(doc, win, inner, false);
+                wvHtmlEl(doc, "div", "wv-bm-sep", undefined, inner).setAttribute("role", "separator");
+            }
+        } catch (e) {}
+        this._bmRenderTools(doc, win, this._bmPopupSurface(win), inner, caret);
 
         const sep = wvHtmlEl(doc, "div");
         sep.className = "wv-bm-sep";
@@ -4205,17 +4477,125 @@ class _BookmarksMixin {
         this._bmRenderPopupBody(doc, win, list);
     }
 
+    /** The dropdown's own entries in the layout "Button and Section" (bm-layout-button.ts; the
+     *  plan's defaults): Bookmark "{name}" -- what the button's library view shows, disabled with
+     *  its tooltip when a bookmark points at it already -- and the section's Lock at Top / Lock at
+     *  Bottom / Unlock (this window's, bm-section.ts; citetab.14), then a separator. A pick closes
+     *  the dropdown. */
+    _bmRenderPopupTop(doc: Document, win: Window, inner: Element) {
+        const anchor = doc.querySelector(".wv-bm-tb-button[open='true']");
+        const col = anchor && anchor.closest ? anchor.closest("[id^='zotero-collections-pane']") : null;
+        // The pins row 1 cannot show at this width head the dropdown (left-pins.ts, Firefox's order).
+        try { (this as unknown as WvPinHooks)._wvTbPinPopupRows(doc, win, inner, col); } catch (_) {}
+        const row = col ? this._wvBmpShownRow(win, col) : null;
+        const d = row ? this._wvBmpDescribe(win, row) : null;
+        // An entry's icon: its picture, else a box CSS draws (the padlock) -- never an <img> without a
+        // picture: it drew the empty square MJT saw before "Show Bookmarks Section" (citetab.11-13).
+        const entry = (id: string, text: string, iconSrc: string, iconCls?: string) => {
+            const r = wvHtmlEl(doc, "div", "wv-bm-row wv-bm-popup-top", undefined, inner);
+            r.id = id;
+            r.setAttribute("role", "menuitem");
+            if (iconSrc) wvHtmlEl(doc, "img", "wv-bm-popup-ico", undefined, r).setAttribute("src", iconSrc);
+            else wvHtmlEl(doc, "span", "wv-bm-popup-ico" + (iconCls ? " " + iconCls : ""), undefined, r).setAttribute("aria-hidden", "true");
+            wvHtmlEl(doc, "span", "wv-bm-label", text, r);
+            return r;
+        };
+        if (d) {
+            const r = entry("wv-bm-popup-bookmark-current", wvStr("weavero-bm-popup-bookmark", { name: d.name }), d.icon);
+            if (d.bookmarked) {
+                r.classList.add("wv-bm-disabled");
+                r.setAttribute("aria-disabled", "true");
+                r.setAttribute("title", wvStr("weavero-bm-popup-bookmarked-tip", { name: d.name }));
+            }
+            else r.setAttribute("title", d.full);
+            r.addEventListener("click", (e: MouseEvent) => {
+                if (e.button !== 0 || r.classList.contains("wv-bm-disabled")) return;
+                const P = wvLivePlugin();
+                if (!P) return;
+                try { P._bmHidePopup(win); } catch (_) {}
+                Promise.resolve(P._bmBookmarkTreeRow(row)).catch(() => {});
+            });
+        }
+        // The section's locks (citetab.14, DEC-21 amended 2026-12-07 21:3x: they replace Show / Hide
+        // Bookmarks Section), this window's, those that do something: hidden, Lock at Top and Lock at
+        // Bottom; locked, the other end and Unlock.
+        let at = "";
+        try { const st = this._wvBmSecState(win); at = st.shown ? (st.top ? "top" : "bottom") : ""; } catch (e) {}
+        const lockEntry = (id: string, l10n: string, pos: "top" | "bottom" | "") => {
+            if (at === pos) return;
+            const r = entry(id, wvStr(l10n), "", "wv-bm-popup-padlock");
+            r.addEventListener("click", (e: MouseEvent) => {
+                if (e.button !== 0) return;
+                const P = wvLivePlugin();
+                if (!P) return;
+                try { P._bmHidePopup(win); } catch (_) {}
+                try { P._wvBmSecLock(win, pos); } catch (_) {}
+            });
+        };
+        lockEntry("wv-bm-popup-lock-top", "weavero-panelock-menu-lock-top", "top");
+        lockEntry("wv-bm-popup-lock-bottom", "weavero-panelock-menu-lock", "bottom");
+        lockEntry("wv-bm-popup-unlock", "weavero-panelock-menu-unlock", "");
+        // Then show / hide (design skill 3.10's order): the Bookmarks Toolbar, checked -- row 1 shows.
+        this._bmRenderPopupToolbarCheck(doc, win, inner, true);
+        const sep = wvHtmlEl(doc, "div", "wv-bm-sep", undefined, inner);
+        sep.setAttribute("role", "separator");
+    }
+
+    /** Layout D's "Bookmarks Toolbar" check entry, the one of row 1's menu (left-tabs.ts `wv-lt-mi-bm-toolbar`):
+     *  checked while row 1 shows (after the section's locks), unchecked at the dropdown's head while it is hidden
+     *  (bm-layouts.ts _wvBmToolbarHidden). TAKEN OVERNIGHT on MJT's word of 22:1x (2026-12-07), to review: it
+     *  replaces citetab.10's "Show Bookmarks Toolbar". A pick closes the dropdown and flips the one setting, in
+     *  every window. */
+    _bmRenderPopupToolbarCheck(doc: Document, win: Window, inner: Element, checked: boolean) {
+        const r = wvHtmlEl(doc, "div", "wv-bm-row wv-bm-popup-top", undefined, inner);
+        r.id = "wv-bm-popup-bm-toolbar";
+        r.setAttribute("role", "menuitemcheckbox");
+        r.setAttribute("aria-checked", checked ? "true" : "false");
+        // The icon box keeps the label in line with the other entries; CSS draws the check while checked (never an
+        // <img> without a picture, _bmRenderPopupTop).
+        wvHtmlEl(doc, "span", "wv-bm-popup-ico wv-bm-popup-check", undefined, r).setAttribute("aria-hidden", "true");
+        wvHtmlEl(doc, "span", "wv-bm-label", wvStr("weavero-bm-popup-bookmarks-toolbar"), r);
+        r.addEventListener("click", (e: MouseEvent) => {
+            if (e.button !== 0) return;
+            const P = wvLivePlugin();
+            if (!P) return;
+            try { P._bmHidePopup(win); } catch (_) {}
+            try { Zotero.Prefs.set("weavero.bmToolbar.shown", !checked); } catch (_) {}
+        });
+    }
+
     /** The bookmarks' tools -- "+" (add), new folder, sort, search, the funnel -- and the
      *  search row while it is open, appended to `inner`: ONE drawing and one behaviour for the
      *  dropdown and the collections column's pane (bookmarks-pane.ts, MJT 2026-11-27: "The
      *  same bookmarks button features should be brought also to the in-pane bookmarks").
      *  `sf`: the surface they act on -- its filter state, its redraws, where the funnel's
-     *  side popup opens. */
-    _bmRenderTools(doc: any, win: any, sf: WvBmSurface, inner: any) {
+     *  side popup opens. `caret`: where the search field's caret was when the tools drawn
+     *  before had the focus there (_bmSearchCaret, taken by the caller before it empties
+     *  `inner`); the new field gets the focus only then, or from the click that opens it.
+     *  `opts` (the collections column's Bookmarks tab, left-tabs.ts): `row2`, the box the
+     *  search row is drawn in (row 1 in `inner`, the collections toolbar; the caret is taken
+     *  from `row2` then); `noAdd`, no "+" (the list's context menus add); `blurClose`, an empty
+     *  field closes when it loses the focus, as Zotero's collections search does;
+     *  `searchHost`, the box the magnifier and the funnel are drawn in, apart from the other
+     *  tools (TRIAL (bookmarks layouts, 1.3.0-lefttabs.3): the left-pane tabs' row 1, the view
+     *  switch and the search, the reader sidebar's; "+", New Folder and Sort on row 2 under it). */
+    _bmRenderTools(doc: any, win: any, sf: WvBmSurface, inner: any, caret?: { start: number; end: number } | null,
+        opts?: { row2?: Element | null; noAdd?: boolean; blurClose?: boolean; funnelAfter?: boolean; searchHost?: Element | null }) {
+        const o = opts || {};
+        const row2Host: Element = o.row2 || inner;
+        // A press on a tool of either row: the field's blur that comes with it does not close
+        // the row (blurClose), whose redraw would replace the node the press's click lands on.
+        let pressAt = 0;
+        const notePress = () => { pressAt = Date.now(); };
         // Icon-only action row: "+" (add bookmarks) and folder-with-+
         // (new folder, the same glyph as Zotero's New Collection).
         const actions = wvHtmlEl(doc, "div");
         actions.className = "wv-bm-actions";
+        if (o.blurClose) actions.addEventListener("mousedown", notePress, true);
+        // The magnifier and the funnel: in `actions`, or in a box of their own in `searchHost`.
+        const searchActions = o.searchHost ? wvHtmlEl(doc, "div", "wv-bm-actions wv-bm-actions-search") : actions;
+        if (o.blurClose && searchActions !== actions) searchActions.addEventListener("mousedown", notePress, true);
+        const searchBox: Element = o.searchHost || inner;
         const mkIconBtn = (iconUrl: string, title: string, onClick: any) => {
             const b = wvHtmlEl(doc, "button", "wv-bm-iconbtn");
             b.setAttribute("title", title);
@@ -4228,9 +4608,11 @@ class _BookmarksMixin {
             actions.appendChild(b);
             return b;
         };
-        const addBtn = mkIconBtn(BM_ADD_ICON, wvStr("weavero-bm-add-bookmarks-tip"), () => {
-            this._bmShowDropdownAddMenu(win, addBtn);
-        });
+        if (!o.noAdd) {
+            const addBtn = mkIconBtn(BM_ADD_ICON, wvStr("weavero-bm-add-bookmarks-tip"), () => {
+                this._bmShowDropdownAddMenu(win, addBtn);
+            });
+        }
         mkIconBtn(BM_NEW_FOLDER_ICON, wvStr("weavero-bm-new-folder-tip"), () => {
             const name = this._bmPromptName(win, wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
             if (name) this._bmAddFolder(name).then(() => sf.render());
@@ -4273,46 +4655,17 @@ class _BookmarksMixin {
         sortBtn.addEventListener("click", () => this._bmShowSortMenu(win, sortBtn, sf));
         actions.appendChild(sortBtn);
 
-        // Funnel button — toggles the filter input row below. Mirrors the
-        // reader-sidebar bookmarks filter affordance; for the library list
-        // the filter is text-only (label substring match), so the input is
-        // the whole UI. Push the funnel to the right so it doesn't crowd
-        // the +/folder add buttons. Uses the SAME hollow funnel SVG as
-        // the reader sidebar so the affordance reads identically —
-        // including the amber Weavero-identity stem.
-        const filterBtn = wvHtmlEl(doc, "button", "wv-bm-iconbtn");
+        // The funnel: opens the chip popup beside the list. Weavero's funnel as an HTML button
+        // (lib/funnel.ts): Zotero's 16-px funnel with the amber stem at 16 px and Zotero's 8-px
+        // arrow, both <img> (an inline SVG can collapse in a XUL panel), themed by the tools'
+        // image rule through context-fill. The arrow keeps `wv-bm-funnel-chev`: the surfaces
+        // find the funnel by it (WvBmSurface.funnel).
+        const filterBtn = wvHtmlEl(doc, "button", "wv-bm-iconbtn wv-bm-funnelbtn");
         filterBtn.setAttribute("title", wvStr("weavero-bm-filter-tip"));
-        // Render the funnel exactly like the +/folder icons: an <img>
-        // pointing at a data:image/svg+xml URI. Inline SVG via
-        // createElementNS works in HTML iframes but Gecko's chrome layer
-        // can refuse to give it intrinsic size in XUL panels, leaving
-        // the button collapsed even with explicit width/height. The img
-        // path is bulletproof and lets the existing `.wv-bm-iconbtn img`
-        // rule (with `-moz-context-properties: fill, stroke` + the
-        // var(--fill-secondary) tint) handle sizing and color.
-        const funnelSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">'
-            + '<clipPath id="wvstem"><rect x="0" y="7" width="16" height="9"/></clipPath>'
-            + '<path fill="context-fill" fill-rule="evenodd" clip-rule="evenodd" d="' + WV_FUNNEL_PATH + '"/>'
-            + '<path clip-path="url(#wvstem)" fill="' + WV_FUNNEL_STEM_COLOR + '" fill-rule="evenodd" clip-rule="evenodd" d="' + WV_FUNNEL_PATH + '"/>'
-            + '</svg>';
-        const funnelImg = wvHtmlEl(doc, "img");
-        funnelImg.setAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(funnelSvg));
-        funnelImg.setAttribute("width", "20");
-        funnelImg.setAttribute("height", "20");
-        filterBtn.appendChild(funnelImg);
-        // ▾ chevron — matches the library filter popup's
-        // toolbarbutton-menu-dropmarker, signalling that the button
-        // opens a popup (same affordance as popups 1 & 2). Inline
-        // 8×8 SVG via data: URI so it inherits `currentColor` through
-        // -moz-context-properties on the image.
-        const chevSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" fill="context-fill">'
-            + '<path d="M1 2.5h6L4 6z"/></svg>';
-        const chevImg = wvHtmlEl(doc, "img");
-        chevImg.setAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(chevSvg));
-        chevImg.setAttribute("width", "8");
-        chevImg.setAttribute("height", "8");
-        chevImg.className = "wv-bm-funnel-chev";
-        filterBtn.appendChild(chevImg);
+        const funnelParts = wvFunnelHtmlParts(doc);
+        funnelParts.arrow.classList.add("wv-bm-funnel-chev");
+        filterBtn.appendChild(funnelParts.icon);
+        filterBtn.appendChild(funnelParts.arrow);
         filterBtn.addEventListener("click", () => {
             const open = this._bmChipOpen(sf);
             if (open) {
@@ -4322,61 +4675,69 @@ class _BookmarksMixin {
             } else {
                 this._bmOpenLibChipPopup(win, filterBtn, sf);
             }
-            filterBtn.classList.toggle("wv-active",
-                this._bmChipOpen(sf) || this._bmChipsOnOf(sf.fs));
-            // wv-active = popup-open OR any chip selected (sticky bg
-            // tint). wv-bm-lib-filter-active = ONLY chip selected (blue
-            // dot). Two states because the user needs the dot AFTER
-            // closing the popup, when the bg-tint also clears.
-            filterBtn.classList.toggle("wv-bm-lib-filter-active",
-                this._bmChipsOnOf(sf.fs));
+            this._bmSyncToolMarks(sf);
         });
-        if (this._bmChipOpen(sf) || this._bmChipsOnOf(sf.fs)) {
-            filterBtn.classList.add("wv-active");
-        }
-        if (this._bmChipsOnOf(sf.fs)) {
-            filterBtn.classList.add("wv-bm-lib-filter-active");
-        }
-        // Search button — toggles a search input row below the actions
-        // row. Sits between +/folder and the funnel (data:image/svg+xml
-        // path mirrors the funnel approach so the icon picks up the
-        // same `-moz-context-properties: fill,stroke` tint as +/folder).
+        // The magnifier: toggles the search row under the tools. Zotero's 20-px drawing, the
+        // one its collections toolbar shows (_toolbarbutton.scss, svgicon-menu "magnifier" 20)
+        // -- not the 16-px file stretched to 20, which reads heavier beside it (until
+        // 1.3.0-dev.118). Themed by the tools' image rule through context-fill.
         const searchBtn = wvHtmlEl(doc, "button");
-        // First of the right-grouped buttons → carry the spacer so the
-        // gap sits between the +/folder add-cluster and the search +
-        // funnel filter-cluster (instead of between search and funnel).
-        searchBtn.className = "wv-bm-iconbtn wv-bm-funnel-spacer";
+        searchBtn.className = "wv-bm-iconbtn wv-bm-searchbtn";
         searchBtn.setAttribute("title", wvStr("weavero-bm-search-tip"));
-        // Use Zotero's native `magnifier.svg` (the same icon the
-        // library's main quick-search field shows) so the search
-        // affordance reads consistently across the UI. `<img>` in the
-        // chrome window can load chrome:// directly — no data URI
-        // dance — and the existing `.wv-bm-iconbtn img` rule themes
-        // it via `-moz-context-properties: fill, stroke`.
         const searchImg = wvHtmlEl(doc, "img");
-        searchImg.setAttribute("src", "chrome://zotero/skin/16/universal/magnifier.svg");
+        searchImg.setAttribute("src", "chrome://zotero/skin/20/universal/magnifier.svg");
         searchImg.setAttribute("width", "20");
         searchImg.setAttribute("height", "20");
         searchBtn.appendChild(searchImg);
-        searchBtn.addEventListener("click", () => {
-            sf.fs.searchOpen = !sf.fs.searchOpen;
-            if (!sf.fs.searchOpen) sf.fs.text = "";
+        // ONE magnifier, the funnel in the field (MJT 2026-12-01). The search row exists while
+        // the search is open (or holds a text); the ONE funnel of a draw ends it. Without the
+        // row the funnel goes right before the magnifier, put away (`wv-bm-funnel-off`,
+        // _bmSyncToolMarks) unless a chip is on or its popup is open: a lit funnel is never
+        // hidden. The magnifier is the last tool of the row in every state and never moves.
+        const rowOpen = !!(sf.fs.searchOpen || sf.fs.text);
+        // Closing takes the text with it, and this surface's chip popup (its funnel changes
+        // rows). The chips stay: the funnel comes up, lit.
+        const closeRow = () => {
+            sf.fs.searchOpen = false;
+            sf.fs.text = "";
+            this._bmCloseLibChipPopup(win, sf.kind);
             sf.render();
+        };
+        searchBtn.addEventListener("click", () => {
+            if (sf.fs.searchOpen || sf.fs.text) {
+                closeRow();
+                return;
+            }
+            sf.fs.searchOpen = true;
+            sf.render();
+            // The click that opens the row puts the caret in its field (drawn by the render
+            // above, in the same box); no other draw focuses it unasked.
+            try { const f = row2Host.querySelector<HTMLElement>(".wv-bm-search-input"); if (f) f.focus(); } catch (_) {}
         });
-        if (sf.fs.searchOpen || (sf.fs.text && sf.fs.text.length)) {
-            searchBtn.classList.add("wv-active");
+        // `funnelAfter` (the collections column's Bookmarks tab, left-tabs.ts): Weavero's order,
+        // the reader toolbar's -- the magnifier, then the funnel with its ▾ right of it, both on
+        // row 1 in every state, the search row holding the field only (MJT 2026-12-05: "The
+        // Weavero design puts the funnel on the right side of the search icon. Follow this also
+        // for the bookmarks"). TRIAL for the bookmarks layouts (1.3.0-lefttabs.2).
+        if (o.funnelAfter) {
+            filterBtn.classList.add("wv-bm-funnel-always");
+            searchActions.appendChild(searchBtn);
+            searchActions.appendChild(filterBtn);
         }
-        actions.appendChild(searchBtn);
-        actions.appendChild(filterBtn);
+        else {
+            if (!rowOpen) searchActions.appendChild(filterBtn);
+            searchActions.appendChild(searchBtn);
+        }
         inner.appendChild(actions);
+        if (o.searchHost && searchActions !== actions) o.searchHost.appendChild(searchActions);
 
-        // Search input — only rendered when the user has toggled the
-        // search button open. Live-filters labels; composes with the
-        // chip filter (both must match). `_bmRefreshPopupList` only
-        // rebuilds the list, so the input keeps focus + caret on every
+        // The search row: the field (its input and the clear button laid over its end), then
+        // the funnel. Live-filters labels; composes with the chip filter (both must match).
+        // A refresh only rebuilds the list, so the input keeps focus and caret on every
         // keystroke.
-        if (sf.fs.searchOpen) {
+        if (rowOpen) {
             const searchRow = wvHtmlEl(doc, "div", "wv-bm-search");
+            const searchField = wvHtmlEl(doc, "div", "wv-bm-search-field", undefined, searchRow);
             const searchInput: any = wvHtmlEl(doc, "input", "wv-bm-search-input");
             searchInput.setAttribute("type", "text");
             searchInput.setAttribute("placeholder", wvStr("weavero-bm-search-placeholder"));
@@ -4403,21 +4764,52 @@ class _BookmarksMixin {
                 syncClear();
                 sf.refresh();
             });
+            // Escape: the text first, then the row, the focus going to the magnifier that
+            // opens it again -- as the reader's Bookmarks tab and the item pane's list filter
+            // close on Escape (an empty field ignored it until 1.3.0-dev.118). The pane's
+            // only: in the dropdown the window's capture listener (_bmInstallDismiss) closes
+            // the whole dropdown before this one hears the key.
             searchInput.addEventListener("keydown", (e: any) => {
-                if (e.key === "Escape" && searchInput.value) {
-                    e.stopPropagation();
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                if (searchInput.value) {
                     searchInput.value = "";
                     sf.fs.text = "";
                     syncClear();
                     sf.refresh();
+                    return;
                 }
+                e.preventDefault();
+                closeRow();
+                try { const b = searchBox.querySelector<HTMLElement>(".wv-bm-searchbtn"); if (b) b.focus(); } catch (_) {}
             });
-            searchRow.appendChild(searchInput);
-            searchRow.appendChild(clearBtn);
+            searchField.appendChild(searchInput);
+            searchField.appendChild(clearBtn);
+            if (!o.funnelAfter) searchRow.appendChild(filterBtn);
             syncClear();
-            inner.appendChild(searchRow);
-            win.setTimeout(() => { try { searchInput.focus(); searchInput.select(); } catch (_) {} }, 0);
+            row2Host.appendChild(searchRow);
+            if (o.blurClose) {
+                searchRow.addEventListener("mousedown", notePress, true);
+                // PROVISIONAL (open point 3 of the plan's "Open since 2 Dec" list, MJT has not
+                // answered): an EMPTY field closes on blur, as Zotero's collections search
+                // (libraryView.js handleCollectionSearchBlur) -- except when the window lost the
+                // focus (Zotero keeps its box then too), while the funnel's popup is open (a
+                // chip chosen with the field open), or for the blur of a press on a tool of
+                // either row (the magnifier's own click closes the row; another tool keeps it).
+                searchInput.addEventListener("blur", () => {
+                    try {
+                        if (searchInput.value || !(sf.fs.searchOpen || sf.fs.text)) return;
+                        if (!doc.hasFocus() || this._bmChipOpen(sf)) return;
+                        if (Date.now() - pressAt < 400) return;
+                        closeRow();
+                    } catch (_) {}
+                });
+            }
+            // The caret back where this redraw found it. Never a focus nobody asked for: every
+            // draw of the tools used to take the focus into the field, from wherever it was.
+            if (caret) { try { searchInput.focus(); searchInput.setSelectionRange(caret.start, caret.end); } catch (_) {} }
         }
+        this._bmSyncToolMarks(sf);
     }
 
     /** Render just the scrollable list (folders/items or filtered flat list)
@@ -4445,6 +4837,8 @@ class _BookmarksMixin {
     _bmRenderPopupBody(doc: any, win: any, list: any) {
         while (list.firstChild) list.firstChild.remove();
         const v = this._bmListView(this._bmPopupFs());
+        // The store not read yet: blank, never "No bookmarks yet" (_bmListView).
+        if (v.kind === "loading") return;
         if (v.kind === "empty") {
             const empty = wvHtmlEl(doc, "div");
             empty.className = "wv-bm-empty";
@@ -4470,7 +4864,11 @@ class _BookmarksMixin {
      *  store's tree in the display sort (the shared "library" pref; a sort flattens the
      *  folders, the stored manual order untouched), or, with a search or filter chips on,
      *  the bookmarks matching BOTH, flat. `fs`: the surface's filter state. */
-    _bmListView(fs: any): { kind: "empty" | "none" | "flat" | "tree"; nodes: any[]; message: string } {
+    _bmListView(fs: any): { kind: "loading" | "empty" | "none" | "flat" | "tree"; nodes: any[]; message: string } {
+        // "Not loaded" is not "empty": before the store's first read the lists draw nothing (a
+        // "No bookmarks yet" flashed after each install, MJT 2026-12-05); _bmInit's promise is
+        // cached, so this asks for no second read, and its end redraws the panes.
+        if (!this._bmDoc) { try { void this._bmInit(); } catch (e) {} return { kind: "loading", nodes: [], message: "" }; }
         const root = this._bmGetAll();
         if (!root.length) return { kind: "empty", nodes: [], message: "" };
         const sortMode = this._wvReaderBmSortMode("library");
@@ -4697,7 +5095,10 @@ class _BookmarksMixin {
             const cls = this._urlLinkClass(String(bm.url || ""));
             if (cls) label.classList.add(cls);
         }
-        const labelText = bm.label || bm.itemKey || bm.collectionKey;
+        // A session bookmark shows the session's live name until the user renames it
+        // (draw time only, nothing written back: session-bookmarks.ts).
+        const sessLabel = this._wvSessBmShownLabel(bm);
+        const labelText = sessLabel != null ? sessLabel : (bm.label || bm.itemKey || bm.collectionKey);
         label.textContent = labelText;
         // In-doc location bookmarks (`position`/`page`/`text`) in the
         // library store get an inline "— in <attachment>" suffix so the
@@ -4730,6 +5131,15 @@ class _BookmarksMixin {
             badge.setAttribute("title", wvStr("weavero-bm-missing-tip-library"));
             label.setAttribute("title", wvStr("weavero-bm-missing-suffix", { text: label.getAttribute("title") || labelText }));
         }
+        // A session bookmark while sessions are off: dimmed, says why, does nothing on
+        // click; the current session's: says so (its row carries the "you are here" bar).
+        const sessState = this._wvSessBmState(bm);
+        if (sessState === "off") {
+            icon.classList.add("wv-bm-session-off");
+            label.classList.add("wv-bm-session-off");
+            label.setAttribute("title", labelText + "\n" + wvStr("weavero-bm-session-off-tip"));
+        }
+        else if (sessState === "current") label.setAttribute("title", labelText + "\n" + wvStr("weavero-bm-session-current-tip"));
         return { icon, label, labelText, missing, badge };
     }
 
@@ -4748,7 +5158,8 @@ class _BookmarksMixin {
         row.addEventListener("mouseenter", () => this._bmCancelOpenTimer());
         // Rich hover card (same look as the reader bookmarks pane). Show on
         // delay; cancel if the cursor leaves before the timer fires.
-        row.addEventListener("mouseenter", () => {
+        // MJT 2026-12-07 "Only on a real mouse move": armed by the first real move, not by an enter (lib/hover.ts).
+        wvOnRealHover(row, () => {
             try { if (this._wvBmHoverHideTimer && win) win.clearTimeout(this._wvBmHoverHideTimer); this._wvBmHoverHideTimer = null; } catch (_) {}
             try { if (this._wvBmHoverTimer && win) win.clearTimeout(this._wvBmHoverTimer); } catch (_) {}
             this._wvBmHoverTimer = win.setTimeout(() => {
@@ -4853,16 +5264,20 @@ class _BookmarksMixin {
             const add = (l10nID: string, fn: any, image?: string) => {
                 const mi = doc.createXULElement("menuitem");
                 wvL10n(mi, l10nID);
-                if (image) { mi.classList.add("menuitem-iconic"); mi.setAttribute("image", image); }
+                if (image) { mi.classList.add("menuitem-iconic"); wvMenuImage(mi, image); }
                 mi.addEventListener("command", fn);
                 menu.appendChild(mi);
             };
             add("weavero-menu-bm-pick-item", () => { this._bmHidePopup(win); this._bmAddBookmarksDialog(); }, BM_MENU_BOOKMARK_ICON);
             add("weavero-menu-bm-add-link", () => { this._bmHidePopup(win); this._bmAddLinkDialog(win); }, BM_MENU_LINK_ICON);
+            // Bookmark Session ▸ (session-bookmarks.ts; MJT Q2, 2026-12-06).
+            this._wvSessBmPickerAppend(doc, menu, () => this._bmHidePopup(win));
             const host = wvPopupHost(doc);
             host.appendChild(menu);
+            // Not {once}: the Bookmark Session submenu's popuphidden BUBBLES here
+            // (issue #8 family; test/menu-bubble-guard.spec.js).
             menu.addEventListener("popuphidden",
-                () => { try { menu.remove(); } catch (e) {} }, { once: true });
+                (ev: Event) => { try { if (ev.target === menu) menu.remove(); } catch (e) {} });
             try { wvDismissTooltip(doc); } catch (_e) {}
             menu.openPopup(anchorBtn, "after_start", 0, 0, false, false);
         } catch (e) {
@@ -4931,11 +5346,12 @@ class _BookmarksMixin {
         const parent = doc.createXULElement("menu");
         wvL10n(parent, "weavero-menu-bm-add-bookmark");
         parent.classList.add("menu-iconic");
-        parent.setAttribute("image", BM_MENU_ADD_ICON);
+        wvMenuImage(parent, BM_MENU_ADD_ICON);
         const popup = doc.createXULElement("menupopup");
         const mk = (l10nID: string, fn: any, image: string) => { wvMenuItem(doc, { l10n: { id: l10nID }, image, onCommand: fn }, popup); };
         mk("weavero-menu-bm-pick-item", () => { this._bmHidePopup(win); this._bmAddBookmarksDialog(); }, BM_MENU_BOOKMARK_ICON);
         mk("weavero-menu-bm-add-link", () => { this._bmHidePopup(win); this._bmAddLinkDialog(win); }, BM_MENU_LINK_ICON);
+        this._wvSessBmPickerAppend(doc, popup, () => this._bmHidePopup(win));
         parent.appendChild(popup);
         menu.appendChild(parent);
     }
@@ -4955,12 +5371,27 @@ class _BookmarksMixin {
                 else wvL10n(mi, w.id, w.args);
                 if (image) {
                     mi.classList.add("menuitem-iconic");
-                    mi.setAttribute("image", image);
+                    wvMenuImage(mi, image);
                 }
                 if (fn) mi.addEventListener("command", fn);
                 menu.appendChild(mi);
+                return mi;
             };
-            const target = await this._bmResolveOpenTarget(bm);
+            // A default of the Bookmarks Toolbar (left-pins.ts): its section's Go to / Show Only / Show All
+            // first, as row 1's menu gives them (MJT 2026-12-07 ~14:50, Q1 "A: default pins").
+            if (bm && bm.jump) {
+                try { (this as unknown as WvPinHooks)._wvTbPinJumpEntries(win, menu, bm); } catch (e) {}
+            }
+            // A session bookmark: "Switch to This Session" (not on the current one, an
+            // orphan, or with sessions off), no Open in Tab / Window, no Show in Library.
+            const isSess = !!bm && bm.type === "session";
+            if (isSess && this._wvSessBmState(bm) === "other") {
+                add("weavero-menu-session-switch", () => {
+                    this._bmHidePopup(win);
+                    this._wvTabSessionSwitchFromBookmark(win, bm, null);
+                }, this._wvSessBmIcon());
+            }
+            const target = isSess ? null : await this._bmResolveOpenTarget(bm);
             if (target) {
                 let attIcon = "";
                 try { attIcon = target.attachment.getImageSrc(); } catch (e) {}
@@ -4973,12 +5404,18 @@ class _BookmarksMixin {
                     this._bmHidePopup(win);
                 }, attIcon);
             }
-            // Zotero's own "Show in Library" (general-show-in-library, a value in 9.0, 10 and 11).
-            add({ zotero: wvZoteroText("general-show-in-library") }, () => {
-                this._bmShowInLibrary(bm, win);
-                this._bmHidePopup(win);
-            }, this._bmShowInLibraryIcon(bm, win));
-            menu.appendChild(doc.createXULElement("menuseparator"));
+            // Zotero's own "Show in Library" (general-show-in-library, a value in 9.0, 10 and 11). Not on a default
+            // of the Bookmarks Toolbar: there it repeats "Go to <section>" above, with My Library's icon (MJT
+            // 2026-12-07 on citetab.9, the Feeds pin: "Drop Show in Library (Recommended)"; D plan section 12).
+            // Nor on a session bookmark (sessbm): a session has no place in the library.
+            if (!(bm && bm.jump) && !isSess) {
+                add({ zotero: wvZoteroText("general-show-in-library") }, () => {
+                    this._bmShowInLibrary(bm, win);
+                    this._bmHidePopup(win);
+                }, this._bmShowInLibraryIcon(bm, win));
+            }
+            // No separator at the menu's head (a session bookmark with nothing above, sessbm).
+            if (menu.childElementCount) menu.appendChild(doc.createXULElement("menuseparator"));
             add("weavero-menu-bm-edit", () => {
                 this._bmEditBookmarkDialog(win, bm);
             }, BM_RENAME_ICON);
@@ -4991,7 +5428,13 @@ class _BookmarksMixin {
             // its source).
             {
                 const orig = this._bmReaderOriginalLabel(bm);
-                if (orig && orig !== bm.label) {
+                // A session bookmark the user never renamed SHOWS the session's live name
+                // (session-bookmarks.ts): its stored label is only the name at bookmark
+                // time, so compare with what the row shows, or a renamed session would
+                // offer a Reset that changes nothing on screen (plan 3.6: "when renamed").
+                const sessShown = this._wvSessBmShownLabel(bm);
+                const shown = sessShown != null ? sessShown : bm.label;
+                if (orig && orig !== shown) {
                     add("weavero-menu-bm-reset-name", () => {
                         this._bmResetBookmarkName(bm.id).then(() => this._bmRenderPopupList(win));
                     }, BM_RESET_ICON);
@@ -5000,6 +5443,19 @@ class _BookmarksMixin {
             add("weavero-menu-bm-delete", () => {
                 this._bmRemove(bm.id).then(() => this._bmRenderPopupList(win));
             }, BM_DELETE_ICON);
+            // Row 1's Bookmarks Toolbar (left-pins.ts): Remove from Toolbar on a pin, Pin to Toolbar on any
+            // other bookmark while row 1 shows the pins (the layout "Button and Section").
+            try {
+                const lp = this as unknown as WvPinHooks;
+                if (bm && bm.type !== "folder" && typeof lp._wvTbPinIsPinned === "function") {
+                    if (lp._wvTbPinIsPinned(bm.id)) {
+                        add("weavero-bm-remove-from-toolbar", () => { lp._wvTbPinRemove(bm.id).catch(() => {}); }).id = "wv-bm-mi-unpin";
+                    }
+                    else if (this._wvBmLayoutRow1Btn()) {
+                        add("weavero-bm-pin-to-toolbar", () => { lp._wvTbPinAdd(bm.id).catch(() => {}); }).id = "wv-bm-mi-pin";
+                    }
+                }
+            } catch (e) {}
             menu.appendChild(doc.createXULElement("menuseparator"));
             this._bmAppendAddBookmarkSubmenu(doc, menu, win);
             add("weavero-menu-bm-new-folder", () => {
@@ -5034,7 +5490,7 @@ class _BookmarksMixin {
                 else wvL10n(mi, w.id, w.args);
                 if (image) {
                     mi.classList.add("menuitem-iconic");
-                    mi.setAttribute("image", image);
+                    wvMenuImage(mi, image);
                 }
                 if (fn) mi.addEventListener("command", fn);
                 menu.appendChild(mi);
@@ -5089,7 +5545,7 @@ class _BookmarksMixin {
             const add = (l10nID: string, fn: any, image?: string) => {
                 const mi = doc.createXULElement("menuitem");
                 wvL10n(mi, l10nID);
-                if (image) { mi.classList.add("menuitem-iconic"); mi.setAttribute("image", image); }
+                if (image) { mi.classList.add("menuitem-iconic"); wvMenuImage(mi, image); }
                 mi.addEventListener("command", fn);
                 menu.appendChild(mi);
             };
@@ -5151,7 +5607,7 @@ class _BookmarksMixin {
                 mi.id = ID;
                 mi.classList.add("menuitem-iconic");
                 wvL10n(mi, l10n.id, l10n.args);
-                mi.setAttribute("image", BM_MENU_BOOKMARK_ICON);
+                wvMenuImage(mi, BM_MENU_BOOKMARK_ICON);
                 mi.addEventListener("command", fn);
                 menu.appendChild(mi);
             };
@@ -5218,16 +5674,18 @@ class _BookmarksMixin {
             };
             menu.addEventListener("popupshowing", onShowing);
             menu.addEventListener("popuphidden", onHidden);
-            this._collectionBookmarkMenuHandlers = { menu, onShowing, onHidden };
+            BM_COLL_MENU.set(win, { menu, onShowing, onHidden });
         } catch (e) {
             Zotero.debug("[Weavero] _setupCollectionsBookmarkMenu err: " + e);
         }
     }
 
-    _teardownCollectionsBookmarkMenu(_win?: any) {
-        if (!this._collectionBookmarkMenuHandlers) return;
+    /** Window `win`'s collections-menu entry off (its own record: BM_COLL_MENU). */
+    _teardownCollectionsBookmarkMenu(win?: object | null) {
+        const h = win ? BM_COLL_MENU.get(win) : undefined;
+        if (!h || !win) return;
         try {
-            const { menu, onShowing, onHidden } = this._collectionBookmarkMenuHandlers;
+            const { menu, onShowing, onHidden } = h;
             try { menu.removeEventListener("popupshowing", onShowing); } catch (e) {}
             try { menu.removeEventListener("popuphidden", onHidden); } catch (e) {}
             try {
@@ -5235,7 +5693,7 @@ class _BookmarksMixin {
                 if (stale) stale.remove();
             } catch (e) {}
         } catch (e) {}
-        this._collectionBookmarkMenuHandlers = null;
+        BM_COLL_MENU.delete(win);
     }
 
     // ---- Make library rows draggable onto the bookmark icon ----------------
@@ -5258,47 +5716,55 @@ class _BookmarksMixin {
             const doc = win && win.document;
             if (!doc) return;
             this._teardownLibraryDragSource(win);
-            const tree = doc.getElementById("collection-tree");
-            if (!tree) return;
-            const onDragStart = (e: any) => {
-                try {
-                    const dt = e.dataTransfer;
-                    if (!dt) return;
-                    const t = dt.types;
-                    const has = (k: string) => t && (typeof t.includes === "function"
-                        ? t.includes(k) : Array.prototype.indexOf.call(t, k) >= 0);
-                    // A native collection/search/item drag already carries data — leave it.
-                    if (has("zotero/collection") || has("zotero/search") || has("zotero/item")) return;
-                    const cv = win.ZoteroPane && win.ZoteroPane.collectionsView;
-                    const tr = cv && cv.selectedTreeRow;
-                    if (tr && this._bmTreeRowIsLibrary(tr) && tr.ref
-                            && typeof tr.ref.libraryID === "number") {
-                        dt.setData("weavero/library", String(tr.ref.libraryID));
-                        try { dt.effectAllowed = "copy"; } catch (_) {}
-                        // Use the row element as the drag image for visual feedback.
-                        try {
-                            const rowEl = e.target && e.target.closest && e.target.closest(".row");
-                            if (rowEl && typeof dt.setDragImage === "function") {
-                                dt.setDragImage(rowEl, 12, 8);
-                            }
-                        } catch (_) {}
-                    }
-                } catch (er) {}
-            };
-            tree.addEventListener("dragstart", onDragStart, false);
-            this._libraryDragSource = { tree, onDragStart };
+            // Every library view's tree (Zotero 11: one per library tab), each reading its own
+            // view's selected row.
+            const trees: Element[] = wvViewEls(doc, "collection-tree");
+            if (!trees.length) return;
+            const recs: WvBmLibDrag[] = [];
+            for (const tree of trees) {
+                const onDragStart = (e: any) => {
+                    try {
+                        const dt = e.dataTransfer;
+                        if (!dt) return;
+                        const t = dt.types;
+                        const has = (k: string) => t && (typeof t.includes === "function"
+                            ? t.includes(k) : Array.prototype.indexOf.call(t, k) >= 0);
+                        // A native collection/search/item drag already carries data — leave it.
+                        if (has("zotero/collection") || has("zotero/search") || has("zotero/item")) return;
+                        const view = tree.closest("library-view") as (Element & { collectionsView?: WvBmTreeView }) | null;
+                        const cv = (view && view.collectionsView) || (win.ZoteroPane && win.ZoteroPane.collectionsView);
+                        const tr = cv && cv.selectedTreeRow;
+                        if (tr && this._bmTreeRowIsLibrary(tr) && tr.ref
+                                && typeof tr.ref.libraryID === "number") {
+                            dt.setData("weavero/library", String(tr.ref.libraryID));
+                            try { dt.effectAllowed = "copy"; } catch (_) {}
+                            // Use the row element as the drag image for visual feedback.
+                            try {
+                                const rowEl = e.target && e.target.closest && e.target.closest(".row");
+                                if (rowEl && typeof dt.setDragImage === "function") {
+                                    dt.setDragImage(rowEl, 12, 8);
+                                }
+                            } catch (_) {}
+                        }
+                    } catch (er) {}
+                };
+                tree.addEventListener("dragstart", onDragStart, false);
+                recs.push({ tree, onDragStart });
+            }
+            BM_LIB_DRAG.set(win, recs);
         } catch (e) {
             Zotero.debug("[Weavero] _setupLibraryDragSource err: " + e);
         }
     }
 
-    _teardownLibraryDragSource(_win?: any) {
-        if (!this._libraryDragSource) return;
-        try {
-            const { tree, onDragStart } = this._libraryDragSource;
+    /** Window `win`'s library-row drag sources off (its own record: BM_LIB_DRAG). */
+    _teardownLibraryDragSource(win?: object | null) {
+        const recs = win ? BM_LIB_DRAG.get(win) : undefined;
+        if (!recs || !win) return;
+        for (const { tree, onDragStart } of recs) {
             try { tree.removeEventListener("dragstart", onDragStart, false); } catch (e) {}
-        } catch (e) {}
-        this._libraryDragSource = null;
+        }
+        BM_LIB_DRAG.delete(win);
     }
 }
 

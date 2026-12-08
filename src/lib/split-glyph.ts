@@ -30,8 +30,10 @@ function wvGlyphUri(body: string): string {
 
 export const WV_SPLIT_ICON = wvGlyphUri(
     // The right pane in the menu's colour, the left one -- the side you are on -- in blue.
-    '<path d="M8 2.5h5a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H8"/>'
-    + '<path d="M8 2.5H3A1.5 1.5 0 0 0 1.5 4v8A1.5 1.5 0 0 0 3 13.5h5z" stroke="' + WV_SPLIT_BLUE + '"/>');
+    // The divider on the half pixel (x = 7.5), as every other line: on x = 8 it fell
+    // between two pixel columns, a wide, paler bar (MJT 2026-12-04).
+    '<path d="M7.5 2.5h5.5a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H7.5"/>'
+    + '<path d="M7.5 2.5H3A1.5 1.5 0 0 0 1.5 4v8A1.5 1.5 0 0 0 3 13.5h4.5z" stroke="' + WV_SPLIT_BLUE + '"/>');
 
 export const WV_SPLIT_SEPARATE_ICON = wvGlyphUri(
     '<rect x="0.5" y="2.5" width="6" height="11" rx="1.5" stroke="' + WV_SPLIT_BLUE + '"/>'

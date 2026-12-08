@@ -10,7 +10,9 @@
 //  - merge: same references, same line, only a space between;
 //  - right: the rest of a word the area stops inside, then a ")" it opened;
 //  - left: author names of the reference before the area, a "(" outside,
-//    never a lowercase word, never a name the reference lacks;
+//    never a lowercase word, never a name the reference lacks; "X et al."
+//    before the area joins it when X is the reference's first author, also
+//    from the end of the line above (item T, 2026-12-02);
 //  - a PDF link inside a merged or stretched area is dropped;
 //  - applied twice, nothing more changes;
 //  - the reader side: the page's own overlays are not changed, the new page
@@ -95,6 +97,15 @@ describe("Weavero — one area per in-text citation (WV-TEMP-CITEZONES)", functi
         assert.strictEqual(p[0][0][2], L.marks.a[2] + CW, "with its \")\"");
     });
 
+    it("\"Hand et al. [7]\": the first author and \"et al.\" join the marker (item T, 2026-12-02)", function () {
+        const ref = "Hand, B.; Kelly, G.; Cashman, A. Aerodynamic design and performance parameters of a lift-type vertical axis wind turbine: A comprehensive review. Renew. Sustain. Energy Rev. 2021, 139, 110699.";
+        const L = line([["reviewed by ", ""], ["Hand", "h"], [" et al. ", ""], ["[7]", "a"]]);
+        const p = plan([cit(L.marks.a, "H", ref)], L.chars);
+        assert.deepEqual(p[0], [[L.marks.h[0], Y1, L.marks.a[2], Y2]], "\"Hand et al. [7]\", not \"by\"");
+        const K = line([["by ", ""], ["Kelly", "k"], [" et al. ", ""], ["[7]", "a"]]);
+        assert.isUndefined(plan([cit(K.marks.a, "H", ref)], K.chars)[0], "a co-author before \"et al.\" is not taken");
+    });
+
     it("applied twice, nothing more changes", function () {
         const ref = "VAN DAM, D. B. & LE CLERC, C. 2004 ...";
         const L = line([["by ", ""], ["Van", "v"], [" Dam & Le ", ""], ["Clerc (2004", "a"], [")", ""], [" showed", ""]]);
@@ -115,10 +126,25 @@ describe("Weavero — one area per in-text citation (WV-TEMP-CITEZONES)", functi
             assert.isOk(reader, "a reader");
             const ir = Cu.waiveXrays(reader._internalReader);
             const pv = await wvT.waitFor(() => (ir._primaryView && ir._primaryView._iframeWindow ? ir._primaryView : null), 20000);
+            assert.isOk(pv, "the reader's view");
             // version: Zotero 10 has no structure-data citations (no _documentData), nothing to fix.
-            if (!pv || !pv._documentData) { this.skip(); return; }
+            // On Zotero 11 a missing member is a failure: the feature installs nothing without it.
+            if (!pv._documentData) {
+                if (parseInt(String(Zotero.version), 10) >= 11) wvT.absent("the reader view's _documentData");
+                this.skip();   // version: Zotero 10
+                return;
+            }
             dd = pv._documentData;
             g = Cu.getGlobalForObject(dd);
+            // The reader's private members modules/cite-zones.ts reads (cite-zones and
+            // citefind): one gone is a failure here, never a silent no-op in the reader.
+            for (const m of ["_composePage", "_onPageData", "_isInteractionActive"]) {
+                if (typeof dd[m] !== "function") wvT.absent("the reader's PDFDocumentData." + m);
+            }
+            for (const m of ["pages", "_basicPages", "_semanticPages"]) {
+                if (!dd[m] || typeof dd[m] !== "object") wvT.absent("the reader's PDFDocumentData." + m);
+            }
+            if (!("_outline" in pv)) wvT.absent("the reader view's _outline");
             await wvT.waitFor(() => (wvT.lib().wvWrapLayers(dd, "_composePage").some((l) => l.layer === "citeZones") ? true : null), 10000);
         });
 
@@ -149,6 +175,48 @@ describe("Weavero — one area per in-text citation (WV-TEMP-CITEZONES)", functi
             assert.strictEqual(out.overlays[0].references[0].text.slice(0, 8), "THORAVAL", "its references kept");
             assert.strictEqual(Cu.waiveXrays(pd).overlays.length, 3, "the page's own overlays untouched");
             assert.strictEqual(Cu.unwaiveXrays(out.chars), Cu.unwaiveXrays(Cu.waiveXrays(pd).chars), "the characters shared, not copied");
+        });
+
+        it("\"Islam\" ending a line with no citation, \"et al. [5]\" under it: both join the area (item T, 2026-12-02)", function () {
+            // The reader's boxes are 1 em at most and the lines 1.25 em apart: the line
+            // above never overlaps the area's own, so the fix reads a little above it.
+            const A = line([["as reviewed by ", ""], ["Islam", "n"]], 100, 612.5, 622.5);
+            const B = line([["et al.", "e"], [" ", ""], ["[5]", "a"], [" and others", ""]], 100, 600, 610);
+            const ref = { text: "Islam, M.; Ting, D.S.-K.; Fartaj, A. Aerodynamic models. Renew. Sustain. Energy Rev. 2008, 12, 1087-1109.", position: { pageIndex: 5, rects: [[50, 700, 300, 710]] } };
+            const pd = Cu.cloneInto({
+                viewBox: [0, 0, 612, 792],
+                chars: A.chars.concat(B.chars).map((c) => ({ c: c.c, rect: c.r, fontSize: c.fs })),
+                overlays: [{ type: "citation", source: "sdt", references: [ref], position: { pageIndex: 0, rects: [B.marks.a] } }],
+            }, g);
+            const out = Cu.waiveXrays(dd._composePage(999, pd));
+            assert.deepEqual(Array.from(out.overlays[0].position.rects, (r) => Array.from(r)), [A.marks.n, [B.marks.e[0], 600, B.marks.a[2], 610]]);
+        });
+
+        it("a citation boxed twice by a hidden copy of the text keeps the box the PDF links (WV-TEMP-CITEHIDDEN)", function () {
+            // Liu et al. 2021 (Sensors 21, 2687) p. 2: the printed "type-II [13]" (URW
+            // Palladio, linked) and the peer-review draft's clipped copy 2.5 pt up, its
+            // "[13]" over the printed "-II [" (Palatino, no link). The lines' heights and
+            // the 2.5-pt offset and the font names are the PDF's; the x positions come
+            // from line(). The fix tells the copies apart by font: each character's
+            // fontName must reach it from the reader's page.
+            const P = line([["as type-II ", ""], ["[13]", "p"], [". The", ""]], 100, 484.3, 494.4);
+            const H = line([["type-II ", ""], ["[13]", "h"], [". The", ""]], 100, 486.8, 497.0);
+            const ref = { text: "Medwin, H.; Nystuen, J.A.; ... 1992", position: { pageIndex: 14, rects: [[60, 600, 500, 610]] } };
+            const ov = (r) => ({ type: "citation", source: "sdt", references: [ref], position: { pageIndex: 1, rects: [r] } });
+            const link = { type: "internal-link", source: "annotation", destinationPosition: { pageIndex: 14, rects: [[60, 600, 60, 600]] },
+                position: { pageIndex: 1, rects: [[P.marks.p[0] + 2, 485.9, P.marks.p[2] - 2, 495.1]] } };
+            const pd = Cu.cloneInto({
+                viewBox: [0, 0, 595.28, 841.89],
+                chars: P.chars.map((c) => ({ c: c.c, rect: c.r, fontSize: c.fs, fontName: "URWPalladioL-Roma" }))
+                    .concat(H.chars.map((c) => ({ c: c.c, rect: c.r, fontSize: c.fs, fontName: "PalatinoLinotype-Roman" }))),
+                overlays: [ov(P.marks.p), ov(H.marks.h), link],
+            }, g);
+            const out = Cu.waiveXrays(dd._composePage(999, pd));
+            const cits = Array.from(out.overlays).filter((o) => o.type === "citation");
+            assert.strictEqual(cits.length, 1, "one citation area left: " + JSON.stringify(cits.map((o) => Array.from(o.position.rects[0]))));
+            assert.strictEqual(Math.round(cits[0].position.rects[0][0]), Math.round(P.marks.p[0]), "the printed [13]'s");
+            assert.isOk(Array.from(out.overlays).some((o) => o.type === "internal-link" && o.source === "annotation"), "the PDF's link stays");
+            assert.strictEqual(Cu.waiveXrays(pd).overlays.length, 3, "the page's own overlays untouched");
         });
 
         it("a page with no citation passes through as it is", function () {

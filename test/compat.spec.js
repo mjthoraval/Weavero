@@ -151,7 +151,9 @@ describe("Weavero — Firefox 153 compatibility", () => {
     // 11.0.SOURCE.77a3a8815: the legacy `image` attribute still populates the
     // img (currentSrc set, naturalWidth 16), and Zotero 11 itself still calls
     // setAttribute("image", ...) in utilities_internal.js/locateMenu.js. So the
-    // 34 call sites need NO migration. This guard exists to record that the
+    // call sites need NO migration (since 2026-12-02 they all go through
+    // lib/menu.ts wvMenuImage, for the lazy-icon cure: menu-icons-eager.spec.js).
+    // This guard exists to record that the
     // question was settled by measurement, and to fail loudly if a future beta
     // ever does drop the attribute -- at which point the icons vanish silently.
     it("still relies on the image attribute for menu icons (verified on Z11)", () => {

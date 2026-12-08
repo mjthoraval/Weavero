@@ -515,6 +515,16 @@ class _SearchFoldersMixin {
         return st.reloading;
     }
 
+    /** A reload of tree `cv` is under way in the queue above (`again`: one more is asked after
+     *  it), for a failure's message (coll-funnel.spec.js): a reload that never ends keeps every
+     *  later one waiting on it. */
+    _wvSfReloadDiag(cv: object): { busy: boolean; again: boolean } {
+        try {
+            const st = WV_SF.get(cv);
+            return { busy: !!st && st.reloading != null, again: !!st && !!st.again };
+        } catch (e) { return { busy: false, again: false }; }
+    }
+
     /** The collections funnel's folders chip hides the folders in this tree's window -- or it
      *  hides the saved searches themselves: no folder to draw them in (review 2026-11-28, I:
      *  the local folders were drawn empty, keepEmpty being on without a search text). */

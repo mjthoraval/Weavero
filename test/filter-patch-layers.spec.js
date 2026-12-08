@@ -129,7 +129,7 @@ describe("Weavero — filter translation as wrap layers", () => {
         // and layers under a foreign tag, including a throwing getRow.
         const dead = "wv@dead#0";
         lib.wvWrap(rp, "getRow", "filter", dead, () => function () { throw new Error("dead layer ran"); });
-        lib.wvWrap(rp, "toggleOpenState", "userOpenTracking", dead, (o) => function (...a) { return o.apply(this, a); });
+        lib.wvWrap(rp, "toggleOpenState", "userOpenTracking", dead, (o) => /** @this {any} */ function (...a) { return o.apply(this, a); });
         rp._wvOrigGetRow = function () { throw new Error("dead native ran"); };
         rp._wvFilterPatchTag = dead;
         assert.throws(() => rp.getRow(0), /dead layer ran/);

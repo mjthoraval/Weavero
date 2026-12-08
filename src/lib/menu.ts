@@ -6,6 +6,10 @@
 // caller's handler; what every item shares is here.
 
 import { wvL10n } from "./l10n";
+import { wvListen } from "./listen";
+import { wvLivePlugin } from "./live";
+import { winOf } from "./dom";
+import { wvWinType } from "./windows";
 
 export interface WvMenuItemSpec {
     /** A label that is DATA (a name, a title): Weavero's own words go in
@@ -37,7 +41,7 @@ export function wvMenuItem(doc: any, spec: WvMenuItemSpec, parent?: any): any {
     if (spec.l10n) wvL10n(mi, spec.l10n.id, spec.l10n.args);
     const classes: string[] = [];
     if (spec.cls) classes.push(...(Array.isArray(spec.cls) ? spec.cls : String(spec.cls).split(/\s+/)).filter(Boolean));
-    if (spec.image) { mi.setAttribute("image", spec.image); classes.push("menuitem-iconic"); }
+    if (spec.image) { wvMenuImage(mi, spec.image); classes.push("menuitem-iconic"); }
     if (spec.iconClass) classes.push("menuitem-iconic", spec.iconClass);
     for (const c of classes) mi.classList.add(c);
     if (spec.acceltext) mi.setAttribute("acceltext", spec.acceltext);
@@ -54,8 +58,109 @@ export function wvMenuItem(doc: any, spec: WvMenuItemSpec, parent?: any): any {
             catch (e) { Zotero.debug("[Weavero] menu command err: " + e); }
         });
     }
-    if (parent) parent.appendChild(mi);
+    if (parent) {
+        parent.appendChild(mi);
+        // Put into a menu that is open (or was opened once): drawn at once by
+        // toolkit menu.js, after its popupshowing -- load its icon now.
+        if (spec.image) wvMenuIconsEagerOwned(mi);
+    }
     return mi;
+}
+
+/** The menu entries whose `image` Weavero set (wvMenuImage). Kept here, not
+ *  as an attribute: Weavero also puts its icon on one of Zotero's own entries
+ *  (the tab menu's Show in Library, pane.ts), which a `data-wv*` mark would
+ *  pass off as Weavero's (menus-l10n.spec.js / l10n-fit.spec.js audit such
+ *  entries). Weak: a menu that goes away takes its entries with it. */
+const wvMenuImgEntries = new WeakSet<Element>();
+/** The window listener's key (wvMenuIconsWire). */
+const WV_MENU_ICONS_KEY = "menuIconsEager";
+
+/** THE way Weavero gives a XUL `menu` / `menuitem` its `image` icon (the
+ *  `*-iconic` class stays the caller's). Zotero 11 (Firefox 153) draws the
+ *  attribute as an `<html:img loading="lazy">`, which Firefox 153 ESR can leave
+ *  unloaded for good in a popup (Mozilla bug 2084270, wontfix on ESR 153): the
+ *  16-px box is laid out, nothing is drawn (the reference card's empty band,
+ *  MJT 2026-12-02). The entry is remembered as Weavero's, so the window's
+ *  popupshowing pass (wvMenuIconsWire) loads its icon at once -- and only
+ *  Weavero's: Zotero's own `image` menus (Move To, Locate, the reader's
+ *  colours) are left as Zotero draws them. An entry already drawn gets its
+ *  icon now. Guard: test/menu-icons-eager.spec.js (also: no other
+ *  `setAttribute("image"` in the bundle). */
+export function wvMenuImage(el: Element | null | undefined, url: string): void {
+    if (!el) return;
+    el.setAttribute("image", url);
+    wvMenuImgEntries.add(el);
+    wvMenuIconsEagerOwned(el);
+    // Windows the wiring tables do not cover (the hidden-collections manager,
+    // Settings): wired at first use. Main, reader and note windows are wired
+    // by their own tables, which also own the listener's undo
+    // (window-wiring.ts "menu-icons-eager", reader.ts _ensureNoteWindowTabStrip).
+    try {
+        const w = winOf(el);
+        if (!WV_TABLE_WINDOWS.includes(wvWinType(w))) wvMenuIconsWire(w);
+    } catch (e) {}
+}
+const WV_TABLE_WINDOWS = ["navigator:browser", "zotero:reader", "zotero:note"];
+
+/** Load at once the icon of every Weavero entry (wvMenuImage) at or under
+ *  `root`. toolkit menu.js puts the img as the entry's own child
+ *  (MozMenuItem.fragment, MozMenu.render). */
+export function wvMenuIconsEagerOwned(root: Element | null | undefined): void {
+    try {
+        if (!root || typeof root.querySelectorAll !== "function") return;
+        for (const img of Array.from(root.querySelectorAll("img.menu-icon[loading='lazy']"))) {
+            const host = img.parentElement;
+            if (!host || !wvMenuImgEntries.has(host)) continue;
+            try { img.setAttribute("loading", "eager"); } catch (e) {}
+        }
+    } catch (e) {}
+}
+
+/** One BUBBLE-phase `popupshowing` listener on `win`: it runs after every
+ *  builder of the popup (Zotero's, Weavero's) and after toolkit menu.js's
+ *  window CAPTURE pass that renders the popup's entries (their img made), and
+ *  before the popup's first layout (XUL makes its frames after the event).
+ *  Never at popupshown: by then the lazy check has run. A submenu gets its
+ *  own pass when its popupshowing bubbles here. `tag` defaults to the live
+ *  instance's (wvListen replaces another instance's listener). */
+export function wvMenuIconsWire(win: EventTarget | null | undefined, tag?: string): void {
+    try {
+        if (!win || typeof win.addEventListener !== "function") return;
+        let t = tag;
+        if (!t) {
+            const p: { _wvWireTag?: () => string } | null = wvLivePlugin();
+            t = p && typeof p._wvWireTag === "function" ? p._wvWireTag() : "";
+        }
+        if (!t) return;
+        wvListen(win, WV_MENU_ICONS_KEY, "popupshowing", wvMenuIconsOnShowing, false, t);
+    } catch (e) {}
+}
+
+function wvMenuIconsOnShowing(e: Event & { originalTarget?: EventTarget | null }): void {
+    try {
+        wvMenuIconsEagerOwned((e.originalTarget || e.target) as Element | null);
+    } catch (er) {}
+}
+
+/** Load every `image` icon under `root` (a menupopup, open or about to open)
+ *  at once. Zotero 11 (Firefox 153) draws an entry's `image` as an
+ *  `<html:img loading="lazy" class="menu-icon">` (toolkit elements/menu.js,
+ *  `.menu-icon: srcset=image`; Firefox 143+, bug 1979338), and Firefox 153
+ *  ESR's intersection check can clip a popup's icon away, so it never loads:
+ *  the box is laid out, nothing is drawn in it (Mozilla bug 2084270, fixed in
+ *  Firefox 161, wontfix on ESR 153; Firefox's own workaround, bug 2009279,
+ *  loads menu icons eagerly). MJT 2026-12-02: the reference menu's button row
+ *  was an empty band, the link's row had no icon. Zotero 10 (Firefox 140)
+ *  draws a xul:image without the attribute: nothing to do. Icons drawn from
+ *  a sheet (`--menuitem-icon`) are CSS images, never lazy. */
+export function wvMenuIconsEager(root: ParentNode | null | undefined): void {
+    try {
+        if (!root || typeof root.querySelectorAll !== "function") return;
+        for (const img of Array.from(root.querySelectorAll("img.menu-icon[loading='lazy']"))) {
+            try { img.setAttribute("loading", "eager"); } catch (e) {}
+        }
+    } catch (e) {}
 }
 
 /** The menuitem of `popup` whose label is exactly `label`. For the entries

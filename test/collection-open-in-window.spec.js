@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero */
+/* global describe, it, before, after, assert, Zotero, Services, wvT */
 
 // A collection, library or saved search opens in a NEW main window from the
 // collections context menu ("Open in New Window") or with a middle-click, and
@@ -825,6 +825,109 @@ describe("Weavero — open a collection in a new window; right-click keeps the s
         assert.isFalse(fix({ target: plain }), "a command from elsewhere: no-op");
         assert.isFalse(fix({ target: null }), "no target: no-op");
         assert.ok(typeof doc._wvMenuGhostUnwire === "function", "unwire exposed");
+    });
+
+    // Every library tab (zotero#6035; MJT works in several): Zotero 11 gives each library tab after a window's first
+    // its own collections pane and tree, their ids suffixed ("-" + its tab id, libraryView.js init; the tree's rows
+    // `collection-tree-<tab>-row-N`). Until 2026-12-05 the gestures were wired on the plain `#zotero-collections-pane`
+    // alone: in a further tab a right-click selected the row for real (the items list followed it) and a header row's
+    // right-click opened Zotero's menu for whatever was selected. FAILS before then: no gestures on the second tab's
+    // pane (pane.ts _wvWireCollectionTreeGestures, WV_VIEW_MARKS). Zotero 10 has one collections pane: the tests
+    // above. Written UNRUN (the fix agent may not start Zotero): run it with
+    // `WV_TEST_ENTRIES=test/collection-open-in-window.spec.js npm test -- --exit-on-finish`.
+    it("a library tab after the window's first has the same gestures: a header row's right-click swallowed, a row's right-click silent (Zotero 11)", async function () {
+        this.timeout(60000);
+        if (!wvT.nativeWindows() || typeof win.ZoteroPane.newLibraryTab !== "function") return;   // Zotero 10: one collections pane, guarded above
+        if (typeof wv._wvViewMarksOf !== "function") wvT.absent("plugin._wvViewMarksOf");
+        const T = win.Zotero_Tabs, first = T.selectedID, had = new Set(T._tabs.map(t => t.id));
+        const LIB = "L" + Zotero.Libraries.userLibraryID, C = "C" + coll.id;
+        const menu = doc.getElementById("zotero-collectionmenu");
+        const listenerOn = (target, fn) => [...Services.els.getListenerInfoFor(target)].some((l) => l.listenerObject === fn);
+        // A group library, so the tree has a header row (Group Libraries), as the New Collection… test makes one.
+        if (!Zotero.Users.getCurrentUserID()) await Zotero.Users.setCurrentUserID(1);
+        if (!Zotero.Users.getName(Zotero.Users.getCurrentUserID())) await Zotero.Users.setName(Zotero.Users.getCurrentUserID(), "Name");
+        const group = new Zotero.Group();
+        Object.assign(group, { id: Zotero.Utilities.rand(10000, 1000000), name: "wv-tab2-group", description: "",
+            editable: false, filesEditable: false, version: Zotero.Utilities.rand(1000, 10000), archived: false });
+        await group.saveTx();
+        let tab = null, pane2 = null, g2 = null;
+        try {
+            await win.ZoteroPane.newLibraryTab();
+            tab = await wvT.waitFor(() => T._tabs.find(t => !had.has(t.id) && String(t.type).startsWith("library")) || null, 10000);
+            assert.ok(tab, "a second library tab");
+            T.select(tab.id);
+            const view = await wvT.waitFor(() => { const v = win.ZoteroPane.getLibraryView(tab.id); return v && v.loaded && v.collectionsView ? v : null; }, 15000);
+            assert.ok(view, "its view");
+            if (typeof view.waitForLibraryTabState === "function") await view.waitForLibraryTabState();
+            const cv2 = view.collectionsView;
+            pane2 = view.getElement("zotero-collections-pane");
+            assert.match(pane2.id + " " + cv2.id, /-tab-.* .*-tab-/, "fixture: Zotero suffixed its pane's and its tree's ids");
+            // Its own gestures, on its own pane.
+            g2 = await wvT.waitFor(() => { const m = wv._wvViewMarksOf(pane2); return (m && m._wvCollTreeGestures) || null; }, 10000);
+            assert.ok(g2, "the second tab's pane has the gestures");
+            assert.notStrictEqual(g2.onRightDown, doc._wvCollTreeGestures && doc._wvCollTreeGestures.onRightDown, "its own, not the first tab's");
+            assert.isTrue(listenerOn(pane2, g2.onRightDown) && listenerOn(pane2, g2.onContext), "the press and right-click listeners on its pane");
+            assert.isTrue(listenerOn(doc, g2.onCommand), "its command listener on the document");
+            const row2 = (id) => { const i = cv2.getRowIndexByID(id); return (i === false || i < 0) ? null : doc.getElementById(cv2.id + "-row-" + i); };
+            const sel2 = () => { const r = cv2.getRow(cv2.selection.focused); return r ? r.id : null; };
+            const listRows2 = () => ((view.itemsView && view.itemsView.collectionTreeRows) || []).map(r => r.id).join();
+            await cv2.selectLibrary(Zotero.Libraries.userLibraryID);
+            await waitFor(() => sel2() === LIB && listRows2() === LIB && row2(C), 8000, "the second tab on My Library, the collection's row rendered");
+            await waitFor(() => { const i = cv2.getRowIndexByID("L" + group.libraryID); return i !== false && i >= 0; }, 5000, "the group in its tree");
+            const headerIdx = (() => { for (let i = 0; i < cv2.rowCount; i++) { const r = cv2.getRow(i); if (r && r.isHeader && r.isHeader()) return i; } return -1; })();
+            assert.isAtLeast(headerIdx, 0, "fixture: a header row");
+            await cv2.ensureRowIsVisible(headerIdx);
+            const hEl = await waitFor(() => doc.getElementById(cv2.id + "-row-" + headerIdx), 5000, "the header row rendered");
+            // A header row's right-click: swallowed, as in the first tab. Weavero's own Group Libraries menu may
+            // open for it (hidden collections): closed again below.
+            const hcm = evt("contextmenu", { target: hEl, clientX: 0, clientY: 0, screenX: 0, screenY: 0 });
+            g2.onContext(hcm);
+            assert.strictEqual(hcm.stopped, 1, "header right-click swallowed");
+            try { const gm = doc.getElementById("wv-hid-groups-menu"); if (gm) { if (typeof gm.hidePopup === "function") gm.hidePopup(); gm.remove(); } } catch (e) {}
+            // A collection's right-click is not swallowed (Zotero's menu opens)...
+            await cv2.ensureRowIsVisible(cv2.getRowIndexByID(C));
+            await waitFor(() => row2(C), 5000, "the collection's row rendered again");
+            const cm = evt("contextmenu", { target: row2(C), clientX: 0, clientY: 0 });
+            g2.onContext(cm);
+            assert.strictEqual(cm.stopped + cm.prevented, 0, "a collection's right-click is not swallowed");
+            // ...and its press selects the row SILENTLY in this tab's own tree: the list stays on My Library.
+            const md = evt("mousedown", { button: 2, target: row2(C) });
+            g2.onRightDown(md);
+            assert.strictEqual(md.stopped, 1, "Zotero's mousedown selection pre-empted");
+            assert.strictEqual(sel2(), C, "the context row selected in the second tab's tree (state, for Zotero's menu actions)");
+            assert.isTrue(row2(C).classList.contains("wv-ctx-row"), "dashed cue on its row");
+            // DRAWN there too: the rule names #collection-tree, which this tab suffixes (lib/style.ts WV_VIEW_IDS;
+            // until the review of aa2e2524 the class was set and no outline drawn).
+            assert.strictEqual(win.getComputedStyle(row2(C)).outlineStyle, "dashed", "its outline drawn in the second tab (computed)");
+            assert.notStrictEqual(win.getComputedStyle(row2(LIB)).outlineStyle, "dashed", "and not on another row");
+            assert.isFalse(row2(C).matches(wvT.lib().wvViewIdsCss("#collection-tree")), "a row is never taken for its tree (rows are named after it)");
+            assert.isTrue(doc.getElementById(cv2.id).matches(wvT.lib().wvViewIdsCss("#collection-tree")), "the tree is");
+            assert.isFalse(row2(C).classList.contains("selected"), "but not repainted selected");
+            assert.isTrue(!!row2(LIB) && row2(LIB).classList.contains("selected"), "My Library still looks selected there");
+            g2.onShowing({ target: menu });
+            g2.onHidden({ target: menu });
+            await waitFor(() => sel2() === LIB, 3000, "dismissed: the previous selection back");
+            await wvT.sleep(300);   // fixed-wait: a select event the restore would have let through lands within this
+            assert.strictEqual(listRows2(), LIB, "its items list never moved");
+            assert.isFalse(row2(C).classList.contains("wv-ctx-row"), "cue gone");
+            assert.notOk(doc._wvCollCtx || doc._wvCollMenuCtx || doc._wvCollPending, "the first tab's gesture state untouched");
+        }
+        finally {
+            try { T.select(first); } catch (e) {}
+            if (tab) {
+                try { T.close(tab.id); } catch (e) {}
+                // Zotero unregisters the closed tab's view at once and drops its deck child on a timeout (tabs.js close).
+                await wvT.waitFor(() => !win.ZoteroPane.getLibraryView(tab.id) && !doc.getElementById(tab.id), 8000);
+            }
+            try { await group.eraseTx(); } catch (e) {}
+            try { await cv.selectLibrary(Zotero.Libraries.userLibraryID); } catch (e) {}
+        }
+        // Closed (11.0-beta.7+: onLibraryViewUnload): its listeners went with it, the document's included.
+        if (g2 && wvT.lib().wvLibraryViewHooks()) {
+            assert.isFalse(listenerOn(doc, g2.onCommand) || listenerOn(doc, g2.settle), "its document listeners are off");
+            assert.isFalse(listenerOn(pane2, g2.onRightDown), "and its pane's");
+            assert.isNotOk(wv._wvViewMarksOf(pane2) && wv._wvViewMarksOf(pane2)._wvCollTreeWired, "its marks are gone");
+        }
     });
 
     it("the new window lands on the asked-for collection", async function () {

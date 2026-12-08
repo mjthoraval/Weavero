@@ -563,7 +563,14 @@ describe("Weavero — menus take their words from weavero.ftl", function () {
         for (const s of srcs) for (const m of s.matchAll(/["'](weavero-menu-[a-z0-9-]+)["']/g)) used.add(m[1]);
         assert.isAbove(inFtl.length, 100, "weavero.ftl holds the menus' messages");
         assert.deepEqual([...used].filter(id => !inFtl.includes(id)).sort(), [], "ids the code names that weavero.ftl lacks");
-        assert.deepEqual(inFtl.filter(id => !used.has(id)), [], "menu messages nothing uses");
+        // A message is used also when a module-level function names it (no plugin
+        // method: refs.ts refsMenuMoreRows, "Show N More", 2026-12-02): read the
+        // shipped bundle for that side only.
+        const bundle = await (await fetch(rootURI + "index.js")).text();
+        assert.isAbove(bundle.length, 1000, "the bundle was read");
+        const usedAnywhere = new Set(used);
+        for (const m of bundle.matchAll(/["'](weavero-menu-[a-z0-9-]+)["']/g)) usedAnywhere.add(m[1]);
+        assert.deepEqual(inFtl.filter(id => !usedAnywhere.has(id)), [], "menu messages nothing uses");
     });
 
     it("the entry tables label through ids: Copy As, the tab-menu entries", () => {

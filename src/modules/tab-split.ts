@@ -46,13 +46,13 @@ import { wvListen, wvListener, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvUIRoot, wvUIRootsPrune } from "../lib/ui-roots";
-import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
+import { wvInjectStyle, wvRemoveStyle, wvViewIdSel } from "../lib/style";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvIsLibraryTabID, wvIsFixedLibraryTab, wvMainWins, wvNativeWindows, wvFirstMovableIndex, wvZoteroPinsTabs, wvZoteroPinsLibraryTabs } from "../lib/windows";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 // A tab locked on one side (tab-split-dock.ts): the rules of its mark in the strip.
 import { WV_TAB_DOCK_CSS } from "./tab-split-dock";
-import { wvMMRegister } from "../lib/menu";
+import { wvMMRegister, wvMenuImage } from "../lib/menu";
 import { WV_SPLIT_ICON, WV_SPLIT_SEPARATE_ICON, WV_SPLIT_REVERSE_ICON } from "../lib/split-glyph";
 import { refsActIconURI } from "./refs";
 
@@ -672,7 +672,7 @@ class _TabSplitMixin {
     /** A side closed: the split goes, the other tab stays (Firefox). A tab being
      *  re-added in place by Zotero's unload keeps its split (same id). */
     _wvTabSplitOnClose(win: any, ids: any[]) {
-        if ((this as any)._wvQuitting) return;
+        if ((this as any)._wvQuitting) return undefined;
         const splits = this._wvTabSplits(win);
         let changed = false;
         for (const s of splits.slice()) {
@@ -1608,7 +1608,7 @@ class _TabSplitMixin {
             if (card.hasAttribute("wv-tsplit-paned") || card.hasAttribute("wv-tsplit-stackpaned")) return true;
             const view = card.querySelector("library-view") || (card.querySelector("#zotero-collections-pane") ? card : null);
             if (!view) return false;
-            const ip: any = view.querySelector("#zotero-item-pane, [id^='zotero-item-pane-tab-']");
+            const ip: any = view.querySelector(wvViewIdSel("zotero-item-pane"));
             return !!ip && !(typeof ip.collapsed === "boolean" ? ip.collapsed : wvBoolAttrOn(ip, "collapsed"));
         }
         catch (e) {
@@ -1635,7 +1635,7 @@ class _TabSplitMixin {
                 // Zotero: its one library pane, the deck child #zotero-pane itself.
                 const view = card.querySelector("library-view") || (card.querySelector("#zotero-collections-pane") ? card : null);
                 if (!view || this._wvTabSplitSideStacked(win, id)) { this._wvTabSplitLibraryUnfit(win, card); continue; }
-                const q = (base: string) => view.querySelector("#" + base + ", [id^='" + base + "-tab-']");
+                const q = (base: string) => view.querySelector(wvViewIdSel(base));
                 const cp: any = q("zotero-collections-pane"), ip: any = q("zotero-item-pane");
                 const own = (el: any) => { const v = parseFloat(el && el.style && el.style.width); return v > 0 ? v : (parseFloat(el && el.getAttribute && el.getAttribute("width")) || 0); };
                 const cpOff = !cp || wvBoolAttrOn(cp, "collapsed");
@@ -2865,7 +2865,7 @@ class _TabSplitMixin {
         try {
             const card = win.document.getElementById(id);
             const view = card && (card.querySelector("library-view") || card);
-            const ip = view && view.querySelector("#zotero-item-pane, [id^='zotero-item-pane-tab-']");
+            const ip = view && view.querySelector(wvViewIdSel("zotero-item-pane"));
             return ip ? ip.querySelector("item-details") : null;
         } catch (e) { return null; }
     }
@@ -3433,7 +3433,7 @@ class _TabSplitMixin {
                 const mi = doc.createXULElement("menuitem");
                 wvL10n(mi, l10nID);
                 // The tab menu's icons for the same commands (lib/split-glyph.ts).
-                if (icon) { mi.classList.add("menuitem-iconic"); mi.setAttribute("image", icon); }
+                if (icon) { mi.classList.add("menuitem-iconic"); wvMenuImage(mi, icon); }
                 mi.addEventListener("command", () => { const lp = live(); if (lp) try { fn(); } catch (e) {} });
                 pop.appendChild(mi);
             };
@@ -3983,12 +3983,26 @@ class _TabSplitMixin {
         };
         run();
         try {
+            // This opening's popupshown, keyed ("lazy:", src-ts-core.md wvListen: a
+            // popup's per-open listeners) and taken off at the menu's own shown or
+            // hidden -- or at the last timer while the menu is not opening, so a
+            // build that never shows leaves nothing on Zotero's menu for the
+            // wiring recordings. Until 2026-12-02 a plain `{ once }` add: a build
+            // that never showed (a scripted popupshowing, menu-bubble-guard.spec.js)
+            // left it on the menu, and a reload kept the previous instance's
+            // (trial1202 gate, zz-reload-listeners.spec.js, both Zoteros).
+            const SHOWN = "lazy:itemsMenuOpenIcons:shown", HIDDEN = "lazy:itemsMenuOpenIcons:hidden";
+            const off = () => { wvUnlisten(menu, SHOWN); wvUnlisten(menu, HIDDEN); };
+            off();
+            const tag = self._wvWireTag();
+            wvListen(menu, SHOWN, "popupshown", (e: Event) => { if (e.target !== menu) return; off(); run(); }, false, tag);
+            wvListen(menu, HIDDEN, "popuphidden", (e: Event) => { if (e.target === menu) off(); }, false, tag);
             win.setTimeout(run, 0);
             win.setTimeout(run, 60);
-            win.setTimeout(run, 200);
-            // Once, not a keyed listener: this opening's (the wiring recordings
-            // record the keyed ones on Zotero's elements).
-            menu.addEventListener("popupshown", (e: any) => { if (e.target === menu) run(); }, { once: true });
+            win.setTimeout(() => {
+                run();
+                try { if (menu.state !== "showing" && menu.state !== "open") off(); } catch (e) {}
+            }, 200);
         } catch (e) {}
     }
 

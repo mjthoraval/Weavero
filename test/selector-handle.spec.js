@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, Services, Components */
+/* global describe, it, before, after, assert, Zotero, Services, Components, wvT */
 // Issue #58 follow-up (MJT, 2026-10-14): one handle, two selectors.
 //
 // A centred pill on a selector's top edge; a click folds the selector to that
@@ -239,7 +239,7 @@ describe("Weavero — selector handle (issue #58): reader selector and library T
         });
 
         // Its master is EXTRAS, the section Settings greys the box under
-        // (prefs.4, MJT 2026-10-17; Sort & Filters until then).
+        // (prefs.4, MJT 2026-10-17; Sort and Filters until then).
         it("the Extras master off leaves Zotero's selector as Zotero draws it", async function () {
             try {
                 Zotero.Prefs.set("weavero.enableVisualExtras", false);
@@ -312,7 +312,7 @@ describe("Weavero — selector handle (issue #58): reader selector and library T
                 } catch (e) { return " [diag err " + e + "]"; }
             };
             try { await waitFor(() => listedInDom().includes(TAG), 15000, "the tag listed"); }
-            catch (e) { throw new Error(String(e && e.message || e) + diag()); }
+            catch (/** @type {any} */ e) { throw new Error(String(e && e.message || e) + diag()); }
         });
 
         after(async function () {
@@ -462,6 +462,55 @@ describe("Weavero — selector handle (issue #58): reader selector and library T
             const keys = lib.wvListenKeys(pill()).map(k => k.key);
             assert.deepEqual(keys, ["tsHandle:click"], "the pill's click listener, keyed, once");
             assert.deepEqual(lib.wvListenKeys(sp), [], "nothing on the splitter");
+        });
+
+        // Every library tab (zotero#6035; MJT works in several): Zotero 11 gives each library tab after a window's
+        // first its own tags splitter and Tag Selector, their ids suffixed ("-" + its tab id, libraryView.js init).
+        // Until 2026-12-05 the handle looked the plain ids up (pane.ts _wvApplyTagSelectorHandle): a further tab had
+        // no pill. FAILS before then. Zotero 10 has one collections pane: the tests above. Written UNRUN (the fix
+        // agent may not start Zotero): run it with `WV_TEST_ENTRIES=test/selector-handle.spec.js npm test -- --exit-on-finish`.
+        it("a library tab after the window's first has its own pill, which toggles its own Tag Selector (Zotero 11)", async function () {
+            if (!wvT.nativeWindows() || typeof ZP.newLibraryTab !== "function") return;   // Zotero 10: one collections pane, guarded above
+            const lib = wvT.lib();
+            const T = win.Zotero_Tabs, first = T.selectedID, had = new Set(T._tabs.map(t => t.id));
+            const click = (el) => el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            let tab = null;
+            try {
+                await ZP.newLibraryTab();
+                tab = await wvT.waitFor(() => T._tabs.find(t => !had.has(t.id) && String(t.type).startsWith("library")) || null, 10000);
+                assert.ok(tab, "a second library tab");
+                T.select(tab.id);
+                const view = await wvT.waitFor(() => { const v = ZP.getLibraryView(tab.id); return v && v.loaded && v.collectionsView ? v : null; }, 15000);
+                assert.ok(view, "its view");
+                if (typeof view.waitForLibraryTabState === "function") await view.waitForLibraryTabState();
+                const sp2 = view.getElement("zotero-tags-splitter"), ct2 = view.getElement("zotero-tag-selector-container");
+                assert.ok(sp2 && ct2, "fixture: its splitter and its container");
+                assert.match(sp2.id, /-tab-/, "fixture: Zotero suffixed its ids");
+                const pill2 = () => [...sp2.parentNode.children].find(c => c.classList && c.classList.contains("wv-ts-handle")) || null;
+                // Through the wiring alone (the table's per-view run), no call from here.
+                await waitFor(() => sp2.getAttribute("wv-handle") === "true" && pill2(), 10000, "its own pill");
+                assert.notStrictEqual(pill2(), pill(), "its own, not the first tab's");
+                assert.strictEqual(pill2().parentNode.lastElementChild, pill2(), "last in its pane");
+                assert.lengthOf(doc.querySelectorAll(".wv-ts-handle"), 2, "one pill per library tab");
+                assert.deepEqual(lib.wvListenKeys(pill2()).map(k => k.key), ["tsHandle:click"], "its click listener, keyed, once");
+                // A click on its pill toggles ITS selector; the first tab's stays as it was.
+                const firstWas = ct.hasAttribute("collapsed"), was = ct2.hasAttribute("collapsed");
+                click(pill2());
+                await waitFor(() => ct2.hasAttribute("collapsed") !== was, 5000, "its selector toggled");
+                assert.strictEqual(sp2.getAttribute("state"), was ? "open" : "collapsed", "through its splitter's state");
+                assert.strictEqual(ct.hasAttribute("collapsed"), firstWas, "the first tab's selector untouched");
+                click(pill2());
+                await waitFor(() => ct2.hasAttribute("collapsed") === was, 5000, "and back");
+            }
+            finally {
+                try { T.select(first); } catch (e) {}
+                if (tab) {
+                    try { T.close(tab.id); } catch (e) {}
+                    // Zotero unregisters the closed tab's view at once and drops its deck child on a timeout (tabs.js close).
+                    await wvT.waitFor(() => !ZP.getLibraryView(tab.id) && !doc.getElementById(tab.id), 8000);
+                }
+            }
+            assert.lengthOf(doc.querySelectorAll(".wv-ts-handle"), 1, "its tab closed: the first tab's pill alone");
         });
     });
 });

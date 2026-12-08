@@ -8,10 +8,16 @@ paths:
 
 # TypeScript source rules (GitHub/src)
 
-## After every Edit/Write
+## After editing
 
-`npm run typecheck` — 0 errors before anything else happens.
-(A Stop-hook safety net also runs it, but don't rely on the net.)
+`npm run typecheck` — 0 errors once a set of edits is complete, before a
+build, a test run or a report. The Stop hook (typecheck-stop.sh) runs it
+again at the end of the turn.
+
+## No new any
+
+No new explicit `any` (`: any`, `as any`, `Map<any, ...>`, `Record<string, any>`, `() => any`, ...): type Zotero objects with zotero-types, the rest with a local interface; `npm run check:any` (prebuild) is the ratchet that enforces it.
+The baseline (`scripts/any-baseline.json`) only goes down, with `node scripts/check-any.mjs --update`. It goes up only when the `any` came from elsewhere: a merge bringing in another branch's `any`, or a change to the counter. Then `node scripts/check-any.mjs --update --allow-raise "<reason>"` (it prints each file's raise and logs it in the baseline), committed alone as a `build:` commit naming the reason -- never a hand edit of the JSON, never inside the merge commit.
 
 ## Naming is namespacing
 
@@ -224,22 +230,18 @@ name to a Zotero object, window, or document.
   per-instance nonce — never a boolean and never a hand-bumped constant. A
   foreign stamp means "wired by another INSTANCE": peel the own-prop wrapper
   with `delete` (wrapped members must have a live prototype fallback) and
-  wire fresh. Booleans shipped the hot-upgrade filter death (2026-08-25:
-  stamps survived the upgrade, the new instance skipped wiring, the filter
-  went silently dead until restart); build-only stamps shipped the SAME
-  death on a same-build reload (2026-09-10: install + plugin_reload, the
-  new instance found its own build tag and skipped, `setFilter`'s re-apply
-  kept running on the dead instance — clearing a quick search dropped the
-  chip; every bridge verification after a reload had run on a half-dead
-  filter). Guard: `test/wire-stamps.spec.js`.
+  wire fresh. A boolean stamp survives an upgrade, a build-only stamp a
+  same-build reload (install + plugin_reload): either way the new instance
+  skips wiring, the old one keeps running until a restart (clearing a quick
+  search drops the chip), and every bridge check after the reload tests a
+  half-dead filter. Guard: `test/wire-stamps.spec.js`.
   Members of the `Zotero.Notes` / `Zotero.Reader` singletons (`open`,
   `getWindowStates`, `getByTabID`) are OWN properties with no prototype
   fallback and carry several Weavero layers: the peel there is a restore
   of the INNERMOST saved original with every stamp deleted
   (`_wvSingletonPeel`, used by destroy() and by each foreign-stamp
-  re-wire). A hand-bumped `WV_OPEN_PATCH_V` guarded them until 2026-10-07,
-  and destroy() restored only the outer `getWindowStates` layer, leaving a
-  dead inner wrapper live after every disable.
+  re-wire): restoring only the outer layer leaves a dead inner wrapper
+  live after every disable.
 - SHARED HELPERS in `src/lib/` are the canonical spellings (survey
   2026-10-06 step 3; guard `test/lib-helpers.spec.js`):
   `wvLivePlugin()` — the live instance or null; never `|| self` / `|| this`

@@ -1,0 +1,398 @@
+// Module: left-jumps -- row 1's section jumps, layout D (MJT 2026-12-07, plan
+// work/left-pane-toolbar-D-plan-2026-12-07.md, decisions DEC-21).
+//
+// Row 1 without a view switch (the layout "Button and Section" with the Feeds tab off) shows
+// [toggle] | [My Library][Group Libraries][Feeds] ... [Researchers][Bookmarks ▾]: one jump per
+// section of Zotero's one collection tree, each shown only while its head row is in the tree
+// ("L" + the user library, group-fold's "HG", Zotero's "F1"). The My Library jump takes Home's
+// place (MJT ~10:50: "Replace the Home button with the My Library one."), with Zotero's own icon.
+// - A plain click is NAVIGATION (MJT ~11:15, "Navigation (Recommended)"): the head row opened if
+//   folded, then scrolled to the top of this view's tree (bookmarks.ts _bmPlaceRowTop). It never
+//   folds. It SELECTS (MJT 2026-12-07 ~12:15, "Select last viewed (Recommended)", after "it does
+//   not select anything in the center pane, so that the center pane stays on the previously
+//   selected library"; it supersedes "never selects"): My Library its own row; Feeds its own row,
+//   all feeds' items (MJT ~14:40, "Yes, Feeds row"); Group Libraries, whose head Zotero does not
+//   select (a 'header' row), the row last viewed in that section in this tree, else the section's
+//   first row (_wvLjSelect). "Last viewed" is per tree -- each library view of each window its own -- and
+//   never a pref: Zotero's lastViewedFolder is one for every window. No select when the target is
+//   already the selected row.
+// - Alt+click, or the bar's menu, Show Only <X>: a one-shot fold of the other sections. X opened,
+//   X's row selected by the plain click's rule (it replaces Q1 (a)'s first group / Feeds row), the
+//   others folded -- My Library and Feeds with Zotero's own toggleOpenState (its folds are
+//   remembered in Zotero's one setting, Q4 (a)), Group Libraries through group-fold
+//   (_wvGfSetFolded, its pref) -- then the jump. Show All Sections opens the three.
+// - No selected state (design 2.9): row 1 never changes with the selection.
+// - The icons are the tree's own 16-px drawings (collection-tree/16/{light,dark}), at 16 px in the
+//   28-px box (a stated departure from 3.1's 20 px: Zotero has no 20-px drawing of them).
+//
+// Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
+// Guard: test/left-pane-toolbar.spec.js.
+
+import { wvLivePlugin } from "../lib/live";
+import { wvStr } from "../lib/l10n";
+import { wvSetBoolAttr } from "../lib/dom";
+import { wvMenuItem } from "../lib/menu";
+import { wvTabSessionErrText } from "../lib/tab-session";
+import { wvTimeout } from "../lib/timers";
+
+declare const Zotero: {
+    debug(s: string): void; getString(k: string): string;
+    Libraries: { userLibraryID: number; get(id: number): { libraryType?: string } | false | null | undefined };
+};
+
+export type WvLjSection = "lib" | "groups" | "feeds";
+export const LJ_SECTIONS: WvLjSection[] = ["lib", "groups", "feeds"];
+
+/** A collection tree row, as the jumps read it. */
+interface WvLjRow { id?: string; ref?: { libraryID?: number } | null; isGroup?(): boolean; isHeader?(): boolean }
+
+/** The row id last selected in each section, per collections tree (each library view of each window
+ *  its own; MJT 2026-12-07 ~12:15). Keyed by the tree: it goes with it. */
+const LJ_LAST: WeakMap<object, Partial<Record<WvLjSection, string>>> = new WeakMap();
+
+/** The section a collection tree row belongs to; null for a head row or a row of none. */
+export function wvLjSectionOfRow(row: WvLjRow | null | undefined): WvLjSection | null {
+    try {
+        if (!row || (typeof row.isHeader === "function" && row.isHeader())) return null;
+        const lid = row.ref ? row.ref.libraryID : undefined;
+        if (typeof lid !== "number") return null;
+        if (lid === Zotero.Libraries.userLibraryID) return "lib";
+        const lib = Zotero.Libraries.get(lid);
+        const t = lib ? lib.libraryType : undefined;
+        return t === "group" ? "groups" : t === "feed" ? "feeds" : null;
+    }
+    catch (e) { return null; }
+}
+
+/** A view's collection tree, as the jumps use it (collectionTree.jsx). */
+export interface WvLjCv {
+    _rowMap?: Record<string, number>;
+    _rows?: WvLjRow[];
+    _isFilterEmpty?(): boolean;
+    getRowIndexByID?(id: string): number | false | null;
+    isContainer?(i: number): boolean;
+    isContainerOpen?(i: number): boolean;
+    isContainerEmpty?(i: number): boolean;
+    toggleOpenState?(i: number): unknown;
+    getRow?(i: number): WvLjRow | null | undefined;
+    selectByID?(id: string, ensureRowVisible?: boolean): Promise<boolean>;
+    selection?: { focused?: number; select?(i: number): unknown } | null;
+    domEl?: Element | null;
+}
+
+interface WvLjWin { document: Document; closed?: boolean; setTimeout?(f: () => void, ms: number): unknown }
+
+/** The plugin, as this module calls it. */
+interface WvLjHost {
+    _wvWireTag(): string;
+    _wvBmpTreeOf(win: WvLjWin, node: Element): WvLjCv | null;
+    _bmPlaceRowTop(cv: WvLjCv | null | undefined, rowID: string, win: WvLjWin | null | undefined): void;
+    _wvGfSetFolded?(cv: unknown, folded: boolean, persist: boolean): Promise<boolean>;
+    _wvLjRowID(section: WvLjSection): string;
+    _wvLjSync(lbar: Element, cv: WvLjCv | null): void;
+    _wvLjOpen(cv: WvLjCv, section: WvLjSection): Promise<boolean>;
+    _wvLjFold(cv: WvLjCv, section: WvLjSection): Promise<boolean>;
+    _wvLjJump(win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void>;
+    _wvLjSelect(cv: WvLjCv, section: WvLjSection, own?: boolean): Promise<boolean>;
+    _wvLjShowOnly(win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void>;
+    _wvLjShowAll(win: WvLjWin, colPane: Element): Promise<void>;
+}
+
+/** The jumps' box on row 1 (`.wv-lt-jumps`), right after the divider. */
+export const LJ_BOX_CLS = "wv-lt-jumps";
+const LJ_ICON = (s: WvLjSection, theme: "light" | "dark") =>
+    "chrome://zotero/skin/collection-tree/16/" + theme + "/" + (s === "lib" ? "library" : s === "groups" ? "groups" : "feed-library") + ".svg";
+
+/** Row 1's jump rules (appended to left-tabs.ts LT_CSS). The divider, hidden by LT_CSS with a single
+ *  view, comes back with the jumps; Home goes (the My Library jump is its place in D). */
+export const LJ_CSS = `
+.wv-lt-bar[data-wv-lt-single][data-wv-lt-jumps] > .wv-lt-div { display: block; }
+.wv-lt-bar[data-wv-lt-jumps] > toolbarbutton.wv-lt-home { display: none; }
+.wv-lt-bar:not([data-wv-lt-jumps]) > .${LJ_BOX_CLS} { display: none; }
+.wv-lt-bar > .${LJ_BOX_CLS} { display: flex; flex: none; height: 28px; align-items: center; }
+.wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump[hidden] { display: none; }
+.wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump > .toolbarbutton-icon { width: 16px; height: 16px; }
+${LJ_SECTIONS.map((s) => `.wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump-${s} { list-style-image: url("${LJ_ICON(s, "light")}"); }`).join("\n")}
+/* The narrowest pane (plan §2, DEC-20): Researchers yields first, hidden rather than clipped once row 1's
+   content box is under toggle 28 + divider 9 + 3 jumps 84 + Researchers 28 + Bookmarks ▾ 40 = 189 px
+   (Zotero's 200-px pane gives 184). The toggle, the jumps and ▾ always stay: 161 px. */
+#zotero-collections-pane > toolbar.wv-lt-bar[data-wv-lt-jumps] { container-type: inline-size; }
+@container (max-width: 188.5px) {
+  .wv-lt-bar[data-wv-lt-jumps] > toolbarbutton[id^="wv-pp-tb-button"] { display: none; }
+}
+@media (prefers-color-scheme: dark) {
+${LJ_SECTIONS.map((s) => `  .wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump-${s} { list-style-image: url("${LJ_ICON(s, "dark")}"); }`).join("\n")}
+}
+`;
+
+/** Zotero's own name of a section ("My Library", "Group Libraries", "Feeds"). */
+export function wvLjName(s: WvLjSection): string {
+    const key = s === "lib" ? "pane.collections.library" : s === "groups" ? "pane.collections.groupLibraries" : "pane.collections.feedLibraries";
+    try { return Zotero.getString(key); } catch (e) { return ""; }
+}
+
+/** The section a jump button is for, or null. */
+export function wvLjSectionOf(el: Element | null): WvLjSection | null {
+    const s = el ? el.getAttribute("data-wv-lt-jump") : null;
+    return s === "lib" || s === "groups" || s === "feeds" ? s : null;
+}
+
+/** Row 1's jumps box for `lbar` (built once per instance, cached by class): the Bookmarks Toolbar's
+ *  box (MJT 2026-12-07 ~14:50, Q1 "A: default pins"). The three jumps are DEFAULT ENTRIES of the
+ *  toolbar folder, drawn with the user's pins by left-pins.ts _wvTbPinSync, each a toolbarbutton
+ *  `.wv-lt-jump.wv-lt-jump-<section>` with this module's icons, sync and menu entries. */
+export function wvLjBuild(win: WvLjWin, colPane: Element, sfx: string, tag: string): Element {
+    const doc = win.document;
+    const box = doc.createXULElement("hbox");
+    box.className = LJ_BOX_CLS + " wv-lt-pins";
+    box.id = "wv-lt-jumps" + sfx;
+    box.setAttribute("data-wv-tag", tag);
+    return box;
+}
+
+/** The one-time switch to layout D is done (Q3 (a), MJT 2026-12-07 ~10:55). */
+const LJ_MIGRATED = "weavero.leftPaneD.migrated";
+const LJ_FEEDS_TAB = "weavero.leftTabFeeds";
+
+/** The funnel's state, as the migration reads and writes it (coll-funnel.ts). */
+interface WvLjCfState { kinds: { inc: string[]; exc: string[] } }
+/** The plugin, as the migration calls it (pane.ts hidden collections, coll-funnel.ts). */
+interface WvLjMigrator {
+    _wvHidSectionHidden?(win: unknown, which: string): boolean;
+    _wvHidShow?(win: unknown, libraryID: number | null, keys: string[] | null, groups?: number[] | null, libs?: number[] | null, sections?: string[] | null): Promise<void>;
+    _wvCfState?(win: unknown): WvLjCfState;
+    _wvCfSetState?(win: unknown, st: WvLjCfState): Promise<void>;
+    _wvCfDefault?(): WvLjCfState;
+    _wvCfSetDefault?(st: WvLjCfState): void;
+}
+
+/** The Feeds hiding that lay dormant under the Feeds tab (pane.ts:3459, coll-funnel.ts:617: kept "for
+ *  when the tab goes") dropped in `win`: the Feeds section shown again, the funnel's Feeds chip
+ *  cleared. Without it, D would wake it up and Feeds would vanish with no Feeds jump (plan §10). */
+function ljDropFeedsHiding(p: WvLjMigrator, win: { closed?: boolean } | null) {
+    if (!win || win.closed) return;
+    try {
+        if (p._wvHidSectionHidden && p._wvHidShow && p._wvHidSectionHidden(win, "feeds")) {
+            Zotero.debug("[Weavero] left pane D: the Feeds section shown again (its hiding lay dormant under the Feeds tab)");
+            p._wvHidShow(win, null, null, null, null, ["feeds"]).catch(() => {});
+        }
+    } catch (e) {}
+    try {
+        const st = p._wvCfState ? p._wvCfState(win) : null;
+        if (st && p._wvCfSetState && st.kinds.exc.includes("feeds")) {
+            Zotero.debug("[Weavero] left pane D: the funnel's Feeds chip cleared in a window (dormant under the Feeds tab)");
+            p._wvCfSetState(win, Object.assign({}, st, { kinds: { inc: st.kinds.inc, exc: st.kinds.exc.filter((k) => k !== "feeds") } })).catch(() => {});
+        }
+    } catch (e) {}
+}
+
+class _LeftJumpsMixin {
+    /** Once per profile (Q3 (a), MJT 2026-12-07 ~10:55, "Switch once (Recommended)"): every
+     *  profile moves to layout D at this build -- a Feeds tab set by hand (`leftTabFeeds` true) is
+     *  cleared to the new default (off), Settings brings it back -- and the Feeds hiding that lay
+     *  dormant under the tab is dropped: in the funnel's default now, in each main window open now
+     *  and again after the windows' restore (a cold start has none yet). Logged. */
+    _wvLjMigrateOnce(this: WvLjMigrator) {
+        try {
+            const P = Zotero as unknown as { Prefs: { get(k: string): unknown; set(k: string, v: boolean): void; clear(k: string): void }; getMainWindows(): { closed?: boolean }[] };
+            if (P.Prefs.get(LJ_MIGRATED) === true) return;
+            P.Prefs.set(LJ_MIGRATED, true);
+            if (P.Prefs.get(LJ_FEEDS_TAB) === true) {
+                P.Prefs.clear(LJ_FEEDS_TAB);
+                Zotero.debug("[Weavero] left pane D: the Feeds tab (leftTabFeeds) cleared to the default, once");
+            }
+            try {
+                const d = this._wvCfDefault ? this._wvCfDefault() : null;
+                if (d && this._wvCfSetDefault && d.kinds.exc.includes("feeds")) {
+                    this._wvCfSetDefault(Object.assign({}, d, { kinds: { inc: d.kinds.inc, exc: d.kinds.exc.filter((k) => k !== "feeds") } }));
+                    Zotero.debug("[Weavero] left pane D: the funnel default's Feeds chip cleared");
+                }
+            } catch (e) {}
+            const sweep = () => {
+                try {
+                    const p = wvLivePlugin() as WvLjMigrator | null;
+                    if (p) for (const w of P.getMainWindows()) ljDropFeedsHiding(p, w);
+                } catch (e) {}
+            };
+            sweep();
+            // Once more after the windows' own restore (sessions put their saved hiding back); one
+            // late pass only, so that nothing a user (or a spec) hides later is taken back.
+            wvTimeout(sweep, 15000);
+        } catch (e) { Zotero.debug("[Weavero] left pane D: migration err: " + wvTabSessionErrText(e)); }
+    }
+
+    /** A section's head row id in Zotero's collection tree. */
+    _wvLjRowID(section: WvLjSection): string {
+        return section === "lib" ? "L" + Zotero.Libraries.userLibraryID : section === "groups" ? "HG" : "F1";
+    }
+
+    /** Each jump shown while its head row is in the tree. Not during a collections search (Zotero
+     *  leaves out the rows that do not match, the sections exist all the same): row 1 never changes
+     *  with what the tree shows (design 3.8). */
+    _wvLjSync(this: WvLjHost, lbar: Element, cv: WvLjCv | null) {
+        try {
+            if (!cv || !cv._rowMap) return;
+            if (typeof cv._isFilterEmpty === "function" && !cv._isFilterEmpty()) return;
+            for (const s of LJ_SECTIONS) {
+                const b = lbar.querySelector(".wv-lt-jump-" + s);
+                if (!b) continue;
+                const on = typeof cv._rowMap[this._wvLjRowID(s)] === "number";
+                if (b.hasAttribute("hidden") === on) wvSetBoolAttr(b, "hidden", !on);
+            }
+        } catch (e) {}
+    }
+
+    /** The rows of `cv` changed (coll-funnel.ts _wvCfRowsChanged, on every _refreshRowMap): its
+     *  row 1's jumps follow. */
+    _wvLjRowsChanged(this: WvLjHost, cv: WvLjCv | null) {
+        try {
+            const el = cv && cv.domEl;
+            const colPane = el && typeof el.closest === "function" ? el.closest("[id^='zotero-collections-pane']") : null;
+            const lbar = colPane ? colPane.querySelector(":scope > .wv-lt-bar[data-wv-lt-jumps]") : null;
+            if (lbar) this._wvLjSync(lbar, cv);
+        } catch (e) {}
+    }
+
+    /** `section` open in `cv` (explicit, never a toggle). True when it ends open. */
+    async _wvLjOpen(this: WvLjHost, cv: WvLjCv, section: WvLjSection): Promise<boolean> {
+        try {
+            if (section === "groups") return typeof this._wvGfSetFolded === "function" ? await this._wvGfSetFolded(cv, false, true) : true;
+            const i = cv._rowMap ? cv._rowMap[this._wvLjRowID(section)] : undefined;
+            if (typeof i !== "number" || typeof cv.toggleOpenState !== "function") return false;
+            if (cv.isContainer && cv.isContainer(i) && cv.isContainerOpen && !cv.isContainerOpen(i)
+                && !(cv.isContainerEmpty && cv.isContainerEmpty(i))) await cv.toggleOpenState(i);
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] left jumps: open err: " + wvTabSessionErrText(e)); return false; }
+    }
+
+    /** `section` folded in `cv` (explicit). A My Library with no collection cannot fold (Zotero's
+     *  toggle does nothing on an empty container): tolerated. */
+    async _wvLjFold(this: WvLjHost, cv: WvLjCv, section: WvLjSection): Promise<boolean> {
+        try {
+            if (section === "groups") return typeof this._wvGfSetFolded === "function" ? await this._wvGfSetFolded(cv, true, true) : false;
+            const i = cv._rowMap ? cv._rowMap[this._wvLjRowID(section)] : undefined;
+            if (typeof i !== "number" || typeof cv.toggleOpenState !== "function") return false;
+            if (cv.isContainerOpen && cv.isContainerOpen(i) && !(cv.isContainerEmpty && cv.isContainerEmpty(i))) await cv.toggleOpenState(i);
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] left jumps: fold err: " + wvTabSessionErrText(e)); return false; }
+    }
+
+    /** `cv`'s selection changed: the row it shows becomes its section's last viewed in that tree.
+     *  Called from the tree's select binding Weavero already holds while the jumps can exist
+     *  (bookmarks-pane.ts _wvBmpWatchTrees: row 1 is the layout "Button and Section"'s, which needs
+     *  the library bookmarks on), and from each jump before it selects. */
+    _wvLjNote(cv: WvLjCv | null | undefined) {
+        try {
+            if (!cv || !cv.selection || typeof cv.getRow !== "function") return;
+            const i = cv.selection.focused;
+            const row = typeof i === "number" && i >= 0 ? cv.getRow(i) : null;
+            const s = wvLjSectionOfRow(row);
+            if (!s || !row || !row.id) return;
+            let rec = LJ_LAST.get(cv);
+            if (!rec) { rec = {}; LJ_LAST.set(cv, rec); }
+            rec[s] = String(row.id);
+        } catch (e) {}
+    }
+
+    /** `section`'s row selected in `cv` (opened already): My Library its own row; with `own` (a plain
+     *  click), Feeds its own row too (MJT ~14:40, "Yes, Feeds row"); otherwise Group Libraries and
+     *  Feeds the row last viewed there in this tree, else the section's first row (a remembered row
+     *  gone, hidden or out of the tree: Zotero's selectByID says false). Group Libraries has no row of
+     *  its own to select (its head is a 'header'). Nothing when the target is already the selected
+     *  row. True when a row of the section ends selected. */
+    async _wvLjSelect(this: WvLjHost & { _wvLjNote(cv: WvLjCv): void }, cv: WvLjCv, section: WvLjSection, own?: boolean): Promise<boolean> {
+        try {
+            if (!cv._rowMap || !cv.selection) return false;
+            this._wvLjNote(cv);
+            const curRow = typeof cv.selection.focused === "number" && typeof cv.getRow === "function" ? cv.getRow(cv.selection.focused) : null;
+            const cur = curRow && curRow.id ? String(curRow.id) : null;
+            const rec = LJ_LAST.get(cv);
+            const want = section === "lib" || (own && section === "feeds") ? this._wvLjRowID(section) : (rec && rec[section]) || null;
+            if (want) {
+                if (cur === want) return true;
+                // No scroll of Zotero's: the jump puts the head row at the top after this.
+                if (typeof cv.selectByID === "function" && (await cv.selectByID(want, false))) return true;
+            }
+            if (section === "lib" || (own && section === "feeds")) return false;
+            const head = cv._rowMap[this._wvLjRowID(section)];
+            if (typeof head !== "number" || typeof cv.getRow !== "function" || typeof cv.selection.select !== "function") return false;
+            const first = cv.getRow(head + 1);
+            if (wvLjSectionOfRow(first) !== section) return false;
+            if (cv.selection.focused !== head + 1) await cv.selection.select(head + 1);
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] left jumps: select err: " + wvTabSessionErrText(e)); return false; }
+    }
+
+    /** A jump's plain click: the section opened if folded, a row of it selected (_wvLjSelect), its
+     *  head row at the top of this view's tree (or as high as the list allows). Never folds. */
+    async _wvLjJump(this: WvLjHost, win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void> {
+        try {
+            const cv = this._wvBmpTreeOf(win, colPane);
+            if (!cv) return;
+            await this._wvLjOpen(cv, section);
+            await this._wvLjSelect(cv, section, true);
+            this._bmPlaceRowTop(cv, this._wvLjRowID(section), win);
+        } catch (e) { Zotero.debug("[Weavero] left jumps: jump err: " + wvTabSessionErrText(e)); }
+    }
+
+    /** Show Only `section` (Alt+click, the bar's menu): it opened, its row selected by the plain
+     *  click's rule (_wvLjSelect), the other sections folded, then the jump. One shot: no mode is
+     *  kept. */
+    async _wvLjShowOnly(this: WvLjHost, win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void> {
+        try {
+            const cv = this._wvBmpTreeOf(win, colPane);
+            if (!cv || !cv._rowMap) return;
+            await this._wvLjOpen(cv, section);
+            await this._wvLjSelect(cv, section);
+            for (const s of LJ_SECTIONS) {
+                if (s === section || !cv._rowMap || typeof cv._rowMap[this._wvLjRowID(s)] !== "number") continue;
+                if (!(await this._wvLjFold(cv, s))) Zotero.debug("[Weavero] left jumps: show only " + section + ": " + s + " left open");
+            }
+            this._bmPlaceRowTop(cv, this._wvLjRowID(section), win);
+        } catch (e) { Zotero.debug("[Weavero] left jumps: show only err: " + wvTabSessionErrText(e)); }
+    }
+
+    /** Show All Sections: the three opened, each only when closed; no scroll, no selection. */
+    async _wvLjShowAll(this: WvLjHost, win: WvLjWin, colPane: Element): Promise<void> {
+        try {
+            const cv = this._wvBmpTreeOf(win, colPane);
+            if (!cv || !cv._rowMap) return;
+            for (const s of LJ_SECTIONS) {
+                if (typeof cv._rowMap[this._wvLjRowID(s)] === "number") await this._wvLjOpen(cv, s);
+            }
+        } catch (e) { Zotero.debug("[Weavero] left jumps: show all err: " + wvTabSessionErrText(e)); }
+    }
+
+    /** The bar menu's jump entries, at its head (left-tabs.ts _wvLtMenuFill): Go to / Show Only the
+     *  section right-clicked, then Show All Sections; a separator after them. Returns whether any. */
+    _wvLjMenuEntries(this: WvLjHost, win: WvLjWin, pop: Element, colPane: Element | null, section: WvLjSection | null): boolean {
+        try {
+            if (!colPane) return false;
+            const doc = win.document;
+            const add = (key: string, label: string, run: () => void) => {
+                const mi = wvMenuItem(doc, { label, onCommand: () => { try { run(); } catch (e) {} } }, pop);
+                mi.id = "wv-lt-mi-jump-" + key;
+            };
+            if (section) {
+                const name = wvLjName(section);
+                add("goto", wvStr("weavero-lt-jump-menu-goto", { section: name }), () => {
+                    const p = wvLivePlugin() as WvLjHost | null; if (p) p._wvLjJump(win, colPane, section).catch(() => {});
+                });
+                add("only", wvStr("weavero-lt-jump-menu-only", { section: name }), () => {
+                    const p = wvLivePlugin() as WvLjHost | null; if (p) p._wvLjShowOnly(win, colPane, section).catch(() => {});
+                });
+            }
+            add("all", wvStr("weavero-lt-jump-menu-all"), () => {
+                const p = wvLivePlugin() as WvLjHost | null; if (p) p._wvLjShowAll(win, colPane).catch(() => {});
+            });
+            const sep = doc.createXULElement("menuseparator");
+            sep.id = "wv-lt-mi-jump-sep";
+            pop.appendChild(sep);
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] left jumps: menu err: " + wvTabSessionErrText(e)); return false; }
+    }
+}
+
+const _ljDescriptors = Object.getOwnPropertyDescriptors(_LeftJumpsMixin.prototype);
+delete (_ljDescriptors as { constructor?: unknown }).constructor;
+export const leftJumpsMethods = _ljDescriptors;

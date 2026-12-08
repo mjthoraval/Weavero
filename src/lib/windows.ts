@@ -601,6 +601,6 @@ export function wvWinType(winOrDoc: any): string {
 // Plugins Manager): their minimize / maximize buttons come from how they are
 // opened (index.ts). Gecko has no scriptable call for those bits
 // (nsIBaseWindow / nsIAppWindow, checked on Firefox 128-153, 2026-11-27), so
-// the helper that set them was native code; the startup restore's z-order
-// (modules/tabs.ts _wvBgRestoreStart) is the one native use left, listed by
-// test/native-calls.spec.js.
+// the helper that set them was native code. The last native use, the
+// startup restore's z-order (modules/tabs.ts _wvBgRestoreStart), went on
+// 2026-12-02: Weavero loads no native code (test/native-calls.spec.js).

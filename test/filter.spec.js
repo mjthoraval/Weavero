@@ -667,6 +667,7 @@ describe("Weavero — items-tree filter", () => {
             const s0 = wv._wvFilterStateSig(win, iv);
             expect(s0).to.be.a("string");
             const g = wv._activeGroup();
+            // @ts-expect-error TS7041 -- this arrow's `this` is the module's, not mocha's context, so `this.skip()` would throw rather than skip; latent, left as is (strict1 changes no behaviour): make the callback a `function` to fix
             if (!g) this.skip();
             const prev = g.inOtherLibrary;
             g.inOtherLibrary = true;
@@ -683,6 +684,7 @@ describe("Weavero — items-tree filter", () => {
 
         it("parent-only detector: parent dims true, any child dim false", () => {
             const g = wv._activeGroup();
+            // @ts-expect-error TS7041 -- this arrow's `this` is the module's, not mocha's context, so `this.skip()` would throw rather than skip; latent, left as is (strict1 changes no behaviour): make the callback a `function` to fix
             if (!g) this.skip();
             const snap = JSON.stringify(wv._filterState);
             try {

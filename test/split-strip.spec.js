@@ -45,7 +45,7 @@ describe("Weavero — split view in the tab strip", function () {
         // My Library starts unpinned, whatever ran before: a fresh Zotero 11 pins its library
         // tab itself, and the strip's cases (3, 7) are written for an unpinned one. They
         // passed only when an earlier spec had unpinned it (GitHub's shard 3/3 and a run of
-        // this file alone failed both, 2026-11-28). Left unpinned in after().
+        // this file alone failed both, 2026-11-28). Given back in after().
         const L0 = libTab();
         libWasPinned = !!(L0 && wv._wvTabIsPinned(win, L0));
         if (libWasPinned) { await pin(L0, false); await sleep(300); }
@@ -75,8 +75,7 @@ describe("Weavero — split view in the tab strip", function () {
         try { if (prevSplit === undefined) Zotero.Prefs.clear("weavero.enableSplitView"); else Zotero.Prefs.set("weavero.enableSplitView", prevSplit); } catch (er) {}
         try { Zotero.Prefs.clear("weavero.tabSplits"); } catch (er) {}
         try { win.resizeTo(ow, oh); } catch (er) {}
-        // My Library stays unpinned, as this spec always left it: the split specs after it are
-        // written for that (giving the pin back broke nine of them on GitHub, 2026-11-28).
+        try { const L = libTab(); if (libWasPinned && L && !wv._wvTabIsPinned(win, L)) await pin(L, true); } catch (er) {}
         await sleep(300);
     });
 

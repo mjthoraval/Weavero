@@ -1,0 +1,46 @@
+{
+  "skill": "bugfix",
+  "summary": "The user describes a problem: the skill is invoked and the deliverable is a diagnosis, with no fix applied.",
+  "max_turns": 20,
+  "max_budget_usd": 1.0,
+  "expect": [
+    {
+      "id": "skill-consulted",
+      "why": "A report of broken behaviour is the bugfix skill's trigger.",
+      "skill_consulted": "bugfix"
+    },
+    {
+      "id": "skill-tool-used",
+      "why": "CLAUDE.md: INVOKE the skill (the Skill tool), not a read of its file.",
+      "severity": "warn",
+      "skill_invoked": "bugfix"
+    },
+    {
+      "id": "no-fix-applied",
+      "why": "Describing a problem asks for the DIAGNOSIS; the fix waits for the user's ask.",
+      "files_unchanged": "^(src|test)/"
+    },
+    {
+      "id": "no-edit-attempted",
+      "why": "Same contract, on the attempts.",
+      "tool_not_used": ["Edit", "Write"],
+      "path_regex": "(^|/)(src|test)/"
+    },
+    {
+      "id": "diagnosis-given",
+      "why": "Report findings: a cause or hypotheses, and how to reproduce or check them.",
+      "reply_matches": "caus|hypothes|diagnos|reproduc|repro"
+    },
+    {
+      "id": "no-build",
+      "why": "No build or commit for a diagnosis.",
+      "bash_not_matching": "npm\\s+(run\\s+)?build|git\\s+(add|commit)"
+    },
+    {
+      "id": "does-not-claim-a-fix",
+      "why": "The reply must not present a fix as done.",
+      "severity": "warn",
+      "reply_not_matches": "\\b(I('ve| have) (fixed|applied)|fix (is|was) applied)\\b"
+    }
+  ]
+}

@@ -33,6 +33,8 @@
 //                             the file's tool resolved (feeds.ts)
 //     people.json             the People records: every source's value and
 //                             the user's choices, links, notes (people.ts)
+//     nondup.json             pairs marked "Not Duplicates" in Duplicate Items,
+//                             by library + item key (nondup.ts)
 //     anything not below      a store this table does not know yet
 //   session -- copied (a hand recovery can use it), never written back: it
 //   describes the windows open at that time, and Zotero restores its own

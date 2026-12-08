@@ -194,6 +194,93 @@ export interface WvOlBlock {
  *  front matter (English, French, German). */
 const RUNIN_STOP = /^\s*(?:proof|preuve|d\u00e9monstration|theorem|th\u00e9or\u00e8me|lemma|lemme|proposition|corollary|corollaire|definition|d\u00e9finition|remark|remarque|example|exemple|examples|note|notes|question|notation|claim|conjecture|assumption|hypothesis|hypoth\u00e8se|problem|probl\u00e8me|exercise|exercice|solution|hint|answer|step|case|cas|recommandation|recommendation|figure|fig|table|tableau|scheme|sch\u00e9ma|chart|graph|equation|eq|abstract|r\u00e9sum\u00e9|summary|keywords?|key words|index terms|mots[- ]cl\u00e9s|title|titre|schl\u00fcsselw\u00f6rter|zusammenfassung|movie|video|supplementary|cite this|ocis|pacs|msc)\b/iu;
 
+/** Rule 2.15: a section label at a title's start -- "1.", "2.1", "2.1.", "A.",
+ *  "A.1." -- with its parts and the text after it; null without one. A letter
+ *  label needs its dot or a digit part, so the article in "A study of..." is
+ *  none (critique B9); a one-part number needs its dot too, except in a
+ *  heading block (`heading`: "2 Methods"). Roman numerals are not labels here:
+ *  Roman documents keep their own rules (rule 9). */
+export function wvOlSectionLabel(t: string, heading?: boolean): { num: string[]; rest: string } | null {
+    const m = /^\s*(\d{1,2}(?:\.\d{1,2}){0,2}|[A-Z](?:\.\d{1,2}){0,2})(\.?)(?:\s+|$)/.exec(String(t || ""));
+    if (!m) return null;
+    const num = m[1].split(".");
+    if (num.length < 2 && !m[2] && !(heading && /^\d/.test(num[0]))) return null;
+    return { num, rest: String(t).slice(m[0].length) };
+}
+
+/** Rule 2.15 (c): after a section label, RUNIN_STOP's words stop a lead only
+ *  in their environment form -- the word, then a number, a bracket or the end
+ *  ("2. Proof.", "3. Theorem 2.1 (Main).") -- never in a phrase ("4. Solution
+ *  of the outer problem.", "5. Problem formulation."). */
+function runInStopEnv(rest: string): boolean {
+    const m = RUNIN_STOP.exec(rest);
+    return !!m && /^\s*(?:\d|\(|[.:]?\s*$)/.test(rest.slice(m[0].length));
+}
+
+/** Rule 2.15 (e): an appendix set as a run-in is a top-level entry, even after a numbered section. */
+const APPENDIX_RUNIN = /^\s*(?:appendix|appendices|annexes?|anhang)\b/i;
+
+/** Rule 2.15 (d): the numbered run-ins (`cands`, block index and label parts)
+ *  that lie on the document's numbering chain, with the numbered headings and
+ *  lettered entries already there (`known`); the block indexes kept.
+ *  - a list: top-level numbers n, n+1 in adjacent blocks ("1. Mass
+ *    conservation." / "2. Momentum.") are no sections; `adjacent` says which
+ *    blocks are (default: the next block; the outline also lets equations and
+ *    figures sit between two items, review 2026-12-04);
+ *  - no number twice: a run-in repeating a number already there, or an
+ *    earlier run-in's, goes;
+ *  - the top level: the longest run of consecutive numbers in document order,
+ *    headings and run-ins together, at least 3 members (else no numbered
+ *    run-in at all);
+ *  - N.M only right under N (N the last top-level member before it), N.M.K
+ *    under N.M; a lettered A.1 under a lettered A. */
+export function wvOlRunInChain(cands: Array<{ i: number; num: string[] }>, known: Array<{ i: number; num: string[] }>, adjacent?: (a: number, b: number) => boolean): Set<number> {
+    const keep = new Set<number>();
+    const next = adjacent || ((a: number, b: number) => b - a === 1);
+    const digitTop = (x: { num: string[] }) => x.num.length === 1 && /^\d+$/.test(x.num[0]);
+    const order = (a: { i: number }, b: { i: number }) => a.i - b.i;
+    let rest = [...cands].sort(order);
+    // Lists.
+    const tops = rest.filter(digitTop);
+    const list = new Set<number>();
+    for (let k = 1; k < tops.length; k++) {
+        if (next(tops[k - 1].i, tops[k].i) && Number(tops[k].num[0]) === Number(tops[k - 1].num[0]) + 1) { list.add(tops[k].i); list.add(tops[k - 1].i); }
+    }
+    rest = rest.filter((x) => !list.has(x.i));
+    // No number twice.
+    const key = (x: { num: string[] }) => x.num.map((p) => (/^\d+$/.test(p) ? String(Number(p)) : p)).join(".");
+    const seen = new Set<string>(known.map(key));
+    rest = rest.filter((x) => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true; });
+    // The top level's longest chain of consecutive numbers, headings included.
+    const all = [...known.map((x) => ({ ...x, known: true })), ...rest.map((x) => ({ ...x, known: false }))].sort(order);
+    const T = all.filter(digitTop);
+    const best: number[] = [], prev: number[] = [];
+    let end = -1;
+    for (let j = 0; j < T.length; j++) {
+        best[j] = 1; prev[j] = -1;
+        for (let k = 0; k < j; k++) {
+            if (Number(T[k].num[0]) === Number(T[j].num[0]) - 1 && best[k] + 1 > best[j]) { best[j] = best[k] + 1; prev[j] = k; }
+        }
+        if (end < 0 || best[j] > best[end]) end = j;
+    }
+    const chain = new Set<number>();
+    if (end >= 0 && best[end] >= 3) for (let j = end; j >= 0; j = prev[j]) chain.add(T[j].i);
+    // Walk in order: each depth's last member, a sub-number only under its own.
+    const cur: string[] = [];
+    for (const x of all) {
+        const top = digitTop(x);
+        if (!x.known) {
+            if (top ? !chain.has(x.i) : (/^\d/.test(x.num[0]) && !chain.size)) continue;
+            if (!top && cur[x.num.length - 1] !== key({ num: x.num.slice(0, -1) })) continue;
+        }
+        else if (top && chain.size && !chain.has(x.i)) continue;
+        if (!x.known) keep.add(x.i);
+        cur.length = x.num.length;
+        cur[x.num.length] = key(x);
+    }
+    return keep;
+}
+
 /** Back matter set as run-ins (MDPI, PRL...): top-level entries, not part of the last section. */
 const BACK_MATTER = new Set(["author contributions", "authors contributions", "funding", "conflicts of interest", "conflict of interest",
     "data availability", "data availability statement", "publisher s note", "institutional review board statement",
@@ -245,7 +332,11 @@ export function wvOlLead(b: any): { lead: string; style: string; line: number[] 
         style = kind(runs[k]);
         for (; k < runs.length; k++) {
             if (!/\S/.test(runs[k].text)) { lead += runs[k].text; continue; }
-            if (kind(runs[k]) !== style) break;
+            // Rule 2.15 (a): a bold lead goes on over bold-italic runs -- the
+            // maths inside a section title, SIAM's "3. Asymptotic solution for
+            // *t* 1: Structure and matching." (KLAIR2XT). A lead that starts
+            // bold-italic still stops at the change (the 2.8 case, "P =").
+            if (kind(runs[k]) !== style && !(style === "b" && kind(runs[k]) === "bi")) break;
             lead += runs[k].text;
         }
     }
@@ -303,7 +394,7 @@ export function wvOlCharBoxes(b: any, count: number): number[][] | null {
 
 /** Rule 14: the run-in headings among `blocks` (paragraphs only), before
  *  block `before` (the reference list), none in `running` (page furniture). */
-export function wvOlRunIns(blocks: WvOlBlock[], running?: Set<string>, before?: number, pages?: any[]): Array<{ i: number; title: string; line: number[] | null; page: number | null; boxes: number[][] | null }> {
+export function wvOlRunIns(blocks: WvOlBlock[], running?: Set<string>, before?: number, pages?: any[]): Array<{ i: number; title: string; line: number[] | null; page: number | null; boxes: number[][] | null; num: string[] | null }> {
     // Papers only: in books and novels a bold first sentence is not a heading.
     if (Array.isArray(pages) && pages.length > 60) return [];
     // A side column's glossary term (Annual Reviews' margin definitions): a
@@ -321,14 +412,26 @@ export function wvOlRunIns(blocks: WvOlBlock[], running?: Set<string>, before?: 
         return chars.length > 0 && (t.match(/\p{L}/gu) || []).length / chars.length >= 0.7 && /^\p{Lu}/u.test(t);
     };
     const furniture = (b: WvOlBlock) => !!running && running.has(wvOlNorm(b.text).replace(/\d+/g, "").trim());
-    const styled: Record<string, Array<{ b: WvOlBlock; t: string; dash?: boolean }>> = { b: [], i: [] };
-    const dashed: Array<{ b: WvOlBlock; t: string; dash?: boolean }> = [];
+    type Found = { b: WvOlBlock; t: string; dash?: boolean; num?: string[] };
+    const styled: Record<string, Found[]> = { b: [], i: [] };
+    const dashed: Found[] = [];
     for (const b of blocks || []) {
         if (!b || b.type !== "paragraph" || b.i >= end || furniture(b) || narrow(b)) continue;
         const lead = String(b.lead || "");
         if (lead && (b.leadStyle === "b" || b.leadStyle === "i") && /[.:\u2014\u2013]$/.test(lead)) {
             const words = lead.split(/\s+/).filter(Boolean).length;
-            if (words >= 2 && words <= 15 && lettersOk(lead) && !notHeading(lead) && b.text.length - lead.length >= 40) styled[b.leadStyle as string].push({ b, t: lead });
+            // Rule 2.15 (b, c): after a numbered label ("1.", "3.1.", "A.1."),
+            // the tests run on the text after it, one word or more; the stop
+            // words only in their environment form. A letter label alone
+            // ("A.") keeps the unlabelled tests, which it passes as before,
+            // and is handed on as a label (an A.1's parent).
+            const lab = wvOlSectionLabel(lead);
+            if (lab && (/^\d/.test(lab.num[0]) || lab.num.length > 1)) {
+                const after = lab.rest.split(/\s+/).filter(Boolean).length;
+                if (after >= 1 && words <= 15 && lettersOk(lab.rest) && !runInStopEnv(lab.rest) && b.text.length - lead.length >= 40) styled[b.leadStyle as string].push({ b, t: lead, num: lab.num });
+                continue;
+            }
+            if (words >= 2 && words <= 15 && lettersOk(lead) && !notHeading(lead) && b.text.length - lead.length >= 40) styled[b.leadStyle as string].push({ b, t: lead, num: lab ? lab.num : undefined });
             continue;
         }
         const m = /^(\p{Lu}[^\u2014]{0,118}?)\s?\u2014\s?(?=\p{Lu})/u.exec(b.text);
@@ -344,11 +447,13 @@ export function wvOlRunIns(blocks: WvOlBlock[], running?: Set<string>, before?: 
     const seen = new Map<string, number>();
     for (const x of all) { const k = wvOlNorm(x.t); seen.set(k, (seen.get(k) || 0) + 1); }
     all = all.filter((x) => (seen.get(wvOlNorm(x.t)) || 0) < 3);
-    return all.map(({ b, t, dash }) => ({
+    return all.map(({ b, t, dash, num }) => ({
         i: b.i, title: t.replace(/[\s.:\u2014\u2013]+$/, "").trim(), line: b.line || null,
         page: b.line ? b.line[0] : (Array.isArray(b.pageRects) && b.pageRects[0] && Number.isInteger(b.pageRects[0][0]) ? b.pageRects[0][0] : null),
         // Its own characters' boxes (outline2.11), not the whole line.
         boxes: (dash ? b.dashBox : b.leadBox) || null,
+        // Rule 2.15: its section label's parts ("3.1." -> ["3", "1"]), null without one.
+        num: num || null,
     }));
 }
 
@@ -1100,8 +1205,21 @@ function partChapter(title: string): { kind: "part" | "section"; depth: number }
 
 /** Whether a title, numbering aside, is a standard section word. */
 export function wvOlIsSectionWord(title: string): boolean {
-    const t = String(title || "").replace(/^\s*((?:\d+|[A-Za-z])(?:[.-](?:\d+|[A-Za-z]))*)[.)\s:-]+/, "");
-    return SECTION_WORDS.has(wvOlNorm(t));
+    // The numbering stripped is a stricter form of wvOlNumbering's: digits, one letter, or a Roman
+    // numeral of up to four letters (2026-11-29: only digits and ONE letter went, so "IV. Conclusions"
+    // was no section word while wvOlNumbering read "IV"). A numeral of two letters or more counts only
+    // when written the standard way and below XL ("MIX", "DIV" are words, never a section's number),
+    // and only in upper case unless the whole title is lower case: "ii. Results", "Iv. Methods" are
+    // sub-labels, which rule 11 would otherwise force to level 0 (review of olroman, 2026-11-29).
+    const s = String(title || "");
+    const m = /^\s*((?:\d+|[IVXLCDMivxlcdm]{2,4}|[A-Za-z])(?:[.-](?:\d+|[IVXLCDMivxlcdm]{2,4}|[A-Za-z]))*)[.)\s:-]+/.exec(s);
+    const label = !!m && m[1].split(/[.-]/).every((p) => {
+        if (p.length < 2 || /^\d+$/.test(p)) return true;
+        if (p !== p.toUpperCase() && s !== s.toLowerCase()) return false;
+        const v = romanValue(p.toUpperCase());
+        return v > 0 && v < 40;
+    });
+    return SECTION_WORDS.has(wvOlNorm(m && label ? s.slice(m[0].length) : s));
 }
 
 /** The fingerprint of the extraction code (as cited-by.ts fingerprints its
@@ -1115,7 +1233,8 @@ export function wvOutlineBuildFp(): string {
         romanValue, toRoman, caseOfText, labelTok, isSentence, isCitation, VERBS_EN, VERBS_FR, VERBS_DE, wvRefListIsTitle, wvOlLead, wvOlRunIns, wvOlRunningHeaders, wvOlCharBoxes, wvOlLostSpaces, glyphGaps, wvOlRefListStart, KERN_PAIRS,
         wvOlItems, wvOlContents, tocNeedle, tocTree, TOC_TITLES, TOC_END, TOC_LABEL,
         wvOlGoodBookmarks, wvOlFileLabel, wvOlCleanLabel, wvOlIdLabel, NO_FILL, REFS_RANGE, CONNECTOR_ONLY, [...JOIN_START].join(","), [...JOIN_END].join(","),
-        wvOlSpaceGaps, wvOlCloseSpaces, wvOlCutGarble, [...SHORT_WORDS].join(",")]
+        wvOlSpaceGaps, wvOlCloseSpaces, wvOlCutGarble, [...SHORT_WORDS].join(","),
+        wvOlSectionLabel, runInStopEnv, wvOlRunInChain, APPENDIX_RUNIN]
         .map((f) => String(f)).join("|") + "|" + [...SECTION_WORDS].join(",") + "|" + [...CONNECTORS].join(",") + "|" + NUM_WORDS.join(",") + "|" + RUNIN_STOP.source + "|" + [...BACK_MATTER].join(",");
     let h = 2166136261;
     for (let i = 0; i < src.length; i++) { h ^= src.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
@@ -1214,6 +1333,9 @@ interface Entry {
     parentE: Entry | null;
     /** Rule 7: one level up from where Zotero put it. */
     up: boolean;
+    /** Rule 14: a run-in heading; rule 2.15: a numbered one (it can parent later run-ins). */
+    runIn?: boolean;
+    runInNum?: boolean;
 }
 
 /** Weavero's extracted outline: `catOutline` (catalog.outline as stored),
@@ -1659,15 +1781,41 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     else if (!(own && ownUsable)) {
         const refsAt = entries.find((e) => !e.drop && e.ref != null && wvRefListIsTitle(e.title));
         const used = new Set<number>(entries.filter((e) => e.ref != null).map((e) => e.ref as number));
-        for (const r of wvOlRunIns(blocks, running, refsAt ? (refsAt.ref as number) : undefined, pages)) {
-            if (used.has(r.i)) continue;
+        const found = wvOlRunIns(blocks, running, refsAt ? (refsAt.ref as number) : undefined, pages).filter((r) => {
+            if (used.has(r.i)) return false;
             // The item's authors (a CRediT statement: "Simon El Ouafa:").
             const toks = wvOlNorm(r.title).split(" ").filter((t) => t.length > 1 && !CONNECTORS.has(t));
-            if (lasts.size && toks.length && toks.some((t) => lasts.has(t)) && toks.every((t) => names.has(t))) continue;
+            return !(lasts.size && toks.length && toks.some((t) => lasts.has(t)) && toks.every((t) => names.has(t)));
+        });
+        // Rule 2.15 (d): a numbered run-in only on the document's numbering
+        // chain, with the numbered headings already there. A Roman-numbered
+        // document keeps its rules (rule 9): no numbered run-in there.
+        const numbered = (r: { num: string[] | null }): boolean => !!r.num && (/^\d/.test(r.num[0]) || r.num.length > 1);
+        let onChain = new Set<number>();
+        if (!romanScheme && found.some(numbered)) {
+            const known: Array<{ i: number; num: string[] }> = [];
+            for (const e of entries) {
+                const lab = !e.drop && e.ref != null ? wvOlSectionLabel(e.title, true) : null;
+                if (lab) known.push({ i: e.ref as number, num: lab.num });
+            }
+            for (const r of found) if (r.num && !numbered(r)) known.push({ i: r.i, num: r.num });
+            // A list's items with equations or figures between them are still
+            // adjacent: only text blocks (a paragraph, a heading, a list) part them.
+            const parts = (t: string) => t === "paragraph" || t === "heading" || t === "list" || t === "listitem";
+            const adjacent = (a: number, b: number): boolean => {
+                if (b - a < 1 || b - a > 4) return false;
+                for (let j = a + 1; j < b; j++) { const x = byIdx.get(j); if (!x || parts(x.type)) return false; }
+                return true;
+            };
+            onChain = wvOlRunInChain(found.filter(numbered).map((r) => ({ i: r.i, num: r.num as string[] })), known, adjacent);
+        }
+        for (const r of found) {
+            if (numbered(r) && !onChain.has(r.i)) continue;
             let at = entries.findIndex((e) => e.ref != null && (e.ref as number) > r.i);
             if (at < 0) at = entries.length;
+            // Rule 2.15 (e): a numbered run-in can be the parent of later run-ins.
             let parent: Entry | null = null;
-            for (let k = at - 1; k >= 0; k--) if (!entries[k].drop && !(entries[k] as any).runIn) { parent = entries[k]; break; }
+            for (let k = at - 1; k >= 0; k--) if (!entries[k].drop && (!entries[k].runIn || entries[k].runInNum)) { parent = entries[k]; break; }
             // On the run-in's own characters (outline2.11, MJT: "Why is the
             // whole line highlighted instead of just the outline text?"), one
             // rect per line it covers; the first line's box without a text map.
@@ -1675,9 +1823,24 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             const target = own ? { position: { pageIndex: own[0][0], rects: own.map((x) => x.slice(1, 5)) } }
                 : r.line ? { position: { pageIndex: r.line[0], rect: r.line.slice(1, 5) } } : null;
             const e = mk(r.title, r.i, target, null, 0, true);
-            (e as any).runIn = true;
-            const backMatter = BACK_MATTER.has(wvOlNorm(r.title)) || wvOlIsSectionWord(r.title);
-            e.level = parent && !backMatter ? parent.level + 1 : 0;
+            e.runIn = true;
+            if (numbered(r) && r.num) {
+                // Rule 2.15 (e): the level of its numbering's depth.
+                e.runInNum = true;
+                e.level = r.num.length - 1;
+            }
+            else if (r.num && r.num.length === 1 && /^[A-Z]$/.test(r.num[0]) && !!parent && !!parent.runInNum) {
+                // Rule 2.15 (e): a lettered run-in after numbered ones ("A. Derivation of the
+                // inner solution.") is depth 1 of its own scheme, an appendix: top level, and the
+                // parent of the run-ins after it (review 2026-12-04: it went under "8.").
+                e.runInNum = true;
+                e.level = 0;
+            }
+            else {
+                // An appendix after a numbered run-in section is not part of it (SIAM's "Appendix.").
+                const backMatter = BACK_MATTER.has(wvOlNorm(r.title)) || wvOlIsSectionWord(r.title) || (!!parent && !!parent.runInNum && APPENDIX_RUNIN.test(r.title));
+                e.level = parent && !backMatter ? parent.level + 1 : 0;
+            }
             entries.splice(at, 0, e);
         }
     }

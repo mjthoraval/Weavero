@@ -122,4 +122,103 @@ describe("Weavero — context-menu handlers ignore bubbled submenu events", () =
 			assert.isNull(doc.getElementById(ID));
 		});
 	});
+
+	// Move Tab > Move to Session (2026-12-06): a submenu inside Move Tab, itself
+	// inside the tab menu. Its own popupshowing must stay its own, and the reader
+	// window's tab menu must not rebuild itself when Move Tab opens.
+	describe("Move Tab > Move to Session", () => {
+		let doc0, item;
+		const S = (id, name) => ({ id, name, created: 1, modified: 1, lastUsed: 1, tabGroups: [], windows: [{ kind: "main", tabs: [] }] });
+
+		before(async function () {
+			this.timeout(30000);
+			if (typeof wv._wvBuildMoveToSessionMenu !== "function") wvT.absent("plugin._wvBuildMoveToSessionMenu");
+			await wv._wvTabSessionInit();
+			doc0 = JSON.stringify(wv._wvTabSessionDoc);
+			wv._wvTabSessionDoc = { version: 1, activeSessionId: "wv-bg-here", zpin: 1, sessions: [S("wv-bg-here", "Here"), S("wv-bg-there", "There")] };
+			item = await wvT.createTestPDFItem("wv-bubble-mvsess");
+		});
+
+		after(async function () {
+			this.timeout(30000);
+			for (const w of Zotero.getMainWindows()) {
+				const p = w.document.getElementById("wv-test-bg-tabmenu");
+				if (p) p.remove();
+			}
+			wv._wvTabSessionDoc = JSON.parse(doc0);
+			try { await wv._wvTabSessionPersist(); } catch (e) {}
+			try { if (item) await wvT.erase(item); } catch (e) {}
+		});
+
+		it("the session list's popupshowing never reaches the tab menu", async function () {
+			this.timeout(30000);
+			await Zotero.Reader.open(item.id, null, /** @type {any} */ ({ allowDuplicate: true }));
+			const T = win.Zotero_Tabs;
+			const t = await wvT.waitFor(() => T._tabs.find(x => x.data && x.data.itemID === item.id), 15000);
+			assert.isOk(t, "a reader tab");
+			const pop = doc.createXULElement("menupopup");
+			pop.id = "wv-test-bg-tabmenu";
+			const mv = doc.createXULElement("menu");
+			mv.setAttribute("data-wv-key", "moveTab");
+			const mvPop = doc.createXULElement("menupopup");
+			const mi = doc.createXULElement("menuitem");
+			mi.setAttribute("label", Zotero.getString("tabs.moveToWindow"));
+			mvPop.appendChild(mi);
+			mv.appendChild(mvPop);
+			pop.appendChild(mv);
+			(doc.querySelector("popupset") || doc.documentElement).appendChild(pop);
+			wv._wvInjectMoveTargetsIntoNativeMoveMenu(win, pop, [t.id]);
+			const list = doc.getElementById("wv-mv-session-popup");
+			assert.isOk(list, "Move to Session is built");
+			const heard = [];
+			const onShow = (ev) => heard.push(ev.target);
+			mvPop.addEventListener("popupshowing", onShow);
+			pop.addEventListener("popupshowing", onShow);
+			try {
+				fire("popupshowing", list);
+				fire("popuphidden", list);
+			}
+			finally {
+				mvPop.removeEventListener("popupshowing", onShow);
+				pop.removeEventListener("popupshowing", onShow);
+				try { T.close(t.id); } catch (e) {}
+			}
+			assert.deepEqual(heard, [], "Move Tab and the tab menu never hear the session list open");
+			assert.strictEqual(doc.getElementById("wv-mv-session-popup"), list, "the list is still there");
+		});
+
+		it("a reader window's tab menu is not rebuilt when its Move Tab opens", async function () {
+			this.timeout(45000);
+			if (wvT.nativeWindows()) this.skip();   // version: Zotero 9/10 reader windows (on Zotero 11 a reader window is a main window)
+			const reader = /** @type {any} */ (await Zotero.Reader.open(item.id, null, /** @type {any} */ ({ openInWindow: true, allowDuplicate: true })));
+			const rw = reader && reader._window;
+			assert.isOk(rw, "a reader window");
+			try {
+				await wvT.waitFor(() => rw._wvWT && rw._wvWT.tabs && rw._wvWT.tabs.length, 15000);
+				const tabEl = await wvT.waitFor(() => rw.document.querySelector(".wv-window-tabs > .wv-window-tab[data-wv-tab-id]"), 15000);
+				assert.isOk(tabEl, "the window's tab");
+				wv._ensureReaderWindowTabContextMenu(null, tabEl);
+				const menu = rw.document.getElementById("wv-window-tab-context-menu");
+				assert.isOk(menu, "the window's tab menu");
+				rw._wvWTCtxTabId = tabEl.getAttribute("data-wv-tab-id");
+				const rfire = (type, target) => {
+					const ev = rw.document.createEvent("Event");
+					ev.initEvent(type, true, true);
+					target.dispatchEvent(ev);
+				};
+				rfire("popupshowing", menu);
+				const entry = rw.document.getElementById("wv-mv-session");
+				assert.isOk(entry, "Move to Session in the window's Move Tab");
+				const movePopup = entry.parentNode;
+				rfire("popupshowing", movePopup);   // Move Tab opening: bubbles to the tab menu
+				assert.strictEqual(rw.document.getElementById("wv-mv-session"), entry, "the entry under the pointer is not rebuilt");
+				assert.lengthOf(rw.document.querySelectorAll("#wv-mv-session"), 1);
+			}
+			finally {
+				try { rw.close(); } catch (e) {}
+				await wvT.sleep(300);   // fixed-wait: the reader window's unload work runs after close()
+				wvT.purgeDeadReaders();
+			}
+		});
+	});
 });

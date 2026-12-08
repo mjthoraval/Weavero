@@ -1,0 +1,1045 @@
+{
+  "_about": "Oxlint findings per file and rule in src/ (.oxlintrc.json), plus disable directives, plus test/'s unjustified fixed waits, held by scripts/check-lint.mjs (prebuild). Lower it with `node scripts/check-lint.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's findings, a tsconfig or tool change), in its own build: commit, never by hand.",
+  "total": 5596,
+  "rules": {
+    "(disable directive)": 1,
+    "(test fixed wait)": 1816,
+    "eslint(no-control-regex)": 4,
+    "eslint(no-self-assign)": 1,
+    "eslint(no-unused-expressions)": 87,
+    "eslint(no-unused-vars)": 245,
+    "eslint(no-useless-escape)": 11,
+    "typescript(await-thenable)": 8,
+    "typescript(ban-ts-comment)": 2,
+    "typescript(no-base-to-string)": 1544,
+    "typescript(no-floating-promises)": 209,
+    "typescript(no-implied-eval)": 3,
+    "typescript(no-misused-promises)": 37,
+    "typescript(no-redundant-type-constituents)": 2,
+    "typescript(only-throw-error)": 6,
+    "typescript(prefer-promise-reject-errors)": 3,
+    "typescript(require-array-sort-compare)": 2,
+    "typescript(restrict-plus-operands)": 1519,
+    "typescript(switch-exhaustiveness-check)": 1,
+    "typescript(unbound-method)": 10,
+    "unicorn(no-new-array)": 10,
+    "unicorn(no-useless-fallback-in-spread)": 3,
+    "unicorn(no-useless-length-check)": 3,
+    "unicorn(no-useless-spread)": 36,
+    "unicorn(prefer-string-starts-ends-with)": 33
+  },
+  "files": {
+    "src/bootstrap.js": {
+      "eslint(no-unused-vars)": 6,
+      "typescript(no-base-to-string)": 1,
+      "typescript(restrict-plus-operands)": 1
+    },
+    "src/index.ts": {
+      "eslint(no-unused-expressions)": 2,
+      "eslint(no-unused-vars)": 3,
+      "typescript(await-thenable)": 4,
+      "typescript(no-base-to-string)": 84,
+      "typescript(restrict-plus-operands)": 84,
+      "unicorn(no-useless-spread)": 2,
+      "unicorn(prefer-string-starts-ends-with)": 2
+    },
+    "src/lib/backup.ts": {
+      "unicorn(prefer-string-starts-ends-with)": 1
+    },
+    "src/lib/cite-zones.ts": {
+      "unicorn(no-new-array)": 1
+    },
+    "src/lib/compat.ts": {
+      "unicorn(prefer-string-starts-ends-with)": 1
+    },
+    "src/lib/feed-score.ts": {
+      "unicorn(prefer-string-starts-ends-with)": 1
+    },
+    "src/lib/l10n.ts": {
+      "typescript(no-base-to-string)": 3,
+      "typescript(restrict-plus-operands)": 3
+    },
+    "src/lib/links.ts": {
+      "eslint(no-useless-escape)": 1,
+      "typescript(no-base-to-string)": 3
+    },
+    "src/lib/list-filter.ts": {
+      "eslint(no-control-regex)": 1,
+      "typescript(switch-exhaustiveness-check)": 1
+    },
+    "src/lib/listen.ts": {
+      "unicorn(no-useless-spread)": 1
+    },
+    "src/lib/menu.ts": {
+      "typescript(no-base-to-string)": 2,
+      "typescript(restrict-plus-operands)": 2
+    },
+    "src/lib/open-guard.ts": {
+      "typescript(no-base-to-string)": 2
+    },
+    "src/lib/outline-build.ts": {
+      "eslint(no-control-regex)": 3,
+      "eslint(no-useless-escape)": 3,
+      "unicorn(no-useless-length-check)": 2,
+      "unicorn(prefer-string-starts-ends-with)": 3
+    },
+    "src/lib/people-sources.ts": {
+      "unicorn(prefer-string-starts-ends-with)": 1
+    },
+    "src/lib/public-api.ts": {
+      "typescript(no-base-to-string)": 6,
+      "typescript(restrict-plus-operands)": 6
+    },
+    "src/lib/ref-list.ts": {
+      "unicorn(no-useless-spread)": 1
+    },
+    "src/lib/ref-match.ts": {
+      "unicorn(no-new-array)": 4
+    },
+    "src/lib/store.ts": {
+      "typescript(no-base-to-string)": 2,
+      "typescript(no-floating-promises)": 1,
+      "typescript(no-misused-promises)": 4,
+      "typescript(restrict-plus-operands)": 2
+    },
+    "src/lib/text.ts": {
+      "eslint(no-useless-escape)": 1,
+      "typescript(no-base-to-string)": 1
+    },
+    "src/lib/trace-file.ts": {
+      "typescript(no-floating-promises)": 2
+    },
+    "src/lib/windows.ts": {
+      "unicorn(prefer-string-starts-ends-with)": 1
+    },
+    "src/modules/advsearch-feed.ts": {
+      "typescript(no-base-to-string)": 2,
+      "typescript(restrict-plus-operands)": 2
+    },
+    "src/modules/annotation.ts": {
+      "eslint(no-unused-vars)": 3,
+      "typescript(await-thenable)": 1,
+      "typescript(no-base-to-string)": 14,
+      "typescript(no-floating-promises)": 1,
+      "typescript(restrict-plus-operands)": 14
+    },
+    "src/modules/attachments.ts": {
+      "eslint(no-unused-expressions)": 5,
+      "eslint(no-unused-vars)": 3,
+      "typescript(no-base-to-string)": 36,
+      "typescript(no-floating-promises)": 2,
+      "typescript(restrict-plus-operands)": 34,
+      "unicorn(no-useless-spread)": 1
+    },
+    "src/modules/backlinks.ts": {
+      "eslint(no-unused-vars)": 3,
+      "eslint(no-useless-escape)": 1,
+      "typescript(no-base-to-string)": 15,
+      "typescript(no-floating-promises)": 12,
+      "typescript(no-misused-promises)": 1,
+      "typescript(no-redundant-type-constituents)": 1,
+      "typescript(restrict-plus-operands)": 15,
+      "unicorn(prefer-string-starts-ends-with)": 1
+    },
+    "src/modules/backups.ts": {
+      "typescript(no-base-to-string)": 12,
+      "typescript(only-throw-error)": 3,
+      "typescript(restrict-plus-operands)": 9
+    },
+    "src/modules/bookmarks-pane.ts": {
+      "typescript(no-base-to-string)": 10,
+      "typescript(require-array-sort-compare)": 1,
+      "typescript(restrict-plus-operands)": 10,
+      "unicorn(no-useless-length-check)": 1
+    },
+    "src/modules/bookmarks.ts": {
+      "eslint(no-unused-expressions)": 1,
+      "eslint(no-unused-vars)": 12,
+      "typescript(no-base-to-string)": 41,
+      "typescript(no-floating-promises)": 29,
+      "typescript(restrict-plus-operands)": 41,
+      "unicorn(no-new-array)": 1
+    },
+    "src/modules/cite-zones.ts": {
+      "typescript(no-base-to-string)": 3,
+      "typescript(restrict-plus-operands)": 3
+    },
+    "src/modules/cited-by.ts": {
+      "typescript(no-base-to-string)": 8,
+      "typescript(restrict-plus-operands)": 8,
+      "unicorn(no-useless-spread)": 1
+    },
+    "src/modules/coll-funnel.ts": {
+      "typescript(no-base-to-string)": 10,
+      "typescript(no-floating-promises)": 3,
+      "typescript(restrict-plus-operands)": 10
+    },
+    "src/modules/count-popups.ts": {
+      "typescript(no-base-to-string)": 6,
+      "typescript(no-floating-promises)": 3,
+      "typescript(restrict-plus-operands)": 6
+    },
+    "src/modules/doc-layer.ts": {
+      "typescript(no-base-to-string)": 5,
+      "typescript(no-misused-promises)": 1,
+      "typescript(restrict-plus-operands)": 4
+    },
+    "src/modules/expand-scroll.ts": {
+      "typescript(no-base-to-string)": 2,
+      "typescript(restrict-plus-operands)": 2
+    },
+    "src/modules/feeds-badge.ts": {
+      "typescript(no-base-to-string)": 1,
+      "typescript(restrict-plus-operands)": 1
+    },
+    "src/modules/feeds-graphical.ts": {
+      "typescript(no-base-to-string)": 7,
+      "typescript(no-misused-promises)": 1,
+      "typescript(restrict-plus-operands)": 7
+    },
+    "src/modules/feeds.ts": {
+      "eslint(no-unused-vars)": 3,
+      "typescript(no-base-to-string)": 9,
+      "typescript(restrict-plus-operands)": 9
+    },
+    "src/modules/filter.ts": {
+      "eslint(no-unused-expressions)": 8,
+      "eslint(no-unused-vars)": 45,
+      "typescript(no-base-to-string)": 75,
+      "typescript(no-floating-promises)": 13,
+      "typescript(no-redundant-type-constituents)": 1,
+      "typescript(restrict-plus-operands)": 71,
+      "typescript(unbound-method)": 1,
+      "unicorn(no-useless-spread)": 4
+    },
+    "src/modules/group-fold.ts": {
+      "typescript(no-base-to-string)": 11,
+      "typescript(no-misused-promises)": 2,
+      "typescript(restrict-plus-operands)": 11
+    },
+    "src/modules/links.ts": {
+      "eslint(no-unused-vars)": 5,
+      "typescript(no-base-to-string)": 5,
+      "typescript(restrict-plus-operands)": 5
+    },
+    "src/modules/list-filter.ts": {
+      "typescript(no-base-to-string)": 9,
+      "typescript(restrict-plus-operands)": 9,
+      "unicorn(no-new-array)": 1
+    },
+    "src/modules/max-span.ts": {
+      "typescript(no-base-to-string)": 7,
+      "typescript(restrict-plus-operands)": 7
+    },
+    "src/modules/note-cite.ts": {
+      "typescript(no-base-to-string)": 2,
+      "typescript(restrict-plus-operands)": 2
+    },
+    "src/modules/note-editor.ts": {
+      "eslint(no-unused-expressions)": 3,
+      "eslint(no-unused-vars)": 8,
+      "typescript(no-base-to-string)": 29,
+      "typescript(no-floating-promises)": 3,
+      "typescript(restrict-plus-operands)": 29
+    },
+    "src/modules/note-nav.ts": {
+      "eslint(no-unused-vars)": 5,
+      "typescript(no-base-to-string)": 11,
+      "typescript(no-floating-promises)": 2,
+      "typescript(restrict-plus-operands)": 11
+    },
+    "src/modules/open-where.ts": {
+      "typescript(no-base-to-string)": 20,
+      "typescript(restrict-plus-operands)": 20,
+      "unicorn(prefer-string-starts-ends-with)": 3
+    },
+    "src/modules/outline-eval.ts": {
+      "eslint(no-unused-expressions)": 1,
+      "eslint(no-unused-vars)": 1,
+      "typescript(no-base-to-string)": 6,
+      "typescript(no-floating-promises)": 1,
+      "typescript(restrict-plus-operands)": 6
+    },
+    "src/modules/pane-lock.ts": {
+      "typescript(no-base-to-string)": 10,
+      "typescript(restrict-plus-operands)": 10
+    },
+    "src/modules/pane-scope.ts": {
+      "eslint(no-unused-vars)": 4,
+      "typescript(no-base-to-string)": 3,
+      "typescript(no-floating-promises)": 2,
+      "typescript(restrict-plus-operands)": 3
+    },
+    "src/modules/pane.ts": {
+      "eslint(no-unused-expressions)": 2,
+      "eslint(no-unused-vars)": 16,
+      "eslint(no-useless-escape)": 1,
+      "typescript(await-thenable)": 3,
+      "typescript(ban-ts-comment)": 2,
+      "typescript(no-base-to-string)": 154,
+      "typescript(no-floating-promises)": 16,
+      "typescript(no-implied-eval)": 1,
+      "typescript(prefer-promise-reject-errors)": 1,
+      "typescript(restrict-plus-operands)": 153,
+      "typescript(unbound-method)": 2,
+      "unicorn(no-useless-spread)": 1,
+      "unicorn(prefer-string-starts-ends-with)": 2
+    },
+    "src/modules/people-cards.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/modules/people-cmark.ts": {
+      "typescript(no-base-to-string)": 3,
+      "typescript(restrict-plus-operands)": 3
+    },
+    "src/modules/people-lineage.ts": {
+      "typescript(no-base-to-string)": 2,
+      "typescript(restrict-plus-operands)": 2,
+      "typescript(unbound-method)": 1
+    },
+    "src/modules/people-pane.ts": {
+      "eslint(no-unused-vars)": 1,
+      "typescript(no-base-to-string)": 1,
+      "typescript(restrict-plus-operands)": 1
+    },
+    "src/modules/people-table.ts": {
+      "eslint(no-unused-vars)": 1,
+      "typescript(no-base-to-string)": 9,
+      "typescript(restrict-plus-operands)": 9
+    },
+    "src/modules/people-toolbar.ts": {
+      "typescript(no-base-to-string)": 8,
+      "typescript(restrict-plus-operands)": 8
+    },
+    "src/modules/people.ts": {
+      "eslint(no-unused-vars)": 3,
+      "typescript(no-base-to-string)": 19,
+      "typescript(no-floating-promises)": 3,
+      "typescript(restrict-plus-operands)": 19
+    },
+    "src/modules/prefs-observers.ts": {
+      "(disable directive)": 1
+    },
+    "src/modules/preview-highlight.ts": {
+      "typescript(no-base-to-string)": 5,
+      "typescript(restrict-plus-operands)": 5
+    },
+    "src/modules/progress-window.ts": {
+      "typescript(no-base-to-string)": 1,
+      "typescript(restrict-plus-operands)": 1
+    },
+    "src/modules/reader-panels.ts": {
+      "eslint(no-unused-expressions)": 9,
+      "eslint(no-unused-vars)": 47,
+      "eslint(no-useless-escape)": 4,
+      "typescript(no-base-to-string)": 178,
+      "typescript(no-floating-promises)": 61,
+      "typescript(no-misused-promises)": 18,
+      "typescript(only-throw-error)": 1,
+      "typescript(require-array-sort-compare)": 1,
+      "typescript(restrict-plus-operands)": 176,
+      "unicorn(no-useless-fallback-in-spread)": 1,
+      "unicorn(no-useless-spread)": 22,
+      "unicorn(prefer-string-starts-ends-with)": 1
+    },
+    "src/modules/reader-toolbar-overflow.ts": {
+      "eslint(no-unused-expressions)": 4,
+      "typescript(no-base-to-string)": 4,
+      "typescript(restrict-plus-operands)": 4
+    },
+    "src/modules/reader.ts": {
+      "eslint(no-unused-expressions)": 28,
+      "eslint(no-unused-vars)": 25,
+      "typescript(no-base-to-string)": 223,
+      "typescript(no-floating-promises)": 25,
+      "typescript(no-implied-eval)": 2,
+      "typescript(prefer-promise-reject-errors)": 1,
+      "typescript(restrict-plus-operands)": 220,
+      "typescript(unbound-method)": 1,
+      "unicorn(prefer-string-starts-ends-with)": 5
+    },
+    "src/modules/refs-cards.ts": {
+      "typescript(no-base-to-string)": 2,
+      "typescript(restrict-plus-operands)": 2
+    },
+    "src/modules/refs.ts": {
+      "eslint(no-unused-expressions)": 5,
+      "eslint(no-unused-vars)": 4,
+      "typescript(no-base-to-string)": 41,
+      "typescript(no-misused-promises)": 6,
+      "typescript(restrict-plus-operands)": 41,
+      "unicorn(no-new-array)": 1,
+      "unicorn(no-useless-spread)": 1
+    },
+    "src/modules/sdt-build.ts": {
+      "typescript(no-base-to-string)": 5,
+      "typescript(restrict-plus-operands)": 5
+    },
+    "src/modules/search-folders.ts": {
+      "typescript(no-base-to-string)": 12,
+      "typescript(no-floating-promises)": 3,
+      "typescript(no-misused-promises)": 1,
+      "typescript(restrict-plus-operands)": 12
+    },
+    "src/modules/sessions.ts": {
+      "eslint(no-unused-vars)": 9,
+      "typescript(no-base-to-string)": 32,
+      "typescript(no-floating-promises)": 4,
+      "typescript(restrict-plus-operands)": 32
+    },
+    "src/modules/tab-groups.ts": {
+      "eslint(no-unused-expressions)": 1,
+      "eslint(no-unused-vars)": 12,
+      "typescript(no-base-to-string)": 52,
+      "typescript(no-floating-promises)": 8,
+      "typescript(restrict-plus-operands)": 52,
+      "unicorn(no-useless-spread)": 1
+    },
+    "src/modules/tab-split-dock.ts": {
+      "typescript(no-base-to-string)": 10,
+      "typescript(restrict-plus-operands)": 10
+    },
+    "src/modules/tab-split-follow.ts": {
+      "typescript(no-base-to-string)": 17,
+      "typescript(no-floating-promises)": 2,
+      "typescript(no-misused-promises)": 3,
+      "typescript(restrict-plus-operands)": 17,
+      "unicorn(prefer-string-starts-ends-with)": 3
+    },
+    "src/modules/tab-split.ts": {
+      "eslint(no-unused-vars)": 4,
+      "typescript(no-base-to-string)": 46,
+      "typescript(restrict-plus-operands)": 46,
+      "unicorn(prefer-string-starts-ends-with)": 3
+    },
+    "src/modules/tabs.ts": {
+      "eslint(no-self-assign)": 1,
+      "eslint(no-unused-expressions)": 18,
+      "eslint(no-unused-vars)": 21,
+      "typescript(no-base-to-string)": 128,
+      "typescript(no-floating-promises)": 11,
+      "typescript(only-throw-error)": 1,
+      "typescript(restrict-plus-operands)": 127,
+      "unicorn(no-useless-fallback-in-spread)": 2,
+      "unicorn(no-useless-spread)": 1,
+      "unicorn(prefer-string-starts-ends-with)": 4
+    },
+    "src/modules/title-lines.ts": {
+      "typescript(no-base-to-string)": 4,
+      "typescript(restrict-plus-operands)": 3,
+      "unicorn(no-new-array)": 2
+    },
+    "src/modules/undo.ts": {
+      "typescript(no-base-to-string)": 5,
+      "typescript(restrict-plus-operands)": 5
+    },
+    "src/modules/upstream-fixes.ts": {
+      "typescript(no-base-to-string)": 19,
+      "typescript(no-floating-promises)": 1,
+      "typescript(only-throw-error)": 1,
+      "typescript(prefer-promise-reject-errors)": 1,
+      "typescript(restrict-plus-operands)": 19,
+      "typescript(unbound-method)": 5,
+      "unicorn(prefer-string-starts-ends-with)": 1
+    },
+    "src/modules/url.ts": {
+      "typescript(no-base-to-string)": 33,
+      "typescript(restrict-plus-operands)": 33
+    },
+    "src/modules/window-state.ts": {
+      "typescript(no-base-to-string)": 6,
+      "typescript(restrict-plus-operands)": 6
+    },
+    "src/modules/window-wiring.ts": {
+      "typescript(no-base-to-string)": 8,
+      "typescript(restrict-plus-operands)": 8
+    },
+    "src/prefs/index.ts": {
+      "typescript(no-base-to-string)": 44,
+      "typescript(no-floating-promises)": 1,
+      "typescript(restrict-plus-operands)": 43
+    },
+    "test/000-helpers.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/001-ssf-install.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/advsearch-feed-conditions.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/ann-list-filter.spec.js": {
+      "(test fixed wait)": 8
+    },
+    "test/annotation-convert-related.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/annotation-link-navigate.spec.js": {
+      "(test fixed wait)": 8
+    },
+    "test/annotation-window-select.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/archived/split-follow.archived.js": {
+      "(test fixed wait)": 43
+    },
+    "test/attachments-stale-preview.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/backlinks-context.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/bg-restore-guard.spec.js": {
+      "(test fixed wait)": 7
+    },
+    "test/bm-menu-dismiss.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/bookmarks-pane.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/cited-by-pace.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/cited-by.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/coll-funnel.spec.js": {
+      "(test fixed wait)": 6
+    },
+    "test/collection-open-in-window.spec.js": {
+      "(test fixed wait)": 25
+    },
+    "test/collections-pane-toggle.spec.js": {
+      "(test fixed wait)": 16
+    },
+    "test/count-popups.spec.js": {
+      "(test fixed wait)": 7
+    },
+    "test/cross-window-multisel.spec.js": {
+      "(test fixed wait)": 6
+    },
+    "test/default-attachment-pane.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/default-attachment.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/disable/leftovers.js": {
+      "(test fixed wait)": 1
+    },
+    "test/disable/presence.js": {
+      "(test fixed wait)": 2
+    },
+    "test/dom-overlay-zoom.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/dom-quarter-text-top.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/dom-view-fixture.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/expand-scroll.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/feed-filter.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/feeds-crash.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/feeds-graphical.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/feeds.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/filter-apply-costs.spec.js": {
+      "(test fixed wait)": 7
+    },
+    "test/filter-clear-collapse.spec.js": {
+      "(test fixed wait)": 9
+    },
+    "test/filter-deliberate-retry.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/filter-file-type-kinds.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/filter-funnel-fit.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/filter-ladder-bounds.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/filter-search-mode.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/filter-seltarget-repaint.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/filter-suggest-lazy.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/filter-trace-file.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/filter-twisty-selection.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/filter.spec.js": {
+      "(test fixed wait)": 8
+    },
+    "test/group-libraries-fold.spec.js": {
+      "(test fixed wait)": 20
+    },
+    "test/hidden-collections.spec.js": {
+      "(test fixed wait)": 27
+    },
+    "test/item-count-card.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/l10n-fit.spec.js": {
+      "(test fixed wait)": 31
+    },
+    "test/layout-menu.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/library-only-window-restart.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/library-tab-native.spec.js": {
+      "(test fixed wait)": 12
+    },
+    "test/library-tab-zotero-pin.spec.js": {
+      "(test fixed wait)": 12
+    },
+    "test/link-hover-card.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/links.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/linux-window-chrome.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/list-filter.spec.js": {
+      "(test fixed wait)": 20
+    },
+    "test/listen-frames.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/live/filter-matrix.js": {
+      "(test fixed wait)": 10
+    },
+    "test/live/interactions.js": {
+      "(test fixed wait)": 9
+    },
+    "test/live/lib/harness.js": {
+      "(test fixed wait)": 4
+    },
+    "test/live/multi-window.js": {
+      "(test fixed wait)": 12
+    },
+    "test/live/reader-filter.js": {
+      "(test fixed wait)": 6
+    },
+    "test/live/run-all.js": {
+      "(test fixed wait)": 3
+    },
+    "test/live/search-modes.js": {
+      "(test fixed wait)": 4
+    },
+    "test/maximize-span.spec.js": {
+      "(test fixed wait)": 19
+    },
+    "test/menubar-window-entries.spec.js": {
+      "(test fixed wait)": 9
+    },
+    "test/menus-l10n.spec.js": {
+      "(test fixed wait)": 19
+    },
+    "test/move-tab-context-pane.spec.js": {
+      "(test fixed wait)": 22
+    },
+    "test/native-advsearch-window.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/native-sessions.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/native-windows.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/note-deck-anchor.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/note-fold.spec.js": {
+      "(test fixed wait)": 6
+    },
+    "test/note-heading-link.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/note-link-citation.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/note-linkify.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/note-open-link.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/note-outline.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/note-reader-window-wire.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/open-several.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/open-where.spec.js": {
+      "(test fixed wait)": 19
+    },
+    "test/outline-entry-foreign.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/outline-fetch-z11.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/outline-sdt.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/outside-dismiss-leak.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/pane-lock.spec.js": {
+      "(test fixed wait)": 9
+    },
+    "test/pane-scope.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/pdf-pin-line-top.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/people-browse.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/people-gate.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/people-list.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/people-names.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/people-pane-sync.spec.js": {
+      "(test fixed wait)": 8
+    },
+    "test/people-strip.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/people-tab.spec.js": {
+      "(test fixed wait)": 24
+    },
+    "test/people-table.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/people-tags.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/people-toolbar-button.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/people.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/per-window-apply-state.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/per-window-state.spec.js": {
+      "(test fixed wait)": 11
+    },
+    "test/pin-anchor.spec.js": {
+      "(test fixed wait)": 7
+    },
+    "test/pin-name-item-tab.spec.js": {
+      "(test fixed wait)": 6
+    },
+    "test/pin-name-library-tabs.spec.js": {
+      "(test fixed wait)": 13
+    },
+    "test/pinned-drag.spec.js": {
+      "(test fixed wait)": 41
+    },
+    "test/plugin-compat.spec.js": {
+      "(test fixed wait)": 13
+    },
+    "test/plugins-chrome-platform.spec.js": {
+      "(test fixed wait)": 11
+    },
+    "test/plugins-sidebar-z11.spec.js": {
+      "(test fixed wait)": 6
+    },
+    "test/popups.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/prefs-pane-unload.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/prefs-per-window.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/prefs-search-align.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/prefs-window-buttons.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/preview-entry-highlight.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/privacy-lows.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/reader-close-observer.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/reader-filter.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/reader-leak.spec.js": {
+      "(test fixed wait)": 18
+    },
+    "test/reader-menu-disabled.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/reader-page-teardown.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/reader-titlebar-groups.spec.js": {
+      "(test fixed wait)": 7
+    },
+    "test/reader-toolbar-look.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/reader-toolbar-overflow.spec.js": {
+      "(test fixed wait)": 21
+    },
+    "test/reader-window-pane-ui.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/refs-card-links.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/refs-cards-offset.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/refs-cards.spec.js": {
+      "(test fixed wait)": 8
+    },
+    "test/refs-file-change.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/refs-fulltext.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/refs-menu-children.spec.js": {
+      "(test fixed wait)": 7
+    },
+    "test/refs-menu-once.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/refs-speed.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/refs.spec.js": {
+      "(test fixed wait)": 43
+    },
+    "test/restart/cycle.js": {
+      "(test fixed wait)": 2
+    },
+    "test/restart/fixture.js": {
+      "(test fixed wait)": 34
+    },
+    "test/sdt-build-priority.spec.js": {
+      "(test fixed wait)": 8
+    },
+    "test/sdt-build.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/sdt-clean.spec.js": {
+      "(test fixed wait)": 8
+    },
+    "test/search-folders.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/search-stale-parents.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/selection-native.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/selection-target-gate.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/selector-handle.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/split-close-tab.spec.js": {
+      "(test fixed wait)": 21
+    },
+    "test/split-dock.spec.js": {
+      "(test fixed wait)": 244
+    },
+    "test/split-drag.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/split-first-frame.spec.js": {
+      "(test fixed wait)": 14
+    },
+    "test/split-panes.spec.js": {
+      "(test fixed wait)": 182
+    },
+    "test/split-stacked.spec.js": {
+      "(test fixed wait)": 38
+    },
+    "test/split-strip.spec.js": {
+      "(test fixed wait)": 31
+    },
+    "test/split-view.spec.js": {
+      "(test fixed wait)": 108
+    },
+    "test/stabilize-burst.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/stuck-drop-row.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/tab-group-drag.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/tab-group-orphan-stamp.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/tab-group-teardown.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/tab-groups.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/tab-tooltip-type-icon.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/tab-undo-choice.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/tag-scope-rows.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/tag-selector-multiwindow.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/tearoff.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/title-lines.spec.js": {
+      "(test fixed wait)": 17
+    },
+    "test/update-other-instance.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/upgrade/driver/driver.js": {
+      "(test fixed wait)": 5
+    },
+    "test/upgrade/run.mjs": {
+      "(test fixed wait)": 2
+    },
+    "test/upstream-fixes.spec.js": {
+      "(test fixed wait)": 42
+    },
+    "test/url-menu-per-window.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/win-taskbar.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/window-colours.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/window-item-drop.spec.js": {
+      "(test fixed wait)": 3
+    },
+    "test/window-load-timing.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/window-pane-sizes.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/window-title-state.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/window-wiring-table.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/window-wiring.spec.js": {
+      "(test fixed wait)": 7
+    },
+    "test/zotero-pin-any-tab.spec.js": {
+      "(test fixed wait)": 10
+    },
+    "test/zz-backups-restart.spec.js": {
+      "(test fixed wait)": 2
+    },
+    "test/zz-group-fold-reload.spec.js": {
+      "(test fixed wait)": 9
+    },
+    "test/zz-load-guard.spec.js": {
+      "(test fixed wait)": 1
+    },
+    "test/zz-reader-window-wiring.spec.js": {
+      "(test fixed wait)": 7
+    },
+    "test/zz-reload-listeners.spec.js": {
+      "(test fixed wait)": 4
+    },
+    "test/zz-reload-reader-strip.spec.js": {
+      "(test fixed wait)": 5
+    },
+    "test/zz-ssf-coexist.spec.js": {
+      "(test fixed wait)": 42
+    },
+    "test/zz-stale-instance-calls.spec.js": {
+      "(test fixed wait)": 20
+    },
+    "test/zz-theme-watch-window.spec.js": {
+      "(test fixed wait)": 7
+    },
+    "test/zzz-disable-leftovers.spec.js": {
+      "(test fixed wait)": 8
+    }
+  },
+  "raises": [
+    {
+      "date": "2026-11-30",
+      "reason": "merge of tooling1 after strict1: the strict tsconfig gives oxlint's type-aware rules more types to see (no new code)",
+      "from": 740,
+      "to": 3789,
+      "rules": {
+        "typescript(no-base-to-string)": "16 -> 1546",
+        "typescript(restrict-plus-operands)": "2 -> 1521"
+      }
+    },
+    {
+      "date": "2026-11-30",
+      "reason": "testload: new (test fixed wait) rule, 1818 existing waits",
+      "from": 3788,
+      "to": 5606,
+      "rules": {
+        "(test fixed wait)": "0 -> 1818"
+      }
+    }
+  ]
+}

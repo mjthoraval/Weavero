@@ -223,10 +223,18 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
     });
 
     it("Zotero's own card is Zotero's: no card of Weavero's where Zotero read the citation", async function () {
-        // Zotero 10.0.8 reads "[1-5]" (see the fixture); Zotero 11 reads none of it.
-        const cit = Array.from(pv._pdfPages[0].overlays || []).find(o => o.type === "citation");
+        // Zotero 10.0.8 reads "[1-5]" (see the fixture); Zotero 11 reads none of it. Weavero's own
+        // reading does on Zotero 11 (CITEFIND, cite-zones.ts, MJT 2026-12-04 "Weavero detects the
+        // citations itself", 1f552ba7): once the list is read it adds a card for the unlinked
+        // "[1-5]", flagged `_wvCiteAdded` -- not Zotero's (this case went red when it came in,
+        // 2026-12-07, "Zotero 11 made no card").
+        const ovs = () => Array.from(pv._pdfPages[0].overlays || []);
+        const cit = ovs().find(o => o.type === "citation" && !o._wvCiteAdded);
         if (!pv._processedPageOverlays) {
             assert.notOk(cit, "Zotero 11 made no card in the fixture");
+            const added = await wvT.waitFor(() => ovs().find(o => o.type === "citation" && o._wvCiteAdded) || null, 10000, 100);
+            assert.ok(added, "Weavero's card for the unlinked \"[1-5]\"");
+            assert.deepEqual(Array.from(added.references).map(r => String(r.text).slice(0, 3)), ["[1]", "[2]", "[3]", "[4]", "[5]"], "it names the five entries of the range");
             return;
         }
         assert.ok(cit, "Zotero 10 made its card for \"[1-5]\"");

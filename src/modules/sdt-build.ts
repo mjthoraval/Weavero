@@ -68,9 +68,11 @@ import { wvStr } from "../lib/l10n";
 import { wvStoreRead, wvStoreWrite, wvStorePath, wvStoreDir, wvStoreChain, wvStoreSettled, wvStoreGate } from "../lib/store";
 import { wvBkClassify, wvBkSkipDir } from "../lib/backup";
 import { WV_DL_DIR } from "./doc-layer";
+import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
+import { wvPrErrText } from "../lib/prefs-reset";
 import {
-    WvSbCand, WvSbEstimate, wvSbQueue, wvSbMemoKey, wvSbMemoPrune, wvSbEstimate, wvSbEta, wvSbPages,
-    wvSbDurationRange, wvSbBytesRange,
+    WvSbCand, WvSbEstimate, WvSbTally, WvSbWhy, wvSbQueue, wvSbMemoKey, wvSbMemoPrune, wvSbEstimate, wvSbEta, wvSbPages,
+    wvSbDurationRange, wvSbBytesRange, wvSbTally, wvSbTallyOther,
 } from "../lib/sdt-build";
 
 declare const Zotero: any;
@@ -97,10 +99,18 @@ const SB_CB_EVERY_MS = 60000;
 const SB_MEMO_FLUSH_MS = 5000;
 /** A count made for the warning is the run's own when this fresh. */
 const SB_COUNT_FRESH_MS = 120000;
+/** Settings' Build: counts made when Remove Built Data keeps overtaking the count. */
+const SB_ASK_COUNT_TRIES = 3;
 /** The pacing (the suite shortens it: `_wvSbTuneO`). `idle`: a PDF starts only
  *  once the user has been away this long; `keep`: a wait this long ends Weavero's
  *  own worker (a new one for the next PDF). */
-const SB_TUNE = { gap: 500, poll: 2000, readerQuiet: 15000, pressure: 300000, idle: 60000, keep: 120000 };
+const SB_TUNE = { gap: 500, poll: 2000, readerQuiet: 15000, pressure: 300000, idle: 60000, keep: 120000, limit: 120000 };
+// `limit`: one PDF's build, at most (ms). Zotero's PDF worker has no time limit of its
+// own (pdfWorker/manager.js: no timeout anywhere), and the run raced the worker's
+// answer against a cancel only: a PDF that hung the worker held the run for good,
+// and the next run started on that PDF again (code review 2026-12-02, citedby-9).
+// Past it, the PDF is skipped and kept in the memo's `slow` with its file's stamp
+// (tried again once the file changes), and Weavero's own worker is ended.
 /** sdt.js's file name (SDT_CACHE_FILE_NAME) and Weavero's own temporary name beside
  *  it (sdt.js writes through `<cache>.tmp`: two writers never share one; `.zotero*`
  *  files are skipped by Zotero's file sync). */
@@ -114,7 +124,7 @@ const SB_TMP = ".wv.tmp";
  *  the network), win-icons/ nor feeds/scores.json ("cache" too, not built from the
  *  library's documents). The document layer's folder (doc-layer.ts) is one: built
  *  from the packs alone, and orphaned by their removal anyway (its stamps). */
-const SB_CLEAN_STORES: ReadonlyArray<{ rel: string; dir: boolean }> = [{ rel: "cited-by", dir: true }, { rel: SB_FILE, dir: false }, { rel: WV_DL_DIR, dir: true }];
+const SB_CLEAN_STORES: ReadonlyArray<{ rel: string; dir: boolean; cb?: boolean }> = [{ rel: "cited-by", dir: true, cb: true }, { rel: SB_FILE, dir: false }, { rel: WV_DL_DIR, dir: true }];
 /** Files looked at or removed between two yields to the main thread. */
 const SB_CLEAN_BATCH = 64;
 /** A measure this fresh is the answer (Settings opened again: no new walk of every
@@ -126,9 +136,40 @@ const SB_CLEAN_WAIT_RUN_MS = 30000;
 const SB_CLEAN_CB_DELAY_MS = 30000;
 /** A cleaning's report stays in Settings this long. */
 const SB_CLEAN_REPORT_MS = 10 * 60000;
+/** Settings' "Your libraries" counts: a count this fresh is the answer (the pane opened
+ *  again). A run keeps its own tally live, PDF by PDF. */
+const SB_STATS_FRESH_MS = 60000;
+/** The Details window lists at most this many PDFs per list, then "and N more". */
+const SB_DET_LIST_MAX = 200;
+
+/** Settings' and the Details window's counts: the tally of every PDF, and what building
+ *  the ones left would take. */
+interface WvSbStats { at: number; tally: WvSbTally; est: WvSbEstimate }
+/** One line of "Your libraries": its key (the element `wv-sdt-st-<key>`), message, args. */
+interface WvSbRow { key: string; id: string; args: Record<string, unknown> }
+/** An element of the Details window (lib/dom.ts wvHtmlEl's, or found by id). */
+type WvSbNode = ReturnType<typeof wvHtmlEl>;
+/** What the Details window reads of its document. */
+interface WvSbDoc { title: string; documentElement: WvSbNode; getElementById(id: string): WvSbNode }
+/** An event the Details window listens to. */
+interface WvSbEvent { target?: unknown; key?: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean; shiftKey?: boolean }
+/** What the Details window uses of a chrome window: its own (basicViewer) and the one
+ *  it was opened from (Settings), for its place. */
+interface WvSbWin {
+    closed: boolean; document: WvSbDoc;
+    screen?: { availLeft: number; availTop: number; availWidth: number; availHeight: number };
+    screenX: number; screenY: number; outerWidth: number; outerHeight: number;
+    focus(): void; close(): void; resizeTo(w: number, h: number): void; moveTo(x: number, y: number): void;
+    setTimeout(f: () => void, ms: number): unknown; setInterval(f: () => void, ms: number): unknown; clearInterval(id: unknown): void;
+    addEventListener(type: string, f: (e: WvSbEvent) => void, opts?: object): void;
+    removeEventListener(type: string, f: (e: WvSbEvent) => void): void;
+    _wvSbDetIv?: unknown; _wvSbDetSig?: string; _wvSbDetReady?: boolean;
+}
+/** The live plugin, as the Details window's handlers call it. */
+interface WvSbLive { _wvSbDetailsSync(w: WvSbWin): void; _wvSbSetPaused(p: boolean): void; _wvSbPaused(): boolean }
 
 /** What the built data takes (Settings' line, the confirmation's figures). `index`:
- *  the Cited by folder has files. */
+ *  the Cited by folder has files (SB_CLEAN_STORES `cb`; not the document layer's). */
 interface WvSbMeasure { packs: number; packBytes: number; storeFiles: number; storeBytes: number; bytes: number; index: boolean; at: number }
 /** What a cleaning removed; `failed`: files it could not remove. */
 interface WvSbCleanReport { packs: number; packBytes: number; storeFiles: number; storeBytes: number; bytes: number; failed: number; at: number }
@@ -137,8 +178,9 @@ interface WvSbPack { id: number; lib: number; key: string; path: string }
 
 /** A PDF's build: true built (or there already), false Zotero's worker could not
  *  read it (the failure memo), "cancelled" left for later (Weavero's worker ended
- *  with it in hand), "error" built but not written (tried again at the next run). */
-type WvSbOutcome = boolean | "cancelled" | "error";
+ *  with it in hand), "error" built but not written (tried again at the next run),
+ *  "timeout" not built within SB_TUNE.limit (skipped until its file changes). */
+type WvSbOutcome = boolean | "cancelled" | "error" | "timeout";
 /** The settings the run follows, its masters included. */
 const SB_PREFS = [WV_SB_PREF, WV_SB_PAUSE_PREF, "enableReferences", "enableRelations", "enableLinksAndRelations"];
 
@@ -148,11 +190,15 @@ interface WvSbSt {
     wait: "" | "reader" | "busy" | "memory" | "active";
     scanned: number; total: number; have: number; queue: number;
     done: number; built: number; failed: number; skipped: number;
+    /** PDFs past the time limit, in the memo (counted in `failed` too: Settings' figure). */
+    slow: number;
     msBuilt: number; pagesBuilt: number; pdfsLeft: number; pagesLeft: number;
     current: number; runs: number; lastRunMs: number;
 }
 
-interface WvSbCount { at: number; cands: WvSbCand[]; queue: WvSbCand[]; est: WvSbEstimate }
+/** `gen`: the cleaning generation (_wvSbCleanGen) noted before the listing; a run
+ *  takes a count kept for it (_wvSbLastCount) only in that same generation. */
+interface WvSbCount { at: number; cands: WvSbCand[]; queue: WvSbCand[]; est: WvSbEstimate; gen?: number }
 
 class _SdtBuildMixin {
     [k: string]: any;
@@ -190,7 +236,7 @@ class _SdtBuildMixin {
 
     _wvSbSt(): WvSbSt {
         const P: any = this;
-        return P._wvSbStO || (P._wvSbStO = { state: "idle", wait: "", scanned: 0, total: 0, have: 0, queue: 0, done: 0, built: 0, failed: 0, skipped: 0,
+        return P._wvSbStO || (P._wvSbStO = { state: "idle", wait: "", scanned: 0, total: 0, have: 0, queue: 0, done: 0, built: 0, failed: 0, skipped: 0, slow: 0,
             msBuilt: 0, pagesBuilt: 0, pdfsLeft: 0, pagesLeft: 0, current: 0, runs: 0, lastRunMs: 0 });
     }
 
@@ -247,7 +293,7 @@ class _SdtBuildMixin {
                 const dir = this._wvCbDir(r);
                 const [cs, ps] = await Promise.all([stat(PathUtils.join(dir, ".zotero-sdt-cache")), stat(this._wvCbPdfPath(r))]);
                 const c: WvSbCand = { id: r.id, lib: r.lib, key: r.key, added: r.added, pages: r.pages,
-                    bytes: ps ? ps.size : 0, has: !!cs, stamp: ps ? ps.size + ":" + ps.lastModified : "" };
+                    bytes: ps ? ps.size : 0, has: !!cs, stamp: ps ? ps.size + ":" + ps.lastModified : "", cache: cs ? Number(cs.size) || 0 : 0 };
                 return c;
             }));
             for (const c of got) out.push(c);
@@ -261,7 +307,7 @@ class _SdtBuildMixin {
         const cands = await this._wvSbList(onProgress);
         if (!cands) return null;
         const memo = await this._wvSbMemoLoad();
-        const queue = wvSbQueue(cands, memo.failed, this._wvSbSkipLibs());
+        const queue = wvSbQueue(cands, Object.assign({}, memo.failed, memo.slow), this._wvSbSkipLibs());
         return { at: Date.now(), cands, queue, est: wvSbEstimate(queue) };
     }
 
@@ -302,19 +348,36 @@ class _SdtBuildMixin {
     }
 
     /** Settings' checkbox turned on: count this library, show the costs, and turn
-     *  the option on only on Build. True when it went on. */
+     *  the option on only on Build. True when it went on. Refused while Remove Built
+     *  Data runs (Settings disables the checkbox then): a run started during the
+     *  cleaning read a memo the cleaning never keeps, and its failures and time-limit
+     *  skips were never written (pre-merge review 2026-12-04).
+     *  A cleaning that starts AND ends during the count leaves no flag to see: the
+     *  count still says "has" for the packs it removed, and a run took it as fresh,
+     *  skipped those PDFs and counted them built (pre-merge round 3, 2026-12-04). So
+     *  the cleaning generation (_wvSbCleanGen, moved at the cleaning's start and end)
+     *  is noted before the count: moved after it, the library is counted again; moved
+     *  during the warning, the costs shown are not the run's, and Build is refused. */
     async _wvSbAskOn(win: any): Promise<boolean> {
         const P: any = this;
-        if (P._wvSbAsking || !this._wvSbApi() || this._wvSbZoteroBuilds()) return false;
+        if (P._wvSbAsking || P._wvSbCleaning || !this._wvSbApi() || this._wvSbZoteroBuilds()) return false;
         P._wvSbAsking = true;
         try {
-            P._wvSbCounting = { done: 0, total: 0 };
-            const c = await this._wvSbCount((done, total) => { P._wvSbCounting = { done, total }; });
-            P._wvSbCounting = null;
-            if (!c || P._wvDestroyed) return false;
+            let c: WvSbCount | null = null;
+            let gen = -1;
+            for (let tries = 0; ; tries++) {
+                if (tries >= SB_ASK_COUNT_TRIES) return false;
+                gen = P._wvSbCleanGen || 0;
+                P._wvSbCounting = { done: 0, total: 0 };
+                c = await this._wvSbCount((done, total) => { P._wvSbCounting = { done, total }; });
+                P._wvSbCounting = null;
+                if (!c || P._wvDestroyed || P._wvSbCleaning) return false;
+                if ((P._wvSbCleanGen || 0) === gen) break;
+            }
             const ok = await this._wvSbPrompt(win, this._wvSbWarningText(c.est));
-            if (!ok || P._wvDestroyed) return false;
-            P._wvSbLastCount = c;
+            // A cleaning started meanwhile: its count is old, and the build waits for it.
+            if (!ok || P._wvDestroyed || P._wvSbCleaning || (P._wvSbCleanGen || 0) !== gen) return false;
+            P._wvSbLastCount = Object.assign({}, c, { gen });
             Zotero.Prefs.set("weavero." + WV_SB_PAUSE_PREF, false);
             Zotero.Prefs.set("weavero." + WV_SB_PREF, true);
             return true;
@@ -324,10 +387,11 @@ class _SdtBuildMixin {
 
     // ---- the run ----------------------------------------------------------------------
 
-    /** Whether the run may go on now. */
+    /** Whether the run may go on now. Never while Remove Built Data runs: the
+     *  cleaning ends with a new run if the option is on again by then. */
     _wvSbCanGo(): boolean {
         const P: any = this;
-        return !P._wvDestroyed && !P._wvSbQuit && wvLivePlugin() === P && this._wvSbOn() && !this._wvSbPaused();
+        return !P._wvDestroyed && !P._wvSbQuit && !P._wvSbCleaning && wvLivePlugin() === P && this._wvSbOn() && !this._wvSbPaused();
     }
 
     _wvSbSchedule(ms: number, why: string) {
@@ -441,7 +505,20 @@ class _SdtBuildMixin {
         const own = await this._wvSbOwnBuild(id);
         if (own !== null) return own;
         const S = this._wvSbApi();
-        return S ? !!(await S.ensure(id)) : false;
+        if (!S) return false;
+        // On Zotero's shared worker nothing can end the job: the run goes on
+        // without it past the limit (Zotero's queue then reads busy, _wvSbWaitWhy).
+        const r = await this._wvSbWithin(Promise.resolve(S.ensure(id)), this._wvSbTune().limit);
+        if (r === "timeout") return "timeout";
+        return !!r;
+    }
+
+    /** `p`, or "timeout" once `ms` have passed (its timer cleared either way). */
+    async _wvSbWithin<T>(p: Promise<T>, ms: number): Promise<T | "timeout"> {
+        let t: unknown = null;
+        const timeout = new Promise<"timeout">((res) => { t = wvTimeout(() => res("timeout"), ms); });
+        try { return await Promise.race([p, timeout]); }
+        finally { wvClearTimeout(t); }
     }
 
     // ---- Weavero's own PDF worker -----------------------------------------------------------
@@ -523,7 +600,7 @@ class _SdtBuildMixin {
         const job = { id, cancel: () => cancel() };
         P._wvSbJob = job;
         let r: any = null;
-        try { r = await Promise.race([w.getStructuredDocumentText(id, { isPriority: false }), cancelled]); }
+        try { r = await this._wvSbWithin(Promise.race([w.getStructuredDocumentText(id, { isPriority: false }), cancelled]), this._wvSbTune().limit); }
         catch (e) {
             // The Web Worker could not read it (a password, a broken file): Zotero
             // logged why (manager.js _throwWorkerError).
@@ -531,6 +608,12 @@ class _SdtBuildMixin {
         }
         finally { if (P._wvSbJob === job) P._wvSbJob = null; }
         if (r === "cancelled" || P._wvDestroyed) return "cancelled";
+        // Past the limit: the worker holding the PDF is ended (its Web Worker
+        // terminated, every promise of it settled); the next PDF gets a new one.
+        if (r === "timeout") {
+            if (P._wvSbW === w) this._wvSbWorkerEnd("a PDF past the time limit");
+            return "timeout";
+        }
         if (!r || !r.buf || !(r.buf.byteLength > 0)) return false;
         try {
             // Zotero wrote it meanwhile (a reader opened that PDF): its file stays. A
@@ -587,26 +670,58 @@ class _SdtBuildMixin {
         const tune = this._wvSbTune();
         const t0 = Date.now();
         let complete = false;
+        let slowNow = 0;
         try {
             st.runs++;
             st.state = "scanning"; st.wait = "";
             st.done = 0; st.built = 0; st.skipped = 0; st.msBuilt = 0; st.pagesBuilt = 0;
-            const fresh: WvSbCount | null = P._wvSbLastCount && Date.now() - P._wvSbLastCount.at < SB_COUNT_FRESH_MS ? P._wvSbLastCount : null;
+            // Settings' count, when recent and taken in this cleaning generation: one
+            // taken across Remove Built Data still says "has" for the packs it removed.
+            const last: WvSbCount | null = P._wvSbLastCount || null;
+            const fresh: WvSbCount | null = last && Date.now() - last.at < SB_COUNT_FRESH_MS && last.gen === (P._wvSbCleanGen || 0) ? last : null;
             P._wvSbLastCount = null;
             const c = fresh ? { cands: fresh.cands } : { cands: await this._wvSbList((d, t) => { st.scanned = d; st.total = t; }) };
             if (!c.cands || !this._wvSbCanGo()) return;
             const memo = await this._wvSbMemoLoad();
+            if (!this._wvSbCanGo()) return;
+            // The memo the flush writes, never a private copy: a read overtaken by Remove
+            // Built Data is not kept (_wvSbMemoLoad), and this run's failures and
+            // time-limit skips went into a memo no flush ever wrote (pre-merge review
+            // 2026-12-04). Read again in a new run, after the cleaning.
+            if (P._wvSbMemo !== memo) { P._wvSbRerun = true; return; }
+            // Looked at again after every await below: a run that outlived Remove Built
+            // Data (in Zotero's own ensure, or in the document layer, which the cleaning
+            // cannot cut) holds a memo the cleaning dropped, and goes on once the option
+            // is on again -- its skips went into that memo, never written (review of
+            // the fixes 2026-12-04). It stops and runs again on the memo kept now.
+            const kept = (): boolean => {
+                if (P._wvSbMemo === memo) return true;
+                P._wvSbRerun = true;
+                return false;
+            };
+            // A memo set without one (the suite's, an older shape): none past the limit.
+            if (!memo.slow || typeof memo.slow !== "object") memo.slow = {};
             const pruned = wvSbMemoPrune(memo.failed, c.cands);
             if (Object.keys(pruned).length !== Object.keys(memo.failed).length) { memo.failed = pruned; this._wvSbMemoDirty(); }
-            const queue = wvSbQueue(c.cands, memo.failed, this._wvSbSkipLibs());
+            const prunedSlow = wvSbMemoPrune(memo.slow, c.cands);
+            if (Object.keys(prunedSlow).length !== Object.keys(memo.slow).length) { memo.slow = prunedSlow; this._wvSbMemoDirty(); }
+            const skip = this._wvSbSkipLibs();
+            const queue = wvSbQueue(c.cands, Object.assign({}, memo.failed, memo.slow), skip);
+            // Settings' counts: every PDF in one row, kept live below as each PDF ends.
+            const tally = wvSbTally(c.cands, memo.failed, memo.slow, skip);
+            // A count under way ends after this run's tally and would replace it.
+            this._wvSbStatsDrop();
+            P._wvSbTallyM ={ at: Date.now(), tally, est: wvSbEstimate(queue) } as WvSbStats;
             st.total = c.cands.length;
             st.have = c.cands.filter((x) => x.has).length;
             st.queue = queue.length;
-            st.failed = Object.keys(memo.failed).length;
+            st.slow = Object.keys(memo.slow).length;
+            st.failed = Object.keys(memo.failed).length + st.slow;
             st.pdfsLeft = queue.length;
             st.pagesLeft = queue.reduce((s, q) => s + wvSbPages(q), 0);
-            Zotero.debug("[Weavero] structure data: run (" + why + ") over " + queue.length + " PDFs without it (" + st.have + " of " + st.total + " have it, " + st.failed + " failed before)");
+            Zotero.debug("[Weavero] structure data: run (" + why + ") over " + queue.length + " PDFs without it (" + st.have + " of " + st.total + " have it, " + st.failed + " failed before, " + st.slow + " of them past the time limit)");
             st.state = "running";
+            let qi = 0;
             for (const q of queue) {
                 // Its turn; then built meanwhile (the reader opened the PDF): nothing
                 // to do. The waits looked at again after that look, so a PDF starts at
@@ -615,10 +730,10 @@ class _SdtBuildMixin {
                 for (;;) {
                     if (!(await this._wvSbTurn())) return;
                     try { has = await IOUtils.exists(PathUtils.join(this._wvCbDir(q), SB_CACHE)); } catch (e) {}
-                    if (!this._wvSbCanGo()) return;
+                    if (!this._wvSbCanGo() || !kept()) return;
                     if (has || !this._wvSbWaitWhy(tune)) break;
                 }
-                if (has) st.skipped++;
+                if (has) { st.skipped++; await this._wvSbTallyHave(tally, q); }
                 else {
                     st.current = q.id;
                     const t1 = Date.now();
@@ -629,6 +744,9 @@ class _SdtBuildMixin {
                     if (P._wvDestroyed || ok === "cancelled") return;
                     if (ok === true) {
                         st.built++; st.msBuilt += Date.now() - t1; st.pagesBuilt += wvSbPages(q);
+                        await this._wvSbTallyHave(tally, q);
+                        // destroy() meanwhile: its Cited by batch and timer are gone.
+                        if (P._wvDestroyed) return;
                         this._wvSbBuilt(q.id);
                         // Its document layer straight after (doc layer Phase 1, trigger 1;
                         // modules/doc-layer.ts): from the bytes in memory when Weavero's
@@ -639,14 +757,29 @@ class _SdtBuildMixin {
                         if (P._wvDestroyed) return;
                     }
                     else if (ok === "error") Zotero.debug("[Weavero] structure data: " + wvSbMemoKey(q) + " built but not written (tried again at the next run)");
+                    else if (ok === "timeout") {
+                        if (!kept()) return;
+                        memo.slow[wvSbMemoKey(q)] = q.stamp;
+                        st.slow++; st.failed++; slowNow++;
+                        tally.slow++; tally.todo--; tally.otherList.push({ c: q, why: "slow" });
+                        this._wvSbMemoDirty();
+                        Zotero.debug("[Weavero] structure data: " + wvSbMemoKey(q) + " not built within " + Math.round(tune.limit / 1000) + " s: skipped (kept until its file changes)");
+                    }
                     else {
+                        if (!kept()) return;
                         memo.failed[wvSbMemoKey(q)] = q.stamp;
                         st.failed++;
+                        tally.failed++; tally.todo--; tally.failedList.push(q);
                         this._wvSbMemoDirty();
                         Zotero.debug("[Weavero] structure data: Zotero could not build " + wvSbMemoKey(q) + " (kept until its file changes)");
                     }
                 }
                 st.done++; st.pdfsLeft--; st.pagesLeft -= wvSbPages(q);
+                // The estimate Settings shows once the build is off: what is left of this
+                // run's queue, never the figure taken when it started (a run that
+                // ended with nothing left showed the start's time and disk space).
+                qi++;
+                if (P._wvSbTallyM && P._wvSbTallyM.tally === tally) P._wvSbTallyM.est = wvSbEstimate(queue.slice(qi));
                 await this._wvSbSleep(tune.gap);
             }
             complete = true;
@@ -659,7 +792,7 @@ class _SdtBuildMixin {
             // Weavero's own worker is not kept between two runs.
             this._wvSbWorkerEnd(complete ? "run done" : "run stopped");
             if (!P._wvDestroyed) {
-                Zotero.debug("[Weavero] structure data: run (" + why + ") " + (complete ? "done" : "stopped") + ": " + st.built + " built, " + st.done + " of " + st.queue + " looked at, in " + st.lastRunMs + " ms");
+                Zotero.debug("[Weavero] structure data: run (" + why + ") " + (complete ? "done" : "stopped") + ": " + st.built + " built, " + slowNow + " skipped past the time limit, " + st.done + " of " + st.queue + " looked at, in " + st.lastRunMs + " ms");
                 this._wvSbCbFlush();
                 this._wvSbMemoFlush().catch(() => {});
                 const again = P._wvSbRerun;
@@ -691,18 +824,36 @@ class _SdtBuildMixin {
 
     // ---- the failure memo ---------------------------------------------------------------
 
-    async _wvSbMemoLoad(): Promise<{ v: number; failed: Record<string, string> }> {
+    /** The memo: `failed`, the PDFs Zotero's worker could not read; `slow`, those
+     *  not built within the time limit (SB_TUNE.limit) -- each with its file's
+     *  stamp, left out of the runs until the file changes. */
+    async _wvSbMemoLoad(): Promise<{ v: number; failed: Record<string, string>; slow: Record<string, string> }> {
         const P: any = this;
         if (P._wvSbMemo) return P._wvSbMemo;
+        // A read across Remove Built Data (_wvSbCleanRun moves _wvSbCleanGen at its
+        // start and its end) is never kept: the cleaning forgets the memo at its
+        // start and removes its file only at step 4, and a count reading it in
+        // between put the old failures back for the session (code review
+        // 2026-12-04).
+        const gen = P._wvSbCleanGen || 0;
         let doc: any = null;
         try {
             const r = await wvStoreRead(wvStorePath(SB_FILE));
             if (r.status === "ok" && r.doc && typeof r.doc === "object") doc = r.doc;
         } catch (e) {}
-        const failed: Record<string, string> = {};
-        if (doc && doc.failed && typeof doc.failed === "object") for (const k of Object.keys(doc.failed)) if (typeof doc.failed[k] === "string") failed[k] = doc.failed[k];
-        if (!P._wvSbMemo) P._wvSbMemo = { v: SB_V, failed };
-        return P._wvSbMemo;
+        const read = (o: unknown): Record<string, string> => {
+            const out: Record<string, string> = {};
+            if (o && typeof o === "object") {
+                const r = o as Record<string, unknown>;
+                for (const k of Object.keys(r)) { const v = r[k]; if (typeof v === "string") out[k] = v; }
+            }
+            return out;
+        };
+        const failed = read(doc && doc.failed), slow = read(doc && doc.slow);
+        if (P._wvSbMemo) return P._wvSbMemo;
+        const memo = { v: SB_V, failed, slow };
+        if ((P._wvSbCleanGen || 0) === gen && !P._wvSbCleaning) P._wvSbMemo = memo;
+        return memo;
     }
 
     _wvSbMemoDirty() {
@@ -716,7 +867,7 @@ class _SdtBuildMixin {
         wvClearTimeout(P._wvSbMemoT); P._wvSbMemoT = null;
         if (!P._wvSbMemoIsDirty || !P._wvSbMemo) return;
         P._wvSbMemoIsDirty = false;
-        await wvStoreWrite(wvStorePath(SB_FILE), { v: SB_V, failed: P._wvSbMemo.failed }, { pretty: null });
+        await wvStoreWrite(wvStorePath(SB_FILE), { v: SB_V, failed: P._wvSbMemo.failed, slow: P._wvSbMemo.slow || {} }, { pretty: null });
     }
 
     // ---- Settings -----------------------------------------------------------------------
@@ -736,8 +887,327 @@ class _SdtBuildMixin {
             const eta = wvSbEta({ pdfs: st.built, pages: st.pagesBuilt, ms: st.msBuilt }, { pdfs: st.pdfsLeft, pages: st.pagesLeft });
             return { id: "weavero-sdt-build-status-run", args: { wait: st.wait || "none", done: st.done, total: st.queue, left: this._wvSbDurText(eta, eta) } };
         }
-        if (st.state === "done") return { id: "weavero-sdt-build-status-done", args: { failed: st.failed } };
+        // Done: up to date when nothing is left to build. "Done: every PDF has its
+        // structure data but { $failed }" hid the PDFs left out for other reasons (MJT's
+        // library, 4 Dec 2026: 47 without, 9 in the memo); those are in the counts now.
+        if (st.state === "done") {
+            const m: WvSbStats | null = P._wvSbTallyM || null;
+            const left = m ? m.tally.todo : 0;
+            return left > 0 ? { id: "weavero-sdt-build-status-later", args: { n: left } } : { id: "weavero-sdt-build-status-uptodate" };
+        }
         return { id: "weavero-sdt-build-status-start" };
+    }
+
+    /** A cache found or built during a run: one more PDF with its structure data. */
+    async _wvSbTallyHave(tally: WvSbTally, q: WvSbCand): Promise<void> {
+        tally.have++; tally.todo--;
+        try { const s = await IOUtils.stat(PathUtils.join(this._wvCbDir(q), SB_CACHE)); tally.haveBytes += Number(s.size) || 0; } catch (e) {}
+    }
+
+    /** Settings' "Your libraries" counts and what building the PDFs left would take:
+     *  every PDF listed and its cache looked for (one stat each, a batch at a time), the
+     *  memo and the skip list applied. A run's own tally is the live one; a count is
+     *  kept SB_STATS_FRESH_MS; one at a time. Null when stopped meanwhile. Writes
+     *  nothing. */
+    _wvSbStats(force = false): Promise<WvSbStats | null> {
+        const P = this;
+        const kept: WvSbStats | null = P._wvSbTallyM || null;
+        if (kept && (P._wvSbRunning || (!force && Date.now() - kept.at < SB_STATS_FRESH_MS))) return Promise.resolve(kept);
+        if (P._wvSbStatting) return P._wvSbStatting;
+        // A run's tally or a cleaning since this count started (_wvSbStatsDrop) makes
+        // its figures old: they are never published. Without it a count still under
+        // way put back the counts of before Remove Built Data, or overwrote the tally
+        // of a short run ended meanwhile (code review 2026-12-04).
+        const gen = P._wvSbStatGen || 0;
+        const me: Promise<WvSbStats | null> = (async () => {
+            P._wvSbStatProg = { done: 0, total: 0 };
+            const cands = await this._wvSbList((done, total) => { if ((P._wvSbStatGen || 0) === gen) P._wvSbStatProg = { done, total }; });
+            if (!cands || P._wvDestroyed) return null;
+            const memo = await this._wvSbMemoLoad();
+            const slow = memo.slow && typeof memo.slow === "object" ? memo.slow : {};
+            const skip = this._wvSbSkipLibs();
+            const queue = wvSbQueue(cands, Object.assign({}, memo.failed, slow), skip);
+            const m: WvSbStats = { at: Date.now(), tally: wvSbTally(cands, memo.failed, slow, skip), est: wvSbEstimate(queue) };
+            // No "a run is under way" test: a run that publishes its tally moves the
+            // generation; one that never does (stopped while scanning, or still
+            // in a PDF that Remove Built Data could not wait out) left "Your
+            // Libraries" empty until a scroll (code review 2026-12-04).
+            if ((P._wvSbStatGen || 0) !== gen || P._wvSbCleaning || P._wvDestroyed) return null;
+            P._wvSbTallyM = m;
+            return m;
+        })();
+        P._wvSbStatting = me;
+        const done = () => { if (P._wvSbStatting === me) { P._wvSbStatting = null; P._wvSbStatProg = null; } };
+        me.then(done, done);
+        return me;
+    }
+
+    /** A count under way made old (a run's own tally, a cleaning): it publishes
+     *  nothing, and the next _wvSbStats starts a new one. */
+    _wvSbStatsDrop() {
+        const P = this;
+        P._wvSbStatGen = (P._wvSbStatGen || 0) + 1;
+        P._wvSbStatting = null; P._wvSbStatProg = null;
+    }
+
+    /** The lines of "Your libraries" (Zotero's Index Statistics model: preferences.ftl
+     *  fulltext-stats-*). On: every PDF in exactly one line -- with structure data,
+     *  Zotero could not read, another reason (only when some), not built yet (only
+     *  when some) -- and the disk its structure data takes. Off: the PDFs without
+     *  structure data and what building them would take, for THIS library. Null when
+     *  the option is not offered here; `counting` while the first count runs. */
+    _wvSbStatsL10n(): { rows: WvSbRow[]; counting: { done: number; total: number } | null } | null {
+        const P = this;
+        if (!this._wvSbApi() || this._wvSbZoteroBuilds()) return null;
+        const m: WvSbStats | null = P._wvSbTallyM || null;
+        if (!m) return P._wvSbStatting ? { rows: [], counting: P._wvSbStatProg || { done: 0, total: 0 } } : null;
+        const t = m.tally;
+        const rows: WvSbRow[] = [{ key: "pdfs", id: "weavero-sdt-stats-pdfs", args: { n: t.pdfs } }];
+        if (this._wvSbPrefOn()) {
+            rows.push({ key: "built", id: "weavero-sdt-stats-built", args: { n: t.have } });
+            rows.push({ key: "failed", id: "weavero-sdt-stats-failed", args: { n: t.failed } });
+            const other = wvSbTallyOther(t);
+            if (other > 0) rows.push({ key: "other", id: "weavero-sdt-stats-other", args: { n: other } });
+            if (t.todo > 0) rows.push({ key: "todo", id: "weavero-sdt-stats-todo", args: { n: t.todo } });
+            rows.push({ key: "disk", id: "weavero-sdt-stats-disk", args: { size: this._wvSbCleanSize(t.haveBytes) } });
+        }
+        else {
+            rows.push({ key: "missing", id: "weavero-sdt-stats-missing", args: { n: t.pdfs - t.have } });
+            if (m.est.pdfs > 0) {
+                rows.push({ key: "time", id: "weavero-sdt-stats-time", args: { time: this._wvSbDurText(m.est.secLo, m.est.secHi) } });
+                rows.push({ key: "space", id: "weavero-sdt-stats-space", args: { size: this._wvSbSizeText(m.est.diskLo, m.est.diskHi) } });
+            }
+        }
+        return { rows, counting: null };
+    }
+
+    // ---- the Details window ---------------------------------------------------------------
+
+    /** The Details window (Settings' Details…): the build's progress -- what is done,
+     *  what is left, the PDF in hand, the time left, Pause / Resume -- and the PDFs
+     *  Zotero could not read or that are not built for another reason, each a link to
+     *  the item. One window; opened as Weavero opens its other windows, with the same
+     *  window buttons as Zotero's Settings (`dialog=no`; design skill 3.7), on
+     *  basicViewer as the Collections and Libraries Manager is (pane.ts
+     *  _wvHidOpenManager). Closed by destroy(). */
+    _wvSbDetailsOpen(from?: WvSbWin): WvSbWin | null {
+        const P = this;
+        try {
+            const existing: WvSbWin | null = P._wvSbDetWin || null;
+            if (existing && !existing.closed) { try { existing.focus(); } catch (e) {} return existing; }
+            const arg: { uri: string; options: object; wrappedJSObject?: object } = { uri: "about:blank", options: {} };
+            arg.wrappedJSObject = arg;
+            const w: WvSbWin | null = Services.ww.openWindow(null, "chrome://zotero/content/standalone/basicViewer.xhtml", "",
+                "chrome,dialog=no,resizable,centerscreen,width=600,height=560", arg);
+            if (!w) return null;
+            P._wvSbDetWin = w;
+            // basicViewer's own load handler runs first; the unload hook goes in only
+            // then (registered at once, it hears the initial about:blank's unload).
+            w.addEventListener("load", () => {
+                try { this._wvSbDetailsBuild(w, from); } catch (e) { Zotero.debug("[Weavero] structure data: details build err: " + wvPrErrText(e)); }
+                const doc0 = w.document;
+                const onUnload = (e: WvSbEvent) => {
+                    if (e && e.target && e.target !== doc0) return;
+                    try { w.removeEventListener("unload", onUnload); } catch (e2) {}
+                    try { w.clearInterval(w._wvSbDetIv); } catch (e2) {}
+                    if (P._wvSbDetWin === w) P._wvSbDetWin = null;
+                };
+                w.addEventListener("unload", onUnload);
+            }, { once: true });
+            return w;
+        } catch (e) { Zotero.debug("[Weavero] structure data: details open err: " + wvPrErrText(e)); return null; }
+    }
+
+    /** Fills a freshly loaded basicViewer window with the Details. */
+    _wvSbDetailsBuild(w: WvSbWin, from?: WvSbWin) {
+        const doc = w.document;
+        doc.title = wvStr("weavero-sdt-det-title");
+        // The viewer's title follows its browser (about:blank): ours once more after it.
+        w.setTimeout(() => { try { doc.title = wvStr("weavero-sdt-det-title"); } catch (e) {} }, 400);
+        // Its size is not the Plugins Manager's (basicViewer persists per document URL).
+        try { doc.documentElement.removeAttribute("persist"); } catch (e) {}
+        try { doc.documentElement.style.minWidth = "420px"; doc.documentElement.style.minHeight = "320px"; } catch (e) {}
+        try { const tb = doc.getElementById("navigator-toolbox"); if (tb) tb.style.display = "none"; } catch (e) {}
+        try { const br = doc.getElementById("browser"); if (br) br.remove(); } catch (e) {}
+        const W = 600, H = 560;
+        const fit = () => {
+            try {
+                if (w.closed) return;
+                w.resizeTo(W, H);
+                const o = from && !from.closed ? from : null;
+                if (!o) return;
+                const s = o.screen;
+                let x = o.screenX + Math.round((o.outerWidth - W) / 2), y = o.screenY + Math.round((o.outerHeight - H) / 2);
+                if (s) { x = Math.max(s.availLeft, Math.min(x, s.availLeft + s.availWidth - W)); y = Math.max(s.availTop, Math.min(y, s.availTop + s.availHeight - H)); }
+                w.moveTo(x, y);
+            } catch (e) {}
+        };
+        fit();
+        w.setTimeout(fit, 0);
+        // The same type and colours as the Settings pane: Zotero's text colour, 13 px
+        // descriptions, 14 px / 600 headings (Zotero's Settings h2: zotero.css,
+        // preferences.css); the lists scroll, the rest stays.
+        const css = [
+            "#main-window { background: var(--material-background, #fff); color: var(--fill-primary); }",
+            ".wv-sbd { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px 14px; flex: 1 1 0px; min-height: 0; box-sizing: border-box; font: message-box; font-size: 13px; overflow-y: auto; }",
+            ".wv-sbd h2 { font-size: 14px; font-weight: 600; margin: 12px 0 4px; }",
+            ".wv-sbd h2:first-child { margin-top: 0; }",
+            ".wv-sbd p { margin: 0 0 2px; user-select: text; }",
+            ".wv-sbd h2[hidden], .wv-sbd p[hidden], .wv-sbd progress[hidden], .wv-sbd ul[hidden] { display: none; }",
+            // Option off: no Progress section, the counts come first.
+            "#wv-sbd-prog-h[hidden] ~ #wv-sbd-st-h { margin-top: 0; }",
+            ".wv-sbd progress { width: 100%; margin: 4px 0 6px; }",
+            ".wv-sbd-btns { display: flex; gap: 6px; margin: 6px 0 2px; }",
+            ".wv-sbd-btns[hidden] { display: none; }",
+            ".wv-sbd ul { list-style: none; margin: 0; padding: 0; }",
+            ".wv-sbd li { margin: 0 0 3px; user-select: text; }",
+            ".wv-sbd-item { color: var(--accent-blue, LinkText); cursor: pointer; }",
+            ".wv-sbd-item:hover { text-decoration: underline; }",
+            ".wv-sbd-why { color: var(--fill-secondary); }",
+        ].join("\n");
+        const stl = wvHtmlEl(doc, "style"); stl.id = "wv-sbd-style"; stl.textContent = css;
+        doc.documentElement.appendChild(stl);
+        const root = wvHtmlEl(doc, "div", "wv-sbd");
+        root.id = "wv-sbd";
+        const h = (k: string) => { const e = wvHtmlEl(doc, "h2", "", wvStr(k)); root.appendChild(e); return e; };
+        const p = (id: string) => { const e = wvHtmlEl(doc, "p"); e.id = id; root.appendChild(e); return e; };
+        h("weavero-sdt-det-progress").id = "wv-sbd-prog-h";
+        p("wv-sbd-status");
+        const bar = wvHtmlEl(doc, "progress"); bar.id = "wv-sbd-bar"; bar.max = 1; bar.value = 0; root.appendChild(bar);
+        p("wv-sbd-run"); p("wv-sbd-current"); p("wv-sbd-left");
+        const btns = wvHtmlEl(doc, "div", "wv-sbd-btns"); btns.id = "wv-sbd-btns";
+        const pause = wvHtmlEl(doc, "button"); pause.id = "wv-sbd-pause"; pause.type = "button";
+        btns.appendChild(pause);
+        root.appendChild(btns);
+        h("weavero-sdt-stats-title").id = "wv-sbd-st-h";
+        for (const k of ["pdfs", "built", "failed", "other", "todo", "disk"]) p("wv-sbd-st-" + k);
+        h("weavero-sdt-det-failed-title");
+        const failedUl = wvHtmlEl(doc, "ul"); failedUl.id = "wv-sbd-failed"; root.appendChild(failedUl);
+        h("weavero-sdt-det-other-title");
+        const otherUl = wvHtmlEl(doc, "ul"); otherUl.id = "wv-sbd-other"; root.appendChild(otherUl);
+        doc.documentElement.appendChild(root);
+        pause.addEventListener("click", () => {
+            const lp = wvLivePlugin() as WvSbLive | null;
+            if (lp) lp._wvSbSetPaused(!lp._wvSbPaused());
+            try { if (lp) lp._wvSbDetailsSync(w); } catch (e) {}
+        });
+        w.addEventListener("keydown", (e: WvSbEvent) => { if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { try { w.close(); } catch (e2) {} } });
+        // A click on a PDF's line shows it in the library (the most recently used main
+        // window, as Zotero's own Show in Library from a reader window does).
+        root.addEventListener("click", (e: WvSbEvent) => {
+            const tg = e.target as { closest?: (sel: string) => { getAttribute(n: string): string | null } | null } | null;
+            const t = tg && tg.closest ? tg.closest(".wv-sbd-item") : null;
+            const id = t ? Number(t.getAttribute("data-wv-item")) : 0;
+            if (!id) return;
+            try {
+                const zp = Zotero.getActiveZoteroPane();
+                if (zp) { zp.selectItem(id); const mw = zp.document && zp.document.defaultView; if (mw) mw.focus(); }
+            } catch (er) { Zotero.debug("[Weavero] structure data: details show err: " + wvPrErrText(er)); }
+        });
+        this._wvSbDetailsSync(w);
+        // Counted when the window opens unless a run or a fresh count has the tally.
+        this._wvSbStats().then(() => { try { const lp = wvLivePlugin() as WvSbLive | null; if (lp && !w.closed) lp._wvSbDetailsSync(w); } catch (e) {} }, () => {});
+        w._wvSbDetIv = w.setInterval(() => { try { const lp = wvLivePlugin() as WvSbLive | null; if (lp && !w.closed) lp._wvSbDetailsSync(w); } catch (e) {} }, 1000);
+        w._wvSbDetReady = true;
+    }
+
+    /** One line of a Details list: the PDF's parent title (else its own), a link to it,
+     *  and why, muted. */
+    _wvSbDetailsLine(doc: WvSbDoc, c: WvSbCand, why: WvSbWhy | ""): WvSbNode {
+        const li = wvHtmlEl(doc, "li");
+        let title = c.lib + "/" + c.key;
+        try {
+            const it = Zotero.Items.getByLibraryAndKey(c.lib, c.key);
+            if (it) { const par = it.parentItem; title = (par ? par.getDisplayTitle() : it.getDisplayTitle()) || title; }
+        } catch (e) {}
+        const a = wvHtmlEl(doc, "span", "wv-sbd-item", title);
+        a.setAttribute("data-wv-item", String(c.id));
+        a.setAttribute("title", wvStr("weavero-sdt-det-show"));
+        li.appendChild(a);
+        // The separator and the order are the translation's (one message, src-ts-windows.md
+        // Fluent; code review 2026-12-04: zh-CN writes ——).
+        if (why) li.appendChild(wvHtmlEl(doc, "span", "wv-sbd-why", wvStr("weavero-sdt-det-why-after", { why: wvStr("weavero-sdt-det-why", { why, min: Math.round(this._wvSbTune().limit / 60000) }) })));
+        return li;
+    }
+
+    /** The Details window shows the state now (every second while it is open). */
+    _wvSbDetailsSync(w: WvSbWin | null) {
+        const P = this;
+        const doc = w && !w.closed ? w.document : null;
+        if (!doc || !doc.getElementById("wv-sbd")) return;
+        const $ = (id: string): WvSbNode => doc.getElementById(id);
+        const say = (el: WvSbNode, text: string | null) => {
+            if (!el) return;
+            if (text == null) { wvSetBoolAttr(el, "hidden", true); return; }
+            if (el.textContent !== text) el.textContent = text;
+            wvSetBoolAttr(el, "hidden", false);
+        };
+        const on = this._wvSbPrefOn();
+        // The Progress section only while the option is on (MJT 2026-12-04, "Hide the
+        // Progress section"): off, the window shows the counts and the lists alone.
+        wvSetBoolAttr($("wv-sbd-prog-h"), "hidden", !on);
+        const s = this._wvSbStatusL10n();
+        say($("wv-sbd-status"), on ? (s ? wvStr(s.id, s.args) : wvStr("weavero-sdt-det-off")) : null);
+        const st = this._wvSbSt();
+        const running = on && !!P._wvSbRunning && st.state !== "scanning";
+        const bar = $("wv-sbd-bar");
+        wvSetBoolAttr(bar, "hidden", !running || !(st.queue > 0));
+        if (running && st.queue > 0) { bar.max = st.queue; bar.value = Math.min(st.done, st.queue); }
+        say($("wv-sbd-run"), running ? wvStr("weavero-sdt-det-run", { done: st.done, total: st.queue, built: st.built }) : null);
+        let cur: string | null = null;
+        if (running && st.current) {
+            try {
+                const it = Zotero.Items.get(st.current);
+                const par = it && it.parentItem;
+                cur = it ? wvStr("weavero-sdt-det-current", { title: (par ? par.getDisplayTitle() : it.getDisplayTitle()) || String(st.current) }) : null;
+            } catch (e) {}
+        }
+        say($("wv-sbd-current"), cur);
+        let left: string | null = null;
+        if (running && st.pdfsLeft > 0) {
+            const eta = wvSbEta({ pdfs: st.built, pages: st.pagesBuilt, ms: st.msBuilt }, { pdfs: st.pdfsLeft, pages: st.pagesLeft });
+            left = wvStr("weavero-sdt-det-left", { left: this._wvSbDurText(eta, eta) });
+        }
+        say($("wv-sbd-left"), left);
+        const pause = $("wv-sbd-pause");
+        wvSetBoolAttr($("wv-sbd-btns"), "hidden", !on || this._wvSbZoteroBuilds());
+        const pl = wvStr(this._wvSbPaused() ? "weavero-sdt-build-resume" : "weavero-sdt-build-pause");
+        if (pause && pause.textContent !== pl) pause.textContent = pl;
+        // The counts: always the "on" breakdown here (every PDF in one line).
+        const m: WvSbStats | null = P._wvSbTallyM || null;
+        const t = m ? m.tally : null;
+        const row = (k: string, id: string, args: Record<string, unknown> | null) => say($("wv-sbd-st-" + k), t && args ? wvStr(id, args) : null);
+        const other = t ? wvSbTallyOther(t) : 0;
+        row("pdfs", "weavero-sdt-stats-pdfs", t ? { n: t.pdfs } : null);
+        row("built", "weavero-sdt-stats-built", t ? { n: t.have } : null);
+        row("failed", "weavero-sdt-stats-failed", t ? { n: t.failed } : null);
+        row("other", "weavero-sdt-stats-other", t && other > 0 ? { n: other } : null);
+        row("todo", "weavero-sdt-stats-todo", t && t.todo > 0 ? { n: t.todo } : null);
+        row("disk", "weavero-sdt-stats-disk", t ? { size: this._wvSbCleanSize(t.haveBytes) } : null);
+        if (!t && P._wvSbStatting) {
+            const pr = P._wvSbStatProg || { done: 0, total: 0 };
+            say($("wv-sbd-st-pdfs"), wvStr("weavero-sdt-build-status-counting", { done: pr.done, total: pr.total }));
+        }
+        // The lists, rebuilt only when what they hold changed.
+        const sig = t ? t.failedList.length + "|" + t.otherList.length + "|" + (m as WvSbStats).at : "";
+        if (w._wvSbDetSig === sig) return;
+        w._wvSbDetSig = sig;
+        const fill = (ul: WvSbNode, items: Array<{ c: WvSbCand; why: WvSbWhy | "" }>) => {
+            while (ul.firstChild) ul.firstChild.remove();
+            if (!t) return;
+            if (!items.length) { ul.appendChild(wvHtmlEl(doc, "li", "wv-sbd-why", wvStr("weavero-sdt-det-none"))); return; }
+            for (const x of items.slice(0, SB_DET_LIST_MAX)) ul.appendChild(this._wvSbDetailsLine(doc, x.c, x.why));
+            if (items.length > SB_DET_LIST_MAX) ul.appendChild(wvHtmlEl(doc, "li", "wv-sbd-why", wvStr("weavero-sdt-det-more", { n: items.length - SB_DET_LIST_MAX })));
+        };
+        fill($("wv-sbd-failed"), t ? t.failedList.map((c) => ({ c, why: "" as const })) : []);
+        fill($("wv-sbd-other"), t ? t.otherList : []);
+    }
+
+    _wvSbDetailsClose() {
+        const P = this;
+        const w: WvSbWin | null = P._wvSbDetWin || null;
+        P._wvSbDetWin = null;
+        try { if (w && !w.closed) { w.clearInterval(w._wvSbDetIv); w.close(); } } catch (e) {}
     }
 
     /** Pause / Resume. */
@@ -755,12 +1225,12 @@ class _SdtBuildMixin {
     /** The stores of SB_CLEAN_STORES that lib/backup.ts classifies "cache" (a folder:
      *  its content, and a backup's walk skips it whole), with their paths: the only
      *  stores the cleaning may remove. */
-    _wvSbCleanStores(): Array<{ rel: string; dir: boolean; path: string }> {
-        const out: Array<{ rel: string; dir: boolean; path: string }> = [];
+    _wvSbCleanStores(): Array<{ rel: string; dir: boolean; cb: boolean; path: string }> {
+        const out: Array<{ rel: string; dir: boolean; cb: boolean; path: string }> = [];
         for (const s of SB_CLEAN_STORES) {
             const cache = s.dir ? wvBkSkipDir(s.rel) && wvBkClassify(s.rel + "/x.json") === "cache" : wvBkClassify(s.rel) === "cache";
             if (!cache) { Zotero.debug("[Weavero] built data: " + s.rel + " is no cache in lib/backup.ts, left alone"); continue; }
-            out.push({ rel: s.rel, dir: s.dir, path: PathUtils.join(wvStoreDir(), s.rel) });
+            out.push({ rel: s.rel, dir: s.dir, cb: !!s.cb, path: PathUtils.join(wvStoreDir(), s.rel) });
         }
         return out;
     }
@@ -856,7 +1326,10 @@ class _SdtBuildMixin {
                 const f = await this._wvSbCleanStoreFiles(s);
                 storeFiles += f.files.length;
                 for (const x of f.files) storeBytes += x.size;
-                if (s.dir && f.files.length) index = true;
+                // The Cited by folder's files only: the document layer's (outlines
+                // computed, Cited by never run) made Settings name "the Cited by
+                // index" too (code review 2026-12-02, citedby-11).
+                if (s.cb && f.files.length) index = true;
             }
             if (P._wvDestroyed) return null;
             const m: WvSbMeasure = { packs, packBytes, storeFiles, storeBytes, bytes: packBytes + storeBytes, index, at: Date.now() };
@@ -911,6 +1384,10 @@ class _SdtBuildMixin {
                 wvClearTimeout(P._wvSbMemoT); P._wvSbMemoT = null;
                 wvClearTimeout(P._wvSbCbT); P._wvSbCbT = null;
                 P._wvSbMemo = null; P._wvSbMemoIsDirty = false; P._wvSbCbIds = null; P._wvSbLastCount = null;
+                // Settings' counts: every pack is going; a count under way read some
+                // of them and is dropped; counted again when the cleaning ends.
+                P._wvSbTallyM = null;
+                this._wvSbStatsDrop();
                 try { if (typeof this._wvCbReset === "function") release = await this._wvCbReset(); }
                 catch (e) { Zotero.debug("[Weavero] built data: cited by reset err: " + e); }
                 // The document layer: a computation in flight writes nothing now.
@@ -956,6 +1433,10 @@ class _SdtBuildMixin {
                 release();
                 P._wvSbCleanProg = null;
                 P._wvSbCleanGen = (P._wvSbCleanGen || 0) + 1;
+                // A count started during the cleaning (Settings scrolled) read packs
+                // being removed.
+                P._wvSbTallyM = null;
+                this._wvSbStatsDrop();
             }
             rep.bytes = rep.packBytes + rep.storeBytes;
             rep.at = Date.now();
@@ -969,10 +1450,19 @@ class _SdtBuildMixin {
             return rep;
         })();
         P._wvSbCleaning = me;
-        // Settings' line measures again.
+        // Settings' line measures again, and "Your Libraries" counts again: Settings
+        // counts when the block comes into view, and the block stays in view through
+        // the cleaning -- the heading and every count line were gone until a scroll
+        // (code review 2026-12-04).
         const done = () => {
             if (P._wvSbCleaning === me) P._wvSbCleaning = null;
-            if (!P._wvDestroyed) this._wvSbCleanMeasure(true).catch(() => {});
+            if (!P._wvDestroyed) {
+                this._wvSbCleanMeasure(true).catch(() => {});
+                this._wvSbStats(true).catch(() => {});
+                // The option on again during the cleaning (by a route other than
+                // Settings' checkbox, which is disabled then): its run waited for this.
+                try { if (this._wvSbOn() && !this._wvSbPaused()) this._wvSbSchedule(SB_ON_DELAY_MS, "after removal"); } catch (e) {}
+            }
         };
         me.then(done, done);
         return me;
@@ -1000,7 +1490,8 @@ class _SdtBuildMixin {
      *  report; null with nothing to remove or on Cancel. */
     async _wvSbCleanAsk(win: any): Promise<WvSbCleanReport | null> {
         const P: any = this;
-        if (P._wvSbCleaning || P._wvSbCleanAsking) return null;
+        // Not while Settings' Build counts or warns (its button is disabled then).
+        if (P._wvSbCleaning || P._wvSbCleanAsking || P._wvSbAsking) return null;
         P._wvSbCleanAsking = true;
         try {
             const m = await this._wvSbCleanMeasure();
@@ -1027,7 +1518,9 @@ class _SdtBuildMixin {
         if (last && !P._wvSbCleaning && Date.now() - last.at < SB_CLEAN_REPORT_MS) {
             result = { id: last.failed ? "weavero-sdt-clean-done-failed" : "weavero-sdt-clean-done", args: { size: this._wvSbCleanSize(last.bytes), count: last.packs, failed: last.failed } };
         }
-        return { line, result, busy: !!(P._wvSbCleaning || P._wvSbCleanAsking || (!m && P._wvSbMeasuring)), empty: !!m && !(m.bytes > 0) };
+        // Busy too while Settings' Build counts or warns (_wvSbAskOn): a cleaning then
+        // would make that count wrong (pre-merge round 3, 2026-12-04).
+        return { line, result, busy: !!(P._wvSbCleaning || P._wvSbCleanAsking || P._wvSbAsking || (!m && P._wvSbMeasuring)), empty: !!m && !(m.bytes > 0) };
     }
 
     // ---- lifecycle ------------------------------------------------------------------------
@@ -1127,6 +1620,9 @@ class _SdtBuildMixin {
         try { if (P._wvSbMemoIsDirty) this._wvSbMemoFlush().catch(() => {}); } catch (e) {}
         wvClearTimeout(P._wvSbMemoT); P._wvSbMemoT = null;
         P._wvSbCbIds = null; P._wvSbLastCount = null; P._wvSbSeen = null; P._wvSbPackBytes = null;
+        // The Details window (its timer calls the live plugin, but the window is ours).
+        this._wvSbDetailsClose();
+        P._wvSbTallyM = null; P._wvSbStatting = null; P._wvSbStatProg = null;
     }
 }
 

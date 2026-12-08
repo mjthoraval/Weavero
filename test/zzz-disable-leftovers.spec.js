@@ -78,8 +78,8 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
             // (WV-TEMP-advsrchcollapse, an ACCESSOR, which scan() passes over); the side
             // navigation's no-item list and the item pane's message (WV-TEMP-114534,
             // upstream-fixes.ts); the Advanced Search condition row's selection and Zotero
-            // 10's find-as-you-type (the feed conditions, advsearch-feed.ts).
-            for (const tag of ["item-pane", "abstract-box", "advanced-search-pane", "item-pane-sidenav", "zoterosearchcondition"]) {
+            // 10's find-as-you-type (the feed conditions, advsearch-feed.ts); the merge pane's setItems (merge-order.ts).
+            for (const tag of ["item-pane", "abstract-box", "advanced-search-pane", "item-pane-sidenav", "zoterosearchcondition", "duplicates-merge-pane"]) {
                 try { const C = w.customElements && w.customElements.get(tag); if (C) scan(C.prototype, L + "." + tag + ".prototype"); } catch (e) {}
                 try {
                     const C = w.customElements && w.customElements.get(tag);
@@ -198,11 +198,11 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
         const P = Zotero.Prefs, N = Zotero.Notifier;
         const pReg = P.registerObserver, pUnreg = P.unregisterObserver, nReg = N.registerObserver, nUnreg = N.unregisterObserver;
         P.registerObserver = function (name, handler, global) {
-            const sym = pReg.apply(this, arguments);
+            const sym = pReg.apply(this, /** @type {any} */ (arguments));
             if (looksOurs(handler)) spies.prefs.set(sym, name);
             return sym;
         };
-        P.unregisterObserver = function (sym) { spies.prefs.delete(sym); return pUnreg.apply(this, arguments); };
+        P.unregisterObserver = function (sym) { spies.prefs.delete(sym); return pUnreg.apply(this, /** @type {any} */ (arguments)); };
         // Judged at the SWEEP, not here: the Notifier calls `ref.notify` at each notification,
         // so what counts is what it resolves to after the disable. A tree Zotero builds while
         // Weavero's layer sits on its class (`notify` through the prototype: Zotero's own
@@ -211,12 +211,12 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
         // layer through the fixture's reload -- lib/wrap.ts stubs -- saw one and called it
         // Weavero's; until then the reload had dropped the spy and this check saw nothing).
         N.registerObserver = function (ref, types, id) {
-            const r = nReg.apply(this, arguments);
+            const r = nReg.apply(this, /** @type {any} */ (arguments));
             const byId = /weavero|^wv/i.test(String(id || ""));
             if (byId || (ref && looksOurs(ref.notify))) spies.notifier.set(r, { name: String(id || r), ref, byId });
             return r;
         };
-        N.unregisterObserver = function (id) { spies.notifier.delete(id); return nUnreg.apply(this, arguments); };
+        N.unregisterObserver = function (id) { spies.notifier.delete(id); return nUnreg.apply(this, /** @type {any} */ (arguments)); };
         restoreSpies = () => { P.registerObserver = pReg; P.unregisterObserver = pUnreg; N.registerObserver = nReg; N.unregisterObserver = nUnreg; };
     }
 

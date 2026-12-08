@@ -203,10 +203,17 @@ const LEAD = 100;
  *  journal's volume had one DOI, and the r4 books' "van Leeuwen 1999,
  *  Monthly Weather Review 127, 1374" took Anderson's article of that volume. */
 const DOI_BODY = "10\\.\\d{4,9}\\/(?:[^\\s\"<>]|<[^\\s\"<>]{1,40}>)+";
+/** The same, for ref-web.ts's Open in Browser (refs-read-4: its own copy cut at "<"). */
+export const WV_REF_DOI_BODY = DOI_BODY;
 const DOI_RX = new RegExp("\\b" + DOI_BODY, "gi");
 /** The first DOI of a string (wvRefCleanDOI): one object, not one per call -- the index
  *  build cleans three fields of every item. Not global: `match` keeps no state on it. */
 const DOI_ONE_RX = new RegExp(DOI_BODY, "i");
+/** What goes on past a DOI's end in an entry (wvRefMatch step 2, refs-read-1): a letter
+ *  or digit, or DOI punctuation and one ("stw123" in "stw1234", "_2" in "_28", ".8"). */
+const DOI_GOES_ON = /^(?:[\p{L}\p{N}]|[-._/:;(<+][\p{L}\p{N}])/u;
+/** A publisher link's page after the DOI ("doi/10.1002/x.1/full"): the DOI ends there. */
+const DOI_LINK_PAGE = /^\/(?:full|abs|abstract|pdf|epdf|pdfdirect|fulltext|meta|summary|html|epub)(?![\p{L}\p{N}])/iu;
 
 /** Letters and digits only, lower case, accents dropped, ligatures split
  *  (Reference Checker's `compact`); since 1.2.1-refs.8 the dotless ı as i:
@@ -277,12 +284,24 @@ const BACKREF_RX = /(?:\(\s*(?:cit(?:ed|\.)?\s+on\s+)?pp?\.?\s*\d{1,5}(?:\s*[,�
 const EARLIER_VERSION_RX = /\b(?:submitted|preprint|arxiv|in press|to appear|accepted for publication|under review|forthcoming)\b/i;
 
 /** The first DOI in `s`, lower case, trailing punctuation off; "" when none
- *  (Reference Checker's `cleanDOI`). */
+ *  (Reference Checker's `cleanDOI`). A closing ")" or ">" goes only when the DOI
+ *  holds more of them than of their openers (refs-read-4, code review 2026-12-02):
+ *  ASCE's "10.1061/(ASCE)0733-9429(2001)127:2(105)" ends with its own ")", and
+ *  doi.org knows no "...127:2(105". */
 export function wvRefCleanDOI(s: any): string {
     if (!s) return "";
     const m = String(s).match(DOI_ONE_RX);
     if (!m) return "";
-    return wvTrimTrailing(m[0], ".,;:)]}>").toLowerCase();
+    let d = m[0];
+    const count = (t: string, ch: string) => t.split(ch).length - 1;
+    for (;;) {
+        d = wvTrimTrailing(d, ".,;:]}");
+        const last = d[d.length - 1];
+        const open = last === ")" ? "(" : last === ">" ? "<" : "";
+        if (!open || count(d, open) >= count(d, last)) break;
+        d = d.slice(0, -1);
+    }
+    return d.toLowerCase();
 }
 
 /** Every DOI written in `s`, cleaned, without repeats. */
@@ -521,6 +540,14 @@ function otherScript(f: string): boolean {
 function hasSurname(ws: string[], first: string, more?: string[]): boolean {
     for (const f of nameForms(first, more)) if (hasSurname1(ws, f)) return true;
     return false;
+}
+
+/** Is a compact two-letter surname written in `raw` as its two letters with spaces between them
+ *  and no letter or digit around them ("W u , M. M." for Wu, an old scan's small capitals)? Not
+ *  initials: "L. I." has its periods. */
+function spacedPair(raw: string, pair: string): boolean {
+    const esc = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(?<![\\p{L}\\p{N}])" + esc(pair[0]) + "\\s+" + esc(pair[1]) + "(?![\\p{L}\\p{N}])", "iu").test(raw);
 }
 
 function hasSurname1(ws: string[], first: string): boolean {
@@ -858,6 +885,42 @@ export function wvRefIndexDrop(ix: WvRefIndex, id: number): boolean {
     return true;
 }
 
+/** Remove every item of library `lib` (a group left or deleted: Zotero sends no
+ *  item event for its items, refs-read-7); the ids removed. */
+export function wvRefIndexDropLib(ix: WvRefIndex, lib: number): number[] {
+    const out: number[] = [];
+    for (const [id, r] of Array.from(ix.items)) if (r.lib === lib) out.push(id);
+    for (const id of out) wvRefIndexDrop(ix, id);
+    return out;
+}
+
+/** Two records hold the same keys and fields (`ord`, the place in the index, aside). */
+function recSame(a: WvRefRec, b: WvRefRec): boolean {
+    const ra = a as unknown as Record<string, unknown>, rb = b as unknown as Record<string, unknown>;
+    const ka = Object.keys(ra), kb = Object.keys(rb);
+    if (ka.length !== kb.length) return false;
+    for (const k of kb) {
+        if (k === "ord") continue;
+        if (JSON.stringify(ra[k]) !== JSON.stringify(rb[k])) return false;
+    }
+    return true;
+}
+
+/** Item `id` as the database has it now: `it` put in, or the item dropped when `it`
+ *  is null -- only when what the index holds of it changes. True when it changed
+ *  (and `ix.seq` moved). An annotation, a note or a "last read" save names the
+ *  regular item they hang on, and every re-read with no change moved `seq`, which
+ *  every open reader's rows are cached on: they were all matched again, one after
+ *  the other in one task (review 2026-12-02, refs-ui-1; guard
+ *  test/unit/ref-match.unit.ts "wvRefIndexUpdate"). */
+export function wvRefIndexUpdate(ix: WvRefIndex, id: number, it: WvRefItem | null): boolean {
+    if (!it || typeof it.id !== "number") return wvRefIndexDrop(ix, id);
+    const old = ix.items.get(it.id);
+    if (old && recSame(old, recOf(it))) return false;
+    wvRefIndexPut(ix, it);
+    return true;
+}
+
 /** What the index knows of an item, or null. */
 export function wvRefIndexGet(ix: WvRefIndex, id: number): { id: number; lib: number; title: string; ct: string; dois: string[]; first: string; year: string; oyear: string; pdf: boolean; axs: string[]; type: string } | null {
     const r = ix.items.get(id);
@@ -1025,6 +1088,33 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
     //    (Crossref type "dataset"), and the compact DOIs compared here made such
     //    an entry the paper itself (MJT 2026-11-26, 1.3.0-refyear.1).
     const componentOf = (r: WvRefRec) => wholeDOIs.some((d) => r.dois.some((x) => d.startsWith(x + ".")));
+    // Nor a DOI the entry writes that goes on past the item's at all (refs-read-1, code
+    // review 2026-12-02): the compact text has no punctuation, so "10.1093/mnras/stw1234"
+    // started with the library's stw123 and named it, with the sure mark -- also Springer
+    // chapters ("..._28" for "..._2", a chapter for its book), ApJ, Phys. Rev. and Zenodo
+    // DOIs. The item's DOI must END where the compact match ends: the entry's next
+    // character, in its own text, is no letter or digit, nor DOI punctuation followed by
+    // one ("." then "8" is a component, as above). A link's page after the DOI
+    // ("/full", "/abstract", "/pdf") still names the work.
+    let rawEnds: number[] | null = null;
+    const doiEndsAt = (k: number): boolean => {
+        if (!rawEnds) {
+            // The raw index right after the character each compact one comes from:
+            // wvRefCompact works character by character (NFKD per character, the marks dropped).
+            rawEnds = [];
+            for (let j = 0; j < raw.length;) {
+                const n = (raw.codePointAt(j) || 0) > 0xffff ? 2 : 1;
+                const cc = wvRefCompact(raw.substr(j, n));
+                for (let q = 0; q < cc.length; q++) rawEnds.push(j + n);
+                j += n;
+            }
+        }
+        // The map disagrees with the compact text (cannot tell): as before, taken.
+        if (rawEnds.length !== c.length || k < 1 || k > c.length) return true;
+        const after = raw.slice(rawEnds[k - 1], rawEnds[k - 1] + 24);
+        if (DOI_LINK_PAGE.test(after)) return true;
+        return !DOI_GOES_ON.test(after);
+    };
     const titles: Array<{ r: WvRefRec; i: number }> = [];
     // Items a title found inside the entry was refused for: the approximate
     // rule (step 4) would find the same text again and must not take them.
@@ -1035,13 +1125,26 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
     // survey's old JFM lists cite "ABRAMOWITZ, M. & STEGUN, I. A. 1972
     // Handbook of Mathematical Functions", and the library also holds a 2001
     // chapter by Boisvert with exactly that title. An item without a first
-    // author (or one of two letters) is not asked.
+    // author (or one of a single letter) is not asked.
     let leadC: string | null = null;
     let lead: { cands: string[]; initial: string; comma: boolean; years: number[] } | null = null;
     const authorIn = (r: WvRefRec): boolean => {
         const first = r.first;
         // A CJK surname is one or two characters: asked all the same (1.2.1-citd.1).
-        if (!first || (first.length < 3 && !CJK_RX.test(first)) || hasSurname(ws, first, r.forms)) return true;
+        if (!first || (first.length < 2 && !CJK_RX.test(first))) return true;
+        // Two letters (Li, Wu, Ng): a whole word of the entry, or its two letters with only spaces
+        // between them (an old JFM scan's small capitals, "W u , M. M."), nothing near it -- one
+        // letter off, a word's start or end, two initials ("L. I.") would find one almost anywhere.
+        // They were never asked, and another author's book of the same long title named Li's with
+        // the sure mark (refs-read-12, code review 2026-12-02). A name in another script than the
+        // entry's is still read by its title and year (crossScript, below).
+        if (first.length < 3 && !CJK_RX.test(first)) {
+            if (ws.indexOf(first) >= 0 || (r.forms || []).some((f) => hasSurname(ws, f))) return true;
+            if (first.length === 2 && spacedPair(raw, first)) return true;
+            if (!lead) lead = leadAuthor(raw);
+            return !!(r.years.length && r.cw >= SHORT_TITLE && crossScript(r) && yearNear(lead.years, r));
+        }
+        if (hasSurname(ws, first, r.forms)) return true;
         if (!lead) lead = leadAuthor(raw);
         // A surname the item writes in full: "de La Mora" (Fernández de la
         // Mora), "Wal" (Vander Wal), "VEEN" (van der Veen), "Rayleigh, Lord",
@@ -1110,7 +1213,7 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
         for (const id of ids) {
             const r = rec(id);
             if (!r || excluded(r)) continue;
-            if (r.cdois.some((cd) => c.startsWith(cd, i)) && doiNames(r) && !componentOf(r)) return { ids: copiesOf(ix, r, excluded), how: "doi" };
+            if (r.cdois.some((cd) => c.startsWith(cd, i) && doiEndsAt(i + cd.length)) && doiNames(r) && !componentOf(r)) return { ids: copiesOf(ix, r, excluded), how: "doi" };
             if (r.ct.length < MIN_TITLE) continue;
             if (!c.startsWith(r.ct, i)) {
                 if (c.length - i >= CUT_TITLE && r.ct.length > c.length - i && r.ct.startsWith(c.slice(i))) cut.push(r);

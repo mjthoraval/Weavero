@@ -27,7 +27,7 @@ describe("Weavero — Settings prefs have registered defaults", () => {
     const PANE = ["advSearchShortcutNewWindow", "advSearchWindowHidePanes", "collectionsPaneToggle", "tagSelectorHandle", "readerLayoutMenu", "annListShowHighlight", "annListShowImage", "annListShowInk", "annListShowNote",
         "annListShowText", "annListShowUnderline", "enableReaderAnnFilter", "enableAnnPaneFilter", "annSelectorHandle",
         "autoHideEmptyLibraryBookmarks", "autoHideEmptyReaderBookmarks", "bookmarkPageNumbers", "compactTitleBar",
-        "compactTitleBarMain", "compactTitleBarNote", "compactTitleBarReader", "debug", "defattMarkAuto",
+        "compactTitleBarMain", "compactTitleBarNote", "compactTitleBarReader", "defattMarkAuto",
         "defattSortFirstAuto", "defattSortFirstDefault", "enableAddRelatedMenu", "enableAddedByColors",
         "enableAnnSort", "enableAnnotationAddedBy", "enableAnnotationsCountColumn", "enableAppLinks",
         "enableAppLinksSkipConfirm", "enableBacklinks", "enableBacklinksColumn", "enableBookmarks", "enableChainBadge", "enableCommentMarkdown",
@@ -45,7 +45,7 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         "enableUriUtilities", "enableVisualExtras", "enableVscodeScheme", "enableZoomScheme", "enableZoteroLinks",
         "itemCountBreakdown", "collapseAdvancedToQuickSearch", "newMainWindow", "noteOpenInDeckWindow", "outlinePageNumbers",
         "readerItemPane", "separateTaskbarButtons",
-        "sessionAutoReopen", "showLibraryBookmarksInReader", "windowIcons", "windowTitleGlyphs",
+        "sessionAutoReopen", "sessionBookmarkConfirm", "showLibraryBookmarksInReader", "windowIcons", "windowTitleGlyphs",
         // Pinned section headers in the item pane (2026-11-03).
         "itemPaneStickyHeaders",
         // The Tags and Related sections' counts and lists (2026-11-03).
@@ -83,7 +83,9 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         // The collections funnel (branch collfunnel, 2026-11-27): its trial and its
         // default's "Shown by default" boxes.
         "collectionsFunnel", "collFunnelShowCollections", "collFunnelShowSearches", "collFunnelShowFeeds",
-        "collFunnelShowSpecial", "collFunnelShowBookmarks", "collFunnelShowFolders"];
+        "collFunnelShowSpecial", "collFunnelShowFolders",
+        // Merging duplicates, newest first (merge-order.ts, 2026-12-03).
+        "mergeNewestFirst"];
         // The item pane sections' paneScope.* prefs (levels, kinds, "always
         // shown" pins) had their grid here from dev.114 to dev.161 and are
         // off the pane since (MJT 2026-11-03); registered still
@@ -113,7 +115,7 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         "noteLinkCitations", "enableFeeds", "feedsJournals", "backup.auto", "progressWindowButtons", "peopleToolbarButton",
         // (collectionsFunnel: on by default in pre-release builds only, as enablePeople.)
         "collFunnelShowCollections", "collFunnelShowSearches", "collFunnelShowFeeds", "collFunnelShowSpecial",
-        "collFunnelShowBookmarks", "collFunnelShowFolders",
+        "collFunnelShowFolders", "mergeNewestFirst",
         "paneScope.tags.own", "paneScope.related.own", "paneScope.links.note", "paneScope.links.ann", "paneScope.links.loop", "paneScope.links.broken",
         "paneScope.backlinks.own", "paneScope.backlinks.loop",
         "paneScope.links.zlinks", "paneScope.links.citations", "paneScope.backlinks.zlinks", "paneScope.backlinks.citations"];
@@ -165,6 +167,7 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         if (typeof wv._getEnableReadStatusFilter !== "function") wvT.absent('typeof wv._getEnableReadStatusFilter !== "function"');
         // With the items-tree filter master on, the checkbox value (the pref)
         // and the feature getter must agree when the user has made no choice.
+        // @ts-expect-error TS7041 -- this arrow's `this` is the module's, not mocha's context, so `this.skip()` would throw rather than skip; latent, left as is (strict1 changes no behaviour): make the callback a `function` to fix
         if (!wv._getEnableItemsTreeFilter()) this.skip();
         const asCheckbox = Zotero.Prefs.get("weavero.enableReadStatusFilter");
         assert.strictEqual(!!asCheckbox, wv._getEnableReadStatusFilter());

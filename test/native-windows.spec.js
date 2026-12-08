@@ -206,16 +206,22 @@ describe("Weavero — native windows (zotero#6035)", () => {
         try {
             await withNative(async () => {
                 const isPeople = (m) => m.l10nID === "weavero-menu-file-people";
+                // File -> Citing My Work (pane.ts citingEntry, branch citing): no window
+                // entry either; it follows Researchers' switch as Researchers does.
+                const isCiting = (m) => m.l10nID === "weavero-menu-file-citing";
                 // New Tab, New Reader Window, New Main Window and their separator.
-                const windowEntries = wv._wvMenubarMenus.file.filter((m) => !isPeople(m));
+                const windowEntries = wv._wvMenubarMenus.file.filter((m) => !isPeople(m) && !isCiting(m));
                 assert.isAtLeast(windowEntries.length, 4, "the window entries");
                 for (const m of windowEntries) assert.isFalse(show(m), "File entry shown: " + (m.l10nID || m.menuType));
                 const people = wv._wvMenubarMenus.file.find(isPeople);
                 assert.ok(people, "File -> Researchers");
+                const citing = wv._wvMenubarMenus.file.find(isCiting);
+                assert.ok(citing, "File -> Citing My Work");
                 for (const on of [true, false]) {
                     await wvT.withPref("weavero.enablePeople", on, async () => {
                         assert.strictEqual(!!wv._wvPeopleOn(), on, "People " + (on ? "on" : "off"));
                         assert.strictEqual(show(people), on, "Researchers " + (on ? "shown with People on" : "hidden with People off"));
+                        assert.strictEqual(show(citing), on, "Citing My Work " + (on ? "shown with People on" : "hidden with People off"));
                     });
                 }
                 if (!anchor) return;
@@ -531,6 +537,15 @@ describe("Weavero — native windows (zotero#6035)", () => {
                 assert.ok(await wvT.waitFor(() => d._wvCollSearchKeyHandler && d._wvCollSearchKeyHandler !== key1, 5000), "a new Ctrl+F listener");
                 assert.isFalse(on(pane1, press1) || on(w, key1), "the closed tab's listeners are off");
                 assert.ok(on(w, d._wvCollSearchKeyHandler), "the new one is on");
+                // Zotero 11 finishes the new tab after `loaded`: libraryView.js load() sets it,
+                // then restores the tab's state (the collection selected again, the items
+                // refreshed) -- a Ctrl+F in that window lost its box (red 3 runs of 4 in the
+                // 13-file sequence m119x4, 2026-12-05). Wait for the tab as Zotero made it,
+                // its restore, and one turn after, as merge-newest.spec.js / nondup.spec.js do.
+                assert.ok(await wvT.waitFor(() => { const t = T._tabs.find((x) => x.id === T.selectedID); return !!t && t.type === "library"; }, 10000),
+                    "fixture: the new tab is a library tab: " + JSON.stringify(T._tabs.map((x) => x.type)));
+                if (typeof view.waitForLibraryTabState === "function") await view.waitForLibraryTabState();
+                await wvT.sleep(0);
                 // Ctrl+F itself, as collections-pane-toggle.spec.js does it.
                 const field = view.getElement("zotero-collections-search"), sbtn = view.getElement("zotero-tb-collections-search");
                 view.getElement(view.collectionsView.id).focus();

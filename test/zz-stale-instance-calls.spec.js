@@ -33,6 +33,7 @@ describe("Weavero — nothing calls a previous instance after a reload or a disa
     const Cu = Components.utils;
     const NUKE = !!(Zotero.Plugins && /** @type {any} */ (Zotero.Plugins).getBaseURI);
     const NUKE_DELAY_MS = 10000;   // xpcom/plugins/sandbox.mjs SANDBOX_NUKE_DELAY_MS
+    const extras = [];
     let addon = null, main = null, pdf = null, item = null, item2 = null, coll = null, child = null;
     let tracerOK = true, tracerWhy = "";
     const results = { reload: null, reload2: null, disable: null };
@@ -183,6 +184,28 @@ describe("Weavero — nothing calls a previous instance after a reload or a disa
         pdf = await wvT.createTestPDFItem("wv-stale-instance", { parentItemID: item.id });
         coll = new Zotero.Collection(); coll.name = "WV-TEST stale instance"; await coll.saveTx();
         child = new Zotero.Collection(); child.name = "WV-TEST stale instance child"; child.parentID = coll.id; await child.saveTx();
+        // Zotero 9 and 10: two separate reader windows of the paper's PDFs, another PDF added
+        // under it while they are open (a 'modify' of the paper: Weavero has their notes lists
+        // look again, which they did once a second from then on, the window closed or not), then
+        // both closed -- what left "get mode" x18 in a full run (cross-window-multisel.spec.js
+        // ran before this one, 2026-12-03; reader.ts _wvReaderNotesStop).
+        if (!wvT.nativeWindows()) {
+            step("reader windows, an item change, both closed");
+            const extra = await wvT.createTestPDFItem("wv-stale-instance-w2", { parentItemID: item.id });
+            extras.push(extra);
+            const wins = [];
+            for (const a of [pdf, extra]) {
+                const r = /** @type {any} */ (await Zotero.Reader.open(a.id, null, { openInWindow: true, allowDuplicate: true }));
+                try { await bounded(r._initPromise, 20000); } catch (e) {}
+                const w = r._window;
+                assert.ok(await wvT.waitFor(() => w.document.getElementById("wv-reader-notes-context"), 20000, 100), "fixture: the window's notes list");
+                wins.push(w);
+            }
+            extras.push(await wvT.createTestPDFItem("wv-stale-instance-w3", { parentItemID: item.id }));
+            await sleep(2500);   // fixed-wait: the lists look once a second from the change on
+            for (const w of wins) { w.close(); assert.ok(await wvT.waitFor(() => w.closed, 8000), "fixture: closed"); }
+            wvT.purgeDeadReaders();
+        }
         step("open the reader tab");
         await bounded(wvT.openReaderTab(pdf.id, 30000), 35000);
         await sleep(2500);
@@ -234,7 +257,7 @@ describe("Weavero — nothing calls a previous instance after a reload or a disa
         try { main.Zotero_Tabs.select(libTabID()); } catch (e) {}
         try { await bounded(child.eraseTx(), 15000); } catch (e) {}
         try { await bounded(coll.eraseTx(), 15000); } catch (e) {}
-        await bounded(wvT.erase(pdf, item, item2), 20000);
+        await bounded(wvT.erase(...extras, pdf, item, item2), 20000);
     });
 
     it("the plugin is back after the reload / disable / enable round trip", function () {

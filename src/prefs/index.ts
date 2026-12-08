@@ -1,6 +1,18 @@
 import { wvSetBoolAttr } from "../lib/dom";
 import { wvNativeWindows } from "../lib/windows";
 import { wvStr } from "../lib/l10n";
+import { wvLivePlugin } from "../lib/live";
+import { wvPrErrText } from "../lib/prefs-reset";
+
+/** The plugin members bindPrefChoices calls (prefs-table.ts). */
+interface WvPrefChoiceHost {
+    _wvPrefsTable?: () => Record<string, { choice?: string }>;
+    _wvPrefChoiceSet?: (key: string, on: boolean) => void;
+}
+
+/** A Settings checkbox of a `choice` row, marked once bound. */
+type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
+
 // Module: preferences pane binding script.
 //
 // The pane is a native XUL fragment (see prefs.html). Zotero injects it
@@ -29,18 +41,33 @@ import { wvStr } from "../lib/l10n";
     }
     dbg("script loaded");
 
+    /** The controls this script binds by hand read their pref once, when bound
+     *  (Zotero's `preference=` elements follow a change by themselves). Each
+     *  registers here how to read it again: a reset or a restore of the settings
+     *  (bindPrefsReset) changes many prefs while the pane is open. */
+    const resyncs: Array<() => void> = [];
+    function resyncAll() {
+        for (const fn of resyncs) {
+            try { fn(); } catch (e) { dbg("resync err: " + wvPrErrText(e)); }
+        }
+    }
+
     /** Display-mode radiogroup <-> boolean pref `weavero.inlineLinks`
      *  (true = Inline, false = Icon & popup). Can't use native `preference=`
      *  binding because the pref is a boolean and radio values are strings. */
     function bindMode(rg) {
         if (!rg || rg._wvBound) return;
         rg._wvBound = true;
-        let inline = true;
-        try {
-            const v = Zotero.Prefs.get("weavero.inlineLinks");
-            inline = v === undefined ? true : !!v;
-        } catch (e) {}
-        rg.value = inline ? "inline" : "icon";
+        const read = () => {
+            let inline = true;
+            try {
+                const v = Zotero.Prefs.get("weavero.inlineLinks");
+                inline = v === undefined ? true : !!v;
+            } catch (e) {}
+            rg.value = inline ? "inline" : "icon";
+        };
+        read();
+        resyncs.push(read);
         const write = () => {
             try { Zotero.Prefs.set("weavero.inlineLinks", rg.value === "inline"); }
             catch (e) { dbg("mode write err: " + e); }
@@ -54,12 +81,16 @@ import { wvStr } from "../lib/l10n";
     function bindCharRadio(rg, key, allowed, dflt) {
         if (!rg || rg._wvBound) return;
         rg._wvBound = true;
-        let v = dflt;
-        try {
-            const p = Zotero.Prefs.get(key);
-            if (allowed.includes(p)) v = p;
-        } catch (e) {}
-        rg.value = v;
+        const read = () => {
+            let v = dflt;
+            try {
+                const p = Zotero.Prefs.get(key);
+                if (allowed.includes(p)) v = p;
+            } catch (e) {}
+            rg.value = v;
+        };
+        read();
+        resyncs.push(read);
         const write = () => {
             try { Zotero.Prefs.set(key, allowed.includes(rg.value) ? rg.value : dflt); }
             catch (e) { dbg(key + " write err: " + e); }
@@ -85,10 +116,14 @@ import { wvStr } from "../lib/l10n";
     function bindIntInput(inp, key, min, max, dflt, unit?) {
         if (!inp || inp._wvBound) return;
         inp._wvBound = true;
-        let v = dflt;
-        try { const p = parseInt(String(Zotero.Prefs.get(key)), 10); if (p >= min && p <= max) v = p; } catch (e) {}
-        inp.value = String(v);
-        setL10n(unit, null, { count: v });
+        const read = () => {
+            let v = dflt;
+            try { const p = parseInt(String(Zotero.Prefs.get(key)), 10); if (p >= min && p <= max) v = p; } catch (e) {}
+            inp.value = String(v);
+            setL10n(unit, null, { count: v });
+        };
+        read();
+        resyncs.push(read);
         const write = () => {
             let n = parseInt(inp.value, 10);
             if (!(n >= min)) n = min;
@@ -167,7 +202,12 @@ import { wvStr } from "../lib/l10n";
         // [data-gated-by] may list several prefs (a search block under a
         // sub-section: the section master AND the sub-section's): greyed
         // while ANY of them is off.
+        // `data-wv-no-grey`: a block that folds and is searched with its section
+        // (its data-gated-by) but whose action works whatever the switches say --
+        // Remove Built Data, greyed under References off until 2026-12-03, left no
+        // way to clean up before an uninstall (code review 2026-12-02, upgrade-4).
         for (const el of Array.from(doc.querySelectorAll("[data-gated-by]")) as any[]) {
+            if (el.hasAttribute("data-wv-no-grey")) continue;
             items.push({ el, pref: el.getAttribute("data-gated-by") });
         }
         if (!items.length) return;
@@ -541,9 +581,13 @@ import { wvStr } from "../lib/l10n";
         rg._wvBound = true;
         const FIXED = ["8", "9", "10", "11", "12", "13", "14", "15", "16", "18", "20", "24"];
         const plugin: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-        let v = "zotero";
-        try { v = String(Zotero.Prefs.get("weavero.outlineTextSize") || "zotero"); } catch (e) {}
-        try { if (plugin && plugin._wvOutlineTextSizeNorm) v = plugin._wvOutlineTextSizeNorm(v) || "zotero"; } catch (e) {}
+        const current = () => {
+            let v = "zotero";
+            try { v = String(Zotero.Prefs.get("weavero.outlineTextSize") || "zotero"); } catch (e) {}
+            try { if (plugin && plugin._wvOutlineTextSizeNorm) v = plugin._wvOutlineTextSizeNorm(v) || "zotero"; } catch (e) {}
+            return v;
+        };
+        const v = current();
         // Current sizes in the two Zotero labels (weavero.ftl's -px messages).
         try {
             if (plugin && plugin._wvOutlineSizePx) {
@@ -554,9 +598,13 @@ import { wvStr } from "../lib/l10n";
                 }
             }
         } catch (e) {}
-        const fixed = FIXED.includes(v);
-        rg.value = fixed ? "fixed" : v;
-        ml.value = fixed ? v : "13";
+        const show = (s: string) => {
+            const fixed = FIXED.includes(s);
+            rg.value = fixed ? "fixed" : s;
+            ml.value = fixed ? s : "13";
+        };
+        show(v);
+        resyncs.push(() => show(current()));
         const write = () => {
             const mode = rg.value;
             const out = mode === "fixed" ? (FIXED.includes(ml.value) ? ml.value : "13") : (mode === "itemPane" ? "itemPane" : "zotero");
@@ -591,6 +639,7 @@ import { wvStr } from "../lib/l10n";
             };
             const say = (t: string, bad: boolean) => { msg.textContent = t; msg.classList.toggle("wv-okey-bad", !!bad); };
             show();
+            resyncs.push(show);
             input.addEventListener("focus", () => { input.value = ""; input.placeholder = wvStr("weavero-pref-outline-key-press"); say(wvStr("weavero-pref-outline-key-esc-hint"), false); });
             input.addEventListener("blur", () => { show(); if (!msg.classList.contains("wv-okey-bad")) say("", false); });
             input.addEventListener("keydown", (e: any) => {
@@ -633,6 +682,7 @@ import { wvStr } from "../lib/l10n";
         rg.addEventListener("select", show);
         rg.addEventListener("command", show);
         show();
+        resyncs.push(show);
     }
 
     /** "Build Zotero's structure data for all PDFs" (modules/sdt-build.ts,
@@ -656,15 +706,25 @@ import { wvStr } from "../lib/l10n";
         const btns: any = doc.getElementById("wv-sdt-build-btns");
         const pause: any = doc.getElementById("wv-sdt-build-pause");
         const stop: any = doc.getElementById("wv-sdt-build-stop");
+        const details = doc.getElementById("wv-sdt-build-details");
+        // "Your libraries": a heading, the status line, one line per count (the
+        // plugin's _wvSbStatsL10n names the lines to show, by key).
+        const stats = doc.getElementById("wv-sdt-stats");
+        const ROWS = ["pdfs", "built", "failed", "other", "todo", "disk", "missing", "time", "space"];
+        const rowEl: Record<string, ReturnType<typeof doc.getElementById>> = {};
+        for (const k of ROWS) rowEl[k] = doc.getElementById("wv-sdt-st-" + k);
         const prefOn = (k) => { try { return Zotero.Prefs.get("weavero." + k) === true; } catch (e) { return false; } };
         let lastStatus = "";
+        const lastRow: Record<string, string> = {};
         const sync = () => {
             const p: any = P();
             if (!p || typeof p._wvSbStatusL10n !== "function") return;
             const on = prefOn("referencesBuildStructure");
             const zotero = !!p._wvSbZoteroBuilds();
             if (cb.checked !== on) cb.checked = on;
-            wvSetBoolAttr(cb, "disabled", zotero || !!p._wvSbAsking);
+            // Off while Remove Built Data runs, as that block's own button is (the
+            // plugin's _wvSbAskOn refuses then too).
+            wvSetBoolAttr(cb, "disabled", zotero || !!p._wvSbAsking || !!p._wvSbCleaning);
             const s = p._wvSbStatusL10n();
             const key = s ? s.id + JSON.stringify(s.args || {}) : "";
             if (key !== lastStatus) {
@@ -672,7 +732,30 @@ import { wvStr } from "../lib/l10n";
                 if (s) setL10n(status, s.id, s.args || {});
                 wvSetBoolAttr(status, "hidden", !s);
             }
-            wvSetBoolAttr(btns, "hidden", !on || zotero);
+            const t = typeof p._wvSbStatsL10n === "function" ? p._wvSbStatsL10n() : null;
+            const shown: Record<string, { id: string; args: Record<string, unknown> }> = {};
+            if (t) {
+                for (const r of t.rows) shown[r.key] = r;
+                // The first count: its progress on the PDFs line.
+                if (t.counting && !s) shown.pdfs = { id: "weavero-sdt-build-status-counting", args: { done: t.counting.done, total: t.counting.total } };
+            }
+            for (const k of ROWS) {
+                const el = rowEl[k];
+                if (!el) continue;
+                const r = shown[k];
+                const rk = r ? r.id + JSON.stringify(r.args || {}) : "";
+                if (rk === lastRow[k]) continue;
+                lastRow[k] = rk;
+                if (r) setL10n(el, r.id, r.args || {});
+                wvSetBoolAttr(el, "hidden", !r);
+            }
+            wvSetBoolAttr(stats, "hidden", !s && !Object.keys(shown).length);
+            // Details… shows on or off (MJT 2026-12-04, sdtui Q4: off, its window has the
+            // counts and the lists, no run); Pause and Stop only while the option is on.
+            // None of them where Zotero builds the data itself.
+            wvSetBoolAttr(btns, "hidden", zotero);
+            wvSetBoolAttr(pause, "hidden", !on);
+            wvSetBoolAttr(stop, "hidden", !on);
             const want = prefOn("referencesBuildStructurePaused") ? "weavero-sdt-build-resume" : "weavero-sdt-build-pause";
             if (pause.getAttribute("data-l10n-id") !== want) setL10n(pause, want, {});
         };
@@ -689,18 +772,36 @@ import { wvStr } from "../lib/l10n";
         });
         pause.addEventListener("click", () => { const p: any = P(); if (p) p._wvSbSetPaused(!prefOn("referencesBuildStructurePaused")); sync(); });
         stop.addEventListener("click", () => { const p: any = P(); if (p) p._wvSbTurnOff(); sync(); });
+        if (details) details.addEventListener("click", () => { const p = P(); if (p && typeof p._wvSbDetailsOpen === "function") p._wvSbDetailsOpen(doc.defaultView); });
         const win: any = doc.defaultView;
+        // Counted once the block is in view (its section unfolded, scrolled to), as
+        // Remove Built Data measures (bindSdtClean): the count stats every PDF's folder.
+        const count = () => {
+            const p = P();
+            if (!p || typeof p._wvSbStats !== "function") return;
+            try { p._wvSbStats().then(() => { try { sync(); } catch (e) {} }, () => {}); } catch (e) { dbg("sdt stats err: " + wvPrErrText(e)); }
+        };
+        let io: { observe(target: unknown): void; disconnect(): void } | null = null;
+        try {
+            if (win && win.IntersectionObserver) {
+                io = new win.IntersectionObserver((entries) => {
+                    for (const e of entries) if (e.isIntersecting) { count(); break; }
+                }, { threshold: 0 });
+                io.observe(block);
+            }
+        } catch (e) { io = null; }
+        if (!io) count();
         let iv: any = null;
         try { iv = win.setInterval(() => { try { sync(); } catch (e) {} }, 1000); } catch (e) {}
         const unloadAt = paneUnloadTarget(doc) || win;
-        if (unloadAt) unloadAt.addEventListener("unload", () => { try { win.clearInterval(iv); } catch (e) {} }, { once: true });
+        if (unloadAt) unloadAt.addEventListener("unload", () => { try { win.clearInterval(iv); } catch (e) {} try { if (io) io.disconnect(); } catch (e) {} }, { once: true });
         sync();
         // Bound (the suite waits for it before it clicks).
         block.setAttribute("data-wv-bound", "true");
     }
 
     /** Remove Built Data (modules/sdt-build.ts, MJT 2026-11-24): the line says what
-     *  the built data takes, measured in the background when the pane opens (the
+     *  the built data takes, measured in the background once the block is in view (the
      *  plugin's _wvSbCleanMeasure: "Measuring…" meanwhile, nothing when there is
      *  none); the button asks, then removes (_wvSbCleanAsk); while that runs, its
      *  progress, then what it removed. Shown on every Zotero: without
@@ -719,7 +820,9 @@ import { wvStr } from "../lib/l10n";
         }
         const line: any = doc.getElementById("wv-sdt-clean-size");
         const result: any = doc.getElementById("wv-sdt-clean-result");
-        const last = { line: "", result: "" };
+        // Cited by paused for the free space, or its index's writes failing (safety-5).
+        const disk = doc.getElementById("wv-cb-disk-note");
+        const last = { line: "", result: "", disk: "" };
         const show = (el, s, k) => {
             const key = s ? s.id + JSON.stringify(s.args || {}) : "";
             if (key === last[k]) return;
@@ -733,6 +836,9 @@ import { wvStr } from "../lib/l10n";
             const s = p._wvSbCleanL10n();
             show(line, s.line, "line");
             show(result, s.result, "result");
+            if (disk && typeof p._wvCbDiskNoteL10n === "function") show(disk, p._wvCbDiskNoteL10n(), "disk");
+            // busy covers Build's count and warning too (_wvSbAsking), as the Build
+            // checkbox is off while this cleaning runs.
             wvSetBoolAttr(btn, "disabled", !!(s.busy || s.empty));
         };
         btn.addEventListener("click", async () => {
@@ -742,12 +848,31 @@ import { wvStr } from "../lib/l10n";
             try { await p._wvSbCleanAsk(doc.defaultView); } catch (e) { dbg("sdt clean err: " + e); }
             sync();
         });
-        try { p0._wvSbCleanMeasure().then(() => { try { sync(); } catch (e) {} }, () => {}); } catch (e) { dbg("sdt measure err: " + e); }
+        // Measured once the block is in view -- its section unfolded, scrolled to --
+        // not when the pane opens: a measure stats every attachment's folder, and
+        // the pane measured it each time Settings opened, the block folded or far
+        // below (code review 2026-12-02, upgrade-8). The button measures anyway
+        // (_wvSbCleanAsk); a measure is kept a few seconds (SB_MEASURE_FRESH_MS).
+        const measure = () => {
+            const p = P();
+            if (!p) return;
+            try { p._wvSbCleanMeasure().then(() => { try { sync(); } catch (e) {} }, () => {}); } catch (e) { dbg("sdt measure err: " + e); }
+        };
         const win: any = doc.defaultView;
+        let io: { observe(target: unknown): void; disconnect(): void } | null = null;
+        try {
+            if (win && win.IntersectionObserver) {
+                io = new win.IntersectionObserver((entries) => {
+                    for (const e of entries) if (e.isIntersecting) { measure(); break; }
+                }, { threshold: 0 });
+                io.observe(block);
+            }
+        } catch (e) { io = null; }
+        if (!io) measure();
         let iv: any = null;
         try { iv = win.setInterval(() => { try { sync(); } catch (e) {} }, 1000); } catch (e) {}
         const unloadAt = paneUnloadTarget(doc) || win;
-        if (unloadAt) unloadAt.addEventListener("unload", () => { try { win.clearInterval(iv); } catch (e) {} }, { once: true });
+        if (unloadAt) unloadAt.addEventListener("unload", () => { try { win.clearInterval(iv); } catch (e) {} try { if (io) io.disconnect(); } catch (e) {} }, { once: true });
         sync();
         // Bound (the suite waits for it before it clicks).
         block.setAttribute("data-wv-bound", "true");
@@ -794,7 +919,17 @@ import { wvStr } from "../lib/l10n";
                 ta.addEventListener("change", write);
             }
             recount(s.myNames || []);
-        }, (e) => dbg("feeds read err: " + e));
+        }, (e) => {
+            // The lists could not be read (feeds-1, 2026-12-02): the boxes stay
+            // unbound -- typing there writes nothing -- and greyed, and the status
+            // line says why. Opening Settings again reads the file again.
+            dbg("feeds read err: " + e);
+            for (const id of Object.keys(areas)) {
+                const ta = doc.getElementById(id) as (HTMLTextAreaElement & { _wvBound?: boolean }) | null;
+                if (ta && !ta._wvBound) ta.disabled = true;
+            }
+            say(wvStr("weavero-pref-feeds-failed", { error: String(e && e.message || e) }, null));
+        });
         const btn = (id, run) => {
             const b: any = doc.getElementById(id);
             if (!b || b._wvBound) return;
@@ -806,8 +941,20 @@ import { wvStr } from "../lib/l10n";
         const refill = () => P._wvFdSettingsGet().then((s) => {
             for (const id of Object.keys(areas)) { const ta: any = doc.getElementById(id); if (ta) ta.value = (s[areas[id]] || []).join("\n"); }
         });
-        btn("wv-fd-export", async () => { const p = await P._wvFdExport(); say(wvStr("weavero-pref-feeds-exported", { path: p }, null)); });
-        btn("wv-fd-export-as", async () => { const p = await P._wvFdExportAs(window); if (p) say(wvStr("weavero-pref-feeds-exported", { path: p }, null)); });
+        // A write the OS refused is said as such, with its path and reason (safety-4).
+        const notWritten = (e: unknown) => {
+            const w = e && (e as { wvFdNotWritten?: string }).wvFdNotWritten;
+            if (!w) throw e;
+            say(wvStr("weavero-pref-feeds-export-failed", { path: w, reason: (e as Error).message }, null));
+        };
+        btn("wv-fd-export", async () => {
+            try { const p = await P._wvFdExport(); say(wvStr("weavero-pref-feeds-exported", { path: p }, null)); }
+            catch (e: unknown) { notWritten(e); }
+        });
+        btn("wv-fd-export-as", async () => {
+            try { const p = await P._wvFdExportAs(window); if (p) say(wvStr("weavero-pref-feeds-exported", { path: p }, null)); }
+            catch (e: unknown) { notWritten(e); }
+        });
         btn("wv-fd-import", async () => {
             const n = await P._wvFdImportFrom(window);
             if (n === null) return;
@@ -823,6 +970,87 @@ import { wvStr } from "../lib/l10n";
      *  or an import is confirmed once (restart now / at the next start /
      *  cancel) and then waits for the next start. Every button goes through
      *  the plugin; nothing here touches a file. */
+    /** Settings -> Merging Duplicates -> Not duplicates (modules/nondup.ts): the count
+     *  of marked pairs, Import from Zoplicate… and Export… (Zoplicate's file format). */
+    function bindNonDup(doc: Document) {
+        interface NdPlugin {
+            _wvNdStats(): Promise<{ pairs: number; waiting: number }>;
+            _wvNdExportDoc(): Promise<unknown>;
+            _wvNdImportDoc(d: unknown): Promise<{ added: number; already: number; waiting: number; libsMissing: number }>;
+        }
+        interface NdPicker {
+            init(w: unknown, title: string, mode: number): void;
+            appendFilter(name: string, pat: string): void;
+            show(): Promise<number>;
+            defaultString: string; file: { path?: string } | string; modeSave: number; modeOpen: number; returnOK: number; returnReplace: number;
+        }
+        const block = doc.getElementById("wv-nd-block") as (HTMLElement & { _wvBound?: boolean }) | null;
+        if (!block || block._wvBound) return;
+        const P = (): NdPlugin | null => {
+            const W = (Zotero as unknown as { Weavero?: { plugin?: unknown } }).Weavero;
+            const p = W && W.plugin as Partial<NdPlugin> | undefined;
+            return p && typeof p._wvNdStats === "function" ? p as NdPlugin : null;
+        };
+        if (!P()) { block.hidden = true; return; }
+        block._wvBound = true;
+        const win = doc.defaultView;
+        const count = doc.getElementById("wv-nd-count");
+        const status = doc.getElementById("wv-nd-status");
+        const str = (id: string, args?: Record<string, unknown>) => wvStr(id, args || null, null);
+        const say = (t: string) => { if (status) status.textContent = t || ""; };
+        const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === "string" ? e : "?");
+        const refresh = async () => {
+            const p = P();
+            if (!p || !count) return;
+            const s = await p._wvNdStats();
+            const waiting = s.waiting ? " " + str("weavero-pref-nondup-waiting", { count: s.waiting }) : "";
+            count.textContent = str("weavero-pref-nondup-count", { count: s.pairs }) + waiting;
+        };
+        const pick = async (mode: "open" | "save"): Promise<string | null> => {
+            const CU = ChromeUtils as unknown as { importESModule(u: string): { FilePicker: new () => NdPicker } };
+            const { FilePicker } = CU.importESModule("chrome://zotero/content/modules/filePicker.mjs");
+            const fp = new FilePicker();
+            fp.init(win, str(mode === "save" ? "weavero-pref-nondup-export" : "weavero-pref-nondup-import"), mode === "save" ? fp.modeSave : fp.modeOpen);
+            fp.appendFilter("JSON", "*.json");
+            if (mode === "save") fp.defaultString = "zoplicate-nonduplicates.json";
+            const rv = await fp.show();
+            if (rv !== fp.returnOK && rv !== fp.returnReplace) return null;
+            const f = fp.file;
+            return typeof f === "string" ? f : (f && f.path) || null;
+        };
+        const run = (id: string, fn: () => Promise<void>) => {
+            const b = doc.getElementById(id);
+            if (!b) return;
+            b.addEventListener("click", () => {
+                fn().catch((e: unknown) => { dbg("nondup " + id + " err: " + errText(e)); say(errText(e)); });
+            });
+        };
+        run("wv-nd-export", async () => {
+            const p = P();
+            if (!p) return;
+            const path = await pick("save");
+            if (!path) return;
+            const docOut = await p._wvNdExportDoc();
+            await IOUtils.writeUTF8(path, JSON.stringify(docOut, null, 2));
+            say(str("weavero-pref-backups-exported", { path }));
+        });
+        run("wv-nd-import", async () => {
+            const p = P();
+            if (!p) return;
+            const path = await pick("open");
+            if (!path) return;
+            let parsed: unknown = null;
+            try { parsed = JSON.parse(await IOUtils.readUTF8(path)); }
+            catch (e) { say(str("weavero-pref-nondup-import-failed")); return; }
+            let r: { added: number; already: number; waiting: number; libsMissing: number };
+            try { r = await p._wvNdImportDoc(parsed); }
+            catch (e) { say(str("weavero-pref-nondup-import-failed")); return; }
+            say(str("weavero-pref-nondup-imported", { added: r.added, already: r.already, waiting: r.waiting, missing: r.libsMissing }));
+            await refresh();
+        });
+        refresh().catch((e: unknown) => dbg("nondup count err: " + errText(e)));
+    }
+
     function bindBackups(doc) {
         const block: any = doc.getElementById("wv-bk-block");
         if (!block || block._wvBound) return;
@@ -1004,6 +1232,51 @@ import { wvStr } from "../lib/l10n";
         refresh().catch((e) => dbg("backups status err: " + e)).then(() => block.setAttribute("data-wv-bound", "true"));
     }
 
+    /** Settings -> Backups -> Reset All Settings to Default… and Restore Settings
+     *  from a Saved Copy… (modules/prefs-reset.ts, MJT 2026-12-03). Each button
+     *  goes through the plugin, which asks (Zotero's confirm dialog), saves the
+     *  current settings to the backups folder, then resets or restores; the line
+     *  under the buttons says what it did. The controls this script binds by hand
+     *  are read again after (resyncAll); Zotero's `preference=` ones follow by
+     *  themselves. */
+    function bindPrefsReset(doc) {
+        const block = doc.getElementById("wv-pr-block");
+        if (!block || block._wvBound) return;
+        const p0 = wvLivePlugin();
+        if (!p0 || typeof p0._wvPrResetAsk !== "function") {
+            block.style.setProperty("display", "none", "important");
+            return;
+        }
+        block._wvBound = true;
+        const status = doc.getElementById("wv-pr-status");
+        const btns = [doc.getElementById("wv-pr-reset"), doc.getElementById("wv-pr-restore")];
+        const run = (btn, ask: string) => {
+            if (!btn) return;
+            btn.addEventListener("click", async () => {
+                const p = wvLivePlugin();
+                if (!p) return;
+                for (const b of btns) if (b) b.disabled = true;
+                try {
+                    const rep = await p[ask](doc.defaultView);
+                    const t = p._wvPrStatusText(rep);
+                    if (t != null) status.textContent = t;
+                }
+                catch (e) {
+                    dbg("prefs reset " + ask + " err: " + wvPrErrText(e));
+                    status.textContent = wvStr("weavero-pref-backups-failed", { error: wvPrErrText(e) }, null);
+                }
+                finally {
+                    for (const b of btns) if (b) b.disabled = false;
+                    resyncAll();
+                }
+            });
+        };
+        run(btns[0], "_wvPrResetAsk");
+        run(btns[1], "_wvPrRestoreAsk");
+        // Bound (the suite waits for it before it clicks).
+        block.setAttribute("data-wv-bound", "true");
+    }
+
     /** Settings -> Extras -> Collections: the collections funnel's default, the libraries
      *  it leaves out (a line the plugin words, coll-funnel.ts _wvCfDefaultLibsText) and their
      *  Reset. Redrawn while the pane is open whenever the default changes (the funnel's Use as
@@ -1037,6 +1310,32 @@ import { wvStr } from "../lib/l10n";
         }
     }
 
+    /** The boxes of the prefs table's `choice` rows (the Feeds tab): Zotero's own binding
+     *  shows the pref, whose default branch holds the choice or the layout's default, and
+     *  writes it; a tick or an untick is also the user's choice, stored apart
+     *  (prefs-table.ts _wvPrefChoiceSet) so a restart in any layout keeps it. On `command`,
+     *  not Zotero's `synctopreference`: either order with Zotero's own write ends the same,
+     *  and `command` is there on every Zotero. */
+    function bindPrefChoices(doc) {
+        // The live plugin at the click (lib/live.ts), never the one of the pane's load.
+        const P = (): WvPrefChoiceHost | null => wvLivePlugin();
+        const p = P();
+        if (!p || typeof p._wvPrefsTable !== "function") return;
+        const table = p._wvPrefsTable();
+        for (const key of Object.keys(table)) {
+            if (!table[key] || !table[key].choice) continue;
+            const cb: WvChoiceBox | null = doc.querySelector('checkbox[preference="extensions.zotero.weavero.' + key + '"]');
+            if (!cb || cb._wvChoiceBound) continue;
+            cb._wvChoiceBound = true;
+            cb.addEventListener("command", () => {
+                try { const q = P(); if (q && typeof q._wvPrefChoiceSet === "function") q._wvPrefChoiceSet(key, !!cb.checked); }
+                catch (e) { dbg("pref choice err: " + ((e as Error | null)?.message ?? "?")); }
+            });
+            // Bound (the suite waits for it before it clicks).
+            cb.setAttribute("data-wv-choice-bound", "true");
+        }
+    }
+
     function bindAll(doc) {
         try { bindMode(doc.getElementById("wv-mode")); } catch (e) { dbg("bindMode err: " + e); }
         try { bindSplit(doc.getElementById("wv-ctrlsplit")); } catch (e) { dbg("bindSplit err: " + e); }
@@ -1053,6 +1352,7 @@ import { wvStr } from "../lib/l10n";
         try { bindOutlineKeys(doc); } catch (e) { dbg("bindOutlineKeys err: " + e); }
         try { bindIntInput(doc.getElementById("wv-coll-sticky-max"), "weavero.collectionsStickyMax", 1, 10, 7, doc.getElementById("wv-coll-sticky-unit")); } catch (e) { dbg("bindCollStickyMax err: " + e); }
         try { bindCollFunnelLibs(doc); } catch (e) { dbg("bindCollFunnelLibs err: " + e); }
+        try { bindPrefChoices(doc); } catch (e) { dbg("bindPrefChoices err: " + ((e as Error | null)?.message ?? "?")); }
         try { bindCharRadio(doc.getElementById("wv-title-lines"), "weavero.titleLinesMode", ["off", "fixed", "adaptive"], "off"); } catch (e) { dbg("bindTitleLines err: " + e); }
         try { bindIntInput(doc.getElementById("wv-title-lines-count"), "weavero.titleLinesCount", 2, 10, 2, doc.getElementById("wv-title-lines-unit")); } catch (e) { dbg("bindTitleLinesCount err: " + e); }
         try { bindTitleLinesLead(doc); } catch (e) { dbg("bindTitleLinesLead err: " + e); }
@@ -1071,6 +1371,8 @@ import { wvStr } from "../lib/l10n";
         try { bindFeeds(doc); } catch (e) { dbg("bindFeeds err: " + e); }
         try { bindIntInput(doc.getElementById("wv-bk-keep"), "weavero.backup.keepDaily", 1, 60, 7, doc.getElementById("wv-bk-keep-unit")); } catch (e) { dbg("bindBkKeep err: " + e); }
         try { bindBackups(doc); } catch (e) { dbg("bindBackups err: " + e); }
+        try { bindNonDup(doc); } catch (e) { dbg("bindNonDup err: " + (e instanceof Error ? e.message : "?")); }
+        try { bindPrefsReset(doc); } catch (e) { dbg("bindPrefsReset err: " + wvPrErrText(e)); }
     }
 
     /** Zotero runs pane scripts BEFORE appending the pane fragment, so our

@@ -412,6 +412,134 @@ export function wvLtLayout(graph: WvLtGraph, focus: string, opts: WvLtOpts): WvL
     return { nodes, edges, minX, minY, maxX, maxY };
 }
 
+// ---- the "Suggested links" pictures ----------------------------------------------
+//
+// One small picture per researcher on the Suggested links screen (MJT
+// 2026-12-02: "Make the suggested links into a more intuitive graphical
+// design"; modules/people.ts _wvPeopleRenderQueue): the people a source
+// suggested as mentors in rows ABOVE the researcher, the suggested trainees in
+// rows BELOW, the peers (same lab, linked to) beside. The tree's own cards and
+// edges; what differs from wvLtLayout is the width: a picture lives in a column
+// of a given width, so a row holds what fits and the rest wraps -- one
+// generation may take several rows.
+
+/** Where a card stands: a mentor above the researcher, a trainee below, a
+ *  peer (neither) beside. */
+export type WvSlBand = "up" | "side" | "down";
+
+export interface WvSlOpts {
+    /** The room the picture has (px). */
+    width: number;
+    /** A card's width, and the least it shrinks to in a room narrower than one card. */
+    w: number;
+    minW: number;
+    h: number;
+    gx: number;
+    gy: number;
+    /** The margin kept free at each side of the cards; the left one holds the
+     *  rail the wrapped rows hang on. */
+    rail: number;
+    /** At most this many cards in a row, however wide the room. */
+    maxCols: number;
+    /** Room kept over the first row when it is the researcher's own and holds
+     *  peers: their labels are written above them. */
+    label: number;
+}
+
+export interface WvSlCard {
+    key: string;
+    band: WvSlBand | "self";
+    /** The row, from the top. */
+    row: number;
+    /** Top-left corner. */
+    x: number;
+    y: number;
+}
+
+export interface WvSlEdge {
+    /** The card the edge joins to the researcher. */
+    key: string;
+    band: WvSlBand;
+    /** The path, mentor to trainee as the tree draws it (M, V and H steps). */
+    d: string;
+    /** Where its label starts (its baseline). */
+    lx: number;
+    ly: number;
+    /** "direct": a row next to the researcher's, the tree's bus; "rail": a
+     *  further row, by the margin; "beside": a peer in the researcher's row. */
+    via: "direct" | "rail" | "beside";
+}
+
+export interface WvSlLayout {
+    cols: number;
+    /** The cards' width (opts.w, less in a narrow room). */
+    w: number;
+    /** The picture's size: the room, or the floor a narrower room cannot go under. */
+    width: number;
+    height: number;
+    cards: WvSlCard[];
+    edges: WvSlEdge[];
+}
+
+/** One researcher (`self`) and the cards around them, in the order given per
+ *  side. Rows are centred on one axis, so the researchers of every picture of
+ *  a column stand under each other. An edge above or below never runs through
+ *  a card: a row next to the researcher joins by the bus between the two rows;
+ *  a further row runs its bus to the rail in the left margin, which no card
+ *  enters. The one exception: a peer beside the researcher joins by a straight
+ *  line from the researcher's end, which runs BEHIND the peers before it (the
+ *  cards paint over it; review 2026-12-02 -- drawn, the piece between two peers
+ *  reads as a link between them; a short bus above the row is the way out). */
+export function wvLtSuggestLayout(self: string, cards: Array<{ key: string; band: WvSlBand }>, opts: WvSlOpts): WvSlLayout {
+    const rail = Math.max(0, opts.rail), gx = Math.max(0, opts.gx), gy = Math.max(0, opts.gy), h = opts.h;
+    const room = Math.max(0, Math.floor(opts.width));
+    const w = Math.max(Math.min(opts.w, opts.minW), Math.min(opts.w, room - 2 * rail));
+    const width = Math.max(room, w + 2 * rail);
+    const cap = opts.maxCols > 0 ? Math.floor(opts.maxCols) : Infinity;
+    const cols = Math.max(1, Math.min(cap, Math.floor((width - 2 * rail + gx) / (w + gx))));
+    const of = (band: WvSlBand) => (cards || []).filter((c) => c && c.band === band).map((c) => c.key);
+    const chunk = (keys: string[], band: WvSlBand) => {
+        const out: Array<{ band: WvSlBand | "self"; keys: string[] }> = [];
+        for (let i = 0; i < keys.length; i += cols) out.push({ band, keys: keys.slice(i, i + cols) });
+        return out;
+    };
+    const side = of("side");
+    const beside = side.slice(0, cols - 1);
+    const rows = [...chunk(of("up"), "up"), { band: "self" as const, keys: [self, ...beside] }, ...chunk(side.slice(cols - 1), "side"), ...chunk(of("down"), "down")];
+    const selfRow = rows.findIndex((r) => r.band === "self");
+    const top = selfRow === 0 && beside.length ? Math.max(0, opts.label) : 0;
+    const placed: WvSlCard[] = [];
+    rows.forEach((r, i) => {
+        const x0 = Math.round((width - (r.keys.length * w + (r.keys.length - 1) * gx)) / 2);
+        r.keys.forEach((key, j) => {
+            const band = r.band !== "self" ? r.band : j === 0 ? "self" : "side";
+            placed.push({ key, band, row: i, x: x0 + j * (w + gx), y: top + i * (h + gy) });
+        });
+    });
+    const me = placed[placed.findIndex((c) => c.band === "self")];
+    const fx = me.x + w / 2, fTop = me.y, fBot = me.y + h, railX = rail / 2;
+    const edges: WvSlEdge[] = [];
+    for (const c of placed) {
+        if (c.band === "self") continue;
+        const cx = c.x + w / 2;
+        const next = Math.abs(c.row - selfRow) === 1;
+        if (c.row === selfRow) {
+            edges.push({ key: c.key, band: c.band, via: "beside", d: "M" + (me.x + w) + " " + (me.y + h / 2) + " H" + c.x, lx: c.x + 5, ly: c.y - 6 });
+        }
+        else if (c.row < selfRow) {
+            const d = next ? "M" + cx + " " + (c.y + h) + " V" + (fTop - gy / 2) + " H" + fx + " V" + fTop
+                : "M" + cx + " " + (c.y + h) + " V" + (c.y + h + gy / 2) + " H" + railX + " V" + (fTop - gy / 2) + " H" + fx + " V" + fTop;
+            edges.push({ key: c.key, band: c.band, via: next ? "direct" : "rail", d, lx: cx + 5, ly: c.y + h + 13 });
+        }
+        else {
+            const d = next ? "M" + fx + " " + fBot + " V" + (c.y - gy / 2) + " H" + cx + " V" + c.y
+                : "M" + fx + " " + fBot + " V" + (fBot + gy / 2) + " H" + railX + " V" + (c.y - gy / 2) + " H" + cx + " V" + c.y;
+            edges.push({ key: c.key, band: c.band, via: next ? "direct" : "rail", d, lx: cx + 5, ly: c.y - 6 });
+        }
+    }
+    return { cols, w, width, height: top + rows.length * h + (rows.length - 1) * gy, cards: placed, edges };
+}
+
 /** A tree's history of focus cards (Back / Forward / Home). */
 export interface WvLtHistory { list: string[]; at: number }
 

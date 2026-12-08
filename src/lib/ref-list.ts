@@ -44,6 +44,8 @@
 // "6 V. Bertola"): `label`, and the text starting with it.
 
 import { ocrYearsRead, wvRefVolPages } from "./ref-match";
+import { wvRefCites } from "./ref-cites";
+import type { WvRefCite } from "./ref-cites";
 
 /** One entry: its text and its boxes, [page, x1, y1, x2, y2]; `label` the
  *  number as the paper prints it ("[12]", "12.", "(12)", "12") when its list
@@ -58,6 +60,9 @@ export interface WvRefEntry {
      *  structure/link.js + apply-refs.js: a run's `target.url`); a doi.org
      *  one first. Absent when it has none. */
     url?: string;
+    /** Where the paper cites it (lib/ref-cites.ts, from Zotero's `backRefs` on its blocks),
+     *  in document order; only with `opts.cites`, absent when there is none. */
+    cites?: WvRefCite[];
 }
 
 /** An entry as read, with where it sits in the document (the first and last
@@ -67,6 +72,9 @@ interface Ent extends WvRefEntry {
     end: number;
     /** The numbered run it was read in (wvRefListDetect). */
     run?: number;
+    /** An author-year entry that starts only once its OCR-spaced year is read (ayYearFix): Zotero reads
+     *  no such year, so its not being flagged says nothing (completed). */
+    spaced?: boolean;
     /** Its blocks, in the order its text was read from them (a split needs
      *  their text maps: boxesFrom). */
     blocks?: any[];
@@ -123,6 +131,20 @@ const TITLES_TIGHT = new Set([...TITLES].map((t) => t.replace(/[\s-]+/g, "")));
 
 function fold(s: string): string {
     return String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** Keep at most `max` of the reference lists in `m` (attachment id -> list,
+ *  oldest first): the oldest go first, but never the list of a PDF open in a
+ *  reader (`open`), tab or window -- that one may be held past the limit. By
+ *  insertion order alone, a PDF left open in a reader window lost its list
+ *  after 30 other papers were browsed in the library, and a grey-ring click
+ *  there found no rows and did nothing (review 2026-12-02, refs-ui-9). */
+export function wvRefListsTrim<V>(m: Map<number, V>, max: number, open: ReadonlySet<number>): void {
+    if (m.size <= max) return;
+    for (const k of Array.from(m.keys())) {
+        if (m.size <= max) break;
+        if (!open.has(k)) m.delete(k);
+    }
 }
 
 /** Is `text` a reference-list title: "References", "7 References",
@@ -253,12 +275,16 @@ function orderOf(s: any): Map<any, number> {
     return m;
 }
 
-function strip(es: Ent[]): WvRefEntry[] {
-    return es.map((e) => {
+/** `es` as handed out; with `s` (opts.cites), each with its places (lib/ref-cites.ts) from
+ *  the `backRefs` of its blocks -- the blocks themselves are not kept. */
+function strip(es: Ent[], s?: unknown): WvRefEntry[] {
+    const cites = s ? wvRefCites(s, es.map((e) => (e.blocks || []).flatMap((b) => Array.isArray(b && b.backRefs) ? b.backRefs : [])), es.map((e) => e.label), es.map((e) => e.text)) : null;
+    return es.map((e, i) => {
         const o: WvRefEntry = { text: e.text, rects: e.rects };
         if (e.label) o.label = e.label;
         const u = e.blocks ? linkOf(e.blocks, e.text) : "";
         if (u) o.url = u;
+        if (cites && cites[i].length) o.cites = cites[i];
         return o;
     });
 }
@@ -291,36 +317,148 @@ function nodeAt(s: any, ref: any): any {
     return n;
 }
 
+/** What OCR left of a numbered entry's label at the start of a block: digits, or one or two of
+ *  the lower-case letters OCR reads for digits ("26" read "og"; "o9", "2s"), then a space. Never
+ *  a word: "in Smith, J. A., and Brown, B., eds., ..." goes on a book chapter (the refs1202
+ *  review, round 2: any two characters that were no capital took "in", "by", "ed"). */
+const CONT_LEAD = /^\s*(?:\d{1,3}|[\dogqszlb]{1,2})\s/u;
+/** Editors or a translator after the part's authors, before any title: "Smith, J. A., and Brown,
+ *  B., eds., ...", "Irvine, T. F., and Hartnett, J. P., editors, ...", "Drew, T. B., translator". */
+const CONT_EDITORS = /,\s*\(?(?:eds?\.|editors?|edited|translators?|transl?\.|translated)\)?[,\s]/;
+/** An entry that already lists several works under its number, the next after a semicolon:
+ *  "39. Liu, K. S., ... (1974); Saville, G. J. chem. Soc. ..." (Rowlinson & Widom 1982, p.198). */
+const MULTI_WORK = /;\s*(?:O['’]|Mc)?\p{Lu}\p{Ll}[\p{L}'’-]+,\s?\p{Lu}\./u;
+/** An author as a numbered list's entry starts: a surname, its comma, initials, then a comma or
+ *  "and" -- "Stock, B. J., ...", "Goodling, J. S., and Irey, R. K., ...". */
+const CONT_AUTHOR = /^(?:O['’]|Mc)?\p{Lu}\p{Ll}[\p{L}'’-]+,\s?\p{Lu}\.(?:\s?-?\p{Lu}\.){0,3}(?=,|\s(?:and|&)\s)/u;
+
+/** Does `part`, a block Zotero linked as the continuation (`nextPart`) of the entry read so far
+ *  (`head`), start an entry of its own? (2026-12-02, MJT "Still some missing", Baumeister & Simon
+ *  1973, J. Heat Transfer, a scan: Zotero's layout linked "og Stock, B. J., ..." -- entry 26,
+ *  its label OCR'd "og", at the top of the next page -- to entry 25, and "Goodling, J. S., and
+ *  Irey, R. K., ..." -- entry 30, its "30" put inside 29's line -- to entry 29: both lost.) Only
+ *  in a numbered list, after an entry that is complete -- a year, then a full stop at its end --
+ *  and when the part starts with a surname, its comma and initials (after OCR's label, CONT_LEAD):
+ *  a real continuation -- an author list broken across a page ("25 Kautzky, D. E., and" |
+ *  "Westwater, J. W., ...") -- follows an entry that has not ended. And only where the part's
+ *  label shows (the refs1202 review, round 3: a book's editors or a translator named after the
+ *  break, "25 Jones, ..., Vol. 4, 1967." | "Irvine, T. F., and Hartnett, J. P., editors, ...",
+ *  split one entry in two): OCR's label before it (CONT_LEAD), the next number printed inside
+ *  the entry before (ownLabel), or an entry before that lists several works already (MULTI_WORK:
+ *  the part is one more of them). The refs1202 review, round 4 (a discussion's authors after the
+ *  break, "25 Jones, ..., \"Boiling of Water at 26 Atmospheres,\" ... 1958." | "Rohsenow, W. M., and
+ *  Westwater, J. W., discussion, pp. 1-5.", came out as a second 26 beside the real one): the part,
+ *  with the parts after it (`rest`), holds a year of its own, as an entry does; and a part that would
+ *  be written with the next number never is when the entries that follow carry it already
+ *  (`nextTaken`). */
+function ownStart(head: string, part: string, rest: string, nextTaken: (n: number) => boolean): boolean {
+    const l = wvRefListLabel(head);
+    if (!l || !YEAR_RX.test(head) || !/\.\s*$/.test(head)) return false;
+    const lead = part.match(CONT_LEAD);
+    if (!lead && !nextInside(l) && !MULTI_WORK.test(head)) return false;
+    // Digits before the part's authors are its label only when they are the next number (fix round
+    // 1: "... 1958, pp." | "12 Smith, A. B., and Brown, C., discussion 1959, p. 14.").
+    if (lead && /^\s*\d+\s$/.test(lead[0]) && Number(lead[0]) !== l.n + 1) return false;
+    if (!YEAR_RX.test(rest)) return false;
+    if ((lead ? !/^\s*\d+\s$/.test(lead[0]) : nextInside(l)) && nextTaken(l.n + 1)) return false;
+    const t = part.replace(CONT_LEAD, "");
+    if (!CONT_AUTHOR.test(t)) return false;
+    const authors = t.slice(0, Math.min(120, ...[t.search(/["“]/)].filter((k) => k >= 0)));
+    return !CONT_EDITORS.test(authors);
+}
+
+/** Is the label after `l`'s printed inside its entry, before a capital ("... plenum: 30 New York,
+ *  ...", Baumeister & Simon's 30) -- never inside a quoted title ("Boiling of Water at 26
+ *  Atmospheres", the refs1202 review, round 4)? */
+function nextInside(l: WvRefLabel): boolean {
+    const bare = l.rest.replace(/["“][^"“”]*["”]/g, " ");
+    return new RegExp("\\s" + (l.n + 1) + "\\s(?=\\p{Lu})", "u").test(bare);
+}
+
+/** The label a part ownStart split off is written with, before its text (the refs1202 review,
+ *  round 2: the second work under one number lost its number, as compounds() writes it on each
+ *  part): the next number when the part's own label is there as OCR read it (CONT_LEAD's letters,
+ *  "og" for 26) or printed inside the entry before ("... plenum: 30 New York, ...", Baumeister &
+ *  Simon's 30) -- else the entry before's number, one more work under it (MULTI_WORK: "39. Liu,
+ *  ...; Lane, ..." | "Streett, W. B. and ..."). "" when the part's digits are its label already. */
+function ownLabel(head: string, part: string): string {
+    const l = wvRefListLabel(head);
+    if (!l) return "";
+    const lead = part.match(CONT_LEAD);
+    if (lead && /^\s*\d+\s$/.test(lead[0])) return "";
+    if (lead || nextInside(l)) return l.label.replace(String(l.n), String(l.n + 1));
+    return l.label;
+}
+
 /** The blocks Zotero flagged `reference: true`, in document order, its
  *  front-matter lines and paragraphs of prose left out. */
 function flaggedIn(s: any, order: Map<any, number>): Ent[] {
     const out: Ent[] = [];
     if (!s || !Array.isArray(s.content)) return out;
+    // Every entry's first block Zotero flagged, in document order.
+    const heads: unknown[] = [];
+    const walk: unknown[] = s.content.slice().reverse();
+    while (walk.length) {
+        const n = walk.pop() as { text?: unknown; reference?: unknown; previousPart?: unknown; content?: unknown[] } | null;
+        if (!n || typeof n !== "object" || typeof n.text === "string") continue;
+        if (n.reference) {
+            if (!Array.isArray(n.previousPart)) heads.push(n);
+            continue;
+        }
+        if (Array.isArray(n.content)) for (let i = n.content.length - 1; i >= 0; i--) walk.push(n.content[i]);
+    }
     const stack: any[] = s.content.slice().reverse();
     while (stack.length) {
         const n = stack.pop();
         if (!n || typeof n !== "object" || typeof n.text === "string") continue;
         if (n.reference) {
             if (!Array.isArray(n.previousPart)) {
-                let text = textOf(n);
-                const rects = rectsOf(n);
-                const blocks = [n];
-                const k0 = order.get(n);
-                const at = k0 === undefined ? -1 : k0;
-                let end = at;
+                const chain = [n];
                 let next = n.nextPart;
                 for (let g = 0; Array.isArray(next) && g < 5; g++) {
                     const p = nodeAt(s, next);
                     if (!p) break;
-                    text += " " + textOf(p);
-                    rects.push(...rectsOf(p));
-                    blocks.push(p);
-                    const kp = order.get(p);
-                    if (kp !== undefined && kp > end) end = kp;
+                    chain.push(p);
                     next = p.nextPart;
                 }
-                text = clean(text);
-                if (!wvRefListIsFrontMatter(text) && !isProse(text)) out.push({ text, rects, at, end, blocks });
+                // A part that starts an entry of its own begins a new one (ownStart), written with
+                // its label (ownLabel): OCR's letters for it left out, digits kept.
+                let parts: typeof chain = [];
+                let label = "";
+                const textOfParts = () => {
+                    const texts = parts.map((b) => textOf(b));
+                    if (parts[0] !== n) texts[0] = texts[0].replace(CONT_LEAD, (l: string) => (/^\s*\d/.test(l) ? l : ""));
+                    return clean((label ? label + " " : "") + texts.join(" "));
+                };
+                const flush = () => {
+                    if (!parts.length) return;
+                    const text = textOfParts();
+                    const blocks = parts;
+                    parts = [];
+                    label = "";
+                    const rects = blocks.flatMap((b) => rectsOf(b));
+                    const ks = blocks.map((b) => order.get(b)).filter((k): k is number => k !== undefined);
+                    const k0 = order.get(blocks[0]);
+                    const at = k0 === undefined ? -1 : k0;
+                    const end = ks.length ? Math.max(at, ...ks) : at;
+                    if (!wvRefListIsFrontMatter(text) && !isProse(text)) out.push({ text, rects, at, end, blocks });
+                };
+                // The numbers the next few entries Zotero flagged carry (ownStart's nextTaken).
+                const nextTaken = (num: number) => {
+                    const k = heads.indexOf(n);
+                    return heads.slice(k + 1, k + 4).some((h) => { const hl = wvRefListLabel(clean(textOf(h))); return !!hl && hl.n === num; });
+                };
+                for (let i = 0; i < chain.length; i++) {
+                    const p = chain[i];
+                    const head = parts.length ? textOfParts() : "";
+                    if (head && ownStart(head, clean(textOf(p)), clean(chain.slice(i).map((b) => textOf(b)).join(" ")), nextTaken)) {
+                        const next = ownLabel(head, clean(textOf(p)));
+                        flush();
+                        label = next;
+                    }
+                    parts.push(p);
+                }
+                flush();
             }
             continue;
         }
@@ -355,7 +493,8 @@ interface Run {
 /** A numbered reference list Zotero did not flag (see the head of this
  *  file), in document order; [] when there is none. */
 export function wvRefListDetect(s: any): WvRefEntry[] {
-    return strip(labelled(detectIn(s, orderOf(s))));
+    const order = orderOf(s);
+    return strip(labelled(detectIn(s, order), order));
 }
 
 /** A label OCR misread, under a references heading (1.2.1-refsacc.1): a
@@ -595,16 +734,36 @@ function detectIn(s: any, order: Map<any, number>): Ent[] {
     return done;
 }
 
+/** An author-year entry's year, right after the authors' initials, that an old scan's OCR spaced
+ *  apart, then its full stop (2026-12-02, MJT "Still many references missed here", Prosperetti &
+ *  Oguz 1993, Annu. Rev. Fluid Mech., a scan: "Batchelor, G. K. 1 967. An Introduction ...",
+ *  "Guo, Y. P., Ffowcs Williams, J. E. 1 99 1 . A theoretical ...", "Mallock, A. 1 9 1 9.
+ *  Sounds ...", "Harlow, F . H . , Shannon, J . P . 1 967a. Dis tortion ..."; read as no year,
+ *  such an entry started none: it was joined to the entry before, or lost before the first). */
+const AY_SPACED_YEAR = /(?<=\p{Lu}\s?\.\s?)((?:1\s?[6-9]|2\s?0)\s?\d\s?\d)(?=[a-z]?\s?\.(?:\s|$))/u;
+
+/** `t` with AY_SPACED_YEAR's year, in its first 200 characters, written as printed ("1967"). */
+function ayYearFix(t: string): string {
+    const m = t.slice(0, 200).match(AY_SPACED_YEAR);
+    if (!m || !/\s/.test(m[1])) return t;
+    return t.slice(0, m.index!) + m[1].replace(/\s+/g, "") + t.slice(m.index! + m[1].length);
+}
+
+/** A surname with one capital inside ("McLeish", "MacKay", "O'Brien", "DeBoer"), a comma, initials. */
+const INNER_CAPITAL = /^\p{Lu}[\p{Ll}'’]{1,4}\p{Lu}\p{Ll}[\p{Ll}'’-]*,\s*\p{Lu}\./u;
+
 /** Does `text` start an author-year entry: a surname and initials, then a
  *  year within its first 200 characters? "Acrivos, A., and T. S. Lo, 1978,
  *  J. Fluid Mech. ..." (Rev. Mod. Phys.), "de Bruijn, R. A., 1993", "Eggers J,
  *  Villermaux E (2008) ...", an old JFM scan's small capitals as OCR'd:
  *  "CRAPPER,G. D. 1957 ...", "LONGUET-HIQGINMS., S. 1983 ...". Not a
  *  number first (a numbered list is read otherwise), not "In SI units ..."
- *  (two capitals need a comma after them). */
-function ayStart(text: string): boolean {
+ *  (two capitals need a comma after them). `plainYear`: a year printed as one number only, as Zotero
+ *  reads one (not ayYearFix's). */
+function ayStart(text: string, plainYear = false): boolean {
     // Composed (1.2.1-refsacc.1): "C" + a combining cedilla is "Ç" ("ÇELIK, B. 2011").
-    const t = String(text || "").normalize("NFC").replace(/^[\s*•·]+/u, "");
+    const t0 = String(text || "").normalize("NFC").replace(/^[\s*•·]+/u, "");
+    const t = plainYear ? t0 : ayYearFix(t0);
     const y = t.slice(0, 200).search(YEAR_RX);
     if (y < 0 || /^\d/.test(t)) return false;
     // A CJK name first (1.2.1-citd.1): "龙花楼, 屠爽爽. 2017. 论乡村重构[J]", "中谷 友樹（2011）．
@@ -616,7 +775,13 @@ function ayStart(text: string): boolean {
     // "Bauer, Laurie et Peter Trudgill (dir.) (1998), Language Myths".
     if (/^\p{Lu}[\p{Ll}'’-]+(?:[\s-]\p{Lu}[\p{Ll}'’-]+){0,2},\s+\p{Lu}[\p{Ll}'’-]+(?:[\s-]\p{Lu}[\p{Ll}'’.-]*){0,3}(?:\s+(?:et|and|und|e|y|&)\s+\p{Lu}[\p{Ll}'’-]+(?:\s+\p{Lu}[\p{Ll}'’-]+){0,2})?\s*(?:\((?:dir|éd|ed|eds|coord|Hrsg|a cura di)\.?\)\s*)?\(\s*(?:1[6-9]|20)\d\d[a-z]?\s*\)/u.test(t)) return true;
     if (/^\p{Lu}[\p{Lu}'’-]{2,}(?=[\s,.;&\d])/u.test(t)) return true;
-    return /^(?:(?:van|von|de|der|den|del|della|di|du|da|le|la|ter|dos|das|el|al)\s+){0,3}\p{Lu}[\p{Ll}'’-]+(?:[\s-]\p{Lu}[\p{Ll}'’-]+){0,2}(?:,?\s+\p{Lu}\.|,\s*\p{Lu}{1,3}(?=[\s,.;:])|\s+\p{Lu}{1,3},)/u.test(t);
+    // A surname with a capital inside (refs1202 fix round 1, 2026-12-02; Leibovich 1983, Annu. Rev. Fluid
+    // Mech.: "McLeish, W. 1968. On the mechanisms ...", "O'Brien, J. J. 1971. ..."), its initials, and a
+    // title after the year -- never a publisher that ends a wrapped line ("McGraw-Hill, N. Y. 1965.").
+    if (INNER_CAPITAL.test(t) && (t.slice(y + 4).match(/\p{L}/gu) || []).length >= 8) return true;
+    // OCR's "1." for a first initial I. before another initial (2026-12-02, Prosperetti & Oguz 1993:
+    // "Heindsmann, 1. E., Smith, R. H., Arneson, A. D. 1 955. Effect of rain ...").
+    return /^(?:(?:van|von|de|der|den|del|della|di|du|da|le|la|ter|dos|das|el|al)\s+){0,3}\p{Lu}[\p{Ll}'’-]+(?:[\s-]\p{Lu}[\p{Ll}'’-]+){0,2}(?:,?\s+\p{Lu}\.|,\s*\p{Lu}{1,3}(?=[\s,.;:])|\s+\p{Lu}{1,3},|,\s+1\.\s?\p{Lu}\.)/u.test(t);
 }
 
 /** An author-year reference list Zotero did not flag (1.2.1-refs.8, the
@@ -644,10 +809,15 @@ function authorYearIn(s: any, order: Map<any, number>, cut: number): Ent[] {
         runs++;
         for (const e of r) {
             if (done.length >= MAX_ENTRIES) break;
-            done.push({ text: clean(e.text), rects: e.rects, at: e.at, end: e.end, run: 100000 + runs, blocks: e.blocks });
+            done.push({ text: clean(e.text), rects: e.rects, at: e.at, end: e.end, run: 100000 + runs, blocks: e.blocks, spaced: e.spaced });
         }
     };
-    const begin = (it: any, para: boolean, text?: string) => { cur!.push({ text: text || textOf(it), rects: rectsOf(it), at: ord(it), end: ord(it), blocks: [it], cont: 0, para }); };
+    // An OCR-spaced year written as printed (ayYearFix), so that the list's share of years and
+    // the matcher read it.
+    const begin = (it: any, para: boolean, text?: string) => {
+        const t = text || textOf(it);
+        cur!.push({ text: ayYearFix(t), rects: rectsOf(it), at: ord(it), end: ord(it), blocks: [it], cont: 0, para, spaced: ayYearFix(t) !== t && !ayStart(t, true) });
+    };
     // "The same authors, another year" (1.2.1-refsacc.1): ". 1991b, ApJ, 371,
     // L73" or "———, 1991" after "Iglesias, C. A., & Rogers, F. J. 1991a, ApJ,
     // 371, 408" -- an entry of its own, the authors before written in.
@@ -775,12 +945,16 @@ function completed(s: any, order: Map<any, number>, flagged: Ent[], cut: number)
     // Run by run: one that holds flagged entries (at least 2, and 30 % of
     // its own) is this list; another one (a previous article's list on page 1
     // of an old Science or Nature PDF: the 2026-11-20 survey) is not added.
+    // An unflagged entry with an OCR-spaced year counts for nothing in that share: Zotero reads no
+    // such year, so it could not have flagged it (refs1202 fix round 1, 2026-12-02: Stone 1994, Annu. Rev. Fluid
+    // Mech., 11 flagged of 22 became 15 of 64, and the run with its entries was dropped).
     const take = new Set<number>();
     const per = new Map<number, { n: number; inside: number }>();
     for (const e of all) {
         const p = per.get(e.run!) || { n: 0, inside: 0 };
-        p.n++;
-        if (covered.has(e.at)) p.inside++;
+        const inside = covered.has(e.at);
+        if (inside || !e.spaced) p.n++;
+        if (inside) p.inside++;
         per.set(e.run!, p);
     }
     for (const [id, p] of per) if (p.inside >= 2 && p.inside >= 0.3 * p.n) take.add(id);
@@ -964,14 +1138,17 @@ function filled(s: any, order: Map<any, number>, es: Ent[], cut: number): Ent[] 
     const top = Math.max(...[...have]);
     // Not a sequence with a few holes (years read as numbers, a list per chapter): nothing to fill.
     if (top - have.size > Math.max(10, have.size)) return out;
-    const added: Ent[] = [];
+    // What is found here, with the number it was found by: that number is not read again from its text
+    // (labOf reads a glued one before a lower-case letter, "17p.W. Vaughan", wvRefListLabel does not:
+    // three AIP scans and a Soviet Physics one threw here, 2026-12-02).
+    const added: Array<{ e: Ent; n: number }> = [];
     const taken = new Set<number>();
     // Past the last number: on while they are found, up to MAX_JUMP misses in a row.
     for (let m = 1, misses = 0; m <= top + MAX_ENTRIES && out.length + added.length < MAX_ENTRIES; m++) {
         if (m > top && misses > MAX_JUMP) break;
         if (have.has(m)) continue;
-        const nb = numbered().concat(added.map((e) => ({ e, l: wvRefListLabel(e.text)! })));
-        const below = nb.filter((x) => x.l.n < m), above = nb.filter((x) => x.l.n > m);
+        const nb = numbered().map((x) => ({ e: x.e, n: x.l.n })).concat(added);
+        const below = nb.filter((x) => x.n < m), above = nb.filter((x) => x.n > m);
         const lo = below.length ? Math.max(...below.map((x) => x.e.end)) : -1;
         const hi = above.length ? Math.min(...above.map((x) => x.e.at)) : Infinity;
         if (lo < 0 && hi === Infinity) break;
@@ -1006,13 +1183,13 @@ function filled(s: any, order: Map<any, number>, es: Ent[], cut: number): Ent[] 
             found = { text: clean(text), rects: blocks.flatMap((b) => rectsOf(b)), at: x.at, end: last, blocks };
         }
         if (found) {
-            added.push(found);
+            added.push({ e: found, n: m });
             for (const b of found.blocks!) { const k = order.get(b); if (k !== undefined) taken.add(k); }
             misses = 0;
         }
         else if (m > top) misses++;
     }
-    if (added.length) out = out.concat(unmerge(added)).sort((a, b) => a.at - b.at);
+    if (added.length) out = out.concat(unmerge(added.map((x) => x.e))).sort((a, b) => a.at - b.at);
     return out;
 }
 
@@ -1060,7 +1237,11 @@ function compounds(es: Ent[]): Ent[] {
             if (i === 0) out.push(Object.assign({}, e, { text }));
             else {
                 const boxes = e.blocks ? boxesFrom(e.blocks, nonSpace(e.text.slice(0, off))) : null;
-                out.push({ text, rects: boxes || e.rects, at: e.at, end: e.end, label: e.label });
+                // The entry's blocks on every part: strip() reads each part's own link from them
+                // (linkOf keeps a link whose words are in the part's text). Without them the second
+                // work lost its link, and its ring asked Crossref / Scholar (refs-read-8, code review
+                // 2026-12-02). Its places too (wvRefCites): "[9]" in the text cites both works.
+                out.push({ text, rects: boxes || e.rects, at: e.at, end: e.end, label: e.label, blocks: e.blocks });
             }
             off += p.length;
         });
@@ -1070,8 +1251,10 @@ function compounds(es: Ent[]): Ent[] {
 
 /** Labels kept apart and written once with a space after them, when the
  *  list is numbered: most of its entries (60 %) start with a number of one
- *  kind, rising. A bare or glued number must follow the one before it. */
-function labelled(es: Ent[]): Ent[] {
+ *  kind, rising. A bare or glued number must follow the one before it.
+ *  With `order`, a list per chapter (an edited book): the numbers start again
+ *  at 1 after a heading or a long gap (restartsAt). */
+function labelled(es: Ent[], order?: Map<{ type?: string; flowClass?: string }, number>): Ent[] {
     if (!es.length) return es;
     const labs = es.map((e) => wvRefListLabel(e.text));
     const count = new Map<string, number>();
@@ -1082,11 +1265,31 @@ function labelled(es: Ent[]): Ent[] {
     const strict = kind === "bare" || kind === "glued";
     let last = 0;
     let author = "";
+    let heads: number[] | null = null;
+    const restartsAt = (i: number, l: WvRefLabel): boolean => {
+        if (!order || i < 1 || l.n !== 1 || last < RESTART_AFTER || !l.rest) return false;
+        // The next number of this kind is 2, within the next few entries: a [1] alone is no list.
+        let next: WvRefLabel | null = null;
+        for (let j = i + 1; j < es.length && j <= i + MAX_JUMP && !next; j++) if (labs[j] && labs[j]!.kind === kind) next = labs[j];
+        if (!next || next.n !== 2) return false;
+        const from = es[i - 1].end, to = es[i].at;
+        if (to - from > RESTART_GAP) return true;
+        if (!heads) {
+            heads = [];
+            for (const [n, k] of order) {
+                if (n && n.flowClass !== "excluded" && (n.type === "heading" || (n.type === "paragraph" && wvRefListIsTitle(textOf(n))))) heads.push(k);
+            }
+        }
+        return heads.some((k) => k > from && k < to);
+    };
     return es.map((e, i) => {
         let l = labs[i];
         // The next glued number before a lower-case word ("28online ...").
         const g = !l && kind === "glued" ? e.text.match(/^\s*(\d{1,3})(?=\p{Ll})/u) : null;
         if (g && Number(g[1]) === last + 1) l = { n: last + 1, kind: "glued", label: g[1], rest: e.text.slice(g[0].length) };
+        // A list per chapter: [1] again after a heading or a long gap (refs-read-9, code review
+        // 2026-12-02: the numbers of chapter 2 on were all dropped, and its grouped works not split).
+        if (l && l.kind === kind && l.n <= last && restartsAt(i, l)) { last = 0; author = ""; }
         if (!l || l.kind !== kind || l.n <= last || (strict && l.n > last + MAX_JUMP) || !l.rest) return e;
         last = l.n;
         // The same authors as the entry before, a rule ("27. ———, Theory of
@@ -1102,6 +1305,12 @@ function labelled(es: Ent[]): Ent[] {
     });
 }
 
+/** A list starts again at 1 only after this number at least ... */
+const RESTART_AFTER = 3;
+/** ... and after a heading, or more than this many blocks after the entry before it (a
+ *  chapter's text: every block counts, a list and its items too). */
+const RESTART_GAP = 100;
+
 /** The rule a list prints for "the same authors" (a dash or several, or
  *  nothing left of it but its comma), then a comma. */
 const DITTO_RX = /^(?:[—–_-]{1,6}\.?\s*)?,\s*/;
@@ -1111,6 +1320,9 @@ export interface WvRefListOpts {
     /** Its title: a list printed before it, on the PDF's first pages, is
      *  another article's (1.2.1-refs.8). */
     title?: string;
+    /** Each entry's places in the paper (WvRefEntry.cites): the reader's paper only, not
+     *  Cited by's reads of every PDF. */
+    cites?: boolean;
 }
 
 function compactOf(s: any): string {
@@ -1169,8 +1381,8 @@ export function wvRefList(s: any, opts?: WvRefListOpts): { entries: WvRefEntry[]
         if (head >= 0) flagged = flagged.filter((e) => e.at > head);
     }
     if (flagged.length) {
-        const es = compounds(labelled(filled(s, order, completed(s, order, flagged, cut), cut)));
-        return { entries: strip(withFootnotes(s, order, es, cut, String((opts && opts.title) || ""))), how: "flagged" };
+        const es = compounds(labelled(filled(s, order, completed(s, order, flagged, cut), cut), order));
+        return { entries: strip(withFootnotes(s, order, es, cut, String((opts && opts.title) || "")), opts && opts.cites ? s : undefined), how: "flagged" };
     }
     let read = detectIn(s, order).filter((e) => e.at > cut);
     // No numbered list: an author-year one under a references heading (old JFM scans);
@@ -1179,10 +1391,10 @@ export function wvRefList(s: any, opts?: WvRefListOpts): { entries: WvRefEntry[]
         const ay = authorYearIn(s, order, cut);
         if (ay.length > read.length) read = ay;
     }
-    let found = withFootnotes(s, order, compounds(labelled(filled(s, order, read, cut))), cut, String((opts && opts.title) || ""));
+    let found = withFootnotes(s, order, compounds(labelled(filled(s, order, read, cut), order)), cut, String((opts && opts.title) || ""));
     // Nothing at all: an old scan's short list at the document's end (1.2.1-citd.1, tailIn).
-    if (!found.length) found = labelled(tailIn(s, order, cut));
-    return { entries: strip(found), how: found.length ? "detected" : "none" };
+    if (!found.length) found = labelled(tailIn(s, order, cut), order);
+    return { entries: strip(found, opts && opts.cites ? s : undefined), how: found.length ? "detected" : "none" };
 }
 
 /** A short list at the end, read from this many entries on ... */
@@ -1340,8 +1552,48 @@ const OCR_JUNK = "(?:[^\\s\\p{L}]{1,2}|[^\\s\\p{L}]\\p{Ll}|\\p{Ll}[^\\s\\p{L}]?|
 /** An author's initials and surname, as such a note starts: "A.M. Worthington", "E. N. Harvey",
  *  OCR's "j. H. McMillen" for J. H. */
 const INITIALS_NAME = "(?:\\p{Lu}|j)\\.\\s?(?:-?\\s?\\p{Lu}\\.\\s?){0,3}\\p{Lu}\\p{Ll}[\\p{L}'’-]+";
-/** OCR's mark at a note's start, the initials and surname after it. */
-const OCR_MARK = new RegExp("^\\s*" + OCR_JUNK + "\\s?(?=" + INITIALS_NAME + ")", "u");
+/** A surname as a names-list prints it: a capital and two lower-case letters at least ("Folsom",
+ *  "Milne-Thomson"), "O'" or "Mc" before it ("O'Brien", "McMillen"); never a word that opens a
+ *  sentence ("Then", "Thus", "See"). */
+const LIST_SURNAME = "(?!(?:The|Then|Thus|This|These|There|Here|However|Hence|See|Also|When|With|From|After|Before|Both|For)\\b)(?:O['’]|Mc)?\\p{Lu}\\p{Ll}{2,}[\\p{L}'’-]*";
+/** An author list without initials at a note's start (2026-11-29, MJT's "names-list rule", Franz
+ *  1959: "x•Helndsmann, Smith, and Ameson, ...", "• Folsom,Howe, and O'Brien, ..."): two surnames
+ *  at least, joined by commas and a final "and" / "&", a comma after the last one. */
+const NAMES_LIST = LIST_SURNAME + "(?:,\\s?" + LIST_SURNAME + ")*,?\\s?(?:\\sand\\s|&\\s?)" + LIST_SURNAME + ",";
+/** OCR's mark at a note's start, the initials and surname after it -- or a names list
+ *  (2026-11-29): the body after it must still read as a reference (isNote). */
+const OCR_MARK = new RegExp("^\\s*" + OCR_JUNK + "\\s?(?=" + INITIALS_NAME + "|" + NAMES_LIST + ")", "u");
+/** A note's OCR'd mark inside a block's text, glued to the note's initials and surname -- a
+ *  lower-case letter doubled, after a space (2026-12-02, Franz 1959 p.1094, note 33: Zotero's layout made
+ *  the left column's last body line and the note below it one paragraph, "Two wide-band pressure
+ *  levels in db relative to aaj. O. Laws and D. A. Parsons, Hydrology reports and papers, ..., April
+ *  23 and 24, 1943."). Doubled only (refs1202 fix round 1): no word and no article is a doubled letter glued to
+ *  initials, where one letter is ("a J. Fluid Mech. paper", its space lost); and an author after it, as
+ *  what follows the surname shows ("," "and" "&" "et al."). */
+const MID_NOTE = new RegExp("\\s(?<mm>\\p{Ll})\\k<mm>(?=" + INITIALS_NAME + "(?:,|\\s?(?:and|&)\\s|\\s?et\\s?al\\b))", "u");
+/** A year whose "(1" OCR read as one "0" -- "Am. 378 0955)" for "(1955)" in an old scan (2026-11-29,
+ *  Franz 1959): a 0 at a word's start, then 9, two digits and the bracket. */
+const OCR_YEAR = /(?<!\S)0(9\d\d)\)/g;
+/** `s` with OCR_YEAR's years written as printed. */
+function ocrYearFix(s: string): string {
+    return s.replace(OCR_YEAR, "(1$1)");
+}
+/** An item of a list that holds a note, its mark or its author garbled by OCR (2026-12-02, MJT "Still 2
+ *  references missing for Franz 1959", p.1083's foot: "25 M. Schiffman and D. Spencer, ..." read
+ *  "M. Schiffmanand D. Spencer, ..." with no mark, "26 H. Föttinger, ..." read "•6I-I. Y6ttinger, ...").
+ *  An author as a reference names one: initials ("M.", OCR's "I-I." for H.) and a real surname followed
+ *  by what follows an author ("," "and" "&" "et al." ":") -- never "M. Strasberg points out ...", "J.
+ *  Acoust. Soc. Am." or "W. = 1.2 x 10^7" (the refs1202 review) -- or a names list. The surname as
+ *  printed, in capitals ("P. A. SAMUELSON :"), or with ONE digit OCR read for a letter ("Y6ttinger").
+ *  - With OCR's mark before it (GARBLED_MARK), the item is a note as OCR_MARK's are.
+ *  - With no mark at all (MARKLESS_NOTE), only where the notes' numbers have a gap it fills (in
+ *    footnotesIn). Until fix round 1 (2026-12-02) the words of its text decided (a title, then a journal's or
+ *    publisher's word): four review rounds each found remarks and affiliations that passed. */
+const GARBLED_INITIALS = "(?:I-I|\\p{Lu})\\.\\s?(?:-?\\s?(?:I-I|\\p{Lu})\\.\\s?){0,3}";
+const GARBLED_SURNAME = "(?:(?:O['’]|Mc)?\\p{Lu}\\p{Ll}[\\p{L}'’-]*?|\\p{Lu}[\\p{L}'’-]*?\\d\\p{Ll}[\\p{L}'’-]*?|\\p{Lu}{2}[\\p{Lu}'’-]*?)";
+const GARBLED_AUTHOR = GARBLED_INITIALS + GARBLED_SURNAME + "(?=,|\\s?(?:and|&)\\s|\\s?et\\s?al\\b|\\s?:)";
+const GARBLED_MARK = new RegExp("^\\s*" + OCR_JUNK + "\\s?(?=" + GARBLED_AUTHOR + ")", "u");
+const MARKLESS_NOTE = new RegExp("^(?:" + GARBLED_AUTHOR + "|" + NAMES_LIST + ")", "u");
 /** A block that starts like an OCR'd note, a symbol among its characters, then a capital ("•
  *  Folsom, Howe, and O'Brien, ..."): below a note in its column, it does not end the foot. */
 const OCR_NOTE_START = /^\s*(?:[^\s\p{L}]{1,2}|[^\s\p{L}]\p{Ll}|\p{Ll}[^\s\p{L}])\s?(?=["“'‘(]?\p{Lu})/u;
@@ -1354,6 +1606,12 @@ const STAMP = /(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.]*\d)|\bredistribution su
  *  OCR's characters, group 1), the initials and surname after it -- "... (1948). aA. May et al.,
  *  J. Appl. Phys. 19, 1109 (1948)." */
 const NEXT_NOTE = new RegExp("[.)]\\s+(\\d{1,3}|" + OCR_JUNK + ")\\s?(?=" + INITIALS_NAME + ")", "gu");
+/** A second note whose authors have no initials (2026-11-30, MJT after refsnames; r5 document 153:
+ *  "... p. 1658; 1910. 25 Fery, J. de Phys. (5), 1, p. 551; 1911."): after the first note's full
+ *  stop only, a number or OCR's characters (never a bracket or a quote: "(Fery, private
+ *  communication)" is a remark), then a names list or one surname and its comma. Weaker than
+ *  NEXT_NOTE's initials, so notesOf still asks each part to read as a reference on its own. */
+const NEXT_NOTE_NAME = new RegExp("\\.\\s+(?![(\\[{\"“'‘])(\\d{1,3}|" + OCR_JUNK + ")\\s?(?=" + NAMES_LIST + "|" + LIST_SURNAME + ",)", "gu");
 /** A dateline -- "(ReceivedMarch 4, 1959)" -- that, under another article's title, starts the
  *  next paper of the issue on this one's last page. */
 const RECEIVED = /\(\s*Received\s*(?:\p{L}+\.?\s*)?\d/iu;
@@ -1361,9 +1619,11 @@ const RECEIVED = /\(\s*Received\s*(?:\p{L}+\.?\s*)?\d/iu;
  *  Apparatus") or a part's name ("Acknowledgements", "Appendix", "References"). */
 const SECTION_HEAD = /^\s*(?:\(?(?:\d{1,2}|[ivxlc]{1,5}|[a-h])[.)]\s|(?:acknowledge?ments?|appendi(?:x|ces)|summary|conclusions?|discussion|introduction|notes?)\b)/iu;
 
-/** Does a footnote's text, its mark off, read as a reference: a year or a volume and page? */
-function citesWork(body: string): boolean {
-    return YEAR_RX.test(body) || VP_RX.test(body) || /\b(?:vol\.?\s*[\dIVXLC]|pp?\.?\s*\d)/i.test(body);
+/** Does a footnote's text, its mark off, read as a reference: a year or a volume and page? `ocr`:
+ *  after the paper's title (an old scan's notes), OCR's "0955)" counts as the year it was (OCR_YEAR). */
+function citesWork(body: string, ocr = false): boolean {
+    const b = ocr ? ocrYearFix(body) : body;
+    return YEAR_RX.test(b) || VP_RX.test(b) || /\b(?:vol\.?\s*[\dIVXLC]|pp?\.?\s*\d)/i.test(b);
 }
 
 /** The x extent of a block's boxes on page `p`. */
@@ -1378,11 +1638,21 @@ function xSpan(n: any, p: number): [number, number] {
  *  0 of its references read; 16 notes on its first page, OCR made most marks letters or bullets,
  *  Zotero's structure data has them as list items at the foot of each column; Guard:
  *  test/refs-match.spec.js "Franz 1959"):
- *  - a mark OCR misread (OCR_MARK), when the author's initials and surname follow it -- the mark
- *    left out of the entry's text, so that the matcher sees the author first;
+ *  - a mark OCR misread (OCR_MARK), when the author's initials and surname follow it, or since
+ *    2026-11-29 an author list without initials ("x•Helndsmann, Smith, and Ameson, ...",
+ *    NAMES_LIST) -- the mark left out of the entry's text, so that the matcher sees the author
+ *    first; OCR's "0955)" read and written as "(1955)" (OCR_YEAR);
  *  - at the foot of its COLUMN: a block after it in reading order that sits beside it (no
- *    horizontal overlap: the next column) does not end it, nor another note of its list (an item
- *    whose year OCR lost: "x•Helndsmann, ... Am. 378 0955).");
+ *    horizontal overlap: the next column) does not end it, nor another note of its list;
+ *  - since 2026-12-02, another item of a list that holds such a note, its mark garbled or lost by OCR, in
+ *    an unbroken run of such items beside the note, when it starts with an author (GARBLED_MARK;
+ *    MARKLESS_NOTE: initials and a real surname, or a names list) and reads as a note with a year --
+ *    with no mark at all, only where the notes' numbers have a gap it fills: Franz's p.1083, notes 25
+ *    and 26 beside note 27. These only add entries: they never count in the cap per page, nor in the
+ *    pages or the minimum;
+ *  - since 2026-12-02 (refs1202), a note the layout merged into its column's last body line, from
+ *    its OCR'd mark -- a doubled letter glued to the author's initials -- on (MID_NOTE): Franz's p.1094,
+ *    note 33. It only adds too: never in the cap, the pages or the minimum;
  *  - two notes the layout merged into one block are two entries (NEXT_NOTE, both read as
  *    references), the second with its own box when the text map has it;
  *  - the paper's first page (the last of the PDF's first two that prints the title: a cover
@@ -1427,6 +1697,11 @@ function footnotesIn(s: any, order: Map<any, number>, cut: number, title: string
         }
     }
     const ls = leaves(s, order).filter((x) => x.at > cut && x.at < stop);
+    /** Does a note that only adds (a garbled or markless one, a merged one) name the paper's own title: its
+     *  running head ("G. J. FRANZ: Splashes as Sources of Sound in Liquids, J. Acoust. Soc. Am. 31,
+     *  1080 (1959)"; the refs1202 review, round 2), never one of its references? */
+    const ownKey = own ? compactOf(title).slice(0, 24) : "";
+    const ownTitle = (t: string) => ownKey.length >= 12 && compactOf(t).indexOf(ownKey) >= 0;
     /** The note's text (the mark kept, OCR's left out), or null. */
     const isNote = (n: any): string | null => {
         const t = clean(textOf(n));
@@ -1437,14 +1712,72 @@ function footnotesIn(s: any, order: Map<any, number>, cut: number, title: string
         const body = t.slice((m || o)![0].length);
         if (wvRefListIsFrontMatter(body) || isProse(t) || (own && STAMP.test(t))) return null;
         for (const bp of [BACK_POINTER, LC_POINTER]) if (bp.test(body) && body.replace(bp, "").replace(/[^\p{L}]/gu, "").length < 25) return null;
-        if (!citesWork(body)) return null;
+        if (!citesWork(body, own)) return null;
         if (!/\p{Lu}[\p{Ll}\p{Lu}'’-]{2,}/u.test(body)) return null;
         return o ? body : t;
     };
-    const out: Array<Ent & { page: number; strict: boolean }> = [];
+    /** Does a note's text, its mark off, read as a note that only adds: isNote's checks and a year, never
+     *  the paper's own running head (ownTitle)? */
+    const addsNote = (body: string): boolean => {
+        if (wvRefListIsFrontMatter(body) || isProse(body) || STAMP.test(body) || ownTitle(body)) return false;
+        for (const bp of [BACK_POINTER, LC_POINTER]) if (bp.test(body) && body.replace(bp, "").replace(/[^\p{L}]/gu, "").length < 25) return false;
+        return citesWork(body, true) && YEAR_RX.test(ocrYearFix(body)) && /\p{Lu}[\p{Ll}\p{Lu}'’-]{2,}/u.test(body);
+    };
+    /** The text of a list item that starts with an author, OCR's mark before it left out (GARBLED_MARK) or
+     *  with no mark at all (MARKLESS_NOTE: `bare`), when it reads as a note (addsNote), or null. */
+    const marklessText = (n: Parameters<typeof isNote>[0]): { text: string; bare: boolean } | null => {
+        const t = clean(textOf(n));
+        if (t.length < 15 || t.length > 500) return null;
+        const m = t.match(GARBLED_MARK);
+        if (!m && !MARKLESS_NOTE.test(t)) return null;
+        const body = m ? t.slice(m[0].length) : t;
+        return addsNote(body) ? { text: body, bare: !m } : null;
+    };
+    /** A note Zotero's layout merged into the last body line of its column (MID_NOTE): the note's
+     *  text and the block's non-space characters before it, when it reads as a note -- isNote's
+     *  checks on its own text, a year in it, a full stop or bracket at its end -- or null. Only a
+     *  paragraph, after the title; the foot test below applies to the block as to any note. */
+    const midNote = (n: Parameters<typeof isNote>[0]): { text: string; skip: number } | null => {
+        if (!own || n.type !== "paragraph") return null;
+        const t = clean(textOf(n));
+        if (t.length > 1500) return null;
+        const m = t.match(MID_NOTE);
+        if (!m || m.index === undefined) return null;
+        const from = m.index + m[0].length;
+        const body = t.slice(from);
+        if (body.length < 15 || body.length > 300 || !/[.)]\s*$/.test(body)) return null;
+        for (const bp of [BACK_POINTER, LC_POINTER]) if (bp.test(body)) return null;
+        if (!addsNote(body)) return null;
+        return { text: body, skip: nonSpace(t.slice(0, from)) };
+    };
+    // After the title, the other items of a list that holds a note read by its mark (isNote) may be
+    // notes whose mark OCR lost or garbled (2026-12-02, Franz 1959 p.1083): only those in an unbroken
+    // run of such items beside that note, in the list's order (the refs1202 review: an item anywhere
+    // in the list was taken).
+    type Blk = Parameters<typeof isNote>[0];
+    const markless = new Map<Blk, { text: string; bare: boolean }>();
+    if (own) {
+        const lists = new Set<Blk>();
+        for (const x of ls) { const par = parent.get(x.n); if (par && par.type === "list" && Array.isArray(par.content)) lists.add(par); }
+        const inRange = new Set<Blk>(ls.map((x) => x.n));
+        for (const par of lists) {
+            const items: Blk[] = (par.content as Blk[]).filter((c) => c && c.type === "listitem" && inRange.has(c));
+            const marked = items.map((c) => !!isNote(c));
+            if (!marked.some(Boolean)) continue;
+            const text = items.map((c, k) => (marked[k] ? null : marklessText(c)));
+            for (let k = 0; k < items.length; k++) {
+                if (!marked[k]) continue;
+                for (let j = k - 1; j >= 0 && !marked[j] && text[j]; j--) markless.set(items[j], text[j]!);
+                for (let j = k + 1; j < items.length && !marked[j] && text[j]; j++) markless.set(items[j], text[j]!);
+            }
+        }
+    }
+    const out: Array<Ent & { page: number; strict: boolean; markless: boolean; bare: boolean; mid: boolean }> = [];
     for (let i = 0; i < ls.length; i++) {
         const x = ls[i];
-        const t = isNote(x.n);
+        const mk = markless.get(x.n);
+        const mid = mk ? null : isNote(x.n) ? null : midNote(x.n);
+        const t = mk ? mk.text : mid ? mid.text : isNote(x.n);
         if (!t) continue;
         // At the foot of its page: what follows on the page is a footnote
         // too, page furniture or a figure -- after the title, or a block of
@@ -1452,7 +1785,7 @@ function footnotesIn(s: any, order: Map<any, number>, cut: number, title: string
         // the note's list. `strict`: by the first rule alone, with a mark
         // that is no OCR's (franz.2: what the cap below falls back to).
         const p = pageOf(x.n);
-        let foot = Number.isFinite(p), strict = foot && FOOTNOTE_MARK.test(clean(textOf(x.n)));
+        let foot = Number.isFinite(p), strict = foot && !mk && FOOTNOTE_MARK.test(clean(textOf(x.n)));
         const [xa, xb] = xSpan(x.n, p);
         for (let j = i + 1; j < ls.length && (foot || strict); j++) {
             const y = ls[j];
@@ -1468,24 +1801,76 @@ function footnotesIn(s: any, order: Map<any, number>, cut: number, title: string
             foot = false;
         }
         if (!foot) continue;
-        const e: Ent = { text: t, rects: rectsOf(x.n), at: x.at, end: x.at, blocks: [x.n] };
-        // (OCR's mark left out of the text: its characters still count in the text maps.)
-        for (const n of own ? notesOf(e, nonSpace(clean(textOf(x.n))) - nonSpace(t)) : [e]) out.push(Object.assign(n, { page: p, strict }));
+        const e: Ent = { text: t, rects: (mid && boxesFrom([x.n], mid.skip)) || rectsOf(x.n), at: x.at, end: x.at, blocks: [x.n] };
+        // (OCR's mark left out of the text: its characters still count in the text maps. OCR's
+        // "0955)" written "(1955)" once the boxes are cut, the text maps count what OCR read.)
+        for (const n of own ? notesOf(e, nonSpace(clean(textOf(x.n))) - nonSpace(t)) : [e]) out.push(Object.assign(n, own ? { text: ocrYearFix(n.text) } : {}, { page: p, strict, markless: !!mk, bare: !!mk && mk.bare, mid: !!mid }));
     }
+    // A note with no mark at all is kept only where the numbers of the notes around it have a gap it
+    // fills (refs1202 fix round 1, 2026-12-02; Franz 1959: ... "•9" (19), four notes whose numbers OCR lost, [25],
+    // "•6" (26)): beside it a note whose number is read, the numbers before and after it known -- the
+    // last digit alone where OCR left one -- and between them room for the notes read there and for
+    // it, with one more at most unread. Never after the last number: nothing shows a gap there.
+    const bare = new Set<number>();
+    if (out.some((e) => e.bare)) {
+        /** A note's number: whole, or its last digit (`ocr`); null when OCR left none. */
+        const numberOf = (e: typeof out[number], k: number): { n: number; ocr: boolean } | null => {
+            if (e.bare || e.mid) return null;
+            const t = k > 0 && out[k - 1].at === e.at ? e.text : clean(textOf(e.blocks![0]));
+            const f = t.match(/^\s*\(?(\d{1,3})/);
+            if (f && FOOTNOTE_MARK.test(t)) return { n: Number(f[1]), ocr: false };
+            const o = t.match(OCR_MARK) || t.match(GARBLED_MARK);
+            const d = o ? o[0].match(/(\d)\s*$/) : null;
+            return d ? { n: Number(d[1]), ocr: true } : null;
+        };
+        const nums = out.map(numberOf);
+        /** The blocks between two places that start as a note and read as none (remarks): each took a number. */
+        const notes = new Set(out.map((e) => e.at));
+        const remarks = (from: number, to: number) => ls.filter((x) => x.at > from && x.at < to && !notes.has(x.at) && !transparent(x.n)
+            && (FOOTNOTE_MARK.test(clean(textOf(x.n))) || OCR_NOTE_START.test(clean(textOf(x.n))))).length;
+        for (let i = 0; i < out.length; i++) {
+            if (!out[i].bare) continue;
+            let j = i;
+            while (j + 1 < out.length && out[j + 1].bare) j++;
+            let lo = i - 1, hi = j + 1;
+            while (lo >= 0 && !nums[lo]) lo--;
+            while (hi < out.length && !nums[hi]) hi++;
+            const a = lo >= 0 ? nums[lo]! : { n: 0, ocr: false }, b = hi < out.length ? nums[hi]! : null;
+            if (b && ((lo === i - 1 && lo >= 0) || hi === j + 1) && (a.ocr || b.ocr || b.n > a.n)) {
+                const slots = a.ocr || b.ocr ? ((b.n - a.n - 1) % 10 + 10) % 10 : b.n - a.n - 1;
+                // Every note between the two numbers, the bare ones among them.
+                const free = slots - (hi - lo - 1) - remarks(lo >= 0 ? out[lo].at : -1, out[hi].at);
+                if (free === 0 || free === 1) for (let k = i; k <= j; k++) bare.add(k);
+            }
+            i = j;
+        }
+    }
+    const kept = out.filter((e, k) => !e.bare || bare.has(k));
     // Footnotes are a few per page, on several pages: a page with more is a
     // list (another article's, or one the reader refused), not footnotes --
     // but the paper's own first page, after its title. Counted in blocks (a
     // block of merged notes is one); a page over the cap keeps the notes the
     // first rule reads, as it did before the column rule (franz.2).
+    // Markless notes count for nothing here -- not in the cap, nor in the pages or the minimum:
+    // each is kept only beside a note of its page that is kept (the refs1202 review: one more item
+    // pushed a page of 4 OCR'd notes over the cap and lost all 4), so they only ever add entries.
     const per = new Map<number, Set<number>>(), perStrict = new Map<number, Set<number>>();
     const add = (m: Map<number, Set<number>>, e: { page: number; at: number }) => { if (!m.has(e.page)) m.set(e.page, new Set()); m.get(e.page)!.add(e.at); };
-    for (const e of out) { add(per, e); if (e.strict) add(perStrict, e); }
-    const kept = out.filter((e) => per.get(e.page)!.size <= FOOTNOTES_PER_PAGE || (own && e.page === titlePage)
-        || (e.strict && perStrict.get(e.page)!.size <= FOOTNOTES_PER_PAGE));
-    return new Set(kept.map((e) => e.page)).size >= 2 ? kept.map(({ page, strict, ...e }) => e) : [];
+    // A merged note (midNote) is the same (the refs1202 review, round 2: one pushed a page of 4
+    // OCR-marked notes over the cap), kept on any page that is not over the cap -- its own page may
+    // hold no other note (Franz's p.1094, note 33).
+    for (const e of out) { if (e.markless || e.mid) continue; add(per, e); if (e.strict) add(perStrict, e); }
+    const marked = out.filter((e) => !e.markless && !e.mid && (per.get(e.page)!.size <= FOOTNOTES_PER_PAGE || (own && e.page === titlePage)
+        || (e.strict && perStrict.get(e.page)!.size <= FOOTNOTES_PER_PAGE)));
+    if (new Set(marked.map((e) => e.page)).size < 2 || marked.length < FOOTNOTE_MIN) return [];
+    const keptPages = new Set(marked.map((e) => e.page));
+    // A page over the cap keeps its strict notes only: its markless and merged notes go with the rest.
+    const capped = (pg: number) => (per.get(pg) || new Set()).size > FOOTNOTES_PER_PAGE && !(own && pg === titlePage);
+    return kept.filter((e) => (e.markless ? keptPages.has(e.page) && !capped(e.page) : e.mid ? !capped(e.page) : marked.includes(e)))
+        .map(({ page, strict, markless: _m, bare: _b, mid: _d, ...e }) => e);
 }
 
-/** A note block cut where a second note starts (NEXT_NOTE), each part reading as a reference; the
+/** A note block cut where a second note starts (NEXT_NOTE, NEXT_NOTE_NAME), each part reading as a reference; the
  *  later part's box from the text maps (boxesFrom), else the block's. A number as the second
  *  mark stays in its text, OCR's characters do not. `skip`: the block's non-space characters
  *  before `e.text` starts. */
@@ -1495,10 +1880,21 @@ function notesOf(e: Ent, skip: number): Ent[] {
     for (let g = 0; g < 8; g++) {
         let at = -1, head = "";
         NEXT_NOTE.lastIndex = 0;
-        for (const m of cur.text.matchAll(NEXT_NOTE)) {
+        NEXT_NOTE_NAME.lastIndex = 0;
+        // Both kinds of start in text order; a start by surname alone (NEXT_NOTE_NAME, 2026-11-30)
+        // also needs its own note -- up to the next start -- to read as a reference.
+        const starts = [...cur.text.matchAll(NEXT_NOTE)].map((m) => ({ m, name: false }))
+            .concat([...cur.text.matchAll(NEXT_NOTE_NAME)].map((m) => ({ m, name: true })))
+            .sort((a, b) => a.m.index! - b.m.index!);
+        for (const { m, name } of starts) {
             const p = /^\d/.test(m[1]) ? m.index! + m[0].indexOf(m[1]) : m.index! + m[0].length;
             const h = cur.text.slice(0, m.index! + 1).trim(), tail = cur.text.slice(p).trim();
-            if (h.length >= 15 && tail.length >= 15 && citesWork(h) && citesWork(tail)) { at = p; head = h; break; }
+            if (h.length < 15 || tail.length < 15 || !citesWork(h, true) || !citesWork(tail, true)) continue;
+            if (name) {
+                const ends = [tail.search(NEXT_NOTE), tail.search(NEXT_NOTE_NAME)].filter((k) => k > 0);
+                if (!citesWork(ends.length ? tail.slice(0, Math.min(...ends) + 1) : tail, true)) continue;
+            }
+            at = p; head = h; break;
         }
         if (at < 0) break;
         const boxes = e.blocks ? boxesFrom(e.blocks, from + nonSpace(cur.text.slice(0, at))) : null;

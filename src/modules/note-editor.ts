@@ -24,6 +24,7 @@ import { wvMainWins } from "../lib/windows";
 import { wvCloneFor } from "../lib/xray";
 import { wvLinkVars } from "../lib/links";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvTabSessionErrText } from "../lib/tab-session";
 
 class _NoteEditorMixin {
     [k: string]: any;
@@ -501,7 +502,7 @@ class _NoteEditorMixin {
             return String(r);
         }
         catch (e) {
-            subErr = String(e && (e as Error).message || e);
+            subErr = wvTabSessionErrText(e);
         }
         try {
             const r = page.eval(String(this._wvNoteInjectCode || ""));
@@ -509,7 +510,7 @@ class _NoteEditorMixin {
             return String(r);
         }
         catch (e) {
-            throw new Error("subscript: " + subErr + "; eval: " + String(e && (e as Error).message || e));
+            throw new Error("subscript: " + subErr + "; eval: " + wvTabSessionErrText(e));
         }
     }
 
@@ -760,13 +761,28 @@ class _NoteEditorMixin {
                     if (cardTimer) { try { iwin.clearTimeout(cardTimer); } catch (err) {} cardTimer = null; }
                     if (cardNode) { const n = cardNode; cardNode = null; try { this._wvLkHoverCardHide(n); } catch (err) {} }
                 };
+                // A node is claimed (its tooltip put away) only when it has a
+                // card: a link the card cannot show -- a collection gone, a
+                // saved search, a library, an address the index does not
+                // read -- keeps its address tooltip. Until
+                // 1.3.0-trial1202.15 every zotero:// node was claimed, and a
+                // collection link showed nothing at all (MJT 2026-12-04).
+                // The node last found without a card, not asked again while
+                // the pointer stays on it (every move would look it up).
+                let cardNone: Element | null = null;
                 const cardMove = (e) => {
                     // The Item Links switch off: no card node, the link's
                     // tooltip as before (MJT 2026-11-03).
-                    const cn = this._wvLkCardOn() ? this._wvLkHoverNode(e.target) : null;
+                    const raw = this._wvLkCardOn() ? this._wvLkHoverNode(e.target) : null;
+                    if (raw !== cardNone) cardNone = null;
+                    const cn = raw && raw !== cardNone ? raw : null;
                     if (cn === cardNode) return !!cn;
                     cardHide();
                     if (!cn) return false;
+                    let has = false;
+                    try { has = this._wvLkHoverHasCard(cn, noteEditorEl.item); } catch (err) {}
+                    if (!has) { cardNone = cn; return false; }
+                    cardNone = null;
                     cardNode = cn;
                     cardTimer = iwin.setTimeout(() => {
                         cardTimer = null;

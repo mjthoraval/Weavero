@@ -57,6 +57,11 @@ export const URL_EXTERNAL_SVG =
 // A data: URI can't consult light-dark(), so the baked stem colour
 // is a mid amber that reads in both themes.
 export const WV_FUNNEL_STEM_COLOR = "#f0a824";
+// The tab sessions' amber (List All Tabs: the "S" badge, the current session's
+// box; the session bookmark's badge, lib/session-bm.ts). Its R,G,B, so a rule
+// can take it with an alpha: `rgba(" + WV_SESSION_AMBER_RGB + ",0.2)`. Not the
+// funnel stem's amber (#f0a824 = 240,168,36): the two were drawn apart.
+export const WV_SESSION_AMBER_RGB = "214,158,46";
 // The hollow funnel outline from chrome://zotero/skin/16/universal/
 // filter.svg, byte-identical (pixel-sharp rule: keep Zotero's artwork
 // verbatim).
@@ -70,6 +75,50 @@ export const WV_FUNNEL_DATA_URI = "data:image/svg+xml," + encodeURIComponent(
     + '<path fill-rule="evenodd" clip-rule="evenodd" d="' + WV_FUNNEL_PATH + '" fill="context-fill"/>'
     + '<path clip-path="url(#wvstem)" fill-rule="evenodd" clip-rule="evenodd" d="' + WV_FUNNEL_PATH + '" fill="' + WV_FUNNEL_STEM_COLOR + '"/>'
     + '</svg>');
+
+/** The amber STEM of a Weavero funnel on a XUL toolbar button (the items toolbar's, filter.ts;
+ *  the collections toolbar's, coll-funnel.ts): a SECOND copy of Zotero's own funnel artwork, put
+ *  right after the button's `.toolbarbutton-icon` (16 px: the funnel renders at 16 whatever its
+ *  width attributes say, measured), pulled exactly over it by a -16-px start margin (net width 0,
+ *  so a ▾ after it stays beside the icon), clipped to the stem -- 44% is just below the cone/stem
+ *  junction, y 6.7 of 16 -- and tinted through context-fill. A chrome image can consult
+ *  light-dark(), so these buttons get per-theme ambers (user-approved) instead of the baked
+ *  WV_FUNNEL_STEM_COLOR. Amber, not accent blue: accent means active / selected, which the
+ *  buttons' dot says. One helper for both buttons (MJT 2026-11-29: the collections funnel had
+ *  only the bare glyph). */
+export function wvFunnelStemEl(doc: Document): XULElement {
+    const stem = doc.createXULElement("image") as XULElement;
+    stem.className = "wv-filter-stem";
+    stem.setAttribute("src", "chrome://zotero/skin/16/universal/filter.svg");
+    stem.setAttribute("width", "16");
+    stem.setAttribute("height", "16");
+    stem.style.setProperty("-moz-context-properties", "fill");
+    stem.style.marginInlineStart = "-16px";
+    stem.style.clipPath = "inset(44% 0 0 0)";
+    stem.style.fill = WV_AMBER_THEMED;
+    stem.style.pointerEvents = "none";
+    return stem;
+}
+
+// The padlock's colours (tab-split-dock.ts WV_LOCK_ICON_LIGHT / _DARK, the one
+// padlock of every lock): its gold per theme -- the darker gold on a light
+// background, where the bright one vanishes at 16 px; the bright gold on a dark
+// one -- and the steel-grey shackle, the same in both.
+export const WV_LOCK_GOLD_LIGHT = "#a87100";
+export const WV_LOCK_GOLD_DARK = "#f5b30f";
+export const WV_LOCK_SHACKLE_COLOR = "#8a949d";
+
+// Firefox 157 "nova" selected tab (tab-groups.ts _wvEnsureSelectedTabRing, sheet
+// wv-selected-tab-ring, while weavero.selectedTabRing is on): the 1-px ring
+// (--color-violet-30 -> --color-orange-30 at 96deg, the same in both themes),
+// the selected fill (nova's --background-color-box, light / dark) and the pill
+// radius (--tab-border-radius = 24px). The ring sheet publishes them as
+// --wv-ff-ring / --wv-ff-tab-selected; other surfaces that wear the ring (the
+// Tabs layout's view switch, left-tabs.ts) read those variables, never a copy.
+export const WV_NOVA_RING_GRADIENT = "linear-gradient(96deg, #b89cff 20.68%, #ff9565 79.34%)";
+export const WV_NOVA_TAB_SELECTED_LIGHT = "#ffffff";
+export const WV_NOVA_TAB_SELECTED_DARK = "#171519";
+export const WV_NOVA_PILL_RADIUS = "24px";
 
 // Chain (relations) icon SVG markup with a `__FILL__` placeholder
 // for the path's fill color. Used at init() to bake light + dark
@@ -147,6 +196,56 @@ export const BOOKMARK_PATH_20 =
 //   outer 8×12 (x 3→11, y 1→13), V-apex (7, 10).
 export const BOOKMARK_PATH_14 =
     "M3 1H11V13L7 10L3 13ZM4 2H10V11.5L7 9L4 11.5Z";
+
+// Weavero's Bookmarks ribbon (MJT 2026-12-06: "the bottom half in the same color as the bottom
+// half of the funnel", on every Bookmarks icon): BOOKMARK_PATH / BOOKMARK_PATH_20 cut at half
+// height -- y 8 of 16, y 10 of 20, both whole pixel rows -- the top half in the icon's own ink,
+// the bottom half amber, as a Weavero funnel's stem. Two paths rather than a clipPath: an inline
+// SVG repeated in one document would repeat a clipPath id. Bookmark ENTRY icons (a page, a
+// position, a text) stay one colour.
+export const BOOKMARK_RIBBON_TOP = "M3 1H13V8H3ZM4 2H12V8H4Z";
+export const BOOKMARK_RIBBON_BOTTOM = "M3 8H13V15L8 12L3 15ZM4 8H12V13.234L8 10.834L4 13.234Z";
+export const BOOKMARK_RIBBON_20_TOP = "M4 1H16V10H4ZM5 2H15V10H5Z";
+export const BOOKMARK_RIBBON_20_BOTTOM = "M4 10H16V19L10 15L4 19ZM5 10H15V16.5L10 13.5L5 16.5Z";
+/** The per-theme amber of the funnel stems Zotero's chrome draws (wvFunnelStemEl): the darker
+ *  amber on a light background, the bright one on a dark. */
+export const WV_AMBER_THEMED = "light-dark(#b45309, #fbbf24)";
+
+/** The ribbon's markup at 16 or 20 px: `ink` paints the top half (`context-fill`,
+ *  `currentColor`), `amber` the bottom -- `context-stroke` where the image's element sets
+ *  `stroke: WV_AMBER_THEMED` (a XUL image Weavero styles), WV_FUNNEL_STEM_COLOR where nothing
+ *  can (a menu icon; the reader page, as its funnels). `bare`: no xmlns / size (markup put in
+ *  a page's innerHTML, sized by its CSS). */
+export function wvRibbonSvg(size: 16 | 20, ink: string, amber: string, bare?: boolean): string {
+    const top = size === 20 ? BOOKMARK_RIBBON_20_TOP : BOOKMARK_RIBBON_TOP;
+    const bottom = size === 20 ? BOOKMARK_RIBBON_20_BOTTOM : BOOKMARK_RIBBON_BOTTOM;
+    return '<svg' + (bare ? '' : ' xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '"')
+        + ' viewBox="0 0 ' + size + ' ' + size + '">'
+        + '<path fill="' + ink + '" fill-rule="evenodd" clip-rule="evenodd" d="' + top + '"/>'
+        + '<path fill="' + amber + '" fill-rule="evenodd" clip-rule="evenodd" d="' + bottom + '"/></svg>';
+}
+
+/** The 16-px ribbon as inline SVG in a chrome document (the filter's Has Bookmarks tile, the
+ *  bookmarks tree's heading): the top half in currentColor, the bottom in WV_AMBER_THEMED.
+ *  Paint is set as style on each path, so a class rule on the root (`.wv-filter-svg`'s fill and
+ *  stroke) reaches neither (src-ts-ui.md, inline SVG). */
+export function wvRibbonEl(doc: Document, attrs: { [name: string]: string | number }): SVGSVGElement {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = doc.createElementNS(ns, "svg") as SVGSVGElement;
+    for (const k of Object.keys(attrs)) svg.setAttribute(k, String(attrs[k]));
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.style.stroke = "none";
+    for (const [d, paint] of [[BOOKMARK_RIBBON_TOP, "currentColor"], [BOOKMARK_RIBBON_BOTTOM, WV_AMBER_THEMED]]) {
+        const p = doc.createElementNS(ns, "path") as SVGPathElement;
+        p.setAttribute("fill-rule", "evenodd");
+        p.setAttribute("clip-rule", "evenodd");
+        p.setAttribute("d", d);
+        p.style.fill = paint;
+        p.style.stroke = "none";
+        svg.appendChild(p);
+    }
+    return svg;
+}
 
 // URL_SCHEMES (the user-toggleable scheme registry) lives in
 // modules/url.ts now and is re-imported here for the few non-URL
@@ -2684,6 +2783,15 @@ export const PLUGIN_CSS = [
     // `_wvWireCollectionsSearchToggle`): its wrapper dissolves
     // (display: contents) so the button keeps its place at the end of row 1
     // while the box alone wraps to the second line.
+    // Every library tab's (zotero#6035): the ids here are rewritten to reach
+    // the suffixed ids of a further library tab (lib/style.ts wvViewIdsCss),
+    // and the magnifier is matched as Zotero's own scss matches it too,
+    // `:is(#id, .class)` (same specificity; Zotero 10 has the id alone).
+    // Until 2026-12-05 its id was not one of the rewritten ones, and in a
+    // second library tab the magnifier went with Zotero's inline hide: the
+    // Tabs layout's row 2 lost its search button while the box was open
+    // (guard test/left-tabs-rows.spec.js, "a library tab after the window's
+    // first").
     "#zotero-toolbar-collection-tree:has(#zotero-collections-search.visible) {",
     "  height: auto !important; min-height: 41px !important;",
     "}",
@@ -2693,7 +2801,7 @@ export const PLUGIN_CSS = [
     "#zotero-collections-toolbar:has(#zotero-collections-search.visible) > div {",
     "  display: contents !important;",
     "}",
-    "#zotero-collections-toolbar:has(#zotero-collections-search.visible) #zotero-tb-collections-search {",
+    "#zotero-collections-toolbar:has(#zotero-collections-search.visible) :is(#zotero-tb-collections-search, .zotero-tb-collections-search) {",
     "  display: flex !important;",
     "}",
     "#zotero-collections-search.visible {",
@@ -2817,3 +2925,66 @@ export const PLUGIN_CSS = [
     "  :root[chromehidden~=\"menubar\"] #toolbar-menubar { display: block; }",
     "}",
 ].join("\n");
+
+// ===========================================================================
+// THE JUMP MARK: the mark on what a click on a citation or a reference
+// shows (MJT 2026-12-04, "blue both ways, 5 s both ways"). One look in both
+// directions, Zotero's own: a click on a citation in the text lands on the
+// reference under the reader's mark (pdf-view.js _navigate ->
+// _highlightPosition), and Weavero's marks of the way back -- the place a
+// reference is cited on, a reference shown from the item pane (refs.ts
+// _wvRefsEntryMark), and the pictures of them beside the pane and in the
+// link preview (cite-preview.ts, preview-highlight.ts) -- are drawn the way
+// that mark is: the reader's SELECTION_COLOR (reader src/common/defines.js)
+// through page.js _pushHighlightedPosition -> _pushHighlight, 40 % multiply
+// on a light page, 30 % plus-lighter on a dark one ('lighter' on a canvas,
+// the same additive blend: page.js's own note on its canvas past). Until
+// 2026-12-04 the way back was Zotero's preview red at 25 % for 5 s and the
+// way there Zotero's blue for 2 s ("Any reason to show the in-text citation
+// highlight pink, while the highlight on the way back is blue?").
+// ===========================================================================
+export const WV_JUMP_MARK_COLOR = "#71ADFD";
+export interface WvJumpMarkLook { opacity: number; blend: string; canvasOp: GlobalCompositeOperation }
+export const WV_JUMP_MARK_LIGHT: WvJumpMarkLook = { opacity: 0.4, blend: "multiply", canvasOp: "multiply" };
+export const WV_JUMP_MARK_DARK: WvJumpMarkLook = { opacity: 0.3, blend: "plus-lighter", canvasOp: "lighter" };
+/** How long a jump mark stays, Zotero's own included: its 2 s are made 5 by
+ *  the view's resettable highlight (reader.ts _wvEnsureResettableHighlight). */
+export const WV_JUMP_MARK_MS = 5000;
+/** The look for a PDF view's page theme: `scheme` is the WAIVED view's
+ *  `_themeColorScheme` (pdf-view.js, from the colours of the reader's
+ *  appearance -- "dark" for a dark page in a light UI too), as page.js reads it. */
+export function wvJumpMarkLook(scheme: unknown): WvJumpMarkLook {
+    return scheme === "dark" ? WV_JUMP_MARK_DARK : WV_JUMP_MARK_LIGHT;
+}
+/** A PDF view's marked position (`_highlightedPosition`) as a string: page and
+ *  rects. The two clear timers of a jump mark (reader-panels.ts
+ *  _wvOutlineHighlightInPlace, reader.ts _wvEnsureResettableHighlight) clear only
+ *  the mark they drew -- compared by value, not identity: the same position
+ *  read through a waived and a plain wrapper is not `===`. "" for none. */
+export function wvJumpMarkSig(pos: unknown): string {
+    try {
+        if (!pos || typeof pos !== "object") return "";
+        const p = pos as { pageIndex?: unknown; rects?: unknown };
+        const rects = Array.isArray(p.rects) || (p.rects && typeof (p.rects as { length?: unknown }).length === "number")
+            ? Array.from(p.rects as ArrayLike<ArrayLike<number>>, (r) => Array.from(r, (v) => Number(v)))
+            : [];
+        return JSON.stringify([Number(p.pageIndex), rects]);
+    }
+    catch (e) {
+        return "";
+    }
+}
+/** The pages a marked position draws on: its page, and the next one when it
+ *  carries `nextPageRects` (reader page.js `_positionAffectsPage`). [] for none. */
+export function wvJumpMarkPages(pos: unknown): number[] {
+    try {
+        if (!pos || typeof pos !== "object") return [];
+        const p = pos as { pageIndex?: unknown; nextPageRects?: unknown };
+        const i = Number(p.pageIndex);
+        if (!Number.isInteger(i)) return [];
+        return p.nextPageRects ? [i, i + 1] : [i];
+    }
+    catch (e) {
+        return [];
+    }
+}

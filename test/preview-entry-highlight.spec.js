@@ -6,8 +6,10 @@
 // the first line"). Zotero's renderer (pdf-renderer.js renderPreviewPage)
 // boxes only rects[0] of the destination in #f57b7b with a MULTIPLY fill;
 // Weavero renders the picture again with the same geometry and lays a light
-// tint (#f57b7b at 25 %, source-over) over every line of the entry
-// (src/modules/preview-highlight.ts).
+// tint over every line of the entry (src/modules/preview-highlight.ts): since
+// 2026-12-04 the jump mark (constants.ts WV_JUMP_MARK_*: Zotero's #71ADFD at
+// 40 % multiply on a light page, 30 % 'lighter' on a dark one -- MJT, "blue
+// both ways"); until then #f57b7b at 25 %, source-over.
 //
 // The fixture is a two-page PDF written here (Helvetica, one content stream
 // per page): a citation "[2]" on page 1 with a PDF link to page 2, and a
@@ -107,6 +109,21 @@ describe("Weavero — a link preview tints the whole reference entry", function 
      *  zone over the DOI in one picture). True when that happened since `rev`. */
     const droppedByZotero = (rev) => typeof pv._overlayRevision === "number" && pv._overlayRevision !== rev;
 
+    /** What is there instead of the popup's picture (Zotero 10, trial1202f and g full runs
+     *  2026-12-03: nothing for 15 s at the file's first hover, green alone): the state's popup,
+     *  whether Weavero's reference card took the link (refs-cards.ts _wvRefsCardSwap) since the
+     *  hover, the citation areas page 1 has. */
+    function whyNone(t0) {
+        try {
+            const s = state(), last = wv._wvRefsCardLast;
+            const overlays = (pv._pdfPages && pv._pdfPages[0] && pv._pdfPages[0].overlays) || [];
+            return "popup: " + (s ? String(s.type) + (s.image ? " with a picture" : " without a picture") + (s._wvRefsCard ? ", Weavero's card" : "") : "none")
+                + "; Weavero's card took a link " + (last && last.itemID === reader.itemID && last.at >= t0 ? "then" : "not then")
+                + "; page 1 overlays: " + Array.from(overlays).map((o) => String(o.type)).join(",");
+        }
+        catch (e) { return "state unreadable: " + e; }
+    }
+
     /** Hover-open `overlay` (chrome object) and wait for the popup and its
      *  link zones. Only when a wait FAILS and Zotero dropped or closed the
      *  popup meanwhile (droppedByZotero) is the hover made again, as the
@@ -116,11 +133,12 @@ describe("Weavero — a link preview tints the whole reference entry", function 
         for (let attempt = 1; ; attempt++) {
             await close();
             const rev = pv._overlayRevision;
+            const t0 = Date.now();
             await fire(overlay);
             const again = (got) => !got && droppedByZotero(rev) && attempt < 3;
             const st = await wvT.waitFor(() => { const s = state(); return s && s.image ? s : null; }, 15000, 50);
             if (again(st)) continue;
-            assert.isOk(st, "the preview popup opened");
+            assert.isOk(st, "the preview popup opened" + (st ? "" : " -- " + whyNone(t0)));
             const img = await wvT.waitFor(() => { const i = popupImg(); return i && i.clientWidth && i.getAttribute("src") === st.image ? i : null; }, 10000, 50);
             if (again(img)) continue;
             assert.isOk(img, "the popup shows the picture");
@@ -186,9 +204,24 @@ describe("Weavero — a link preview tints the whole reference entry", function 
         }
         return best;
     }
-    const tinted = (p) => p && p[0] >= 238 && p[0] - p[1] >= 15 && p[1] >= 195 && Math.abs(p[1] - p[2]) <= 8;
+    // The jump mark on a white page: #71ADFD at 40 % multiply = rgb(198, 222, 254).
+    const tinted = (p) => p && p[2] >= 240 && p[2] - p[0] >= 35 && p[1] - p[0] >= 10 && p[2] - p[1] >= 15 && p[0] >= 170;
     const white = (p) => p && p[0] >= 245 && p[1] >= 245 && p[2] >= 245;
     const show = (p) => p ? "rgb(" + p.join(",") + ")" : "none";
+    /** The B - R rise the jump mark gives a page of colour `ref`, by the reader's
+     *  recipe (page.js _pushHighlight; constants.ts WV_JUMP_MARK_*): #71ADFD at
+     *  40 % multiply on a light page, 30 % additive on a dark one. */
+    function markRise(ref, dark) {
+        const m = markColour(ref, dark);
+        return (m[2] - m[0]) - (ref[2] - ref[0]);
+    }
+    /** The colour that recipe gives a page of colour `ref`, channel by channel. */
+    function markColour(ref, dark) {
+        const C = [113, 173, 253];
+        return dark
+            ? ref.map((v, i) => Math.min(255, v + 0.3 * C[i]))
+            : ref.map((v, i) => v * 0.6 + 0.4 * v * C[i] / 255);
+    }
 
     let on = null, off = null;
     let ctxWas = null;
@@ -280,7 +313,7 @@ describe("Weavero — a link preview tints the whole reference entry", function 
         const seen = why + ": " + Object.entries(bg).map(([k, p]) => k + " " + show(p)).join("; ");
         for (const k of ["e2a", "e2b", "e2c"]) assert.isTrue(tinted(bg[k]), "line " + k + " of [2] tinted, lightly; " + seen);
         for (const k of ["e1", "e3"]) assert.isTrue(white(bg[k]), "entry " + k + " untouched; " + seen);
-        assert.isAbove(bg.e2a[1], 190, "light, not Zotero's #f57b7b (G 123); " + seen);
+        assert.isAbove(bg.e2a[0], 170, "light, a 40 % mark, not a solid #71ADFD box (R 113); " + seen);
     }
     const rectsOfPopup = (popup) => popup.target || AREA;
 
@@ -401,9 +434,12 @@ describe("Weavero — a link preview tints the whole reference entry", function 
 
     // The preview is rendered by the view's own pdf.js, which paints the page
     // in the reader's appearance (canvas.js beginDrawing: `window.theme`), so
-    // Weavero's picture is themed as Zotero's is. The tint stays a visible red
-    // on a dark or sepia page, and light: never a multiply box (G x 123/255).
-    it("on a dark and a sepia page the entry still reads under a light red tint", async function () {
+    // Weavero's picture is themed as Zotero's is. The jump mark is drawn as the
+    // reader draws it on that page (page.js _pushHighlight: 40 % multiply on a
+    // light page, 30 % additive on a dark one), a visible blue, and light: never
+    // a solid box. Computed 2026-12-04: sepia #F4ECD8 -> rgb(190, 206, 215),
+    // B - R up by 54; dark #2E3440 -> rgb(80, 104, 140), B - R up by 42.
+    it("on a dark and a sepia page the entry still reads under the jump mark, Zotero's blue", async function () {
         const iwin = pv._iframeWindow;
         const target = { type: "internal-link", source: "sdt", position: { pageIndex: 0, rects: [[128, 697, 140, 709]] },
             destinationPosition: { pageIndex: 1, rects: [AREA] } };
@@ -426,13 +462,41 @@ describe("Weavero — a link preview tints the whole reference entry", function 
                 const map = await mapper(got, AREA);
                 const ref = lineBackground(px, map, Y.e1, 90, 260, dark);
                 const seen = (p) => theme.label + ": " + show(p) + " against " + show(ref);
+                // "Light, no solid box": the B - R rise stays near what the jump
+                // mark's recipe gives on THIS page (rise(ref)), at most 1.5 x it.
+                // The G check it replaces (G >= 0.6 x the page's) could not fail
+                // for any #71ADFD box: its G is 173 (code review 2026-12-04).
+                // Computed in Python, mark (113, 173, 253):
+                //   sepia (244, 236, 216), 40 % multiply: rise 53.7, bound 1.5 x 53.7 = 80.5;
+                //     a 100 % multiply gives 134.2, an opaque box 168 -- both > 80.5.
+                //   dark (46, 52, 64), 30 % additive: rise 42.0, bound 1.5 x 42.0 = 63.0;
+                //     a 100 % additive box gives 78, an opaque box 122 -- both > 63.0.
+                const want = markRise(ref, dark);
+                // And each channel near the recipe's colour on THIS page: the rise
+                // alone cannot tell blue from grey on sepia, whose own B - R is
+                // negative (-28), so any neutral box, black included, rose by 28 and
+                // passed (pre-merge review 2026-12-04). Tolerance 12: three times the
+                // 4 the untouched line [3] is allowed below (rendering noise).
+                // Computed in Python, max |p - m| over the channels:
+                //   sepia, m (189.7, 205.6, 215.3): the mark rounded 0.4, +-4 noise 4.4;
+                //     opaque black 215.3, grey 128 87.3, grey at the page's G 46.3,
+                //     100 % multiply 81.5, 100 % additive (clamped white) 65.3, opaque
+                //     #71ADFD 76.7 -- all > 12 (the nearest 3.9 x it).
+                //   dark, m (79.9, 103.9, 139.9): the mark rounded 0.1, +-4 noise 4.1;
+                //     opaque black 139.9, grey 128 48.1, 100 % multiply 76.4, 100 %
+                //     additive 121.1, opaque #71ADFD 113.1 -- all > 12.
+                const m = markColour(ref, dark);
+                const TOL = 12;
                 for (const y of [Y.e2a, Y.e2b, Y.e2c]) {
                     const p = lineBackground(px, map, y, 90, 220, dark);
-                    assert.isAtLeast((p[0] - p[1]) - (ref[0] - ref[1]), 15, "line at " + y + " tinted red, " + seen(p));
-                    assert.isAtLeast(p[1], 0.6 * ref[1], "line at " + y + " light, no multiply box, " + seen(p));
+                    const rise = (p[2] - p[0]) - (ref[2] - ref[0]);
+                    assert.isAtLeast(rise, 15, "line at " + y + " tinted blue, " + seen(p));
+                    assert.isAtMost(rise, 1.5 * want, "line at " + y + " light, no solid box (the mark's rise here: " + want.toFixed(1) + "), " + seen(p));
+                    const off = Math.max(...p.map((v, i) => Math.abs(v - m[i])));
+                    assert.isAtMost(off, TOL, "line at " + y + " the mark's colour here, rgb(" + m.map((v) => v.toFixed(1)).join(",") + ") within " + TOL + " per channel, " + seen(p));
                 }
                 const p3 = lineBackground(px, map, Y.e3, 90, 260, dark);
-                assert.isAtMost(Math.abs((p3[0] - p3[1]) - (ref[0] - ref[1])), 4, "[3] untouched, " + seen(p3));
+                assert.isAtMost(Math.abs((p3[2] - p3[0]) - (ref[2] - ref[0])), 4, "[3] untouched, " + seen(p3));
             }
         }
         finally {
@@ -673,6 +737,142 @@ describe("Weavero — the reference entry around a preview's target", () => {
         assert.deepEqual(rendered, [own.destinationPosition], "rendered for the PDF's own destination");
         assert.strictEqual(got.destinationPosition, own.destinationPosition, "its destination");
         assert.strictEqual(got.image, "data:image/png;base64,AA", "its picture");
+    });
+
+    // WV-TEMP-134821, the other page (MJT 2026-12-05, Backhaus et al. 2011 PRL: "A reference to
+    // a figure still highlights a full paragraph"): "[see Fig. 1(d)]" on page 3, Zotero's
+    // matched link to the page-2 paragraph holding "Figures 1(b)–1(d)", the PDF's own link on
+    // the same digits to a point above FIG. 1. A stand-in view, as above; the paper's strings.
+    it("a matched figure link to another page's paragraph is not tinted: the PDF's own link, else no mark", async () => {
+        for (const m of ["_wvPrevHlObjLinkMissed", "_wvPrevHlOwnLinkAt", "_wvPrevHlHold"]) wvT.method(m);
+        /** One line of characters from x, y (5 pt each, a space 3 pt), as pdf.js gives them. */
+        const lineAt = (s, x, y) => {
+            const out = [];
+            for (const c of Array.from(s)) {
+                if (c === " ") { if (out.length) out[out.length - 1].spaceAfter = true; x += 3; continue; }
+                out.push({ c, rect: [x, y, x + 5, y + 9], spaceAfter: false, lineBreakAfter: false });
+                x += 5;
+            }
+            out[out.length - 1].lineBreakAfter = true;
+            return out;
+        };
+        const span = (chars, s) => {
+            const t = chars.map((c) => c.c).join("");
+            const i = t.indexOf(s.replace(/ /g, ""));
+            const cs = chars.slice(i, i + s.replace(/ /g, "").length);
+            return [Math.min(...cs.map((c) => c.rect[0])), Math.min(...cs.map((c) => c.rect[1])), Math.max(...cs.map((c) => c.rect[2])), Math.max(...cs.map((c) => c.rect[3]))];
+        };
+        const refLine = lineAt("thickens and becomes unstable [see Fig. 1(d)]. For large H", 52, 390);
+        const para = lineAt("The development of the flow and mixture concentration is visualized", 325, 707);
+        const caption = lineAt("FIG. 1. (a) Schematic illustration of the Hele-Shaw cell", 52, 482);
+        const d = span(refLine, "1(d)");
+        const own = { type: "internal-link", source: "annotation", position: { pageIndex: 2, rects: [[d[0] - 0.2, d[1] - 0.4, d[2] + 0.2, d[3] + 0.6]] }, destinationPosition: { pageIndex: 1, rects: [[52, 504, 52, 504]] } };
+        const rendered = [];
+        const pv = {
+            _overlayRevision: 3, _destroyed: false, _wvPrevHlSeq: 1,
+            _pdfPages: { 1: { chars: para.concat(caption), overlays: [] }, 2: { chars: refLine, overlays: [own] } },
+            _pdfRenderer: { renderPreviewPage: (pos) => { rendered.push(pos); return Promise.resolve({ image: "data:image/png;base64,AA", width: 11, height: 12, x: 3, y: 4 }); } },
+        };
+        const matched = (dest) => ({ type: "internal-link", source: "matched", image: "data:image/png;base64,ZZ",
+            position: { pageIndex: 2, rects: [d] }, destinationPosition: dest });
+        const PARA = { pageIndex: 1, rects: [[325, 707, 560, 716], [315, 695, 560, 704]] };
+        const CAP = { pageIndex: 1, rects: [[52, 482, 297, 491], [52, 470, 297, 479]] };
+        assert.isTrue(await wv._wvPrevHlObjLinkMissed(pv, matched(PARA)), "\"Fig. 1(d)\" -> a body paragraph: missed");
+        assert.isFalse(await wv._wvPrevHlObjLinkMissed(pv, matched(CAP)), "\"Fig. 1(d)\" -> FIG. 1's caption: right");
+        const fromPdf = matched(PARA); fromPdf.source = "annotation";
+        assert.isFalse(await wv._wvPrevHlObjLinkMissed(pv, fromPdf), "the PDF's own link: not judged");
+        // The self-target rule does not apply (another page): the new rule does.
+        assert.isNull(wv._wvPrevHlSelfLinkAlt(pv, matched(PARA)), "not a self-target");
+        assert.strictEqual(wv._wvPrevHlOwnLinkAt(pv, matched(PARA)), own, "the PDF's own link on the spot");
+        // Through the hold: Zotero's renderer on the PDF link's destination, handed on.
+        const p = matched(PARA);
+        // fixed-wait: the hold's own budget is WV_PREVHL_HOLD_MS (1.5 s); 2 s is "never handed on".
+        const got = await new Promise((res) => { wv._wvPrevHlHold(null, pv, p, 1, res); setTimeout(() => res(null), 2000); });
+        assert.ok(got, "the popup handed on");
+        assert.deepEqual(rendered, [own.destinationPosition], "rendered for the PDF's own destination");
+        assert.strictEqual(got.destinationPosition, own.destinationPosition, "its destination");
+        assert.strictEqual(got.image, "data:image/png;base64,AA", "its picture");
+        assert.match(String(wv._wvPrevHlLastInfo && wv._wvPrevHlLastInfo.how), /off its caption/, "the figure-link rule took it");
+        // No PDF link on the spot: the page is drawn with no mark (the build is asked for none).
+        pv._pdfPages[2].overlays = [];
+        const asked = [];
+        wv._wvPrevHlBuild = function (reader, view, popup, noMark) { asked.push(!!noMark); return Promise.resolve(null); };
+        try {
+            pv._wvPrevHlSeq = 2;
+            // fixed-wait: as above.
+            await new Promise((res) => { wv._wvPrevHlHold(null, pv, matched(PARA), 2, res); setTimeout(() => res(null), 2000); });
+        }
+        finally { delete wv._wvPrevHlBuild; }
+        assert.deepEqual(asked, [true], "built with no mark");
+    });
+
+    // Review of cites1205 (2026-12-05): the net runs on every matched hover, and a caption line it
+    // did not recognise made a right link "missed" (its tint lost, or the PDF's own point link
+    // shown instead). Caption first lines of the 325-paper corpus, each a matched link's right
+    // destination; the supplementary series only against a reference of the same series.
+    it("a matched figure / table link on a caption written as the corpus writes it is right: not missed", async () => {
+        wvT.method("_wvPrevHlObjLinkMissed");
+        const lineAt = (s, x, y) => {
+            const out = [];
+            for (const c of Array.from(s)) {
+                if (c === " ") { if (out.length) out[out.length - 1].spaceAfter = true; x += 3; continue; }
+                out.push({ c, rect: [x, y, x + 5, y + 9], spaceAfter: false, lineBreakAfter: false });
+                x += 5;
+            }
+            out[out.length - 1].lineBreakAfter = true;
+            return out;
+        };
+        const span = (chars, s) => {
+            const t = chars.map((c) => c.c).join("");
+            const i = t.indexOf(s.replace(/ /g, ""));
+            const cs = chars.slice(i, i + s.replace(/ /g, "").length);
+            return [Math.min(...cs.map((c) => c.rect[0])), Math.min(...cs.map((c) => c.rect[1])), Math.max(...cs.map((c) => c.rect[2])), Math.max(...cs.map((c) => c.rect[3]))];
+        };
+        const missed = (ref, part, cap) => {
+            const refLine = lineAt(ref, 52, 390);
+            const pv = { _pdfPages: { 1: { chars: lineAt(cap, 52, 482), overlays: [] }, 2: { chars: refLine, overlays: [] } } };
+            return wv._wvPrevHlObjLinkMissed(pv, { type: "internal-link", source: "matched", position: { pageIndex: 2, rects: [span(refLine, part)] },
+                destinationPosition: { pageIndex: 1, rects: [[52, 482, 500, 491]] } });
+        };
+        const right = [
+            ["as shown in Table 1, the means", "Table 1", "Table 1—Descriptive Statistics"],
+            ["the phase diagram (Fig. 1a) of", "1a", "Fig. 1 a, Phase diagram for an aqueous solution"],
+            ["the set-up (Fig. 1) is", "1", "Fig. 1 a Experimental set-up"],
+            ["the splash (Fig. 5c) grows", "5c", "Fig. 5a-d. The splash evolution"],
+            ["as in Fig. 3 here", "3", "FIG. 3·"],
+            ["see Table 7 for it", "7", "T a b l e 7 . C o m p a r i s o n"],
+            ["see Supplementary Fig. 1 for it", "1", "Supplementary Figure 1. Sketch of the set-up"],
+            ["see Extended Data Fig. 1 for it", "1", "Extended Data Fig. 1 | Phase diagram"],
+        ];
+        for (const [ref, part, cap] of right) assert.isFalse(await missed(ref, part, cap), JSON.stringify(ref) + " -> " + JSON.stringify(cap) + ": right");
+        // Still missed: a body line, and a main figure's reference on another series' caption.
+        assert.isTrue(await missed("see Fig. 1 for it", "1", "Figure 1 a and b show the drop"), "a body line");
+        assert.isTrue(await missed("see Fig. 1 for it", "1", "Supplementary Figure 1. Sketch of the set-up"), "Figure 1 is not Supplementary Figure 1");
+    });
+
+    // The same review: what the cite-zones layer judged with proof -- its own links to the caption
+    // found for the number (`_wvCiteAdded`), Zotero's matched links it found on that caption
+    // (`_wvCzOnCaption`) -- is trusted, never read again; the popup carries the overlay's keys
+    // (pdf-view.js _openOverlayPopup, `{ ...overlay, rect }`).
+    it("what cite-zones judged is trusted: its own links and the matched links it found on their caption", async () => {
+        wvT.method("_wvPrevHlObjLinkMissed");
+        const chars = [];
+        let x = 52;
+        for (const c of Array.from("unstable [see Fig. 1(d)]. For")) {
+            if (c === " ") { chars[chars.length - 1].spaceAfter = true; x += 3; continue; }
+            chars.push({ c, rect: [x, 390, x + 5, 399], spaceAfter: false, lineBreakAfter: false });
+            x += 5;
+        }
+        const i = chars.map((c) => c.c).join("").indexOf("1(d)");
+        const d = [chars[i].rect[0], 390, chars[i + 3].rect[2], 399];
+        // A destination line no caption rule knows: the regex alone would call it missed.
+        const body = Array.from("The development of the flow").filter((c) => c !== " ").map((c, k) => ({ c, rect: [325 + 5 * k, 707, 330 + 5 * k, 716] }));
+        const pv = { _pdfPages: { 1: { chars: body, overlays: [] }, 2: { chars, overlays: [] } } };
+        const popup = (extra) => Object.assign({ type: "internal-link", source: "matched", position: { pageIndex: 2, rects: [d] },
+            destinationPosition: { pageIndex: 1, rects: [[325, 707, 560, 716]] } }, extra);
+        assert.isTrue(await wv._wvPrevHlObjLinkMissed(pv, popup({})), "unmarked: judged by its line, missed");
+        assert.isFalse(await wv._wvPrevHlObjLinkMissed(pv, popup({ _wvCiteAdded: true })), "Weavero's own link: trusted");
+        assert.isFalse(await wv._wvPrevHlObjLinkMissed(pv, popup({ _wvCzOnCaption: true })), "proven on its caption: trusted");
     });
 
     it("no line on the target: none found", () => {

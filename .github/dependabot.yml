@@ -16,6 +16,14 @@ updates:
       time: "06:00"
       timezone: "Europe/Paris"
     open-pull-requests-limit: 5
+    # Wait before proposing a release that has just come out, so that a
+    # hijacked one has time to be found and pulled first.
+    # Version updates only; a security update still comes at once (GitHub's
+    # Dependabot options reference, `cooldown`, read 2026-11-29). Without this
+    # block Dependabot waits 3 days.
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     labels:
       - "dependencies"
     ignore:
@@ -44,6 +52,10 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 3
+    # Same wait for a new action release (github-actions takes default-days
+    # only; no per-semver days for this ecosystem).
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "github-actions"

@@ -1111,7 +1111,16 @@ describe("Weavero — Cited by", function () {
             wv._wvRefsIx = rix;
             wv._wvCbWorksCache = null;
             await win.ZoteroPane.selectItem(C2.id);
-            assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 50, 15000, 100), "50 rows first (" + libRows().length + ")");
+            // The index swapped by hand: its redraw asked for, as Weavero asks for one when it
+            // moves the index itself. With C2 selected already (Zotero 10 selects a single added
+            // item at once) selecting it again draws nothing, and the rows were the item's before
+            // (red once, Zotero 10, 2026-12-03).
+            wv._wvCbSecRefreshAll();
+            if (!(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 50, 15000, 100))) {
+                const s = libSec(), row = libRows()[0];
+                assert.fail("50 rows first (" + JSON.stringify({ rows: libRows().length, C2: C2.id, selected: win.ZoteroPane.getSelectedItems().map(i => i.id),
+                    item: s && s.item && s.item.id, hidden: s && s.hidden, firstRow: row && row.getAttribute("data-wv-cb-item") }) + ")");
+            }
             assert.equal(libSec().querySelector(".wv-cb-more").textContent, "Show 10 more");
             L.wvCbPut(ix, ATT + 60, { s: "ft:1:1", src: "ft", p: reals[60].id, l: user, g: 1, c: [[0, C2.id]] });
             libSec().querySelector(".wv-cb-more").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
@@ -1128,6 +1137,81 @@ describe("Weavero — Cited by", function () {
         }
     });
 
+    // Merge review 2026-12-04 (trial1202): "Show N more" wrote the section's drawn signature
+    // even when a row of its page was left out because its library's items were not loaded
+    // yet (citedby-6: _wvCbSecRow, draw.unloaded). The redraw that follows the library's load
+    // then found the signature unchanged and drew nothing: the row never came. The first
+    // drawing already leaves the signature off in that case; Show more now does the same.
+    it("Show more meets a row whose library is not loaded yet: once it is, the row comes", async function () {
+        this.timeout(60000);
+        for (const m of ["_wvCbWorksOf", "_wvCbSecShowMore", "_wvRefsLibLoad"]) wvT.method(m);
+        const user = Zotero.Libraries.userLibraryID;
+        const C3 = await article({ title: "WV-TEST a work cited by sixty papers, one not loaded", date: "1996", _first: "Sixtyone" });
+        made.push(C3);
+        const reals = [];
+        await Zotero.DB.executeTransaction(async () => {
+            for (let i = 0; i < 60; i++) {
+                const it = new Zotero.Item("journalArticle");
+                it.libraryID = user;
+                it.setField("title", "WV-TEST unloaded-page citing paper " + String(i).padStart(3, "0"));
+                it.setField("date", String(2000 + i));
+                it.setCreators([{ creatorType: "author", lastName: "Pager", firstName: "B." }]);
+                await it.save();
+                reals.push(it);
+            }
+        });
+        made.push(...reals);
+        await wv._wvRefsFlush();
+        const rix = L.wvRefIndexNew();
+        L.wvRefIndexPut(rix, { id: C3.id, lib: user, title: C3.getField("title"), date: "1996", first: "Sixtyone" });
+        for (const it of reals) L.wvRefIndexPut(rix, { id: it.id, lib: user, title: it.getField("title"), date: it.getField("date"), first: "Pager" });
+        const ix = L.wvCbIndexNew();
+        const ATT = 1700000000;
+        for (let i = 0; i < 60; i++) L.wvCbPut(ix, ATT + i, { s: "ft:1:1", src: "ft", p: reals[i].id, l: user, g: 1, c: [[0, C3.id]] });
+        // The oldest citing paper -- the second page's last row -- held in a library whose
+        // items Zotero has not loaded: Zotero.Items.get throws for it (UnloadedDataException)
+        // until the library's waitForDataLoad, stubbed (nothing is read or written).
+        const late = reals[0];
+        const I = /** @type {any} */ (Zotero.Items);
+        const ownGet = Object.prototype.hasOwnProperty.call(I, "get");
+        const origGet = I.get;
+        const lib = /** @type {any} */ (Zotero.Libraries.get(user));
+        const ownWait = Object.prototype.hasOwnProperty.call(lib, "waitForDataLoad");
+        const origWait = lib.waitForDataLoad;
+        let unloaded = false, waited = 0;
+        const was = { ix: wv._wvCbIx, rix: wv._wvRefsIx };
+        try {
+            wv._wvCbIx = ix;
+            wv._wvRefsIx = rix;
+            wv._wvCbWorksCache = null;
+            await win.ZoteroPane.selectItem(C3.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 50, 15000, 100), "fixture: 50 rows first (" + libRows().length + ")");
+            I.get = function (ids) {
+                const list = Array.isArray(ids) ? ids : [ids];
+                if (unloaded && list.some((id) => id === late.id)) throw new (/** @type {any} */ (Zotero).Exception.UnloadedDataException)("Item " + late.id + " not yet loaded");
+                return origGet.apply(this, arguments);
+            };
+            lib.waitForDataLoad = async function () { waited++; unloaded = false; };
+            unloaded = true;
+            libSec().querySelector(".wv-cb-more").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            assert.ok(await wvT.waitFor(() => waited > 0, 3000, 20), "fixture: the row's library asked to load");
+            const want = wv._wvCbWorksOf(C3).map(w => w.ids[0]);
+            assert.lengthOf(want, 60, "the list");
+            const ok = await wvT.waitFor(() => libRows().length === 60 || null, 8000, 50);
+            assert.ok(ok, "the row left out comes once its library is loaded: " + libRows().length + " rows, the late one " + (libRows().some(r => Number(r.getAttribute("data-wv-cb-item")) === late.id) ? "there" : "missing"));
+            assert.deepEqual(libRows().map(r => Number(r.getAttribute("data-wv-cb-item"))), want, "every row, once each, in the list's order");
+        }
+        finally {
+            if (ownGet) I.get = origGet; else delete I.get;
+            if (ownWait) lib.waitForDataLoad = origWait; else delete lib.waitForDataLoad;
+            wv._wvCbIx = was.ix;
+            wv._wvRefsIx = was.rix;
+            wv._wvCbWorksCache = null;
+            try { await win.ZoteroPane.selectItem(Y.id); } catch (e) {}
+        }
+    });
+
     // Plan §0's bounds (MJT 2026-11-21: "Some papers could be cited many thousands times ...
     // prevent these cases from breaking or slowing down Zotero"): his most cited work has 1,308
     // citing PDFs; the stress fixture, 20,000.
@@ -1135,14 +1219,19 @@ describe("Weavero — Cited by", function () {
         this.timeout(240000);
         wvT.method("_wvCbWorksOf");
         wvT.method("_wvCbSecShowMore");
+        wvT.method("_wvCbWorksSteps");
         const N = 20000, REAL = 160, WORST = 1308, user = Zotero.Libraries.userLibraryID;
         // Budgets (ms): a slice of the works' computation at most the plan's 20 (best of two runs: a
-        // GC may land in one); the drawing, a sanity bound for a loaded runner (measured on Zotero 11:
-        // 5.1 ms for 50 rows, 13.5 ms for 100 more -- the citations log, M1).
+        // GC may land in one); MJT's worst at once, the median of three samples (the same reason
+        // -- a RELAXED criterion since 1.3.0-dev.118, see where it is measured); the drawing, a
+        // sanity bound for a loaded runner (measured on Zotero 11: 5.1 ms for 50 rows, 13.5 ms for
+        // 100 more -- the citations log, M1). `cold`: the FIRST of the three samples, the one a user
+        // gets (the works are cached per item), asserted on its own against a bound no one notices
+        // (MJT 2026-12-04: "First call, own budget": 100 ms; the 20 ms stays on the median).
         // The slice on the Linux runner: 25 (MJT 2026-12-06, "Widen to 25 ms"). 16 runs on Zotero 10
         // there: 1.3.0-beta.3 mean 17.12 ms (sd 4.97, max 24), beta.2 14.25 (sd 3.62, max 21, over
         // 20 once too): a gap under one sd, the runner's noise, not a regression. Windows keeps 20.
-        const BUDGET = { slice: Services.appinfo.OS === "Linux" ? 25 : 20, worst: 20, build: 50, page: 60 };
+        const BUDGET = { slice: Services.appinfo.OS === "Linux" ? 25 : 20, worst: 20, cold: 100, build: 50, page: 60 };
         const C = await article({ title: "WV-TEST the most cited work of the stress fixture", date: "1990", _first: "Famous" });
         made.push(C);
         // The first rows are real papers (Zotero draws their icon and title); the others are in the indexes only.
@@ -1181,14 +1270,93 @@ describe("Weavero — Cited by", function () {
         const was = { ix: wv._wvCbIx, rix: wv._wvRefsIx };
         const now = () => win.performance.now();
         const timing = {};
+        // Every step of a works computation timed, from outside: the instance's own
+        // _wvCbWorksSteps hands the plugin its generator behind a `next` that notes how long each
+        // step took (two clock reads a step; a computation is a few steps to a few dozen, of about
+        // 1,000 PDFs each). Per computation: the steps, the longest and which one it is, the
+        // median, their sum; and, since every computation of one item does the same work step by
+        // step, the longest step of all with what THAT step took in each computation. A budget
+        // missed by ONE HEAVY STEP shows that step about as long every time; a PAUSE of the engine
+        // or of the machine shows it long once and short the other times, or a slice far longer
+        // than its steps (1.3.0-dev.118's Linux gate: 42.3 ms at once, then a slice of 26 in
+        // another run, and nothing to tell which).
+        const hadOwnSteps = Object.prototype.hasOwnProperty.call(wv, "_wvCbWorksSteps");
+        const realSteps = wv._wvCbWorksSteps;
+        /** @type {Array<{ item: number, ms: number[] }>} */
+        const stepRuns = [];
+        const r2 = (x) => Math.round(x * 100) / 100;
+        const runsOf = (id) => stepRuns.filter((r) => r.item === id && r.ms.length);
+        const stepStat = (ms) => {
+            const sorted = ms.slice().sort((a, b) => a - b);
+            const max = sorted[sorted.length - 1];
+            return { n: ms.length, max: r2(max), at: ms.indexOf(max), med: r2(sorted[Math.floor(sorted.length / 2)]), sum: r2(ms.reduce((a, b) => a + b, 0)) };
+        };
+        const stepsOf = (id) => runsOf(id).map((r) => stepStat(r.ms));
+        /** The longest step of all of item `id`'s computations, and that same step in each of them. */
+        const longestOf = (id) => {
+            const runs = runsOf(id);
+            let at = -1, top = -1;
+            for (const r of runs) r.ms.forEach((v, i) => { if (v > top) { top = v; at = i; } });
+            return at < 0 ? null : { at, ms: runs.map((r) => (at < r.ms.length ? r2(r.ms[at]) : null)) };
+        };
+        /** The figures on the run's own log (the scaffold's) and in Zotero's, on every platform,
+         *  pass or fail; and as a file beside the run's other temporary files. The line ends
+         *  with "COLD CALL OVER BUDGET" when the first "at once" sample missed the budget that
+         *  the median of the three met: the test passes all the same (the median is what is
+         *  asserted), and every gate log shows it without reading the JSON. */
+        const report = async () => {
+            const cold = Array.isArray(timing.worstAll) && timing.worstAll.length ? timing.worstAll[0] : null;
+            const coldOver = cold !== null && cold > BUDGET.worst && typeof timing.worst === "number" && timing.worst <= BUDGET.worst;
+            timing.coldOver = coldOver;
+            const line = "[wv-test] cited-by stress (ms), Zotero " + Zotero.version + " / Gecko " + Services.appinfo.platformVersion
+                + ", budgets " + JSON.stringify(BUDGET) + ": " + JSON.stringify(timing, (k, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v))
+                + (coldOver ? " -- COLD CALL OVER BUDGET (the first \"at once\" sample " + r2(cold) + " ms > " + BUDGET.worst + " ms; the median, " + r2(timing.worst) + " ms, passed)" : "");
+            try { Zotero.debug(line); } catch (e) {}
+            try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (e) {}
+            try { await IOUtils.writeUTF8(PathUtils.join(PathUtils.tempDir, "wv-cb-stress-" + Services.appinfo.platformVersion + ".json"), JSON.stringify(timing)); } catch (e) {}
+        };
         try {
             wv._wvCbIx = ix;
             wv._wvRefsIx = rix;
-            wv._wvCbWorksCache = null;
-            // MJT's worst: at once, within a slice's budget.
-            let t = now();
-            const worst = wv._wvCbWorksOf({ id: FAKE + 50000, libraryID: user });
-            timing.worst = now() - t;
+            wv._wvCbWorksSteps = function (...args) {
+                const g = realSteps.apply(this, args);
+                const ms = [];
+                stepRuns.push({ item: args[0] && args[0].id, ms });
+                return {
+                    next() { const t1 = now(); const r = g.next(); ms.push(now() - t1); return r; },
+                    return(v) { return g.return(v); },
+                    throw(e) { return g.throw(e); },
+                    [Symbol.iterator]() { return this; },
+                };
+            };
+            // MJT's worst: at once, within a slice's budget -- the MEDIAN of three samples, each
+            // computed from nothing. It was one sample, taken right after the 20,000-record loop
+            // above: 42.3 ms on the Linux headless gate of 1.3.0-dev.118, 4.3 ms for the same call
+            // in the run before it, and one sample cannot say whether a pause landed in it. A call
+            // that is slow two times out of three still fails; the three are printed, the first
+            // one first (the cold call, the one a user gets).
+            // THIS RELAXES THE CRITERION, it does not keep it (review of green118, 2026-12-02):
+            // the works are cached per item and index state (cited-by.ts _wvCbWorksOf), so a
+            // user gets ONE uncached computation per display, the first sample's kind, never
+            // three in a row; and the three do the same work (wvCbWorksSteps keeps nothing
+            // between calls), so the median only drops what the first call alone pays -- a
+            // one-off pause, or a cost EVERY first computation pays (a collection its own
+            // allocations trigger, a cold path). The test cannot tell these apart in one run:
+            // the printed line says "COLD CALL OVER BUDGET" when the first sample missed the
+            // budget and the median met it. Since 2026-12-04 (MJT, the trial1202 merge gate) the
+            // first sample is ALSO asserted, against its own budget BUDGET.cold (100 ms): what a
+            // user feels is checked again, on a bound a loaded runner keeps.
+            let t, worst = null;
+            timing.worstAll = [];
+            for (let k = 0; k < 3; k++) {
+                wv._wvCbWorksCache = null;
+                t = now();
+                worst = wv._wvCbWorksOf({ id: FAKE + 50000, libraryID: user });
+                timing.worstAll.push(now() - t);
+            }
+            timing.worst = timing.worstAll.slice().sort((a, b) => a - b)[1];
+            timing.worstSteps = stepsOf(FAKE + 50000);
+            timing.worstLongest = longestOf(FAKE + 50000);
             assert.lengthOf(worst, WORST - Math.floor((WORST - 1 - REAL) / 10), "1,308 citing PDFs at once");
             // 20,000: in idle slices once the item is shown; the section comes up when they are done.
             assert.isNull(wv._wvCbWorksOf(C), "not computed at once");
@@ -1249,17 +1417,114 @@ describe("Weavero — Cited by", function () {
             assert.isAtLeast(Math.min(st1.slices, st2.slices), 3, "several slices");
         }
         finally {
+            if (hadOwnSteps) wv._wvCbWorksSteps = realSteps; else delete wv._wvCbWorksSteps;
             wv._wvCbIx = was.ix;
             wv._wvRefsIx = was.rix;
             wv._wvCbWorksCache = null;
             try { await win.ZoteroPane.selectItem(Y.id); } catch (e) {}
+            // The computations of the 20,000 in order: the two sliced runs, then the one without
+            // the window's idle callbacks. Printed whatever happened above, with what was measured.
+            timing.steps = stepsOf(C.id);
+            timing.stepLongest = longestOf(C.id);
+            await report();
         }
-        Zotero.debug("[wv-test] cited-by stress (ms): " + JSON.stringify(timing));
-        try { await IOUtils.writeUTF8(PathUtils.join("D:\\tmp", "wv-cb-stress-" + Services.appinfo.platformVersion + ".json"), JSON.stringify(timing)); } catch (e) {}
         assert.isAtMost(timing.slice, BUDGET.slice, "the longest slice of the works of 20,000 citing PDFs: " + JSON.stringify(timing));
-        assert.isAtMost(timing.worst, BUDGET.worst, "MJT's worst, 1,308 PDFs, at once: " + timing.worst.toFixed(1) + " ms");
+        assert.isAtMost(timing.worst, BUDGET.worst, "MJT's worst, 1,308 PDFs, at once, the median of " + JSON.stringify(timing.worstAll.map((x) => Math.round(x * 10) / 10)) + ": " + timing.worst.toFixed(1) + " ms");
+        assert.isAtMost(timing.worstAll[0], BUDGET.cold, "MJT's worst, 1,308 PDFs, at once, the FIRST call (the one a user gets): " + timing.worstAll[0].toFixed(1) + " ms");
         assert.isAtMost(timing.build, BUDGET.build, "50 rows drawn: " + timing.build.toFixed(1) + " ms");
         assert.isAtMost(timing.page, BUDGET.page, "a page of 100 more: " + timing.page.toFixed(1) + " ms");
+    });
+
+    // Zotero refuses a section's redraw while its tab is hidden and does not redo it on the way
+    // back (tabs.ts _wvWireOwedSections, 2026-12-03; References in refs-fulltext.spec.js).
+    it("the index moved while another tab was in front: back in the library the rows are the new ones; a section out of view, and a pane Zotero draws itself, are left to Zotero", async function () {
+        const ZT = win.Zotero_Tabs, user = Zotero.Libraries.userLibraryID;
+        const C3 = await article({ title: "WV-TEST a work whose citers arrive meanwhile", date: "1996", _first: "Later" });
+        const A = await article({ title: "WV-TEST its first citing paper", date: "2001", _first: "Aone" });
+        const B = await article({ title: "WV-TEST its second citing paper", date: "2002", _first: "Btwo" });
+        made.push(C3, A, B);
+        await wv._wvRefsFlush();
+        const rix = L.wvRefIndexNew();
+        for (const it of [C3, A, B]) L.wvRefIndexPut(rix, { id: it.id, lib: user, title: it.getField("title"), date: it.getField("date"), first: "X" });
+        const ix = L.wvCbIndexNew();
+        const ATT = 1700000000;
+        const cite = (n, it) => L.wvCbPut(ix, ATT + n, { s: "ft:1:1", src: "ft", p: it.id, l: user, g: 1, c: [[0, C3.id]] });
+        const moved = () => { wv._wvCbWorksCache = null; wv._wvCbSecRefreshAll(); };
+        const rowIDs = () => libRows().map(r => Number(r.getAttribute("data-wv-cb-item"))).sort((a, b) => a - b);
+        const held = () => { const s = libSec(), d = libDet(); return JSON.stringify({ rows: rowIDs(), hidden: s && s.hidden, skip: s && s.skipRender, sync: s && s._syncRenderPending, async: s && s._asyncRenderPending, pane: d && d._pendingRender }); };
+        const was = { ix: wv._wvCbIx, rix: wv._wvRefsIx };
+        let reader = null, det = null;
+        const toReader = async () => {
+            ZT.select(reader.tabID);
+            assert.ok(await wvT.waitFor(() => libSec().skipRender === true, 5000, 20), "fixture: the library pane is put away");
+        };
+        const toLib = () => { ZT.select("zotero-pane"); return wvT.waitFor(() => libSec().skipRender === false, 5000, 20); };
+        try {
+            reader = await wvT.openReaderTab(Xpdf.id);
+            ZT.select("zotero-pane");
+            wv._wvCbIx = ix;
+            wv._wvRefsIx = rix;
+            cite(0, A);
+            await win.ZoteroPane.selectItem(Y.id);
+            await win.ZoteroPane.selectItem(C3.id);
+            moved();
+            assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 1, 15000, 100), "fixture: one citing paper: " + (libSec() && held()));
+            det = /** @type {any} */ (libDet());
+            try { await det.scrollToPane(libSec().dataset.pane, "instant"); } catch (e) {}
+            assert.ok(await wvT.waitFor(() => det.isPaneVisible(libSec().dataset.pane), 5000, 50), "fixture: the section in view: " + held());
+            // Away, the index moves, back.
+            await toReader();
+            cite(1, B);
+            moved();
+            assert.isTrue(libSec()._syncRenderPending, "fixture: the redraw put aside: " + held());
+            // No other redraw on the way back hides a missing one (the index's own work after the
+            // new papers asks for one a little later; Zotero redraws a pane it marked).
+            wv._wvCbSecRefreshAll = () => {};
+            det._pendingRender = false;
+            assert.ok(await toLib(), "back in the library");
+            assert.ok(await wvT.waitFor(() => rowIDs().length === 2, 5000, 50), "both citing papers: " + held());
+            delete wv._wvCbSecRefreshAll;
+            // Out of view: owed still, Zotero draws it at the scroll that shows it.
+            await toReader();
+            L.wvCbDrop(ix, ATT + 1);
+            moved();
+            det.isPaneVisible = () => false;
+            assert.ok(await toLib(), "back again");
+            assert.isTrue(libSec()._syncRenderPending || libSec()._asyncRenderPending, "out of view, the section still owes its redraw: " + held());
+            delete det.isPaneVisible;
+            // A pane Zotero draws itself on the way back: Weavero adds nothing.
+            await toReader();
+            let drew = 0;
+            wv._wvOwedSectionsDraw = () => { drew++; };
+            det._pendingRender = true;
+            assert.ok(await toLib(), "back once more");
+            assert.strictEqual(drew, 0, "left to Zotero's own render");
+        }
+        finally {
+            delete wv._wvCbSecRefreshAll;
+            delete wv._wvOwedSectionsDraw;
+            if (det) delete det.isPaneVisible;
+            wv._wvCbIx = was.ix;
+            wv._wvRefsIx = was.rix;
+            wv._wvCbWorksCache = null;
+            try { if (reader) wvT.closeReaderTab(reader); } catch (e) {}
+            await wvT.waitFor(() => !ZT._tabs.some(t => reader && t.id === reader.tabID), 5000, 50);
+            ZT.select("zotero-pane");
+            try { await win.ZoteroPane.selectItem(Y.id); } catch (e) {}
+        }
+    });
+
+    it("a window opened later draws what Zotero held back too", async function () {
+        const w = await wvT.openMainWindow();
+        assert.ok(w, "a second main window");
+        try {
+            const on = () => { const C = w.customElements.get("item-details"); return !!C && L.wvWrapLayers(C.prototype, "_handleTabSelect").some(l => l.layer === "owedSections"); };
+            assert.ok(await wvT.waitFor(on, 8000, 100), "the layer is on that window's item pane");
+        }
+        finally {
+            w.close();
+            await wvT.waitFor(() => w.closed, 8000);
+        }
     });
 
     it("a click on a row opens the citing paper at its reference to the item, the entry marked", async function () {
@@ -1288,6 +1553,60 @@ describe("Weavero — Cited by", function () {
         wvT.closeReaderTab(reader);
         await wvT.sleep(300);
         win.Zotero_Tabs.select("zotero-pane");
+    });
+
+    // Zotero 10, the citing PDF open only in a reader window: the row's click reaches that
+    // window (open-state.ts, question 1) and lands there as in a tab -- the entry marked, in
+    // view, no tab added. It only brought the window forward until review 2026-12-06
+    // (cited-by.ts _wvCbOpenAt, open-state.ts _wvOpenReaderAt). Zotero 11: retired
+    // (NATIVE_RETIRED), it has no reader windows.
+    it("Zotero 10: the citing paper open in a reader window: a row's click lands there, the entry marked", async function () {
+        if (!sdtThere()) this.skip();   // the entry is found in the reader's structure data: none in this Zotero (the PDF opens, unmarked)
+        const tabOfP1 = () => win.Zotero_Tabs._tabs.find(t => t && t.data && t.data.itemID === P1pdf.id) || null;
+        const open = tabOfP1();
+        if (open) win.Zotero_Tabs.close(open.id);
+        assert.ok(await wvT.waitFor(() => !tabOfP1(), 5000, 50), "fixture: no tab of P1's PDF");
+        wvT.purgeDeadReaders();
+        const before = new Set(Zotero.Reader._readers);
+        await Zotero.Reader.open(P1pdf.id, null, { openInWindow: true });
+        const r = await wvT.waitFor(() => Zotero.Reader._readers.find(x => !before.has(x) && x.itemID === P1pdf.id && x._window && !x._window.Zotero_Tabs) || null, 20000, 100);
+        assert.ok(r, "fixture: P1's PDF in a reader window");
+        const rw = r._window;
+        try {
+            const pv = await wvT.waitFor(() => { try { const v = Cu.waiveXrays(r._internalReader)._primaryView; return v && v._iframeWindow && v._iframeWindow.PDFViewerApplication.pdfViewer.pagesCount === 2 ? v : null; } catch (e) { return null; } }, 30000);
+            assert.ok(pv, "fixture: its view");
+            const doc = pv._iframeWindow.document;
+            assert.notOk(doc.querySelector(".pdfViewer > .wv-refs-entryhl"), "fixture: no entry marked yet");
+            win.focus();
+            await win.ZoteroPane.selectItem(X.id);
+            assert.ok(await wvT.waitFor(() => libRows().length === 2, 15000, 100), "X's rows");
+            const row = libRows().find(x => Number(x.getAttribute("data-wv-cb-item")) === P1.id);
+            assert.ok(row, "fixture: P1's row");
+            const nTabs = win.Zotero_Tabs._tabs.length;
+            row.querySelector(".wv-cb-text").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            const mark = await wvT.waitFor(() => doc.querySelector(".pdfViewer > .wv-refs-entryhl"), 20000, 100);
+            assert.ok(mark, "the entry marked in the reader window");
+            const inView = () => {
+                const b = doc.querySelector(".wv-refs-entryhl-box"), cont = doc.getElementById("viewerContainer");
+                if (!b || !cont) return false;
+                const a = b.getBoundingClientRect(), c = cont.getBoundingClientRect();
+                return a.top >= c.top - 1 && a.bottom <= c.bottom + 1;
+            };
+            assert.ok(await wvT.waitFor(inView, 5000, 50), "the entry in view");
+            assert.equal(win.Zotero_Tabs._tabs.length, nTabs, "no tab added in the main window");
+            assert.notOk(tabOfP1(), "the PDF not opened in a tab");
+        }
+        finally {
+            // As open-state.spec.js's reader-window test: let reader.xhtml load, close it,
+            // wait for the close, drop a dead ReaderWindow (Reader.open would reuse it).
+            const loaded = () => { try { return rw.document.documentElement.getAttribute("windowtype") === "zotero:reader" && rw.document.readyState === "complete"; } catch (e) { return false; } };
+            await wvT.waitFor(() => rw.closed || loaded() || null, 20000, 100);
+            try { if (!rw.closed) rw.close(); } catch (e) {}
+            await wvT.waitFor(() => rw.closed || null, 10000, 100);
+            wvT.purgeDeadReaders();
+            win.focus();
+            win.Zotero_Tabs.select("zotero-pane");
+        }
     });
 
     it("the reader's item pane: the paper open in a tab shows who cites it, with Split there", async function () {
@@ -1341,7 +1660,10 @@ describe("Weavero — Cited by", function () {
         try {
             assert.notOk(wv._wvCbSecKey, "the section unregistered");
             assert.notOk(/** @type {any} */ (Zotero)._wvCbObsID, "the item observer gone");
-            assert.notOk(wv._wvCbIx, "the index dropped from memory");
+            // Let go once what was still to be written is (the test before erased a PDF; 07a8cc15):
+            // waited for here, so init below never starts before the drop -- in the product the
+            // only caller is the plugin's end, and a new start is another instance.
+            assert.ok(await wvT.waitFor(() => !wv._wvCbIx, 10000, 20), "the index dropped from memory, once what was still to be written is written");
             assert.notOk(wv._wvCbPassT, "no pass pending");
         }
         finally {

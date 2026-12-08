@@ -36,7 +36,7 @@ describe("Weavero — a multi-write gesture is one undo step", function () {
         for (const m of ["_wvOutlineDeleteSelected", "_wvBmCopyTextToOutline", "_wvOutlineCleanSpacing",
             "_wvOutlineDismissSpacing", "_wvOutlineSetKind", "_wvOutlineDoResetName", "_wvOutlineEditPosition",
             "_wvOutlineBeginSelectRegion", "_wvOutlineEditPinPosition", "_wvOutlineShowEntryPin",
-            "_wvOutlineShowDomEntryPin", "_wvOutlineEditRegion"]) {
+            "_wvOutlineShowDomEntryPin", "_wvOutlineEditRegion", "_wvOutlineChangeCase"]) {
             assert.include(wvT.src(m), "_wvUndoBatch(", m);
         }
         for (const m of ["_wvOutlineDoDelete", "_wvOutlineCreateEntry", "_wvOutlineAddFromSelection", "_wvBmCopyTextToOutline", "_wvOutlineDeleteSelected"]) {

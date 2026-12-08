@@ -227,8 +227,9 @@ paths:
   lacks); menu entries keep `wvL10n` / MenuManager l10nID. One message per
   sentence, numbers and names as variables (a number is grouped by locale:
   pass a page label or an id as a string), no wvStr at import time (tables
-  take getters). Weavero ships fr-FR, de, es-ES and zh-CN translations: a
-  NEW or CHANGED en-US message goes into all four files in the same commit
+  take getters). Weavero ships a translation for every other folder of
+  `src/locale/` (the `LOCALES` list of test/l10n-locales.spec.js): a NEW or
+  CHANGED en-US message goes into every one of them in the same commit
   (machine-assisted, terms Zotero shares taken from Zotero's own locale
   files), or test/l10n-locales.spec.js fails; test/l10n-code.spec.js fails
   on English written in the code's text contexts.
@@ -286,7 +287,12 @@ paths:
   observer first makes Zotero's throw, and the rest of destroy() is skipped
   (Zotero 10.0.8, 2026-11-13: every main window close, quit included).
   lib/ui-roots.ts removes only what destroy() leaves. Guard:
-  reader-leak.spec.js.
+  reader-leak.spec.js. Nor take off at the close what Zotero's close still
+  READS: 11.0-beta.7 (zotero#6101) calls onMainWindowUnload INSIDE destroy(),
+  before destroy() saves the window's tabs, so the session filter stays on
+  (`keepAtClose`, window-wiring.ts). Unwired there, the People tab went into
+  Zotero's session and the next start lost the 27 tabs after it (MJT
+  2026-12-03; guard people-tab-session.spec.js).
 - Windows taskbar and window icons go through Gecko's services, never
   native calls of Weavero's own (js-ctypes made the Zotero Plugins Atlas
   grade Weavero "Use with care", 2026-11-27): nsIWinTaskbar
@@ -298,9 +304,23 @@ paths:
   (TaskbarWindowPreview::~ -> SetVisible(false) -> DeleteTab): once made it
   stays anchored on its own window (`_wvOvTaskbar`, tabs.ts
   `_wvTaskbarPreview`), never in a plugin field or a module map, and
-  destroy() leaves it. The one use Gecko has no service for (the startup
-  restore's z-order, tabs.ts `_wvBgRestoreStart`) stays listed in
-  test/native-calls.spec.js. Guards: win-taskbar.spec.js, win-icons.spec.js.
+  destroy() leaves it. Where Gecko has no service, the feature goes, not
+  the rule: the startup restore no longer slides a new window under the
+  user's without activating it (SetWindowPos) nor reads the OS input state
+  (GetAsyncKeyState, GetCursorPos); it hands the focus back from the new
+  window's `activate` and reads the user's switches from Gecko's events on
+  Zotero's windows -- `pointerdown` (a reader page cancels it, so no
+  mousedown follows), `mousedown`, the chrome-only
+  `draggableregionleftmousedown` (a title bar Zotero draws -- the main
+  window's, a reader window's only with "Hide title bar" -- and the tab
+  strip; a NATIVE title bar sends nothing), Alt / the Windows key going down
+  in a Zotero window (tabs.ts `_wvBgRestoreStart`; MJT 2026-12-02, "Drop the
+  slide only"). What Gecko never sees -- a taskbar click, a native title-bar
+  press, keys pressed in another application -- is taken back once on a
+  window still raising itself. js-ctypes appears nowhere in the shipped files, comments
+  included (say "native call"). Guards: native-calls.spec.js,
+  win-taskbar.spec.js, win-icons.spec.js, bg-restore-guard.spec.js; hand
+  check docs/real-input-testing.md "Tabs and windows".
 - A window's minimize / maximize buttons come from how it is opened
   (`dialog=no` in Weavero's openers for Settings and the Plugins Manager),
   never from rewriting the style of an open window: that took native code

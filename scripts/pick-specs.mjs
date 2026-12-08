@@ -34,8 +34,9 @@
 // file's change reaches no spec it can name, or when more than half of the
 // suite is picked.
 //
-// This is for DAY-TO-DAY work. The full suite still runs once on each tree that
-// lands on main and at every release (verify skill §5).
+// This is for DAY-TO-DAY work. A merge into the dev line runs the merge tier
+// (scripts/fast-specs.mjs, which adds these picks), the full suite runs once a
+// day on the day's dev-line tree and at every release (verify skill §5).
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";

@@ -21,8 +21,6 @@ description: Review a new Zotero beta or upstream change for Weavero impact. Use
   are still evidence; history from a shallow clone is not. When the answer
   matters, ask the source of truth
   (`gh api "repos/zotero/zotero/commits?path=<file>&since=<date>"`).
-  (2026-09-08: a shallow mirror's `git log` showed no commits on the search
-  files since August; the API listed a dozen.)
 
 ## 2. Triage each commit for Weavero collisions
 
@@ -35,26 +33,24 @@ Walk the high-risk surfaces (each has bitten before):
 - A PDF.js or reader bump: list every pdf.js / reader API Weavero calls
   (`grep -o "pdfDoc\.\w\+\|pdfDocument\.\w\+\|_internalReader\.\w\+" src/`)
   and check each still exists on the new build (one bridge eval on an open
-  PDF). A summary line like "two PDF.js updates" is not a check: the
-  2026-10-12 scan wrote one while `getOutline2` was gone, and the Outline
-  tab broke for everyone on Zotero 11 (issue #54).
+  PDF). A summary line like "two PDF.js updates" is not a check: it can
+  pass while a method Weavero calls (`getOutline2`) is gone and a feature
+  breaks for every user.
 - A PLATFORM jump (a new Firefox ESR under Zotero): walk Zotero's maintained
   "Zotero N for Developers" page item by item
   (https://www.zotero.org/support/dev/zotero_11_for_developers/), grep the
   source AND the built bundle for each listed API / attribute / CSS
   property, and settle anything Zotero says it "handled" that Weavero also
-  touches. Diffing commits misses platform changes no Zotero commit names:
-  the 2026-10-13 audit against that page found the menu-icon property
-  (`--menuitem-icon`), native search clear buttons and boolean-attribute
-  reads the 11.0-beta.1 commit scan had passed.
+  touches. Diffing commits misses platform changes no Zotero commit names
+  (the menu-icon property `--menuitem-icon`, native search clear buttons,
+  boolean-attribute reads).
 - A string removed from `zotero.properties` / a `.dtd` (grep the delta's
   locale files for `-` lines): list every `Zotero.getString("<key>")` in
   src/ and test/ for it. Judge it against the build's **en-US** file
   (`jar:file:///C:/Program Files/Zotero/app/omni.ja!/chrome/locale/en-US/zotero/zotero.properties`
   through `Zotero.File.getContentsFromURL`), NOT the running locale: the
-  other locales ship a lagging export that keeps the key for a while
-  (en-GB still had `general.hide` on 11.0-beta.2 while en-US had lost it,
-  2026-10-27). `Zotero.getString` tries Fluent first (`Zotero.ftl`, the
+  other locales ship a lagging export that keeps the key for a while (en-GB
+  kept `general.hide` after en-US lost it). `Zotero.getString` tries Fluent first (`Zotero.ftl`, the
   `-` form of the id), then the key: on en-US a missing key THROWS, on
   every other locale it ECHOES the key -- a label reading "general.hide".
   Read the replacement through `Zotero.ftl.formatValueSync("<id>")` with
@@ -70,31 +66,27 @@ Walk the high-risk surfaces (each has bitten before):
   released builds; a stand-in removed on a commit leaves them with the bug
   until Zotero ships. A fix seen on main gets the removal PREPARED (a branch,
   the condition written down: the first released version that contains the
-  commit), and merged when that version is out (maintainer, 2026-11-20: five
-  fixes on main, none in a beta yet).
+  commit), and merged when that version is out.
 - The reference-identification register (the maintainer's tracking notes):
   Weavero's own reading of reference lists and citations where Zotero finds
   none. Each rule names TEST FILES from the maintainer's library; rerun its
   check on them with the new version (read-only: the reader's overlays by
   type, references Zotero flags), log the date, version and result, and
-  retire or narrow every rule Zotero now covers natively (maintainer,
-  2026-11-20: "check regularly if Zotero has fixed those identifications
-  natively ... If fixed, consider if the rule is still useful or if it can
-  be retired").
+  retire or narrow every rule Zotero now covers natively.
 - The itemTree column-sort patch is a SOURCE patch — re-apply after every
   source pull; check whether upstream finally fixed it.
 - Watched threads (zotero-dev posts, unanswered reports) — check for replies.
 
 ## 4. Upstream's own test suite (source build only)
 
-Zotero ships 114 Mocha test files (`test/tests/`, runner `test/runtests.sh`
+Zotero ships a Mocha suite (`test/tests/`, runner `test/runtests.sh`
 targeting the `app/staging` binary — needs the source build at
 a local zotero/zotero clone you have built). Name the test files as
 positional arguments (`libraryTree`, without "Test.js"). `-f` is NOT a file
 flag: it stops at the first failure -- keep it (upstream's CLAUDE.md: failures
 cascade), and explain each failure before re-running. `-b` skips the bundled
 translator install, so translating tests fail -- never use it for a regression
-run (2026-10-19: a `-b` run showed a feed-translation failure that was the flag's).
+run (a feed-translation failure can be the flag's own).
 
 - after each source pull + column-sort patch re-apply:
   `test/runtests.sh -f collectionViewItemTree itemTreeRow libraryTree`
@@ -113,3 +105,18 @@ For anything that looks like a collision, verify against the live beta via
 the bridge before claiming impact. Report: relevant commits, verified
 collisions, retired/kept workarounds, and any action items — with the
 distinction between "verified" and "needs live testing" explicit.
+
+## Revisit when
+
+- zotero/zotero moves off GitHub, or the reader or pdf.js stop being separate
+  repositories: §1's delta (mirror log, compare API, submodule pointer).
+- Zotero changes its beta channel or how a fix reaches users: §3's "counts
+  only once RELEASED" names the new channel.
+- Zotero stops publishing "Zotero N for Developers" pages, or replaces them
+  with a changelog: §2's platform-jump walk.
+- Zotero's strings move entirely to Fluent: §2's removed-`.properties`-key
+  check retires.
+- Zotero's own test runner can load a plugin: §4's "cannot load Weavero"
+  changes, and upstream tests can become Weavero gates.
+
+Eval: [../../skill-evals/upstream-check/](../../skill-evals/upstream-check/) -- run it after editing this file.

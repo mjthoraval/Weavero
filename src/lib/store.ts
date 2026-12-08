@@ -45,7 +45,16 @@ export interface WvStoreWriteOptions {
      *  work/citations-plan-2026-11-21.md M1). Read it back with
      *  `decompress: true`. */
     compress?: boolean;
+    /** Resolve to the write's outcome (WvStoreWriteOutcome) instead of
+     *  nothing. Still never rejects; a caller that does not ask keeps the old
+     *  "resolved = done, whatever happened" (safety-4, review 2026-12-02: an
+     *  Export to a read-only folder or a full disk said "Written"). */
+    report?: boolean;
 }
+
+/** What a write did (wvStoreWrite with `report: true`): `ok` false with the
+ *  error that refused it, after the retries. */
+export interface WvStoreWriteOutcome { ok: boolean; error?: unknown }
 
 export interface WvStoreReadOptions {
     /** Extra read attempts after a failure (default 1), `retryDelay` ms apart. */
@@ -174,14 +183,18 @@ export async function wvStoreRetry(what: string, path: string, op: () => Promise
 
 /** Issue an atomic, serialised write of `doc` to `path`. The snapshot is
  *  taken NOW; the I/O runs on the path's chain. Returns the chain so a
- *  caller can await durability; it never rejects. */
-export function wvStoreWrite(path: string, doc: any, opts?: WvStoreWriteOptions): Promise<void> {
+ *  caller can await durability; it never rejects. With `report: true` it
+ *  resolves to the outcome (a failed write is logged either way). */
+export function wvStoreWrite(path: string, doc: unknown, opts: WvStoreWriteOptions & { report: true }): Promise<WvStoreWriteOutcome>;
+export function wvStoreWrite(path: string, doc: unknown, opts?: WvStoreWriteOptions): Promise<void>;
+export function wvStoreWrite(path: string, doc: any, opts?: WvStoreWriteOptions): Promise<void | WvStoreWriteOutcome> {
     const pretty = (opts && opts.pretty !== undefined) ? opts.pretty : 2;
     const snapshot = JSON.stringify(doc, null, pretty === null ? undefined : pretty);
     const rotate = opts && opts.rotateBak;
     const wopts: any = { tmpPath: path + ".tmp" };
     if (opts && opts.compress) wopts.compress = true;
     const chains = wvStoreChains();
+    const outcome: WvStoreWriteOutcome = { ok: true };
     const next = (chains[path] || Promise.resolve())
         .catch(() => {})
         .then(async () => {
@@ -194,7 +207,11 @@ export function wvStoreWrite(path: string, doc: any, opts?: WvStoreWriteOptions)
             }
             await wvStoreRetry("store write", path, () => IOUtils.writeUTF8(path, snapshot, wopts));
         })
-        .catch((e: any) => { try { Zotero.debug("[Weavero] store write failed (" + path + "): " + e); } catch (_) {} })
+        .catch((e: any) => {
+            outcome.ok = false;
+            outcome.error = e;
+            try { Zotero.debug("[Weavero] store write failed (" + path + "): " + e); } catch (_) {}
+        })
         .then(() => {
             try {
                 const t = wvStoreChainsIf();
@@ -205,7 +222,7 @@ export function wvStoreWrite(path: string, doc: any, opts?: WvStoreWriteOptions)
             } catch (_) {}
         });
     chains[path] = next;
-    return next;
+    return opts && opts.report ? next.then(() => outcome) : next;
 }
 
 /** Read and parse `path`; see the module comment for the three failure

@@ -7,8 +7,7 @@ name: Release
 #
 # To cut a public release (the maintainer's /release skill, step 5):
 #   1. Push main: test.yml runs the suite on Ubuntu, Windows and macOS,
-#      each on Zotero stable and beta, for that commit. A patch of an older
-#      release goes up on its maintenance branch `release-X.Y.x` instead.
+#      each on Zotero stable and beta, for that commit.
 #   2. Once it is green, push the tag: `git push origin vX.Y.Z`
 #      (a tag push starts no workflow).
 #   3. Run this workflow on the tag (Actions → "Release" → "Run workflow",
@@ -30,6 +29,20 @@ name: Release
 # command did (a draft, the XPI uploaded, then published; a pre-release when
 # the version has a "-"). Its environment, `release`, is where a required
 # reviewer goes (repository settings).
+#
+# Since 2026-11-29 (branch supply1): `publish` checks that the files it
+# downloads are the ones `build` hashed, then signs the XPI's build provenance
+# (actions/attest). A last job, `check-dispatch`, starts check-xpi.yml on the
+# tag: zoteroplugins.org's grade of the published XPI, in a run of its own,
+# without holding up the release.
+#
+# No third-party code runs in this run outside `build`'s npm packages.
+# `permissions: {}` does not isolate a job: every JavaScript action still gets
+# the run's ACTIONS_RUNTIME_TOKEN, which can delete and upload this run's
+# artifacts and save caches. This run is dispatched on main, so a cache it
+# saved would be in main's scope, where test.yml restores node_modules and
+# Zotero's download without a check (adversarial review of supply1,
+# 2026-11-29). Hence the hashes, and the checker in a run of its own.
 
 on:
   workflow_dispatch:
@@ -40,6 +53,12 @@ on:
 
 # Nothing unless a job asks for it.
 permissions: {}
+
+# One release at a time: a second run waits for the first instead of racing
+# it on the same release assets.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 # Same Node 24 opt-in as test.yml — see comment there.
 env:
@@ -55,6 +74,8 @@ jobs:
       actions: read       # read test.yml's result for the tag's commit
     outputs:
       version: ${{ steps.version.outputs.version }}
+      xpi_sha256: ${{ steps.hash.outputs.xpi_sha256 }}
+      notes_sha256: ${{ steps.hash.outputs.notes_sha256 }}
 
     steps:
       # The input reaches a shell only through the environment, checked.
@@ -68,7 +89,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Need the full history so the changelog generator can
           # walk back to the previous tag.
@@ -77,10 +98,13 @@ jobs:
           # No token left on disk for the steps after this one.
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      # No npm cache: a release restores nothing another workflow saved
+      # (zizmor's cache-poisoning audit). npm ci checks every package against
+      # the lockfile's integrity hash anyway: this is a second guard.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: lts/*
-          cache: npm
+          package-manager-cache: false
 
       # No install script of any package runs: esbuild and @swc/core load
       # their platform binaries from their optional dependencies, which npm
@@ -97,34 +121,22 @@ jobs:
       - name: Type-check (regression gate)
         run: npm run typecheck
 
-      # The gate: test.yml green on this exact commit, from a PUSH to main or
-      # to a maintenance line `release-X.Y.x` (MJT 2026-12-06, "Allow a 1.2.x
-      # branch": a patch of an older release once main carries the next
-      # minor's betas), any attempt -- a rerun of a flaky job counts -- and
-      # the commit still on that branch (fetch-depth 0 above fetched every
-      # branch). A pull request's run does not count: it runs the pull
-      # request's own copy of test.yml.
+      # The gate: test.yml green on this exact commit, from a PUSH to main
+      # (any attempt -- a rerun of a flaky job counts). A pull request's run
+      # does not count: it runs the pull request's own copy of test.yml.
       - name: Require a green Test run on this commit
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha="$(git rev-parse HEAD)"
-          runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$sha" --event push --limit 50 \
-            --json conclusion,status,headBranch \
-            --jq '.[] | select(.status == "completed") | select(.headBranch | test("^(main|release-[0-9]+\\.[0-9]+\\.x)$")) | "\(.headBranch) \(.conclusion)"')"
-          echo "test.yml push runs on $sha (branch, conclusion):"
-          echo "${runs:-  none}"
-          ok=""
-          for b in $(printf '%s\n' "$runs" | awk '$2 == "success" { print $1 }' | sort -u); do
-            if git merge-base --is-ancestor "$sha" "refs/remotes/origin/$b"; then ok="$b"; break; fi
-            echo "::warning::test.yml passed on $b, but $sha is no longer on origin/$b"
-          done
-          if [ -z "$ok" ]; then
-            echo "::error::test.yml has no green push run on main or a release-X.Y.x branch holding $sha. Push the branch, wait for Test to pass, then run this workflow."
+          result="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$sha" --event push --branch main --limit 20 \
+            --json conclusion,status --jq '[.[] | select(.status == "completed") | .conclusion] | if index("success") then "success" else (.[0] // "none") end')"
+          echo "test.yml on $sha: $result"
+          if [ "$result" != "success" ]; then
+            echo "::error::test.yml has no green push run on main for $sha (got: $result). Push main, wait for Test to pass, then run this workflow."
             exit 1
           fi
-          echo "test.yml on $sha: success (push to $ok, the commit is on origin/$ok)"
 
       - name: The tag names package.json's version
         id: version
@@ -163,7 +175,19 @@ jobs:
           cp .scaffold/build/weavero.xpi release-out/weavero.xpi
           ls -la release-out
 
-      - uses: actions/upload-artifact@v7
+      # The hashes go to `publish` as job outputs, which no other job can
+      # change: an artifact swapped after this step fails `publish`.
+      - name: Hash the release files
+        id: hash
+        shell: bash
+        run: |
+          xpi="$(sha256sum release-out/weavero.xpi | cut -d' ' -f1)"
+          notes="$(sha256sum release-out/notes.md | cut -d' ' -f1)"
+          echo "xpi_sha256=$xpi" >> "$GITHUB_OUTPUT"
+          echo "notes_sha256=$notes" >> "$GITHUB_OUTPUT"
+          echo "weavero.xpi sha256: \`$xpi\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-out
           path: release-out
@@ -179,12 +203,45 @@ jobs:
     environment: release
     permissions:
       contents: write     # create the release + upload the XPI
+      id-token: write     # the OIDC token Sigstore signs the attestation with
+      attestations: write # store the attestation on the repository
 
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-out
           path: ${{ runner.temp }}/release-out
+
+      # Fails closed: nothing is signed or released unless both files are
+      # byte for byte the ones `build` hashed.
+      - name: Check the files are the ones the build made
+        shell: bash
+        env:
+          XPI_SHA256: ${{ needs.build.outputs.xpi_sha256 }}
+          NOTES_SHA256: ${{ needs.build.outputs.notes_sha256 }}
+          OUT: ${{ runner.temp }}/release-out
+        run: |
+          for h in "$XPI_SHA256" "$NOTES_SHA256"; do
+            if ! [[ "$h" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::The build job gave no usable hash"
+              exit 1
+            fi
+          done
+          cd "$OUT"
+          printf '%s  weavero.xpi\n%s  notes.md\n' "$XPI_SHA256" "$NOTES_SHA256" | sha256sum --strict -c -
+
+      # Signed build provenance for the XPI (SLSA, through Sigstore): which
+      # workflow, run and commit made this exact file. Here, in the job that
+      # runs no npm code, not in `build`, so nothing npm installs can mint a
+      # signing token. Before the release exists, so no release goes out
+      # without one. Anyone can check a downloaded copy:
+      #   gh attestation verify weavero.xpi --repo mjthoraval/Weavero
+      # actions/attest, not attest-build-provenance: since v4 the latter is a
+      # wrapper on it, and its README sends new setups to actions/attest.
+      - name: Attest the XPI's build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release-out/weavero.xpi
 
       # No checkout, no npm: only gh, with the files the build job made.
       - name: Publish
@@ -211,3 +268,32 @@ jobs:
           case "$VERSION" in *-*) kind=(--prerelease) ;; esac
           gh release create "$TAG" "$OUT/weavero.xpi" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Release v$VERSION" --notes-file "$OUT/notes.md" "${kind[@]}"
+
+  # Starts check-xpi.yml ON THE TAG, once the release is out: zoteroplugins.org's
+  # grade of the published XPI, in a run of its own. Not a job of this run any
+  # more: its third-party code would have shared this run's artifacts and,
+  # since this run is dispatched on main, main's cache scope. A run on a tag
+  # saves caches under that tag, which main's runs cannot restore. A dispatch
+  # made with GITHUB_TOKEN does start a run (GitHub's documented exception).
+  # Runs only gh; its failure does not fail the release.
+  check-dispatch:
+    name: Start the zoteroplugins.org check
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write      # create the workflow_dispatch event
+    steps:
+      - name: Dispatch check-xpi.yml on the tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Not a version tag: $TAG"
+            exit 1
+          fi
+          gh workflow run check-xpi.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
+          echo "check-xpi.yml started on $TAG: see the Actions tab" >> "$GITHUB_STEP_SUMMARY"

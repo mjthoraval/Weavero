@@ -455,7 +455,8 @@ The testing contract is public too: **[TESTING.md](https://github.com/mjthoraval
 [`bench/`](https://github.com/mjthoraval/Weavero/tree/main/bench)
 performance protocol, and the manual test protocols for what automation
 can't reach ([restart/session](restart-testing),
-[gestures](gesture-testing), [plugin-disable](disable-testing),
+[gestures](gesture-testing), [real-input](real-input-testing),
+[plugin-disable](disable-testing),
 [taskbar overlays](taskbar-overlay-testing)).
 
 ### Parametrise the agent: permissions and guardrails
@@ -565,7 +566,69 @@ The compressed list — each of these cost real time once:
 | Bridge eval timeout | keep scripts < ~20 s, loop from outside |
 | Closures go stale across plugin reloads | resolve the live plugin object at event time |
 | `localStorage`/`sessionStorage` | unreliable in Zotero — use `Zotero.Prefs` or your own files |
+| Command timeout on Windows | does not kill hung children: run long work in the background |
+| Detached runner on Windows | opens a console window per child: `CREATE_NO_WINDOW` |
+| Plugin APIs and several main windows | register `Zotero.*Manager` menus, columns and sections once, at startup |
 | Agents write Zotero-7-era code | ground them in the [per-version developer notes](https://www.zotero.org/support/dev/zotero_8_for_developers) (ESM, standard promises) |
+
+### Keep the setup healthy as it grows
+
+After a few months the setup itself needs maintenance: several agent
+sessions run at once, the instruction files pile up history, and the
+machine fills with background jobs. What worked on this project:
+
+- **One development line, releases picked from it.** Every finished
+  branch merges at once into one dev branch (`devline`), and that branch
+  is the one build installed in the maintainer's Zotero, so "which build
+  has what" always has one answer. `main` carries releases only: a
+  release branch off `main` takes the features picked for that release
+  (each from its own branch), is squashed and tagged, and the tag is
+  merged back into the dev line. The dev line itself is never pushed raw.
+- **One writer per shared branch.** When two sessions work on the same
+  repository, they agree, by message, which one merges into the dev
+  line; the other prepares branches only. A merge announced first is
+  never interrupted by a commit from elsewhere.
+- **Never block the conversation.** Anything that can take more than
+  ~20 seconds (builds, test suites, PowerShell, scans of every process or
+  of large folders, network calls) runs in the background, and the agent
+  keeps answering. A command's own timeout is not a safeguard: on
+  Windows, a hung child process outlives it. A pre-tool hook that refuses
+  to run the test runner in the foreground enforces this. Avoid WMI
+  (`Get-CimInstance`, `wmic`) on a loaded Windows machine: use
+  `Get-Process` or `tasklist`.
+- **Background jobs stay invisible.** A script started detached on
+  Windows has no console, so every console program it starts (python,
+  `cmd` for `npm`, PowerShell) opens a new window, and closing that window
+  kills the run. Start such scripts with `CREATE_NO_WINDOW` and pass the
+  same flag to each child process.
+- **Brief every sub-agent with the binding rules, verbatim.** One block
+  (never block, no windows, which shell forms, what it may write, never
+  install or push) pasted at the end of every brief; a paraphrase loses
+  the rule that mattered.
+- **An agent's report is a claim.** "Done", "passed", "cause found" are
+  checked at their source (the log, the diff, the live app) before they
+  are relayed or acted on; anything relayed unchecked is labelled as the
+  agent's report.
+- **Hand over between sessions on purpose.** When a conversation gets
+  long, the agent writes a resume note (state, branches and their merge
+  order, what waits for the maintainer). The note starts with a check
+  that the next session really is a new one and has loaded the current
+  rules, so work does not continue in the old, overloaded conversation.
+- **Audit the instructions themselves, now and then.** Prompt text rots
+  like code. A periodic pass (several reviewer agents, one per group of
+  files, merged into one list) finds: dated incident stories that should
+  be one-line reasons; hard-coded counts and lists that went stale (a
+  rule listing four translations after a fifth was added; name the
+  folder or the test that holds the list instead); function names that
+  no longer exist (grep them); and files that contradict each other.
+  Keep the always-loaded files to rules, and move reference material
+  (tool lists, mirror layouts) to files read on demand: measure how many
+  lines every session loads.
+- **Give each skill a "Revisit when" section and a small eval.** The
+  section names the outside change that would make a step obsolete; the
+  eval (a short headless run in a throwaway copy) shows the skill still
+  steers an agent the right way after an edit. Weavero's are in
+  [`.claude/skill-evals/`](https://github.com/mjthoraval/Weavero/tree/main/.claude/skill-evals).
 
 ### What this buys you — honestly
 

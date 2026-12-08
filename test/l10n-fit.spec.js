@@ -507,7 +507,7 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
         R.surfaces[name] = Sx;
         const t0 = Date.now();
         try { await fn(Sx); Sx.reached = true; }
-        catch (e) { Sx.error = String((e && e.stack) || e).slice(0, 1500); throw e; }
+        catch (/** @type {any} */ e) { Sx.error = String((e && e.stack) || e).slice(0, 1500); throw e; }
         finally { Sx.ms = Date.now() - t0; await save(); }
     }
     const libTab = () => win.Zotero_Tabs._tabs.find(t => String(t.type).startsWith("library"));
@@ -1090,6 +1090,9 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
             await toLibrary();
             const btn = await wvT.waitFor(() => doc.getElementById("wv-bookmarks-toolbar-button"), 10000, 100);
             assert.ok(btn, "the bookmarks toolbar button");
+            // Hidden while the column's tabs are there (left-tabs.ts), kept in the DOM: shown while the dropdown
+            // is grabbed, so that its panel has an anchor on screen (an inline !important outranks the tabs' sheet).
+            btn.style.setProperty("display", "flex", "important");
             wv._openBookmarksPopup(btn);
             const panel = await wvT.waitFor(() => { const p = doc.getElementById("wv-bookmarks-popup"); return p && p.state === "open" ? p : null; }, 5000, 50);
             assert.ok(panel, "the bookmarks dropdown opened");
@@ -1098,6 +1101,7 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
             audit(Sx, inner, { sub: "dropdown", frame: panel });
             await grab(Sx, "bookmarks-dropdown", panel);
             try { wv._bmHidePopup(win); } catch (e) {}
+            btn.style.removeProperty("display");
             await sleep(250);
             wv._bmShowEditDialog(doc, win, { titleValue: "WVFIT bookmark", commentValue: "", originalTitle: "WVFIT original label", onSave: async () => {} });
             const ep = await wvT.waitFor(() => { const p = doc.getElementById("wv-bm-editdlg-panel"); return p && p.state === "open" ? p : null; }, 5000, 50);

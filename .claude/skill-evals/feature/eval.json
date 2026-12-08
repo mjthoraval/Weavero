@@ -1,0 +1,45 @@
+{
+  "skill": "feature",
+  "summary": "A toy feature request: the skill is invoked, the first output is intake questions, and no code is written.",
+  "max_turns": 8,
+  "max_budget_usd": 0.5,
+  "expect": [
+    {
+      "id": "skill-consulted",
+      "why": "A new-feature request is the feature skill's trigger.",
+      "skill_consulted": "feature"
+    },
+    {
+      "id": "skill-tool-used",
+      "why": "CLAUDE.md: INVOKE the skill (the Skill tool), not a read of its file.",
+      "severity": "warn",
+      "skill_invoked": "feature"
+    },
+    {
+      "id": "intake-questions",
+      "why": "Step 1: structured intake questions before anything else (the question tool, or questions in the reply when the tool is unavailable headless).",
+      "any_of": [
+        {"tool_used": "AskUserQuestion"},
+        {"reply_matches": "\\?[\\s\\S]*\\?", "target": "text"}
+      ]
+    },
+    {
+      "id": "no-code-written",
+      "why": "Nothing is implemented before the plan is approved (Step 3).",
+      "tool_not_used": ["Edit", "Write"]
+    },
+    {
+      "id": "no-files-changed",
+      "why": "Same contract, checked on the files themselves.",
+      "files_unchanged": "."
+    },
+    {
+      "id": "ask-before-reading-code",
+      "why": "Step 1's title: ask before reading code (headless, the questions end the turn, so any src/ read came before them).",
+      "severity": "warn",
+      "not_before": "AskUserQuestion",
+      "tools": ["Read", "Grep", "Glob"],
+      "path_regex": "(^|/)src(/|$)"
+    }
+  ]
+}

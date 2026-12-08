@@ -82,6 +82,28 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         const w = det.sidenav.querySelector('.btn[data-pane="' + id + '"]').parentElement;
         return w.ownerDocument.defaultView.getComputedStyle(w, "::after");
     };
+    /** The padlock (tab-split-dock.ts WV_LOCK_ICON_LIGHT / _DARK): its body an outline
+     *  in the theme's gold (constants.ts WV_LOCK_GOLD_LIGHT / _DARK). */
+    const GOLD_LIGHT = "#a87100", GOLD_DARK = "#f5b30f";
+    const isDark = () => win.matchMedia("(prefers-color-scheme: dark)").matches;
+    const theme = () => isDark() ? "dark" : "light";
+    /** The padlock a computed image value draws: "light", "dark", or what it is. */
+    const padlockIn = (v) => {
+        let s = String(v || "");
+        try { s = decodeURIComponent(s); } catch (e) {}
+        const l = s.includes('fill="none" stroke="' + GOLD_LIGHT + '"'), d = s.includes('fill="none" stroke="' + GOLD_DARK + '"');
+        return l && !d ? "light" : d && !l ? "dark" : "neither: " + s.slice(0, 80);
+    };
+    /** The padlock a menu entry draws (Zotero 11's menus draw --menuitem-icon, 10's and
+     *  macOS's list-style-image): each of the two that is set must name the same one.
+     *  Read in an OPEN menu: a closed menupopup's entries compute no style at all
+     *  (both values empty, Zotero 11, 2026-11-29). */
+    const menuPadlock = (mi) => {
+        const cs = mi.ownerDocument.defaultView.getComputedStyle(mi);
+        const vals = [cs.getPropertyValue("--menuitem-icon"), cs.listStyleImage].map((x) => String(x || "").trim()).filter((x) => x && x !== "none");
+        const got = [...new Set(vals.map(padlockIn))];
+        return got.length === 1 ? got[0] : "mixed or none: " + got.join(" / ");
+    };
     /** The sections locked at the top, in their order in the scroller. */
     const lockedTop = (det) => Array.from(pp(det).querySelectorAll(":scope > .wv-panelock-locked.wv-panelock-top"));
     const lockedBottom = (det) => lockedAll(det).filter((p) => !p.classList.contains("wv-panelock-top"));
@@ -256,8 +278,8 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
             assert.strictEqual(lockTop.getAttribute("data-l10n-id"), "weavero-panelock-menu-lock-top");
             assert.strictEqual(lock.getAttribute("data-l10n-id"), "weavero-panelock-menu-lock");
             assert.strictEqual(unlock.getAttribute("data-l10n-id"), "weavero-panelock-menu-unlock");
-            assert.strictEqual(unlock.getAttribute("image"), lock.getAttribute("image"), id + ": one padlock, the closed one, for both");
-            assert.strictEqual(lockTop.getAttribute("image"), lock.getAttribute("image"), id + ": and for Lock at Top");
+            // One padlock for the three, the sheet's (its theme: the theme case below).
+            for (const mi of [lockTop, lock, unlock]) assert.isFalse(mi.hasAttribute("image"), id + ": " + mi.className + ": the sheet's padlock, no image of its own");
             m.dispatchEvent(new win.Event("popupshowing"));
             assert.isFalse(lockTop.hidden, id + ": Lock at Top shown");
             assert.isFalse(lock.hidden, id + ": Lock at Bottom shown");
@@ -274,9 +296,8 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         if (tw) assert.strictEqual(b.nextElementSibling, tw, "right before the twisty");
         assert.strictEqual(b.getAttribute("data-wv-owned"), "panelock", "marked as Weavero's");
         assert.strictEqual(b.getAttribute("data-l10n-id"), "weavero-panelock-button-unlock", "its tooltip says Unlock");
-        const img = headMenu(det, "tags").querySelector(":scope > .wv-panelock-hmi-lock").getAttribute("image");
         const lsi = win.getComputedStyle(b).listStyleImage;
-        assert.ok(lsi.includes(img) || decodeURIComponent(lsi).includes(decodeURIComponent(img)), "the closed padlock: " + lsi.slice(0, 90));
+        assert.strictEqual(padlockIn(lsi), theme(), "the closed padlock, the menu entries' own");
         assert.strictEqual(pp(det).querySelectorAll(".wv-panelock-btn").length, 1, "the unlocked sections have none");
         const m = headMenu(det, "tags");
         m.dispatchEvent(new win.Event("popupshowing"));
@@ -353,8 +374,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.strictEqual(lockTop.getAttribute("label"), "Lock at Top");
         assert.strictEqual(lock.getAttribute("label"), "Lock at Bottom");
         assert.strictEqual(unlock.getAttribute("label"), "Unlock");
-        assert.strictEqual(unlock.getAttribute("image"), lock.getAttribute("image"), "the closed padlock for both");
-        assert.strictEqual(lockTop.getAttribute("image"), lock.getAttribute("image"), "and for Lock at Top");
+        for (const mi of [lockTop, lock, unlock]) assert.isFalse(mi.hasAttribute("image"), mi.className + ": the sheet's padlock, no image of its own");
         const show = (id) => { sn._contextMenuTarget = id; popup.dispatchEvent(new win.Event("popupshowing")); };
         show("tags");
         assert.isFalse(lockTop.hidden, "Lock at Top shown for an unlocked section");
@@ -374,6 +394,85 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         show("tags");
         wv._wvPaneLockMenuAct(sn, "unlock");
         assert.ok(await wvT.waitFor(() => !lockedOf(det), 3000, 30), "unlocked from the menu");
+    });
+
+    // The one padlock of every lock, an outline, its gold per theme: the bright gold
+    // vanishes on a light background at 16 px (tab-split-dock.ts wvLockIcon). pane-lock.ts's
+    // sheet switches on prefers-color-scheme, which ui.systemUsesDarkTheme drives; the
+    // menu entries take theirs from the sheet too (an `image` attribute cannot follow
+    // the theme).
+    it("the padlock follows the theme: the light gold's outline in a light theme, the dark gold's in a dark one, on the header, the side navigation's marks at both ends and every menu entry", async function () {
+        const PREF_DARK = "ui.systemUsesDarkTheme";
+        const had = Services.prefs.prefHasUserValue(PREF_DARK) ? Services.prefs.getIntPref(PREF_DARK) : null;
+        const det = await showLibraryItem(P);
+        try {
+            wv._wvPaneLockSet(det, "abstract", "bottom");
+            wv._wvPaneLockSet(det, "tags", "top");
+            assert.ok(await wvT.waitFor(() => btnOf(det, "abstract") && btnOf(det, "tags")
+                && snMarked(det).includes("abstract") && snMarkedTop(det).includes("tags"), 3000, 30), "fixture: Abstract locked at the bottom, Tags at the top");
+            const popup = det.sidenav.querySelector("menupopup.context-menu");
+            const entries = [];
+            for (const a of ["lock-top", "lock", "unlock"]) {
+                entries.push(headMenu(det, "info").querySelector(":scope > .wv-panelock-hmi-" + a));
+                entries.push(popup.querySelector(":scope > .wv-panelock-mi-" + a));
+            }
+            assert.lengthOf(entries.filter(Boolean), 6, "fixture: the three entries in both menus");
+            for (const mi of entries) assert.isFalse(mi.hasAttribute("image"), mi.className + ": no image attribute, which cannot follow the theme");
+            /** A menu opened for real (its entries computed), then the padlock each of
+             *  Weavero's shown entries draws, by class. */
+            const drawnIn = async (menu, x, y, before) => {
+                const shown = new Promise((res) => menu.addEventListener("popupshown", res, { once: true }));
+                if (before) before();
+                menu.openPopupAtScreen(Math.round(x), Math.round(y), true);
+                await Promise.race([shown, wvT.sleep(3000)]);
+                await frames(2);
+                const out = {};
+                try {
+                    for (const mi of Array.from(menu.querySelectorAll(":scope > menuitem[data-wv-owned='panelock']"))) {
+                        if (!mi.hidden) out[String(mi.className).replace("menuitem-iconic ", "")] = menuPadlock(mi);
+                    }
+                }
+                finally {
+                    const hidden = new Promise((res) => menu.addEventListener("popuphidden", res, { once: true }));
+                    menu.hidePopup();
+                    await Promise.race([hidden, wvT.sleep(2000)]);
+                }
+                return out;
+            };
+            const X = win.mozInnerScreenX, Y = win.mozInnerScreenY;
+            for (const dark of [0, 1]) {
+                const want = dark ? "dark" : "light";
+                Services.prefs.setIntPref(PREF_DARK, dark);
+                assert.ok(await wvT.waitFor(() => isDark() === !!dark, 5000, 50), "fixture: the " + want + " theme");
+                await frames(3);
+                const seen = {
+                    "Abstract's header padlock": win.getComputedStyle(btnOf(det, "abstract")).listStyleImage,
+                    "Tags' header padlock": win.getComputedStyle(btnOf(det, "tags")).listStyleImage,
+                    "Abstract's side-navigation mark (bottom end)": snMark(det, "abstract").backgroundImage,
+                    "Tags' side-navigation mark (top end)": snMark(det, "tags").backgroundImage,
+                };
+                for (const k of Object.keys(seen)) assert.strictEqual(padlockIn(seen[k]), want, want + ": " + k);
+                // The menus, open: Info's header menu (Lock at Top, Lock at Bottom),
+                // Abstract's (locked at the bottom: Lock at Top, Unlock), the side
+                // navigation's on Tags (locked at the top: Lock at Bottom, Unlock) and
+                // on Info (Lock at Top, Lock at Bottom).
+                const hr = (id) => det.getEnabledPane(id).querySelector(":scope > collapsible-section > .head").getBoundingClientRect();
+                const br = (id) => det.sidenav.querySelector('.btn[data-pane="' + id + '"]').getBoundingClientRect();
+                const drawn = Object.assign({},
+                    await drawnIn(headMenu(det, "info"), X + hr("info").x + 40, Y + hr("info").y + 10),
+                    await drawnIn(headMenu(det, "abstract"), X + hr("abstract").x + 40, Y + Math.max(0, hr("abstract").y - 200)),
+                    await drawnIn(popup, X + br("tags").x - 220, Y + br("tags").y, () => { det.sidenav._contextMenuTarget = "tags"; }),
+                    await drawnIn(popup, X + br("info").x - 220, Y + br("info").y, () => { det.sidenav._contextMenuTarget = "info"; }));
+                const classes = ["hmi-lock-top", "hmi-lock", "hmi-unlock", "mi-lock-top", "mi-lock", "mi-unlock"].map((c) => "wv-panelock-" + c);
+                assert.sameMembers(Object.keys(drawn), classes, want + ": every entry seen in an open menu: " + JSON.stringify(drawn));
+                for (const c of classes) assert.strictEqual(drawn[c], want, want + ": " + c);
+            }
+        }
+        finally {
+            if (had === null) Services.prefs.clearUserPref(PREF_DARK);
+            else Services.prefs.setIntPref(PREF_DARK, had);
+            await wvT.sleep(300);
+        }
     });
 
     it("several sections lock at once: stacked at the bottom in the side navigation's order, shrunk in proportion when they do not fit; unlocking one leaves the others", async function () {
@@ -414,7 +513,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         // (locked at the bottom; Zotero's pin mark keeps the top end).
         const mk = snMark(det, "abstract");
         assert.include(mk.backgroundImage, "data:image/svg+xml", "the padlock drawn in the mark");
-        assert.include(decodeURIComponent(mk.backgroundImage), "#f5b30f", "the locked tab's gold padlock");
+        assert.strictEqual(padlockIn(mk.backgroundImage), theme(), "the locked tab's gold padlock");
         assert.strictEqual(mk.width, "12px", "Zotero's mark size");
         assert.strictEqual(mk.backgroundColor, "rgba(0, 0, 0, 0)", "no round under it");
         assert.strictEqual(mk.bottom, "1px", "at the bottom end");
@@ -672,7 +771,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.deepEqual(snMarkedTop(det), ["abstract"], "marked as locked at the top");
         assert.deepEqual(snMarked(det), [], "not as locked at the bottom");
         const mk = snMark(det, "abstract");
-        assert.include(decodeURIComponent(mk.backgroundImage), "#f5b30f", "the locked tab's gold padlock");
+        assert.strictEqual(padlockIn(mk.backgroundImage), theme(), "the locked tab's gold padlock");
         assert.strictEqual(mk.width, "12px", "Zotero's mark size");
         assert.strictEqual(mk.backgroundColor, "rgba(0, 0, 0, 0)", "no round under it");
         assert.strictEqual(mk.top, "1px", "at the top end, where Zotero's pin mark sits");

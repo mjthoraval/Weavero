@@ -1,0 +1,74 @@
+name: zoteroplugins.org check
+
+# The grade zoteroplugins.org's code checks give a PUBLISHED Weavero XPI, in
+# the run's summary. release.yml's last job starts it on the tag once the
+# release is out; by hand: `gh workflow run check-xpi.yml --ref vX.Y.Z -f
+# tag=vX.Y.Z` (Actions -> "zoteroplugins.org check", "Use workflow from" the
+# tag). Informational: nothing waits for it, and it decides nothing.
+#
+# Why a workflow of its own (adversarial review of supply1, 2026-11-29): the
+# checker is third-party code, and `permissions: {}` does not isolate a job.
+# Every JavaScript action gets its run's ACTIONS_RUNTIME_TOKEN, which can
+# delete and upload that run's artifacts and save caches. As a job of
+# release.yml it could have swapped the XPI that `publish` signs, and saved
+# caches in main's scope (release.yml is dispatched on main), which test.yml
+# restores. Here the run holds no artifact anything else uses, the job has no
+# GITHUB_TOKEN scope at all, and the run is on the tag, so a cache it saved is
+# the tag's: main's runs cannot restore it (GitHub's cache access rules: a run
+# restores from its own branch or tag and the default branch).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published tag to check (e.g. v1.3.0); run the workflow FROM that tag"
+        required: true
+
+# Nothing unless a job asks for it; this one asks for nothing.
+permissions: {}
+
+concurrency:
+  group: check-xpi-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Grade the published XPI (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      # The input reaches a shell only through the environment, checked. The
+      # run must be on that same tag, for the cache scope above. The XPI comes
+      # from the public release page (no token needed), into the empty
+      # workspace: no checkout here.
+      - name: Download the release's XPI
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Not a version tag: $TAG"
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::Run this workflow from the tag $TAG (it runs from $GITHUB_REF)"
+            exit 1
+          fi
+          mkdir -p xpi
+          curl -fsSL --retry 3 -o xpi/weavero.xpi \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/weavero.xpi"
+          echo "weavero.xpi ($TAG) sha256: \`$(sha256sum xpi/weavero.xpi | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # The checker reads the file only ("Nothing is sent anywhere", its
+      # action.yml). Pinned to the commit of its `check-v1` tag, 30c36822, of
+      # 2026-11-23: taken on 2026-11-29, 6 days old (29 - 23 = 6), one day
+      # short of the 7-day cooldown dependabot.yml sets (7 - 6 = 1). Taken
+      # early on purpose: it is informational, holds no token scope and runs
+      # outside the release run. fail-on: none for now; `fail-on: C`
+      # once a few runs have shown what it says.
+      - name: Grade the XPI
+        uses: iliasbeshimov/zoteroplugins.org@30c36822a3c966006763527df8542aa8f4a7336a # check-v1
+        with:
+          xpi: xpi/weavero.xpi
+          fail-on: none

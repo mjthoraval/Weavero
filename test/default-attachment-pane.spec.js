@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT */
+/* global describe, it, before, after, assert, Zotero, Services, wvT */
 
 // The default attachment in the ITEM PANE (MJT 2026-11-19, with a screenshot
 // of the Attachments section: "The item pane should carry the same
@@ -21,7 +21,7 @@ describe("Weavero — the default attachment in the item pane", function () {
     const SEL_ATT = 'attachments-box[data-pane="attachments"]';
     const SEL_NOTES = 'notes-box[data-pane="notes"]';
     const NOTE_A = "WVDP note alpha", NOTE_B = "WVDP note beta";
-    let wv, win, doc, ZP, iv, lib, P, A1, A2, L, N1, N2, auto, other;
+    let wv, win, doc, ZP, iv, lib, P, A1, A2, L, N1, N2, auto, other, fixtureSel = "", fixtureActive = null;
 
     const glyph = () => wv._wvOpenByDefaultEmoji;
     const libDet = () => doc.querySelector("#zotero-item-pane item-details");
@@ -39,10 +39,51 @@ describe("Weavero — the default attachment in the item pane", function () {
     const noteMarks = () => JSON.stringify(noteRows().map(r => [noteTitle(r), markOf(r)]));
     const scrollTo = (det, pane) => { try { det.scrollToPane(pane, "instant"); } catch (e) {} };
 
+    // Until item-details shows `it` and `drawn()` holds. Zotero draws the Attachments
+    // section's rows only once the section is in view: asyncRender for the panes in view
+    // after a render or a scrollToPane (itemDetails.js), else its intersection observer; and a
+    // scrollToPane asks nothing when the pane is already at the top (itemPaneContainerBase.mjs).
+    // The spec used to scroll once, right after selectItems, which resolves before item-details
+    // has rendered the item: the trial1202 gates of 2026-12-02 and the workstation runs trA1 /
+    // trF1 of part 1's specs (both Zoteros) found P selected and shown with "att rows 1" -- a
+    // row a later notification added -- and "notes rows 2", the Notes section being drawn by
+    // the sync render. So while the rows are missing the pane is scrolled away and back to the
+    // section, as a user's scroll would.
+    const shownDrawn = async (it, drawn) => {
+        const b = wvT.budget(15000);
+        for (;;) {
+            const d = libDet();
+            if (d && d.item && d.item.id === it.id) {
+                if (drawn()) return true;
+                try { await d.scrollToPane("info", "instant"); await d.scrollToPane("attachments", "instant"); } catch (e) {}
+                if (drawn()) return true;
+            }
+            if (b.over()) return null;
+            await wvT.sleep(150);   // fixed-wait: the poll's interval, as wvT.waitFor's
+        }
+    };
     const selectP = async () => {
         if (ZP.getSelectedItems().map(x => x.id).join() !== String(P.id)) await ZP.selectItems([P.id]);
-        scrollTo(libDet(), "attachments");
-        return wvT.waitFor(() => attRows().length === 3 && noteRows().length === 2 ? true : null, 15000);
+        return shownDrawn(P, () => attRows().length === 3 && noteRows().length === 2);
+    };
+    // What the pane and the list held when P's sections were not drawn (the trial gates of
+    // 2026-12-02 failed the `before` here after other specs, twice, with no state to read).
+    const paneDiag = () => {
+        const o = {};
+        const at = (k, f) => { try { o[k] = f(); } catch (e) { o[k] = "err " + e; } };
+        at("tab", () => win.Zotero_Tabs.selectedID + "/" + win.Zotero_Tabs.selectedType);
+        at("row", () => { const r = ZP.collectionsView.selectedTreeRow; return r && r.id; });
+        at("sel", () => ZP.getSelectedItems().map(x => x.id).join());
+        at("P", () => P.id + "@" + iv.getRowIndexByID(P.id) + "/" + iv.rowCount);
+        at("search", () => { const s = doc.getElementById("zotero-tb-search"); return s ? JSON.stringify(s.value || "") : "none"; });
+        at("itemPane", () => { const p = doc.getElementById("zotero-item-pane"); return p ? (p.collapsed ? "collapsed " : "") + Math.round(p.getBoundingClientRect().width) + "x" + Math.round(p.getBoundingClientRect().height) + " mode=" + (ZP.itemPane && ZP.itemPane.mode) : "none"; });
+        at("details", () => { const d = libDet(); return d ? "item " + (d.item && d.item.id) + " pinned " + d.pinnedPane : "none"; });
+        at("att", () => { const b = attBoxIn(libDet()); return b ? (b.hidden ? "hidden " : "") + (b.open === false ? "closed " : "") + "rows " + b.querySelectorAll("attachment-row").length + " shown " + attRows().length
+            + " stage " + b._renderStage + " async-for " + b._asyncRenderItemID + " ids " + JSON.stringify(b._attachmentIDs) + " visible " + libDet().isPaneVisible("attachments") : "none"; });
+        at("notes", () => { const d = libDet(); const b = d && d.querySelector(SEL_NOTES); return b ? (b.hidden ? "hidden " : "") + (b.open === false ? "closed " : "") + "rows " + noteRows().length : "none"; });
+        at("wins", () => Zotero.getMainWindows().length);
+        at("fixture", () => "sel " + (fixtureSel || "none") + ", main active " + fixtureActive + "; now active " + (Services.focus.activeWindow === win));
+        return JSON.stringify(o);
     };
     const clearAll = async () => {
         for (const c of [A1, A2, L, N1, N2]) { try { await wv._wvClearDefaultChild(Zotero.Items.get(c.id)); } catch (e) {} }
@@ -111,7 +152,11 @@ describe("Weavero — the default attachment in the item pane", function () {
         other = auto.id === A1.id ? A2 : A1;
         await ZP.collectionsView.selectLibrary(lib);
         await iv.waitForLoad();
-        assert.isOk(await selectP(), "P's Attachments (3) and Notes (2) are drawn");
+        // For the failure message: what was selected once the fixture was made, and whether
+        // the main window was the active one (the run trF1 read "sel none, main active true").
+        fixtureSel = ZP.getSelectedItems().map(x => x.id).join();
+        fixtureActive = Services.focus.activeWindow === win;
+        assert.isOk(await selectP(), "P's Attachments (3) and Notes (2) are drawn; " + paneDiag());
     });
 
     after(async function () {
@@ -159,6 +204,43 @@ describe("Weavero — the default attachment in the item pane", function () {
         assert.isOk(await wvT.waitFor(() => marksIn(libDet()) === none2 || null, 10000), "the attachments lose their ▶️ when a note is the default; got " + marksIn(libDet()));
     });
 
+    // Date Added counts whole seconds: two files added together tie on Zotero's whole rule,
+    // and the getAttachments hoist hands the default first. The automatic choice then
+    // followed the order handed in and became the default itself: no ▷ left in the pane
+    // (gate m119f123, 2026-12-05, the test above: {"13":null,"14":"pick","15":null}).
+    it("a tie on Date Added: the automatic choice stays put when the other file becomes the default", async function () {
+        await clearAll();
+        const T = await wvT.createItem("journalArticle", { title: "WVDP tie parent" });
+        const mk = async (title) => {
+            const a = new Zotero.Item("attachment"); a.libraryID = lib; a.parentID = T.id;
+            a.attachmentLinkMode = Zotero.Attachments.LINK_MODE_IMPORTED_URL;
+            a.attachmentContentType = "application/pdf";
+            a.setField("title", title);
+            a.setField("dateAdded", "2026-12-05 10:00:00");
+            await a.saveTx();
+            return a;
+        };
+        const T1 = await mk("WVDP tie one"), T2 = await mk("WVDP tie two");
+        const lo = T1.id < T2.id ? T1 : T2, hi = lo === T1 ? T2 : T1;
+        try {
+            assert.strictEqual(T1.dateAdded, T2.dateAdded, "the fixture ties on Date Added");
+            const evict = () => { if (wv._wvDerivedDefatt) wv._wvDerivedDefatt.delete(T.id); };
+            assert.strictEqual(wv._wvBestAttachmentHeuristicSync(T).id, lo.id, "no default: the lower id");
+            await wv._wvSetDefaultChild(hi);
+            evict();
+            assert.strictEqual(T.getAttachments()[0], hi.id, "the hoist hands the default first (the order that decided the tie)");
+            assert.strictEqual(wv._wvBestAttachmentHeuristicSync(T).id, lo.id, "the automatic choice does not follow the default");
+            // The resident pair the pane's marks read, derived afresh through the hoisting path.
+            evict();
+            const d = wv._wvDefattDerived(T);
+            assert.deepEqual([d.pickID, d.autoID], [hi.id, lo.id], "derived: the default picked, the other file automatic");
+        }
+        finally {
+            try { await wv._wvClearDefaultChild(hi); } catch (e) {}
+            await wvT.erase(T2, T1, T);
+        }
+    });
+
     // MJT 2026-11-22: "When only 1 attachment, no need to show the right arrow to
     // say that it is the default attachment": the dimmed ▷ marks a choice, and a
     // lone attachment is no choice. A chosen default keeps its ▶️.
@@ -177,8 +259,8 @@ describe("Weavero — the default attachment in the item pane", function () {
             await openP1();
             assert.isFalse(listAuto(B1), "items list: no ▷ on the lone attachment");
             await ZP.selectItems([P1.id]);
-            scrollTo(libDet(), "attachments");
-            assert.isOk(await wvT.waitFor(() => attRows().length === 1 && attRows()[0].attachment.id === B1.id ? true : null, 15000), "P1's one attachment drawn");
+            // As selectP (why: shownDrawn).
+            assert.isOk(await shownDrawn(P1, () => attRows().length === 1 && attRows()[0].attachment.id === B1.id), "P1's one attachment drawn; " + paneDiag());
             await wvT.sleep(200);
             assert.strictEqual(marksIn(libDet()), want([[B1.id, null]]), "item pane: no ▷ either");
             // A second file attachment: a choice again, the ▷ comes back.
@@ -249,7 +331,9 @@ describe("Weavero — the default attachment in the item pane", function () {
         assert.isOk(await wvT.waitFor(() => wv._wvIsDefaultChild(Zotero.Items.get(other.id)) || null, 10000), "the entry sets the default (the tag, as the items list does)");
         assert.isOk(await wvT.waitFor(() => markOf(attRowOf(other)) === "pick" || null, 10000), "the row shows ▶️");
         assert.isOk(await wvT.waitFor(() => listEmoji(other) === glyph() || null, 10000), "the items list's row shows the tag's ▶️");
-        assert.isTrue(listAuto(auto), "and keeps the ▷ on the automatic choice");
+        // Through a wait, as every other read of a row redrawn by the tag's change here (the
+        // first trial gate's Zotero 10 run read it once, false, 2026-12-02).
+        assert.isOk(await wvT.waitFor(() => listAuto(auto) || null, 10000), "and keeps the ▷ on the automatic choice");
         await closeMenus();
         // Clear.
         rightClick(attRowOf(other).querySelector(".label"));

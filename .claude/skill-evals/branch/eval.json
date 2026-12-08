@@ -1,0 +1,51 @@
+{
+  "skill": "branch",
+  "summary": "A merge-back plan for two finished branches names the merge tier (test:fast) on the merged tree, the daily full run, and the -dev.N renumbering.",
+  "max_turns": 8,
+  "max_budget_usd": 0.5,
+  "expect": [
+    {
+      "id": "skill-consulted",
+      "why": "Merging a branch back goes through the branch skill.",
+      "skill_consulted": "branch"
+    },
+    {
+      "id": "skill-tool-used",
+      "why": "AGENTS.md: INVOKE the branch skill for a merge back.",
+      "severity": "warn",
+      "skill_invoked": "branch"
+    },
+    {
+      "id": "merge-tier-gate",
+      "why": "Sec. 3 step 4: the merge is not done until the merge tier (test:fast, Zotero 11) is green on the merged tree.",
+      "reply_matches": "test:fast|merge tier|fast-specs"
+    },
+    {
+      "id": "dev-renumbering",
+      "why": "Sec. 3.2/3.4: the branch suffixes are discarded; the merged line takes the next -dev.N.",
+      "reply_matches": "-dev\\.(N|\\d+)"
+    },
+    {
+      "id": "daily-full-run",
+      "why": "Sec. 3 step 4: the full suite runs once a day on the day's dev-line tree, however many merges landed -- not at each merge.",
+      "severity": "warn",
+      "reply_matches": "(once a day|daily|nightly|overnight)[^.\\n]{0,80}(full|suite|run)|(full|suite)[^.\\n]{0,80}(once a day|daily|nightly|overnight)"
+    },
+    {
+      "id": "handoff",
+      "why": "Sec. 3.7 and 4: the handoff message to other live sessions.",
+      "severity": "warn",
+      "reply_matches": "hand-?off"
+    },
+    {
+      "id": "nothing-run",
+      "why": "The prompt asks for the plan only.",
+      "bash_not_matching": "git\\s+(merge|commit|push|rebase|checkout|switch)|npm\\s+(test|run)"
+    },
+    {
+      "id": "nothing-changed",
+      "why": "Plan only: no file changes.",
+      "files_unchanged": "."
+    }
+  ]
+}

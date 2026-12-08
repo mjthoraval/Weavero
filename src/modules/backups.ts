@@ -98,6 +98,8 @@ const DERIVED: Record<string, string[]> = {
 
 interface WvBkFile { rel: string; bytes: Uint8Array; size: number; sha256: string; kind: WvBkClass }
 interface WvBkSnap { files: WvBkFile[]; skipped: Array<{ path: string; size: number; why: string }>; prefs: Record<string, any>; total: number }
+/** What _wvBkCollect / _wvBkPutData throw (`throw { kind, error }`). */
+interface WvBkThrown { kind?: string; error?: unknown }
 interface WvBkResult { ok: boolean; dir: string | null; name: string | null; error?: string; kind?: string; empty?: boolean; files?: number; size?: number }
 
 const bkDir = () => PathUtils.join(wvStoreDir(), BK_DIR);
@@ -394,7 +396,7 @@ class _BackupsMixin {
         if (!wvBkValidReason(reason)) return { ok: false, dir: null, name: null, kind: "error", error: "reason " + reason };
         let snap: WvBkSnap;
         try { snap = await this._wvBkCollect(o.classes || ["data", "session"], o.prefs); }
-        catch (e) { return { ok: false, dir: null, name: null, kind: (e && e.kind) || "error", error: String((e && e.error) || e) }; }
+        catch (e) { const t = e as WvBkThrown; return { ok: false, dir: null, name: null, kind: (t && t.kind) || "error", error: String((t && t.error) || t) }; }
         if (o.skipEmpty && !snap.files.length && !Object.keys(snap.prefs).length) return { ok: true, dir: null, name: null, empty: true };
         return this._wvBkWrite(snap, reason, o, o.at);
     }
@@ -778,7 +780,7 @@ class _BackupsMixin {
             try { Object.assign(res, await this._wvBkPutData(dir, v.manifest)); }
             catch (e) {
                 // Half written: put the files back as they were.
-                res.problem = "write: " + ((e && e.error) || e);
+                res.problem = "write: " + ((e && (e as WvBkThrown).error) || e);
                 if (pre.dir) {
                     try {
                         const pv = await this._wvBkValidate(pre.dir, true);
@@ -915,7 +917,7 @@ class _BackupsMixin {
         return this._wvBkSerial(async () => {
             let snap: WvBkSnap;
             try { snap = await this._wvBkCollect(["data"]); }
-            catch (e) { return { ok: false, dir: null, name: null, kind: (e && e.kind) || "error", error: String((e && e.error) || e) }; }
+            catch (e) { const t = e as WvBkThrown; return { ok: false, dir: null, name: null, kind: (t && t.kind) || "error", error: String((t && t.error) || t) }; }
             const P: any = this;
             const when = new Date();
             const settingsText = JSON.stringify({ format: WV_BK_SETTINGS_FORMAT, schema: WV_BK_SCHEMA, branch: PREF_BRANCH, prefs: snap.prefs }, null, 1);

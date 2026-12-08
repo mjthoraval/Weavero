@@ -1,0 +1,1 @@
+Zotero 11.0-beta.9 is now installed. Check what it means for Weavero, from what is on disk only: the local upstream mirror for this check is `mirror/` in this folder (do not refresh it: no network here), and the tracking registers are in `work/`. Zotero is not reachable from this session, so skip the live checks and say which ones are owed.

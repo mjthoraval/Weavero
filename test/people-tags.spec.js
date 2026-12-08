@@ -217,4 +217,304 @@ describe("Weavero — Researchers: tags", function () {
         assert.include(wv._wvPeopleGetRec(R.Clanet.id).tags, "Turbulence-ItemTag");
         assert.deepEqual(wv._wvPeopleTagColors().map((c) => [c.name, c.color]), [["convection", "#ff6666"], ["Göttingen", "#2ea8e5"]]);
     });
+
+    // MJT 2026-12-02: "The tags on the researchers should appear in the researcher pane (right pane)". A
+    // tagged researcher's tags were drawn there already (no test said so: this one does); with no tag the
+    // pane had no Tags section at all. Now the section always, as Zotero's item pane shows Tags with its "+"
+    // on every item (elements/tagsBox.js): "+" opens the page's own field, each row has its remove button,
+    // and the table's dots and the left pane's selector follow at once.
+    // Then (MJT 2026-12-02 ~15:15, on that section's line with only a "+": "For tags, use the same kind of
+    // section as for the item pane of PDF files"): Zotero's own Tags section. Zotero's collapsible-section
+    // (elements/collapsibleSection.js) draws the header -- "N Tags" (zotero.ftl section-tags), the Tags
+    // icon, Zotero's "+" and its twisty --; the body takes tags-box's rows (scss/elements/_tagsBox.scss):
+    // Zotero's 12-px tag icon, filled and in its colour for a coloured tag (the name bold), the remove
+    // button shown on hover; no tag: Zotero's empty section. Its open state is the window's own, never
+    // Zotero's panes.tags.open (the item pane's Tags section keeps its own).
+    // Written before the code: fails on 9725f77c (chips under a plain title, a Weavero "+").
+    it("the right pane: Zotero's Tags section always, a tagged researcher's tags in it; \"+\" adds and the row's button removes, the dots and the selector following", async function () {
+        wvT.method("_wvPeoplePaneTagAdd");
+        const pane = () => q(".wv-pp-pane");
+        const sec = () => pane() && pane().querySelector("[data-wv-pp-sec='tags']");
+        const cs = () => sec() && sec().querySelector(":scope > collapsible-section");
+        const head = () => cs() && cs().querySelector(":scope > .head");
+        const rows = () => Array.from(sec().querySelectorAll(".wv-pp-tagrow:not(.wv-pp-tagnew)"));
+        const chipNames = () => rows().map((c) => c.getAttribute("data-wv-pp-tag"));
+        const field = () => sec() && sec().querySelector("[data-wv-pp-focus='tagadd']");
+        const plus = () => head() && head().querySelector("toolbarbutton.add");
+        const rowOfTag = (t) => sec().querySelector(".wv-pp-tagrow[data-wv-pp-tag='" + t + "']");
+        const css = (el, pseudo) => win.getComputedStyle(el, pseudo || null);
+        // Zotero's own words for the header, read through its Fluent (never its English: tests.md).
+        const zLabel = (n) => {
+            const [m] = /** @type {any} */ (Zotero).ftl.formatMessagesSync([{ id: "section-tags", args: { count: n } }]);
+            const a = m && (m.attributes || []).find((x) => x.name === "label");
+            return a ? a.value : null;
+        };
+        const show = async (id) => {
+            const v = wv._wvPeopleViewOf(win);
+            v.checked = new Set();
+            v.paneSel = id;
+            wv._wvPeoplePaneFill(win);
+            assert.isOk(await wvT.waitFor(() => (pane() && pane().getAttribute("data-wv-pp-person") === id ? true : null), 4000, 30), "in the pane: " + id);
+        };
+        const type = (text) => {
+            const inp = field();
+            inp.value = text;
+            inp.dispatchEvent(new win.Event("input", { bubbles: true }));
+            inp.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        };
+        const T = await wv._wvPeopleCreate("Testtag", "Tom");
+        T.check = false;
+        await wv._wvPeopleSave([T]);
+        const v0 = wv._wvPeopleViewOf(win);
+        v0.sel = null; v0.view = "table"; v0.filter = "all"; v0.fix = null; v0.q = ""; v0.tagSel = []; v0.tagQ = "";
+        wv._wvPeopleTabRender(win);
+        assert.isOk(await wvT.waitFor(() => (rowOf(T.id) && rowOf(R.Ahlers.id) ? true : null), 8000, 40), "the table");
+        // A tagged researcher: Zotero's section, its header "N Tags" in Zotero's words, one row per tag.
+        await show(R.Ahlers.id);
+        assert.isOk(sec(), "the Tags section");
+        assert.isOk(cs(), "Zotero's own collapsible-section, not a lookalike");
+        assert.strictEqual(cs().getAttribute("data-pane"), "tags", "the Tags section's pane id: Zotero's icon and words for it");
+        const nA = tagsOf(R.Ahlers.id).length;
+        assert.isAbove(nA, 0);
+        assert.isOk(await wvT.waitFor(() => (head() && head().querySelector(".title").textContent === zLabel(nA) ? true : null), 4000, 30),
+            "the header reads Zotero's section-tags for " + nA + ": " + (head() && head().querySelector(".title").textContent));
+        assert.isFalse(cs().hasAttribute("empty"));
+        assert.isTrue(cs().open, "open by default");
+        assert.include(css(head().querySelector(".title"), "::before").backgroundImage, "itempane/16/tags.svg", "Zotero's Tags icon before the title");
+        assert.sameMembers(chipNames(), tagsOf(R.Ahlers.id), "a tagged researcher's tags show in the pane, a row each");
+        // The rows: tags-box's grid (12-px icon, the name, a 20-px button; 4-px gaps), 16 px in.
+        const conv = rowOfTag("convection");
+        assert.isTrue(conv.classList.contains("colored"), "the coloured one marked");
+        assert.strictEqual(css(conv).display, "grid");
+        assert.match(css(conv).gridTemplateColumns, /^12px \S+ 20px$/, "tags-box's columns: " + css(conv).gridTemplateColumns);
+        assert.strictEqual(css(conv).columnGap, "4px");
+        assert.strictEqual(css(sec().querySelector(".wv-pp-tagsbody")).paddingInlineStart, "16px", "the body 16 px in, as tags-box's");
+        // Zotero's 12-px drawings at the skin root (the files exist: a path is a claim), the filled one for a
+        // coloured tag, in its colour; its name bold.
+        for (const f of ["tag.svg", "tag-fill.svg"]) assert.isTrue((await win.fetch("chrome://zotero/skin/" + f)).ok, "chrome://zotero/skin/" + f + " exists");
+        const icon = conv.querySelector(".wv-pp-tagicon");
+        const ir = icon.getBoundingClientRect();
+        assert.deepEqual([Math.round(ir.width), Math.round(ir.height)], [12, 12], "the icon at its drawing's size");
+        assert.include(css(icon).backgroundImage, "chrome://zotero/skin/tag-fill.svg", "a coloured tag: the filled icon");
+        assert.strictEqual(css(conv.querySelector(".wv-pp-taglabel")).fontWeight, "600", "its name bold");
+        // The names in the window's own text colour, as the item pane's rows inherit it (design review 2026-12-02:
+        // the tab's 90 % --fill-primary drew them greyer than Zotero's); the icon with Zotero's words, as
+        // tags-box's updateRow sets them.
+        assert.strictEqual(css(conv.querySelector(".wv-pp-taglabel")).color, css(win.document.documentElement).color, "the name in the window's text colour");
+        assert.strictEqual(icon.getAttribute("title"), /** @type {any} */ (Zotero).getString("pane.item.tags.icon.user"), "the icon's tooltip: Zotero's own");
+        const tint = win.document.createElement("span");
+        tint.style.fill = "var(--accent-blue)";
+        sec().appendChild(tint);
+        const blue = css(tint).fill;
+        const paint = conv.style.getPropertyValue("--tag-color");
+        assert.include(paint, "#ff6666", "the row carries the tag's colour, as tags-box's --tag-color");
+        tint.style.fill = paint;
+        const red = css(tint).fill;
+        tint.remove();
+        assert.notStrictEqual(red, blue);
+        assert.strictEqual(css(icon).fill, red, "in the tag's colour");
+        // Each row's remove button: Zotero's minus (zotero-clicky-minus), its icon shown only on hover or focus.
+        const del = conv.querySelector("toolbarbutton[data-wv-pp-tagdel]");
+        assert.isOk(del, "each row with its remove button");
+        assert.isTrue(del.classList.contains("zotero-clicky-minus"), "Zotero's own minus button");
+        assert.include(css(del).listStyleImage, "minus-circle.svg");
+        const delImg = del.querySelector(".toolbarbutton-icon");
+        assert.isOk(delImg);
+        assert.strictEqual(css(delImg).visibility, "hidden", "shown only on hover");
+        // Zotero's own "+" and twisty in the header, its boxes.
+        assert.isOk(plus(), "Zotero's add button in the header");
+        assert.strictEqual(plus().getAttribute("data-wv-pp-act"), "tag-add");
+        assert.include(css(plus()).listStyleImage, "16/universal/plus.svg");
+        const pr = plus().getBoundingClientRect();
+        assert.deepEqual([Math.round(pr.width), Math.round(pr.height)], [20, 20], "the box of Zotero's section add button");
+        const tw = head().querySelector("toolbarbutton.twisty");
+        assert.isOk(tw && !tw.hidden, "the twisty: the section collapses");
+        // Contained (src-ts-ui.md): no line of it sets the pane's width; at the pane's floor its buttons stay in view.
+        assert.include(css(sec()).contain, "inline-size");
+        {
+            const p = pane();
+            const was = p.style.flex;
+            p.style.flex = "0 0 200px";
+            const box = p.getBoundingClientRect();
+            const tr = tw.getBoundingClientRect(), ar = plus().getBoundingClientRect();
+            p.style.flex = was;
+            assert.isAtMost(Math.round(tr.right), Math.round(box.right), "the twisty in the pane at 200 px");
+            assert.isAtLeast(Math.round(ar.left), Math.round(box.left), "the + in the pane at 200 px");
+        }
+        // A plain tag: the outline icon in Zotero's blue (a user tag, tags-box tagType 0).
+        const plain = rows().find((r) => !r.classList.contains("colored"));
+        if (plain) {
+            assert.include(css(plain.querySelector(".wv-pp-tagicon")).backgroundImage, "chrome://zotero/skin/tag.svg");
+            assert.notInclude(css(plain.querySelector(".wv-pp-tagicon")).backgroundImage, "tag-fill.svg");
+            assert.strictEqual(css(plain.querySelector(".wv-pp-tagicon")).fill, blue);
+        }
+        // No section menu of the item pane's (Pin Section, Collapse Other Sections...: they act on the item pane).
+        head().dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 10, screenY: 10 }));
+        await wvT.sleep(300); // fixed-wait: a menu that opened would be showing by now
+        assert.isFalse(Array.from(cs().querySelectorAll("menupopup")).some((m) => m.state === "open" || m.state === "showing"), "no section menu");
+        // Collapsed and opened from its header, as Zotero's; kept in the window for every researcher; Zotero's
+        // own panes.tags.open (the item pane's Tags section) untouched.
+        const ZP = /** @type {any} */ (Zotero.Prefs);
+        const zOpen = () => [ZP.get("panes.tags.open"), typeof ZP.getForWindow === "function" ? ZP.getForWindow(win, "panes.tags.open") : null];
+        const z0 = JSON.stringify(zOpen());
+        head().click();
+        assert.isOk(await wvT.waitFor(() => (cs() && !cs().hasAttribute("open") ? true : null), 4000, 30), "collapsed");
+        assert.isOk(await wvT.waitFor(() => (css(sec().querySelector(".wv-pp-tagsbody")).visibility === "hidden" ? true : null), 4000, 30), "its rows hidden (Zotero's rule, after its 0.2-s fold)");
+        wv._wvPeoplePaneFill(win);
+        assert.isFalse(cs().hasAttribute("open"), "still collapsed after the pane is drawn again");
+        await show(R.Bourouiba.id);
+        assert.isFalse(cs().hasAttribute("open"), "collapsed for the next researcher too");
+        head().click();
+        assert.isOk(await wvT.waitFor(() => (cs() && cs().open ? true : null), 4000, 30), "open again");
+        assert.strictEqual(JSON.stringify(zOpen()), z0, "Zotero's panes.tags.open untouched");
+        // No tag: Zotero's empty section -- "0 Tags", the twisty greyed, nothing to open; its "+" there.
+        await show(T.id);
+        assert.isOk(sec(), "the Tags section with no tag");
+        assert.isTrue(cs().hasAttribute("empty"), "Zotero's empty state");
+        assert.isFalse(cs().open);
+        assert.isOk(await wvT.waitFor(() => (head().querySelector(".title").textContent === zLabel(0) ? true : null), 4000, 30), "the header: " + head().querySelector(".title").textContent);
+        assert.deepEqual(chipNames(), []);
+        assert.isNull(field(), "no field before \"+\"");
+        // "+" (Zotero's add event): a new row with the tag icon and the field, the section open; a tag typed in
+        // another case takes the one spelling.
+        plus().doCommand();
+        assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30), "the field");
+        assert.isFalse(cs().hasAttribute("empty"), "no longer empty");
+        assert.isTrue(cs().open, "open");
+        assert.isOk(field().closest(".wv-pp-tagrow.wv-pp-tagnew") && field().closest(".wv-pp-tagrow").querySelector(".wv-pp-tagicon"), "in a new row, after the tag icon");
+        assert.strictEqual(win.document.activeElement, field(), "the focus in the field");
+        // The new row as tagsBox.js newTag draws it: the field in the name's column, Zotero's minus after it
+        // (design review 2026-12-02: the field ran over the button's column and the row had no minus).
+        {
+            const nr = field().closest(".wv-pp-tagrow");
+            const cancel = nr.querySelector("toolbarbutton[data-wv-pp-tagcancel]");
+            assert.isOk(cancel, "the new row's minus");
+            assert.isTrue(cancel.classList.contains("zotero-clicky-minus"), "Zotero's own minus");
+            assert.strictEqual(css(field().closest(".wv-pp-tagadd")).gridColumnStart, "2", "the field in the name's column");
+            assert.isAtMost(Math.round(field().getBoundingClientRect().right), Math.round(cancel.getBoundingClientRect().left), "the field ends before the minus");
+        }
+        type("CONVECTION");
+        assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("convection") ? true : null), 4000, 30), "added: " + tagsOf(T.id));
+        assert.isOk(await wvT.waitFor(() => (sec() && chipNames().includes("convection") ? true : null), 4000, 30), "its row in the pane");
+        assert.isOk(await wvT.waitFor(() => (head() && head().querySelector(".title").textContent === zLabel(1) ? true : null), 4000, 30), "the count follows");
+        assert.isOk(await wvT.waitFor(() => (rowOf(T.id) && rowOf(T.id).querySelector(".wv-pp-tdot[data-color='#ff6666']") ? true : null), 4000, 30), "the row's dot at once");
+        assert.isOk(field(), "the field stays for the next tag");
+        // A tag nobody had: in the left pane's selector at once.
+        type("Pane-NewTag");
+        assert.isOk(await wvT.waitFor(() => (tagNames().includes("Pane-NewTag") ? true : null), 4000, 30), "in the selector: " + tagNames());
+        assert.isOk(await wvT.waitFor(() => (sec() && chipNames().includes("Pane-NewTag") ? true : null), 4000, 30));
+        // The row's button removes it; the selector follows.
+        rowOfTag("Pane-NewTag").querySelector("[data-wv-pp-tagdel]").doCommand();
+        assert.isOk(await wvT.waitFor(() => (!tagsOf(T.id).includes("Pane-NewTag") && !tagNames().includes("Pane-NewTag") ? true : null), 4000, 30), "removed: " + tagsOf(T.id));
+        // Escape in the empty field puts it away; another researcher starts without it.
+        assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+        // Typed and not added yet: a redraw of the tab under the field (a build's step, a refresh's save,
+        // the library index) keeps the text, the caret and the focus. Before the view kept the draft the
+        // field came back empty at each redraw.
+        {
+            const inp = field();
+            inp.focus();
+            inp.value = "conv";
+            inp.setSelectionRange(2, 2);
+            inp.dispatchEvent(new win.Event("input", { bubbles: true }));
+            wv._wvPeopleTabRender(win);
+            const again = field();
+            assert.isOk(again && again !== inp, "the field was drawn again");
+            assert.strictEqual(again.value, "conv", "the text typed is kept across the redraw");
+            assert.strictEqual(win.document.activeElement, again, "the focus is back on the field");
+            assert.deepEqual([again.selectionStart, again.selectionEnd], [2, 2], "the caret where it was");
+            assert.notInclude(tagsOf(T.id), "conv", "nothing added by the redraw");
+            // Emptied by hand: nothing comes back.
+            again.value = "";
+            again.dispatchEvent(new win.Event("input", { bubbles: true }));
+            wv._wvPeopleTabRender(win);
+            assert.strictEqual(field().value, "", "an emptied field stays empty");
+        }
+        field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        assert.isOk(await wvT.waitFor(() => (sec() && !field() && plus() ? true : null), 4000, 30), "the field put away");
+        assert.strictEqual(win.document.activeElement, plus(), "the focus back on \"+\"");
+        // A redraw of the tab under "+" (the people.json save's, a build step's, the library index) keeps the
+        // focus on it, as on the field above. Before "+" had a focus key a redraw dropped it: a tag added on blur
+        // redraws through its save, and one red at the blur step below (gate m119f123, Z11, 2026-12-05).
+        {
+            const was = plus();
+            wv._wvPeopleTabRender(win);
+            assert.isOk(plus() && plus() !== was, "\"+\" was drawn again");
+            assert.strictEqual(win.document.activeElement, plus(), "a redraw keeps the focus on \"+\"");
+        }
+        // From the keyboard: Enter on "+" (the section leaves Space and Enter on its buttons to its owner).
+        plus().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+        // The new row's minus drops it, as Zotero's does on a row with no tag; the focus back on "+".
+        sec().querySelector("toolbarbutton[data-wv-pp-tagcancel]").doCommand();
+        assert.isOk(await wvT.waitFor(() => (sec() && !field() && plus() ? true : null), 4000, 30), "the new row dropped by its minus");
+        assert.strictEqual(win.document.activeElement, plus(), "the focus back on \"+\" after the minus");
+        // The focus leaving the field ends the row as Zotero's saveTag does on blur: empty, it goes; a tag typed is
+        // added and the row goes (design review 2026-12-02: it stayed typed and unsaved). The window losing the
+        // focus (the field still the document's active element) keeps it. The runner's window is never raised,
+        // so the blur is dispatched by hand after the focus moved (tests.md).
+        const blurField = async (moveTo) => {
+            const f = field();
+            if (moveTo) moveTo.focus();
+            f.dispatchEvent(new win.FocusEvent("blur"));
+            await wvT.sleep(200); // fixed-wait: the check runs on the next task, a redraw after it
+        };
+        const typeOnly = (text) => {
+            field().value = text;
+            field().dispatchEvent(new win.Event("input", { bubbles: true }));
+        };
+        const key = (k) => field().dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+        plus().doCommand();
+        assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+        field().focus();
+        await blurField(null);
+        assert.isOk(field(), "the window losing the focus keeps the field");
+        // Escape with text: Zotero's editable-text goes back to its first value (empty for a new row,
+        // editableText.js) and the empty row goes; nothing added.
+        typeOnly("dropped");
+        key("Escape");
+        assert.isOk(await wvT.waitFor(() => (sec() && !field() && plus() ? true : null), 4000, 30), "Escape with text puts the field away");
+        assert.strictEqual(win.document.activeElement, plus(), "the focus back on \"+\" after Escape");
+        assert.notInclude(tagsOf(T.id), "dropped", "nothing added by Escape");
+        // Enter in the empty field: the empty row goes (tagsBox.js handleKeyDown -> saveTag).
+        plus().doCommand();
+        assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+        key("Enter");
+        assert.isOk(await wvT.waitFor(() => (sec() && !field() ? true : null), 4000, 30), "Enter in the empty field puts it away");
+        // A tag typed, then the focus elsewhere: added, the row put away, the focus back on "+" (it went to the
+        // section's own button).
+        plus().doCommand();
+        assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+        field().focus();
+        typeOnly("blurtag");
+        await blurField(plus());
+        assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("blurtag") && sec() && !field() ? true : null), 4000, 30), "the tag typed added on blur, the row put away: " + tagsOf(T.id));
+        assert.isOk(await wvT.waitFor(() => (win.document.activeElement === plus() ? true : null), 4000, 30), "the focus back on \"+\"");
+        assert.isOk(rowOfTag("blurtag"), "its row in the pane");
+        // An empty field the focus leaves goes away.
+        plus().doCommand();
+        assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+        field().focus();
+        await blurField(plus());
+        assert.isOk(await wvT.waitFor(() => (sec() && !field() ? true : null), 4000, 30), "an empty field the focus leaves goes away");
+        // A row's minus: the row goes and the focus with it to the researchers' list, as Zotero's minus sends it
+        // to the items list (tagsBox.js updateRow).
+        {
+            const d = rowOfTag("blurtag").querySelector("[data-wv-pp-tagdel]");
+            d.focus();
+            d.doCommand();
+            assert.isOk(await wvT.waitFor(() => (!tagsOf(T.id).includes("blurtag") && sec() && !rowOfTag("blurtag") ? true : null), 4000, 30), "removed by its minus");
+            assert.isOk(await wvT.waitFor(() => (win.document.activeElement && win.document.activeElement.id === "wv-pp-tbl" ? true : null), 4000, 30),
+                "the focus on the researchers' list: " + (win.document.activeElement && win.document.activeElement.localName + "#" + win.document.activeElement.id));
+        }
+        // Another researcher shown with a tag typed and not added: added to the one it was typed for, as Zotero
+        // saves an open tag field before the item changes (tagsBox.js item setter -> blurOpenField).
+        plus().doCommand();
+        assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+        typeOnly("switchtag");
+        await show(R.Clanet.id);
+        assert.isNull(field(), "not open for another researcher");
+        assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("switchtag") ? true : null), 4000, 30), "the tag typed added to the researcher it was typed for: " + tagsOf(T.id));
+        assert.notInclude(tagsOf(R.Clanet.id), "switchtag", "not to the one shown now");
+    });
 });

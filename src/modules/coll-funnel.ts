@@ -7,10 +7,12 @@
 //
 // - A funnel button in the collections toolbar of every library view, after the spacer and before
 //   Zotero's search toggle (libraryView.js / zoteroPane.xhtml `#zotero-collections-toolbar`), lit
-//   while anything is filtered, its tooltip naming what. Its panel (a child of the button,
+//   while anything is filtered, its tooltip naming what. In the window's first library view it
+//   SHOWS at the end of the search field the magnifier opens, and beside the magnifier only while
+//   lit ("one magnifier, the funnel in the field", MJT 2026-12-01: CF_CSS). Its panel (a child of the button,
 //   type="menu": Zotero's own toggle and dismissal, as the items filter's) holds three chip rows:
 //   kinds (collections, saved searches, feeds, the special rows), libraries (My Library and each
-//   group), Weavero's sections (the Bookmarks pane, the saved-search folders). Every chip shown by
+//   group), Weavero's sections (the saved-search folders). Every chip shown by
 //   default; a click shows only, Alt+click hides, switching direction clears the other set (the
 //   items filter's `_toggleIncludeExclude`, filter.ts). Rows AND together, and AND with Zotero's
 //   own search box.
@@ -27,10 +29,9 @@
 // - A funnel that leaves nothing shows "Nothing matches the funnel" with a Clear link in the tree's
 //   place; a selected row filtered out moves to its library, else the first library shown (the
 //   hidden collections' order, _wvHidRefreshWin).
-// - The Bookmarks pane chip: "show only" IS the pane's own Bookmarks only (bookmarks-pane.ts
-//   `win._wvBmp`), never stored here; "hide" hides the pane in this window (a column attribute this
-//   module's sheet reads). The folders chip: "hide" lists the saved searches flat in this window
-//   (search-folders.ts asks `_wvCfFoldersOff`).
+// - The folders chip: "hide" lists the saved searches flat in this window (search-folders.ts asks
+//   `_wvCfFoldersOff`). The Bookmarks pane chip went with the layout "As in v1.3.0-beta.2"
+//   (archived 2026-12-06): no layout left has a pane to show only or hide.
 // - State PER WINDOW (`win._wvCf`, a JSON string: a later instance reads it after a reload, a
 //   string never turns into a dead object), every library view of the window showing it, as the
 //   hidden collections and the Bookmarks pane; absent = the window follows the default. Saved with
@@ -51,10 +52,11 @@
 import { wvLivePlugin } from "../lib/live";
 import { wvMainWins, wvViewEls } from "../lib/windows";
 import { wvInjectStyle, wvRemoveStyle, wvFilterTileRules } from "../lib/style";
-import { wvHtmlEl, winOf, wvDismissTooltip } from "../lib/dom";
+import { wvHtmlEl, winOf, wvDismissTooltip, wvWithin } from "../lib/dom";
 import { wvStr } from "../lib/l10n";
 import { wvTimeout } from "../lib/timers";
 import { wvWrapLayers } from "../lib/wrap";
+import { wvFunnelStemEl } from "./constants";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -70,17 +72,19 @@ const CF_TOOLBAR = "zotero-collections-toolbar";
 const CF_COLL_PANE = "zotero-collections-pane";
 const CF_TREE_BOX = ":scope > [id^='zotero-collections-tree-container']";
 const CF_KINDS = ["collections", "searches", "feeds", "special"];
-const CF_SECS = ["bookmarks", "folders"];
+const CF_SECS = ["folders"];
 // Zotero's special rows (collectionTree.jsx VIRTUAL_ROW_TYPES); the Trash is one of them.
 const CF_VIRTUAL = ["recentlyRead", "publications", "duplicates", "unfiled", "retracted", "trash"];
 /** The Settings boxes of the default, per kind and section. */
 const CF_SHOW_PREFS: Record<string, string> = {
     collections: "collFunnelShowCollections", searches: "collFunnelShowSearches", feeds: "collFunnelShowFeeds",
-    special: "collFunnelShowSpecial", bookmarks: "collFunnelShowBookmarks", folders: "collFunnelShowFolders",
+    special: "collFunnelShowSpecial", folders: "collFunnelShowFolders",
 };
 
 interface WvCfSet { inc: string[]; exc: string[] }
 interface WvCfState { kinds: WvCfSet; libs: WvCfSet; secs: WvCfSet }
+/** What _wvCfSearchLetGo reads of a main window. */
+interface WvCfSearchHost { closed: boolean; document: Document; ZoteroPane?: { hideCollectionSearch?: () => void } }
 
 /** The windows whose funnel is wired: the tree wrapper asks (a module set, not an expando:
  *  the window-wiring recording lists none, and a closed window goes with its key). */
@@ -96,21 +100,82 @@ const WV_CF_REVEALING: WeakSet<any> = new WeakSet();
 /** Per tree: the libraries each navigation running in it is taking it to (_wvCfNavEnter). */
 const WV_CF_NAV: WeakMap<any, Set<number>[]> = new WeakMap();
 
-// The button's width: Zotero gives a menu button of the collections toolbar 40 px (_toolbar.scss
-// `toolbarbutton[type="menu"]`, room for a ▾ this one hides). At the pane's narrowest width
-// (Zotero's min-width, 200 px: a fresh profile's) the row -- Toggle Collections Pane, New
-// Collection, Bookmarks, Researchers, the funnel, Zotero's magnifier -- has 184 px, and those
-// 40 px pushed the magnifier 20 px past the toolbar's end, and onto a line of its own while the
-// search box is open (1.3.0-beta.1 gates, 2026-11-28). So the funnel starts at 20 px (its 16-px
-// glyph) and grows to Zotero's 40 beside the spacer: 40 px from a 240-px pane on, as before.
-// Guard: test/collections-pane-toggle.spec.js (the search box test, at the pane's min-width).
+// The button is Weavero's funnel as the items toolbar draws it (constants.ts PLUGIN_CSS
+// `#wv-filter-tb-button`, the reader toolbar's .wv-rf-chev): Zotero's funnel, the amber stem
+// over it (wvFunnelStemEl), its ▾ BESIDE it, centred on it: 2 + 16 + 8 + 2 = 28 px. Until
+// 1.3.0-dev.115 it had the bare glyph and no ▾ (MJT 2026-11-29, screenshot).
+// Its width: Zotero gives a menu button of the collections toolbar 40 px (_toolbar.scss
+// `toolbarbutton[type="menu"]`, min-width 0, padding 0 4px: specificity 1,1,1 -- the doubled
+// class below out-ranks it; a tie lost). At the pane's narrowest width (Zotero's min-width,
+// 200 px: a fresh profile's) the row -- Toggle Collections Pane, New Collection, Bookmarks,
+// Researchers, the funnel, Zotero's magnifier -- has 184 px, and a 40-px funnel pushed the
+// magnifier 20 px past the toolbar's end, and onto a line of its own while the search box is
+// open (1.3.0-beta.1 gates, 2026-11-28). So the funnel is 20 px there (its 16-px glyph) and
+// GROWS to 28 into the room the row has, ahead of the spacer (grow 1000 against its 1): never a
+// shrink -- a 28-px basis that shrank split the overflow with the magnifier's box, whose
+// content does not shrink, and the magnifier still spilled 4 px (1.3.0-cfdesign.1, Zotero 11
+// and 10). Its ▾ goes first (flex-shrink, min-width 0) behind an `overflow: hidden`. Guard:
+// test/collections-pane-toggle.spec.js (the search box test, at the pane's min-width) and
+// test/coll-funnel.spec.js (the first test: both widths).
+// The lit dot sits on the ICON's top corner, not the button's edge: icon 2..18 x 6..22 in the
+// 28-px button, dot at 14 / 5 -- where filter.ts _updateFilterToolbarActiveState puts the items
+// funnel's (icon right - 4, icon top - 1).
+//
+// ONE magnifier, the funnel in the field (MJT 2026-12-01, "One magnifier, funnel in the field";
+// plan work/searchfunnel-ground-truth-2026-12-02.json). The button stays where it is in the DOM,
+// before Zotero's search box; the three rules at the end of the button's block move and hide it.
+// They reach EVERY library view: wvInjectStyle rewrites each library-view id of a sheet to
+// `:is(#x, [id^="x-tab-"], #x-zotero-pane)` (lib/style.ts wvViewIdsCss), the ids Zotero 11
+// suffixes in each further library view ("-" + its tab id, libraryView.js init), and each `:has`
+// finds the toolbar's own field. From 2026-12-02 to 2026-12-05 they were fenced to the window's
+// first view (`:not([id*="-tab-"])`): a further tab had no blur stand-in behind them, and a press
+// on the funnel of an empty box closed the box, the funnel hopping from the field's line to row 1
+// under the pointer (review 2026-12-02; Zotero 11.0-beta.6, two library views). Since paneviews
+// every view has the wiring the rules lean on -- pane.ts _wvWireCollectionsSearchToggle's toggle,
+// capture click and blur stand-in honoring its own bar's hold, and _wvCfSearchLetGo closing the
+// funnel's own view's box -- so the fence is lifted (master, 2026-12-05: every library tab shows
+// the funnel as the first one does).
+// (a) Search closed: the funnel is put away unless it is lit (wv-cf-active) or held (wv-cf-hold:
+//     pressed, or its panel open -- _wvCfBuildButton). A lit funnel is never hidden: it sits where
+//     it always did, right before the magnifier, with its dot and the tooltip that names what is
+//     filtered, and gives way to 20 px in the narrowest pane as above. The magnifier keeps the
+//     row's end in every state.
+// (b) Search open: `order` sends the funnel after the field -- Zotero's wrapper is
+//     `display: contents` then, so the magnifier and the field are flex items of the toolbar --
+//     at its full 28 px, 4 px after the field (the gap of Zotero's Tag Selector row), on the
+//     field's line (the field's own 6-px top margin). Specificity 2,4,1 over the block's 1,2,1.
+// (c) The field leaves the funnel its room: a basis with slack (100% - 60px, the funnel taking
+//     28 + 4) that flex-grow fills again. An exact basis (100% - 32px) sends the funnel to a
+//     third line at the first rounding. Row 1 always holds more than 60 px of buttons (136 + 28,
+//     measured at the narrowest pane), so the field still wraps to its own line. At that pane
+//     (toolbar 184 px): field 152 + 4 + funnel 28. Specificity 2,3,0 over the search box's own
+//     rule (constants.ts PLUGIN_CSS, 1,1,0).
+// PROVISIONAL, the bookmarks-tabs plan's "Open since 2 Dec" points MJT has not answered (the
+// Bookmarks tab's tools follow the same three, bookmarks.ts / bookmarks-pane.ts): (1) rule (a),
+// a lit funnel stays on row 1 before the magnifier while the field is closed; (2) the 28-px box,
+// rule (b) and the block's max-width; (3) rule (b)'s 4-px gap, the toolbar's 8-px sides, and
+// Zotero's own blur closing an empty field.
+// Guard: test/coll-funnel.spec.js (the three tests after the first; the fourth runs the same
+// checks in a second library tab), test/popups.spec.js.
 const CF_CSS = `
-.wv-cf-tb-button { position: relative; -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; fill: currentColor;
-    flex: 1 0 20px; max-width: 40px; }
-.wv-cf-tb-button > .toolbarbutton-menu-dropmarker { display: none; }
-.wv-cf-tb-button > .wv-cf-dot { display: none; position: absolute; top: 3px; inset-inline-end: 3px; width: 6px; height: 6px;
+.wv-cf-tb-button { position: relative; -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; fill: currentColor; }
+.wv-cf-tb-button, :is(#zotero-collections-toolbar, .zotero-collections-toolbar) toolbarbutton.wv-cf-tb-button.wv-cf-tb-button {
+    flex: 1000 0 20px; width: 20px; min-width: 20px; max-width: 28px; padding-inline: 2px; overflow: hidden;
+    justify-content: flex-start; align-items: center; }
+.wv-cf-tb-button > .toolbarbutton-icon, .wv-cf-tb-button > .wv-filter-stem { flex: none; }
+.wv-cf-tb-button > .toolbarbutton-menu-dropmarker { position: static; margin: 0; flex: 0 1 8px; min-width: 0; }
+.wv-cf-tb-button > .wv-cf-dot { display: none; position: absolute; top: 5px; inset-inline-start: 14px; width: 6px; height: 6px;
     border-radius: 50%; background: var(--color-accent, #4072e5); pointer-events: none; }
 .wv-cf-tb-button.wv-cf-active > .wv-cf-dot { display: block; }
+#zotero-collections-toolbar:not(:has(#zotero-collections-search.visible)) > .wv-cf-tb-button:not(.wv-cf-active, .wv-cf-hold) { display: none; }
+#zotero-collections-toolbar:has(#zotero-collections-search.visible) > toolbarbutton.wv-cf-tb-button.wv-cf-tb-button {
+    order: 1; flex: 0 0 28px; width: 28px; min-width: 28px; margin-top: 6px; margin-inline-start: 4px; }
+#zotero-collections-toolbar:has(> .wv-cf-tb-button) #zotero-collections-search.visible { flex: 1 1 calc(100% - 60px); }
+/* A collapsed pane: hidden, as Zotero hides its New Collection there (_toolbar.scss). Zotero's toolbar keeps
+   \`visibility: visible !important\` (overlay.css), so the funnel (relative, painted on top) overflowed the
+   0-px pane onto New Item's edge in the Tabs layout, where row 2 shows it in every state (MJT 2026-12-06,
+   collrow). Guard: collections-pane-toggle.spec.js "in the Tabs layout, collapsed". */
+#zotero-collections-pane[collapsed] #zotero-collections-toolbar > .wv-cf-tb-button { visibility: hidden; }
 .wv-cf-inner { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; max-width: 360px; font-size: 12px; }
 .wv-cf-row { display: flex; flex-direction: column; gap: 4px; }
 .wv-cf-row-label { font-size: 11px; opacity: .65; }
@@ -126,7 +191,6 @@ const CF_CSS = `
 .wv-cf-empty[hidden] { display: none; }
 .wv-cf-empty-clear { color: var(--color-accent, #4072e5); cursor: pointer; text-decoration: underline; background: none; border: none;
     padding: 0; margin-inline-start: 4px; font: inherit; }
-[data-wv-cf-nobmp] > .wv-bmpane, [data-wv-cf-nobmp] > .wv-bmpane-splitter { display: none !important; }
 ${wvFilterTileRules(".wv-cf-inner", "media").join("\n")}
 `;
 
@@ -180,17 +244,8 @@ function cfAny(st: WvCfState): boolean {
 
 function cfRowsKey(st: WvCfState): string { return JSON.stringify({ k: cfCanon(st).kinds || null, l: cfCanon(st).libs || null }); }
 
-/** A sections row without the Bookmarks pane's Bookmarks only (read in by _wvCfStateRO, never
- *  stored): the window's own sections, or the default's. Review 2026-11-28 (A): read in as "show
- *  only the Bookmarks pane", it hid the saved-search folders -- the tree behind the pane was
- *  rebuilt flat and nothing regrouped it when Bookmarks only went off (Reset to Default, the
- *  pane's own switch, its "Now showing" line) -- and it cleared a stored "hide folders". */
-function cfOwnSecs(s: WvCfSet): WvCfSet {
-    return cfSet({ inc: s.inc.filter((v) => v !== "bookmarks"), exc: s.exc }, (v) => CF_SECS.includes(v));
-}
-
-/** The saved-search folders shown by a sections row (Bookmarks only is not a verdict on them). */
-function cfFoldersShown(s: WvCfSet): boolean { return cfShown(cfOwnSecs(s), "folders"); }
+/** The saved-search folders shown by a sections row. */
+function cfFoldersShown(s: WvCfSet): boolean { return cfShown(s, "folders"); }
 
 class _CollFunnelMixin {
     [k: string]: any;
@@ -204,8 +259,9 @@ class _CollFunnelMixin {
 
     _wvCfWired(win: any): boolean { return !!win && WV_CF_WIRED.has(win); }
 
-    _wvCfBmpOn(): boolean {
-        try { return typeof this._wvBmpOn === "function" && !!this._wvBmpOn(); } catch (e) { return false; }
+    /** The column's Feeds tab is on (feeds-tab.ts). TRIAL (feeds tab, 1.3.0-lefttabs.4). */
+    _wvCfFeedsTabOn(): boolean {
+        try { return typeof this._wvFtOn === "function" && !!this._wvFtOn(); } catch (e) { return false; }
     }
 
     _wvCfSfOn(): boolean {
@@ -244,17 +300,12 @@ class _CollFunnelMixin {
     }
 
     /** The window's funnel as it acts, read-only (the cached object): its own (`win._wvCf`),
-     *  else the default; the Bookmarks pane's Bookmarks only read in as "show only the Bookmarks
-     *  pane". Keyed by the strings it comes from, so the tree's many asks parse nothing. */
+     *  else the default. Keyed by the strings it comes from, so the tree's many asks parse
+     *  nothing. */
     _wvCfStateRO(win: any): WvCfState {
         let own = "";
         try { own = win && typeof win._wvCf === "string" ? win._wvCf : ""; } catch (e) {}
-        let bmp = "";
-        try { bmp = win && typeof win._wvBmp === "string" ? win._wvBmp : ""; } catch (e) {}
-        let only = false;
-        // Only a state that says so is parsed (bookmarks-pane.ts `win._wvBmp`, a JSON string).
-        if (bmp.includes("\"only\"")) { try { only = this._wvCfBmpOn() && !!this._wvBmpState(win).only; } catch (e) {} }
-        const key = own + "\u0001" + (own || !this._wvCfWatching ? "" : String(this._wvCfGen || 0)) + "\u0001" + (only ? 1 : 0);
+        const key = own + "\u0001" + (own || !this._wvCfWatching ? "" : String(this._wvCfGen || 0));
         const hit = win ? WV_CF_CACHE.get(win) : null;
         if (hit && hit.key === key && (own || this._wvCfWatching) && (!hit.inc.length || this._wvCfLibsSig(hit.inc) === hit.sig)) return hit.st;
         let st: WvCfState | null = null;
@@ -267,11 +318,6 @@ class _CollFunnelMixin {
         const inc = st.libs.inc.slice();
         const sig = this._wvCfLibsSig(inc);
         if (sig.includes("0")) st.libs = cfSet({ inc: inc.filter((k, i) => sig[i] === "1"), exc: st.libs.exc }, (v) => /^(u|g\d+)$/.test(v));
-        // Bookmarks only is the pane's own state: never stored here, read in -- beside the
-        // window's own sections, whose hide set it keeps (cfOwnSecs reads them back; review
-        // 2026-11-28, A).
-        st.secs.inc = st.secs.inc.filter((v) => v !== "bookmarks");
-        if (only) st.secs.inc = ["bookmarks"].concat(st.secs.inc);
         if (win) { try { WV_CF_CACHE.set(win, { key, st, inc, sig }); } catch (e) {} }
         return st;
     }
@@ -291,12 +337,7 @@ class _CollFunnelMixin {
 
     /** The same, a copy the caller may change. */
     _wvCfState(win: any): WvCfState {
-        const ro = this._wvCfStateRO(win);
-        const st = cfNorm(ro);
-        // The sections as read in: the read-in Bookmarks only beside the window's own hide set
-        // (cfNorm's row rule would drop that set; review 2026-11-28, A).
-        st.secs = { inc: ro.secs.inc.slice(), exc: ro.secs.exc.slice() };
-        return st;
+        return cfNorm(this._wvCfStateRO(win));
     }
 
     /** The funnel takes rows out of `win`'s trees. */
@@ -310,31 +351,19 @@ class _CollFunnelMixin {
         try {
             const own = win && typeof win._wvCf === "string" ? win._wvCf : "";
             if (!own) return undefined;
-            const st = cfNorm(JSON.parse(own));
-            st.secs.inc = st.secs.inc.filter((v) => v !== "bookmarks");
-            return cfCanon(st);
+            return cfCanon(cfNorm(JSON.parse(own)));
         } catch (e) { return undefined; }
     }
 
     /** Set the window's funnel (`st` null: it follows the default). The state is written at
      *  once (the panel redraws from it); the promise is the trees' refresh. A state equal to
      *  the default is the default (no departure kept), as the annotations pane does. */
-    _wvCfSetState(win: any, st: any, opts?: { save?: boolean; bmp?: boolean }): Promise<void> {
+    _wvCfSetState(win: any, st: any, opts?: { save?: boolean }): Promise<void> {
         try {
             if (!win || win.closed) return Promise.resolve();
             const before = this._wvCfState(win);
             let next: WvCfState | null = st ? cfNorm(st) : null;
             if (next) {
-                // "Show only the Bookmarks pane" goes to the pane itself -- except from a saved
-                // state, which never holds it: the pane restores its own (`bmPane`). The rest of
-                // the sections row from what was given, its hide set kept beside the read-in
-                // Bookmarks only (cfNorm's row rule would drop it: review 2026-11-28, A).
-                const raw: any = (st && st.secs) || {};
-                const wantOnly = cfPick(raw.inc, (v) => v === "bookmarks").length > 0;
-                next.secs = cfOwnSecs({ inc: cfPick(raw.inc, (v) => CF_SECS.includes(v)), exc: cfPick(raw.exc, (v) => CF_SECS.includes(v)) });
-                if (this._wvCfBmpOn() && !(opts && opts.bmp === false)) {
-                    try { if (!!this._wvBmpState(win).only !== wantOnly) this._wvBmpSetOnly(win, wantOnly); } catch (e) {}
-                }
                 if (JSON.stringify(cfCanon(next)) === JSON.stringify(cfCanon(this._wvCfDefault()))) next = null;
             }
             try {
@@ -355,8 +384,8 @@ class _CollFunnelMixin {
     _wvCfApply(win: any, before: WvCfState): Promise<void> {
         const after = this._wvCfState(win);
         const jobs: Promise<any>[] = [];
-        // The button and the Bookmarks pane follow the state at once; the message follows the
-        // rows, after the refresh (_wvCfRefreshWin decorates again).
+        // The button follows the state at once; the message follows the rows, after the
+        // refresh (_wvCfRefreshWin decorates again).
         this._wvCfDecorate(win);
         if (this._wvCfWired(win) && cfRowsKey(before) !== cfRowsKey(after)) jobs.push(this._wvCfRefreshWin(win));
         if (cfFoldersShown(before.secs) !== cfFoldersShown(after.secs) && this._wvCfSfOn()) {
@@ -370,7 +399,7 @@ class _CollFunnelMixin {
     _wvCfRestore(win: any, data: any): Promise<void> {
         try {
             if (!win || win.closed) return Promise.resolve();
-            return this._wvCfSetState(win, data && typeof data === "object" ? data : null, { save: false, bmp: false });
+            return this._wvCfSetState(win, data && typeof data === "object" ? data : null, { save: false });
         } catch (e) { return Promise.resolve(); }
     }
 
@@ -384,15 +413,13 @@ class _CollFunnelMixin {
         return this._wvCfSetState(win, st);
     }
 
-    /** The message's Clear: everything shown in this window, Bookmarks only off. */
+    /** The message's Clear: everything shown in this window. */
     _wvCfClear(win: any): Promise<void> {
         return this._wvCfSetState(win, cfBlank());
     }
 
-    /** "Reset to Default": the window follows the default again (Bookmarks only is not part
-     *  of a default: off). */
+    /** "Reset to Default": the window follows the default again. */
     _wvCfResetToDefault(win: any): Promise<void> {
-        try { if (this._wvCfBmpOn() && this._wvBmpState(win).only) this._wvBmpSetOnly(win, false); } catch (e) {}
         return this._wvCfSetState(win, null);
     }
 
@@ -409,14 +436,13 @@ class _CollFunnelMixin {
 
     // ---- the default ----
 
-    /** Write the default: the JSON exactly as the chips stand (Bookmarks only left out: it is
-     *  the pane's own), the Settings boxes saying which kinds and sections it shows. Guarded:
-     *  the boxes' writes fire the watcher of the other direction. */
+    /** Write the default: the JSON exactly as the chips stand, the Settings boxes saying which
+     *  kinds and sections it shows. Guarded: the boxes' writes fire the watcher of the other
+     *  direction. */
     _wvCfSetDefault(st: WvCfState) {
         try {
             this._wvCfWriting = true;
             const n = cfNorm(st);
-            n.secs = cfOwnSecs(st.secs);
             const canon = cfCanon(n);
             // The cached read goes BEFORE the write: Zotero's pref observers run inside it
             // (xpcom/prefs.js observe), and Settings' libraries line reads the default there
@@ -589,7 +615,10 @@ class _CollFunnelMixin {
                 case "collection": return !cfShown(st.kinds, "collections") || !this._wvCfLibShown(st, c.libraryID);
                 case "search": return !cfShown(st.kinds, "searches") || !this._wvCfLibShown(st, c.libraryID);
                 case "feeds":
-                case "feed": return !cfShown(st.kinds, "feeds");
+                // TRIAL (feeds tab, 1.3.0-lefttabs.4; question 3 of work/feeds-tab-2026-12-05.md):
+                // the Feeds chip is withdrawn while the column's Feeds tab is on (feeds-tab.ts
+                // decides where the feeds show).
+                case "feed": return !cfShown(st.kinds, "feeds") && !this._wvCfFeedsTabOn();
                 case "special": return !cfShown(st.kinds, "special") || !this._wvCfLibShown(st, c.libraryID);
                 case "library": {
                     if (this._wvCfLibShown(st, c.libraryID) && this._wvCfLibKeeps(cv, win, st, c.libraryID, object)) return false;
@@ -622,7 +651,10 @@ class _CollFunnelMixin {
             if (!cfRowsOn(st)) return false;
             if (cv && typeof cv._isFilterEmpty === "function" && !cv._isFilterEmpty()) return false;
             const hid = (o: any) => { try { return typeof this._wvHidIsHidden === "function" && this._wvHidIsHidden(o, win); } catch (e) { return false; } };
-            if (cfShown(st.kinds, "feeds") && Zotero.Feeds.haveFeeds()
+            // TRIAL (feeds tab, 1.3.0-lefttabs.4): with the Feeds tab the Feeds row is never in the
+            // Collections tab's tree, so it keeps nothing there (feeds-tab.ts keeps the feeds when
+            // no library row would be left).
+            if (!this._wvCfFeedsTabOn() && cfShown(st.kinds, "feeds") && Zotero.Feeds.haveFeeds()
                 && !(typeof this._wvHidSectionHidden === "function" && this._wvHidSectionHidden(win, "feeds"))) return false;
             for (const id of this._wvCfTreeLibs()) {
                 const o: any = id === Zotero.Libraries.userLibraryID ? { libraryID: id } : Zotero.Groups.getByLibraryID(id);
@@ -643,7 +675,7 @@ class _CollFunnelMixin {
                 if (o && !hid(o) && this._wvCfMatches(cv, o)) return true;
             }
             // Zotero's Feeds row is built on a plain object with updateFeed (collectionTree.jsx refresh).
-            if (Zotero.Feeds.haveFeeds() && this._wvCfMatches(cv, { updateFeed() {} })) return true;
+            if (!this._wvCfFeedsTabOn() && Zotero.Feeds.haveFeeds() && this._wvCfMatches(cv, { updateFeed() {} })) return true;
             return false;
         } catch (e) { return true; }
     }
@@ -764,7 +796,7 @@ class _CollFunnelMixin {
             if (!this._wvCfHidesSpecial(win, lr.ref.libraryID)) return n;
             // The Trash a navigation shows while it is selected (pane.ts _wvHidReveal; second
             // review 2026-11-28, 4: a trashed item's Show in Library, a link, a bookmark of it).
-            if (typeof this._wvHidRevealedSpecial === "function" && this._wvHidRevealedSpecial(win, "trash", lr.ref.libraryID)) return n;
+            if (typeof this._wvHidRevealedSpecial === "function" && this._wvHidRevealedSpecial(win, "trash", lr.ref.libraryID, cv)) return n;
             const level = lr.level + 1;
             let m = n;
             for (let i = row + n; i > row; i--) {
@@ -829,8 +861,15 @@ class _CollFunnelMixin {
             focusedID = fr ? fr.id : null;
             lib = fr && fr.ref && fr.ref.libraryID > 0 ? fr.ref.libraryID : null;
         } catch (e) {}
-        const owner = !sel.selectEventsSuppressed;
-        if (owner) sel.selectEventsSuppressed = true;
+        // Always the owner, as _wvGfReloadKeep and feeds-tab.ts _wvFtReload: a token while it runs,
+        // the events suppressed, the release at its end through the fold's hold, which gives it
+        // only when no other holder runs (the last one releases). Owner only when the events were
+        // live, a reload started under another one's suppression gave no release -- and its
+        // refresh, ending after the other's release, left them suppressed for good: clicks on a
+        // collection no longer reached the items list (review of the dev.124 merge, 347a5769,
+        // 2026-12-06). Guard: coll-funnel.spec.js "overlapping fold and funnel reloads".
+        const own = this._wvGfOwnSelect(cv);
+        sel.selectEventsSuppressed = true;
         try {
             await cv.refresh();
             let ok: any = false;
@@ -852,7 +891,9 @@ class _CollFunnelMixin {
             if (cv.tree) cv.tree.invalidate();
         }
         catch (e) { Zotero.debug("[Weavero] funnel: reload err: " + e); }
-        finally { if (owner) sel.selectEventsSuppressed = false; }
+        // Through the fold's release: never inside a setFilter / notify of Zotero's own on this
+        // tree, whose release would then fire nothing (group-fold.ts WV_GF_ZOP).
+        finally { this._wvGfReleaseSelect(cv, own); }
     }
 
     /** The first library the funnel keeps in `cv`, in the tree's order, selected through
@@ -875,7 +916,7 @@ class _CollFunnelMixin {
         return false;
     }
 
-    // ---- the marks: the button, the message, the Bookmarks pane ----
+    // ---- the marks: the button, the message ----
 
     /** The tooltip's words: what each row shows only or hides. */
     _wvCfDescribe(win: any, st: WvCfState): string {
@@ -894,17 +935,17 @@ class _CollFunnelMixin {
     }
 
     /** Every library view of `win`: the button lit and its tooltip, the message where the
-     *  funnel left nothing, the Bookmarks pane hidden or not. */
+     *  funnel left nothing. */
     _wvCfDecorate(win: any) {
         try {
             if (!win || win.closed || !win.document) return;
             const doc = win.document;
             const on = this._wvCfWired(win) && this._wvCfOn();
             const st0 = on ? this._wvCfStateRO(win) : cfBlank();
-            // A section whose trial is off filters nothing: out of the lit dot, the tooltip and
-            // the Bookmarks pane's mark (review 2026-11-28, K: it stayed lit with no chip to
-            // clear it -- the panel offers a section only while its trial is on).
-            const liveSec = (v: string) => (v === "bookmarks" ? this._wvCfBmpOn() : this._wvCfSfOn());
+            // A section whose trial is off filters nothing: out of the lit dot and the tooltip
+            // (review 2026-11-28, K: it stayed lit with no chip to clear it -- the panel offers a
+            // section only while its trial is on).
+            const liveSec = (v: string) => v === "folders" && this._wvCfSfOn();
             const st: WvCfState = { kinds: st0.kinds, libs: st0.libs, secs: { inc: st0.secs.inc.filter(liveSec), exc: st0.secs.exc.filter(liveSec) } };
             const active = on && cfAny(st);
             const tip = active
@@ -916,10 +957,7 @@ class _CollFunnelMixin {
                 btn.classList.toggle("wv-cf-active", active);
                 if (btn.getAttribute("tooltiptext") !== tip) btn.setAttribute("tooltiptext", tip);
             }
-            const noBmp = on && this._wvCfBmpOn() && !cfShown(st.secs, "bookmarks");
             for (const colPane of wvViewEls(doc, CF_COLL_PANE)) {
-                if (noBmp) { if (!colPane.hasAttribute("data-wv-cf-nobmp")) colPane.setAttribute("data-wv-cf-nobmp", "true"); }
-                else if (colPane.hasAttribute("data-wv-cf-nobmp")) colPane.removeAttribute("data-wv-cf-nobmp");
                 const box = colPane.querySelector(CF_TREE_BOX);
                 if (!box) continue;
                 let msg = box.querySelector(":scope > .wv-cf-empty");
@@ -928,6 +966,13 @@ class _CollFunnelMixin {
                 // stand on (_wvCfIsAnchor), or nothing at all.
                 let n = 1;
                 try { n = cv ? cv.rowCount - (cv._hiddenFocusedRow ? 1 : 0) : 1; } catch (e) {}
+                // The tree bookmarks layout's block (bm-layout-tree.ts: leading rows marked
+                // `_wvBmt`) is no row of the funnel's.
+                try {
+                    if (cv && Array.isArray(cv._rows)) {
+                        for (let i = 0; i < cv._rows.length && cv._rows[i] && cv._rows[i]._wvBmt; i++) n--;
+                    }
+                } catch (e) {}
                 // Under a search text, an empty tree is the funnel's only when the text alone
                 // would leave a row (review 2026-11-28, D: a text matching nothing showed this
                 // message, and its Clear threw the funnel away for no row back).
@@ -960,6 +1005,8 @@ class _CollFunnelMixin {
     /** The Group Libraries fold's `_refreshRowMap` class layer asks (group-fold.ts): a pane
      *  tree's rows changed. */
     _wvCfRowsChanged(cv: any) {
+        // Row 1's section jumps follow the tree's sections too (layout D, left-jumps.ts).
+        try { if (typeof this._wvLjRowsChanged === "function") this._wvLjRowsChanged(cv); } catch (e) {}
         try {
             if (!this._wvGfIsPaneTree(cv)) return;
             const win = winOf(cv.domEl);
@@ -1206,7 +1253,7 @@ class _CollFunnelMixin {
         }
     }
 
-    /** The button: Zotero's funnel glyph, the lit dot, and its panel as its child
+    /** The button: Weavero's funnel (Zotero's glyph, the amber stem, the ▾), the lit dot, and its panel as its child
      *  (type="menu": a click opens it, the next closes it, a click outside or Escape too). */
     _wvCfBuildButton(win: any, sfx: string): any {
         const doc = win.document;
@@ -1220,6 +1267,12 @@ class _CollFunnelMixin {
         icon.className = "toolbarbutton-icon";
         icon.setAttribute("src", "chrome://zotero/skin/16/universal/filter.svg");
         btn.appendChild(icon);
+        // Weavero's funnel, as the items toolbar's (filter.ts): Zotero's artwork, the amber stem
+        // over it, the ▾ beside it (CF_CSS).
+        btn.appendChild(wvFunnelStemEl(doc));
+        const mark = doc.createXULElement("image");
+        mark.className = "toolbarbutton-menu-dropmarker";
+        btn.appendChild(mark);
         wvHtmlEl(doc, "span", "wv-cf-dot", undefined, btn);
         const panel = doc.createXULElement("panel");
         panel.id = CF_POPUP + sfx;
@@ -1227,14 +1280,61 @@ class _CollFunnelMixin {
         panel.setAttribute("animate", "false");
         panel.setAttribute("position", "after_end");
         wvHtmlEl(doc, "div", "wv-cf-inner", undefined, panel);
-        // popupshowing bubbles: the panel's own only (src-ts.md).
+        // The hold (class `wv-cf-hold` on the button): from the press on the funnel until its
+        // panel has closed, an empty collections search box stays open (pane.ts, the blur
+        // stand-in of _wvWireCollectionsSearchToggle, asks for it) -- the funnel sits at the
+        // end of that box's line, and a blur that closed the box would take the funnel from
+        // under the pointer, and its panel's frame with it. On the button itself: one per
+        // library view, gone with the button on a reload, and no reliance on Gecko setting
+        // `open` on a menu button whose child is a panel. Set at mousedown too, not only at
+        // popupshowing: the press may move the focus before the panel shows.
+        const holdOff = () => {
+            try { btn.classList.remove("wv-cf-hold"); } catch (e) {}
+            // Once the focus has settled (the caret may be going back into the box).
+            win.setTimeout(() => { try { const p = wvLivePlugin(); if (p) p._wvCfSearchLetGo(win, btn); } catch (e) {} }, 0);
+        };
+        btn.addEventListener("mousedown", (ev: MouseEvent) => {
+            try { if (ev.button === 0 && !wvWithin(panel, ev.target)) btn.classList.add("wv-cf-hold"); } catch (e) {}
+        });
+        // A press no panel comes of (the one that closes the open panel, a release elsewhere)
+        // would hold for good: it lets go at its mouseup or when the pointer leaves, the panel
+        // being closed by then (a panel on its way sets its own hold, below).
+        const letGoIfClosed = () => {
+            win.setTimeout(() => { try { if (btn.classList.contains("wv-cf-hold") && panel.state === "closed") holdOff(); } catch (e) {} }, 0);
+        };
+        btn.addEventListener("mouseup", letGoIfClosed);
+        btn.addEventListener("mouseleave", letGoIfClosed);
+        // popupshowing and popuphidden bubble: the panel's own only (src-ts.md).
         panel.addEventListener("popupshowing", (ev: any) => {
             if (ev.target !== panel) return;
+            try { btn.classList.add("wv-cf-hold"); } catch (e) {}
             try { wvDismissTooltip(doc); } catch (e) {}
             try { const p: any = wvLivePlugin(); if (p) p._wvCfRenderPanel(win, panel); } catch (e) {}
         });
+        panel.addEventListener("popuphidden", (ev: Event) => {
+            if (ev.target !== panel) return;
+            holdOff();
+        });
         btn.appendChild(panel);
         return btn;
+    }
+
+    /** The funnel `btn` let go of the collections search box of its toolbar (its panel closed,
+     *  or a press opened none): a box still open, empty and without the focus closes, as the
+     *  blur it was kept through would have closed it. Through the library view that holds it:
+     *  ZoteroPane.hideCollectionSearch goes to the ACTIVE view (zotero#6035). A box with a
+     *  text, or with the caret back in it, stays. */
+    _wvCfSearchLetGo(win: WvCfSearchHost, btn: Element) {
+        try {
+            const bar = btn && btn.parentElement;
+            if (!win || win.closed || !bar) return;
+            const field = bar.querySelector<HTMLInputElement>("[id^='zotero-collections-search']");
+            if (!field || !field.classList.contains("visible") || String(field.value || "").length) return;
+            if (wvWithin(field, win.document.activeElement)) return;
+            const view: (Element & { hideCollectionSearch?: () => void }) | null = bar.closest("library-view");
+            if (view && typeof view.hideCollectionSearch === "function") view.hideCollectionSearch();
+            else if (win.ZoteroPane && typeof win.ZoteroPane.hideCollectionSearch === "function") win.ZoteroPane.hideCollectionSearch();
+        } catch (e) { Zotero.debug("[Weavero] funnel: search let go err: " + (e instanceof Error ? e.message : typeof e)); }
     }
 
     /** The panel's content, from the window's state: the three chip rows, the hint, the
@@ -1286,13 +1386,13 @@ class _CollFunnelMixin {
             row("kinds", wvStr("weavero-cf-row-kinds", null, null), [
                 { v: "collections", label: wvStr("weavero-cf-kind-collections", null, null), icon: icon("collection") },
                 { v: "searches", label: wvStr("weavero-cf-kind-searches", null, null), icon: icon("search") },
-                { v: "feeds", label: wvStr("weavero-cf-kind-feeds", null, null), icon: icon("feed-library") },
+                // TRIAL (feeds tab, 1.3.0-lefttabs.4): no Feeds chip while the Feeds tab is on.
+                ...(this._wvCfFeedsTabOn() ? [] : [{ v: "feeds", label: wvStr("weavero-cf-kind-feeds", null, null), icon: icon("feed-library") }]),
                 { v: "special", label: wvStr("weavero-cf-kind-special", null, null), icon: icon("unfiled"), tip: wvStr("weavero-cf-kind-special-tip", null, null) },
             ]);
             row("libs", wvStr("weavero-cf-row-libs", null, null),
                 this._wvCfLibraries().map((l: any) => ({ v: l.key, label: l.name, icon: icon(l.group ? "library-group" : "library") })));
             const secs: any[] = [];
-            if (this._wvCfBmpOn()) secs.push({ v: "bookmarks", label: wvStr("weavero-cf-sec-bookmarks", null, null) });
             if (this._wvCfSfOn()) secs.push({ v: "folders", label: wvStr("weavero-cf-sec-folders", null, null) });
             row("secs", wvStr("weavero-cf-row-secs", null, null), secs);
             wvHtmlEl(doc, "div", "wv-cf-hint", wvStr("weavero-cf-hint", null, null), inner);
@@ -1316,7 +1416,7 @@ class _CollFunnelMixin {
             const back = wvHtmlEl(doc, "button", "wv-cf-reset-default", wvStr("weavero-cf-reset-default", null, null), foot);
             back.setAttribute("type", "button");
             back.setAttribute("title", wvStr("weavero-cf-reset-default", null, "title") || "");
-            if (!own && !(this._wvCfBmpOn() && this._wvBmpState(win).only)) back.setAttribute("disabled", "true");
+            if (!own) back.setAttribute("disabled", "true");
             back.addEventListener("click", (e: any) => {
                 try {
                     e.preventDefault(); e.stopPropagation();
@@ -1382,7 +1482,6 @@ class _CollFunnelMixin {
                     try { const pop = el.querySelector && el.querySelector(":scope > panel"); if (pop && pop.hidePopup) pop.hidePopup(); } catch (e) {}
                     try { el.remove(); } catch (e) {}
                 }
-                for (const el of Array.from(doc.querySelectorAll("[data-wv-cf-nobmp]")) as any[]) { try { el.removeAttribute("data-wv-cf-nobmp"); } catch (e) {} }
                 wvRemoveStyle(doc, CF_STYLE_ID);
             }
             // `quiet`: Extras switched, whose own observer refreshes the trees (prefs-observers.ts
@@ -1433,7 +1532,7 @@ class _CollFunnelMixin {
             for (const w of wvMainWins()) { try { p._wvCfWire(w, { quiet }); } catch (e) {} }
         };
         try {
-            for (const n of [CF_PREF, "enableVisualExtras", "collectionsBookmarksPane", "collectionsSearchFolders", "enableLibraryBookmarks", "enableBookmarks"]) {
+            for (const n of [CF_PREF, "enableVisualExtras", "bookmarksLayout", "bmToolbar.shown", "collectionsSearchFolders", "enableLibraryBookmarks", "enableBookmarks"]) {
                 obs.push(Zotero.Prefs.registerObserver("weavero." + n, () => {
                     rewire(n === "enableVisualExtras");
                     const p: any = wvLivePlugin();

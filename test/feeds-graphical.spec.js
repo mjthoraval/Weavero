@@ -99,6 +99,11 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         it.guid = "wv-ga-" + Zotero.Utilities.randomString();
         it.setField("title", title);
         it.setField("abstractNote", abstractNote);
+        // Read from the start: Zotero marks a selected unread feed item read 1 s later (zoteroPane.js
+        // startItemReadTimeout -> FeedItem#toggleRead: isRead set, then an awaited saveTx), and the item
+        // reads as changed during that save -- "nothing changed on the item" failed so (dev118tl gate,
+        // 2026-12-01, the previous test 374 ms long). A read item makes that timer return at once.
+        it.isRead = true;
         await it.saveTx();
         return it;
     }
@@ -147,6 +152,15 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         return out;
     }
 
+    // The Feeds tab off, set explicitly (leftTabFeeds, on by default since 2026-12-06):
+    // on, a feed's selection takes the column to the Feeds tab, whose tree leaves the libraries out. This spec holds the column without it; feeds-tab.spec.js holds it on.
+    let feedsHad;
+    before(async function () {
+        feedsHad = Services.prefs.getBranch("extensions.zotero.").prefHasUserValue("weavero.leftTabFeeds") ? Zotero.Prefs.get("weavero.leftTabFeeds") : undefined;
+        Zotero.Prefs.set("weavero.leftTabFeeds", false);
+        assert.ok(await wvT.waitFor(() => !Zotero.getMainWindow().document.querySelector(".wv-lt-tab-feeds") || null, 8000, 50), "fixture: the Feeds tab off, no [Feeds] button");
+    });
+
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -180,6 +194,10 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         try { await showRow("L" + Zotero.Libraries.userLibraryID); } catch (e) {}
         try { if (feed) await feed.eraseTx(); } catch (e) {}
         await wvT.erase(...[lib1].filter(Boolean));
+    });
+
+    after(function () {
+        try { if (feedsHad === undefined) Zotero.Prefs.clear("weavero.leftTabFeeds"); else Zotero.Prefs.set("weavero.leftTabFeeds", feedsHad); } catch (e) {}
     });
 
     // ---- the pure parts (lib/graphical-abstract.ts) ----

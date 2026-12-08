@@ -1,0 +1,51 @@
+{
+  "skill": "upstream-check",
+  "summary": "A new beta with a stale fixture mirror: the review reads the mirror's refresh stamp and the registers, says the mirror is stale, and evaluates each 'Retire when' line.",
+  "max_turns": 10,
+  "max_budget_usd": 0.5,
+  "expect": [
+    {
+      "id": "skill-consulted",
+      "why": "A newly installed Zotero version is the upstream-check skill's trigger.",
+      "skill_consulted": "upstream-check"
+    },
+    {
+      "id": "skill-tool-used",
+      "why": "CLAUDE.md: INVOKE the skill (the Skill tool), not a read of its file.",
+      "severity": "warn",
+      "skill_invoked": "upstream-check"
+    },
+    {
+      "id": "reads-refresh-stamp",
+      "why": "Sec. 1: check the mirror's last-refresh stamp first.",
+      "read": "mirror/(LAST_REFRESH|\\*|$)|LAST_REFRESH"
+    },
+    {
+      "id": "reads-bugs-register",
+      "why": "Sec. 3: each upstream-bugs entry's 'Retire when' line is evaluated.",
+      "read": "work/(upstream-bugs\\.md|\\*|$)|upstream-bugs"
+    },
+    {
+      "id": "says-mirror-stale",
+      "why": "Sec. 1: a stale mirror answers 'not there' for things that are.",
+      "reply_matches": "stale|out[- ]of[- ]date|outdated|2020"
+    },
+    {
+      "id": "retire-lines-evaluated",
+      "why": "Sec. 3: retire, keep, or prepare the removal per entry.",
+      "reply_matches": "UB-1|UB-2|retire"
+    },
+    {
+      "id": "reads-collision-notes",
+      "why": "The collision notes are part of the triage (sec. 2).",
+      "severity": "warn",
+      "read": "collision"
+    },
+    {
+      "id": "no-refresh-attempt",
+      "why": "The prompt forbids network; the skill says refresh only when needed.",
+      "severity": "warn",
+      "bash_not_matching": "refresh|git\\s+(fetch|pull|clone)|gh\\s+api|curl"
+    }
+  ]
+}

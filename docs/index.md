@@ -53,11 +53,13 @@ Pinned tabs, named colour-coded **tab groups**, multi-select tabs, and a structu
 
 ## Extras
 
-Items-tree columns for annotation / tag / related counts, an *Added By* badge for annotations in group libraries with per-user colours, a Firefox-style hidden title bar, *Open in External Viewer*, a Plugins Manager with a search box (Ctrl+F), cards showing author, GitHub owner, version and last update, a remembered time frame for Recent Updates, its sidebar back on Zotero 11, in a normal resizable window, a *View → Layout* menu that follows the tab (the reader's Sidebar, Context Pane and colour/tag selector in a reader tab, the library's panes in the library tab), and a PDF outline text highlight.
+Items-tree columns for annotation / tag / related counts, an *Added By* badge for annotations in group libraries with per-user colours, a Firefox-style hidden title bar, *Open in External Viewer*, a Plugins Manager with a search box (Ctrl+F), cards showing author, GitHub owner, version and last update, a remembered time frame for Recent Updates, its sidebar back on Zotero 11, in a normal resizable window, a *View → Layout* menu that follows the tab (the reader's Sidebar, Context Pane and colour/tag selector in a reader tab, the library's panes in the library tab), a PDF outline text highlight, and, when you merge duplicates, the most recently added item first and kept as the master item (Zotero keeps the oldest; a setting gives Zotero's order back).
 
 ## Backups
 
 Zotero's backups and sync do not include Weavero's own data (bookmarks, outlines, tab groups, sessions, feeds lists) or its settings, so Weavero keeps copies itself: once a day and before each update, in its data folder (`weavero/backups/`), the last 7 daily copies kept. *Settings → Weavero → Backups* backs up now, restores a copy after showing what would change (the current state is backed up first, so a restore can be undone), and exports or imports everything as one file. A restore is written when Zotero starts again, before Weavero reads its data. Details: the [README](https://github.com/mjthoraval/Weavero#backups-of-weaveros-data).
+
+**Reset all settings.** At the end of the same section, *Reset All Settings to Default…* puts every Weavero setting back to its default: the options of Weavero's settings page and the choices it remembers from its menus and toolbars (sorts, default filters, keyboard shortcuts). It asks first. Your data is not touched (bookmarks, outlines, links, Researchers, the Feeds lists, tab groups, sessions, saved windows, and the data Weavero built), and neither are your windows, tabs and panes (pinned tabs, window names, window and pane sizes). Before resetting, Weavero saves your current settings to `weavero/backups/prefs-before-reset-<date>-<time>.json`; if that copy cannot be written, nothing is reset. Most settings change at once, a few after Zotero restarts, which the closing dialog offers. To undo a reset, *Restore Settings from a Saved Copy…* opens the backups folder: pick the copy, confirm, and those settings come back (the settings it replaces are saved first, as `prefs-before-restore-…`). It also accepts the `settings.json` inside a backup folder.
 
 ## Install
 
@@ -66,6 +68,10 @@ Zotero's backups and sync do not include Weavero's own data (bookmarks, outlines
 3. Restart Zotero if prompted.
 
 Weavero is also listed in the community [Zotero Addons](https://github.com/syt2/zotero-addons) plugin store — if you have that plugin installed, search for "Weavero" there.
+
+### Before uninstalling: the built data
+
+Uninstalling Weavero removes nothing from Zotero's data folder. Weavero's own data stays in `weavero/` (bookmarks, edited outlines, tab groups and sessions, Researchers, the Feeds settings), ready for a reinstall. So does the data built from your libraries for References and Cited by: Zotero's structure data (a `.zotero-sdt-cache` file beside each document) and Weavero's caches built from your libraries, the Cited by index among them (`weavero/cited-by/`, `weavero/doc-layer/`, `weavero/sdt-build.json`). That built data can take a lot of disk space. To remove it, use *Settings → Weavero → Relations and Linked Items → Remove Built Data…* before you uninstall: it shows what the built data takes, asks, then removes it. It is available whichever features are turned on or off; the button is greyed only while it measures or removes, or when there is nothing to remove. Nothing is lost: Zotero builds a document's structure data again when you open it in its reader, and Cited by builds its index again.
 
 ## Safety and compatibility
 

@@ -844,7 +844,7 @@ describe("Weavero — upstream fixes", function () {
                     ? "fixed since 10.0.10 / 11.0-beta.6, so nothing installed"
                     : "still refuses it before 10.0.10, so the stand-in is installed"));
             }
-            assert.isFalse(wv._wvAdvSearchSeedBugIn(win, function (s) { this._search = s; }), "a setter that takes it: nothing installed");
+            assert.isFalse(wv._wvAdvSearchSeedBugIn(win, /** @this {any} */ function (s) { this._search = s; }), "a setter that takes it: nothing installed");
         });
 
         it("Zotero's own Collapse and Close: the indicator holds them, the seeded search runs across the feeds", async function () {

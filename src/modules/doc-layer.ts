@@ -41,11 +41,12 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
-import { wvStoreRead, wvStoreWrite, wvStoreDir } from "../lib/store";
+import { wvStoreRead, wvStoreWrite, wvStoreDir, wvStoreChain, wvStoreRetry, wvStoreSettled } from "../lib/store";
 import { wvSdtModule, wvSdtMeta, wvSdtOpen } from "../lib/sdt";
+import { wvLivePlugin } from "../lib/live";
 import {
     WvDlComp, WvDlDoc, WvDlNow, WvDlComputed, WvDlComputeInput, WV_DL_STORED,
-    wvDlChainFps, wvDlMetaSig, wvDlStale, wvDlComputeParts, wvDlAssemble, wvDlOutlineSdt,
+    wvDlChainFps, wvDlMetaSig, wvDlStale, wvDlComputeParts, wvDlAssemble, wvDlOutlineSdt, wvDlGone,
 } from "../lib/doc-layer";
 
 declare const Zotero: any;
@@ -66,6 +67,9 @@ const DL_RES = "weavero";
 const DL_JOB_MS = 180000;
 /** The worker is ended after this long without a job (its memory back). */
 const DL_IDLE_MS = 60000;
+
+/** An error's text for the debug log. */
+const dlErr = (e: unknown): string => (e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e));
 
 /** What `_wvDlGet` answers: the layer, and where it came from. */
 export interface WvDlGot { doc: WvDlDoc; from: "file" | "computed"; saved: boolean; how?: "worker" | "main" }
@@ -400,6 +404,93 @@ class _DocLayerMixin {
         if (w) Zotero.debug("[Weavero] doc layer: worker ended (" + why + ")");
     }
 
+    // ---- a PDF deleted for good, a group left ---------------------------------------------
+
+    /** init(): the observer that removes the layer files of what is gone. */
+    _wvDlInit() {
+        this._wvDlWireNotifier();
+    }
+
+    /** The observer of erased items and deleted groups, stamped like every
+     *  long-lived hook (src-ts.md: a reload re-registers it). Nothing removed the
+     *  layer files of a PDF deleted for good or of a group left: only Remove Built
+     *  Data emptied the folder (review 2026-12-02, safety-7). */
+    _wvDlWireNotifier() {
+        const P = this as unknown as { _wvWireTag(): string };
+        try {
+            const g = Zotero as { _wvDlObsID?: string; _wvDlObsVer?: string };
+            const tag = P._wvWireTag();
+            if (g._wvDlObsID) {
+                if (g._wvDlObsVer === tag) return;
+                try { Zotero.Notifier.unregisterObserver(g._wvDlObsID); } catch (e) {}
+                delete g._wvDlObsID;
+            }
+            g._wvDlObsVer = tag;
+            g._wvDlObsID = Zotero.Notifier.registerObserver({
+                notify: (event: string, type: string, ids: unknown[], extra?: unknown) => {
+                    try {
+                        if (event !== "delete") return;
+                        const lp = wvLivePlugin() as unknown as { _wvWireTag(): string; _wvDlOnDelete(t: string, i: unknown[], x: unknown): Promise<void> } | null;
+                        if (!lp || lp._wvWireTag() !== tag) return;
+                        void lp._wvDlOnDelete(type, ids || [], extra);
+                    } catch (e) {}
+                },
+            }, ["item", "group"], "weavero-doc-layer", 95);
+        } catch (e) { Zotero.debug("[Weavero] doc layer notifier err: " + dlErr(e)); }
+    }
+
+    _wvDlUnwireNotifier() {
+        try {
+            const g = Zotero as { _wvDlObsID?: string; _wvDlObsVer?: string };
+            if (g._wvDlObsID) { try { Zotero.Notifier.unregisterObserver(g._wvDlObsID); } catch (e) {} }
+            delete g._wvDlObsID; delete g._wvDlObsVer;
+        } catch (e) {}
+    }
+
+    /** A `delete` of items (erased: deleted for good, a move to the trash is a
+     *  `trash`) or of groups: their layer files, a group's whole folder, are
+     *  removed after the notifier's task, one removal after the other. Returns the
+     *  chain's promise (the suite awaits it). */
+    _wvDlOnDelete(type: string, ids: unknown[], extra: unknown): Promise<void> {
+        const P = this as unknown as { _wvDlRmChain?: Promise<void>; _wvDlGen?: number };
+        const gone = wvDlGone("delete", type, ids, extra, (lib) => this._wvDlLibSeg(lib));
+        if (!gone.files.length && !gone.segs.length) return P._wvDlRmChain ?? Promise.resolve();
+        // A computation in flight for what goes writes nothing (a group's: every one).
+        if (gone.segs.length) P._wvDlGen = (P._wvDlGen || 0) + 1;
+        const prev: Promise<void> = P._wvDlRmChain ?? Promise.resolve();
+        const p = prev.then(() => this._wvDlRemove(gone)).catch((e: unknown) => { Zotero.debug("[Weavero] doc layer removal err: " + dlErr(e)); });
+        P._wvDlRmChain = p;
+        return p;
+    }
+
+    /** Remove `gone`'s files and folders through the store's helpers: after their
+     *  pending writes (wvStoreChain / wvStoreSettled), each removal retried while
+     *  the OS refuses it for a moment (wvStoreRetry: an antivirus or an indexer
+     *  holding the file). Only Weavero's own data folder: never a library. */
+    async _wvDlRemove(gone: { files: Array<[string, string]>; segs: string[] }): Promise<void> {
+        const P = this as unknown as { _wvDestroyed?: boolean; _wvDlNoWrite?: Set<string> | null };
+        for (const seg of gone.segs) {
+            if (P._wvDestroyed) return;
+            const dir = PathUtils.join(wvStoreDir(), WV_DL_DIR, seg);
+            try {
+                await wvStoreSettled(dir);
+                await wvStoreRetry("doc layer removal", dir, () => IOUtils.remove(dir, { recursive: true, ignoreAbsent: true }));
+                Zotero.debug("[Weavero] doc layer: " + seg + " removed (the group is gone)");
+            }
+            catch (e) { Zotero.debug("[Weavero] doc layer: " + dir + " not removed: " + dlErr(e)); }
+        }
+        for (const [seg, key] of gone.files) {
+            if (P._wvDestroyed) return;
+            const path = this._wvDlPath(seg, key);
+            try {
+                if (P._wvDlNoWrite) P._wvDlNoWrite.delete(path);
+                await wvStoreChain(path);
+                await wvStoreRetry("doc layer removal", path, () => IOUtils.remove(path, { ignoreAbsent: true }));
+            }
+            catch (e) { Zotero.debug("[Weavero] doc layer: " + path + " not removed: " + dlErr(e)); }
+        }
+    }
+
     // ---- Remove Built Data, destroy --------------------------------------------------------
 
     /** Remove Built Data (sdt-build.ts _wvSbCleanRun): every computation in
@@ -413,6 +504,7 @@ class _DocLayerMixin {
 
     _wvDlDestroy() {
         const P: any = this;
+        this._wvDlUnwireNotifier();
         this._wvDlWorkerEnd("destroy");
         // resource://weavero/ given back -- when it is still this instance's root.
         try {

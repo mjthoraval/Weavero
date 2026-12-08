@@ -1,0 +1,1541 @@
+// Node-tier unit tests for src/lib/cite-find.ts: the in-text citations and the figure /
+// equation / section references Zotero 11 misses (branch citefind, plan
+// work/citefind-plan-2026-12-04.md sections 2-4; MJT's 8 cases,
+// work/citefind-cases-2026-12-04.md). The pages are synthetic character streams, laid out
+// as pdf.js gives them (structure.js: `rect` in PDF points, y up; `spaceAfter`,
+// `lineBreakAfter`, `ignorable` on a line-end hyphen, `sup` / `sub`, `fontName`, and the
+// composed page's `flowClass`), with the cases' own strings. The reader side (the overlays
+// built from these results) is test/cite-find.spec.js.
+import { expect } from "chai";
+import { WvCfTargetCache, wvCfDocTargets, wvCfFindTargets, wvCfMatchPage, wvCfPageTargets, wvCfPickLinks, wvCfPrepare, wvCfResolve, wvCfStyle, wvCfTargetsJoin, wvCfZoteroForms } from "../../src/lib/cite-find";
+import { wvIsCaptionStart, wvObjRefAt } from "../../src/lib/ref-dest";
+import type { WvCfAdd, WvCfChar, WvCfDoc, WvCfEntry, WvCfFound, WvCfOverlay, WvCfResult, WvCfTargets, WvCfZoteroForms } from "../../src/lib/cite-find";
+import type { WvRefCite } from "../../src/lib/ref-cites";
+
+// ---------------------------------------------------------------- page builder
+
+const CW = 5, CH = 10, LS = 14, TOP = 760, X0 = 50;
+
+interface Run { t: string; sup?: boolean; sub?: boolean; font?: string }
+
+/** One line's markup: ^{..} raised, _{..} lowered, {m:..} math italic (CMMI10), {i:..}
+ *  italic (CMTI10); a tab is a wide gap (an equation's number at the line's end). */
+function runs(s: string): Run[] {
+    const out: Run[] = [];
+    const re = /\^\{([^}]*)\}|_\{([^}]*)\}|\{m:([^}]*)\}|\{i:([^}]*)\}|([^^_{]+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(s))) {
+        if (m[1] !== undefined) out.push({ t: m[1], sup: true });
+        else if (m[2] !== undefined) out.push({ t: m[2], sub: true });
+        else if (m[3] !== undefined) out.push({ t: m[3], font: "ABCDEF+CMMI10" });
+        else if (m[4] !== undefined) out.push({ t: m[4], font: "ABCDEF+CMTI10" });
+        else out.push({ t: m[5] });
+    }
+    return out;
+}
+
+/** A page's characters, one line per string, top to bottom. `flow[k]`: line k's flowClass. */
+function page(lines: string[], flow: Record<number, string> = {}): WvCfChar[] {
+    const chars: WvCfChar[] = [];
+    lines.forEach((line, k) => {
+        const y1 = TOP - LS * k;
+        let x = X0;
+        const first = chars.length;
+        for (const r of runs(line)) {
+            for (const c of Array.from(r.t)) {
+                if (c === " " || c === "\t") {
+                    if (chars.length > first) chars[chars.length - 1].spaceAfter = true;
+                    x += c === "\t" ? 80 : 3;
+                    continue;
+                }
+                const small = r.sup || r.sub;
+                const w = small ? 3.5 : CW;
+                const rect = r.sup ? [x, y1 + 4, x + w, y1 + 11] : r.sub ? [x, y1 - 3, x + w, y1 + 4] : [x, y1, x + w, y1 + CH];
+                const ch: WvCfChar = { c, rect, sup: !!r.sup, sub: !!r.sub, fontName: r.font || "ABCDEF+CMR10", fontSize: small ? 7 : 10,
+                    spaceAfter: false, lineBreakAfter: false };
+                if (flow[k]) ch.flowClass = flow[k];
+                chars.push(ch);
+                x += w;
+            }
+        }
+        const last = chars[chars.length - 1];
+        last.lineBreakAfter = true;
+        last.spaceAfter = false;
+        // pdf.js structure.js: a line-end hyphen is ignorable.
+        if (last.c === "-") last.ignorable = true;
+    });
+    return chars;
+}
+
+/** The page's text as pdf.js's flags spell it, with each character's index. */
+function plain(chars: WvCfChar[]): { s: string; at: number[] } {
+    let s = "";
+    const at: number[] = [];
+    chars.forEach((ch, i) => {
+        s += ch.c;
+        at.push(i);
+        if (ch.spaceAfter || ch.lineBreakAfter) { s += " "; at.push(-1); }
+    });
+    return { s, at };
+}
+
+/** The boxes (one per line) of `part` inside the `nth` occurrence of `context`. */
+function box(chars: WvCfChar[], context: string, part = context, nth = 0): number[][] {
+    const { s, at } = plain(chars);
+    let i = -1;
+    for (let k = 0; k <= nth; k++) i = s.indexOf(context, i + 1);
+    if (i < 0) throw new Error("no " + context);
+    const j = i + context.indexOf(part);
+    const lines = new Map<number, number[]>();
+    for (let t = j; t < j + part.length; t++) {
+        if (at[t] < 0) continue;
+        const r = chars[at[t]].rect as number[];
+        const key = Math.round(r[1] / LS);
+        const u = lines.get(key);
+        lines.set(key, u ? [Math.min(u[0], r[0]), Math.min(u[1], r[1]), Math.max(u[2], r[2]), Math.max(u[3], r[3])] : r.slice());
+    }
+    return Array.from(lines.values());
+}
+
+// ---------------------------------------------------------------- entries and overlays
+
+const LIST_PAGE = 9;
+
+/** A reference list on page LIST_PAGE, entry k's box 30 points below entry k - 1's. Labels
+ *  read from the text ("[3] ...", "(3) ...", "3. ..."); `noPos`: entries without boxes. */
+function list(texts: string[], opts: { labelKind?: WvCfEntry["labelKind"]; noPos?: number[] } = {}): WvCfEntry[] {
+    return texts.map((text, k) => {
+        const lab = /^(\[\d+\]|\(\d+\)|\d+\.|\d+)(?=\s)/.exec(text);
+        const e: WvCfEntry = { text, rects: opts.noPos && opts.noPos.includes(k) ? [] : [[LIST_PAGE, 50, 700 - 30 * k, 500, 710 - 30 * k]] };
+        if (lab) e.label = lab[1];
+        if (opts.labelKind) e.labelKind = opts.labelKind;
+        return e;
+    });
+}
+
+/** A hyperref destination on entry k (the point just above its first line). */
+function destOf(k: number): { pageIndex: number; rects: number[][] } {
+    return { pageIndex: LIST_PAGE, rects: [[55, 712 - 30 * k, 55, 712 - 30 * k]] };
+}
+
+function citation(rects: number[][], refTexts: string[]): WvCfOverlay {
+    return { type: "citation", source: "sdt", rects, refTexts };
+}
+
+function link(rects: number[][], dest: { pageIndex: number; rects: number[][] }, source = "annotation"): WvCfOverlay {
+    return { type: "internal-link", source, rects, dest };
+}
+
+/** Index of the entry whose text starts with `head`. */
+function ix(es: WvCfEntry[], head: string): number {
+    const i = es.findIndex((e) => e.text.startsWith(head));
+    if (i < 0) throw new Error("no entry " + head);
+    return i;
+}
+
+/** The additions as [text, entry indexes]. */
+function adds(r: WvCfResult): Array<[string, number[]]> {
+    return r.add.map((a: WvCfAdd) => [a.text, a.entryIndexes]);
+}
+
+function run(lines: string[], es: WvCfEntry[], ovs: WvCfOverlay[] = [], opts: { zotero?: WvCfZoteroForms; flow?: Record<number, string>; targets?: WvCfTargets; pageIndex?: number } = {}) {
+    const chars = page(lines, opts.flow);
+    const doc: WvCfDoc = wvCfPrepare(es, wvCfStyle(es, opts.zotero));
+    const res = wvCfMatchPage({ pageIndex: opts.pageIndex ?? 1, chars }, doc, ovs, opts.targets);
+    return { chars, doc, res };
+}
+
+// ---------------------------------------------------------------- the reference lists of the cases
+
+const BK = list([
+    "Billingham, J. 1999 Surface tension-driven flow in a slender wedge. IMA J. Appl. Maths 63, 1–18.",
+    "Billingham, J. & King, A. C. 1995 The interaction of a moving fluid/fluid interface with a flat plate. J. Fluid Mech. 296, 325–351.",
+    "Decent, S. P. & King, A. C. 2001 Shear-driven flow in a corner. Q. J. Mech. Appl. Maths 54, 1–20.",
+    "Duchemin, L., Eggers, J. & Josserand, C. 2003 Inviscid coalescence of drops. J. Fluid Mech. 487, 167–178.",
+    "Keller, J. B. & Miksis, M. J. 1983 Surface tension driven flows. SIAM J. Appl. Maths 43, 268–277.",
+    "Keller, J. B., Milewski, P. A. & Vanden-Broeck, J.-M. 2000 Merging and wetting driven by surface tension. Eur. J. Mech. B 19, 491–502.",
+    "Keller, J. B., Milewski, P. A. & Vanden-Broeck, J.-M. 2002 Breaking and merging of liquid sheets and filaments. J. Engng Maths 42, 283–290.",
+    "King, A. C. 1991 Moving contact lines in slender fluid wedges. Q. J. Mech. Appl. Maths 44, 173–192.",
+    "King, A. C., Billingham, J. & Popple, S. 1999 The early development of a free surface flow. Euro. J. Appl. Maths 10, 1–20.",
+    "Lawrie, J. B. 1990 Surface tension driven flow in a wedge. Q. J. Mech. Appl. Maths 43, 251–273.",
+    "Lawrie, J. B. & King, A. C. 1991 Exponentially small corrections. Q. J. Mech. Appl. Maths 44, 1–20.",
+    "Sierou, A. & Lister, J. R. 2004 Self-similar recoil of inviscid drops. Phys. Fluids 16, 1379–1394.",
+]);
+
+const SIAM = list([
+    "[1] J. Billingham, Surface tension-driven flow in a slender wedge, IMA J. Appl. Math., 63 (1999), pp. 1–18.",
+    "[2] J. B. Keller and M. J. Miksis, Surface tension driven flows, SIAM J. Appl. Math., 43 (1983), pp. 268–277.",
+    "[3] J. B. Keller, P. A. Milewski, and J.-M. Vanden-Broeck, Merging and wetting driven by surface tension, Eur. J. Mech. B Fluids, 19 (2000), pp. 491–502.",
+    "[4] A. C. King, Moving contact lines in slender fluid wedges, Quart. J. Mech. Appl. Math., 44 (1991), pp. 173–192.",
+    "[5] A. C. King, J. Billingham, and S. R. Otto, Eds., Differential Equations, Cambridge University Press, 2003.",
+    "[6] J. B. Lawrie, Surface tension driven flow in a wedge, Quart. J. Mech. Appl. Math., 43 (1990), pp. 251–273.",
+    "[7] J. B. Lawrie and A. C. King, Exponentially small corrections, Quart. J. Mech. Appl. Math., 47 (1994), pp. 1–20.",
+    "[8] A. Sierou and J. R. Lister, Self-similar recoil of inviscid drops, Phys. Fluids, 16 (2004), pp. 1379–1394.",
+]);
+
+const JFM2 = list([
+    "Couder, Y., Fort, E., Gautier, C.-H. & Boudaoud, A. 2005 From bouncing to floating. Phys. Rev. Lett. 94, 177801.",
+    "Debrégeas, G., de Gennes, P.-G. & Brochard-Wyart, F. 1998 The life and death of bare viscous bubbles. Science 279, 1704–1707.",
+    "deMello, A. J. 2006 Control and detection of chemical reactions in microfluidic systems. Nature 442, 394–402.",
+    "Dorbolo, S., Caps, H. & Vandewalle, N. 2003 Fluid instabilities in the birth and death of antibubbles. New J. Phys. 5, 161.",
+    "Driscoll, M. M. & Nagel, S. R. 2011 Ultrafast interference imaging of air in splashing dynamics. Phys. Rev. Lett. 107, 154502.",
+    "Eggers, J. 1997 Nonlinear dynamics and breakup of free-surface flows. Rev. Mod. Phys. 69, 865–929.",
+    "Etoh, T. G., Takehara, K., Okinaka, T., Takano, Y., Ruckelshausen, A. & Poggemann, D. 2003 Development of high-speed video cameras. Proc. SPIE 4183, 36–47.",
+    "Hicks, P. D. & Purvis, R. 2010 Air cushioning and bubble entrapment in three-dimensional droplet impacts. J. Fluid Mech. 649, 135–163.",
+    "Hopper, R. W. 1993 Coalescence of two viscous cylinders by capillarity. J. Am. Ceram. Soc. 76, 2947–2952.",
+    "Kolinski, J. M., Rubinstein, S. M., Mandre, S., Brenner, M. P., Weitz, D. A. & Mahadevan, L. 2012 Skating on a film of air. Phys. Rev. Lett. 108, 074503.",
+    "Korobkin, A. A., Ellis, A. S. & Smith, F. T. 2008 Trapping of air in impact between a body and shallow water. J. Fluid Mech. 611, 365–394.",
+    "Liow, J.-L. & Cole, D. E. 2007 Bubble entrapment mechanisms during the impact of a water drop. In 16th Australasian Fluid Mech. Conf.",
+    "Mani, M., Mandre, S. & Brenner, M. P. 2010 Events before droplet splashing on a solid surface. J. Fluid Mech. 647, 163–185.",
+    "Scheid, B., Zawala, J. & Dorbolo, S. 2014 Gas dissolution in antibubble dynamics. Soft Matt. 10, 7096–7102.",
+    "Thoraval, M.-J. & Thoroddsen, S. T. 2013 Contraction of an air disk caught between two different liquids. Phys. Rev. E 88, 061001.",
+    "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2003 Air entrapment under an impacting drop. J. Fluid Mech. 478, 125–134.",
+    "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2008 High-speed imaging of drops and bubbles. Annu. Rev. Fluid Mech. 40, 257–285.",
+    "Tran, T., Staat, H. J. J., Prosperetti, A., Sun, C. & Lohse, D. 2013 Drop impact on superheated surfaces. Phys. Rev. Lett. 108, 036101.",
+    "van der Veen, R. C. A., Tran, T., Lohse, D. & Sun, C. 2012 Direct measurements of air layer profiles. Phys. Rev. E 85, 026315.",
+    "Villermaux, E. & Bossa, B. 2009 Single-drop fragmentation determines size distribution of raindrops. Nature Phys. 5, 697–702.",
+    "Williams, M. B. 1973 Nonlinear damping of plasma waves. J. Plasma Phys. 9, 53–61.",
+    "Yarin, A. L. 2006 Drop impact dynamics: splashing, spreading, receding, bouncing. Annu. Rev. Fluid Mech. 38, 159–192.",
+    "Zhang, Q. & Thoroddsen, S. T. 2008 Impact of a drop on a pool. J. Fluid Mech. 600, 1–20.",
+]);
+
+// ---------------------------------------------------------------- style
+
+describe("cite-find: the document's citation style, decided once", function () {
+    it("a list labelled [n] cites in brackets, never by superscripts", function () {
+        const s = wvCfStyle(SIAM, { raised: 9, square: 0 });
+        expect(s.numbered).to.equal(true);
+        expect(s.kind).to.equal("bracket");
+        expect(s.brackets).to.equal(true);
+        expect(s.superscript).to.equal(false);
+        expect(s.authorYear).to.equal(false);
+    });
+    it("a list without labels, its entries with years, is author-year", function () {
+        const s = wvCfStyle(BK);
+        expect(s.kind).to.equal("author-year");
+        expect(s.authorYear).to.equal(true);
+        expect(s.numbered).to.equal(false);
+    });
+    it("superscripts only with Zotero's own raised citations over the whole document (D3, strict)", function () {
+        const es = list(["1 A. Smith, J. Fluid Mech. 1 (2001) 1.", "2 B. Jones, J. Fluid Mech. 2 (2002) 2.", "3 C. Brown, J. Fluid Mech. 3 (2003) 3."], { labelKind: "glued" });
+        expect(wvCfStyle(es).superscript).to.equal(false);
+        expect(wvCfStyle(es, { raised: 2, square: 0 }).superscript).to.equal(false);
+        expect(wvCfStyle(es, { raised: 5, square: 1 }).superscript).to.equal(true);
+        expect(wvCfStyle(es, { raised: 5, square: 1 }).kind).to.equal("superscript");
+    });
+    it("Zotero's places over the whole document, counted by how they are drawn (wvCfZoteroForms)", function () {
+        const place = (form: WvRefCite["form"]): WvRefCite => ({ page: 3, label: "4", rects: [[3, 0, 0, 1, 1]], pre: "", cite: "2", post: "", form });
+        const es = list(["1 A. Smith, J. Fluid Mech. 1 (2001) 1.", "2 B. Jones, J. Fluid Mech. 2 (2002) 2.", "3 C. Brown, J. Fluid Mech. 3 (2003) 3."], { labelKind: "glued" });
+        es[0].cites = [place("raised"), place("raised"), place("")];
+        es[1].cites = [place("raised"), place("square")];
+        es[2].cites = [place("raised"), place("round"), place(undefined)];
+        const forms = wvCfZoteroForms(es);
+        expect(forms).to.deep.equal({ raised: 4, square: 1, round: 1, plain: 0 });
+        expect(wvCfStyle(es, forms).superscript).to.equal(true);
+        expect(wvCfZoteroForms(list(["1 A. Smith, J. Fluid Mech. 1 (2001) 1."]))).to.deep.equal({ raised: 0, square: 0, round: 0, plain: 0 });
+    });
+    it("a list labelled (n) may cite (n)", function () {
+        const es = list(["(1) A. Smith, J. Fluid Mech. 1 (2001) 1.", "(2) B. Jones, J. Fluid Mech. 2 (2002) 2."]);
+        const s = wvCfStyle(es);
+        expect(s.parens).to.equal(true);
+        expect(s.kind).to.equal("paren");
+    });
+});
+
+// ---------------------------------------------------------------- case 1
+
+describe("cite-find: case 1, Billingham & King 2005 (JFM, author-year, no links)", function () {
+    const lines = [
+        "the singular dynamics of the contact line. Following Keller &",
+        "Miksis (1983), several studies examined this problem: see",
+        "Lawrie (1990), Lawrie & King (1991), King (1991),",
+        "Billingham & King (1995), King, Billingham & Popple (1999),",
+        "Billingham (1999), Decent & King (2001), Keller, Milewski &",
+        "Vanden-Broeck (2000, 2002) and Sierou & Lister (2004). Coalescence",
+        "is singular (Duchemin, Eggers & Josserand 2003).",
+    ];
+    it("finds every citation of the series, each with its one entry", function () {
+        const { res } = run(lines, BK);
+        expect(adds(res)).to.deep.equal([
+            ["Keller & Miksis (1983)", [ix(BK, "Keller, J. B. & Miksis")]],
+            ["Lawrie (1990)", [ix(BK, "Lawrie, J. B. 1990")]],
+            ["Lawrie & King (1991)", [ix(BK, "Lawrie, J. B. & King")]],
+            ["King (1991)", [ix(BK, "King, A. C. 1991")]],
+            ["Billingham & King (1995)", [ix(BK, "Billingham, J. & King")]],
+            ["King, Billingham & Popple (1999)", [ix(BK, "King, A. C., Billingham")]],
+            ["Billingham (1999)", [ix(BK, "Billingham, J. 1999")]],
+            ["Decent & King (2001)", [ix(BK, "Decent")]],
+            ["Keller, Milewski & Vanden-Broeck (2000", [ix(BK, "Keller, J. B., Milewski, P. A. & Vanden-Broeck, J.-M. 2000")]],
+            ["2002)", [ix(BK, "Keller, J. B., Milewski, P. A. & Vanden-Broeck, J.-M. 2002")]],
+            ["Sierou & Lister (2004)", [ix(BK, "Sierou")]],
+            ["Duchemin, Eggers & Josserand 2003", [ix(BK, "Duchemin")]],
+        ]);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("a citation split by a line break is one area of two rects (\"Keller &\" / \"Miksis (1983)\")", function () {
+        const { res, chars } = run(lines, BK);
+        const a = res.add[0];
+        expect(a.rects).to.have.length(2);
+        expect(a.rects[0][1]).to.be.greaterThan(a.rects[1][1]);
+        expect(a.kind).to.equal("citation");
+        expect(a.charIndex).to.equal(plain(chars).at[plain(chars).s.indexOf("Keller")]);
+        // "Following" is no author: the area starts at "Keller".
+        expect(a.rects[0][0]).to.be.closeTo(box(chars, "Keller &")[0][0], 0.01);
+    });
+    it("the additions are in reading order", function () {
+        const { res } = run(lines, BK);
+        const at = res.add.map((a) => a.charIndex);
+        expect(at).to.have.length(12);
+        expect(at).to.deep.equal(at.slice().sort((p, q) => p - q));
+    });
+});
+
+// ---------------------------------------------------------------- case 2
+
+describe("cite-find: case 2, Billingham 2005 (SIAM, numbered [n])", function () {
+    const lines = [
+        "Keller and Miksis [2] showed that the tip moves as {m:t}^{2/3} for small",
+        "times. Later work [3], [4], [5], [6], [7] considered the time {m:t}_{1} at which",
+        "the speed scales as {m:t}^{1/2}, as in [1]. See also [8] and [4].",
+    ];
+    it("hides Zotero's three false citations (\"2/\", \"t1\", \"/2\") and adds every real one", function () {
+        const chars = page(lines);
+        const ovs = [
+            citation(box(chars, "2/3", "2/"), [SIAM[1].text]),
+            citation(box(chars, "t1"), [SIAM[0].text]),
+            citation(box(chars, "1/2", "/2"), [SIAM[1].text]),
+        ];
+        const doc = wvCfPrepare(SIAM, wvCfStyle(SIAM));
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, doc, ovs);
+        expect(res.hide).to.deep.equal([0, 1, 2]);
+        expect(adds(res)).to.deep.equal([
+            ["[2]", [1]], ["[3]", [2]], ["[4]", [3]], ["[5]", [4]], ["[6]", [5]], ["[7]", [6]], ["[1]", [0]], ["[8]", [7]], ["[4]", [3]],
+        ]);
+        expect(res.add.every((a) => a.rects.length === 1)).to.equal(true);
+    });
+    it("t^{2/3} adds nothing, the citation beside it is added", function () {
+        const { res } = run(["the tip moves as {m:t}^{2/3} for small times [2]"], SIAM);
+        expect(adds(res)).to.deep.equal([["[2]", [1]]]);
+    });
+    it("a Zotero citation with the name only (\"Hand et al.\") is never hidden (B7), and a real one of Zotero's is not added twice", function () {
+        const chars = page(["as Hand et al. [7] and Lawrie [6] showed"]);
+        const ovs = [citation(box(chars, "Hand et al."), [SIAM[6].text]), citation(box(chars, "[6]"), [SIAM[5].text])];
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), ovs);
+        expect(res.hide).to.deep.equal([]);
+        expect(adds(res)).to.deep.equal([["[7]", [6]]]);
+    });
+    it("a Zotero citation whose digits name none of its references is hidden (rule c)", function () {
+        const chars = page(["the values listed in [5] and the run 3 shown"]);
+        const ovs = [citation(box(chars, "run 3", "3"), [SIAM[0].text])];
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), ovs);
+        expect(res.hide).to.deep.equal([0]);
+        expect(adds(res)).to.deep.equal([["[5]", [4]]]);
+    });
+});
+
+// ---------------------------------------------------------------- cases 3, 4
+
+describe("cite-find: case 3, Beilharz et al. 2015 (hyperref, links on the years)", function () {
+    it("\"(Thoroddsen, Etoh & Takehara 2003; Liow & Cole 2007)\": two citations", function () {
+        const chars = page(["an air disc is entrapped (Thoroddsen, Etoh & Takehara 2003; Liow & Cole 2007)."]);
+        const ovs = [
+            link(box(chars, "2003;", "2003"), destOf(ix(JFM2, "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2003"))),
+            link(box(chars, "2007"), destOf(ix(JFM2, "Liow"))),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovs);
+        expect(adds(res)).to.deep.equal([
+            ["Thoroddsen, Etoh & Takehara 2003", [ix(JFM2, "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2003")]],
+            ["Liow & Cole 2007", [ix(JFM2, "Liow")]],
+        ]);
+        expect(res.add.map((a) => a.anchor)).to.deep.equal(["link", "link"]);
+    });
+});
+
+describe("cite-find: case 4, Bartolo, Josserand & Bonn 2006 (PRL, [n])", function () {
+    it("\"[1]\", \"[2]\", \"[3]\" on the first page", function () {
+        const es = list([
+            "[1] A. M. Worthington, A Study of Splashes (Longmans, London, 1908).",
+            "[2] R. Rioboo, M. Marengo, and C. Tropea, Exp. Fluids 33, 112 (2002).",
+            "[3] L. Xu, W. W. Zhang, and S. R. Nagel, Phys. Rev. Lett. 94, 184505 (2005).",
+        ]);
+        const { res } = run(["Drop impact has been studied for over a century [1]. The splash [2]", "and its threshold [3] depend on the air."], es);
+        expect(adds(res)).to.deep.equal([["[1]", [0]], ["[2]", [1]], ["[3]", [2]]]);
+    });
+});
+
+// ---------------------------------------------------------------- cases 5, 6
+
+describe("cite-find: case 5, Jian, Deng & Thoraval 2020 (names black, only the year a link)", function () {
+    const lines = [
+        "bouncing on a thin film (Couder et al. 2005; Thoraval & Thoroddsen 2013;",
+        "Tran et al. 2013) or a bath (Dorbolo, Caps &",
+        "Vandewalle 2003; Scheid, Zawala & Dorbolo 2014; Debrégeas, de Gennes &",
+        "Brochard-Wyart 1998).",
+    ];
+    function ovsOf(chars: WvCfChar[]): WvCfOverlay[] {
+        return [
+            citation(box(chars, "Couder et al. 2005"), [JFM2[ix(JFM2, "Couder")].text]),
+            citation(box(chars, "Tran et al. 2013"), [JFM2[ix(JFM2, "Tran")].text]),
+            link(box(chars, "2013;"), destOf(ix(JFM2, "Thoraval, M.-J."))),
+            link(box(chars, "2003;"), destOf(ix(JFM2, "Dorbolo"))),
+            link(box(chars, "2014;"), destOf(ix(JFM2, "Scheid"))),
+            link(box(chars, "1998)"), destOf(ix(JFM2, "Debrégeas"))),
+        ];
+    }
+    it("finds exactly the four Zotero missed, and none it found", function () {
+        const chars = page(lines);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovsOf(chars));
+        expect(adds(res)).to.deep.equal([
+            ["Thoraval & Thoroddsen 2013", [ix(JFM2, "Thoraval, M.-J.")]],
+            ["Dorbolo, Caps & Vandewalle 2003", [ix(JFM2, "Dorbolo")]],
+            ["Scheid, Zawala & Dorbolo 2014", [ix(JFM2, "Scheid")]],
+            ["Debrégeas, de Gennes & Brochard-Wyart 1998", [ix(JFM2, "Debrégeas")]],
+        ]);
+        expect(res.hide).to.deep.equal([]);
+        expect(res.add[1].rects).to.have.length(2);
+    });
+    it("the text alone finds them too (the links only raise confidence)", function () {
+        const chars = page(lines);
+        const ovs = ovsOf(chars).filter((o) => o.type === "citation");
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovs);
+        expect(res.add.map((a) => a.text)).to.deep.equal(["Thoraval & Thoroddsen 2013", "Dorbolo, Caps & Vandewalle 2003", "Scheid, Zawala & Dorbolo 2014", "Debrégeas, de Gennes & Brochard-Wyart 1998"]);
+        expect(res.add.every((a) => a.anchor === "text")).to.equal(true);
+    });
+    it("a year link whose entry the names disagree with adds nothing", function () {
+        const chars = page(["as in (Scheid, Zawala & Dorbolo 2014) here"]);
+        const ovs = [link(box(chars, "2014"), destOf(ix(JFM2, "Hopper")))];
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovs);
+        // The text still finds its entry; the link names another: the text's answer stands.
+        expect(adds(res)).to.deep.equal([["Scheid, Zawala & Dorbolo 2014", [ix(JFM2, "Scheid")]]]);
+        expect(res.add[0].anchor).to.equal("text");
+    });
+});
+
+describe("cite-find: case 6, Zhang, Thoraval, Thoroddsen & Taborek 2015 p. 210", function () {
+    it("the five black-named citations, not the neighbours Zotero found", function () {
+        const lines = [
+            "a liquid thread pinches off (Williams 1973) and drops form (Eggers 1997;",
+            "Yarin 2006). In microfluidics (deMello 2006) and in high-speed imaging",
+            "(Thoroddsen, Etoh & Takehara 2008), as for coalescence (Hopper 1993;",
+            "Villermaux & Bossa 2009).",
+        ];
+        const chars = page(lines);
+        const ovs = [
+            citation(box(chars, "Eggers 1997"), [JFM2[ix(JFM2, "Eggers")].text]),
+            citation(box(chars, "Villermaux & Bossa 2009"), [JFM2[ix(JFM2, "Villermaux")].text]),
+            link(box(chars, "1973"), destOf(ix(JFM2, "Williams"))),
+            link(box(chars, "2006)", "2006"), destOf(ix(JFM2, "Yarin"))),
+            link(box(chars, "deMello 2006", "2006"), destOf(ix(JFM2, "deMello"))),
+            link(box(chars, "2008"), destOf(ix(JFM2, "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2008"))),
+            link(box(chars, "1993"), destOf(ix(JFM2, "Hopper"))),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovs);
+        expect(adds(res)).to.deep.equal([
+            ["Williams 1973", [ix(JFM2, "Williams")]],
+            ["Yarin 2006", [ix(JFM2, "Yarin")]],
+            ["deMello 2006", [ix(JFM2, "deMello")]],
+            ["Thoroddsen, Etoh & Takehara 2008", [ix(JFM2, "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2008")]],
+            ["Hopper 1993", [ix(JFM2, "Hopper")]],
+        ]);
+    });
+});
+
+// ---------------------------------------------------------------- case 7
+
+describe("cite-find: case 7, figure / equation / section references", function () {
+    const lines = [
+        "as seen in Figure 4(a), the sheet breaks; figure 4, however, shows",
+        "the rim (figures 2 and 4b). The neck in figure 7 grows (see figure 7 of",
+        "Zhang & Thoroddsen 2008), as in Figure 3(b) and §5.2; see also §5.1.",
+    ];
+    const FIG = (n: number) => ({ pageIndex: 3 + n, rects: [[60, 300, 60, 300]] });
+    function ovsOf(chars: WvCfChar[]): WvCfOverlay[] {
+        return [
+            link(box(chars, "Figure 4(a)", "4"), FIG(4)),
+            link(box(chars, "figure 4,", "4"), FIG(4)),
+            link(box(chars, "figures 2 and 4b", "2"), FIG(2)),
+            link(box(chars, "figures 2 and 4b", "4b"), FIG(4)),
+            link(box(chars, "figure 7"), FIG(7)),
+            link(box(chars, "Figure 3(b)", "3"), FIG(3)),
+            link(box(chars, "§5.2", "5.2"), { pageIndex: 20, rects: [[50, 600, 50, 600]] }),
+            link(box(chars, "§5.1", "5.1"), { pageIndex: 19, rects: [[50, 600, 50, 600]] }),
+        ];
+    }
+    it("a link on the number only: the area takes the whole reference; a whole link stays as it is", function () {
+        const chars = page(lines);
+        const res = wvCfMatchPage({ pageIndex: 6, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovsOf(chars));
+        expect(res.refs.map((r) => [r.kind, r.text, r.number, r.linkIndex])).to.deep.equal([
+            ["figure", "Figure 4(a)", "4", 0],
+            ["figure", "figure 4", "4", 1],
+            ["figure", "figures 2", "2", 2],
+            // "4b" of "figures 2 and 4b" is its own area already: its link covers all of it, as
+            // "figure 7"'s does (nothing to add); "2" takes the word "figures".
+            ["figure", "Figure 3(b)", "3", 5],
+            ["section", "§5.2", "5.2", 6],
+            ["section", "§5.1", "5.1", 7],
+        ]);
+        // ... and the citation of the same sentence ("see figure 7 of Zhang & Thoroddsen 2008").
+        expect(adds(res)).to.deep.equal([["Zhang & Thoroddsen 2008", [ix(JFM2, "Zhang")]]]);
+    });
+    it("a list's later number takes its panel letter when the link covers the number alone", function () {
+        const chars = page(["the rim (figures 2 and 4b) grows"]);
+        const ovs = [link(box(chars, "figures 2", "2"), FIG(2)), link(box(chars, "4b", "4"), FIG(4))];
+        const res = wvCfMatchPage({ pageIndex: 6, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovs);
+        expect(res.refs.map((r) => [r.text, r.number, r.linkIndex, r.target && r.target.pageIndex])).to.deep.equal([
+            ["figures 2", "2", 0, 5], ["4b", "4", 1, 7],
+        ]);
+    });
+    it("no link at all: Weavero finds the caption, the equation's number, the section", function () {
+        const capPage = page(["Figure 3. Sketch of the set-up and of the jet.", "Table 1. Fluid properties.", "{m:u} = {m:v} + {m:w}\t(2)", "{m:p} = 0\t(3)"]);
+        const targets = wvCfFindTargets([{ pageIndex: 4, chars: capPage }], { sections: [{ title: "5.2. Jets", pageIndex: 12, rects: [[50, 400, 200, 410]] }] });
+        expect(targets.figure.get("3")).to.deep.include({ pageIndex: 4 });
+        expect(targets.table.get("1")).to.deep.include({ pageIndex: 4 });
+        expect(targets.equation.get("2")).to.deep.include({ pageIndex: 4 });
+        expect(targets.section.get("5.2")).to.deep.include({ pageIndex: 12 });
+        const { res } = run(["The jet is shown in Figure 3 and the pressure follows Eq. (2) and", "equation (3), as Table 1 lists; see section 5.2 and Figure 9."], JFM2, [], { targets });
+        expect(res.refs.map((r) => [r.kind, r.text, r.number, r.target && r.target.pageIndex])).to.deep.equal([
+            ["figure", "Figure 3", "3", 4],
+            ["equation", "Eq. (2)", "2", 4],
+            ["equation", "equation (3)", "3", 4],
+            ["table", "Table 1", "1", 4],
+            ["section", "section 5.2", "5.2", 12],
+        ]);
+        expect(res.add).to.deep.equal([]);
+    });
+    it("two captions with one number: no target (one target, or nothing)", function () {
+        const p = page(["Figure 3. Sketch.", "Figure 3. Again."]);
+        expect(wvCfFindTargets([{ pageIndex: 4, chars: p }]).figure.get("3")).to.equal(null);
+    });
+    it("a caption itself is no reference", function () {
+        const capPage = page(["Figure 3. Sketch of the set-up, as in figure 2."]);
+        const targets = wvCfFindTargets([{ pageIndex: 2, chars: page(["Figure 2. A drop."]) }]);
+        const res = wvCfMatchPage({ pageIndex: 4, chars: capPage }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), [], targets);
+        expect(res.refs.map((r) => r.text)).to.deep.equal(["figure 2"]);
+    });
+});
+
+// ---------------------------------------------------------------- case 8
+
+describe("cite-find: case 8, Thoraval et al. 2013 p. 234 (blue years are no links)", function () {
+    it("the seven citations Zotero missed, by the text alone", function () {
+        const lines = [
+            "impact on a liquid pool (Yarin 2006; Thoroddsen, Etoh & Takehara 2003;",
+            "Liow & Cole 2007), and on solids (Korobkin, Ellis & Smith 2008; Hicks &",
+            "Purvis 2010; Mani, Mandre & Brenner 2010; Driscoll & Nagel 2011).",
+            "Ultra-high-speed video (Etoh et al. 2003; Thoroddsen, Etoh & Takehara",
+            "2008) reveals the film (Kolinski et al. 2012; van der Veen et al. 2012).",
+        ];
+        const chars = page(lines);
+        // Zotero's own, across the line break: "Thoroddsen, Etoh & Takehara" (the second one) + "2008".
+        const t08 = box(chars, "Thoroddsen, Etoh & Takehara", undefined, 1).concat(box(chars, "2008)", "2008"));
+        const ovs = [
+            citation(box(chars, "Etoh et al. 2003"), [JFM2[ix(JFM2, "Etoh")].text]),
+            citation(t08, [JFM2[ix(JFM2, "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2008")].text]),
+            citation(box(chars, "Kolinski et al. 2012"), [JFM2[ix(JFM2, "Kolinski")].text]),
+            citation(box(chars, "van der Veen et al. 2012"), [JFM2[ix(JFM2, "van der Veen")].text]),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovs);
+        expect(adds(res)).to.deep.equal([
+            ["Yarin 2006", [ix(JFM2, "Yarin")]],
+            ["Thoroddsen, Etoh & Takehara 2003", [ix(JFM2, "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2003")]],
+            ["Liow & Cole 2007", [ix(JFM2, "Liow")]],
+            ["Korobkin, Ellis & Smith 2008", [ix(JFM2, "Korobkin")]],
+            ["Hicks & Purvis 2010", [ix(JFM2, "Hicks")]],
+            ["Mani, Mandre & Brenner 2010", [ix(JFM2, "Mani")]],
+            ["Driscoll & Nagel 2011", [ix(JFM2, "Driscoll")]],
+        ]);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("\"van der Veen et al. 2012\" and \"Kolinski et al. 2012\" match without Zotero too", function () {
+        const { res } = run(["the film (Kolinski et al. 2012; van der Veen et al. 2012)."], JFM2);
+        expect(adds(res)).to.deep.equal([
+            ["Kolinski et al. 2012", [ix(JFM2, "Kolinski")]],
+            ["van der Veen et al. 2012", [ix(JFM2, "van der Veen")]],
+        ]);
+    });
+});
+
+// ---------------------------------------------------------------- author-year: forms and negatives
+
+describe("cite-find: author-year forms (B4, B5) and refusals", function () {
+    const AY = list([
+        "Billingham, J. & King, A. C. 1995a The interaction of a moving fluid/fluid interface with a flat plate. J. Fluid Mech. 296, 325–351.",
+        "Billingham, J. & King, A. C. 1995b Surface tension driven flow outside a slender wedge. J. Fluid Mech. 296, 353–366.",
+        "Castrejón-Pita, J. R., Castrejón-Pita, A. A., Hutchings, I. M. & Hoath, S. D. 2012 Coalescence of droplets. Phys. Rev. Lett. 108, 074506.",
+        "Jones, C. & Brown, D. 2004 Two-author work. J. Fluid Mech. 500, 1–10.",
+        "Keller, J. B. & Miksis, M. J. 1983 Surface tension driven flows. SIAM J. Appl. Maths 43, 268–277.",
+        "Lawrie, J. B. 1990 Surface tension driven flow in a wedge. Q. J. Mech. Appl. Maths 43, 251–273.",
+        "March, A. 2005 A paper by someone called March. J. Fluid Mech. 530, 1–10.",
+        "Smith, A. 2004 First Smith. J. Fluid Mech. 501, 1–10.",
+        "Smith, B. 2004 Second Smith. J. Fluid Mech. 502, 1–10.",
+    ]);
+    it("year letters: \"(Billingham & King 1995a,b)\" is both entries; \"1995b\" alone the second", function () {
+        const { res } = run(["as shown (Billingham & King 1995a,b) and later (Billingham & King 1995b)."], AY);
+        expect(adds(res)).to.deep.equal([
+            ["Billingham & King 1995a,b", [0, 1]],
+            ["Billingham & King 1995b", [1]],
+        ]);
+    });
+    it("without a letter, two entries of the same names and year: nothing (D6)", function () {
+        const { res } = run(["as shown by Billingham & King (1995) here and in Billingham & King (1995a)"], AY);
+        expect(adds(res)).to.deep.equal([["Billingham & King (1995a)", [0]]]);
+    });
+    it("a locator after the year, a possessive, a sentence word before the name", function () {
+        const { res } = run(["In Lawrie (1990, p. 5) and in Lawrie's (1990) model, as In Lawrie (1990)."], AY);
+        expect(adds(res)).to.deep.equal([
+            ["Lawrie (1990", [5]],
+            ["Lawrie's (1990)", [5]],
+            ["Lawrie (1990)", [5]],
+        ]);
+    });
+    it("a name split by a line-end hyphen is read whole (\"Castrejón-\" / \"Pita et al. 2012\")", function () {
+        const { res } = run(["coalescence (Castrejón-", "Pita et al. 2012) is fast"], AY);
+        expect(adds(res)).to.deep.equal([["Castrejón-Pita et al. 2012", [2]]]);
+        expect(res.add[0].rects).to.have.length(2);
+    });
+    it("two \"Smith 2004\" without letters: nothing by the text; a year link on one of them takes it", function () {
+        const chars = page(["as found (Smith 2004) before"]);
+        const doc = wvCfPrepare(AY, wvCfStyle(AY));
+        expect(wvCfMatchPage({ pageIndex: 1, chars }, doc, []).add).to.deep.equal([]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc, [link(box(chars, "2004"), destOf(8))]);
+        expect(adds(res)).to.deep.equal([["Smith 2004", [8]]]);
+        expect(res.add[0].anchor).to.equal("link");
+    });
+    it("\"Jones et al. 2004\" against a two-author entry: nothing", function () {
+        const { res } = run(["as found (Jones et al. 2004) before (Jones & Brown 2004)"], AY);
+        expect(adds(res)).to.deep.equal([["Jones & Brown 2004", [3]]]);
+    });
+    it("\"Received 15 March 2005\", \"in 1983 the\": nothing", function () {
+        const { res } = run(["(Received 15 March 2005 and in revised form 2 May 2005)", "and in 1983 the first study appeared, as Lawrie (1990) said"], AY);
+        expect(adds(res)).to.deep.equal([["Lawrie (1990)", [5]]]);
+    });
+    it("running heads and other page furniture (flowClass) are skipped", function () {
+        const { res } = run(["Keller & Miksis (1983)", "the text proper, as Keller & Miksis (1983) say"], AY, [], { flow: { 0: "excluded" } });
+        expect(adds(res)).to.deep.equal([["Keller & Miksis (1983)", [4]]]);
+        expect(res.add[0].rects[0][1]).to.equal(TOP - LS);
+    });
+    it("characters inside the reference list's own boxes are never matched", function () {
+        const es = AY.map((e) => ({ ...e, rects: [[1, 0, 0, 1000, 1000]] }));
+        const { res } = run(["as Keller & Miksis (1983) say"], es);
+        expect(res.add).to.deep.equal([]);
+        expect(adds(run(["as Keller & Miksis (1983) say"], es, [], { pageIndex: 2 }).res)).to.deep.equal([["Keller & Miksis (1983)", [4]]]);
+    });
+    it("an entry without a position is never cited (B12)", function () {
+        const es = list(AY.map((e) => e.text), { noPos: [4] });
+        const { res } = run(["as Keller & Miksis (1983) say"], es);
+        expect(res.add).to.deep.equal([]);
+        expect(adds(run(["as Keller & Miksis (1983) say"], list(AY.map((e) => e.text))).res)).to.deep.equal([["Keller & Miksis (1983)", [4]]]);
+    });
+});
+
+// ---------------------------------------------------------------- numbered: refusals and locators
+
+describe("cite-find: numbered rules (B4, B6)", function () {
+    it("refuses intervals, indices, fractions, figure numbers", function () {
+        const { res } = run([
+            "for {m:x} ∈ [3, 4] and on [2, 3] the index {m:A}[2] and [3/2] and Fig. [3] and",
+            "the interval [1, 2] of Fig. 3 and Eq. [5], at {m:t} [6] we stop.",
+            "but [5] is one.",
+        ], SIAM);
+        expect(adds(res)).to.deep.equal([["[5]", [4]]]);
+    });
+    it("locators inside the brackets: \"[3, Thm. 2.1]\", \"[5, p. 12]\", \"[2, section 3]\"", function () {
+        const { res } = run(["as proved in [3, Thm. 2.1] and [5, p. 12], see [2, section 3]."], SIAM);
+        expect(adds(res)).to.deep.equal([["[3, Thm. 2.1]", [2]], ["[5, p. 12]", [4]], ["[2, section 3]", [1]]]);
+    });
+    it("lists and ranges: every number a label, a range of at most 30", function () {
+        const { res } = run(["see [2–4] and [1, 6; 8] but not [1, 9] nor [2–40] here."], SIAM);
+        expect(adds(res)).to.deep.equal([["[2–4]", [1, 2, 3]], ["[1, 6; 8]", [0, 5, 7]]]);
+    });
+    it("a single number after \"in\" / \"on\" is a citation (\"as in [3]\", \"based on [2]\")", function () {
+        const { res } = run(["as in [3] and based on [2] here."], SIAM);
+        expect(adds(res)).to.deep.equal([["[3]", [2]], ["[2]", [1]]]);
+    });
+    it("superscript papers (D3): a raised group where a citation stands, never an exponent", function () {
+        const es = list([
+            "1 A. Smith, J. Fluid Mech. 1 (2001) 1.", "2 B. Jones, J. Fluid Mech. 2 (2002) 2.", "3 C. Brown, J. Fluid Mech. 3 (2003) 3.",
+        ], { labelKind: "glued" });
+        const lines = ["Drops splash on rough surfaces.^{1,2} The density is 958 kg/{m:m}^{3} and", "the time {m:t}^{1} scales as Re 10^{4}; earlier work^{3} agrees."];
+        expect(run(lines, es).res.add).to.deep.equal([]);
+        const { res } = run(lines, es, [], { zotero: { raised: 5, square: 0 } });
+        expect(adds(res)).to.deep.equal([["1,2", [0, 1]], ["3", [2]]]);
+    });
+    it("(n) only in a paper whose labels are parenthesised; never an equation's number or after \"Eq.\"", function () {
+        const es = list(["(1) A. Smith, J. Fluid Mech. 1 (2001) 1.", "(2) B. Jones, J. Fluid Mech. 2 (2002) 2.", "(3) C. Brown, J. Fluid Mech. 3 (2003) 3."]);
+        const { res } = run(["as shown by Brown (3), the flow obeys", "{m:u} = {m:v} + {m:w}\t(2)", "and from Eq. (1) we get {m:f}(2) = 0."], es);
+        expect(adds(res)).to.deep.equal([["(3)", [2]]]);
+        expect(run(["as shown by Brown (3), the flow obeys"], SIAM).res.add).to.deep.equal([]);
+    });
+    it("one number alone in round brackets (an equation's tag) only after \"Ref.\" or its own author; lists and ranges stand", function () {
+        const es = list(["(1) A. Smith, J. Fluid Mech. 1 (2001) 1.", "(2) B. Jones, J. Fluid Mech. 2 (2002) 2.", "(3) C. Brown, J. Fluid Mech. 3 (2003) 3."]);
+        const { res } = run(["the flow (3) is steady, as Smith (3) and Ref. (2) say;", "earlier work (1, 3) and (1–2) agrees."], es);
+        expect(adds(res)).to.deep.equal([["(2)", [1]], ["(1, 3)", [0, 2]], ["(1–2)", [0, 1]]]);
+    });
+});
+
+// ---------------------------------------------------------------- cost (plan 2.6)
+
+describe("cite-find: cost of one page (plan 2.6)", function () {
+    const NAMES = ["Smith", "Jones", "Brown", "Taylor", "Wilson", "Davies", "Evans", "Thomas", "Roberts", "Johnson"];
+    /** `n` two-author entries, each with a first author of its own. */
+    function entries(n: number): WvCfEntry[] {
+        const out: WvCfEntry[] = [];
+        for (let k = 0; k < n; k++) {
+            const first = NAMES[k % 10] + "abcdefghijklmnopqrstuvwxyz"[Math.floor(k / 10) % 26] + "abcdefghij"[Math.floor(k / 260)];
+            out.push({ text: first + ", A. & " + NAMES[(k + 3) % 10] + ", B. " + (1950 + (k % 70)) + " A title of the paper. J. Fluid Mech. " + k + ", 1–10.",
+                rects: [[30, 50, 700 - (k % 20) * 30, 500, 710 - (k % 20) * 30]] });
+        }
+        return out;
+    }
+    /** About 4,000 characters of text, a citation every 60 or so: the characters, and the
+     *  entries cited, in order. */
+    function pageOf(es: WvCfEntry[]): { chars: WvCfChar[]; cited: number[] } {
+        const words: string[] = [];
+        const cited: number[] = [];
+        while (words.join(" ").length < 4000) {
+            words.push("the", "flow", "of", "a", "drop", "is", "studied");
+            const k = (cited.length * 7) % es.length;
+            const m = /^(\S+), A\. & (\S+), B\. (\d{4})/.exec(es[k].text)!;
+            words.push("(" + m[1], "&", m[2], m[3] + ";", "see", "also", "Fig.", "3)");
+            cited.push(k);
+        }
+        const chars: WvCfChar[] = [];
+        let x = 50, y = 760, col = 0;
+        for (const w of words) {
+            for (const c of w) { chars.push({ c, rect: [x, y, x + 5, y + 10], fontName: "CMR10", fontSize: 10 }); x += 5; col++; }
+            chars[chars.length - 1].spaceAfter = true;
+            x += 3;
+            if (col > 80) { chars[chars.length - 1].lineBreakAfter = true; x = 50; y -= 14; col = 0; }
+        }
+        return { chars, cited };
+    }
+    for (const N of [60, 1314]) {
+        it(`a 4,000-character page against ${N} entries: every citation found, median far under the budget`, function () {
+            const es = entries(N);
+            const doc = wvCfPrepare(es, wvCfStyle(es));
+            const { chars, cited } = pageOf(es);
+            const ts: number[] = [];
+            let res: WvCfResult = { add: [], hide: [], refs: [], pending: [], relink: [] };
+            for (let r = 0; r < 15; r++) {
+                const t0 = performance.now();
+                res = wvCfMatchPage({ pageIndex: 1, chars }, doc, []);
+                ts.push(performance.now() - t0);
+            }
+            ts.sort((p, q) => p - q);
+            expect(res.add.map((a) => a.entryIndexes)).to.deep.equal(cited.map((k) => [k]));
+            // The plan's target is 10 ms (median) on the reader's thread; 3.7 ms was measured here
+            // for 1,314 entries (2026-12-04). Five times the target: a regression, not a slow machine.
+            expect(ts[7], "median ms").to.be.below(50);
+        });
+    }
+});
+
+// ---------------------------------------------------------------- review 2026-12-04
+
+/** `n` entries labelled "[k]" (`glued`: "k A. ..."), each with a position. */
+function many(n: number, glued = false): WvCfEntry[] {
+    return list(Array.from({ length: n }, (_, k) => (glued ? (k + 1) + " " : "[" + (k + 1) + "] ") + "A. Author" + k + ", J. Fluid Mech. " + (k + 1) + " (2001) 1."),
+        glued ? { labelKind: "glued" } : {});
+}
+
+describe("cite-find: Zotero's own overlay on each member of a list or a range is kept (review F5, F13)", function () {
+    it("\"[1, 2]\" and \"[3–5]\" with one overlay per number: nothing hidden", function () {
+        const chars = page(["as in [1, 2] and in [3–5] here."]);
+        const ovs = [
+            citation(box(chars, "[1, 2]", "1"), [SIAM[0].text]), citation(box(chars, "[1, 2]", "2"), [SIAM[1].text]),
+            citation(box(chars, "[3–5]", "3"), [SIAM[2].text]), citation(box(chars, "[3–5]", "5"), [SIAM[4].text]),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), ovs);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("\"[19–22]\" with an overlay on \"22]\": kept", function () {
+        const es = many(25);
+        const chars = page(["earlier studies [19–22] found it."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(es, wvCfStyle(es)), [citation(box(chars, "[19–22]", "22]"), [es[21].text])]);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("a raised member: \"alcohol\" + raised \"103,119–121\", the overlay on \"119\": kept", function () {
+        const es = many(125, true);
+        const chars = page(["the vapour of the alcohol^{103,119–121} was measured."]);
+        const zf = { raised: 9, square: 0 };
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(es, wvCfStyle(es, zf)), [citation(box(chars, "103,119–121", "119"), [es[118].text])]);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("but a plain-font exponent after a power of ten is hidden by rule (b) alone (\"10−3\" drawn flat)", function () {
+        const chars = page(["a viscosity of 10−3 Pa s was used."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), [citation(box(chars, "10−3", "3"), [SIAM[2].text])]);
+        expect(res.hide).to.deep.equal([0]);
+    });
+    it("plain \"A[2]\" (glued to a letter) is no citation; the real one beside it is", function () {
+        const { res } = run(["the matrix A[2] and Lawrie [6] said so."], SIAM);
+        expect(adds(res)).to.deep.equal([["[6]", [5]]]);
+    });
+    it("a list of points \"([0,1], [1,2], [2,3])\" adds nothing (scorer defect 6)", function () {
+        const { res } = run(["at the points ([0,1], [1,2], [2,3]) and in [2] we stop."], SIAM);
+        expect(adds(res)).to.deep.equal([["[2]", [1]]]);
+    });
+});
+
+describe("cite-find: superscript papers, what is no citation (review F6, scorer defects 2, 3)", function () {
+    const es = many(125, true);
+    const zotero = { raised: 9, square: 0 };
+    it("a byline's affiliation marks on the first page add nothing; a citation on that page does", function () {
+        const lines = [
+            "Jane Doe^{1,2}, John Smith^{2}",
+            "Ningli Chen,^{1,2,a)} H. Chen,^{2,a)} and A. Amirfazli^{2,b)}",
+            "Drops splash on rough surfaces, as earlier work^{3} shows.",
+        ];
+        const { res } = run(lines, es, [], { zotero, pageIndex: 0 });
+        expect(adds(res)).to.deep.equal([["3", [2]]]);
+    });
+    it("a byline on a later page, names in another script, a name's particle: nothing (re-score 2026-12-04)", function () {
+        const lines = [
+            "Leonardo Gordillo,^{1} Gilou Agbaglah,^{2} Laurent Duchemin,^{3} and Christophe Josserand^{2}",
+            "Xurui Zhang (张旭瑞),^{1,a)} Zhen Jian (菅振),^{1} and Marie-Jean Thoraval (陶益壮)^{1,2,b)}",
+            "Julie L. Broussard^{5,6}, Caroline Dutil^{1,7}, Bruno G. G. da Costa ^{8},",
+            "Hugues Sampasa-Kanyinga^{1,9} and Kenneth Smith^{2}",
+            "Drops splash on rough surfaces, as earlier work^{3} shows.",
+        ];
+        const { res } = run(lines, es, [], { zotero, pageIndex: 2 });
+        expect(adds(res)).to.deep.equal([["3", [2]]]);
+    });
+    it("a footnote's own label raised at its line's start adds nothing; a citation ending a line does", function () {
+        const lines = [
+            "the test statistic is then adjusted, as shown before.^{5} The",
+            "global statistic is then adjusted for it.",
+            "^{4} Bollen K. A. (1989), Structural Equations with Latent Variables.",
+        ];
+        const { res } = run(lines, es, [], { zotero });
+        expect(adds(res)).to.deep.equal([["5", [4]]]);
+    });
+    it("an isotope \"^{13}C\" and an address mark \"^{1}College\" add nothing", function () {
+        const { res } = run(["the ^{13}C NMR spectra were taken at the", "^{1}College of Engineering, as shown before.^{4}"], es, [], { zotero });
+        expect(adds(res)).to.deep.equal([["4", [3]]]);
+    });
+    it("garbled maths \"hð^{1}Þ\" and a charge \"Fe^{3}+\" add nothing", function () {
+        const { res } = run(["the height hð^{1}Þ of the ions Fe^{3}+ grows, as seen before.^{5}"], es, [], { zotero });
+        expect(adds(res)).to.deep.equal([["5", [4]]]);
+    });
+});
+
+describe("cite-find: Zotero's raised citations hidden only when plainly false (re-score 2026-12-04)", function () {
+    const es = many(150, true);
+    const zf = { raised: 9, square: 0 };
+    /** Zotero's raised citation on `num` inside `ctx` (as the page spells it): hidden or not. */
+    const hidden = (line: string, ctx: string, num: string, refText?: string) => {
+        const chars = page([line]);
+        const n = Number(num);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(es, wvCfStyle(es, zf)), [citation(box(chars, ctx, num), [refText ?? es[n - 1].text])]);
+        return res.hide.length > 0;
+    };
+    it("after a word canStand does not know: \"Covid-19\", \"3D\", \"posterior NP\", \"Burnaby, BC\": kept", function () {
+        expect(hidden("frappés par la Covid-19^{36}. Le mois suivant", "Covid-1936", "36")).to.equal(false);
+        expect(hidden("has recently also been studied in 3D^{33}. Importantly, this", "3D33", "33")).to.equal(false);
+        expect(hidden("the elongation of the posterior NP^{8}. Our analysis", "NP8", "8"), "NP").to.equal(false);
+        expect(hidden("conseiller municipal de Burnaby, BC^{143}. Influencer", "BC143", "143")).to.equal(false);
+    });
+    it("after French closing quotes with a space, after a bracket of Chinese: kept", function () {
+        expect(hidden("importants domaines d’études »^{10} achève", "»10", "10")).to.equal(false);
+        expect(hidden("« Prenez garde aux révolutions de couleur » (警惕颜色革命)^{68} dont", "(警惕颜色革命)68", "68")).to.equal(false);
+    });
+    it("after a bracket holding a percentage or an amount, after \"(ReF.\": kept (second corpus re-score)", function () {
+        expect(hidden("en Nouvelle-Galles du Sud en Australie (21 %)^{120}. Le cas américain", "%)120", "120"), "%").to.equal(false);
+        expect(hidden("reçoivent une somme de 50 000 yuans (6 700 €)^{138}. Les autres", "€)138", "138"), "€").to.equal(false);
+        expect(hidden("was found to reduce sleep by more than 1h (ReF.^{141}). Caffeine might", "ReF.141", "141"), "ReF.").to.equal(false);
+    });
+    it("a block holding two entries: the second's label inside it counts (\"(2022). 9Y. P. Chen\")", function () {
+        const merged = "8P. L. Svarc et al., “Nutrient content,” J. Food Compos. Anal. 106, 104332 (2022). 9Y. P. Chen et al., “Strategies,” Biomaterials 287, 121648 (2022).";
+        expect(hidden("the fibrous, meat-like texture.^{9} Although advanced", "texture.9", "9", merged)).to.equal(false);
+    });
+    it("still hidden: after a unit, a symbol, a symbol pair after a symbol, a bar after it", function () {
+        expect(hidden("a pressure drop of about 80 lbf/ft^{2} when the", "lbf/ft2", "2")).to.equal(true);
+        expect(hidden("we divide this energy by K AA^{2} where we assume", "AA2", "2")).to.equal(true);
+        expect(hidden("the onset when hmin ∼ Oh^{2} holds here", "Oh2", "2")).to.equal(true);
+        expect(hidden("it varies as d^{3}/2 for small drops", "d3", "3")).to.equal(true);
+    });
+    it("still hidden: a fraction after a word, a number with its unit, a symbol among symbols (corpus re-score 2026-12-04)", function () {
+        expect(hidden("because the newton is less than ^{1} 4 lbf and a square", "than 1 4", "1"), "fraction").to.equal(true);
+        expect(hidden("mobility as high as 1.0cm^{2}/Vs and on/off ratios", "cm2/", "2"), "1.0cm").to.equal(true);
+        expect(hidden("losses are approximated by hf ≈ 4.5V^{2}/(2g), where", "4.5V2", "2"), "4.5V").to.equal(true);
+        expect(hidden("on the test stand is F = ρe AeV^{2} + Ae(pe − pa). Is", "AeV2", "2"), "AeV").to.equal(true);
+        expect(hidden("Head goes as n2D2 and power as n3D^{5} for the same ρ", "n3D5", "5"), "n3D").to.equal(true);
+        expect(hidden("For convenience, let λ = U∞a^{2}, where a is a length", "U∞a2", "2"), "U∞a").to.equal(true);
+    });
+    it("still hidden: a relation or a bar after it, a decimal with its symbol, \"Ma\", \"nD\" (second corpus re-score)", function () {
+        expect(hidden("Urick and Searfoss found fx ^{2} = 8 X 10 and a = 500", "fx 2 =", "2"), "fx =").to.equal(true);
+        expect(hidden("an average mobility of 0.02 cm^{2}/Vs with some devices", "cm2/", "2"), "cm /Vs").to.equal(true);
+        expect(hidden("c = 1,445.5 + 4.664T - 0.0554T ^{2} + 1.307(S - 35)", "0.0554T 2", "2"), "0.0554T").to.equal(true);
+        expect(hidden("was found by Franz to be 2M^{3} , where the efficiency", "2M3", "3"), "2M").to.equal(true);
+        expect(hidden("the perfect-gas identity ρV2 = kp Ma^{2}, we can rewrite", "Ma2", "2"), "Ma").to.equal(true);
+        expect(hidden("Discharge goes as nD^{3}, which is about the same", "nD3", "3"), "nD").to.equal(true);
+    });
+});
+
+describe("cite-find: author-year, dates and glued years (review F11, scorer defect 1)", function () {
+    const AY = list([
+        "Lawrie, J. B. 1990 Surface tension driven flow in a wedge. Q. J. Mech. Appl. Maths 43, 251–273.",
+        "March, A. 2005 A paper by someone called March. J. Fluid Mech. 530, 1–10.",
+    ]);
+    it("\"(March 2005)\" is the entry of an author named March", function () {
+        const { res } = run(["as argued before (March 2005), drops break."], AY);
+        expect(adds(res)).to.deep.equal([["March 2005", [1]]]);
+    });
+    it("a date with a day stays refused: \"15 March 2005\", \"March 15, 2005\", \"Mar. 2005\"", function () {
+        const { res } = run(["(Received 15 March 2005; accepted March 15, 2005; online Mar. 2005)"], AY);
+        expect(res.add).to.deep.equal([]);
+    });
+    it("a year glued to its name: \"(Yarin2006; Thoroddsen, Etoh & Takehara2008)\"", function () {
+        const { res } = run(["drops splash (Yarin2006; Thoroddsen, Etoh & Takehara2008) at once."], JFM2);
+        expect(adds(res)).to.deep.equal([
+            ["Yarin2006", [ix(JFM2, "Yarin")]],
+            ["Thoroddsen, Etoh & Takehara2008", [ix(JFM2, "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2008")]],
+        ]);
+    });
+});
+
+describe("cite-find: object references and their targets (review F1, F7, F8, F12)", function () {
+    const SEC = [{ title: "2. Methods", pageIndex: 3, rects: [[50, 400, 200, 410]] }];
+    it("a unit after the number, and \"cross-section\" / \"test section\", are no section references", function () {
+        const targets = wvCfFindTargets([], { sections: SEC });
+        const { res } = run(["the cross-section 2 is round, a section 2 mm thick, the test section 2 of the rig;", "see section 2 for details."], JFM2, [], { targets });
+        expect(res.refs.map((r) => [r.kind, r.text, r.target && r.target.pageIndex])).to.deep.equal([["section", "section 2", 3]]);
+    });
+    it("a body line wrapped before \"Figure 3. The ...\" is no caption: the real caption is the target, the body line a reference", function () {
+        const body = page([
+            "the drop is released from a needle and its fall, as sketched in",
+            "Figure 3. The drop then hits the pool surface and spreads out on it.",
+        ]);
+        const cap = page(["Figure 3. Sketch of the set-up."]);
+        expect(wvCfPageTargets({ pageIndex: 2, chars: body })).to.deep.equal([]);
+        const targets = wvCfFindTargets([{ pageIndex: 2, chars: body }, { pageIndex: 5, chars: cap }]);
+        expect(targets.figure.get("3")).to.deep.include({ pageIndex: 5 });
+        const res = wvCfMatchPage({ pageIndex: 2, chars: body }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), [], targets);
+        expect(res.refs.map((r) => [r.kind, r.number, r.target && r.target.pageIndex])).to.deep.equal([["figure", "3", 5]]);
+    });
+    it("the match does not depend on the targets: unlinked references are `pending`, resolved later", function () {
+        const lines = ["The jet is shown in Figure 3 and the pressure follows Eq. (2) here."];
+        const bare = run(lines, JFM2).res;
+        expect(bare.refs).to.deep.equal([]);
+        expect(bare.pending.map((r) => [r.kind, r.number])).to.deep.equal([["figure", "3"], ["equation", "2"]]);
+        const targets = wvCfFindTargets([{ pageIndex: 4, chars: page(["Figure 3. Sketch.", "{m:p} = 0\t(2)"]) }]);
+        const withT = run(lines, JFM2, [], { targets }).res;
+        expect(withT.pending).to.deep.equal(bare.pending);
+        expect(withT.add).to.deep.equal(bare.add);
+        expect(wvCfResolve(bare.pending, targets)).to.deep.equal(withT.refs);
+    });
+    it("the structure data's caption and math blocks: every page's, page furniture left out (wvCfDocTargets)", function () {
+        const s = { content: [
+            { type: "paragraph", content: [{ text: "Figure 7 shows the jet." }] },
+            { type: "caption", anchor: { pageRects: [[4, 50, 300, 500, 310], [4, 50, 288, 500, 298]] }, content: [{ text: "Figure 3. Sketch of " }, { text: "the set-up." }] },
+            { type: "caption", flowClass: "excluded", anchor: { pageRects: [[6, 50, 750, 500, 760]] }, content: [{ text: "Figure 9. A running head." }] },
+            { type: "math", anchor: { pageRects: [[5, 100, 500, 400, 510], [5, 100, 480, 400, 490]] }, content: [{ text: "u = v + w (2)" }] },
+            { type: "section", content: [{ type: "caption", anchor: { pageRects: [[8, 50, 600, 500, 610]] }, content: [{ text: "Table 1. Fluid properties." }] }] },
+        ] };
+        const got = wvCfDocTargets(s).map((f: WvCfFound) => [f.kind, f.key, f.pos.pageIndex, f.pos.rects[0][1]]);
+        expect(got).to.deep.equal([["figure", "3", 4, 300], ["equation", "2", 5, 480], ["table", "1", 8, 600]]);
+        expect(wvCfDocTargets(null)).to.deep.equal([]);
+    });
+    it("joined: the structure data's number wins over a page's text (wvCfTargetsJoin)", function () {
+        const pageFound: WvCfFound[] = [{ kind: "figure", key: "3", pos: { pageIndex: 2, rects: [[50, 700, 100, 710]] } }];
+        const doc: WvCfFound[] = [{ kind: "figure", key: "3", pos: { pageIndex: 4, rects: [[50, 300, 500, 310]] } }];
+        expect(wvCfTargetsJoin([pageFound], doc).figure.get("3")).to.deep.include({ pageIndex: 4 });
+        expect(wvCfTargetsJoin([pageFound, pageFound.map((f) => ({ ...f, pos: { ...f.pos, pageIndex: 7 } }))]).figure.get("3")).to.equal(null);
+    });
+    it("the cache: a released page keeps its targets; each page read once; `ver` moves only on a change", function () {
+        const tc = new WvCfTargetCache();
+        const cap = { pageIndex: 4, chars: page(["Figure 3. Sketch of the set-up."]) };
+        const secs = () => SEC;
+        expect(tc.update([cap], 1, secs, null)).to.equal(true);
+        expect(tc.ver).to.equal(1);
+        expect(tc.targets.figure.get("3")).to.deep.include({ pageIndex: 4 });
+        expect(tc.targets.section.get("2")).to.deep.include({ pageIndex: 3 });
+        // pdf.js releases page 4: the target stays, nothing changes.
+        expect(tc.update([], 1, secs, null)).to.equal(false);
+        expect(tc.targets.figure.get("3")).to.deep.include({ pageIndex: 4 });
+        // Loaded again (a new chars array, the same text): read again, no change.
+        expect(tc.update([{ pageIndex: 4, chars: page(["Figure 3. Sketch of the set-up."]) }], 1, secs, null)).to.equal(false);
+        expect(tc.scans).to.equal(2);
+        expect(tc.ver).to.equal(1);
+        // The structure data's targets arrive: they win.
+        const doc: WvCfFound[] = [{ kind: "figure", key: "3", pos: { pageIndex: 9, rects: [[50, 300, 500, 310]] } }];
+        expect(tc.update([], 1, secs, doc)).to.equal(true);
+        expect(tc.ver).to.equal(2);
+        expect(tc.targets.figure.get("3")).to.deep.include({ pageIndex: 9 });
+    });
+    it("300 pages loaded five at a time: each read once, and fast (review F7)", function () {
+        const tc = new WvCfTargetCache();
+        const pages = Array.from({ length: 300 }, (_, k) => ({ pageIndex: k, chars: page(k % 50 === 7 ? ["Figure " + (k + 1) + ". A caption.", "and the text of the page goes on here."]
+            : ["the text of page " + k + " goes on, as in figure 3 and equation (2), here.", "and on the next line too."]) }));
+        const t0 = performance.now();
+        let changes = 0;
+        for (let k = 0; k < 300; k++) if (tc.update(pages.slice(Math.max(0, k - 4), k + 1), 1, () => [], null)) changes++;
+        const ms = performance.now() - t0;
+        expect(tc.scans).to.equal(300);
+        // The first update, then one per caption page (8, 58, ..., 258).
+        expect(changes).to.equal(7);
+        expect(tc.targets.figure.size).to.equal(6);
+        // About 5 ms measured; a regression to rescanning every loaded page each time is
+        // five times the reads, a quadratic join much more.
+        expect(ms, "ms for 300 loads").to.be.below(1500);
+    });
+});
+
+// ---------------------------------------------------------------- author-year: an OCR text layer
+
+// Medwin et al. 1992 (J. Acoust. Soc. Am. 92, 1613), a scan whose OCR layer lost spaces: in the
+// text ("Pumphreyet al.", "byMedwinandBeaky(1989)", "1.1mm.BeforeSnyder(1990)") and in the list
+// ("andProsperetti", "WorthingtonA,.M.", "Longuet-HigginMs,. S.(1990)"). The strings are the
+// paper's own, as pdf.js reads them (MJT 2026-12-05, "good test case to find more missing
+// in-text citations"; page 1614).
+describe("cite-find: author-year, an OCR text layer (Medwin et al. 1992)", function () {
+    const OCR = list([
+        "Kurgan,A. (1989). \"Underwater sound radiated by impacts and bubbles created by raindrops,\" M. S. thesis.",
+        "Lemon, D. D., Farmer, D. M., and Watts, D. R. (1984). \"Acoustic measurements of wind speed and precipitation,\"",
+        "Longuet-HigginMs,. S.(1990).\"An analytical model of sound production by raindrops,\"J. Fluid Mech. 214, 395-410.",
+        "Medwin, H., and Beaky, M. M. (1989). \"Bubble sources of the Knudsen sea noise spectrum,\"J. Acoust.Soc.Am. 83, 112.",
+        "Medwin,H., Kurgan,A., andNystuen,J.A. (1990). \"Impact and bubble sound from raindrops at normal and oblique incidences,\"",
+        "Nystuen,J. A. (1986). \"Rainfall measurements using ambient noise,\"J. Acoust. Soc. Am. 79, 972-982.",
+        "NystuenJ, .A. (1992).\"An explanation of the sound generated by light rain in the presence of wind,\" to appear.",
+        "Nystuen,J.A., Ostwald,L. H., andMedwin,H. (1992). \"The hydroacoustics of a drop impact,\"J. Acoust.Soc.Am. 92, 10.",
+        "Oguz,H. N., andProsperetti,A. (1990). \"Bubble entrainment by the impact of drops on liquid surfaces,\"J. Fluid Mech.",
+        "PruppacherH,. R., andPitter,R. L. (1971).\"A semi-empirical determination of the shape of cloud and raindrops,\"",
+        "Pumphrey,H. C., Crum,L. A., andBjorno,L. (1989). \"Underwater sound produced by individual drop impacts and rainfall,\"",
+        "ScrimgerJ,.A., Evans,D. J.,McBean,G. A., Farmer,D. M., andKerman, B. R. (1987). \"Underwater noise due to rain,\"",
+        "ScrimgerJ,.A., Evans,D. J.,andYee,W. (1989). \"Underwater noise due to rain - open ocean measurements,\"",
+        "Snyder,D. E. (1990). \"Characteristics of sound radiation from large raindrops,\" M. S. thesis.",
+        "WorthingtonA,.M. (1908).,4Study of Splashes (Longmans, Green, London).",
+    ]);
+    it("page 1614: the citations whose spaces the OCR lost, in the text or in the list", function () {
+        const lines = [
+            "smooth water surface perpendicularly(Pumphreyet",
+            "al., 1989;Kurgan, 1989;Medwin et al., 1990). The ( Longuet-Hig-",
+            "gins, 1990) theory and the splash shown by Worthington (1908).",
+            "drops of diameter greater than 1.1mm.BeforeSnyder(1990) no data",
+            "at Clinton Lake, IL (seeNystuen,1986).Diameters were found",
+            "(Medwinet al., 1990) and byMedwinandBeaky(1989), analyzebdyNystuen(1992).",
+        ];
+        const chars = page(lines);
+        // Zotero's own citation on "Kurgan, 1989" stays Zotero's.
+        const { res } = run(lines, OCR, [citation(box(chars, "Kurgan, 1989"), [OCR[0].text])]);
+        expect(adds(res)).to.deep.equal([
+            ["Pumphreyet al., 1989", [ix(OCR, "Pumphrey")]],
+            ["Medwin et al., 1990", [ix(OCR, "Medwin,H., Kurgan")]],
+            ["Longuet-Hig-gins, 1990", [ix(OCR, "Longuet")]],
+            ["Worthington (1908)", [ix(OCR, "Worthington")]],
+            ["Snyder(1990)", [ix(OCR, "Snyder")]],
+            ["Nystuen,1986", [ix(OCR, "Nystuen,J. A. (1986)")]],
+            ["Medwinet al., 1990", [ix(OCR, "Medwin,H., Kurgan")]],
+            ["MedwinandBeaky(1989)", [ix(OCR, "Medwin, H., and Beaky")]],
+            ["Nystuen(1992)", [ix(OCR, "NystuenJ")]],
+        ]);
+        // Split by the line break: two rects, the first on the upper line.
+        expect(res.add[0].rects).to.have.length(2);
+        expect(res.add[2].rects).to.have.length(2);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("a glued \"and\", a glued \"et al.\" and a run of years after it", function () {
+        const { res } = run([
+            "bubbles (Oguz and Prosperetti, 1990) as seen (e.g.,Lemonetal., 1984;Scrimgeret al., 1987, 1989)",
+            "and PruppacherandPitter ( 1971) found.",
+        ], OCR);
+        expect(adds(res)).to.deep.equal([
+            ["Oguz and Prosperetti, 1990", [ix(OCR, "Oguz")]],
+            ["Lemonetal., 1984", [ix(OCR, "Lemon")]],
+            ["Scrimgeret al., 1987", [ix(OCR, "ScrimgerJ,.A., Evans,D. J.,McBean")]],
+            ["1989", [ix(OCR, "ScrimgerJ,.A., Evans,D. J.,andYee")]],
+            ["PruppacherandPitter ( 1971)", [ix(OCR, "Pruppacher")]],
+        ]);
+    });
+    it("an entry's year right after its initial (\"Smith, A.(1990)\") adds no author \"A\"", function () {
+        const es = list(["Smith, A.(1990). A paper with no space before its year. J. Fluid Mech. 1, 1–2.", "Jones, B. (1991). Another. J. Fluid Mech. 2, 3–4."]);
+        const { res } = run(["as Smith (1990) found"], es);
+        expect(adds(res)).to.deep.equal([["Smith (1990)", [0]]]);
+    });
+    it("the words a lost space glued to a name are left out of its area (\"TheMiles(1957)\", \"deMacIntyre(1972)\")", function () {
+        const es = list([
+            "Miles, J. W., 1957: On the generation of surface waves by shear flows. J. Fluid Mech. 3, 185–204.",
+            "MacIntyre, F. 1972 Flow patterns in breaking bubbles. J. Geophys. Res. 77, 5211–5228.",
+        ]);
+        const { res } = run(["over the waves. TheMiles(1957) approach, and the experiments deMacIntyre(1972) too."], es);
+        expect(adds(res)).to.deep.equal([["Miles(1957)", [0]], ["MacIntyre(1972)", [1]]]);
+    });
+    it("a glued particle the entry itself writes stays in the area (\"[deLeeuwetal., 2000]\" for \"de Leeuw, G., ...\")", function () {
+        const es = list([
+            "de Leeuw, G., Neele, F. P. & Hill, M. 2000 Production of sea spray aerosol in the surf zone. J. Geophys. Res. 105, 29397–29409.",
+            "MacIntyre, F. 1972 Flow patterns in breaking bubbles. J. Geophys. Res. 77, 5211–5228.",
+        ]);
+        const { res } = run(["The values of column burdens [e.g.,deLeeuwetal., 2000] and deMacIntyre(1972) differ."], es);
+        expect(adds(res)).to.deep.equal([["deLeeuwetal., 2000", [0]], ["MacIntyre(1972)", [1]]]);
+    });
+    it("no split inside a real name: \"Bertrand (1990)\" is no Bert, \"McDonald (1990)\" no Donald", function () {
+        const es = list(["Bert, A. (1990). A paper. J. Fluid Mech. 1, 1–2.", "Donald, B. (1990). Another. J. Fluid Mech. 2, 3–4."]);
+        const { res } = run(["as Bertrand (1990) and McDonald (1990) showed, and DiMaggio (1990) too."], es);
+        expect(res.add).to.deep.equal([]);
+    });
+    it("the plain reading comes first: \"Holland (1990)\" is Holland, never Holl and ...", function () {
+        const es = list(["Holl, A. (1990). A paper. J. Fluid Mech. 1, 1–2.", "Holland, B. (1990). Another. J. Fluid Mech. 2, 3–4."]);
+        const { res } = run(["as Holland (1990) showed"], es);
+        expect(adds(res)).to.deep.equal([["Holland (1990)", [1]]]);
+    });
+});
+
+// ---------------------------------------------------------------- a figure link Zotero's matcher sent to a paragraph
+
+// Backhaus, Turitsyn & Ecke 2011 (Phys. Rev. Lett. 106, 104501), MJT 2026-12-05 06:43: "A
+// reference to a figure still highlights a full paragraph". Zotero 11's text matcher ('matched')
+// links every panel reference "1(d)" to a body paragraph holding the same text ("Figures
+// 1(b)–1(d)", page 2), never to Figure 1; its box is smaller than the PDF's own link on the same
+// digits, so the hover takes it. The PDF's own links point at the right figure (a point 12.84 pt
+// above the FIG. 1 caption; FIG. 3's 181 pt above, at the column's top). Coordinates are the
+// paper's (read-only dump D:/tmp/cites1205/backhaus-raw.json); the strings its own.
+describe("cite-find: a figure link Zotero's text matcher sent to a paragraph (Backhaus et al. 2011)", function () {
+    const lines = [
+        "fingers thickens and becomes unstable [see Fig. 1(d)]. For large H, as in Fig. 1",
+        "and Fig. 3, the plumes merge; Figs. 1(b)–1(d) show it.",
+    ];
+    /** The paragraph "The development of the flow ... Figures 1(b)–1(d) ..." (page index 1). */
+    const PARA = { pageIndex: 1, rects: [[325.4, 707, 560.3, 716], [315, 695, 560, 704.3], [315, 683, 560, 693.3]] };
+    /** Zotero's matched destination on a caption: its block, first line first. */
+    const CAP1 = { pageIndex: 1, rects: [[52, 482, 297, 491.2], [52, 470, 297, 479.5]] };
+    const CAP3 = { pageIndex: 2, rects: [[315, 555.5, 560, 564.7], [315, 543.5, 560, 552.7]] };
+    /** The PDF's own destinations: points. */
+    const PT1 = { pageIndex: 1, rects: [[52, 504, 52, 504]] };
+    const PT3 = { pageIndex: 2, rects: [[315, 746, 315, 746]] };
+    /** The captions' first lines, as the structure data gives them (FIG. 1 on page index 1, FIG. 3 on 2). */
+    const T1: WvCfFound = { kind: "figure", key: "1", pos: { pageIndex: 1, rects: [[51.93, 482, 92, 491.16]] } };
+    const T3: WvCfFound = { kind: "figure", key: "3", pos: { pageIndex: 2, rects: [[314.99, 555.5, 355, 564.69]] } };
+    /** The PDF's own link box: a little larger than Zotero's on the same digits. */
+    const grow = (rs: number[][]) => rs.map((r) => [r[0] - 0.2, r[1] - 0.4, r[2] + 0.2, r[3] + 0.6]);
+    function matchedOvs(chars: WvCfChar[]): WvCfOverlay[] {
+        return [
+            link(box(chars, "Fig. 1(d)", "1(d)"), PARA, "matched"),
+            link(box(chars, "as in Fig. 1", "1"), CAP1, "matched"),
+            link(box(chars, "Fig. 3", "3"), CAP3, "matched"),
+            link(box(chars, "Figs. 1(b)", "1(b)"), PARA, "matched"),
+            // The list's second number: Zotero's link covers all of it.
+            link(box(chars, "1(b)–1(d)", "1(d)"), PARA, "matched"),
+        ];
+    }
+    function ownOvs(chars: WvCfChar[]): WvCfOverlay[] {
+        return [
+            link(grow(box(chars, "Fig. 1(d)", "1(d)")), PT1),
+            link(grow(box(chars, "as in Fig. 1", "1")), PT1),
+            link(grow(box(chars, "Fig. 3", "3")), PT3),
+            link(grow(box(chars, "Figs. 1(b)", "1(b)")), PT1),
+            link(grow(box(chars, "1(b)–1(d)", "1(d)")), PT1),
+        ];
+    }
+    const doc = () => wvCfPrepare(JFM2, wvCfStyle(JFM2));
+
+    it("every figure reference with a matched link on its number is listed with both links (`relink`)", function () {
+        const chars = page(lines);
+        const res = wvCfMatchPage({ pageIndex: 2, chars }, doc(), matchedOvs(chars).concat(ownOvs(chars)));
+        expect(res.relink.map((r) => [r.text, r.matched && r.matched.index, r.own && r.own.index])).to.deep.equal([
+            ["Fig. 1(d)", 0, 5], ["Fig. 1", 1, 6], ["Fig. 3", 2, 7], ["Figs. 1(b)", 3, 8], ["1(d)", 4, 9],
+        ]);
+        expect(res.relink[0].matched!.dest).to.deep.equal(PARA);
+    });
+    it("a matched link to a paragraph gives way to the PDF's own link, stretched over the whole reference; a matched caption stays", function () {
+        const chars = page(lines);
+        const res = wvCfMatchPage({ pageIndex: 2, chars }, doc(), matchedOvs(chars).concat(ownOvs(chars)));
+        const pick = wvCfPickLinks(res.relink, wvCfTargetsJoin([], [T1, T3]));
+        // "Fig. 1(d)" and both numbers of "Figs. 1(b)–1(d)": Zotero's link hidden. "Fig. 1" and
+        // "Fig. 3" keep Zotero's link to their caption (FIG. 3's own point is 181 pt above it).
+        expect(pick.hide).to.deep.equal([0, 3, 4]);
+        expect(pick.stretch.map((r) => [r.text, r.linkIndex, r.target && r.target.pageIndex])).to.deep.equal([
+            ["Fig. 1(d)", 5, 1], ["Figs. 1(b)", 8, 1], ["1(d)", 9, 1],
+        ]);
+        expect(pick.stretch[0].rects).to.deep.equal(box(chars, "Fig. 1(d)"));
+        expect(pick.link).to.deep.equal([]);
+    });
+    it("no PDF link on the number: a link to the caption in place of Zotero's", function () {
+        const chars = page(lines);
+        const res = wvCfMatchPage({ pageIndex: 2, chars }, doc(), matchedOvs(chars));
+        const pick = wvCfPickLinks(res.relink, wvCfTargetsJoin([], [T1, T3]));
+        expect(pick.hide).to.deep.equal([0, 3, 4]);
+        expect(pick.stretch).to.deep.equal([]);
+        expect(pick.link.map((r) => [r.text, r.target])).to.deep.equal([
+            ["Fig. 1(d)", T1.pos], ["Figs. 1(b)", T1.pos], ["1(d)", T1.pos],
+        ]);
+    });
+    it("no caption known, or two of one number: Zotero's links stay (no hide without proof)", function () {
+        const chars = page(lines);
+        const res = wvCfMatchPage({ pageIndex: 2, chars }, doc(), matchedOvs(chars).concat(ownOvs(chars)));
+        const none = wvCfPickLinks(res.relink, wvCfTargetsJoin([], []));
+        expect([none.hide, none.stretch, none.link]).to.deep.equal([[], [], []]);
+        expect([wvCfPickLinks(res.relink, null).hide, wvCfPickLinks(res.relink, undefined).hide]).to.deep.equal([[], []]);
+        const twice = wvCfPickLinks(res.relink, wvCfTargetsJoin([], [T1, { ...T1, pos: { pageIndex: 3, rects: [[52, 600, 92, 610]] } }, T3]));
+        expect(twice.hide).to.deep.equal([]);
+    });
+    // Review of cites1205 (2026-12-05): the reader's preview net read every matched link's
+    // destination again with a regex -- the ones judged here with proof too -- and a caption line
+    // it did not know made a right link "missed". The links proven on their caption are named, and
+    // cite-zones marks them for the net (`_wvCzOnCaption`).
+    it("the matched links found on their caption are named (`onCaption`): the preview net trusts them", function () {
+        const chars = page(lines);
+        const res = wvCfMatchPage({ pageIndex: 2, chars }, doc(), matchedOvs(chars).concat(ownOvs(chars)));
+        expect(wvCfPickLinks(res.relink, wvCfTargetsJoin([], [T1, T3])).onCaption).to.deep.equal([1, 2]);
+        // No caption known: kept, but nothing proven.
+        expect(wvCfPickLinks(res.relink, wvCfTargetsJoin([], [])).onCaption).to.deep.equal([]);
+        expect(wvCfPickLinks(res.relink, null).onCaption).to.deep.equal([]);
+    });
+    // Review of cites1205 at f6697dd4 (2026-12-05): a destination counted as on its caption when
+    // ANY of its boxes crossed it, while the preview (Zotero's, and the net) reads its first box:
+    // a block that starts on the body line above the caption showed that body line, trusted.
+    it("a matched destination is on its caption by its first box, the one the preview shows", function () {
+        const chars = page(lines);
+        // "as in Fig. 1": Zotero's block starts on a body line above FIG. 1's caption, then the caption.
+        const ABOVE = { pageIndex: 1, rects: [[52, 500, 297, 509.2], CAP1.rects[0]] };
+        const ovs = matchedOvs(chars);
+        ovs[1] = link(box(chars, "as in Fig. 1", "1"), ABOVE, "matched");
+        const res = wvCfMatchPage({ pageIndex: 2, chars }, doc(), ovs);
+        const pick = wvCfPickLinks(res.relink, wvCfTargetsJoin([], [T1, T3]));
+        expect(pick.onCaption).to.deep.equal([2]);
+        expect(pick.hide).to.deep.equal([0, 1, 3, 4]);
+        expect(pick.link.map((r) => r.text)).to.deep.equal(["Fig. 1(d)", "Fig. 1", "Figs. 1(b)", "1(d)"]);
+    });
+    it("one matched link over two numbers, right for one of them: kept (corpus, \"fig. 114\")", function () {
+        const chars = page(["as the data of Figs. 1 and 3 show, and Fig. 1(d) too."]);
+        // Zotero's one box over "1 and 3", to FIG. 3's caption; "Fig. 1(d)" to the paragraph.
+        const ovs = [link(box(chars, "Figs. 1 and 3", "1 and 3"), CAP3, "matched"), link(box(chars, "Fig. 1(d)", "1(d)"), PARA, "matched")];
+        const res = wvCfMatchPage({ pageIndex: 2, chars }, doc(), ovs);
+        expect(res.relink.map((r) => [r.text, r.matched && r.matched.index])).to.deep.equal([["Figs. 1", 0], ["3", 0], ["Fig. 1(d)", 1]]);
+        const pick = wvCfPickLinks(res.relink, wvCfTargetsJoin([], [T1, T3]));
+        expect(pick.hide).to.deep.equal([1]);
+        expect(pick.link.map((r) => r.text)).to.deep.equal(["Fig. 1(d)"]);
+    });
+    it("only figures and tables; equations and sections keep Zotero's link, and the PDF's own links alone change nothing", function () {
+        const chars = page(["the pressure follows Eq. (2), see Sec. 3 and Table 2 there."]);
+        const BODY = { pageIndex: 1, rects: [[315, 600, 560, 610]] };
+        const ovs = [
+            link(box(chars, "Eq. (2)", "2"), BODY, "matched"),
+            link(box(chars, "Sec. 3", "3"), BODY, "matched"),
+            link(box(chars, "Table 2", "2"), BODY, "matched"),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 2, chars }, doc(), ovs);
+        expect(res.relink.map((r) => [r.kind, r.text])).to.deep.equal([["table", "Table 2"]]);
+        const TT: WvCfFound = { kind: "table", key: "2", pos: { pageIndex: 3, rects: [[50, 700, 120, 710]] } };
+        const pick = wvCfPickLinks(res.relink, wvCfTargetsJoin([], [TT]));
+        expect(pick.hide).to.deep.equal([2]);
+        expect(pick.link.map((r) => [r.text, r.target])).to.deep.equal([["Table 2", TT.pos]]);
+        // Case 7's links ('annotation' only): nothing to relink.
+        const c7 = page(["as seen in Figure 4(a), the sheet breaks"]);
+        expect(wvCfMatchPage({ pageIndex: 6, chars: c7 }, doc(), [link(box(c7, "Figure 4(a)", "4"), PT1)]).relink).to.deep.equal([]);
+    });
+    it("what the match lists does not depend on the targets", function () {
+        const chars = page(lines);
+        const ovs = matchedOvs(chars).concat(ownOvs(chars));
+        const a = wvCfMatchPage({ pageIndex: 2, chars }, doc(), ovs);
+        const b = wvCfMatchPage({ pageIndex: 2, chars }, doc(), ovs, wvCfTargetsJoin([], [T1, T3]));
+        expect(b.relink).to.deep.equal(a.relink);
+    });
+});
+
+describe("ref-dest: what a link's text names, and a caption's start (preview safety net)", function () {
+    it("wvObjRefAt: the figure or table a link's spot names, with the text before it", function () {
+        expect(wvObjRefAt("unstable [see Fig. ", "1(d)")).to.deep.equal({ kind: "figure", n: "1" });
+        expect(wvObjRefAt("unstable [see ", "Fig. 1(d)")).to.deep.equal({ kind: "figure", n: "1" });
+        expect(wvObjRefAt("thickness h. Figures 1(b)–", "1(d)")).to.deep.equal({ kind: "figure", n: "1" });
+        expect(wvObjRefAt("as the data of Figs. 2(a) and ", "3")).to.deep.equal({ kind: "figure", n: "3" });
+        expect(wvObjRefAt("as listed in ", "Table 2")).to.deep.equal({ kind: "table", n: "2" });
+        expect(wvObjRefAt("in TABLE ", "4")).to.deep.equal({ kind: "table", n: "4" });
+        expect(wvObjRefAt("as in figure ", "12b")).to.deep.equal({ kind: "figure", n: "12" });
+        // Not a figure's: a citation, an equation, a section, a number in prose.
+        expect(wvObjRefAt("see Ref. ", "12")).to.equal(null);
+        expect(wvObjRefAt("follows Eq. ", "(3)")).to.equal(null);
+        expect(wvObjRefAt("in Sec. ", "3")).to.equal(null);
+        expect(wvObjRefAt("a configuration ", "3")).to.equal(null);
+        expect(wvObjRefAt("", "")).to.equal(null);
+    });
+    it("wvIsCaptionStart: a line that starts the caption of that figure or table", function () {
+        expect(wvIsCaptionStart("FIG. 1. (a) Schematic illustration of the Hele-Shaw cell", "figure", "1")).to.equal(true);
+        expect(wvIsCaptionStart("FIG. 3 (color online). Nu vs Ra.", "figure", "3")).to.equal(true);
+        expect(wvIsCaptionStart("Figure 1: A drop", "figure", "1")).to.equal(true);
+        expect(wvIsCaptionStart("  Fig. 2. Sketch", "figure", "2")).to.equal(true);
+        expect(wvIsCaptionStart("Table 2. Fluid properties", "table", "2")).to.equal(true);
+        expect(wvIsCaptionStart("TABLE 2 Fluid properties", "table", "2")).to.equal(true);
+        expect(wvIsCaptionStart("FIG. 10. Another", "figure", "1")).to.equal(false);
+        expect(wvIsCaptionStart("FIG. 1. (a) Schematic", "table", "1")).to.equal(false);
+        expect(wvIsCaptionStart("The development of the flow and mixture concentration is visualized", "figure", "1")).to.equal(false);
+        expect(wvIsCaptionStart("Figure 1(b)–1(d) show the fingers", "figure", "1")).to.equal(false);
+        expect(wvIsCaptionStart("", "figure", "1")).to.equal(false);
+    });
+    // Review of cites1205 (2026-12-05): the net runs on every 'matched' hover, and a caption it
+    // does not recognise turns a right link into "missed" (its tint lost, or the PDF's own point
+    // link shown instead). Caption first lines of the 325-paper corpus (relink-corpus2), each a
+    // real one: Nature's "Fig. 1 a, ...", Springer's "Fig. 1 a Experimental ...", a dash after
+    // the number, a middle dot, panels glued to the number, letter-spaced words, and the
+    // supplementary series -- only against a reference of the same series.
+    it("wvIsCaptionStart: the caption lines of the corpus the first rule missed", function () {
+        expect(wvIsCaptionStart("Table 1—Descriptive Statistics", "table", "1")).to.equal(true);
+        expect(wvIsCaptionStart("Fig. 1 a, Phase diagram for an aqueous solution of NaN03 (refs 20, 24) with axes", "figure", "1")).to.equal(true);
+        expect(wvIsCaptionStart("Fig. 1 a Experimental set-up", "figure", "1")).to.equal(true);
+        expect(wvIsCaptionStart("Fig. 5a-d. The splash evolution (pictures of different events at different times", "figure", "5")).to.equal(true);
+        expect(wvIsCaptionStart("Fig. 2—a, x 0 = 1-2; b, x 0= 1-0;", "figure", "2")).to.equal(true);
+        expect(wvIsCaptionStart("FIG. 3·", "figure", "3")).to.equal(true);
+        expect(wvIsCaptionStart("Figure 22 a. écoulement en masse ; b. écoulement en tunnel", "figure", "22")).to.equal(true);
+        expect(wvIsCaptionStart("T a b l e 7 . C o m p a r i s o n", "table", "7")).to.equal(true);
+        expect(wvIsCaptionStart("Supplementary Figure 1. Sketch of the set-up", "figure", "1", "S")).to.equal(true);
+        expect(wvIsCaptionStart("Extended Data Fig. 1 | Phase diagram", "figure", "1", "ED")).to.equal(true);
+        expect(wvIsCaptionStart("Supplementary Table 2. Fluid properties", "table", "2", "S")).to.equal(true);
+        // Still not a caption: a body line on the same words, a range, another number, another series.
+        expect(wvIsCaptionStart("Figure 4 shows the evolution", "figure", "4")).to.equal(false);
+        expect(wvIsCaptionStart("Figure 1 a and b show the drop", "figure", "1")).to.equal(false);
+        expect(wvIsCaptionStart("Figure 1–3 show the fingers", "figure", "1")).to.equal(false);
+        expect(wvIsCaptionStart("Fig. 1-2 compare", "figure", "1")).to.equal(false);
+        expect(wvIsCaptionStart("Fig. 12 a, Phase diagram", "figure", "1")).to.equal(false);
+        expect(wvIsCaptionStart("Supplementary Figure 1. Sketch", "figure", "1")).to.equal(false);
+        expect(wvIsCaptionStart("Extended Data Fig. 1 | Phase diagram", "figure", "1", "S")).to.equal(false);
+        expect(wvIsCaptionStart("Fig. 1. Sketch", "figure", "1", "S")).to.equal(false);
+    });
+    // Review of cites1205 at f6697dd4 (2026-12-05): the panel rule took body lines that open on
+    // "Figure N" with panel letters for captions -- a comma after any panel letter, a dash or a
+    // parenthesis after a panel ("a-c shows": the range's hyphen read as a caption's dash) -- so
+    // the net trusted a Zotero link landing on such a paragraph: Backhaus again, for every paper
+    // that cites panels. After a panel a comma counts only before a capital (Nature's "a, Phase"),
+    // and the dash and "(" only right after the number.
+    it("wvIsCaptionStart: a body line that opens on a figure's panel letters is no caption", function () {
+        const body: Array<[string, string]> = [
+            ["Figure 1a, b shows the evolution", "1"],
+            ["Figure 1a, b and c show the", "1"],
+            ["Fig. 1 a, b show that", "1"],
+            ["Fig. 2a, the drop", "2"],
+            ["Figure 3 a, b and c", "3"],
+            ["Fig. 1 b, c, d show", "1"],
+            ["Fig. 1 a, c (top)", "1"],
+            ["Figure 1 a-c shows", "1"],
+        ];
+        for (const [t, n] of body) expect(wvIsCaptionStart(t, "figure", n), t).to.equal(false);
+        const captions: Array<[string, "figure" | "table", string, ("S" | "ED")?]> = [
+            ["Table 1—Descriptive Statistics", "table", "1"],
+            ["Fig. 1 a, Phase diagram", "figure", "1"],
+            ["Fig. 1 a Experimental set-up", "figure", "1"],
+            ["Fig. 5a-d. The splash evolution", "figure", "5"],
+            ["Fig. 2—a, x 0 = 1-2; b", "figure", "2"],
+            ["FIG. 3·", "figure", "3"],
+            ["Figure 22 a. écoulement en masse", "figure", "22"],
+            ["T a b l e 7 . C o m p a r i s o n", "table", "7"],
+            ["Supplementary Figure 1. Sketch", "figure", "1", "S"],
+            ["Extended Data Fig. 1 | Setup", "figure", "1", "ED"],
+            ["Supplementary Table 2. Values", "table", "2", "S"],
+            ["SUPPLEMENTARY FIGURE 1. x", "figure", "1", "S"],
+            ["Fig.1", "figure", "1"],
+            ["Fig.1 Sketch", "figure", "1"],
+            ["Fig.1. Sketch", "figure", "1"],
+            ["FIGURE 1", "figure", "1"],
+            ["Fig. 1:", "figure", "1"],
+            ["Fig. 1 | a, Phase", "figure", "1"],
+            ["Fig. 1 (a) Phase", "figure", "1"],
+            ["FIG. 3 (color online). Nu vs Ra.", "figure", "3"],
+            ["Figure 1 – Sketch", "figure", "1"],
+            ["Fig. 1 —", "figure", "1"],
+            ["F I G U R E 3 . Sketch", "figure", "3"],
+        ];
+        for (const [t, k, n, s] of captions) expect(wvIsCaptionStart(t, k, n, s), t).to.equal(true);
+    });
+    // Review of cites1205 at 2b429c92 (2026-12-05, probe2): a "(" right after the number let any
+    // aside through ("Figure 2 (a) shows the evolution"), and the comma before a capital after a
+    // panel let a Nature body line through when the capital opens another reference ("Fig. 1b,
+    // Extended Data Fig. 3 and"). The aside now ends with what ends a caption's number (a stop or
+    // a capital; a longer one the line's end, as Annual Reviews' "(Figure appears on preceding
+    // page)"), the capital names no other figure, table, movie, section or equation; and a
+    // panel then an em or en dash before a capital is a caption ("Fig. 2 a — Phase diagram").
+    it("wvIsCaptionStart: an aside or a list naming another reference after the number is no caption", function () {
+        const body: Array<[string, "figure" | "table", string]> = [
+            ["Figure 2 (a) shows the evolution of the radius", "figure", "2"],
+            ["Fig. 2 (b) and (c) show that", "figure", "2"],
+            ["Figure 3 (top) shows the", "figure", "3"],
+            ["Table 1 (a) lists", "table", "1"],
+            ["Fig. 1b, Extended Data Fig. 3 and", "figure", "1"],
+            ["Fig. 2a, Supplementary Movie 1)", "figure", "2"],
+            ["Fig. 3a, Table 1 and", "figure", "3"],
+            ["Fig. 1 a, Fig. 2 b", "figure", "1"],
+            ["Fig. 1 a–c show", "figure", "1"],
+            ["Table2 ( Robinson et al.,2000 ). In our implementation", "table", "2"],
+            ["Figure 5 (c)). They investigated", "figure", "5"],
+        ];
+        for (const [t, k, n] of body) expect(wvIsCaptionStart(t, k, n), t).to.equal(false);
+        const captions: Array<[string, "figure" | "table", string]> = [
+            ["Fig. 1 (a) Phase", "figure", "1"],
+            ["Fig. 1 (a) Schematic", "figure", "1"],
+            ["FIG. 2 (color online). Nu vs Ra", "figure", "2"],
+            ["Fig. 1 (a)", "figure", "1"],
+            ["Figure 22 (Figure appears on preceding page)", "figure", "22"],
+            ["Fig. 1 a, Phase diagram", "figure", "1"],
+            ["Fig. 1 | a, Phase", "figure", "1"],
+            ["Fig. 2 a — Phase diagram", "figure", "2"],
+            ["Fig. 2a – Phase diagram", "figure", "2"],
+        ];
+        for (const [t, k, n] of captions) expect(wvIsCaptionStart(t, k, n), t).to.equal(true);
+    });
+    // Review of cites1205 at 0c90c114 (2026-12-05, probe3): a panel's em / en dash took any capital
+    // ("Fig. 2a—Supplementary Fig. 4 shows"); a "(" after an aside let a second aside through to a
+    // verb ("Figure 2 (a) (b) show the"), while an aside range before a capital, RSC's "Fig. 3
+    // (a)–(c) SEM images", was lost; and the list of other references missed "SI Appendix", "Supp.",
+    // "ED", "Methods", "Appendix", "Equation", "Chapter".
+    it("wvIsCaptionStart: a dash, a second aside or an abbreviated reference after a panel is no caption", function () {
+        const body: Array<[string, "figure" | "table", string]> = [
+            ["Fig. 2a—Supplementary Fig. 4 shows", "figure", "2"],
+            ["Fig. 1 a–Fig. 1 c show", "figure", "1"],
+            ["Figure 2 (a) (b) show the", "figure", "2"],
+            ["Fig. 2 (a) (Supplementary Movie 1) shows", "figure", "2"],
+            ["Fig. 4 (a)–(c) show that", "figure", "4"],
+            ["Fig. 2a, SI Appendix, Fig. S3", "figure", "2"],
+            ["Fig. 1b, Equation 3 gives", "figure", "1"],
+            ["Fig. 3c, Appendix B) and", "figure", "3"],
+            ["Fig. 2a, Supp. Fig. 1 and", "figure", "2"],
+            ["Fig. 2a, ED Fig. 3", "figure", "2"],
+            ["Fig. 1d, Methods).", "figure", "1"],
+            ["Fig. 2a, Chapter 3", "figure", "2"],
+        ];
+        for (const [t, k, n] of body) expect(wvIsCaptionStart(t, k, n), t).to.equal(false);
+        const captions: Array<[string, "figure" | "table", string]> = [
+            ["Fig. 3 (a)–(c) SEM images of the surface", "figure", "3"],
+            ["FIG. 3 (Color online) (a) Sketch", "figure", "3"],
+            ["FIG. 2 (color online). Nu", "figure", "2"],
+            ["Fig. 1 (a) Phase", "figure", "1"],
+            ["Fig. 2 a — Phase diagram", "figure", "2"],
+            ["Fig. 1 a, Phase diagram", "figure", "1"],
+        ];
+        for (const [t, k, n] of captions) expect(wvIsCaptionStart(t, k, n), t).to.equal(true);
+    });
+    // Review of cites1205 at 2d867ef1 (2026-12-05, probe4): two or more asides that end the line
+    // were no caption ("Fig. 1 (a) (b)"; a single one was); "Equation", "Chapter", "Methods" and
+    // "Appendix" blocked a Nature panel's title ("a, Equation of state of water"), where they name
+    // another reference only before its number ("Equation 3", "Appendix B", "Methods)"); and a
+    // capital after an aside, or after a dash right after the number, skipped the other-reference
+    // check ("Fig. 2 (a) Supplementary Movie 1 shows", "Fig. 2—Supplementary Fig. 4 shows").
+    it("wvIsCaptionStart: asides that end the line, a panel title on Equation or Chapter, another reference after an aside or a dash", function () {
+        const captions: Array<[string, "figure" | "table", string]> = [
+            ["FIG. 3 (Color online) (a)", "figure", "3"],
+            ["Fig. 1 (a) (b)", "figure", "1"],
+            ["Fig. 2 a, Equation of state of water", "figure", "2"],
+            ["Fig. 2 a, Equation-of-state measurements", "figure", "2"],
+            ["Fig. 4 a — Chapter overview", "figure", "4"],
+            ["Fig. 1 a, Methods of preparation", "figure", "1"],
+            ["Fig. 2 (a) Snapshots", "figure", "2"],
+            ["Table 1—Descriptive statistics", "table", "1"],
+            ["Figure 1—figure supplement 1.", "figure", "1"],
+            ["Table 3 (continued)", "table", "3"],
+            // A dash's title may open on such a word: only a reference's shape (a number after
+            // it) is another reference (corpus, relink-count3 at the first fix of this round).
+            ["Figure 5 - Figures de Chladni observées aux fréquences : 46 Hz", "figure", "5"],
+            ["Table 2 — Supplementary data of the runs", "table", "2"],
+            // The same after an aside (review of cites1205 at a70294ac).
+            ["FIG. 4 (a) Sections of the jet", "figure", "4"],
+            ["Fig. 2 (a) Extended view of the neck", "figure", "2"],
+        ];
+        for (const [t, k, n] of captions) expect(wvIsCaptionStart(t, k, n), t).to.equal(true);
+        const body: Array<[string, "figure" | "table", string]> = [
+            ["Fig. 2 — Extended Data Fig. 3 shows", "figure", "2"],
+            ["Fig. 2—Movie S1 shows", "figure", "2"],
+            ["Fig. 2 (a) Supplementary Movie 1 shows", "figure", "2"],
+            ["Fig. 2—Supplementary Fig. 4 shows", "figure", "2"],
+            ["Fig. 2 – Fig. 3 show", "figure", "2"],
+            ["Fig. 3 (a) (b) Extended Data Fig. 2", "figure", "3"],
+            ["Fig. 2a, Equation (4) gives", "figure", "2"],
+            ["Fig. 1d, Methods; and", "figure", "1"],
+            ["Fig. 3c, Appendix 2 and", "figure", "3"],
+            ["Fig. 2a, Chapters 3 and 4", "figure", "2"],
+        ];
+        for (const [t, k, n] of body) expect(wvIsCaptionStart(t, k, n), t).to.equal(false);
+    });
+    // Review of cites1205 at 2d867ef1 (2026-12-05, redos.mts): the repeated asides' optional dash
+    // left each space between two asides to either of two `\s*`, so a line of k asides ending in no
+    // stop was tried 2^k ways (one space) or 3^k (two): 6.9 s for 18 asides, on the main thread.
+    it("wvIsCaptionStart: a long run of asides ending in a small letter is read at once", function () {
+        for (const sep of [" ", "  ", "   ", " – ", "–", " -  "]) {
+            const t = "Fig. 1 " + Array.from({ length: 30 }, () => "(a)").join(sep) + " show";
+            const t0 = performance.now();
+            const r = wvIsCaptionStart(t, "figure", "1");
+            const ms = performance.now() - t0;
+            expect(r, t).to.equal(false);
+            // Linear: well under 1 ms measured; exponential was 3^30 tries for the two spaces.
+            expect(ms, "ms for " + JSON.stringify(sep)).to.be.below(200);
+        }
+    });
+    it("wvObjRefAt: a supplementary or Extended Data figure / table is its own series", function () {
+        expect(wvObjRefAt("as shown in Supplementary ", "Fig. 1")).to.deep.equal({ kind: "figure", n: "1", series: "S" });
+        expect(wvObjRefAt("(Supplementary Fig. ", "3b)")).to.deep.equal({ kind: "figure", n: "3", series: "S" });
+        expect(wvObjRefAt("see Extended Data ", "Fig. 2")).to.deep.equal({ kind: "figure", n: "2", series: "ED" });
+        expect(wvObjRefAt("listed in Supplementary Table ", "1")).to.deep.equal({ kind: "table", n: "1", series: "S" });
+        expect(wvObjRefAt("in Supplemental Figs. 2 and ", "4")).to.deep.equal({ kind: "figure", n: "4", series: "S" });
+        // The main series: no `series`, as before.
+        expect(wvObjRefAt("unstable [see Fig. ", "1(d)")).to.deep.equal({ kind: "figure", n: "1" });
+        expect(wvObjRefAt("the supplementary data and Fig. ", "2")).to.deep.equal({ kind: "figure", n: "2" });
+    });
+});
+
+// ---------------------------------------------------------------- supplementary and Extended Data figures
+
+// Review of cites1205 (2026-12-05): "Supplementary Fig. 1", "Extended Data Fig. 2", "Supplementary
+// Table 1" were read as the main Figure 1 / Figure 2 / Table 1 (nothing looked at the words
+// before), and the captions "Supplementary Figure 1." / "Extended Data Fig. 1 |" (anchored at a
+// line's start) were never targets. So Zotero's RIGHT matched link on such a reference was hidden,
+// and the reference sent to the main figure's caption -- 14 such links added over the 325-paper
+// corpus (a Nature Communications paper: "(Supplementary Fig. 5a" -> "Fig. 5 | Apical domain").
+describe("cite-find: a supplementary or Extended Data figure is its own series", function () {
+    const lines = [
+        "the hinge cells (Supplementary Fig. 1a) and the plate (Fig. 1b) differ; see",
+        "Extended Data Fig. 2 and Supplementary Table 1 for the rest.",
+    ];
+    const doc = () => wvCfPrepare(JFM2, wvCfStyle(JFM2));
+    const MAIN1: WvCfFound = { kind: "figure", key: "1", pos: { pageIndex: 3, rects: [[52, 482, 92, 491]] } };
+    const MAIN2: WvCfFound = { kind: "figure", key: "2", pos: { pageIndex: 4, rects: [[52, 482, 92, 491]] } };
+    const MAINT1: WvCfFound = { kind: "table", key: "1", pos: { pageIndex: 5, rects: [[52, 700, 92, 710]] } };
+    const SUPP1: WvCfFound = { kind: "figure", key: "S:1", pos: { pageIndex: 9, rects: [[52, 482, 92, 491]] } };
+    const ED2: WvCfFound = { kind: "figure", key: "ED:2", pos: { pageIndex: 10, rects: [[52, 482, 92, 491]] } };
+    const SUPPT1: WvCfFound = { kind: "table", key: "S:1", pos: { pageIndex: 11, rects: [[52, 700, 92, 710]] } };
+
+    it("each reference carries its series; the main one none", function () {
+        const res = wvCfMatchPage({ pageIndex: 1, chars: page(lines) }, doc(), []);
+        expect(res.pending.map((r) => [r.text, r.kind, r.number, r.series])).to.deep.equal([
+            ["Fig. 1a", "figure", "1", "S"], ["Fig. 1b", "figure", "1", undefined], ["Fig. 2", "figure", "2", "ED"], ["Table 1", "table", "1", "S"],
+        ]);
+    });
+    it("an unlinked reference goes to its own series' caption, never the main figure's", function () {
+        const res = wvCfMatchPage({ pageIndex: 1, chars: page(lines) }, doc(), []);
+        const onlyMain = wvCfResolve(res.pending, wvCfTargetsJoin([], [MAIN1, MAIN2, MAINT1]));
+        expect(onlyMain.map((r) => [r.text, r.target])).to.deep.equal([["Fig. 1b", MAIN1.pos]]);
+        const all = wvCfResolve(res.pending, wvCfTargetsJoin([], [MAIN1, MAIN2, MAINT1, SUPP1, ED2, SUPPT1]));
+        expect(all.map((r) => [r.text, r.target])).to.deep.equal([
+            ["Fig. 1a", SUPP1.pos], ["Fig. 1b", MAIN1.pos], ["Fig. 2", ED2.pos], ["Table 1", SUPPT1.pos],
+        ]);
+    });
+    it("Zotero's matched link on a supplementary reference is never judged against the main caption", function () {
+        const chars = page(lines);
+        const SCAP = { pageIndex: 9, rects: [[52, 482, 297, 491]] };
+        const ovs = [
+            link(box(chars, "Supplementary Fig. 1a", "1a"), SCAP, "matched"),
+            link(box(chars, "Extended Data Fig. 2", "2"), { pageIndex: 10, rects: [[52, 482, 297, 491]] }, "matched"),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), ovs);
+        expect(res.relink.map((r) => [r.text, r.series])).to.deep.equal([["Fig. 1a", "S"], ["Fig. 2", "ED"]]);
+        // Only the main captions known: no proof against the links -- kept (rule d).
+        const main = wvCfPickLinks(res.relink, wvCfTargetsJoin([], [MAIN1, MAIN2]));
+        expect([main.hide, main.stretch, main.link]).to.deep.equal([[], [], []]);
+        // Their own captions known: on them (rule a).
+        const own = wvCfPickLinks(res.relink, wvCfTargetsJoin([], [MAIN1, MAIN2, SUPP1, ED2]));
+        expect(own.hide).to.deep.equal([]);
+        expect(own.onCaption).to.deep.equal([0, 1]);
+    });
+    it("a supplementary caption is a target of its own series, never the main number's, and no reference itself", function () {
+        const cap = page([
+            "Supplementary Figure 1. Sketch of the set-up and the drop.",
+            "Extended Data Fig. 2 | Phase diagram of the solution.",
+            "Supplementary Table 1. Fluid properties.",
+            "Figure 3. A main figure.",
+        ]);
+        const found = wvCfPageTargets({ pageIndex: 9, chars: cap });
+        expect(found.map((f) => [f.kind, f.key])).to.deep.equal([["figure", "S:1"], ["figure", "ED:2"], ["table", "S:1"], ["figure", "3"]]);
+        // The caption's own words are no reference to it.
+        const res = wvCfMatchPage({ pageIndex: 9, chars: cap }, doc(), []);
+        expect(res.pending.concat(res.refs).map((r) => r.text)).to.deep.equal([]);
+        // The structure data's caption blocks, the same.
+        const node = (text: string, y: number) => ({ type: "caption", anchor: { pageRects: [[9, 52, y, 297, y + 9]] }, content: [{ text }] });
+        const doc2 = wvCfDocTargets({ content: [node("Supplementary Figure 1. Sketch", 700), node("Extended Data Fig. 2 | Phase", 600), node("Supplementary Table 1. Fluid", 500), node("FIG. 3. Main", 400)] });
+        expect(doc2.map((f) => [f.kind, f.key])).to.deep.equal([["figure", "S:1"], ["figure", "ED:2"], ["table", "S:1"], ["figure", "3"]]);
+        const viaOpts = wvCfFindTargets([], { captions: [{ text: "Extended Data Fig. 2 | Phase", pageIndex: 10, rects: [[52, 482, 297, 491]] }] });
+        expect([viaOpts.figure.has("2"), viaOpts.figure.has("ED:2")]).to.deep.equal([false, true]);
+    });
+});

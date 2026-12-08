@@ -3,7 +3,7 @@
 // The item pane's detailed count -- Weavero's card under "N items in this view", and
 // under "N items selected" in the batch-edit prompt (filter.ts
 // _wvWireItemCountBreakdown) -- follows its option at once. MJT 2026-11-19: unticking
-// Settings > Sort & Filters > "Detailed item count" (weavero.itemCountBreakdown) left
+// Settings > Sort and Filters > "Detailed item count" (weavero.itemCountBreakdown) left
 // the card in place until the next redraw: the card is drawn only when Zotero renders
 // the message, and no pref observer watched the option (fix: prefs-observers.ts ->
 // _wvCountMessageRedraw). Each case flips the pref and does nothing else.
@@ -77,7 +77,7 @@ describe("Weavero — the detailed item count follows its option", function () {
         });
     });
 
-    it("the Sort & Filters master too: off, the card goes; on, it comes back", async function () {
+    it("the Sort and Filters master too: off, the card goes; on, it comes back", async function () {
         await wvT.withPref(PREF, true, async () => {
             await wvT.withPref(MASTER, true, async () => {
                 await nothingSelected();

@@ -32,8 +32,9 @@ paths:
   `test/drag-overlay-locks.spec.js`. The same in an observer's callback
   that keeps boxes on pdf.js's pages: it runs on every style change pdf.js
   makes while rendering, and a read-write loop over a book's 54 pages made
-  one 117 ms frame per scroll through its references (refs.ts
-  `refsPlaceBoxes`, 2026-11-20).
+  one 117 ms frame per scroll through its references (the placement is
+  lib/dom.ts `wvPlaceOnPages`, called from refs.ts `refsPlaceSoon`; guard
+  `test/lib-helpers.spec.js`).
 - A walk that picks "the box at an edge" by `getBoundingClientRect` skips
   XUL popups (`menupopup`, `panel`, `tooltip`) with their `popupset`, and
   boxes out of the scroller's flow, as Gecko's own scroll anchoring does
@@ -94,6 +95,20 @@ paths:
   chrome-only `draggableregionleftmousedown` (nsWindow.cpp) -- whose
   preventDefault cancels the OS's maximize (GTK takes the same mouseup).
   Guard: `test/maximize-span.spec.js` (max-span.ts).
+- `display: none` TAKES A SCROLL AWAY: the box's scrollTop reads 0 when it is
+  shown again, and no `scroll` event fires either way. Zotero's virtualized
+  tables (the collection tree, the items tree) render from their windowed
+  list's own `scrollOffset` (windowed-list.js), so a table hidden that way and
+  shown again draws its rows at the old offset in a body showing 0..h -- a
+  blank tree (MJT 2026-12-05, Tabs layout, Bookmarks -> Collections: body 0,
+  offset 1350). Whatever hides a Zotero table or a scrolled list of Weavero's
+  by `display: none` puts the scroll back at the show: lib/scroll-keep.ts
+  (`wvVtScrollSync`: Zotero's own `WindowedList.scrollTo(scrollOffset)`;
+  `wvScrollKeepWire` / `wvScrollKeepRestore` for a Weavero list), through
+  bookmarks-pane.ts `_wvBmpScrollSync` in the left pane. Or hide it with an
+  overlay that keeps it laid out (the drawer layout, archived 2026-12-06:
+  local tag archive/bm-layouts-all7-2026-12-06). Guard:
+  `test/bm-layout-scroll.spec.js`.
 - `winOf(node)` from `src/lib/dom.ts`, never `node.ownerGlobal` (renamed in
   FF153/Zotero 11; works on the dev platform, breaks silently later —
   `test/compat.spec.js` enforces this on the bundle).
@@ -131,6 +146,36 @@ paths:
   icon sets BOTH (`list-style-image` for Zotero 10 and macOS native menus);
   a `<menu>` shows its icon only with `.menu-iconic`. A copied icon copies
   both. Guards: hidden-collections.spec.js, menu-mirror.spec.js.
+  The `image` attribute becomes an `<html:img loading="lazy">` on Zotero 11
+  (toolkit menu.js `srcset=image`), and Firefox 153 ESR can leave a popup's
+  lazy icon unloaded for good (Mozilla bug 2084270, wontfix on ESR 153): the
+  16-px box is laid out, nothing is drawn. So Weavero sets an entry's
+  `image` ONLY through `wvMenuImage(el, url)` (lib/menu.ts; `wvMenuItem`'s
+  `image` uses it), never `setAttribute("image", ...)`: it remembers the entry
+  (a WeakSet, no DOM mark: Weavero also puts its icon on Zotero's own tab-menu
+  Show in Library), and a window BUBBLE `popupshowing` pass (`wvMenuIconsWire`,
+  in the main and reader wiring tables and the note window's step; other
+  windows at first use) loads every marked icon at once -- after all builders
+  and toolkit's render, before the first layout. Zotero's own `image` menus
+  (Move To, Locate, the reader's colours) are never touched. The headless
+  runner loads lazy icons anyway: a spec asserts the img's `loading`, plus
+  the picture where it can. The reference menu's button row was an empty
+  band on MJT's Zotero (2026-12-02; guards menu-icons-eager.spec.js, which
+  also counts `setAttribute("image"` in the bundle, and
+  refs-menu-children.spec.js `iconsDrawn`).
+- In Zotero's main window a menu entry NEVER keeps its menu open by
+  `closemenu="none"`: Zotero's customElements.js has a capture `command`
+  listener on the document that hides the entry's menupopup and
+  re-dispatches the command later (a dialog opened from a menu would race
+  the closing popup). An entry meant to act in place ("Show N More") has its
+  command taken by a capture listener on the WINDOW, which runs first, while
+  that menu is up (`lazy:` key, refs.ts `refsMenuMoreCommand`). On macOS
+  Zotero also gives every menupopup a SYSTEM-group capture `command` and
+  `click` listener that readies its fade-out (`animate="false-once"`, inline
+  `pointer-events: none`); no default-group stop reaches it, so a menu left
+  open undoes both after the command (`refsMenuUndoMacFade`). And a spec
+  that `doCommand()`s an entry of an open menu sees the menu close for the
+  same reason (2026-12-02, runs cards1202green..green3).
 - A `<menupopup>` that holds more than plain entries (HTML, a `menugroup`,
   a card, a mark drawn by CSS, keys or measures the code relies on) carries
   `nonnative="true"`, and so does each of its submenus. On macOS, Zotero 11

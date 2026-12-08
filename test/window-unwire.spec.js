@@ -40,7 +40,7 @@ describe("Weavero — each wiring entry owns its undo (unwire, then wire again, 
         const hosts = [["window", w], ["ZoteroPane", ZP], ["Zotero_Tabs", w.Zotero_Tabs], ["ZoteroContextPane", w.ZoteroContextPane],
             ["itemsView", ZP && ZP.itemsView], ["collectionsView", ZP && ZP.collectionsView], ["itemPane", ZP && ZP.itemPane],
             ["XULPopupElement.prototype", w.XULPopupElement && w.XULPopupElement.prototype]];
-        for (const tag of ["item-details", "item-pane", "abstract-box", "advanced-search-pane", "item-pane-sidenav", "zoterosearchcondition", "attachments-box"]) {
+        for (const tag of ["item-details", "item-pane", "abstract-box", "advanced-search-pane", "item-pane-sidenav", "zoterosearchcondition", "attachments-box", "duplicates-merge-pane"]) {
             try { const C = w.customElements && w.customElements.get(tag); if (C) hosts.push([tag + ".prototype", C.prototype]); } catch (e) {}
         }
         for (const [label, h] of hosts) {
@@ -58,7 +58,10 @@ describe("Weavero — each wiring entry owns its undo (unwire, then wire again, 
         }
         const targets = [["window", w], ["document", doc], ["documentElement", doc.documentElement]];
         for (const id of wvT.WIRING_ELEMENT_IDS) { const el = doc.getElementById(id); if (el) targets.push(["#" + id, el]); }
-        for (const t of extra || []) if (!targets.some(x => x[1] === t)) targets.push([(t && t.id ? "#" + t.id : (t && t.localName) || "target"), t]);
+        // A recorded target can be a class's prototype (<item-details>, "owed-sections"), where
+        // an element's own getters throw.
+        const labelOf = (t) => { try { return t && t.id ? "#" + t.id : (t && t.localName) || "target"; } catch (e) { return "prototype"; } };
+        for (const t of extra || []) if (!targets.some(x => x[1] === t)) targets.push([labelOf(t), t]);
         for (const [label, t] of targets) {
             let infos = [];
             try { infos = els.getListenerInfoFor(t); } catch (e) { continue; }
@@ -138,7 +141,7 @@ describe("Weavero — each wiring entry owns its undo (unwire, then wire again, 
             const plus = minus(c2, c0), lost = minus(c0, c2);
             if (plus.length || lost.length) problems.push("wired again, the census differs: +[" + plus.join(" | ") + "] -[" + lost.join(" | ") + "]");
             try { assert.deepEqual(wvT.wiringSnapshot(win), snap0); }
-            catch (x) { problems.push("wired again, the wiring snapshot differs: " + String(x.message || x).slice(0, 600)); }
+            catch (/** @type {any} */ x) { problems.push("wired again, the wiring snapshot differs: " + String(x.message || x).slice(0, 600)); }
             if (problems.length) fails[id] = problems;
         }
         assert.deepEqual(fails, {}, "entries whose undo is not a clean round trip");

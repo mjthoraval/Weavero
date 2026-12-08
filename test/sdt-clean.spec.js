@@ -518,4 +518,83 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
             unstub("_wvSbPrompt");
         }
     });
+
+    // Code review 2026-12-02, upgrade-4 (MJT 2026-12-03): the block was greyed with
+    // References off (data-gated-by), and an uninstall removes nothing -- no way left
+    // to clean up the built data before leaving.
+    it("Settings: with References off, Remove Built Data is not greyed and still asks, while the build option beside it is", async function () {
+        await cbQuiet();
+        await plantPacks();
+        await plantStores();
+        await wv._wvSbCleanMeasure(true);
+        const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
+        assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
+        let prompted = 0;
+        stub("_wvSbPrompt", async () => { prompted++; return false; });
+        try {
+            await wvT.withPref("weavero.enableReferences", false, async () => {
+                const pw = Zotero.Utilities.Internal.openPreferences("general");
+                try {
+                    const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find(k => /weavero@mjthoraval/.test(k));
+                    assert.ok(await wvT.waitFor(() => !!paneID(), 10000, 50), "Weavero's pane registered");
+                    await pw.Zotero_Preferences.navigateToPane(paneID());
+                    const block = await wvT.waitFor(() => pw.document.getElementById("wv-sdt-clean-block"), 15000, 50);
+                    assert.ok(await wvT.waitFor(() => block.getAttribute("data-wv-bound") === "true", 15000, 50), "the pane's script bound it");
+                    const build = pw.document.getElementById("wv-sdt-build-block");
+                    assert.isTrue(build.classList.contains("wv-disabled"), "fixture: References off greys the build option");
+                    assert.isFalse(block.classList.contains("wv-disabled"), "Remove Built Data not greyed");
+                    assert.notEqual(pw.getComputedStyle(block).pointerEvents, "none", "and takes clicks");
+                    assert.equal(block.getAttribute("data-gated-by"), "enableLinksAndRelations enableRelations enableReferences", "it still folds with its section");
+                    const btn = /** @type {any} */ (pw.document.getElementById("wv-sdt-clean"));
+                    assert.ok(await wvT.waitFor(() => !btn.disabled, 15000, 50), "the button enabled: there is built data");
+                    btn.click();
+                    assert.ok(await wvT.waitFor(() => prompted === 1, 15000, 50), "it asks");
+                }
+                finally {
+                    try { pw.close(); } catch (e) {}
+                    await wvT.waitFor(() => !prefsOpen(), 8000, 50);
+                }
+            });
+        }
+        finally { unstub("_wvSbPrompt"); }
+    });
+
+    // Code review 2026-12-02, upgrade-8: the pane measured all the built data (a stat
+    // per attachment) as soon as Settings opened, the block folded or far below.
+    it("Settings: the built data is measured only once its block is in view, not when the pane opens folded", async function () {
+        await cbQuiet();
+        const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
+        assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
+        let measured = 0;
+        const real = Object.getPrototypeOf(wv)._wvSbCleanMeasure;
+        stub("_wvSbCleanMeasure", (...a) => { measured++; return real.apply(wv, a); });
+        const FOLD = "weavero._prefsCollapsed";
+        try {
+            await wvT.withPref(FOLD, "enableLinksAndRelations,enableRelations,enableReferences", async () => {
+                const pw = Zotero.Utilities.Internal.openPreferences("general");
+                try {
+                    const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find(k => /weavero@mjthoraval/.test(k));
+                    assert.ok(await wvT.waitFor(() => !!paneID(), 10000, 50), "Weavero's pane registered");
+                    await pw.Zotero_Preferences.navigateToPane(paneID());
+                    const block = await wvT.waitFor(() => pw.document.getElementById("wv-sdt-clean-block"), 15000, 50);
+                    assert.ok(await wvT.waitFor(() => block.getAttribute("data-wv-bound") === "true", 15000, 50), "the pane's script bound it");
+                    assert.ok(await wvT.waitFor(() => pw.getComputedStyle(block).display === "none", 5000, 50), "fixture: its section folded");
+                    // fixed-wait: an absence (no measure while folded) has no event to wait for.
+                    await wvT.sleep(1500);
+                    assert.equal(measured, 0, "nothing measured while folded");
+                    // Unfolded (the fold's own classes off) and scrolled to: measured.
+                    for (const el of pw.document.querySelectorAll(".wv-collapsed-sib")) el.classList.remove("wv-collapsed-sib");
+                    for (const el of pw.document.querySelectorAll(".wv-collapsed")) el.classList.remove("wv-collapsed");
+                    assert.ok(await wvT.waitFor(() => pw.getComputedStyle(block).display !== "none", 5000, 50), "unfolded");
+                    block.scrollIntoView({ block: "center" });
+                    assert.ok(await wvT.waitFor(() => measured > 0, 10000, 50), "measured once in view");
+                }
+                finally {
+                    try { pw.close(); } catch (e) {}
+                    await wvT.waitFor(() => !prefsOpen(), 8000, 50);
+                }
+            });
+        }
+        finally { unstub("_wvSbCleanMeasure"); }
+    });
 });

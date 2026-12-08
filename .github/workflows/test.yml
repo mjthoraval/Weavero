@@ -16,12 +16,8 @@ on:
   # release.yml checks that run instead of starting another (2026-11-03).
   # A push that changes only documentation starts no run (a release bump
   # touches package.json, so the release gate still finds its run).
-  # Also a maintenance line, `release-X.Y.x` (MJT 2026-12-06, "Allow a 1.2.x
-  # branch"): a patch of an older release when main has moved on to the
-  # next minor's betas. GitHub reads this trigger from the PUSHED commit's
-  # own test.yml, so the maintenance branch must carry this line too.
   push:
-    branches: [main, "release-*.x"]
+    branches: [main]
     paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
     branches: [main]
@@ -126,11 +122,11 @@ jobs:
           - { os: macos-latest, label: macOS, channel: beta, experimental: true, shard: "3/3", part: "-3of3" }
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         id: node
         with:
           node-version: lts/*
@@ -140,7 +136,7 @@ jobs:
       # caches its own (its ci.yml): `npm ci` took ~3 min of each Windows job.
       - name: Cache node_modules
         id: nm
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules
           key: node-modules-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json') }}
@@ -162,6 +158,13 @@ jobs:
       - name: Type-check (tsc --noEmit)
         if: matrix.os == 'ubuntu-latest' && matrix.channel == 'beta'
         run: npm run typecheck
+
+      # The Oxlint ratchet (scripts/check-lint.mjs): `npm run build`'s prebuild
+      # runs it too, but this workflow runs `npm test` (no prebuild), so a
+      # pushed finding would otherwise wait for the next release build.
+      - name: Lint ratchet (Oxlint, type-aware)
+        if: matrix.os == 'ubuntu-latest' && matrix.channel == 'beta'
+        run: npm run check:lint
 
       - name: Run unit tests (Node tier)
         if: matrix.os == 'ubuntu-latest' && matrix.channel == 'beta'
@@ -203,7 +206,7 @@ jobs:
           echo "Zotero $CHANNEL: $file"
 
       - name: Cache the Zotero download
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/zotero-dl
           key: zotero-${{ runner.os }}-${{ steps.zotero.outputs.file }}
@@ -302,20 +305,30 @@ jobs:
       # failed test up to twice on CI, as Zotero's CI does): every
       # "[wv-test] retry" line -- which test, which attempt, its first error,
       # how the retry ended -- goes into the job's summary and as a warning
-      # on the run's page, red or green.
-      - name: Report retried tests
+      # on the run's page, red or green. The same for the load lines
+      # (2026-11-30, test/000-helpers.spec.js "a loaded machine"): a failure
+      # UNDER LOAD, its rerun alone (a test that passed only alone is a flake
+      # to fix, not a green), a budget stretched by the runner's lag, a slow
+      # cleanup, a root hook that failed without ending the run, a dirty start.
+      # The matrix values reach the shell through the environment, never
+      # spliced into the script (zizmor's template-injection audit).
+      - name: Report retried tests and the load lines
         if: always()
         shell: bash
+        env:
+          LABEL: ${{ matrix.label }}
+          CHANNEL: ${{ matrix.channel }}
+          SHARD: ${{ matrix.shard }}
         run: |
-          lines="$(grep -a -o '\[wv-test\] retry[^[:cntrl:]]*' "$RUNNER_TEMP/wv-test.log" 2>/dev/null || true)"
-          if [ -z "$lines" ]; then echo "no retried test"; exit 0; fi
+          lines="$(grep -a -o -E '\[wv-test\] (retry|rerun|under load|failure UNDER LOAD|FLAKES UNDER LOAD|budget stretched|cleanup slow|root hook failed|dirty start)[^[:cntrl:]]*' "$RUNNER_TEMP/wv-test.log" 2>/dev/null || true)"
+          if [ -z "$lines" ]; then echo "no retried test, nothing under load"; exit 0; fi
           {
-            echo "### Retried tests -- ${{ matrix.label }}, Zotero ${{ matrix.channel }}, ${{ matrix.shard }}"
+            echo "### Retried tests and load lines -- $LABEL, Zotero $CHANNEL, $SHARD"
             echo '```'
             echo "$lines"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          while IFS= read -r l; do echo "::warning title=Retried test (${{ matrix.label }}, ${{ matrix.channel }}, ${{ matrix.shard }})::$l"; done <<< "$lines"
+          while IFS= read -r l; do echo "::warning title=Retried test or load line ($LABEL, $CHANNEL, $SHARD)::$l"; done <<< "$lines"
 
       # The run's log and the suite's quit trace (test/000-helpers.spec.js
       # writes every quit request with its JS stack, and every window close,
@@ -325,11 +338,13 @@ jobs:
       - name: Collect the run's logs
         if: always()
         shell: bash
+        env:
+          PART: ${{ matrix.part }}
         run: |
           out="$RUNNER_TEMP/wv-artifacts"
           mkdir -p "$out"
           cp "$RUNNER_TEMP/wv-test.log" "$out/" 2>/dev/null || true
-          cp "$RUNNER_TEMP/wv-spec-times.json" "$out/spec-times${{ matrix.part }}.json" 2>/dev/null || true
+          cp "$RUNNER_TEMP/wv-spec-times.json" "$out/spec-times${PART}.json" 2>/dev/null || true
           for d in "${TMPDIR:-}" "${TEMP:-}" /tmp; do
             if [ -n "$d" ] && [ -f "$d/wv-test-quit-trace.txt" ]; then cp "$d/wv-test-quit-trace.txt" "$out/"; break; fi
           done
@@ -357,7 +372,7 @@ jobs:
 
       - name: Upload the run's logs
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-logs-${{ matrix.label }}-${{ matrix.channel }}${{ matrix.part }}
           path: ${{ runner.temp }}/wv-artifacts

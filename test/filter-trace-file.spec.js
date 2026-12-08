@@ -14,7 +14,8 @@
 describe("Weavero — the filter's persistent trace (filter-trace.json)", function () {
     this.timeout(60000);
     let wv, lib, path;
-    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    // Healthy time (test/000-helpers.spec.js): the runner's lag is added to the waits and the budgets.
+    const sleep = (ms) => wvT.sleep(ms);
     /** The file's text read SYNCHRONOUSLY (works while the thread is blocked). */
     const readSync = (p) => {
         try {
@@ -27,8 +28,8 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
     };
     /** Poll an ASYNC predicate (wvT.waitFor does not await its callback). */
     const until = async (fn, ms) => {
-        const t0 = Date.now();
-        while (Date.now() - t0 < ms) {
+        const b = wvT.budget(ms);
+        while (!b.over()) {
             try { const v = await fn(); if (v) return v; } catch (e) {}
             await sleep(50);
         }

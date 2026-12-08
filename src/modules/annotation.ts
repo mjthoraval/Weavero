@@ -8,6 +8,7 @@ import { wvSvgEl } from "../lib/svg";
 import { wvCloneFor } from "../lib/xray";
 import { wvLinkGlyphEl, WV_LINK_MENU_ICON } from "../lib/link-glyph";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvMenuImage } from "../lib/menu";
 
 // Module: annotation comment text + URL detection + icon
 // rendering + annotation model access + related-item nav
@@ -399,7 +400,7 @@ class _AnnotationMixin {
             if (item && item.isAnnotation && item.isAnnotation())
                 return item.annotationComment || "";
         } catch (e) {
-            Zotero.debug("[Weavero] getModelComment error: " + e.message);
+            Zotero.debug("[Weavero] getModelComment error: " + (e as Error).message);
         }
         return null;
     }
@@ -419,7 +420,7 @@ class _AnnotationMixin {
             const item = Zotero.Items.getByLibraryAndKey(libraryID, annotationKey);
             if (item && item.isAnnotation && item.isAnnotation()) return item;
         } catch (e) {
-            Zotero.debug("[Weavero] _getAnnotationItem error: " + e.message);
+            Zotero.debug("[Weavero] _getAnnotationItem error: " + (e as Error).message);
         }
         return null;
     }
@@ -447,7 +448,7 @@ class _AnnotationMixin {
             }
             return out;
         } catch (e) {
-            Zotero.debug("[Weavero] _getAnnotationRelatedItems error: " + e.message);
+            Zotero.debug("[Weavero] _getAnnotationRelatedItems error: " + (e as Error).message);
             return [];
         }
     }
@@ -469,7 +470,7 @@ class _AnnotationMixin {
             wvSelectLibraryTab(win);
             win.focus();
         } catch (e) {
-            Zotero.debug("[Weavero] _navigateToItem error: " + e.message);
+            Zotero.debug("[Weavero] _navigateToItem error: " + (e as Error).message);
         }
     }
 
@@ -564,7 +565,7 @@ class _AnnotationMixin {
             else wvL10n(mi, w.id, w.args);
             if (opts.iconURL) {
                 mi.classList.add("menuitem-iconic");
-                mi.setAttribute("image", opts.iconURL);
+                wvMenuImage(mi, opts.iconURL);
             }
             wvSetBoolAttr(mi, "disabled", !!opts.disabled);
             mi.addEventListener("command", () => {

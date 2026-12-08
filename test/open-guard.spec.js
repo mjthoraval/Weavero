@@ -250,6 +250,74 @@ describe("Weavero — links open files only when that is safe", function () {
         assert.deepEqual(opened("launchURL").map((c) => c.url), ["https://doi.org/10.1000%2Fxyz123"], "else its DOI at doi.org");
     });
 
+    // Zotero 11.0-beta.8 (112fe9309, "Refuse executable files however they're
+    // opened") refuses a program in Zotero.FileHandlers.canLaunch. Weavero's
+    // "Open in External Viewer" called Zotero.launchFile with no check at all,
+    // from the items menu and from the tab menu (upstream check 2026-12-04).
+    // Both now refuse a program with Weavero's notice on every Zotero version,
+    // then ask Zotero's own check where it has one, as a file the user opens
+    // from his own list (fromLink false: no question).
+    it("Open in External Viewer refuses a program file (the items menu and the tab menu)", async () => {
+        if (typeof wv._wvOpenItemsExternal !== "function") wvT.absent("plugin._wvOpenItemsExternal");
+        if (typeof wv._wvMayLaunchExternal !== "function") wvT.absent("plugin._wvMayLaunchExternal");
+        const tabEntry = wv._wvTabMenuEntries().find((e) => e.key === "externalViewer");
+        if (!tabEntry) wvT.absent("tab menu entry externalViewer");
+        // The items menu's entry runs the checked opener and nothing else.
+        const menuSrc = String(wv._appendExternalViewerToItemsMenu);
+        assert.include(menuSrc, "_wvOpenItemsExternal", "the items menu's entry goes through the checked opener");
+        assert.notInclude(menuSrc, "launchFile", "the items menu's entry launches nothing itself");
+        assert.include(String(tabEntry.run), "_wvMayLaunchExternal", "the tab menu's entry asks the check");
+
+        const progPaper = await mkItem();
+        await mkAttachment("Supplementary tool.exe", "application/octet-stream", progPaper.id);
+        const loneProg = await mkAttachment("setup.bat", "application/octet-stream");
+        const docPaper = await mkItem();
+        await mkAttachment("Table S3.csv", "text/csv", docPaper.id);
+
+        const refused = [];
+        const hadOwnRefused = Object.prototype.hasOwnProperty.call(wv, "_wvShowLinkRefused");
+        const origRefused = wv._wvShowLinkRefused;
+        // canLaunch is Zotero 11.0-beta.8's (zotero-types does not know it yet).
+        const FH = /** @type {any} */ (Zotero.FileHandlers);
+        const origCanLaunch = FH && FH.canLaunch;
+        const canLaunchCalls = [];
+        wv._wvShowLinkRefused = (m) => { refused.push(String(m)); };
+        if (typeof origCanLaunch === "function") {
+            FH.canLaunch = function (p, o) { canLaunchCalls.push({ name: PathUtils.filename(p), fromLink: o && o.fromLink }); return origCanLaunch.call(this, p, o); };
+        }
+        try {
+            const menus = [
+                { what: "items menu", run: (it) => wv._wvOpenItemsExternal([it], Zotero.getMainWindow()) },
+                { what: "tab menu", run: (it) => tabEntry.run(wv, it) },
+            ];
+            for (const { what, run } of menus) {
+                for (const { it, name } of [{ it: progPaper, name: "Supplementary tool.exe" }, { it: loneProg, name: "setup.bat" }]) {
+                    install();
+                    refused.length = 0;
+                    await run(it);
+                    assert.lengthOf(opened("launchFile"), 0, what + ": " + name + " is not launched (until 1.3.0-trial1202 it was)");
+                    assert.lengthOf(refused, 1, what + ": " + name + " is refused with a notice");
+                    assert.include(refused[0], name, what + ": the notice names the file");
+                }
+                install();
+                refused.length = 0;
+                await run(docPaper);
+                assert.deepEqual(opened("launchFile").map((c) => PathUtils.filename(String(c.path))), ["Table S3.csv"],
+                    what + ": any other file still opens in the system's application");
+                assert.lengthOf(refused, 0, what + ": and nothing is refused");
+            }
+            if (typeof origCanLaunch === "function") {
+                assert.deepEqual(canLaunchCalls, [{ name: "Table S3.csv", fromLink: false }, { name: "Table S3.csv", fromLink: false }],
+                    "Zotero's own check is asked for the file that opens, as a file from the user's own list");
+            }
+        }
+        finally {
+            if (hadOwnRefused) wv._wvShowLinkRefused = origRefused;
+            else delete wv._wvShowLinkRefused;
+            if (typeof origCanLaunch === "function") FH.canLaunch = origCanLaunch;
+        }
+    });
+
     it("the reference card's picture opens only an image file, through the same check", async () => {
         if (typeof wv._wvRefsCardImage !== "function") wvT.absent("plugin._wvRefsCardImage");
         const paper = await mkItem();

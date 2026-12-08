@@ -210,6 +210,9 @@ meaningless under Xvfb. These run by hand, guided by in-repo scripts:
   the [taskbar overlay matrix](docs/taskbar-overlay-testing.md), which
   also documents the measured Windows 11 shell behavior
   (`SetOverlayIcon` sticky associations et al.) for other developers.
+- **Real-input pass** — [docs/real-input-testing.md](docs/real-input-testing.md):
+  the short pre-release checklist (~15–20 min) of the places where a real
+  mouse or keyboard behaves differently from a spec's synthetic events.
 - **Popup contracts** — after touching `openCommentPopup` /
   `openRelationsPopup`: run `popups.spec.js`, then one hand pass (open,
   toggle, outside-click dismiss, in-reader variant).

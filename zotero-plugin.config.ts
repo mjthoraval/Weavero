@@ -124,6 +124,9 @@ export default defineConfig({
         platform: "browser",
         format: "iife",
         outfile: "addon/index.js",
+        // The moment the bundle's top level starts, after its parse and compile: bootstrap.js times
+        // the whole load, init's pre-times split it (part D of the reload work, MJT 2026-12-07).
+        banner: { js: "try { Zotero._wvBundleTopT0 = Date.now(); } catch (e) {}" },
         define: {
           __WV_REFMATCH_SRC__: JSON.stringify(wvSrcHash("src/lib/ref-match.ts")),
           __WV_REFLIST_SRC__: JSON.stringify(wvSrcHash("src/lib/ref-list.ts")),
@@ -225,6 +228,17 @@ export default defineConfig({
       "intl.locale.requested": process.env.WV_TEST_LOCALE || "en-US",
       "widget.windows.window_occlusion_tracking.enabled": false,
       "widget.windows.window_occlusion_tracking_display_state.enabled": false,
+      // Zotero's sync reminders off: in a profile without sync, any item add /
+      // modify / delete makes Zotero show its "set up sync" banner 5 s later
+      // (zoteroPane.js initSyncReminders -> showSetUpSyncReminder, lines
+      // 3056-3093), a 34.7-px #sync-reminder-banner above the panes that stays.
+      // It landed mid-spec at a moment set by the previous spec's last item
+      // event and moved the whole left pane down: left-tabs.spec.js "the
+      // magnifier never moves" red 2/3 on devline (wrap probe 2026-12-07, mjt
+      // Z11). With both reminders off Zotero registers no item observer for
+      // them at all. coll-funnel.spec.js keeps its own local hold.
+      "extensions.zotero.sync.reminder.setUp.enabled": false,
+      "extensions.zotero.sync.reminder.autoSync.enabled": false,
       // macOS: an app in the background cannot take focus there, and the
       // runner's Zotero is one (CI's, and a local run behind the editor):
       // every spec that waits for a focus or blur failed on macOS CI.

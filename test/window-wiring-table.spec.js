@@ -43,8 +43,9 @@ const UNDO_NOT_MIGRATED = [
     // (_wvRemoveExpandScroll, _wvPpCmarkDestroy, _wvSfTeardown, _wvProgressWindowTeardown):
     // listed at the devline merge (2026-11-27) until they move into the table.
     "expand-scroll", "people-cmark", "search-folders", "progress-window",
-    // The same for bmpane's entry (its undo: _wvBmpTeardown), listed at the same merge.
-    "bookmarks-pane",
+    // The same for bmpane's entry (its undo: _wvBmpTeardown), listed at the same merge; since the
+    // bookmarks layouts (bm-layouts.ts, 2026-12-05) "bookmarks-layout", the same undo.
+    "bookmarks-layout",
 ];
 
 describe("Weavero — main-window wiring table", function () {
@@ -119,6 +120,23 @@ describe("Weavero — main-window wiring table", function () {
         assert.isAbove(strip, at);
         const teardown = String(wv._wvMainWindowTeardown).replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
         assert.include(teardown, "_wvUnwireMainWindow(", "a closing window is unwired through the table");
+    });
+
+    // Zotero 11.0-beta.7 (zotero#6101) calls onMainWindowUnload inside ZoteroPane.destroy(),
+    // before destroy() saves the window's tabs: the session filter must still be on then
+    // (MJT 2026-12-03, a People tab in the session lost 29 tabs at the next start).
+    it("the session filter stays through a window's close; keepAtClose names its reason", () => {
+        const bad = [];
+        for (const e of wires) {
+            if (e.keepAtClose === undefined) continue;
+            if (!(typeof e.keepAtClose === "string" && e.keepAtClose.trim())) bad.push(e.id + ": keepAtClose needs its reason");
+            if (!(e.unwire === "auto" || typeof e.unwire === "function")) bad.push(e.id + ": keepAtClose without an unwire");
+        }
+        assert.deepEqual(bad, []);
+        const gs = wires.find(e => e.id === "tabs-getstate");
+        assert.ok(gs && gs.keepAtClose, "tabs-getstate is kept at a window's close");
+        const teardown = String(wv._wvMainWindowTeardown).replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+        assert.match(teardown, /_wvUnwireMainWindow\([^)]*close:\s*(true|!0)/, "the close-time unwire says it is a close");
     });
 
     it("onMainWindowLoad runs the table and nothing else", () => {

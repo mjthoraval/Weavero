@@ -208,7 +208,9 @@ class _PeopleCardsMixin {
     _wvPeopleCardLink(el: any, url: string, tip?: string) {
         el.setAttribute("role", "link");
         el.setAttribute("tabindex", "0");
-        el.setAttribute("title", tip || url);
+        // `tip` in the address's place, as before (people.ts _wvPeopleLinkTip).
+        if (tip) this._wvPeopleLinkTip(el, null, { text: tip });
+        else this._wvPeopleLinkTip(el, url);
         el.setAttribute("data-wv-url", url);
         const go = () => { const lp: any = live(); if (lp) lp._launchURL(url); };
         el.addEventListener("click", go);

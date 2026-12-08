@@ -15,7 +15,7 @@ describe("Weavero — references: the card's menu opens once, at its final size"
     this.timeout(120000);
     let wv, win, doc;
     const made = [];
-    let long, longImg, wideImg, short, sweep;
+    let long, longImg, wideImg, short, sweep, withKids, goneImg, linkedImg, linkedPath, linkedDir;
     const LONG = "We study drops falling on a plate heated above the Leidenfrost point inside a vacuum chamber. "
         + "High-speed imaging resolves the first microseconds of the impact, and simulations reproduce the shapes measured. "
         + "The maximal spreading follows a scaling law derived from an energy balance that includes the vapour layer. "
@@ -115,12 +115,36 @@ describe("Weavero — references: the card's menu opens once, at its final size"
         await picture(wideImg, 600, 150);
         short = await article("Splashing of ethanol drops", "Ethanol drops splash on glass.");
         sweep = await article("Drop impact, abstracts of every length", LONG);
+        goneImg = await article("Drop impact, a picture gone from the disk", "Ethanol drops splash on glass.");
+        const gonePic = await picture(goneImg, 480, 280);
+        assert.isTrue(await gonePic.fileExists(), "fixture: the picture's file, seen by Zotero");
+        const gonePath = await gonePic.getFilePathAsync();
+        assert.ok(gonePath, "fixture: the picture's path");
+        if (gonePath) await IOUtils.remove(gonePath);
+        // A LINKED picture (a file outside Zotero's storage, maybe on a network share).
+        linkedImg = await article("Drop impact, a linked graphical abstract", "Ethanol drops splash on glass.");
+        linkedDir = PathUtils.join(PathUtils.tempDir, "wv-refs-once-linked-" + Date.now());
+        await IOUtils.makeDirectory(linkedDir);
+        const linkedFile = PathUtils.join(linkedDir, "graphical-abstract.png");
+        await IOUtils.write(linkedFile, await pngBytes(480, 280));
+        const linkedAtt = await /** @type {any} */ (Zotero.Attachments).linkFromFile({ file: Zotero.File.pathToFile(linkedFile), parentItemID: linkedImg.id });
+        linkedAtt.attachmentContentType = "image/png";
+        await linkedAtt.saveTx();
+        made.unshift(linkedAtt);
+        linkedPath = linkedAtt.getFilePath();
+        assert.ok(linkedPath, "fixture: the linked picture's path");
+        withKids = await article("Drop impact, with a link and a PDF", "Ethanol drops splash on glass.");
+        const link = await /** @type {any} */ (Zotero.Attachments).linkFromURL({ url: "https://example.org/wv-once-page", parentItemID: withKids.id, title: "Data repository page" });
+        made.unshift(link);
+        const pdf = await wvT.createTestPDFItem("wv-refs-once", { parentItemID: withKids.id });
+        made.unshift(pdf);
     });
 
     after(async function () {
         const p = doc && doc.getElementById("wv-refs-menu");
         if (p) await closeMenu(p);
         await wvT.erase(...made);
+        if (linkedDir) { try { await IOUtils.remove(linkedDir, { recursive: true }); } catch (e) {} }
     });
 
     it("a long abstract: \"More\" is there when the menu is first drawn, and the menu keeps its height", async function () {
@@ -220,6 +244,70 @@ describe("Weavero — references: the card's menu opens once, at its final size"
             sameSize(m2, "the kept menu");
         }
         finally { await closeMenu(m2.pop); }
+    });
+
+    // A picture whose file has gone from the disk (MJT 2026-12-02, "Why the empty space?"): no
+    // room kept for it -- a box that never gets its picture is an empty band, and dropping it
+    // once the menu is up is a second resize. Zotero's cached answer still says "there".
+    it("a picture whose file is gone: no room kept for it, and the menu keeps its height", async function () {
+        const m = await openMenu(goneImg, false);
+        try {
+            assert.isTrue(!m.first.box || (m.first.box[0] === 0 && m.first.box[1] === 0), "no picture's room at the first layout: " + JSON.stringify(m.first));
+            sameSize(m, "a picture whose file is gone");
+        }
+        finally { await closeMenu(m.pop); }
+    });
+
+    // A LINKED picture (review 2026-12-02): its file may be on a network share, where a stat on
+    // the main thread holds the menu until the share's timeout. No stat of it while the menu is
+    // built (Zotero's cached answer instead, the box kept when it is unknown); the picture still
+    // has its room from the start and loads.
+    it("a linked picture: no stat of its file while the menu is built, its room kept, the picture drawn", async function () {
+        const F = /** @type {any} */ (Zotero.File);
+        const origPath = F.pathToFile;
+        const seen = [];
+        /** @this {any} */
+        const spy = function (p) { seen.push(String(p)); return origPath.apply(this, arguments); };
+        // Only the menu's synchronous build is watched: the stat it must not do.
+        const hadOwn = Object.prototype.hasOwnProperty.call(wv, "_wvRefsMenu");
+        const origMenu = wv._wvRefsMenu;
+        wv._wvRefsMenu = /** @this {any} */ function () {
+            F.pathToFile = spy;
+            try { return origMenu.apply(this, arguments); }
+            finally { F.pathToFile = origPath; }
+        };
+        let m;
+        try { m = await openMenu(linkedImg, true); }
+        finally {
+            if (hadOwn) wv._wvRefsMenu = origMenu;
+            else delete wv._wvRefsMenu;
+            F.pathToFile = origPath;
+        }
+        try {
+            assert.deepEqual(seen.filter(p => p === linkedPath), [], "no stat of the linked file while the menu is built: " + JSON.stringify(seen));
+            assert.deepEqual(m.first.box, [240, 140], "the picture's room kept from the start");
+            sameSize(m, "a linked picture");
+        }
+        finally { await closeMenu(m.pop); }
+    });
+
+    // The rows of the cited item's attachments (every one since 2026-12-02) with their icons,
+    // loaded eagerly (refs.ts refsMenuIconsEager): the icons' boxes have their size before the
+    // pictures load, so the menu is drawn at its final height.
+    it("attachments' rows: their icons load after the menu is shown, and the menu keeps its height", async function () {
+        const m = await openMenu(withKids, false);
+        try {
+            // A document's entry is inside its row with its buttons (2026-12-03).
+            const rows = Array.from(m.pop.querySelectorAll(':scope > [data-wv-refs-act="child"], :scope > menugroup.wv-refs-att-row > [data-wv-refs-act="child"]'));
+            assert.equal(rows.length, 2, "the PDF's row and the link's");
+            // Zotero 11 (Firefox 143+): the icon is an <html:img>, its picture loaded; Zotero 10: a xul:image.
+            if (parseInt(String(Services.appinfo.platformVersion), 10) >= 143) {
+                assert.ok(await wvT.waitFor(() => rows.every(r => { const i = r.querySelector("img.menu-icon"); return i && i.complete && i.naturalWidth > 0; }) || null, 3000, 20), "their icons drawn");
+            }
+            m.last = snap(m.pop);
+            sameSize(m, "attachments' rows");
+        }
+        finally { await closeMenu(m.pop); }
     });
 
     it("a picture of another shape: reserved whole the first time, fitted to the picture from the next opening on", async function () {

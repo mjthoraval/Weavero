@@ -83,10 +83,16 @@
 //     trial (`srchfold` on collectionsView's toggleOpenState, `srchfold:ctx|down|up` on
 //     #zotero-collections-tree, `srchfold:colmenu` on #zotero-collectionmenu,
 //     `wv-sf-styles`; 1.3.0-paneorg, every main window since its tree adoption). And
-//     with the Bookmarks pane above the collections tree (`wv-bmpane`, its splitter and
-//     sheet, and the dropdown's sheet its tools use, `wv-bookmarks-style`; 1.3.0-bmpane,
+//     with the Bookmarks pane in the collections column (`wv-bmpane`, its sheet, and the
+//     dropdown's sheet its tools use, `wv-bookmarks-style`; 1.3.0-bmpane,
 //     bookmarks-pane.ts: on in pre-release builds; its state and watches sit in
-//     WeakMaps and a window string set only off the defaults). And with the
+//     WeakMaps and a window string set only off the defaults), since the column's
+//     tabs (left-tabs.ts) the view of its Bookmarks tab: no splitter any more
+//     (`wv-bmpane-splitter` went), the bar of row 1 (`wv-lt-bar`, its Home button `wv-lt-home`), the tab strip and its buttons (`wv-lt-strip`,
+//     `wv-lt-tab-collections`, `wv-lt-tab-bookmarks`), the Bookmarks tab's tools box in the
+//     collections toolbar (`wv-lt-bmtools`) and their sheet (`wv-lt-style`); its keyboard
+//     listener (`ltKbd`) sits on #zotero-toolbar-collection-tree, which the snapshot does
+//     not read. And with the
 //     Researchers button in the collections toolbar (`wv-pp-tb-button` and its
 //     sheet `wv-pp-tb-style`, 1.3.0-rsbtn, people-toolbar.ts; its listeners sit on the
 //     button itself), there only while the Researchers feature is on -- see
@@ -94,7 +100,12 @@
 //     (`wv-cf-tb-button` and its panel `wv-cf-popup` in the collections toolbar, its
 //     sheet `wv-cf-style`; 1.3.0-collfunnel, coll-funnel.ts, on in pre-release builds:
 //     its row rule runs inside the hidden collections' `wv-hid` layers, no layer of its
-//     own; its state is a window string set only off the default). Set
+//     own; its state is a window string set only off the default). And with the
+//     Feeds tab on by default since 2026-12-06 (leftTabFeeds, feeds-tab.ts): the
+//     strip's [Feeds] button (`wv-lt-tab-feeds`), the tab's "No feeds yet" line, its
+//     New Feed button and menu, and its sheet (`wv-ft-empty`, `wv-ft-newfeed`,
+//     `wv-ft-newfeed-menu`, `wv-ft-style`); edited by hand from the Zotero 10 run's
+//     received object on mjt (fdZ10, 2026-12-06), checked by a plain run. Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -301,7 +312,7 @@ const WIRING_EXPECTED = {
             "_wvCloseBtnPending:boolean", "_wvCloseBtnRO:object", "_wvCollAids:object",
             "_wvCompactTitleBar:object", "_wvFilterBar:object",
             "_wvFilterState:object", "_wvFilterTbBtn:object", "_wvFilterTreeObserver:object", "_wvHid:object",
-            "_wvHidMO:object", "_wvItemDropOff:function", "_wvLastLibraryID:number",
+            "_wvItemDropOff:function", "_wvLastLibraryID:number",
             "_wvLibrariesBoxMo:object", "_wvMainNewTabKeyH:function", "_wvObsReload:object", "_wvObsXpi:object", "_wvOvActivateHandler:function",
             "_wvOvBirthMon:string", "_wvOvFollowWired:number", "_wvOvMoveHandler:function",
             "_wvOvPollId:number", "_wvOvPosKey:string", "_wvOvSettled:boolean", "_wvPaneObs:object",
@@ -314,7 +325,7 @@ const WIRING_EXPECTED = {
             "_wvWraps:object",
             "listen countTip:blur", "listen countTip:keydown",
             "listen locateIcons:popupshown",
-            "listen maxSpan:contextmenu", "listen maxSpan:rbup", "listen newWindowKey", "listen openBesideKey", "listen ovFollow:unload",
+            "listen maxSpan:contextmenu", "listen maxSpan:rbup", "listen menuIconsEager", "listen newWindowKey", "listen openBesideKey", "listen ovFollow:unload",
             "listen reopenClosedKey", "listen stuckDropRow:dragend", "listen stuckDropRow:dragenter", "listen stuckDropRow:dragexit", "listen stuckDropRow:dragleave",
             "listen stuckDropRow:dragover", "listen stuckDropRow:drop", "listen tabGroupDnD:escKey", "listen tabGroupWinDnD:dragover",
             "listen tabGroupWinDnD:drop", "listen xwinDrop:dragover", "listen xwinDrop:drop",
@@ -345,7 +356,7 @@ const WIRING_EXPECTED = {
             // Feeds (feeds.ts `feeds-sort`): the feed views' sort.
             "wrap _handleColumnSort:feeds",
             "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023",
-            "wrap getSortDirection:feeds", "wrap getSortField:feeds",
+            "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
             "wrap handleRowModelUpdate:stuckDropRow", "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [
@@ -429,6 +440,11 @@ const WIRING_EXPECTED = {
         "#zotero-tb-search": [
             "listen qsScope:command", "listen qsScope:input",
         ],
+        // The hidden Bookmarks Toolbar row's right-click, row 1's menu there (bm-layouts.ts _wvBmLayoutMarks,
+        // citetab.13: wired with every layout pass, the toolbar shown or not).
+        "#zotero-collections-toolbar": [
+            "listen bml:tb-hidden-ctx",
+        ],
         "#menu_EditPopup": [
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen hamburgerPromo:menu_EditPreferencesItem:hidden",
             "listen hamburgerPromo:menu_EditPreferencesItem:showing",
@@ -439,17 +455,37 @@ const WIRING_EXPECTED = {
         ],
         ids: [
             "wv-anchor-indicator-style",
-            // The Bookmarks pane above the collections tree (bookmarks-pane.ts, 1.3.0-bmpane),
-            // with the dropdown's sheet for its tools.
-            "wv-bmpane", "wv-bmpane-splitter", "wv-bmpane-style", "wv-bookmarks-style",
+            // The bookmarks layouts (bm-layouts.ts): the shared pane sheet and the dropdown's. The
+            // default since 2026-12-07, "Button and Section" (bm-layout-button.ts, DEC-21), has no
+            // sheet of its own, its Bookmarks button at row 1's end, and its section hidden on a new
+            // profile -- so no `wv-bmpane` and no `wv-bml-tabs-style` any more (the Z10 run of
+            // 2026-12-07, citetab6, wv-test-ct6z10-z10.log).
+            "wv-bmpane-style", "wv-bookmarks-style",
             "wv-bookmarks-toolbar-button",
             // The collections funnel: its button, its panel and its sheet (1.3.0-collfunnel).
             "wv-cf-popup", "wv-cf-style", "wv-cf-tb-button",
             "wv-coll-aids-sheet",
             "wv-compact-titlebar-styles", "wv-early-compact-css", "wv-filter-bar", "wv-filter-popup",
-            "wv-filter-tb-button", "wv-hamburger-popup", "wv-hid-sheet", "wv-panelock-style", "wv-pinned-tab-style", "wv-pp-cmark-style",
+            "wv-filter-tb-button",
+            // No Feeds tab at load (feeds-tab.ts "wv-ft-*", "wv-lt-tab-feeds"): off by default in
+            // "Button and Section" since layout D (MJT 2026-12-07, DEC-21; leftTabFeeds layoutDef).
+            "wv-hamburger-popup", "wv-hid-sheet",
+            // Row 1 (left-tabs.ts): Weavero's own bar before Zotero's toolbar, with its Home button
+            // (kept hidden unless leftBar.home) and the view switch, a lone [Collections] kept
+            // hidden; layout D's jumps [My Library][Group Libraries][Feeds] after the divider
+            // (left-jumps.ts, MJT 2026-12-07); row 2's Bookmarks tools and search boxes, kept in
+            // the DOM; their sheet.
+            "wv-lt-bar", "wv-lt-bmsearch", "wv-lt-bmtools", "wv-lt-home",
+            "wv-lt-jumps", "wv-lt-pin", "wv-lt-pin", "wv-lt-pin",   // the three default pins, seeded at start (left-pins.ts)
+            "wv-lt-strip", "wv-lt-style",
+            "wv-lt-tab-collections",
+            // No "wv-nd-button" (Not Duplicates, nondup.ts): since the merge review of
+            // 2026-12-04 it is drawn only on a merge pane of Duplicate Items, never on the idle
+            // pane of a window at its wiring (nondup.spec.js holds the button).
+            "wv-panelock-style", "wv-pinned-tab-style", "wv-pp-cmark-style",
             // The Researchers button and its sheet (1.3.0-rsbtn; only with Researchers on:
-            // researchersGate).
+            // researchersGate): at row 1's end since citetab.13 (MJT 2026-12-07 ~17:5x, "Row 1 end, trial
+            // ends (Recommended)"; until then the trial's "none" left no button there).
             "wv-pp-tb-button", "wv-pp-tb-style",
             "wv-selected-tab-ring", "wv-sf-styles", "wv-sticky-heads-styles", "wv-tab-group-styles", "wv-tab-library-tooltip", "wv-tabs-menu-clear-btn",
             "wv-tabs-menu-filetype-btn", "wv-tabs-menu-settings-btn", "wv-tb-toggle-collections-pane",
@@ -467,7 +503,7 @@ const WIRING_EXPECTED = {
             "_wvCloseBtnPending:boolean", "_wvCloseBtnRO:object", "_wvCollAids:object",
             "_wvCompactTitleBar:object", "_wvDevInitDone:boolean",
             "_wvFilterBar:object", "_wvFilterState:object", "_wvFilterTbBtn:object",
-            "_wvFilterTreeObserver:object", "_wvGlyphLazy:number", "_wvHid:object", "_wvHidApplyTries:number", "_wvHidMO:object",
+            "_wvFilterTreeObserver:object", "_wvGlyphLazy:number", "_wvHid:object", "_wvHidApplyTries:number",
             "_wvItemDropOff:function", "_wvLibrariesBoxMo:object", "_wvMainNewTabKeyH:function",
             "_wvManagedWindow:boolean", "_wvNotifierObsIDs:object", "_wvObsReload:object", "_wvObsXpi:object", "_wvOvActivateHandler:function", "_wvOvBirthMon:string",
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
@@ -480,7 +516,7 @@ const WIRING_EXPECTED = {
             "_wvWinOrder:number", "_wvWindowId:number", "_wvWraps:object",
             "listen countTip:blur", "listen countTip:keydown", "listen locateIcons:popupshown",
             "listen maxSpan:contextmenu", "listen maxSpan:rbup",
-            "listen newWindowKey", "listen openBesideKey", "listen ovFollow:unload", "listen reopenClosedKey",
+            "listen menuIconsEager", "listen newWindowKey", "listen openBesideKey", "listen ovFollow:unload", "listen reopenClosedKey",
             "listen stuckDropRow:dragend", "listen stuckDropRow:dragenter", "listen stuckDropRow:dragexit", "listen stuckDropRow:dragleave", "listen stuckDropRow:dragover",
             "listen stuckDropRow:drop", "listen tabGroupDnD:escKey", "listen tabGroupWinDnD:dragover", "listen tabGroupWinDnD:drop",
             "listen xwinDrop:dragover", "listen xwinDrop:drop",
@@ -503,7 +539,7 @@ const WIRING_EXPECTED = {
             "_wvColIsolated", "_wvColKey", "_wvCollChangeWrapped", "_wvIsSelectableOrig",
             "_wvSetFilterWrapped", "wrap _handleColumnSort:feeds",
             "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023",
-            "wrap getSortDirection:feeds", "wrap getSortField:feeds",
+            "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
             "wrap handleRowModelUpdate:stuckDropRow", "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [
@@ -578,6 +614,11 @@ const WIRING_EXPECTED = {
         "#zotero-tb-search": [
             "listen qsScope:command", "listen qsScope:input",
         ],
+        // The hidden Bookmarks Toolbar row's right-click, row 1's menu there (bm-layouts.ts _wvBmLayoutMarks,
+        // citetab.13: wired with every layout pass, the toolbar shown or not).
+        "#zotero-collections-toolbar": [
+            "listen bml:tb-hidden-ctx",
+        ],
         "#menu_EditPopup": [
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen hamburgerPromo:menu_EditPreferencesItem:hidden",
             "listen hamburgerPromo:menu_EditPreferencesItem:showing",
@@ -588,11 +629,17 @@ const WIRING_EXPECTED = {
         ],
         ids: [
             "wv-anchor-indicator-style",
-            "wv-bmpane", "wv-bmpane-splitter", "wv-bmpane-style", "wv-bookmarks-style",
+            "wv-bmpane-style", "wv-bookmarks-style",
             "wv-bookmarks-toolbar-button", "wv-cf-popup", "wv-cf-style", "wv-cf-tb-button", "wv-coll-aids-sheet",
             "wv-compact-titlebar-styles", "wv-early-compact-css", "wv-filter-bar", "wv-filter-popup",
-            "wv-filter-tb-button", "wv-hamburger-popup", "wv-hid-sheet", "wv-panelock-style", "wv-pinned-tab-style", "wv-pp-cmark-style",
-            "wv-pp-tb-button", "wv-pp-tb-style",
+            "wv-filter-tb-button",
+            "wv-hamburger-popup", "wv-hid-sheet",
+            "wv-lt-bar", "wv-lt-bmsearch", "wv-lt-bmtools", "wv-lt-home",
+            "wv-lt-jumps", "wv-lt-pin", "wv-lt-pin", "wv-lt-pin",   // the three default pins, seeded at start (left-pins.ts)
+            "wv-lt-strip", "wv-lt-style",
+            "wv-lt-tab-collections",
+            "wv-panelock-style", "wv-pinned-tab-style", "wv-pp-cmark-style",
+            "wv-pp-tb-button", "wv-pp-tb-style",   // the Researchers button, row 1's end since citetab.13
             "wv-selected-tab-ring", "wv-sf-styles", "wv-sticky-heads-styles", "wv-tab-group-styles", "wv-tab-library-tooltip", "wv-tabs-menu-clear-btn",
             "wv-tabs-menu-filetype-btn", "wv-tabs-menu-settings-btn", "wv-tb-toggle-collections-pane",
             "wv-tsplit-layer", "wv-tsplit-style",

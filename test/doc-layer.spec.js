@@ -172,7 +172,7 @@ describe("Weavero — the document layer (doc layer Phase 1)", function () {
     function countComputes() {
         const calls = [];
         const proto = Object.getPrototypeOf(wv);
-        stub("_wvDlCompute", function (packPath, input) { calls.push({ want: input.want.slice() }); return proto._wvDlCompute.apply(this, arguments); });
+        stub("_wvDlCompute", /** @this {any} */ function (packPath, input) { calls.push({ want: input.want.slice() }); return proto._wvDlCompute.apply(this, arguments); });
         return calls;
     }
     /** The direct computation, on this thread: what the outline was before the layer. */
@@ -526,6 +526,48 @@ describe("Weavero — the document layer (doc layer Phase 1)", function () {
         assert.equal(L.wvBkClassify("doc-layer/u/A/ABCD2345.jsonlz4"), "cache");
         assert.isTrue(L.wvBkBackedUp ? !L.wvBkBackedUp("doc-layer/u/A/ABCD2345.jsonlz4") : true, "never in a backup");
         assert.include(wv._wvSbCleanStores().map(s => s.rel), "doc-layer", "Remove Built Data removes it (sdt-clean.spec.js runs it)");
+    });
+
+    // Review 2026-12-02, safety-7: nothing removed a layer file but Remove Built Data. A PDF
+    // deleted for good loses its file (a move to the trash keeps it: it can come back); a group
+    // left or deleted loses its folder. Only throwaway items and a local made-up group here.
+    it("a PDF deleted for good loses its layer file, a PDF in the trash keeps it; a group deleted loses its folder", async function () {
+        wvT.method("_wvDlOnDelete");
+        /** Polls for `p` gone (wvT.waitFor does not await an async predicate). */
+        const goneSoon = async (p) => {
+            const b = wvT.budget(5000);
+            while (!b.over()) { if (!(await IOUtils.exists(p))) return true; await wvT.sleep(50); }
+            return !(await IOUtils.exists(p));
+        };
+        assert.ok(Z._wvDlObsID, "the deletions' observer is registered");
+        const att = await importPDF("wv-dl-gone", paperPDF(), await parentOf("Drop impact on soft solids"));
+        await buildPack(att);
+        const r = await wv._wvDlGet(att, { trigger: "open", allowMain: false });
+        assert.ok(r && r.saved, "fixture: its layer saved");
+        const file = layerOf(att);
+        await L.wvStoreChain(file);
+        assert.isTrue(await IOUtils.exists(file), "fixture: the file is there");
+        att.deleted = true;
+        await att.saveTx();
+        // fixed-wait: a move to the trash must remove nothing; a removal would land within this
+        await wvT.sleep(300);
+        if (wv._wvDlRmChain) await wv._wvDlRmChain;
+        assert.isTrue(await IOUtils.exists(file), "in the trash: the file kept");
+        await att.eraseTx();
+        made.splice(made.indexOf(att), 1);
+        assert.isTrue(await goneSoon(file), "erased: the file removed");
+        // A second local group, never synced (no account in the throwaway profile), with a layer file.
+        const gid = Zotero.Utilities.rand(10000, 1000000);
+        assert.isNotOk(Zotero.Groups.getLibraryIDFromGroupID(gid), "no group " + gid + " in the throwaway profile");
+        const g2 = new Zotero.Group();
+        Object.assign(g2, { id: gid, name: "wv-doclayer-gone", description: "", editable: true, filesEditable: true, version: Zotero.Utilities.rand(1000, 10000), archived: false });
+        await g2.saveTx();
+        const gdir = PathUtils.join(layerDir(), "g" + gid);
+        const gfile = PathUtils.join(gdir, "A", "ABCD2345.jsonlz4");
+        await IOUtils.makeDirectory(PathUtils.parent(gfile), { createAncestors: true, ignoreExisting: true });
+        await IOUtils.writeUTF8(gfile, "{}", { compress: true });
+        await g2.eraseTx();
+        assert.isTrue(await goneSoon(gdir), "the group's folder removed");
     });
 
     it("a group the structure-data build skips gets no layer file; its outline is still computed (in memory, as before)", async function () {

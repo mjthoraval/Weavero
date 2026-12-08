@@ -273,7 +273,7 @@ class _PluginApiMixin {
     // ---- openLink for every scheme (item 4) -------------------------------
 
     /** openLink's web and app half: a link Weavero itself would draw as a
-     *  link -- Links & Relations on, its scheme on in Settings (URLs, App
+     *  link -- Links and Relations on, its scheme on in Settings (URLs, App
      *  links and each scheme: `URL_REGEX`, the ONE URL rule every surface
      *  linkifies with) -- goes through Weavero's launcher (url.ts
      *  `_launchURL`: an enabled app scheme opens without confirmation when

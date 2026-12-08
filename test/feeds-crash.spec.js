@@ -77,7 +77,7 @@ describe("Weavero -- no Zotero crash when a feed item reaches the item pane unde
             ip.notify("modify", "item", [F[0].id]);
             return null;
         }
-        catch (e) { return e; }
+        catch (/** @type {any} */ e) { return e; }
     }
 
     before(async function () {

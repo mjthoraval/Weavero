@@ -1,7 +1,7 @@
 // Multi-line titles in the items list (MJT 2026-11-05, forum 97645): "first the
 // 2 lines fixed height, like in the old Mendeley Desktop. Then also fixed heights
 // with a configurable number of rows. Then adaptative number of rows with a
-// maximum." Settings -> Extras -> Items list & tabs; Zotero's one-line list stays
+// maximum." Settings -> Extras -> Items List and Tabs; Zotero's one-line list stays
 // the default.
 //
 // FIXED keeps Zotero's list exactly as it is, only taller: every row the same

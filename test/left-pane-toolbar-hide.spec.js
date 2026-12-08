@@ -212,8 +212,9 @@ describe("Weavero — the left pane's row 1 (layout D): Hide / Show Bookmarks To
         // marks off their entries ("B2: the marks follow a zoom", red after this spec only;
         // probed 2026-12-08, runs ct9union / mtrial2 / ordrefs).
         const sizeWas = { w: w.outerWidth, h: w.outerHeight };
-        let resized = false, itemPaneFolded = false;
+        let resized = false, itemPaneFolded = false, minHeld = false;
         const zp = w.ZoteroPane;
+        const minWas = cp().style.minWidth;
         try {
             if (cp().getBoundingClientRect().width < 299) {
                 const avail = (w.screen && w.screen.availWidth) || 1600;
@@ -231,16 +232,25 @@ describe("Weavero — the left pane's row 1 (layout D): Hide / Show Bookmarks To
                 itemPaneFolded = true;
                 await wvT.waitFor(() => cp().getBoundingClientRect().width >= 299 || null, 5000, 50);
             }
+            // A 1024-px screen (the Windows and macOS runners, 2026-12-08: window 1016 -> 1024, item pane folded to its
+            // 37-px side navigation, items pane 732) still leaves the collections pane 239 px: the row shrinks it with
+            // the items pane. Its own min-width holds it at 300 for the comparison, given back below.
+            if (cp().getBoundingClientRect().width < 299) {
+                cp().style.minWidth = "300px";
+                minHeld = true;
+                await wvT.waitFor(() => cp().getBoundingClientRect().width >= 299 || null, 5000, 50);
+            }
             const ip = lib.wvViewEl(w.document, "zotero-items-pane");
             const dp = w.document.getElementById("zotero-item-pane");
             assert.isAtLeast(cp().getBoundingClientRect().width, 299, label + ": fixture: a 300-px collections pane (window " + before
                 + " -> " + Math.round(w.outerWidth) + " px, screen " + ((w.screen && w.screen.availWidth) || "?")
                 + ", items pane " + (ip ? Math.round(ip.getBoundingClientRect().width) : "?")
-                + ", item pane " + (dp ? Math.round(dp.getBoundingClientRect().width) : "?") + (itemPaneFolded ? " folded" : "") + ")");
+                + ", item pane " + (dp ? Math.round(dp.getBoundingClientRect().width) : "?") + (itemPaneFolded ? " folded" : "") + (minHeld ? ", min-width held" : "") + ")");
             await sfCompareAt(w, label, cp);
         }
         finally {
             try { cp().style.width = widthWas; } catch (e) {}
+            if (minHeld) { try { cp().style.minWidth = minWas; } catch (e) {} }
             if (itemPaneFolded && !w.closed) {
                 try { if (zp.itemPane.collapsed) zp.toggleItemPane(); } catch (e) {}
                 await wvT.waitFor(() => !zp.itemPane.collapsed || null, 5000, 50);

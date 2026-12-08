@@ -3191,6 +3191,18 @@ describe("Weavero — references in your library: the citation popup", function 
             click();
             m2 = await openNow();
             assert.ok(m2, "the next click opens it");
+            // The press while the menu is still up, its close after: macOS fades a menu out, so its
+            // popuphidden comes ~0.3 s after the press that rolled it up (macOS CI, Zotero 10,
+            // 2026-12-08: the click after the fade opened the menu again). Its click opens nothing.
+            ring.dispatchEvent(new PE("pointerdown", Cu.cloneInto({ bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }, iw)));
+            m2.hidePopup();
+            assert.ok(await gone());
+            click();
+            await wvT.sleep(300);   // fixed-wait: a menu that must not come back
+            assert.notOk(win.document.getElementById("wv-refs-menu"), "a press while the menu was up, closed after it: its click opens nothing");
+            click();
+            m2 = await openNow();
+            assert.ok(m2, "then the next click opens it");
             m2.lastElementChild.doCommand();
             assert.ok(await wvT.waitFor(() => net.opened.length, 5000, 20), "the entry opened");
             assert.deepEqual(net.opened, ["https://doi.org/" + FOSTER_DOI]);

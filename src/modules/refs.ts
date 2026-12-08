@@ -4795,7 +4795,16 @@ class _RefsMixin {
         pop.addEventListener("popuphidden", (e: any) => {
             if (e.target !== pop) return;
             if (menuSeqOpen === seq) menuSeqOpen = 0;
-            if (anchor) menuByAnchor.set(anchor, { open: false, at: Date.now(), seq });
+            if (anchor) {
+                // A press on the mark while this menu was still up keeps its verdict for its click
+                // (refsMarkPressed, refsMarkClosesMenu). macOS fades a menu out: its popuphidden comes
+                // ~0.3 s after the press that rolled it up, and a new record without the press let the
+                // click after the fade open the menu again (macOS CI, Zotero 10, 2026-12-08).
+                const prev = menuByAnchor.get(anchor);
+                const rec: { open: boolean; at: number; seq: number; press?: number } = { open: false, at: Date.now(), seq };
+                if (prev && prev.seq === seq && prev.press != null) rec.press = prev.press;
+                menuByAnchor.set(anchor, rec);
+            }
             try { refsMenuIdle(pop); } catch (er) {}
         });
         // Gecko draws it and its submenus, never macOS (refsMenuNonNative).

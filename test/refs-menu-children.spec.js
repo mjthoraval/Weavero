@@ -1,4 +1,41 @@
 /* global describe, it, before, after, afterEach, assert, Zotero, wvT, PathUtils, IOUtils, Components, Services */
+// MACPROBE (temporary probe of the macOS CI runs, branch macprobe-1.3.0 only, never merged):
+// after a reference menu's hidePopup(), its state every 50 ms for 6 s, its popup events with their time, the
+// kept (idle) menu, and any submenu still up. Lines "[macprobe] <tag> ..." in the job log.
+globalThis.wvMacProbe = globalThis.wvMacProbe || function (tag, win, m) {
+    const t0 = Date.now();
+    const line = (s) => { try { if (typeof globalThis.debug === "function") globalThis.debug("[macprobe] " + tag + " " + s); } catch (e) {} };
+    try {
+        const st = (p) => p ? ((p.id || "-") + ":" + p.state + ":animate=" + p.getAttribute("animate") + ":pe=" + ((p.style && p.style.pointerEvents) || "")) : "null";
+        const subs = () => { try { return Array.from(m.querySelectorAll("menupopup")).filter(s => s.state !== "closed").map(s => ((s.parentNode && s.parentNode.getAttribute && s.parentNode.getAttribute("data-wv-refs-act")) || "?") + ":" + s.state).join(",") || "-"; } catch (e) { return "?"; } };
+        const doc = win.document;
+        line("start t=0 " + st(m) + " subs=" + subs() + " isMac=" + Zotero.isMac + " docHidden=" + doc.hidden + " hasFocus=" + doc.hasFocus() + " ver=" + Zotero.version);
+        const evs = ["popuphiding", "popuphidden", "popupshowing", "popupshown"];
+        const on = (e) => {
+            const dt = Date.now() - t0;
+            if (dt > 6000) return;
+            const tg = e.target === m ? "menu" : ((e.target.localName || "?") + "/" + ((e.target.parentNode && e.target.parentNode.getAttribute && e.target.parentNode.getAttribute("data-wv-refs-act")) || "?"));
+            line(e.type + " t=" + dt + " target=" + tg + " " + st(m));
+        };
+        for (const ev of evs) m.addEventListener(ev, on, true);
+        let last = "";
+        const iv = win.setInterval(() => {
+            try {
+                const dt = Date.now() - t0;
+                const cur = doc.getElementById("wv-refs-menu"), idle = doc.getElementById("wv-refs-menu-idle");
+                const s = "m=" + st(m) + " cur=" + (cur ? (cur === m ? "same" : st(cur)) : "none") + " idle=" + (idle ? (idle === m ? "same" : "other:" + idle.state) : "none") + " subs=" + subs();
+                if (s !== last || dt >= 6000) { line("t=" + dt + " " + s); last = s; }
+                if (dt >= 6000) {
+                    win.clearInterval(iv);
+                    for (const ev of evs) { try { m.removeEventListener(ev, on, true); } catch (e) {} }
+                }
+            }
+            catch (e) { line("err " + e); }
+        }, 50);
+    }
+    catch (e) { line("err " + e); }
+    return (s) => line("t=" + (Date.now() - t0) + " " + s);
+};
 // The reference menu opens the cited item's own attachments and notes (MJT 2026-11-24, on
 // the menu of Carslaw & Jaeger 1959, a book whose only attachment is a DjVu file: "When the
 // item cited in the reference has some attachment files or item notes, I would like to get
@@ -124,9 +161,11 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         await wvT.sleep(100);
         return m;
     }
-    async function closeMenu(m) {
+    async function closeMenu(m, tag) {
+        const say = tag ? globalThis.wvMacProbe(tag, win, m) : null;
         try { m.hidePopup(); } catch (e) {}
-        await wvT.waitFor(() => !doc.getElementById("wv-refs-menu"), 3000, 20);
+        const ok = await wvT.waitFor(() => !doc.getElementById("wv-refs-menu"), 3000, 20);
+        if (say) say("closeMenu wait ended: " + (ok ? "gone" : "TIMEOUT (3 s)"));
     }
     const actOf = (el) => el.getAttribute("data-wv-refs-act");
     /** The menu's children as kinds: the card, its button row, separators, captions by their
@@ -1071,10 +1110,11 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             assert.ok(await wvT.waitFor(() => caPop.state === "open", 3000, 20), "Copy As opens (" + caPop.state + ")");
             assert.isTrue(nn(caPop), "Copy As, open: nonnative");
         }
-        finally { await closeMenu(m); }
+        finally { await closeMenu(m, "t11"); }
         // A right-click: at a screen point, as a context menu off macOS only. The window's kept menu (refs.ts
         // refsMenuPopup) is the one opened: its open is recorded.
         const idle = doc.getElementById("wv-refs-menu-idle");
+        try { if (typeof globalThis.debug === "function") globalThis.debug("[macprobe] t11 at-assert idle=" + (idle ? idle.state : "none") + " cur=" + ((doc.getElementById("wv-refs-menu") || {}).state || "none")); } catch (e) {}
         assert.ok(idle, "the window's kept menu, idle");
         const flags = [];
         idle.openPopupAtScreen = function (x, y, ctx, ...rest) {

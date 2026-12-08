@@ -1,4 +1,41 @@
 /* global describe, it, before, after, assert, Zotero, Components, PathUtils, IOUtils */
+// MACPROBE (temporary probe of the macOS CI runs, branch macprobe-1.3.0 only, never merged):
+// after a reference menu's hidePopup(), its state every 50 ms for 6 s, its popup events with their time, the
+// kept (idle) menu, and any submenu still up. Lines "[macprobe] <tag> ..." in the job log.
+globalThis.wvMacProbe = globalThis.wvMacProbe || function (tag, win, m) {
+    const t0 = Date.now();
+    const line = (s) => { try { if (typeof globalThis.debug === "function") globalThis.debug("[macprobe] " + tag + " " + s); } catch (e) {} };
+    try {
+        const st = (p) => p ? ((p.id || "-") + ":" + p.state + ":animate=" + p.getAttribute("animate") + ":pe=" + ((p.style && p.style.pointerEvents) || "")) : "null";
+        const subs = () => { try { return Array.from(m.querySelectorAll("menupopup")).filter(s => s.state !== "closed").map(s => ((s.parentNode && s.parentNode.getAttribute && s.parentNode.getAttribute("data-wv-refs-act")) || "?") + ":" + s.state).join(",") || "-"; } catch (e) { return "?"; } };
+        const doc = win.document;
+        line("start t=0 " + st(m) + " subs=" + subs() + " isMac=" + Zotero.isMac + " docHidden=" + doc.hidden + " hasFocus=" + doc.hasFocus() + " ver=" + Zotero.version);
+        const evs = ["popuphiding", "popuphidden", "popupshowing", "popupshown"];
+        const on = (e) => {
+            const dt = Date.now() - t0;
+            if (dt > 6000) return;
+            const tg = e.target === m ? "menu" : ((e.target.localName || "?") + "/" + ((e.target.parentNode && e.target.parentNode.getAttribute && e.target.parentNode.getAttribute("data-wv-refs-act")) || "?"));
+            line(e.type + " t=" + dt + " target=" + tg + " " + st(m));
+        };
+        for (const ev of evs) m.addEventListener(ev, on, true);
+        let last = "";
+        const iv = win.setInterval(() => {
+            try {
+                const dt = Date.now() - t0;
+                const cur = doc.getElementById("wv-refs-menu"), idle = doc.getElementById("wv-refs-menu-idle");
+                const s = "m=" + st(m) + " cur=" + (cur ? (cur === m ? "same" : st(cur)) : "none") + " idle=" + (idle ? (idle === m ? "same" : "other:" + idle.state) : "none") + " subs=" + subs();
+                if (s !== last || dt >= 6000) { line("t=" + dt + " " + s); last = s; }
+                if (dt >= 6000) {
+                    win.clearInterval(iv);
+                    for (const ev of evs) { try { m.removeEventListener(ev, on, true); } catch (e) {} }
+                }
+            }
+            catch (e) { line("err " + e); }
+        }, 50);
+    }
+    catch (e) { line("err " + e); }
+    return (s) => line("t=" + (Date.now() - t0) + " " + s);
+};
 
 // References in your library: Zotero's citation popup (src/modules/refs.ts,
 // plan work/refs-feature-plan-2026-11-18.md, parts A and D), the marks beside
@@ -2611,14 +2648,17 @@ describe("Weavero — references in your library: the citation popup", function 
                 assert.ok(m, "the ⋯ menu");
                 assert.notOk(m.querySelector('[data-wv-refs-act="split"]'), "no Open PDF in Split View there");
                 assert.deepEqual(btnsOf(m).map(actOf), ["tab", "window", "copy-as"], "the buttons without Split View");
+                globalThis.wvMacProbe("t12a", win, m);
                 m.hidePopup();
             });
             wv._wvRefsSecRefreshFor(null);
             assert.ok(await wvT.waitFor(() => libRows().length === 4 && acts(libRows()[0]).includes("split"), 5000, 50), "on again: Split back");
             libRows()[0].querySelector('.wv-refs-btn[data-wv-refs-act="more"]').dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
             const m2 = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
+            try { if (typeof globalThis.debug === "function") globalThis.debug("[macprobe] t12 m2 wait: " + (m2 ? "open" : "NONE; cur=" + ((win.document.getElementById("wv-refs-menu") || {}).state || "none"))); } catch (e) {}
             assert.ok(m2 && m2.querySelector('[data-wv-refs-act="split"]'), "the ⋯ menu offers Open PDF in Split View");
             assert.deepEqual(btnsOf(m2).map(actOf), ["tab", "split", "window", "copy-as"], "the library pane's ⋯: the buttons");
+            globalThis.wvMacProbe("t12b", win, m2);
             m2.hidePopup();
             pressAt(0);
             const s1 = await wvT.waitFor(() => pairOf(a1pdf), 15000, 100);
@@ -3174,19 +3214,28 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.ok(m2, "a third click opens it again");
             // A menu closed otherwise (a script, Escape, a command) never blocks the next click, however
             // soon (run rc1: a time window alone left four card tests without their menu).
+            const sayA = globalThis.wvMacProbe("t13a", win, m2);
             m2.hidePopup();
-            assert.ok(await gone());
+            const goneA = await gone();
+            sayA("gone() -> " + goneA);
+            assert.ok(goneA);
             click();
             m2 = await openNow();
             assert.ok(m2, "closed by a script: the next click opens it at once");
             // The press that rolls the menu up (the widget closes it before the page sees the press),
             // then its click: nothing opens.
             const PE = iw.PointerEvent || iw.MouseEvent;
+            const sayB = globalThis.wvMacProbe("t13b", win, m2);
             m2.hidePopup();
             ring.dispatchEvent(new PE("pointerdown", Cu.cloneInto({ bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }, iw)));
-            assert.ok(await gone());
+            sayB("pointerdown sent");
+            const goneB = await gone();
+            sayB("gone() -> " + goneB);
+            assert.ok(goneB);
             click();
+            sayB("click sent");
             await wvT.sleep(300);   // fixed-wait: a menu that must not come back
+            sayB("before assert: cur=" + ((win.document.getElementById("wv-refs-menu") || {}).state || "none"));
             assert.notOk(win.document.getElementById("wv-refs-menu"), "the press closed it: its click opens nothing");
             click();
             m2 = await openNow();

@@ -641,7 +641,13 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
         assert.equal(f(plain, pt(1, 72, 500), ""), null, "below the list");
     });
 
-    it("costs a hover next to nothing, and nothing at all elsewhere", function () {
+    it("costs a hover next to nothing, and nothing at all elsewhere", async function () {
+        // "off with the References feature" above switched References off and on: off lets go of the
+        // lists read (refs.ts _wvRefsRelease), on reads them again ASYNC (_wvRefsApplyPrefs ->
+        // _wvRefsPrepare), and the probes below are synchronous -- 0 of 200 on macOS CI (Zotero 10, run
+        // 48171925597, 2026-12-09) when they ran before the read. Wait for it, as before() does.
+        assert.ok(await wvT.waitFor(() => wv._wvRefsEntriesNow && (wv._wvRefsEntriesNow.get(reader.itemID) || []).length === 5, 30000, 100),
+            "Weavero read the five entries again after References came back on");
         const o = linkOverlay("1");
         const t0 = Date.now();
         let hits = 0;

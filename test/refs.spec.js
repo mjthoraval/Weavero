@@ -2617,6 +2617,11 @@ describe("Weavero — references in your library: the citation popup", function 
                 assert.notOk(m.querySelector('[data-wv-refs-act="split"]'), "no Open PDF in Split View there");
                 assert.deepEqual(btnsOf(m).map(actOf), ["tab", "window", "copy-as"], "the buttons without Split View");
                 m.hidePopup();
+                // The close FINISHED before the next ⋯ click: macOS fades a menu out (~0.3 s) and it
+                // keeps its id until its popuphidden (refsMenuIdle); a click inside the fade replaced
+                // the fading menu and no new one came up in 5 s (macOS CI, Zotero 10, run 48171925597,
+                // 2026-12-09). As refs-menu-children's closeMenu.
+                assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 5000, 20), "the split-off ⋯ menu closed (state " + (win.document.getElementById("wv-refs-menu") || {}).state + ")");
             });
             wv._wvRefsSecRefreshFor(null);
             assert.ok(await wvT.waitFor(() => libRows().length === 4 && acts(libRows()[0]).includes("split"), 5000, 50), "on again: Split back");
@@ -2625,6 +2630,7 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.ok(m2 && m2.querySelector('[data-wv-refs-act="split"]'), "the ⋯ menu offers Open PDF in Split View");
             assert.deepEqual(btnsOf(m2).map(actOf), ["tab", "split", "window", "copy-as"], "the library pane's ⋯: the buttons");
             m2.hidePopup();
+            assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 5000, 20), "the second ⋯ menu closed (state " + (win.document.getElementById("wv-refs-menu") || {}).state + ")");
             pressAt(0);
             const s1 = await wvT.waitFor(() => pairOf(a1pdf), 15000, 100);
             assert.ok(s1, "a split of the library tab and [1]'s PDF: " + JSON.stringify(wv._wvTabSplitOf(win, "zotero-pane")));

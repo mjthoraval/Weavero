@@ -595,6 +595,13 @@ describe("Weavero — session bookmarks", function () {
             wv._wvBmpRender(w, true);
         };
         const found = wv._wvBmpCapture(win) || null;
+        // _wvBmSecSet also moves the LAST choice (bm-section.ts `weavero.bmSection.last` / `.lastH`), the
+        // section of every new window: given back too, or a later spec's new window opens with the
+        // Bookmarks pane (window-wiring.spec.js "matches the recording" received `wv-bmpane`, macOS CI
+        // release 2/2, run 48171925597, 2026-12-09). As bookmarks-layouts.spec.js's SEC_PREFS.
+        const secPrefs = ["weavero.bmSection.last", "weavero.bmSection.lastH"];
+        const secHad = {};
+        for (const k of secPrefs) secHad[k] = Services.prefs.getBranch("extensions.zotero.").prefHasUserValue(k) ? Zotero.Prefs.get(k) : undefined;
         try {
             showList(win);
             const ok1 = await wvT.waitFor(() => barOn(win, hereId) === true && barOn(win, bId) === false, 8000);
@@ -607,7 +614,10 @@ describe("Weavero — session bookmarks", function () {
             const ok2 = await wvT.waitFor(() => barOn(win, bId) === true && barOn(win, hereId) === false, 8000);
             assert.isOk(ok2, "the bar moved with the switch (here: " + barOn(win, hereId) + ", b: " + barOn(win, bId) + ")");
         }
-        finally { try { wv._wvBmpRestore(win, found); } catch (e) {} }
+        finally {
+            for (const k of secPrefs) { try { if (secHad[k] === undefined) Zotero.Prefs.clear(k); else Zotero.Prefs.set(k, secHad[k]); } catch (e) {} }
+            try { wv._wvBmpRestore(win, found); } catch (e) {}
+        }
     });
 
     it("the Kind facet counts sessions; the badge is its chip", function () {

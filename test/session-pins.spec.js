@@ -7,6 +7,12 @@
 
 describe("Weavero — a session keeps its pinned tabs", () => {
     let wv, win, a, b, doc0, active0, pins0;
+    // When a switch last restored a window's geometry (reader.ts _wvApplyWindowGeom): its
+    // re-asserts (0.9, 3 and 8 s later) size the window back to the saved geometry, so a spec
+    // that resized the window within those 8 s lost its size (split-panes.spec.js after this
+    // file: 1920 x 1040 set, put back to 1000 x 600 at +0.5 s and +2.7 s; CI beta 2/3 on all
+    // three OS, run 48171925597, probed on Zotero 11 2026-12-09). after() waits them out.
+    let geomAt = 0;
     const tabOf = (w, id) => w.Zotero_Tabs._tabs.find(t => t.data && t.data.itemID === id);
     // Where Zotero pins any tab (zotero b08cc35a50) the pin is the tab's own, Weavero's
     // store only carries a pin to Zotero (tabs.ts _wvApplyZoteroPins).
@@ -24,6 +30,8 @@ describe("Weavero — a session keeps its pinned tabs", () => {
         if (!wv || !wv._wvTabSessionSwitch || !wv._pinTabByCommand) wvT.absent("_wvTabSessionSwitch / _pinTabByCommand");
         this.timeout(60000);
         win = Zotero.getMainWindows()[0];
+        const geomOrig = wv._wvApplyWindowGeom;
+        wv._wvApplyWindowGeom = function (...args) { geomAt = Date.now(); return geomOrig.apply(this, args); };
         await wv._wvTabSessionInit();
         doc0 = JSON.stringify(wv._wvTabSessionDoc);
         active0 = wv._wvTabSessionGetActiveId();
@@ -45,6 +53,10 @@ describe("Weavero — a session keeps its pinned tabs", () => {
         // Out of the protection window the switch opened, so a later apply prunes as usual.
         wv._wvSessionPinsUntil = 0;
         for (const it of [a, b]) { if (it) await wvT.erase(it); }
+        delete wv._wvApplyWindowGeom;
+        // The last geometry re-assert (8 s after the last restore) passed before the next spec.
+        const left = geomAt ? geomAt + 8000 + 1000 - Date.now() : 0;
+        if (left > 0) await wvT.sleep(left);   // fixed-wait: the re-asserts' own timers (0.9 / 3 / 8 s), not a condition we can poll
     });
 
     // Transition test 2026-11-07: a window whose library tab was in front came back with

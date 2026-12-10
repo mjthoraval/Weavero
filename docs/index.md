@@ -24,9 +24,7 @@ Why Weavero works the way it does: [Weavero's philosophy](https://mjthoraval.git
 
 In a PDF, Zotero's citation popup marks the references you already have and opens them in a new tab, beside the paper or in a new window. A **References** section lists everything the paper cites, with where each one is cited in the text; **Citing Papers** lists the papers in your libraries that cite it. [More](https://mjthoraval.github.io/Weavero/features/references)
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/1-citation-popup-dark.png"><img src="screenshots/readme/1-citation-popup.png" width="760" alt="A PDF in Zotero's reader: the citation popup over an in-text citation, with the cited works marked and a card for one of them"></picture>
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/2-references-cited-by-dark.png"><img src="screenshots/readme/2-references-cited-by.png" width="440" alt="The item pane's References and Citing Papers sections for one paper"></picture>
+<div class="shots"><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/1-citation-popup-dark.png"><img src="screenshots/readme/1-citation-popup.png" width="540" alt="A PDF in Zotero's reader: the citation popup over an in-text citation, with the cited works marked and a card for one of them"></picture></figure><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/2-references-cited-by-dark.png"><img src="screenshots/readme/2-references-cited-by.png" width="220" alt="The item pane's References and Citing Papers sections for one paper"></picture></figure></div>
 
 ## Links between notes, annotations and items
 

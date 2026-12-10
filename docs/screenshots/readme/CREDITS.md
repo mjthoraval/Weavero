@@ -1,6 +1,6 @@
 # Screenshot credits
 
-The README's screenshots show a demo library of open-access papers from PLOS, all under the [Creative Commons Attribution License (CC BY)](https://creativecommons.org/licenses/by/4.0/). The pages shown in the pictures are from the papers marked *page shown*; the others appear by their titles and references only. The notes, tags, collections and annotations in the pictures were made for the demo.
+The README's screenshots, in light and dark (`-dark.png`, also used by the website), show a demo library of open-access papers from PLOS, all under the [Creative Commons Attribution License (CC BY)](https://creativecommons.org/licenses/by/4.0/). The pages shown in the pictures are from the papers marked *page shown*; the others appear by their titles and references only. The notes, tags, collections and annotations in the pictures were made for the demo.
 
 - Andreas Prlić and James B Procter (2012). *Ten Simple Rules for the Open Development of Scientific Software*. PLOS Computational Biology. https://doi.org/10.1371/journal.pcbi.1002802 — CC BY according to OpenAlex (no PDF in the demo library)
 - Geir Kjetil Sandve et al. (2013). *Ten Simple Rules for Reproducible Computational Research*. PLOS Computational Biology. https://doi.org/10.1371/journal.pcbi.1003285 — CC BY (stated in the PDF)

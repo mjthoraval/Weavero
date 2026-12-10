@@ -21,7 +21,7 @@ if (!fm) {
 }
 
 let body = readme.replace(/^<h1>[\s\S]*?<\/h1>\n+/, "");
-body = body.replace(/(src|href)="docs\//g, '$1="');
+body = body.replace(/(src|srcset|href)="docs\//g, '$1="');   // srcset: a <picture>'s dark twin
 // docs/... links become the site's own paths; links to the repository's other files point to GitHub
 body = body.replace(/\]\((?!https?:|#|mailto:)([^)]+)\)/g, (m, p) => "](" + (p.startsWith("docs/") ? p.slice(5) : REPO + p) + ")");
 const out = fm[0] + "\n" + body;

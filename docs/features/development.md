@@ -4,8 +4,6 @@ title: "Development — Weavero"
 description: "Building Weavero, its AI-assisted workflow, third-party assets."
 ---
 
-{% include features-nav.html %}
-
 # Development
 
 ## Build

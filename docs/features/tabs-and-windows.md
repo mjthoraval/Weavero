@@ -4,8 +4,6 @@ title: "Tabs and windows — Weavero"
 description: "Pinned tabs, tab groups, split view, Lock Tab, tab sessions, reader windows with their own tabs."
 ---
 
-{% include features-nav.html %}
-
 # Tabs and windows
 
 Tab and window management on top of Zotero's tab bar. Each piece is individually toggleable.

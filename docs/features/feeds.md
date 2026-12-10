@@ -4,8 +4,6 @@ title: "Feeds — Weavero"
 description: "Relevance in Zotero's feeds, alerts lists, the Feeds tab."
 ---
 
-{% include features-nav.html %}
-
 # Feeds
 
 Weavero's feed features are described in the 1.3.0 release notes for now.

@@ -1,0 +1,42 @@
+# The documentation's left navigation: five groups (MJT 2026-12-10, Q7). Developer pages are not listed here:
+# they are linked from the Development page only (Q8); `nav_parent` in _config.yml's defaults marks their place.
+- group: Start
+  pages:
+    - title: Home
+      url: /
+    - title: Weavero's philosophy
+      url: /philosophy
+- group: Reading and citing
+  pages:
+    - title: References and Cited by
+      url: /features/references
+    - title: Links and relations
+      url: /features/links
+    - title: Reader outline
+      url: /features/outline
+    - title: Notes
+      url: /features/notes
+- group: Finding your way
+  pages:
+    - title: Filters
+      url: /features/filters
+    - title: Bookmarks and the collections pane
+      url: /features/bookmarks
+    - title: Tabs and windows
+      url: /features/tabs-and-windows
+- group: More features
+  pages:
+    - title: Default attachment
+      url: /features/default-attachment
+    - title: Feeds
+      url: /features/feeds
+    - title: Researchers and Citing My Work
+      url: /features/researchers
+    - title: Extras
+      url: /features/extras
+- group: About
+  pages:
+    - title: Settings, backups and beta versions
+      url: /features/settings-and-backups
+    - title: Development
+      url: /features/development

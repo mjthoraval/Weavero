@@ -4,8 +4,6 @@ title: "Weavero documentation — Weavero"
 description: "Every feature of the Weavero plugin for Zotero, one page per group."
 ---
 
-{% include features-nav.html %}
-
 # Weavero documentation
 
 Connect your whole Zotero library for easier navigation in your research. This documentation describes every feature of Weavero, the Zotero plugin ([source and download](https://github.com/mjthoraval/Weavero)); each page covers one group of features.

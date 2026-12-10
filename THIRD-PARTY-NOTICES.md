@@ -159,3 +159,21 @@ not derived from Bootstrap Icons.
 > CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 > TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 > SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+---
+
+## Inter — the website's typeface
+
+The project website (`docs/`, published on GitHub Pages) uses the Inter
+typeface, version 4.1, by Rasmus Andersson and the Inter Project Authors
+([rsms/inter](https://github.com/rsms/inter)), served from the site itself:
+`docs/assets/fonts/InterVariable.woff2` and `InterVariable-Italic.woff2`,
+unmodified. It is not part of the plugin.
+
+Inter is licensed under the SIL Open Font License, Version 1.1. The full
+license is distributed with the font files, in
+`docs/assets/fonts/Inter-LICENSE.txt`.
+
+> Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+>
+> This Font Software is licensed under the SIL Open Font License, Version 1.1.

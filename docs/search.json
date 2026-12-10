@@ -1,0 +1,15 @@
+---
+layout: null
+sitemap: false
+---
+{%- assign first = true -%}
+[
+{%- for p in site.pages -%}
+{%- assign ext = p.path | split: "." | last -%}
+{%- if ext != "md" and ext != "markdown" -%}{%- continue -%}{%- endif -%}
+{%- assign title = p.title | default: p.name | replace: " — Weavero", "" -%}
+{%- if p.url == "/" -%}{%- assign title = "Weavero" -%}{%- endif -%}
+{%- unless first -%},{%- endunless -%}{%- assign first = false %}
+{"t":{{ title | jsonify }},"u":{{ p.url | replace: ".html", "" | relative_url | jsonify }},"c":{{ p.content | markdownify | strip_html | normalize_whitespace | jsonify }}}
+{%- endfor %}
+]

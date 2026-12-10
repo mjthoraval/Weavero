@@ -3,10 +3,41 @@ description: A free, open-source Zotero plugin — clickable links in annotation
 url: "https://mjthoraval.github.io"
 baseurl: "/Weavero"
 lang: en
-theme: jekyll-theme-cayman
+# The site's own layout (_layouts/default.html): the layout of Zotero's documentation, light and dark (MJT 2026-12-10)
 plugins:
   - jekyll-seo-tag
   - jekyll-redirect-from
   - jekyll-sitemap
 exclude:
   - restart-testing.md
+# Developer pages are linked from the Development page only (MJT 2026-12-10, Q8): in the left navigation they keep
+# the Development entry marked. The history of the default-attachment problem belongs with its feature page.
+defaults:
+  - scope: { path: "adr" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "bn-compat-testing.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "compatibility.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "developing-with-ai.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "disable-testing.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "gesture-testing.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "link-format.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "plugin-api.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "real-input-testing.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "reference-identification.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "resilience-testing.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "taskbar-overlay-testing.md" }
+    values: { nav_parent: /features/development }
+  - scope: { path: "default-attachment.md" }
+    values: { nav_parent: /features/default-attachment }
+  - scope: { path: "filter-rules.md" }
+    values: { nav_parent: /features/filters }

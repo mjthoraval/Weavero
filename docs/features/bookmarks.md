@@ -4,8 +4,6 @@ title: "Bookmarks and the collections pane — Weavero"
 description: "Library and document bookmarks; the Bookmarks Toolbar at the top of the collections pane."
 ---
 
-{% include features-nav.html %}
-
 # Bookmarks and the collections pane
 
 Bookmarks across two scopes. **Stored locally** in `<Zotero data dir>/weavero/bookmarks.json` — see the syncing and backup warning on the [first page](index.md#before-you-start).

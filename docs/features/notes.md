@@ -4,8 +4,6 @@ title: "Notes — Weavero"
 description: "An outline beside a note, fold arrows, citations after links, links to headings."
 ---
 
-{% include features-nav.html %}
-
 # Notes
 
 - **Outline beside a note** — a panel at the left of a note lists its headings and marks the section you are reading; click a heading to go there, or use the arrow keys as in the reader's outline; the magnifier in the panel's bar filters the list. Open in note tabs and note windows, closed in the item pane and beside a reader; the *Toggle Outline* button at the left end of the note's toolbar shows or hides it, in a note without headings too. With [Better Notes](https://github.com/windingwind/zotero-better-notes) installed it replaces Better Notes' left pane in note tabs; untick *Outline beside notes* to get that pane back. *Preferences → Weavero → Extras → Notes*.

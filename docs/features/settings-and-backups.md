@@ -4,8 +4,6 @@ title: "Settings, backups and beta versions — Weavero"
 description: "Weavero's settings, the backups of its data, beta versions."
 ---
 
-{% include features-nav.html %}
-
 # Settings, backups and beta versions
 
 Open `Tools → Plugins → Weavero → Preferences`. Features are grouped into tabs (**Enhanced Links and Relations**, **Filters**, **Bookmarks**, **Extras**) and individually toggleable; optional URL schemes are off by default.

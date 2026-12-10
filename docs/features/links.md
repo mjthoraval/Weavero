@@ -4,8 +4,6 @@ title: "Links and relations — Weavero"
 description: "Clickable links in annotation comments and notes, zotero:// links, Backlinks and Item Links, related items."
 ---
 
-{% include features-nav.html %}
-
 # Links and relations
 
 **Clickable links in annotation comments** across the items tree, right item pane, reader sidebar, in-PDF popup, link badges over annotation icons, and notes. Each surface is independently toggleable. Out of the box `https://`, `http://`, and `zotero://` are recognised; seventeen extra schemes (`mailto:`, `obsidian://`, `vscode://`, `slack://`, `notion://`, …) can be toggled per-scheme.

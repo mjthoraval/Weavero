@@ -4,8 +4,6 @@ title: "Default attachment — Weavero"
 description: "Choose what a double-click on an item opens; coming from PikaPei's Default Attachment."
 ---
 
-{% include features-nav.html %}
-
 # Default attachment
 
 Zotero decides what a double-click opens with a fixed rule: PDFs first, then an attachment whose URL matches the item's, then the oldest. If your main paper sits next to a supplement, an accepted manuscript and a data file, that rule often picks the wrong one.

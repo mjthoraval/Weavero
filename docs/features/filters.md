@@ -4,8 +4,6 @@ title: "Filters — Weavero"
 description: "The items-list filter, the reader's annotation filter, the tabs menu."
 ---
 
-{% include features-nav.html %}
-
 # Filters
 
 **Filter popup** — a toolbar funnel `▼` next to the search box opens a compact filter panel; an accent dot marks the button while any filter is active. Click a facet to include, **Alt+click to exclude**. Filtering stays interactive on multi-ten-thousand-item libraries — a filter applies as fast as or faster than Zotero's own quick-search narrows; measured timings for all 39 filter configurations, the native comparison, and the methodology are in [`bench/`](https://github.com/mjthoraval/Weavero/blob/main/bench/README.md).

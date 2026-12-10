@@ -4,8 +4,6 @@ title: "Researchers and Citing My Work — Weavero"
 description: "Records of the researchers you follow; the works in your libraries that cite yours."
 ---
 
-{% include features-nav.html %}
-
 # Researchers and Citing My Work
 
 Weavero's Researchers tab is described in the 1.3.0 release notes for now.

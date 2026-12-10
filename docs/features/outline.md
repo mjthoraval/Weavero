@@ -4,8 +4,6 @@ title: "Reader outline — Weavero"
 description: "The reader's editable Outline tab and its current-section mark."
 ---
 
-{% include features-nav.html %}
-
 # Reader outline
 
 The reader's **Outline** tab becomes editable. Your edits are **stored locally** in `<Zotero data dir>/weavero/outlines.json` — see the syncing and backup warning on the [first page](index.md#before-you-start); the document's own outline is never modified.

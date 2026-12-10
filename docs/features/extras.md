@@ -4,8 +4,6 @@ title: "Extras — Weavero"
 description: "Items-list columns, group-library marks, window extras, duplicates and more."
 ---
 
-{% include features-nav.html %}
-
 # Extras
 
 **Items-tree columns** (icon-only, hidden by default; enable via the column-picker right-click on the items-tree header; drag a separator to widen one, like Zotero's own Notes column):

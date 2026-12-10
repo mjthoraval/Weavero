@@ -20,7 +20,7 @@
   --bg: #fff; --ink: #222; --ink2: #555; --ink3: #6b6b6b; --line: #ddd; --line2: #eee;
   --link: #0069e0; --navact-bg: #e8eef5; --navact: #1a3a6e;
   --th: #f3f3f3; --zebra: #fafafa; --code: #f0f4f8; --codeline: #dde2e8; --quote: #f6f8fa;
-  --amber: #b45309; --btn: #0069e0; --btnink: #fff; --mark: #555;
+  --amber: #b45309; --btn: #0069e0; --btnink: #fff; --mark: #555; --mk-ink: #000; --mk-blue: #253c97;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -28,7 +28,7 @@
   --bg: #1e1e1e; --ink: #ffffffe5; --ink2: #ffffff8c; --ink3: #ffffff80; --line: #404040; --line2: #333;
   --link: #6aa9ff; --navact-bg: #2b3a52; --navact: #cfe0ff;
   --th: #2a2a2a; --zebra: #232323; --code: #2a2f36; --codeline: #3a414b; --quote: #262626;
-  --amber: #fbbf24; --btn: #4072e5; --btnink: #fff; --mark: #ffffff8c;
+  --amber: #fbbf24; --btn: #4072e5; --btnink: #fff; --mark: #ffffff8c; --mk-ink: #fff; --mk-blue: #8ab4f8;
   color-scheme: dark;
 }
 
@@ -48,8 +48,12 @@ a:hover { text-decoration-color: var(--link); }
 /* ---- header ---- */
 .top { height: 60px; display: flex; align-items: center; gap: 22px; padding: 0 24px; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 19px; color: var(--ink); text-decoration: none; }
-.brand .mark { color: var(--mark); }
-.mark .amber { fill: var(--amber); }
+/* the plugin's own icon (src/icons/icon.svg), in its light / dark colours (icon-light / icon-dark PNGs) */
+.brand .mark { flex: none; }
+.mark .mk-eye { fill: none; stroke: var(--mk-blue); stroke-miterlimit: 10; }
+.mark .mk-needle { fill: var(--mk-blue); }
+.mark .mk-thread { fill: none; stroke: var(--mk-ink); stroke-linecap: round; stroke-miterlimit: 10; }
+.mark .mk-link { fill: none; stroke: var(--mk-ink); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2px; }
 .topnav { margin-left: auto; display: flex; gap: 24px; align-items: center; font-size: 15px; }
 .topnav a { color: var(--ink); text-decoration: none; }
 .topnav a:hover, .topnav a[aria-current] { color: var(--link); }

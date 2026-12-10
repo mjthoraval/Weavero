@@ -211,6 +211,71 @@ describe("Weavero — the progress window has real minimize and maximize buttons
     // the object itself): the native one is told apart by its source.
     const isNative = (fn) => /\[native code\]/.test(Function.prototype.toString.call(fn));
 
+    // Issue #76 (2026-12-10, Weavero 1.3.0 and 1.3.1): a DETACHED call of a window's openDialog --
+    // `const f = win.openDialog; f(...)`, as Actions & Tags' toolkit makes it
+    // (`dialogHelper.getGlobal("openDialog")(...)`) -- threw "'openDialog' called on an object
+    // that does not implement interface Window", setting on or off. Weavero's bundle is not strict
+    // code, so its slot stub (lib/wrap.ts) turns the missing receiver into Weavero's own global, and
+    // the layer kept any receiver that was not null. Zotero's own native takes a missing receiver as
+    // its window. The call is made from here with no receiver, as the other plugin makes it.
+    const openedBy = [];
+    const closeOpenedBy = () => { for (const w of openedBy.splice(0)) { try { if (!w.closed) w.close(); } catch (e) {} } };
+    for (const on of [true, false]) {
+        it(`a detached call of the window's openDialog opens the window it asks for (setting ${on ? "on" : "off"}; issue #76)`, async function () {
+            const win = Zotero.getMainWindow();
+            try {
+                await withPref(on, async () => {
+                    assert.isFalse(isNative(win.openDialog), "Weavero's layer is on the window's openDialog");
+                    const f = win.openDialog;
+                    let w2 = null;
+                    let err = null;
+                    try { w2 = f("about:blank", "_blank", "chrome,dialog=no"); }
+                    catch (e) { err = e; }
+                    if (w2) openedBy.push(w2);
+                    assert.isNull(err, "no error from the detached call: " + err);
+                    assert.isOk(w2, "the call hands back the window it opened");
+                    // An explicit undefined receiver, as `Function.prototype.call` hands it.
+                    let w3 = null;
+                    let err3 = null;
+                    try { w3 = f.call(undefined, "about:blank", "_blank", "chrome,dialog=no"); }
+                    catch (e) { err3 = e; }
+                    if (w3) openedBy.push(w3);
+                    assert.isNull(err3, "no error from call(undefined): " + err3);
+                    assert.isOk(w3, "call(undefined) opens a window too");
+                });
+            }
+            finally { closeOpenedBy(); }
+        });
+    }
+
+    it("a detached openDialog call of the progress window still gets the normal window (setting on; issue #76)", async function () {
+        const win = Zotero.getMainWindow();
+        try {
+            await withPref(true, async () => {
+                const PQ = /** @type {any} */ (Zotero).ProgressQueue;
+                const q = new PQ({ id: "wv-test-progwin-detached", title: "pane.items.menu.findAvailableFile",
+                    columns: ["general.item", "attachment.fullText"] });
+                const f = win.openDialog;
+                let pw = null;
+                let err = null;
+                try { pw = f(URL, "", "chrome,close=yes,resizable=yes,dependent,dialog,centerscreen", { progressQueue: q }); }
+                catch (e) { err = e; }
+                if (pw) openedBy.push(pw);
+                assert.isNull(err, "no error from the detached call: " + err);
+                assert.isOk(pw, "the progress window opened");
+                assert.isFalse(isDialog(pw), "opened as a normal window, as through a method call");
+                // Its focus layer takes a detached call too (Zotero's own focus() is a method call; any
+                // other caller's may not be).
+                const g = pw.focus;
+                let errF = null;
+                try { g(); }
+                catch (e) { errF = e; }
+                assert.isNull(errF, "no error from a detached focus(): " + errF);
+            });
+        }
+        finally { closeOpenedBy(); }
+    });
+
     it("the teardown gives every main window Zotero's openDialog back, and an open window's Minimize button closes it again; wiring again restores the feature", async function () {
         const mains = Zotero.getMainWindows();
         try {

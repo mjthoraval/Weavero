@@ -108,6 +108,24 @@ function progressWindows(): any[] {
     return out;
 }
 
+/** The receiver a layer on a window's own WebIDL method hands the native: `self` when it is a
+ *  window, else the window the layer sits on. A detached call (`const f = win.openDialog; f()`)
+ *  reaches the layer with WEAVERO'S OWN GLOBAL as `this`, not undefined: the bundle is not strict
+ *  code, so lib/wrap.ts's slot stub takes the missing receiver as its own global, and the native
+ *  refused it -- "'openDialog' called on an object that does not implement interface Window"
+ *  (issue #76, 2026-12-10: Actions & Tags' dialog helper, `getGlobal("openDialog")(...)`, broken
+ *  by 1.3.0 and 1.3.1, the setting on or off). A null check is not enough. Zotero's native takes a
+ *  missing receiver as its window. Guard: test/progress-window.spec.js "a detached call ...". */
+function wvWindowReceiver(self: unknown, win: { Window?: { isInstance?: (o: unknown) => boolean } }): unknown {
+    if (self == null || self === win) return win;
+    try {
+        const W = win.Window;
+        if (W && typeof W.isInstance === "function" && W.isInstance(self)) return self;
+    }
+    catch (e) {}
+    return win;
+}
+
 class _ProgressWindowMixin {
     [k: string]: any;
 
@@ -116,9 +134,9 @@ class _ProgressWindowMixin {
         try {
             if (!win || win.closed || typeof win.openDialog !== "function") return;
             wvWrap(win, "openDialog", LAYER, this._wvWireTag(), (orig: any) => function (this: any, ...args: any[]) {
-                // A bare `openDialog(...)` in the window's own scripts calls the own property
-                // with no `this`: the native method then needs its window.
-                const self = this == null ? win : this;
+                // A bare `openDialog(...)` in the window's own scripts, or another plugin's detached
+                // call, comes with no window as `this`: the native method then needs its window.
+                const self = wvWindowReceiver(this, win);
                 let lp: any = null;
                 try {
                     lp = wvLivePlugin();
@@ -156,8 +174,8 @@ class _ProgressWindowMixin {
         noteMode();
         try {
             wvWrap(pw, "focus", LAYER, this._wvWireTag(), (orig: (...a: unknown[]) => unknown) => function (this: unknown, ...args: unknown[]) {
-                // A bare `focus()` in the window's own scripts has no `this`.
-                const self = this == null ? pw : this;
+                // A bare `focus()` in the window's own scripts, or a detached call, has no window as `this`.
+                const self = wvWindowReceiver(this, pw);
                 try {
                     if (pw.windowState === pw.STATE_MINIMIZED) {
                         // Never restore() for a window that was maximized: "normal" un-zooms it

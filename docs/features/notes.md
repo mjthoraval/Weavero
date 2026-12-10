@@ -1,0 +1,14 @@
+---
+layout: default
+title: "Notes — Weavero"
+description: "An outline beside a note, fold arrows, citations after links, links to headings."
+---
+
+{% include features-nav.html %}
+
+# Notes
+
+- **Outline beside a note** — a panel at the left of a note lists its headings and marks the section you are reading; click a heading to go there, or use the arrow keys as in the reader's outline; the magnifier in the panel's bar filters the list. Open in note tabs and note windows, closed in the item pane and beside a reader; the *Toggle Outline* button at the left end of the note's toolbar shows or hides it, in a note without headings too. With [Better Notes](https://github.com/windingwind/zotero-better-notes) installed it replaces Better Notes' left pane in note tabs; untick *Outline beside notes* to get that pane back. *Preferences → Weavero → Extras → Notes*.
+- **Fold arrows on headings and lists** — an arrow beside a heading hides everything under it, down to the next heading of the same or a higher level; an arrow beside a list item, bulleted or numbered, hides everything under its first line (its sub-items and further paragraphs). *Fold All* and *Unfold All* at the end of the note's right-click menu do the whole note at once. Only the view changes: the note is untouched, and folds are remembered per note on this computer.
+- **Citations after Zotero links** — right-click a `zotero://` link in a note for *Add Citation After Link*: the link stays, and Zotero's own citation follows it (a PDF page link cites the paper at that page; a highlight or underline link adds its quote and citation, as when you drag the annotation in). *Add Citations After Links in Selection* and *Add Citations After All Links* do several at once, one Undo for all. The citations are Zotero's, so they sync and work without Weavero.
+- **Links to notes and headings** — right-click a heading for *Copy Select Link to Heading* (selects the note and goes to the heading; without Weavero it still selects the note) or *Copy Open Link to Heading* (opens the note in a tab and lights the heading up). *Copy Open Link* on a note writes the note link Better Notes uses, so it opens with either plugin. The first link to a heading adds a small id to it, saved with the note and synced.

@@ -112,6 +112,18 @@ depend on. Each package carries the licence below (`orderedmap`: Copyright (C)
 
 ---
 
+## Zotero — the annotation glyph
+
+The annotation icon of the reader's History menu is Zotero's own
+`annotation.svg` (`chrome/skin/default/zotero/16/universal/annotation.svg`
+in [zotero/zotero](https://github.com/zotero/zotero)), inlined because the
+reader page cannot load a `chrome://` image. Zotero is AGPL-3.0, the same
+licence as Weavero (see `LICENSE`).
+
+Source in Weavero: `src/modules/reader-panels.ts`.
+
+---
+
 ## Bootstrap Icons — `pin-angle-fill`
 
 The in-document position-bookmark marker uses the `pin-angle-fill` glyph

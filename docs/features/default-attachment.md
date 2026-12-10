@@ -38,23 +38,23 @@ The item pane says the same: in its *Attachments* and *Notes* sections (a reader
 
 Search **`wv-defatt`**, or the **`▶️`** glyph. The tag holds no ordinary words on purpose: searching `default` or `attachment` will *not* bring your marked items into unrelated results, which a readable name would have done (Zotero's quick search matches parts of words and splits on spaces).
 
-## Picks made with another plugin
+## Coming from *Default Attachment* (PikaPei)
 
-Another plugin offers the PDF-only version of this, and keeps its picks in a preference of its own. If Weavero finds picks saved by it, **it asks what you want to do**; it never imports them behind your back, because importing writes tags to your library and queues those items to sync:
+The plugin [Default Attachment by PikaPei](https://github.com/PikaPei/zotero-default-attachment) offers the PDF-only version of this, and keeps its picks in a preference of its own. If Weavero finds picks saved by it, **it asks what you want to do**; it never imports them behind your back, because importing writes tags to your library and queues those items to sync:
 
 | Choice | What happens |
 |---|---|
 | **Import into Weavero** | Its picks become `▶️ wv-defatt` tags. A choice you have already made in Weavero is never overwritten. |
 | **Don't import** | Nothing is imported: for when you were only trying that plugin. |
-| **Keep using** that plugin | Weavero's feature switches off and that plugin carries on exactly as before. |
+| **Keep using** Default Attachment | Weavero's feature switches off and Default Attachment carries on exactly as before. |
 
-The third choice appears only when that plugin is actually running. The question stays until you answer it: closing the window or ignoring it brings it back next start, rather than quietly deciding for you.
+The third choice appears only when Default Attachment is actually running. The question stays until you answer it: closing the window or ignoring it brings it back next start, rather than quietly deciding for you.
 
-**Weavero never writes to that plugin's data, on any path.** Its preference is read-only to Weavero, so nothing you do here can damage it, and the third choice always leaves you exactly where you started. Changed your mind? Turn Weavero's feature back on in *Settings → Weavero → Extras* and the offer to import returns.
+**Weavero never writes to Default Attachment's data, on any path.** Its preference is read-only to Weavero, so nothing you do here can damage it, and the third choice always leaves you exactly where you started. Changed your mind? Turn Weavero's feature back on in *Settings → Weavero → Extras* and the offer to import returns.
 
-While Weavero's feature is on, that plugin's duplicate **"Set Default"** entry is hidden, so the menu offers one action rather than two that behave differently. Switch Weavero's feature off and its entry comes straight back.
+While Weavero's feature is on, Default Attachment's duplicate **"Set Default"** entry is hidden, so the menu offers one action rather than two that behave differently. Switch Weavero's feature off and its entry comes straight back.
 
-### Removing that plugin's leftover data
+### Removing Default Attachment's leftover data
 
 This is optional and done by hand. All of its state is a single preference, so there is nothing to uninstall beyond the plugin itself:
 
@@ -66,4 +66,4 @@ That preference is the plugin's **only** copy of those choices (it is not synced
 
 ### Being asked again
 
-You are asked once, the first time Weavero finds anything, so installing Weavero *before* the other plugin is fine: its picks are still noticed when they appear. Once you have answered *Import* or *Don't import*, Weavero stops asking; that is on purpose, since a choice you cleared in Weavero would otherwise come back from the old plugin's data on every restart. (Keeping that plugin is not a final answer: the offer returns whenever you turn the feature back on.) If you kept making picks with that plugin afterwards, reset `extensions.zotero.weavero.defaultChildMigrated` in the same Config Editor to be asked once more.
+You are asked once, the first time Weavero finds anything, so installing Weavero *before* Default Attachment is fine: its picks are still noticed when they appear. Once you have answered *Import* or *Don't import*, Weavero stops asking; that is on purpose, since a choice you cleared in Weavero would otherwise come back from the old plugin's data on every restart. (Keeping that plugin is not a final answer: the offer returns whenever you turn the feature back on.) If you kept making picks with that plugin afterwards, reset `extensions.zotero.weavero.defaultChildMigrated` in the same Config Editor to be asked once more.

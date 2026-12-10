@@ -27,11 +27,11 @@ Connect your whole Zotero library for easier navigation in your research. This d
 
 ## Before you start
 
-> **Your documents are safe.** Weavero never modifies your PDF files or other attachments — there's no risk of corrupting your documents. It only layers UI on top of Zotero's standard views and keeps its own data (bookmarks, preferences) in separate files. One optional setting, *Build Zotero's structure data for all PDFs* (off by default), writes Zotero's own cache file (`.zotero-sdt-cache`) beside a PDF, as Zotero does when you open one; *Remove Built Data…* removes it again. Any feature you turn off is inert.
+> **Your documents are safe.** Weavero never modifies your PDF files or other attachments — there's no risk of corrupting your documents. It only layers UI on top of Zotero's standard views and keeps its own data (bookmarks, settings) in separate files. One optional setting, *Build Zotero's structure data for all PDFs* (off by default), writes Zotero's own cache file (`.zotero-sdt-cache`) beside a PDF, as Zotero does when you open one; *Remove Built Data…* removes it again. Any feature you turn off is inert.
 
 > **Weavero is under active development — please report anything that misbehaves** ([open an issue](https://github.com/mjthoraval/Weavero/issues)). A few things to know:
 >
-> - **Built on Zotero's internals.** Weavero hooks deep into Zotero's reader, items tree, tabs menu, and preferences, and is developed on the **Zotero 11 beta** and tested there and on Zotero 10.0. A Zotero update (beta or stable) can temporarily break a feature until the plugin catches up.
+> - **Built on Zotero's internals.** Weavero hooks deep into Zotero's reader, items tree, tabs menu and settings, and is developed on the **Zotero 11 beta** and tested there and on Zotero 10.0. A Zotero update (beta or stable) can temporarily break a feature until the plugin catches up.
 > - **Bookmarks are local-only.** The Bookmarks feature stores its data in `<Zotero data dir>/weavero/bookmarks.json`. Bookmarks are **not synced** across computers and are **not included in Zotero's cloud backup** — they won't appear on your other devices, and they're lost if you start a fresh profile or lose that folder. Weavero keeps daily copies of its data inside that same folder ([Backups of Weavero's data](settings-and-backups.md#backups-of-weaveros-data)); **back up your Zotero data directory, or export Weavero's data, if your bookmarks matter to you.** (The Zotero developers have said they intend to add plugin-managed synced storage; Weavero will adopt it once it's available.)
 
 ## Install
@@ -44,27 +44,27 @@ Connect your whole Zotero library for easier navigation in your research. This d
 
 After installing, a few things to try:
 
-1. **Clickable links** — add a URL to an annotation comment (or note); it becomes clickable wherever the comment shows. Tune the surfaces and display mode in *Preferences → Enhanced Links and Relations*.
-2. **Filter your library** — click the `▼` next to the items-tree search box and pick an annotation colour, item type, tag, … (Alt+click a chip to exclude).
-3. **Bookmark something** — enable *Preferences → Bookmarks*, then use the Bookmarks dropdown on the collections-pane toolbar (items / collections / searches) or the Bookmarks tab in the reader sidebar (in-document locations).
+1. **Clickable links** — add a URL to an annotation comment (or note); it becomes clickable wherever the comment shows. Tune the surfaces and display mode in *Settings → Weavero → Links and Relations*.
+2. **Filter your library** — click the `▼` next to the items-tree search box and pick an annotation color, item type, tag, … (Alt+click a chip to exclude).
+3. **Bookmark something** — turn on *Settings → Weavero → Bookmarks*, then use the Bookmarks dropdown on the collections-pane toolbar (items / collections / searches) or the Bookmarks tab in the reader sidebar (in-document locations).
 4. **Tidy the tabs menu** — open "List all tabs" to see library grouping and the per-library / file-type filters.
 
-Every feature is opt-in/opt-out under `Tools → Plugins → Weavero → Preferences`.
+Every feature can be turned on or off in *Settings → Weavero* (see [Settings, backups and beta versions](settings-and-backups.md)).
 
-**Plugin developers**: Weavero offers other plugins a small API, `Zotero.Weavero.api`, to open Zotero links the way Weavero does and to draw links in its colours. See [Weavero for plugin developers](../plugin-api.md).
+**Plugin developers**: Weavero offers other plugins a small API, `Zotero.Weavero.api`, to open Zotero links the way Weavero does and to draw links in its colors. See [Weavero for plugin developers](../plugin-api.md).
 
 ## Features at a glance
 
-Grouped the same way as the Preferences tabs; each group has its page.
+Grouped the same way as the Settings tabs; each group has its page.
 
-- **[Enhanced links and relations](links.md)** — clickable links (URLs, `zotero://`, 17 optional app schemes) in comments and notes; inline or icon + popup, colour-coded, with markdown; copy `zotero://` links for items / collections / searches / reader page / location / selection; Ctrl/Shift+click navigation through internal document links (into a split pane or a second window); related-item tools (*Add Related…*, chain badge, *Open Related* submenu, Related column, linked-library highlight).
-- **[Filters](filters.md)** — items-tree filter popup (annotation colour/type/comment, attachment & item type, *Has DOI/URL/Related/Links/Weavero Outline*, multi-select tag/publication/author/added-by/collection/search) with a removable chip bar; reader annotation filter; Selection Target tri-state; structured tabs menu with per-library and file-type filters.
+- **[Enhanced links and relations](links.md)** — clickable links (URLs, `zotero://`, 17 optional app schemes) in comments and notes; inline or icon + popup, color-coded, with markdown; copy `zotero://` links for items / collections / searches / reader page / location / selection; Ctrl/Shift+click navigation through internal document links (into a split pane or a second window); related-item tools (*Add Related…*, chain badge, *Open Related* submenu, Related column, linked-library highlight).
+- **[Filters](filters.md)** — items-tree filter popup (annotation color/type/comment, attachment & item type, *Has DOI/URL/Related/Links/Weavero Outline*, multi-select tag/publication/author/added-by/collection/search) with a removable chip bar; reader annotation filter; Selection Target tri-state; structured tabs menu with per-library and file-type filters.
 - **[Bookmarks](bookmarks.md)** — library bookmarks (items / collections / searches / URLs) via a toolbar dropdown; document bookmarks (in-PDF positions, pages, selected text, annotations) in a reader-sidebar tab, foldered and draggable, with search + funnel filter and hover cards; auto-hide when empty.
 - **[Reader outline](outline.md)** — an editable Outline tab: rename entries, add your own (selected text, page anchors, pinned spots), reorder and nest by drag, switch between the document's original outline and your curated copy — and a **current-section highlight** that follows your reading position.
-- **[Notes](notes.md)** — an outline panel beside a note that marks the section you are reading; fold arrows on headings and list items; links to a heading (*Copy Select Link to Heading* / *Copy Open Link to Heading*) and open links for notes, in Better Notes' form.
-- **[Tabs and Windows](tabs-and-windows.md)** — pinned tabs (Firefox-style, icon-only); named, colour-coded **tab groups** (collapse, drag-into, reopen, move between windows); **tab sessions** (save and switch whole workspaces); multi-select tabs; **move or tear-off a reader tab to another window with no reload** (scroll, zoom and selection preserved); **multi-tab reader windows** with their own tab strip and a Firefox-style **+** button; full drag-and-drop tab management in the "List all tabs" popup; reopen the last closed window/group; an item-details pane beside the reader in separate windows; and optional multiple main windows. Ready for the windows and library tabs Zotero 11 brings itself.
+- **[Notes](notes.md)** — an outline panel beside a note that marks the section you are reading; fold arrows on headings and list items; links to a heading (*Copy Select Link to Heading* / *Copy Open Link to Heading*) and open links for notes, in the `zotero://note/…` form other note plugins use.
+- **[Tabs and Windows](tabs-and-windows.md)** — pinned tabs (Firefox-style, icon only); named, color-coded **tab groups** (collapse, drag-into, reopen, move between windows); **tab sessions** (save and switch whole workspaces); multi-select tabs; **move or tear-off a reader tab to another window with no reload** (scroll, zoom and selection preserved); **multi-tab reader windows** with their own tab strip and a Firefox-style **+** button; full drag-and-drop tab management in the "List all tabs" popup; reopen the last closed window/group; an item-details pane beside the reader in separate windows; and optional multiple main windows. Ready for the windows and library tabs Zotero 11 brings itself.
 - **[Default attachment](default-attachment.md)** — choose which child an item opens: any attachment (PDF or not), a linked URL, or a child note. Stored as a tag, so the choice syncs and survives without the plugin.
-- **[Extras](extras.md)** — items-tree columns (annotation, related, tag counts); *Added By* for annotations with per-user colours; group-library tab glyph; Hide title bar (Firefox-style); *Open in External Viewer*; a searchable **Plugins Manager** with richer plugin cards; *PDF outline text highlight*.
+- **[Extras](extras.md)** — items-tree columns (annotation, related, tag counts); *Added By* for annotations with per-user colors; group-library tab mark; Hide title bar (Firefox-style); *Open in External Viewer*; a searchable **Plugins Manager** with richer plugin cards; *PDF outline text highlight*.
 
 ## Languages
 

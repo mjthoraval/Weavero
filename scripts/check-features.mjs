@@ -19,7 +19,7 @@
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join, dirname, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { checkFeatures, readmeNames } from "./check-features-lib.mjs";
+import { checkFeatures, readmeNames, pageNames } from "./check-features-lib.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -179,7 +179,12 @@ export async function gather() {
     settingsFamilies: [...settingsFamilies].sort(),
     codeKeys, codeFamilies, wvPrefKeys,
     exists,
-    readme: readmeNames(read("README.md")),
+    readme: (() => {
+      const r = readmeNames(read("README.md"));
+      for (const f of readdirSync(join(ROOT, "docs/features")).filter((f) => f.endsWith(".md")).sort())
+        for (const n of pageNames(read("docs/features/" + f))) r.names.add(n);
+      return r;
+    })(),
     specs, modules,
   };
 }

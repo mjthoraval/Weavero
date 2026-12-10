@@ -8,7 +8,7 @@ import { expect } from "chai";
 import { execFileSync } from "node:child_process";
 // @ts-ignore
 import { fileURLToPath } from "node:url";
-import { checkFeatures, readmeNames } from "../../scripts/check-features-lib.mjs";
+import { checkFeatures, readmeNames, pageNames } from "../../scripts/check-features-lib.mjs";
 
 declare const process: any;
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -64,6 +64,11 @@ describe("check-features — README names", () => {
         expect(r.features).to.deep.equal(["Feature one", "Feature two", "Heading three"]);
         expect(r.groups).to.deep.equal(["Group A"]);
         expect([...r.names]).to.include.members(["Two display modes", "Backups of things", "Group A"]);
+    });
+    it("reads the headings and the bold openings of a docs/features page", () => {
+        const n = pageNames(["---", "title: \"X\"", "---", "# Page title", "## A section", "### A sub-section:",
+            "- **Bullet name**: text", "**Paragraph name.** text", "plain **not a name** text"].join("\r\n"));
+        expect([...n]).to.have.members(["Page title", "A section", "A sub-section", "Bullet name", "Paragraph name"]);
     });
 });
 

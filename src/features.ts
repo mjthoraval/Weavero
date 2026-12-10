@@ -130,8 +130,8 @@ export const WV_FEATURES: WvFeature[] = [
         docs: "index.md",
         specs: ["annotation-popup-preview.spec.js", "comment-rich-popup.spec.js", "exttip.spec.js", "link-regex-time.spec.js",
             "link-schemes.spec.js", "xmlns-not-links.spec.js", "sidebar-overflow-icons.spec.js"],
-        readme: ["Clickable links in annotation comments", "Two display modes", "Three colour buckets", "Inline markdown",
-            "Right-click \"Copy Link\""],
+        readme: ["Clickable links in comments and notes", "Two display modes", "Three colors", "Inline markdown",
+            "Copy Link"],
         status: "stable",
     },
     {
@@ -145,7 +145,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: null,
         specs: ["app-link-handlers.spec.js", "app-link-launch.spec.js"],
-        readme: ["App-link skip-confirm"],
+        readme: ["Opening an app without the question"],
         status: "stable",
     },
     {
@@ -159,7 +159,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: null,
         specs: [],
-        readme: ["Clickable links in annotation comments"],
+        readme: ["Clickable links in comments and notes"],
         status: "stable",
     },
     {
@@ -174,7 +174,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: "index.md",
         specs: ["shift-click-window.spec.js"],
-        readme: ["Interlinked navigation", "<kbd>Ctrl/Cmd</kbd>+click → split pane", "<kbd>Shift</kbd>+click → duplicate window"],
+        readme: ["Interlinked navigation", "<kbd>Ctrl/Cmd</kbd>+click → split view", "<kbd>Shift</kbd>+click → a second window"],
         status: "stable",
     },
     {
@@ -294,8 +294,8 @@ export const WV_FEATURES: WvFeature[] = [
         docs: "index.md",
         specs: ["bm-menu-dismiss.spec.js", "bookmark-chip-orphan.spec.js", "bookmark-page-numbers.spec.js", "bookmark-store-flipflop.spec.js",
             "snapshot-bookmark-position.spec.js", "sidebar-list-keys.spec.js", "nav-core.spec.js"],
-        readme: ["Document bookmarks", "Library-bookmarks tab in the reader", "Folders & drag-and-drop", "Search & filter",
-            "Rename, edit & reset", "Hover card", "Auto-hide when empty"],
+        readme: ["Document bookmarks", "Folders and drag and drop", "Search and filter",
+            "Rename, edit and reset", "Hover card", "Hidden while empty"],
         status: "stable",
     },
     {
@@ -321,8 +321,8 @@ export const WV_FEATURES: WvFeature[] = [
             "dom-quarter-text-top.spec.js", "dom-region-editor.spec.js", "region-editor-candidate.spec.js", "region-editor-seed.spec.js",
             "region-editor-shell.spec.js", "pdf-pin-line-top.spec.js", "snapshot-pin.spec.js", "nav-core.spec.js",
             "sidebar-list-keys.spec.js"],
-        readme: ["Reader outline", "Sources", "Edit", "Add your own entries", "Current-section highlight",
-            "…and it follows sections *within* a page", "Reading Mode"],
+        readme: ["Reader outline", "Where the outline comes from", "Editing", "Adding your own entries", "The current section",
+            "It follows sections within a page", "Reading Mode"],
         status: "stable",
     },
     {
@@ -351,7 +351,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: "index.md",
         specs: ["outline-page-numbers.spec.js", "outline-page-labels.spec.js", "outline-font-size.spec.js", "outline-shortcuts.spec.js"],
-        readme: ["Keyboard shortcuts for adding entries", "Text size"],
+        readme: ["Keyboard shortcuts", "Text size"],
         status: "stable",
     },
     {
@@ -395,7 +395,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: "index.md",
         specs: ["reader-filter.spec.js", "reader-filter-dates.spec.js"],
-        readme: ["Reader annotation filter"],
+        readme: ["The reader's annotation filter"],
         status: "stable",
     },
     {
@@ -453,7 +453,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: null,
         specs: ["reader-toolbar-overflow.spec.js"],
-        readme: ["Reader toolbar that fits"],
+        readme: ["A reader toolbar that fits"],
         status: "stable",
     },
     {
@@ -468,7 +468,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["reader-find-key"],
         docs: null,
         specs: [],
-        readme: ["Ctrl+F in a reader tab"],
+        readme: ["<kbd>Ctrl</kbd>+<kbd>F</kbd> in a reader tab"],
         status: "stable",
     },
 
@@ -484,7 +484,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: "link-format.md",
         specs: ["copy-as-entries.spec.js", "url-menu-per-window.spec.js"],
-        readme: ["Copy `zotero://` links"],
+        readme: ["Copy Zotero links"],
         status: "stable",
     },
     {
@@ -499,7 +499,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["loaduri-hook"],
         docs: "link-format.md",
         specs: ["open-parent-link.spec.js", "annotation-link-navigate.spec.js", "annotation-window-select.spec.js"],
-        readme: ["Copy `zotero://` links"],
+        readme: ["Copy Zotero links"],
         status: "stable",
     },
     {
@@ -528,7 +528,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: null,
         specs: [],
-        readme: ["Related and linked items", "Add Related…"],
+        readme: ["Related items", "Add Related…"],
         status: "stable",
     },
     {
@@ -542,7 +542,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: null,
         specs: [],
-        readme: ["Chain badge"],
+        readme: ["A chain badge"],
         status: "stable",
     },
     {
@@ -571,7 +571,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: null,
         specs: [],
-        readme: ["Related hover card"],
+        readme: ["The Related hover card"],
         status: "stable",
     },
     {
@@ -645,7 +645,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["column-picker-mark"],
         docs: "index.md",
         specs: ["tags-auto-window.spec.js", "column-header-icons.spec.js", "ext-links.spec.js", "items-header-contain.spec.js"],
-        readme: ["Items-tree columns", "Annotations", "Tags", "Related", "Related column", "External Links"],
+        readme: ["Items-list columns", "Annotations", "Tags", "Related", "A Related column", "External Links"],
         status: "stable",
     },
     {
@@ -681,8 +681,8 @@ export const WV_FEATURES: WvFeature[] = [
             "four-type.spec.js", "feed-filter.spec.js", "has-outline.spec.js", "per-window-apply-state.spec.js",
             "per-window-state.spec.js", "search-stale-parents.spec.js", "selection-native.spec.js", "setfilter-order.spec.js",
             "native-library-tabs.spec.js"],
-        readme: ["Filter popup", "Attachment file type", "Item Type", "Parent flags", "Retracted", "Attachment / annotation flags",
-            "Cross-level", "Multi-select search"],
+        readme: ["The items-list filter", "Attachment file type", "Item Type", "Parent flags", "Retracted", "Attachment and annotation flags",
+            "Across levels", "Searchable lists, several picks at once"],
         status: "stable",
     },
     {
@@ -881,7 +881,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["hidden-collections", "hid-mgr-titles"],
         docs: null,
         specs: ["hidden-collections.spec.js", "hidden-collections-tabs.spec.js"],
-        readme: ["Hide collections, saved searches and group libraries"],
+        readme: ["Hiding collections, saved searches and libraries"],
         status: "stable",
     },
     {
@@ -912,8 +912,8 @@ export const WV_FEATURES: WvFeature[] = [
         docs: "index.md",
         // bookmark-hidden-collection: a bookmark's click reaches a collection hidden in its window.
         specs: ["bookmark-collection-scroll.spec.js", "bookmark-store-read-error.spec.js", "bookmark-hidden-collection.spec.js"],
-        readme: ["Library bookmarks", "Folders & drag-and-drop", "Search & filter", "Rename, edit & reset", "Hover card",
-            "Auto-hide when empty"],
+        readme: ["Library bookmarks", "Folders and drag and drop", "Search and filter", "Rename, edit and reset", "Hover card",
+            "Hidden while empty"],
         status: "stable",
     },
     {
@@ -989,7 +989,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["quick-copy-multi-tab"],
         docs: "index.md",
         specs: ["tab-multisel.spec.js", "cross-window-multisel.spec.js", "copy-as-multi.spec.js"],
-        readme: ["Multi-select tabs"],
+        readme: ["Several tabs at once"],
         status: "stable",
     },
     {
@@ -1049,7 +1049,7 @@ export const WV_FEATURES: WvFeature[] = [
         docs: "index.md",
         specs: ["tabs-menu-count.spec.js", "tabs-menu-icons.spec.js", "tabs-menu-popups.spec.js", "reader-tablist-search.spec.js",
             "panel-colour.spec.js"],
-        readme: ["Tabs menu", "Library grouping", "Per-library tickbox filter", "File-type filter", "Settings"],
+        readme: ["The tabs menu", "Grouped by library", "A filter by library", "A file-type filter", "Settings"],
         status: "stable",
     },
     {
@@ -1079,7 +1079,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: null,
         specs: ["tab-tooltip-type-icon.spec.js"],
-        readme: ["Group-library tab glyph + tooltip"],
+        readme: ["Group-library tab mark and tooltip"],
         status: "stable",
     },
     {
@@ -1110,7 +1110,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["reopen-closed-shortcut", "reader:reopen-closed-shortcut"],
         docs: null,
         specs: [],
-        readme: ["Reopen closed window / group"],
+        readme: ["Reopen a closed window or group"],
         status: "stable",
     },
     {
@@ -1126,7 +1126,7 @@ export const WV_FEATURES: WvFeature[] = [
         docs: "index.md",
         specs: ["tearoff.spec.js", "move-tab-context-pane.spec.js", "readd-dropped-tabs.spec.js", "bg-restore-guard.spec.js",
             "drag-overlay-locks.spec.js"],
-        readme: ["Move / tear-off reader tabs between windows", "Drag-and-drop in the \"List all tabs\" popup"],
+        readme: ["Moving and tearing off reader tabs", "Drag and drop in the \"List all tabs\" popup"],
         status: "stable",
     },
     {
@@ -1144,7 +1144,7 @@ export const WV_FEATURES: WvFeature[] = [
         specs: ["spawn-main-window.spec.js", "collection-open-in-window.spec.js", "library-only-window-restart.spec.js", "dev-window-user-select.spec.js",
             "anchor-last-viewed.spec.js", "colstore-write.spec.js", "tag-selector-multiwindow.spec.js", "window-pane-prefs.spec.js",
             "xwindow-drop-effect.spec.js", "menubar-window-entries.spec.js", "window-geom.spec.js"],
-        readme: ["Multiple main windows"],
+        readme: ["Several main windows"],
         status: "stable",
     },
     {
@@ -1175,7 +1175,7 @@ export const WV_FEATURES: WvFeature[] = [
         docs: null,
         specs: ["reader-window-capture.spec.js", "reader-titlebar-groups.spec.js", "menu-mirror.spec.js", "menubar-mac-native-list.spec.js",
             "window-item-drop.spec.js", "zz-reader-window-wiring.spec.js", "zz-reload-reader-strip.spec.js"],
-        readme: ["Multi-tab reader windows"],
+        readme: ["Several tabs in a reader window"],
         status: "stable",
     },
     {
@@ -1189,7 +1189,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["reader:item-pane"],
         docs: "index.md",
         specs: ["reader-window-pane-ui.spec.js", "reader-notes-loop.spec.js"],
-        readme: ["Item pane in separate reader windows"],
+        readme: ["An item pane in reader windows"],
         status: "stable",
     },
     {
@@ -1294,7 +1294,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["sticky-heads"],
         docs: null,
         specs: ["item-pane-sticky-heads.spec.js"],
-        readme: ["Pinned section headers in the item pane"],
+        readme: ["Pinned section headers"],
         status: "stable",
     },
     {
@@ -1310,7 +1310,7 @@ export const WV_FEATURES: WvFeature[] = [
         docs: null,
         specs: ["native-windows.spec.js", "native-saved-windows.spec.js", "library-tab-native.spec.js", "window-transfer.spec.js",
             "window-pane-sizes.spec.js", "library-view-suffix.spec.js"],
-        readme: ["Zotero's own windows"],
+        readme: ["On a Zotero with its own windows"],
         status: "stable",
     },
 
@@ -1326,7 +1326,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["note-editor-sweeps"],
         docs: "index.md",
         specs: ["note-linkify.spec.js", "note-reader-window-wire.spec.js"],
-        readme: ["Clickable links in annotation comments"],
+        readme: ["Clickable links in comments and notes"],
         status: "stable",
     },
     {
@@ -1340,7 +1340,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: null,
         specs: ["note-outline.spec.js"],
-        readme: ["Outline beside a note"],
+        readme: ["An outline beside a note"],
         status: "stable",
     },
     {
@@ -1504,8 +1504,8 @@ export const WV_FEATURES: WvFeature[] = [
         docs: "default-attachment.md",
         specs: ["default-attachment.spec.js", "default-attachment-pane.spec.js", "defatt-legacy-import.spec.js", "plugin-compat.spec.js"],
         readme: ["Default attachment", "Right-click any child of an item → `▶️ Set as Default Attachment`", "linked URLs", "child notes",
-            "How the choice is stored — and why it matters", "Seeing what opens", "Finding every marked item",
-            "Weavero never writes to that plugin's data — on any path", "Removing that plugin's leftover data (optional, manual)",
+            "How the choice is stored", "Seeing what opens", "Finding every marked item",
+            "Weavero never writes to Default Attachment's data, on any path", "Removing Default Attachment's leftover data",
             "Being asked again", "Coming from *Default Attachment* (PikaPei)"],
         status: "stable",
     },
@@ -1686,7 +1686,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: [],
         docs: "index.md",
         specs: ["plugins-meta.spec.js", "plugins-recent-frame.spec.js", "plugins-search.spec.js", "plugins-sidebar-z11.spec.js"],
-        readme: ["Plugins Manager extras"],
+        readme: ["Plugins Manager"],
         status: "stable",
     },
     {

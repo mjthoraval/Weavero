@@ -39,6 +39,20 @@ export function readmeNames(text) {
   return { names, features: [...new Set(features)], groups };
 }
 
+/** A feature page of the site (docs/features/*.md) -> the names a feature may
+ *  claim there: `#`-`####` headings and bold text opening a bullet or a
+ *  paragraph. Since the compact README (2026-12-10) the feature descriptions
+ *  live on these pages, so the registry's `readme` names are looked up in the
+ *  README AND in them. */
+export function pageNames(text) {
+  const names = new Set();
+  for (const ln of String(text).replace(/\r\n/g, "\n").split("\n")) {
+    const m = /^(?:[-*] )?\*\*(.+?)\*\*/.exec(ln) || /^#{1,4} (.+)$/.exec(ln);
+    if (m) names.add(readmeNorm(m[1].trim()));
+  }
+  return names;
+}
+
 /**
  * input: {
  *   registry: { features, groups, surfaces, sectionMasters }   src/features.ts

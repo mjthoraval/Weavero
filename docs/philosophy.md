@@ -96,7 +96,7 @@ Every feature has its switch. Weavero backs up its data and settings on your com
 
 ### Development
 
-Weavero's tests run in a separate Zotero with a temporary profile, never on your library, and run on every pull request. Turning Weavero off must leave nothing of it in Zotero: a test turns it off and searches Zotero's windows and objects for anything left behind. The method, the AI workflow and the benchmarks are public. [More](features/development.md)
+Weavero's tests run in a separate Zotero with a temporary profile, never on your library, and run on every pull request. Turning Weavero off must leave nothing of it in Zotero: a test turns it off and searches Zotero's windows and objects for anything left behind. Before each release, I always use the new version in my own work, on my own large library. The method, the AI workflow and the benchmarks are public. [More](features/development.md)
 
 ## Other plugins made other choices
 

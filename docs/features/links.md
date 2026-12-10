@@ -8,7 +8,7 @@ description: "Clickable links in annotation comments and notes, zotero:// links,
 
 Link a note or an annotation to any item, page or passage, and follow the link back: links in your comments and notes become clickable, every link to an item is listed on that item (*Backlinks*), and every link written in an item is listed on it (*Item Links*). The text you wrote is never changed.
 
-<div class="shots"><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/3a-reading-note-dark.png"><img src="../screenshots/readme/3a-reading-note.png" width="320" alt="A note with clickable links to an annotation and to a paper"></picture></figure><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/3-links-backlinks-dark.png"><img src="../screenshots/readme/3-links-backlinks.png" width="320" alt="The linked paper's Backlinks section: the note and the annotation comment that link to it"></picture></figure></div>
+<div class="shots"><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/3a-reading-note-dark.png"><img src="../screenshots/readme/3a-reading-note.png" width="240" alt="A note with clickable links to an annotation and to a paper"></picture></figure><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/3-links-backlinks-dark.png"><img src="../screenshots/readme/3-links-backlinks.png" width="274" alt="The linked paper's Backlinks section: the note and the annotation comment that link to it"></picture></figure></div>
 
 ## Clickable links in comments and notes
 

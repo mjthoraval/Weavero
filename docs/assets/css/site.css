@@ -126,7 +126,11 @@ img { max-width: 100%; height: auto; }
 .shot { margin: .4em 0 1.4em; }
 .shot img { display: block; border: 1px solid var(--line); border-radius: 6px; }
 .shot figcaption, .diagram figcaption { font-size: .88em; color: var(--ink3); margin-top: .4em; max-width: 720px; }
-.shots { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+/* pictures in a row keep one line and, when the column is too narrow, all shrink by the same ratio (flex-shrink
+   is weighted by each width), so Zotero's text stays the same size across the row (MJT 2026-12-10) */
+.shots { display: flex; flex-wrap: nowrap; gap: 16px; align-items: flex-start; }
+.shots > .shot { flex: 0 1 auto; min-width: 0; }
+@media (max-width: 799px) { .shots { flex-wrap: wrap; } }
 .diagram { margin: .4em 0 1.6em; max-width: 960px; }
 .diagram svg { display: block; width: 100%; height: auto; }
 /* an external link carries a small arrow, as on Zotero's documentation */

@@ -8,7 +8,7 @@ description: "Library and document bookmarks; the Bookmarks Toolbar at the top o
 
 Bookmark what you come back to: items, collections, saved searches, libraries and web addresses in the library, and places inside a document in the reader. Bookmarks are **stored on this computer**, in `<Zotero data dir>/weavero/bookmarks.json`: they do not sync, so back them up with your Zotero data folder (Weavero also backs them up every day; see [Settings, backups and beta versions](settings-and-backups.md)).
 
-<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/5-bookmarks-toolbar-dark.png"><img src="../screenshots/readme/5-bookmarks-toolbar.png" width="360" alt="The Bookmarks Toolbar and its Bookmarks dropdown at the top of the collections pane"></picture></figure>
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/5-bookmarks-toolbar-dark.png"><img src="../screenshots/readme/5-bookmarks-toolbar.png" width="344" alt="The Bookmarks Toolbar and its Bookmarks dropdown at the top of the collections pane"></picture></figure>
 
 ## The Bookmarks Toolbar
 

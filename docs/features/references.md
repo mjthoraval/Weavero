@@ -8,7 +8,7 @@ description: "Zotero's citation popup marks the references you have; the Referen
 
 Follow a paper to the works it cites and to the papers of your libraries that cite it. Everything is found offline, in your own libraries, groups included; nothing is written to them. Both features are in *Settings → Weavero → Links and Relations → Relations and Linked Items*.
 
-<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/1-citation-popup-dark.png"><img src="../screenshots/readme/1-citation-popup.png" width="760" alt="A PDF in Zotero's reader: the citation popup over an in-text citation, with the cited works marked and a card for one of them"></picture><figcaption>The citation popup marks the references you have, with a card for the cited work.</figcaption></figure>
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/1-citation-popup-dark.png"><img src="../screenshots/readme/1-citation-popup.png" width="722" alt="A PDF in Zotero's reader: the citation popup over an in-text citation, with the cited works marked and a card for one of them"></picture><figcaption>The citation popup marks the references you have, with a card for the cited work.</figcaption></figure>
 
 ## References in your library
 
@@ -39,7 +39,7 @@ Everything is one click away while the page stays quiet. On a popup row and a Re
 
 A **References** section in the item pane, in the reader and in the library, lists the paper's references in order: "88 References", with filter chips by mark (a click shows that kind alone, Alt+click hides it), the same buttons, a right-click for the row's menu, and a click to see an entry in the PDF. The long References and Cited by lists can be searched, sorted and filtered.
 
-<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/2-references-cited-by-dark.png"><img src="../screenshots/readme/2-references-cited-by.png" width="440" alt="The item pane's References and Citing Papers sections for one paper"></picture></figure>
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/2-references-cited-by-crop-dark.png"><img src="../screenshots/readme/2-references-cited-by-crop.png" width="271" alt="The item pane's References and Citing Papers sections for one paper"></picture></figure>
 
 ### Where a reference is cited
 

@@ -8,7 +8,7 @@ description: "The items-list filter, the reader's annotation filters, the tabs m
 
 Narrow what a list shows without changing anything in your library: the items list, a document's annotations, the annotations pane, and the tabs menu each have a filter. A filter applies in one window and writes nothing.
 
-<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/4-items-filter-dark.png"><img src="../screenshots/readme/4-items-filter.png" width="760" alt="The items list's filter popup, with active filters shown as chips above the list"></picture></figure>
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/4-items-filter-dark.png"><img src="../screenshots/readme/4-items-filter.png" width="677" alt="The items list's filter popup, with active filters shown as chips above the list"></picture></figure>
 
 ## The items-list filter
 

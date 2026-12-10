@@ -42,15 +42,34 @@ Build/test tooling is all `devDependencies` (nothing from npm ships in the XPI):
 
 - Zotero 10 (the current release) and Zotero 11 (in beta). Weavero is tested on both.
 
+## Developer documents
+
+The protocols and notes behind Weavero's development, for contributors and plugin developers:
+
+- [Developing Zotero plugins with AI](../developing-with-ai.md): from scratch to a live-Zotero workflow
+- [Weavero for plugin developers](../plugin-api.md): the small API other plugins can use
+- [The `wvpos` link format](../link-format.md)
+- [Reference identification](../reference-identification.md): where Weavero fills in for Zotero
+- [Feature compatibility across Zotero versions](../compatibility.md)
+- [The default-attachment problem](../default-attachment.md): history, prior art and an audit
+- [Each wiring entry owns its undo](../adr/0001-each-wiring-entry-owns-its-undo.md) (an architecture decision record)
+
+Test protocols run by hand before a release:
+
+- [Real-input testing](../real-input-testing.md): the pre-release hand pass
+- [Gesture and focus testing](../gesture-testing.md): the hand-only checklist
+- [Disable, re-enable and reinstall testing](../disable-testing.md)
+- [Resilience testing](../resilience-testing.md): persisted-state survival matrix
+- [Windows taskbar overlay badges](../taskbar-overlay-testing.md): measured shell behavior and test matrix
+- [Compatibility with a notes plugin](../bn-compat-testing.md): test protocol
+
 ## Third-party assets
 
 The in-document position-bookmark marker uses the `pin-angle-fill` glyph from
-[Bootstrap Icons](https://github.com/twbs/icons), MIT licensed. Full notice:
-[THIRD-PARTY-NOTICES.md](https://github.com/mjthoraval/Weavero/blob/main/THIRD-PARTY-NOTICES.md). The reference matcher
-(`src/lib/ref-match.ts`) follows the method of
-[Reference Checker](https://github.com/najibprog/zotero-reference-checker) by
-najibprog, MIT licensed (notice in the same file). The History menu's annotation
-glyph is Zotero's own `annotation.svg` ([zotero/zotero](https://github.com/zotero/zotero),
-AGPL-3.0, the same licence as Weavero). Sorting in Zotero's feeds (`src/modules/feeds.ts`)
-follows the override of [Zotero Feed Sort](https://github.com/OssifiedSardine/zotero-feed-sort)
-by OssifiedSardine, MIT licensed (notice in the same file).
+[Bootstrap Icons](https://github.com/twbs/icons), MIT licensed. The reference matcher
+(`src/lib/ref-match.ts`) and the sorting in Zotero's feeds (`src/modules/feeds.ts`) follow the
+methods of two MIT-licensed projects. The History menu's annotation glyph is Zotero's own
+`annotation.svg` ([zotero/zotero](https://github.com/zotero/zotero), AGPL-3.0, the same license as
+Weavero). The website's typeface is [Inter](https://github.com/rsms/inter) (SIL Open Font License
+1.1). Every notice, in full:
+[THIRD-PARTY-NOTICES.md](https://github.com/mjthoraval/Weavero/blob/main/THIRD-PARTY-NOTICES.md).

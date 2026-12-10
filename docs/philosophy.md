@@ -10,7 +10,7 @@ description: "Why Weavero works the way it does: fast on a large library, local 
 
 Weavero connects your whole Zotero library for easier navigation in your research: from a paper to its references and to the works that cite it, from the citations in your PDFs to the papers they name, from a note or an annotation to any item or page. That is the spirit behind the name Weavero.
 
-I built it for my own research, under three rules, and a fourth that comes with being inside Zotero.
+I built it for my own research, under four rules.
 
 ## Four rules
 

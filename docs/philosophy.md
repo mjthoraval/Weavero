@@ -4,8 +4,6 @@ title: "Weavero's philosophy — Weavero"
 description: "Why Weavero works the way it does: fast on a large library, local first, nothing written to your libraries unless you ask, part of Zotero."
 ---
 
-{% include features-nav.html %}
-
 # Weavero's philosophy
 
 Weavero connects your whole Zotero library for easier navigation in your research: from a paper to its references and to the works that cite it, from the citations in your PDFs to the papers they name, from a note or an annotation to any item or page. That is the spirit behind the name Weavero.
@@ -32,7 +30,7 @@ Everything not in this table reads your libraries and writes nothing to them.
 
 | Feature | Goes online | Written to your libraries |
 |---|---|---|
-| [References](features/references.md) | Only *Open in Browser* (the globe or the grey ring) for a reference you do not have: its own link, else one Crossref lookup of that reference, else a Google Scholar search | Nothing |
+| [References](features/references.md) | Only *Open in Browser* (the globe or the gray ring) for a reference you do not have: its own link, else one Crossref lookup of that reference, else a Google Scholar search | Nothing |
 | [Cited by](features/references.md) | Never | Nothing; its index is in Weavero's folder |
 | [Links and relations](features/links.md) | A web or app link opens in your browser or app when you click it | *Add Related…* and *Add as Related*, or removing a relation: Zotero's own related-item relations, when you click |
 | [Bookmarks](features/bookmarks.md) | Never | Editing the comment of an annotation's bookmark edits that annotation's comment (Zotero's own Undo reverts it) |
@@ -117,4 +115,4 @@ Weavero's rules for reading reference lists, matching references and finding a d
 
 ## Credits
 
-Weavero is built on the work of Zotero's developers: the reader and its citation popup, the structure data Zotero builds for PDFs, its full-text index, its note editor and its icons. Weavero uses the same licence as Zotero, AGPL-3.0. The credits and licences of the code and ideas Weavero reuses are in [THIRD-PARTY-NOTICES.md](https://github.com/mjthoraval/Weavero/blob/main/THIRD-PARTY-NOTICES.md).
+Weavero is built on the work of Zotero's developers: the reader and its citation popup, the structure data Zotero builds for PDFs, its full-text index, its note editor and its icons. Weavero uses the same license as Zotero, AGPL-3.0. The credits and licenses of the code and ideas Weavero reuses are in [THIRD-PARTY-NOTICES.md](https://github.com/mjthoraval/Weavero/blob/main/THIRD-PARTY-NOTICES.md).

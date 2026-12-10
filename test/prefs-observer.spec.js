@@ -151,6 +151,10 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.autoHideEmptyReaderBookmarks": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.autoHideEmptyReaderBookmarks\")", "_teardownBookmarksToolbarButton(win:navigator:browser)", "_setupBookmarksToolbarButton(win:navigator:browser)"],
         // Backups (branch backups, 2026-11-22): read when a backup is due, nothing to apply.
         "extensions.zotero.weavero.backup.auto": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.backup.auto\")"],
+        // The beta channel's two switches (betaopt, 2026-12-09) log only: updates.ts and the Settings pane
+        // read them at use time.
+        "extensions.zotero.weavero.updates.auto": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.updates.auto\")"],
+        "extensions.zotero.weavero.updates.beta": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.updates.beta\")"],
         "extensions.zotero.weavero.bookmarkCollectionScroll": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.bookmarkCollectionScroll\")"],
         "extensions.zotero.weavero.bookmarkPageNumbers": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.bookmarkPageNumbers\")"],
         "extensions.zotero.weavero.collFunnelShowCollections": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collFunnelShowCollections\")"],

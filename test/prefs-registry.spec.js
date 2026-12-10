@@ -110,6 +110,16 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // Backups (backups.ts, branch backups): the automatic ones, the dailies kept.
         "backup.auto": true,
         "backup.keepDaily": "i:7",
+        // The opt-in beta channel (updates.ts, branch betaopt, 2026-12-09): the switch, automatic installs
+        // (the runner turns them off with a user value: zotero-plugin.config.ts), the last check's record,
+        // and the specs' local manifests.
+        "updates.beta": false,
+        "updates.auto": true,
+        "updates.lastCheck": "s:",
+        "updates.lastResult": "s:",
+        "updates.lastRun": "s:",
+        "updates.betaUrl": "s:",
+        "updates.releaseUrl": "s:",
         "bookmarkCollectionScroll": "s:top",
         "bookmarkPageNumbers": true,
         "collapseAdvancedToQuickSearch": true,

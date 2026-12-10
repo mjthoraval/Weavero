@@ -55,6 +55,13 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
 
     it("a gesture's apply is on disk while it still runs on a blocked main thread", async function () {
         await sleep(1200);   // past the trace's pref cache
+        // Under load (Windows CI on 83f18951, lag 5.8 s, and again when rerun alone: "expected -1 to be at least
+        // +0") an apply still running, or its suppression window, bounces this one into a later retry (filter.ts
+        // "bounce"): the blocking stand-in below is gone by then and the block never happens. The same quiet
+        // filter the next test waits for, first; and the message says whether the block ran at all.
+        assert.isOk(await wvT.waitFor(() => (!wv._filterApplying
+            && !(wv._suppressTreeObserverUntil && Date.now() < wv._suppressTreeObserverUntil)) || null, 10000, 50),
+            "fixture: no apply running");
         const marker = "wvTraceMarker" + Date.now();
         const g = wv._emptyFilterGroup();
         g.itemType = [marker];   // an enumerated dimension: recorded by value
@@ -86,6 +93,7 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         }
         finally { if (own) wv._applyItemsListFilterInner = orig; else delete wv._applyItemsListFilterInner; }
         try { await IOUtils.remove(ctrlPath); } catch (e) {}
+        assert.isAbove(blockedMs, 0, "fixture: the apply ran in the call and blocked the thread (a bounced apply runs later, unblocked)");
         assert.isAtLeast(seenAtMs, 0, "the apply's record reached the disk while the thread was blocked (" + blockedMs + " ms; a plain write: "
             + (ctrlAtMs < 0 ? "not seen either" : ctrlAtMs + " ms") + ")");
         // Within a second, as a plain write lands; on a machine whose I/O thread is late, no later than the plain

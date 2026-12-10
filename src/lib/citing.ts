@@ -15,7 +15,7 @@
 //   brings get the baseline too.
 // - The section's month groups, sorts, funnel and search.
 
-import { WvCbIndex, WvCbRec, WvCbSteps, WvCbWorkItem, WvStepClock, wvCbRun, wvCbWorksSteps, wvStepClock } from "./ref-citedby";
+import { WvCbIndex, WvCbRec, WvCbSteps, WvCbWorkItem, WvStepClock, WV_STEP_MS, wvCbRun, wvCbWorksSteps, wvStepClock } from "./ref-citedby";
 import { wvPpNameMatch } from "./people-record";
 
 /** The first look: a citer published this many days back or less is new. */
@@ -154,6 +154,20 @@ export function* wvCtAggregateSteps(ix: WvCbIndex, cited: number[], itemOf: (id:
         out.push({ key, ids: w.ids.slice(), att: w.att, dois, cites: [...cites].sort((a, b) => a - b) });
     }
     return out;
+}
+
+/** One idle slice of a steps generator: its result when the slice ends, and the
+ *  slice's length. The steps are resumed only while a whole step (WV_STEP_MS) still
+ *  fits in the slice: their clock starts a fresh step after every yield, a count yield
+ *  included, so a slice that went on while merely "under `sliceMs`" ran a whole step
+ *  past it -- the 2,000-citer diff's slices reached 15-17 ms against 8 + 7 (H1 / M1
+ *  of the 1.3.1 list; probe prb131c, 2026-12-09). Guard: test/unit/citing.unit.ts
+ *  "one idle slice of the steps". */
+export function wvCtSlice<T>(g: WvCbSteps<T>, sliceMs: number, now: () => number = Date.now): { r: IteratorResult<void, T>; ms: number } {
+    const t0 = now();
+    let r = g.next();
+    while (!r.done && now() - t0 <= sliceMs - WV_STEP_MS) r = g.next();
+    return { r, ms: now() - t0 };
 }
 
 /** wvCtAggregateSteps at once. */

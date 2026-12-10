@@ -421,6 +421,9 @@
   .wv-bk-preview { margin: 6px 0 0; padding-inline-start: 18px; user-select: text; -moz-user-select: text; }
   .wv-bk-preview:empty { display: none; }
   #wv-bk-status:empty { display: none; }
+  /* Updates (the beta channel): the box and Check Now on one row, as the mockup's U1. */
+  .wv-upd-row { gap: 12px; }
+  .wv-upd-hide { display: none !important; }
 </html:style>
 
   <html:div class="wv-nav" no-highlight="true">
@@ -432,6 +435,7 @@
     <html:button type="button" class="wv-nav-tab" data-target="wv-sec-people"><html:span data-l10n-id="weavero-pref-nav-people"/></html:button>
     <html:button type="button" class="wv-nav-tab" data-target="wv-sec-extras"><html:span data-l10n-id="weavero-pref-nav-extras"/></html:button>
     <html:button type="button" class="wv-nav-tab" data-target="wv-sec-backups"><html:span data-l10n-id="weavero-pref-nav-backups"/></html:button>
+    <html:button type="button" class="wv-nav-tab" data-target="wv-sec-updates"><html:span data-l10n-id="weavero-pref-nav-updates"/></html:button>
   </html:div>
 
   <html:p class="wv-desc" style="margin-inline-start:0" data-l10n-id="weavero-pref-intro"/>
@@ -1561,6 +1565,43 @@
         <html:button type="button" id="wv-pr-restore" data-l10n-id="weavero-pref-prefs-restore-button"/>
       </hbox>
       <html:div id="wv-pr-status" class="wv-desc wv-bk-line" role="status"/>
+  </vbox>
+
+  <!-- ============================ Updates (modules/updates.ts, the beta channel,
+       MJT 2026-12-09; mockup work/mockups/beta-optin-2026-12-09). For everyone
+       (MJT Q4). No master switch: the status line and Check Now work whatever
+       "Get beta versions" says, so the blocks name their section in data-wv-in.
+       The checkbox is NOT natively bound: ticking it asks first (MJT Q2), so the
+       script writes the pref after the answer (prefs/index.ts bindUpdates). The
+       feedback block shows on a beta or with betas on; it is hidden by a class,
+       never by `hidden`, which the Settings search rewrites. -->
+  <groupbox id="wv-sec-updates" class="wv-top wv-head" data-wv-head="updates">
+    <html:div class="wv-tophead">
+      <html:h2 data-l10n-id="weavero-pref-updates-title"/>
+    </html:div>
+    <html:div class="wv-master-card">
+      <html:p class="wv-master-desc" data-l10n-id="weavero-pref-updates-desc"/>
+    </html:div>
+  </groupbox>
+  <vbox id="wv-upd-block" class="wv-block" data-wv-in="updates" data-wv-with="updates">
+      <hbox align="center" class="wv-upd-row">
+        <checkbox id="wv-upd-beta" data-l10n-id="weavero-pref-updates-beta"/>
+        <html:button type="button" id="wv-upd-check" data-l10n-id="weavero-pref-updates-check"/>
+      </hbox>
+      <html:p class="wv-desc" data-l10n-id="weavero-pref-updates-beta-desc"/>
+      <html:div id="wv-upd-status" class="wv-desc wv-bk-line" role="status"/>
+      <html:div id="wv-upd-note" class="wv-desc wv-bk-line wv-upd-hide"/>
+      <html:div class="wv-bk-row">
+        <html:button type="button" id="wv-upd-install" class="wv-upd-hide" data-l10n-id="weavero-updates-install"/>
+      </html:div>
+  </vbox>
+  <vbox id="wv-upd-fb" class="wv-block wv-block-end wv-upd-hide" data-wv-in="updates">
+      <label><html:h3 data-l10n-id="weavero-pref-updates-feedback-title"/></label>
+      <html:div class="wv-links">
+        <label id="wv-upd-report" data-l10n-id="weavero-pref-updates-report" class="zotero-text-link keyboard-clickable" is="zotero-text-link" role="link"
+          href="https://github.com/mjthoraval/Weavero/issues/new?template=beta.yml"/>
+      </html:div>
+      <html:p class="wv-desc" data-l10n-id="weavero-pref-updates-report-desc"/>
   </vbox>
 
   <!-- ============================ About -->

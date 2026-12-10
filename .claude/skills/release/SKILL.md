@@ -27,6 +27,14 @@ Patch increment by default. Minor only if the user says it's substantive, or
 it resets a feature flag / changes previous behaviour. Major is user-directed
 only. The number may be higher than the dev line predicted — that's expected.
 
+**Beta first, on the maintainer's word.** A version can go out as a beta
+before the release: `X.Y.Z-beta.N` (N from 1), the same gates, published and
+flipped as below; users who ticked Settings -> Weavero -> Updates -> "Get
+beta versions" get it within the hour, everyone else stays on the release
+(the maintainer, 2026-12-09: "Integrate the beta channel into the workflow
+for a release, to get earlier feedback on what is coming"). Ask which: beta
+or release. §5a says what follows a beta.
+
 ## 3. Gates (all must pass before touching versions)
 
 - `npm test -- --exit-on-finish` → full suite green, no orphaned test Zotero,
@@ -108,8 +116,16 @@ build live"): release.yml publishes the
 release with `WV_RELEASE_STAGE=1`, so the scaffold leaves the rolling
 `release` tag's manifests alone and nobody is offered the version yet.
 flip.yml writes the manifests for the XPI that is ON the release (its own
-sha512; ci/flip-manifest.mjs) -- a beta to `update-beta.json` only, a
-release to both.
+sha512; ci/flip-manifest.mjs). Every release and beta XPI carries
+`update_url` = `update.json` (scaffold config, `scripts/update-url.mjs`):
+Zotero's own updater follows the releases only, and Weavero itself reads
+`update-beta.json` for the users who chose betas. `update-beta.json` holds
+two entries, the newest beta while it is above the release, and the release:
+- a beta flip writes `update-beta.json` only (the beta + the current
+  release, read from the published file); `update.json` is untouched;
+- a release flip writes `update.json`, and `update-beta.json` keeps the
+  current beta only while its version is above the new release;
+  `-f drop_beta=true` (release tags only) drops it at once.
 A broken XPI never reaches auto-update. The flip is the outward step that
 reaches users: it waits for the maintainer's word like the push.
 
@@ -128,9 +144,31 @@ Monitor the run to conclusion (typecheck + the test.yml check + build +
 publish). Then verify: release exists with `weavero.xpi` attached and the
 manifests still on the previous version; after flip.yml, the rolling
 `release` tag serves the new version -- `update.json` for a release; for a
-pre-release (a version with "-", whose XPI's update_url points at
-`update-beta.json`), `update-beta.json` carries it and `update.json` still
-the last release.
+beta, `update-beta.json` carries it above the release entry and `update.json`
+still the last release. The XPI's own `update_url` ends in
+`/release/update.json` for both (unzip -p weavero.xpi manifest.json); a
+`update-dev.json` there means a test build was published by mistake.
+
+## 5a. After a beta
+
+- **Say it to the testers**: the release notes' first line names it a beta
+  and asks for reports through the "Beta report" issue form
+  (`.github/ISSUE_TEMPLATE/beta.yml`, labels `bug` + `beta`; the
+  maintainer, 2026-12-09: feedback goes to GitHub issues, "with a clear
+  mention that they are using the beta", never to the Zotero forums; one
+  `beta` label, no blocker label). Weavero's own "Report a Beta Problem" link
+  opens that form with the versions filled in.
+- **Promotion is the maintainer's call each time** (2026-12-09: no fixed
+  soak, no blocker label). Before asking, read every open `beta` issue and
+  put them in the question: the maintainer decides, issue by issue, whether
+  one holds the promotion (then a fix as `-beta.N+1`, gates as usual,
+  flipped). On the word, the release is the beta's tree with the clean
+  version: §3's tested-tree rule reuses the beta's full runs when `git diff
+  --stat <beta tag> <candidate>` lists only the version files. Then §4-§6 as
+  for any release; the release flip leaves `update-beta.json` on the release
+  alone (the beta is not above it).
+- **Betas never block a hotfix**: a patch release for a stable regression
+  goes out without a beta; a beta above it stays on `update-beta.json`.
 
 ## 6. Hand-edit the release notes
 
@@ -142,7 +180,11 @@ vX.Y.Z --notes-file …`.
 ## 7. Aftermath
 
 - Close/comment shipped issues only on the user's instruction.
-- Local installs on `-dev.N` auto-update to the clean version — nothing to do.
+- Local installs on `-dev.N` and branch builds are never replaced by
+  themselves: their `update_url` is `update-dev.json`, never published, and
+  Weavero shows "Release X is out" with an Install button (the maintainer,
+  2026-12-09: a test build is "never replaced silently"). Install the
+  release on the dev profiles by hand, or from that notice.
 - Update the tracking registers whose entries just shipped.
 - Interim tags swallow commits from the next release's notes — don't create
   tags between releases.
@@ -157,9 +199,11 @@ does (10.0.3 eight days after 10.0.2 fixed what 10.0.2 broke; the
 
 1. **Stop the spread** (minutes): `gh workflow run flip.yml -f tag=<last
    good tag>` -- the manifests offer the previous version again, so no new
-   install updates to the bad one. For a bad beta, the last good beta (or
-   the last release) on `update-beta.json`; `update.json` is untouched by a
-   beta. Users already on the bad version keep it until step 3.
+   install updates to the bad one. For a bad beta: flip the last good beta
+   (`update-beta.json` only), or the release tag with `-f drop_beta=true`
+   to leave beta users on the release; `update.json` is untouched by a beta.
+   Users already on the bad version keep it until step 3 (a beta user gets
+   the fix within the hour of its flip).
 2. **Say so**: a pinned issue and, for a release, the release notes'
    first line ("Withdrawn: do not install; X.Y.Z+1 follows"). Mark the
    GitHub release a pre-release so README's "latest" link skips it
@@ -184,5 +228,8 @@ does (10.0.3 eight days after 10.0.2 fixed what 10.0.2 broke; the
   command: the precondition note at the top (`disable-model-invocation`).
 - The CI test matrix (test.yml: platforms x Zotero versions) changes: §3's
   gates and §5's "green on the tag's commit".
+- Zotero adds update channels for plugins, or sandboxed plugins (zotero#6080)
+  lose the AddonManager: §2's beta, §5's two-entry `update-beta.json` and
+  §5a move to what Zotero offers.
 
 Eval: [../../skill-evals/release/](../../skill-evals/release/) -- run it after editing this file.

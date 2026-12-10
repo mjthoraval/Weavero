@@ -30,6 +30,8 @@ import { wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderNa
     wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkSha256, wvBkSha256Sync, wvBkUtf8, wvBkFromUtf8,
     WV_BK_SCHEMA, WV_BK_FILE_CAP, WV_BK_TOTAL_CAP, WV_BK_KEEP_OTHER } from "./lib/backup";
 import { backupsMethods, wvBkPrefsSnapshot, wvBkPrefsApply } from "./modules/backups";
+import { updatesMethods } from "./modules/updates";
+import { wvUpdCompare, wvUpdKind, wvUpdChoose } from "./lib/update-channel";
 import { prefsResetMethods, wvPrUserPrefs } from "./modules/prefs-reset";
 import { wvPrKeep, wvPrPlan, wvPrFileName, wvPrDoc, wvPrParse, wvPrRestorePlan, WV_PR_KEEP_STATE } from "./lib/prefs-reset";
 import { wvLibraryTabPinned, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs, wvViewEl, wvViewEls, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvStoredFromSaved, wvFirstDocTab, wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvLibraryViewHooks, wvWindowArgs, wvAdvSearchWindowArgs, wvAdvSearchGeometry, wvOpenLibraryView, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvSelectLibraryTab, wvGeomToPane, wvTransferItemIDs, wvWinType } from "./lib/windows";
@@ -49,7 +51,7 @@ import { wvInitMark, wvInitLogTimes } from "./lib/init-times";
 
 /** The shared helpers, published as `Zotero.Weavero.lib` so the suite can
  *  exercise them directly (they are bundled, not otherwise reachable). */
-const WV_LIB = { wvCiteZonesPlan, wvLivePlugin, wvLibraryTabPinned, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs, wvViewEl, wvViewEls, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvViewIdsCss, wvViewIdSel, wvStoredFromSaved, wvFirstDocTab, wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvLibraryViewHooks, wvWindowArgs, wvAdvSearchWindowArgs, wvAdvSearchGeometry, wvOpenLibraryView, wvPaneSizesRead, wvPaneSizesWrite, wvSelectLibraryTab, wvPlanWindowTransfer, wvGeomToPane, wvTransferItemIDs, wvWinType, wvIsTextEntry, wvAccel, wvAccelAny, wvOpenWhere, wvCloneFor, wvMenuItem, wvMenuSeparator, wvMenuItemByLabel, wvMenuImage, wvMenuIconsWire, wvStr, wvAttr, wvL10n, wvL10nStub, wvFtlEnsure, wvDataLabel, wvZoteroLabel, wvZoteroText, wvSvgEl, WV_SVG_NS,
+const WV_LIB = { wvUpdCompare, wvUpdKind, wvUpdChoose, wvCiteZonesPlan, wvLivePlugin, wvLibraryTabPinned, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs, wvViewEl, wvViewEls, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvViewIdsCss, wvViewIdSel, wvStoredFromSaved, wvFirstDocTab, wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvLibraryViewHooks, wvWindowArgs, wvAdvSearchWindowArgs, wvAdvSearchGeometry, wvOpenLibraryView, wvPaneSizesRead, wvPaneSizesWrite, wvSelectLibraryTab, wvPlanWindowTransfer, wvGeomToPane, wvTransferItemIDs, wvWinType, wvIsTextEntry, wvAccel, wvAccelAny, wvOpenWhere, wvCloneFor, wvMenuItem, wvMenuSeparator, wvMenuItemByLabel, wvMenuImage, wvMenuIconsWire, wvStr, wvAttr, wvL10n, wvL10nStub, wvFtlEnsure, wvDataLabel, wvZoteroLabel, wvZoteroText, wvSvgEl, WV_SVG_NS,
     WV_LINK_CHAIN_PATHS, WV_BACKLINK_ARROW_PATH, WV_OUTLINK_ARROW_PATH, WV_LOOPLINK_ARROW_PATH, WV_BROKENLINK_MARK_PATH, WV_ZLINK_KIND_PATH, WV_CITE_KIND_PATH, WV_REF_MARK_TIGHT_VIEWBOX, WV_EXTLINK_PATHS, WV_LINK_MENU_ICON, wvLinkGlyphEl, wvLinkGlyphMarkup, wvLinkGlyphUri, wvHtmlEl, WV_XHTML_NS, WV_LINK_PALETTE, wvLinkVars, wvLinkColor, wvLinkClassRules, wvOutsideClick, wvReachableDocs, wvDismissOff, wvAltReveal, wvMenubarSafeBefore, wvTimeout, wvClearTimeout, wvSleep, wvInjectStyle, wvRemoveStyle, wvFilterTileRules, wvWrap, wvUnwrap, wvWrapLayers, wvWrapSettle,
     wvWhenWindowLoaded, wvBoolAttrOn, wvReaderMenuEvent, wvWithin, wvPlaceOnPages,
     wvListen, wvUnlisten, wvUnlistenAll, wvListenKeys, wvListenRegistry,
@@ -3579,6 +3581,9 @@ class WeaveroPlugin {
         // quit, and once the UI is ready re-open the dev windows that were
         // open last time (gated by newMainWindow + sessionAutoReopen).
         try { this._wvWindowStoreRegisterQuitFlush(); } catch (e) {}
+        // The beta channel (modules/updates.ts): the notice of an update just
+        // installed, then the checks (first one 90 s after the UI is up, hourly).
+        try { (this as unknown as { _wvUpdInit(): void })._wvUpdInit(); } catch (e) { Zotero.debug("[Weavero] updates init err: " + (e instanceof Error ? e.message : "?")); }
         wvInitMark(this, "phase 6 menus", sec); sec = Date.now();
         try {
             (Zotero as any).uiReadyPromise
@@ -4935,6 +4940,8 @@ class WeaveroPlugin {
         });
         // Backups (modules/backups.ts): the daily check's timer.
         try { (this as any)._wvBkDestroy(); } catch (e) {}
+        // Updates (modules/updates.ts): the hourly check's timer.
+        try { (this as unknown as { _wvUpdDestroy(): void })._wvUpdDestroy(); } catch (e) {}
         try { wvL10nRelease(); } catch (e) {}
         // The public API's AddonManager listener and comment-renderer
         // declarations (modules/plugin-api.ts).
@@ -5795,6 +5802,10 @@ Object.defineProperties(
 Object.defineProperties(
     WeaveroPlugin.prototype,
     backupsMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    updatesMethods,
 );
 Object.defineProperties(
     WeaveroPlugin.prototype,

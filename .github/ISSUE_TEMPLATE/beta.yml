@@ -1,0 +1,61 @@
+name: Beta report
+description: Feedback on a Weavero beta -- what works, what breaks, what you miss.
+title: "[Beta] "
+labels: ["bug", "beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying a beta: your feedback decides what goes into the next release.
+        Everything helps, small things too -- what works well, what breaks, what you miss.
+        Weavero's Settings → Weavero → Updates → "Report a Beta Problem on GitHub" opens this form with your versions filled in.
+  - type: input
+    id: weavero
+    attributes:
+      label: Weavero beta version
+      description: Settings → Weavero → Updates, or Zotero → Tools → Plugins, on Weavero's card.
+      placeholder: "1.4.0-beta.1"
+    validations:
+      required: true
+  - type: input
+    id: zotero
+    attributes:
+      label: Zotero version
+      description: Help → About Zotero (Zotero → About Zotero on macOS).
+      placeholder: "10.0.8"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it about?
+      options:
+        - Something broke
+        - Something works differently than I expected
+        - Something works well
+        - Something is missing
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you saw
+      description: What you did and what happened. For a problem, the steps from a fresh start of Zotero if you can. Screenshots help a lot for anything visible.
+    validations:
+      required: true
+  - type: textarea
+    id: plugins
+    attributes:
+      label: Other plugins installed
+      description: For a problem -- does it go away when the others are disabled?

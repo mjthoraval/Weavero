@@ -8,8 +8,47 @@ import { expect } from "chai";
 import { wvCbIndexNew, wvCbPut, WvCbWorkItem, WV_STEP_MS, wvStepClock } from "../../src/lib/ref-citedby";
 import {
     WV_CT_NEW_DAYS, wvCtTypeDefault, wvCtCounted, wvCtToggle, wvCtNeedsRefresh, wvCtCountedOf, wvCtAggregate, wvCtAggregateSteps, wvCtDiff, wvCtStoreNorm,
-    wvCtGroupKey, wvCtGroups, wvCtPublished, wvCtIsSelf, wvCtFilter, wvCtSort, WvCtRow, WvCtView, wvCtViewNew, wvCtMarkSeen, wvCtNewCount,
+    wvCtGroupKey, wvCtGroups, wvCtPublished, wvCtIsSelf, wvCtFilter, wvCtSort, WvCtRow, WvCtView, wvCtViewNew, wvCtMarkSeen, wvCtNewCount, wvCtSlice,
 } from "../../src/lib/citing";
+
+// H1 / M1 of the 1.3.1 list: the 2,000-citer diff's slices reached 15-17 ms against
+// 8 + 7 (Linux Zotero 10, macOS CI; probe prb131c, 2026-12-09: the aggregate's slices,
+// 8-15 ms). The slice called the steps again while under 8 ms, and the steps' own
+// clock starts a fresh WV_STEP_MS after every yield -- a count yield just before 8 ms
+// gave a whole step more. A fake clock: each step costs what the table says.
+describe("lib/citing -- one idle slice of the steps (H1/M1)", () => {
+    function* steps(costs: number[], clock: { t: number }): Generator<void, string, void> {
+        for (const c of costs) { clock.t += c; yield; }
+        return "done";
+    }
+    const slices = (costs: number[], sliceMs: number): number[] => {
+        const clock = { t: 0 };
+        const g = steps(costs, clock);
+        const out: number[] = [];
+        for (;;) {
+            const s = wvCtSlice(g, sliceMs, () => clock.t);
+            out.push(s.ms);
+            if (s.r.done) return out;
+        }
+    };
+    const rows: Array<[string, number[]]> = [
+        ["count yields of 1 ms, then whole steps", [1, 1, 1, 1, 1, 1, 1, WV_STEP_MS, WV_STEP_MS, 1, 1, 1, 1, 1, 1, 1, WV_STEP_MS]],
+        ["whole steps only", [WV_STEP_MS, WV_STEP_MS, WV_STEP_MS, WV_STEP_MS, WV_STEP_MS]],
+        ["short steps, then a whole one", [3, 3, WV_STEP_MS, 3, 3, WV_STEP_MS]],
+    ];
+    for (const [name, costs] of rows) {
+        it(name + ": no slice longer than 8 ms when no step is longer than WV_STEP_MS", () => {
+            const got = slices(costs, 8);
+            expect(Math.max(...got), JSON.stringify(got)).to.be.at.most(8);
+        });
+    }
+    it("the steps all run, in as many slices as they need", () => {
+        const costs = [1, 1, 1, WV_STEP_MS, 2, 2, WV_STEP_MS];
+        const total = costs.reduce((a, b) => a + b, 0);
+        const got = slices(costs, 8);
+        expect(got.reduce((a, b) => a + b, 0), "every step's time counted once").to.equal(total);
+    });
+});
 
 const NOW = new Date("2026-12-06T12:00:00Z");
 const daysAgo = (n: number) => { const d = new Date(NOW.getTime() - n * 86400000); return d.toISOString().slice(0, 10); };

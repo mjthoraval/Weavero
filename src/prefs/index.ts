@@ -10,6 +10,20 @@ interface WvPrefChoiceHost {
     _wvPrefChoiceSet?: (key: string, on: boolean) => void;
 }
 
+/** What Settings -> Updates calls on the plugin (modules/updates.ts). */
+interface WvUpdEntryLike { version: string }
+interface WvUpdPrefsHost {
+    _wvUpdStatus(): {
+        installed: string; kind: string; beta: boolean; checking: boolean; lastCheck: number; lastResult: string;
+        choice: { action: string; reason: string; entry: WvUpdEntryLike | null } | null;
+    };
+    _wvUpdIssueUrl(): string;
+    _wvUpdSetBeta(on: boolean, win?: unknown): Promise<boolean>;
+    _wvUpdCheck(o: { manual?: boolean }): Promise<unknown>;
+    _wvUpdInstallOffered(): Promise<boolean>;
+    _wvBkDateText?(ms: number): string;
+}
+
 /** A Settings checkbox of a `choice` row, marked once bound. */
 type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
 
@@ -1051,6 +1065,92 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         refresh().catch((e: unknown) => dbg("nondup count err: " + errText(e)));
     }
 
+    /** Settings -> Updates (modules/updates.ts, the beta channel, MJT 2026-12-09): the box writes its pref
+     *  only after the sign-up question (ticking) or at once (unticking); the status line, Check Now, the
+     *  Install button of an offer, and the feedback link, shown on a beta or with betas on. */
+    function bindUpdates(doc: Document) {
+        const block = doc.getElementById("wv-upd-block") as (Element & { _wvBound?: boolean }) | null;
+        if (!block || block._wvBound) return;
+        const P = (): WvUpdPrefsHost | null => wvLivePlugin() as WvUpdPrefsHost | null;
+        const p0 = P();
+        if (!p0 || typeof p0._wvUpdStatus !== "function") return;
+        block._wvBound = true;
+        const $ = (id: string) => doc.getElementById(id) as HTMLElement & { checked?: boolean };
+        const win = doc.defaultView;
+        const box = $("wv-upd-beta"), check = $("wv-upd-check"), status = $("wv-upd-status"), note = $("wv-upd-note");
+        const install = $("wv-upd-install"), fb = $("wv-upd-fb"), report = $("wv-upd-report");
+        const str = (id: string, args?: Record<string, unknown>) => wvStr(id, args || null, null);
+        const show = (el: Element | null, on: boolean) => { if (el) el.classList.toggle("wv-upd-hide", !on); };
+        let installing: string | null = null;
+        const render = () => {
+            const p = P();
+            if (!p) return;
+            const st = p._wvUpdStatus();
+            const c = st.choice;
+            const test = st.kind === "test";
+            box.checked = !!st.beta && !test;
+            wvSetBoolAttr(box, "disabled", test);
+            show(fb, !test && (st.kind === "beta" || st.beta));
+            try { report.setAttribute("href", p._wvUpdIssueUrl()); } catch (e) {}
+            let line: string;
+            let offer: WvUpdEntryLike | null = null;
+            const date = () => (typeof p._wvBkDateText === "function" ? p._wvBkDateText(st.lastCheck) : new Date(st.lastCheck).toLocaleString());
+            if (st.checking) line = str("weavero-pref-updates-checking");
+            else if (installing) line = str("weavero-pref-updates-installing", { version: installing });
+            else if (test) {
+                line = str("weavero-pref-updates-test-build", { version: st.installed });
+                if (c && c.entry) offer = c.entry;
+            }
+            else if (st.lastResult === "failed") line = str("weavero-pref-updates-failed");
+            else if (c && c.entry && (c.action === "offer" || c.action === "install")) {
+                offer = c.entry;
+                line = c.action === "install"
+                    ? str("weavero-pref-updates-installing", { version: c.entry.version })
+                    : str(c.reason === "beta" ? "weavero-pref-updates-beta-available" : "weavero-pref-updates-release-available", { version: c.entry.version });
+                if (c.action === "install") offer = null;
+            }
+            else if (!st.beta && st.kind === "beta") line = str("weavero-pref-updates-off-on-beta", { version: st.installed });
+            else if (!st.lastCheck) line = str("weavero-pref-updates-never", { version: st.installed });
+            else if (st.beta && st.kind === "beta") line = str("weavero-pref-updates-latest-beta", { version: st.installed });
+            else line = str("weavero-pref-updates-uptodate", { version: st.installed, date: date() });
+            status.textContent = line;
+            note.textContent = test && offer ? str("weavero-pref-updates-test-release", { version: offer.version }) : "";
+            show(note, !!(test && offer));
+            // The button keeps its own "Install" (data-l10n-id, as Check Now): the version is in the line above,
+            // and a label set here would race Fluent's pass over the pane (prefs-l10n.spec.js).
+            show(install, !!offer && !installing);
+        };
+        const run = async (fn: () => Promise<unknown>) => {
+            try { await fn(); }
+            catch (e) { dbg("updates err: " + wvPrErrText(e)); }
+            render();
+        };
+        box.addEventListener("command", () => {
+            const on = !!box.checked;
+            // The pref moves only once answered: the box shows the pref, never the click.
+            box.checked = !on;
+            const p = P();
+            if (!p) return;
+            status.textContent = on ? str("weavero-pref-updates-checking") : status.textContent;
+            void run(async () => { await p._wvUpdSetBeta(on, win); });
+        });
+        check.addEventListener("click", () => {
+            const p = P();
+            if (!p) return;
+            status.textContent = str("weavero-pref-updates-checking");
+            void run(async () => { await p._wvUpdCheck({ manual: true }); });
+        });
+        install.addEventListener("click", () => {
+            const p = P();
+            if (!p) return;
+            const c = p._wvUpdStatus().choice;
+            installing = c && c.entry ? c.entry.version : null;
+            void run(async () => { await p._wvUpdInstallOffered(); });
+        });
+        render();
+        block.setAttribute("data-wv-bound", "true");
+    }
+
     function bindBackups(doc) {
         const block: any = doc.getElementById("wv-bk-block");
         if (!block || block._wvBound) return;
@@ -1371,6 +1471,7 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         try { bindFeeds(doc); } catch (e) { dbg("bindFeeds err: " + e); }
         try { bindIntInput(doc.getElementById("wv-bk-keep"), "weavero.backup.keepDaily", 1, 60, 7, doc.getElementById("wv-bk-keep-unit")); } catch (e) { dbg("bindBkKeep err: " + e); }
         try { bindBackups(doc); } catch (e) { dbg("bindBackups err: " + e); }
+        try { bindUpdates(doc); } catch (e) { dbg("bindUpdates err: " + wvPrErrText(e)); }
         try { bindNonDup(doc); } catch (e) { dbg("bindNonDup err: " + (e instanceof Error ? e.message : "?")); }
         try { bindPrefsReset(doc); } catch (e) { dbg("bindPrefsReset err: " + wvPrErrText(e)); }
     }

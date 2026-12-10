@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } 
 import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import { parseShard, planShards, specTimes } from "./scripts/spec-shard.mjs";
+import { wvUpdateUrl } from "./scripts/update-url.mjs";
 
 /** A hash of a source file's CODE: whole-line comments (`//` lines and block
  *  comments starting a line) dropped, whitespace runs collapsed. The Cited by
@@ -105,6 +106,15 @@ export default defineConfig({
   name: "Weavero",
   id: "weavero@mjthoraval",
   namespace: "weavero",
+
+  // The XPI's update_url (the beta channel, MJT 2026-12-09). The scaffold's
+  // default gives every version with a "-" update-beta.json, so a -dev or
+  // branch build followed the betas and a flip could replace it: a release or
+  // a beta reads update.json (betas are a Weavero setting, modules/updates.ts),
+  // any other build update-dev.json, never published. buildManifest writes
+  // this over src/manifest.json's own update_url. Rule and tests:
+  // scripts/update-url.mjs, test/unit/update-url.unit.ts.
+  updateURL: wvUpdateUrl(JSON.parse(readFileSync("package.json", "utf8")).version),
 
   build: {
     // Non-bundled assets are copied verbatim; .ts files are
@@ -239,6 +249,10 @@ export default defineConfig({
       // them at all. coll-funnel.spec.js keeps its own local hold.
       "extensions.zotero.sync.reminder.setUp.enabled": false,
       "extensions.zotero.sync.reminder.autoSync.enabled": false,
+      // Weavero's own update checks off in the runner (the beta channel,
+      // 2026-12-09): no network fetch and no notice mid-run. The specs of
+      // modules/updates.ts turn them on with local manifests.
+      "extensions.zotero.weavero.updates.auto": false,
       // macOS: an app in the background cannot take focus there, and the
       // runner's Zotero is one (CI's, and a local run behind the editor):
       // every spec that waits for a focus or blur failed on macOS CI.

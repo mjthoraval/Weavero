@@ -124,19 +124,50 @@ jobs:
       # The gate: test.yml green on this exact commit, from a PUSH to main
       # (any attempt -- a rerun of a flaky job counts). A pull request's run
       # does not count: it runs the pull request's own copy of test.yml.
-      - name: Require a green Test run on this commit
+      #
+      # The promotion path (beta channel, 2026-12-09): a release vX.Y.Z that
+      # promotes its last beta is the beta's tree re-versioned. When no green
+      # run exists for this commit, the beta's green run counts instead, but
+      # only if (1) vX.Y.Z-beta.N is the highest beta tag of that version and
+      # an ancestor of this commit, and (2) `git diff` between them lists
+      # nothing but src/manifest.json, package.json, package-lock.json. Any
+      # other changed file, and the gate wants this commit's own run, as before.
+      - name: Require a green Test run on this commit (or on the beta it promotes)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag }}
         run: |
+          green() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$1" --event push --branch main --limit 20 \
+              --json conclusion,status --jq '[.[] | select(.status == "completed") | .conclusion] | if index("success") then "success" else (.[0] // "none") end'
+          }
           sha="$(git rev-parse HEAD)"
-          result="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$sha" --event push --branch main --limit 20 \
-            --json conclusion,status --jq '[.[] | select(.status == "completed") | .conclusion] | if index("success") then "success" else (.[0] // "none") end')"
+          result="$(green "$sha")"
           echo "test.yml on $sha: $result"
-          if [ "$result" != "success" ]; then
-            echo "::error::test.yml has no green push run on main for $sha (got: $result). Push main, wait for Test to pass, then run this workflow."
-            exit 1
+          if [ "$result" = "success" ]; then
+            exit 0
           fi
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            beta="$(git tag --list "$TAG-beta.*" --sort=-v:refname | grep -E -- '-beta\.[0-9]+$' | head -1 || true)"
+            if [ -n "$beta" ] && git merge-base --is-ancestor "$beta" HEAD; then
+              others="$(git diff --name-only "$beta" HEAD | grep -vxE 'src/manifest\.json|package\.json|package-lock\.json' || true)"
+              bsha="$(git rev-list -n 1 "$beta")"
+              if [ -z "$others" ]; then
+                bresult="$(green "$bsha")"
+                echo "promotion of $beta ($bsha): the trees differ only in the version files; test.yml on it: $bresult"
+                if [ "$bresult" = "success" ]; then
+                  echo "Gate: test.yml green on $beta ($bsha), promoted as $TAG with only the version files changed" >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
+              else
+                echo "promotion of $beta: other files changed, its run does not count:"
+                printf '%s\n' "$others"
+              fi
+            fi
+          fi
+          echo "::error::test.yml has no green push run on main for $sha (got: $result), and no promoted beta's run counts. Push main, wait for Test to pass, then run this workflow."
+          exit 1
 
       - name: The tag names package.json's version
         id: version

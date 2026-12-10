@@ -381,6 +381,12 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // Import work whatever it says.
     "backup.auto": { def: true },
 
+    // ---- Updates (updates.ts, the beta channel, MJT 2026-12-09): "Get beta
+    // versions" (off: releases only, through Zotero's own updater); and
+    // Weavero's own checks at all (off in the test runner, whose config sets it).
+    "updates.beta": { def: false },
+    "updates.auto": { def: true },
+
     // ---- registered here, read elsewhere (no `_get*` getter): the table is
     // also the one list of boolean DEFAULTS (_wvRegisterDefaultPrefs).
     enableZoteroLinks: { def: true, gate: ["enableLinksAndRelations"] },
@@ -485,6 +491,16 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     // The daily backups kept, 1 to 60 (lib/backup.ts wvBkKeepDaily clamps a
     // stored value).
     "backup.keepDaily": 7,
+    // The beta channel's state (updates.ts): the last check (ms as a string --
+    // an integer pref is 32 bits; "" = never), its result ("ok" | "failed"),
+    // the version Weavero last started as, so each update is announced once.
+    // The manifest URLs, "" = the published ones on the `release` tag; a spec
+    // points them at local files.
+    "updates.lastCheck": "",
+    "updates.lastResult": "",
+    "updates.lastRun": "",
+    "updates.betaUrl": "",
+    "updates.releaseUrl": "",
     // The file:// links to another computer the user opened (remoteFileLinks
     // on), a JSON list of their keys, oldest first; "" = none.
     remoteFileLinksOpened: "",

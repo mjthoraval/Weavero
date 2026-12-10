@@ -4327,3 +4327,51 @@ weavero-bm-popup-bookmarks-toolbar = 书签工具栏
 weavero-pref-bm-toolbar-shown =
     .label = 在分类窗格顶部显示书签工具栏
 weavero-pref-bm-toolbar-shown-desc = 在“按钮和区块”布局中：一行显示您固定的书签，以及跳转到“我的文库”“群组文库”和“订阅”的按钮，所有窗口通用。关闭后，窗格与 v1.2.5 相同。该行的右键菜单也可隐藏它，书签按钮的下拉菜单可重新显示它。
+
+# ---- Updates: the beta channel (modules/updates.ts, MJT 2026-12-09) ----------
+weavero-pref-nav-updates = 更新
+weavero-pref-updates-title = 更新
+weavero-pref-updates-desc = 与所有插件一样，Weavero 通过 Zotero 获取更新，并遵循 Zotero 为它设置的更新选项。在这里，您还可以选择获取测试版：比所有人更早拿到下一个版本。
+weavero-pref-updates-beta =
+    .label = 获取测试版
+weavero-pref-updates-beta-desc = 新功能一就绪就抢先试用。测试版可能会变化或出错，您的反馈决定下一个版本包含哪些内容。
+weavero-pref-updates-check = 立即检查
+weavero-pref-updates-feedback-title = 测试版反馈
+weavero-pref-updates-report = 在 GitHub 上报告测试版问题
+weavero-pref-updates-report-desc = 打开一个新的 GitHub 议题，其中已注明您使用的测试版。告诉我们哪些可用、哪些出错、还缺什么，小事也可以。需要 GitHub 账户。
+weavero-pref-updates-never = 您使用的是 Weavero { $version }。Weavero 尚未检查更新。
+weavero-pref-updates-uptodate = Weavero { $version } 已是最新版本。上次检查：{ $date }。
+weavero-pref-updates-checking = 正在检查更新…
+weavero-pref-updates-latest-beta = 您使用的是最新测试版 { $version }。Weavero 每小时再检查一次。
+weavero-pref-updates-beta-available = 测试版 { $version } 可用。Zotero 设置为不自动更新 Weavero，因此它等待您来安装。
+weavero-pref-updates-release-available = Weavero { $version } 可用。Zotero 设置为不自动更新 Weavero，因此它等待您来安装。
+weavero-pref-updates-installing = 正在安装 Weavero { $version }…
+weavero-pref-updates-off-on-beta = 测试版已关闭。您将保留 { $version }，直到更新的正式版发布，之后只获取正式版；Weavero 从不退回到旧版本。
+weavero-pref-updates-failed = 无法检查更新（无法连接 GitHub）。Weavero 将在一小时后重试。
+weavero-pref-updates-test-build = 这是一个测试构建 { $version }：Weavero 从不自行替换它，并且安装期间测试版处于关闭状态。
+weavero-pref-updates-test-release = Weavero { $version } 已发布。
+weavero-updates-ask-title = 获取 Weavero 的测试版？
+weavero-updates-ask-body = Weavero 将在一小时内安装每个新的测试版，方式与 Zotero 为您更新 Weavero 相同。
+
+    测试版尚未完成：某项功能在正式发布前仍可能变化，也可能出错。{ $backups ->
+        [on] Weavero 每天以及每次更新前都会备份其数据，因此您可以恢复。
+       *[off] 请先在 设置 → Weavero → 备份 中打开“自动备份”，以便出错时可以恢复。
+    }
+
+    您的反馈非常有用：它决定正式版包含哪些内容。请在注明您使用测试版的 GitHub 议题中告诉我们哪些可用、哪些出错：设置 → Weavero → 更新 中的“在 GitHub 上报告测试版问题”会打开一个已填好您版本的议题。
+
+    如要停止，请取消勾选“获取测试版”：您将保留该测试版直到下一个正式版，之后只获取正式版。
+weavero-updates-ask-ok = 获取测试版
+weavero-updates-updated-title = Weavero 已更新到 { $version }
+weavero-updates-updated-beta = 已安装新的测试版。告诉我们哪些可用、哪些出错：您的反馈决定正式版包含哪些内容。
+weavero-updates-updated-release = 您试用的测试版现已成为正式版。感谢您的反馈。
+weavero-updates-whats-new = 新功能
+weavero-updates-report = 报告测试版问题
+weavero-updates-done = 完成
+weavero-updates-later = 稍后提醒
+weavero-updates-install = 安装
+weavero-updates-install-version = 安装 Weavero { $version }
+weavero-updates-beta-available-title = 测试版 { $version } 可用
+weavero-updates-release-out-title = Weavero { $version } 已发布
+weavero-updates-test-build = 您使用的是测试构建 { $version }。Weavero 从不自行替换测试构建。
+weavero-updates-offer-manual = Zotero 设置为不自动更新 Weavero，因此更新等待您来安装。

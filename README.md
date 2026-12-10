@@ -346,6 +346,16 @@ Zotero's own backups and Zotero sync do not include Weavero's data folder (`<Zot
 - **Restore…** lists the backups and shows what restoring one would change, store by store ("Bookmarks: 3 removed, 1 changed"), for its data, its settings, or both. Weavero writes the restore **when Zotero starts again**, before it reads its data, so nothing still in memory can write over it; it backs up what you have first, so restoring that copy undoes the restore. The window layout (`windows.json`, per-window columns) is kept as it is.
 - **Export…** writes all of Weavero's data and settings to one JSON file; **Import…** reads one (refusing a damaged file, one too large, or one made by a newer Weavero), shows the same preview, and applies it the same way. **Open Folder** shows the backups.
 
+### Beta versions
+
+Weavero updates itself through Zotero, like every plugin. *Settings → Weavero → Updates* also lets you get the next version early, as a beta:
+
+- **Get beta versions**: tick it, read what it means, and choose **Get Betas**. Weavero then checks for a new beta when Zotero starts and every hour, and installs it the way Zotero updates Weavero for you. If you set Weavero's *Automatic Updates* to *Off* in *Tools → Plugins*, it shows the new beta and waits for you to choose **Install**.
+- Betas can change or break. When automatic backups are on (*Backups* above), Weavero backs up its data before each update.
+- **Report a Beta Problem on GitHub** opens a new issue whose title already names the beta you use. Tell us what works, what breaks and what you miss: your feedback decides what goes into the next release. Beta feedback goes to GitHub issues, not to the Zotero forums.
+- Untick the box to stop: you keep the beta you have until a newer release comes out, then get releases only. Weavero never goes back to an older version.
+- **Check Now** checks at once, with or without betas.
+
 ## Build
 
 Plugin source is TypeScript under `src/`. A Zotero plugin ships as a zip with a `.xpi` extension, but the source has to be bundled first:

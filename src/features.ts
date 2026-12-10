@@ -1704,6 +1704,23 @@ export const WV_FEATURES: WvFeature[] = [
         status: "stable",
     },
     {
+        // MJT 2026-12-09: betas on request from Settings, installed as Zotero
+        // updates Weavero; test builds never replaced (plan
+        // work/beta-optin-plan-2026-12-09.md).
+        id: "beta-channel",
+        name: "Updates: get beta versions",
+        group: "weavero",
+        surfaces: ["settings", "background"],
+        master: "updates.beta",
+        prefs: ["updates.auto", "updates.lastCheck", "updates.lastResult", "updates.lastRun", "updates.betaUrl", "updates.releaseUrl"],
+        modules: ["modules/updates.ts", "lib/update-channel.ts"],
+        wiring: [],
+        docs: "index.md",
+        specs: ["updates-beta.spec.js"],
+        readme: [],
+        status: "stable",
+    },
+    {
         id: "reset-settings",
         name: "Reset All Settings to Default, and Restore Settings from a Saved Copy",
         group: "weavero",

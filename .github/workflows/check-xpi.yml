@@ -60,6 +60,29 @@ jobs:
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/weavero.xpi"
           echo "weavero.xpi ($TAG) sha256: \`$(sha256sum xpi/weavero.xpi | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
 
+      # The update address the published XPI carries (beta channel, 2026-12-09;
+      # scripts/update-url.mjs). A release (vX.Y.Z) or a beta (vX.Y.Z-beta.N)
+      # must point at the stable update.json: with update-beta.json every user
+      # of a beta would stay on the betas, with update-dev.json (what test
+      # builds carry) Zotero would never update it. Any other version form is
+      # not published. Fails the run, visibly; the release itself is out.
+      - name: The XPI's update_url is the stable manifest
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::$TAG is neither a release nor a beta: test builds are not published"
+            exit 1
+          fi
+          url="$(unzip -p xpi/weavero.xpi manifest.json | jq -r '.applications.zotero.update_url // empty')"
+          want="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/release/update.json"
+          echo "update_url: \`$url\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$url" != "$want" ]; then
+            echo "::error::update_url is '$url', expected '$want'"
+            exit 1
+          fi
+
       # The checker reads the file only ("Nothing is sent anywhere", its
       # action.yml). Pinned to the commit of its `check-v1` tag, 30c36822, of
       # 2026-11-23: taken on 2026-11-29, 6 days old (29 - 23 = 6), one day

@@ -4601,3 +4601,51 @@ weavero-bm-popup-bookmarks-toolbar = Lesezeichen-Symbolleiste
 weavero-pref-bm-toolbar-shown =
     .label = Lesezeichen-Symbolleiste oben im Sammlungsbereich
 weavero-pref-bm-toolbar-shown-desc = Im Layout „Schaltfläche und Bereich“: eine Zeile mit Ihren angehefteten Lesezeichen und den Sprüngen zu Meine Bibliothek, Gruppenbibliotheken und Feeds, in jedem Fenster. Ausgeschaltet sieht der Bereich aus wie in v1.2.5. Das Kontextmenü der Zeile blendet sie ebenfalls aus, und das Menü der Lesezeichen-Schaltfläche zeigt sie wieder an.
+
+# ---- Updates: the beta channel (modules/updates.ts, MJT 2026-12-09) ----------
+weavero-pref-nav-updates = Aktualisierungen
+weavero-pref-updates-title = Aktualisierungen
+weavero-pref-updates-desc = Weavero erhält seine Aktualisierungen über Zotero, wie jedes Plugin, nach der Aktualisierungseinstellung, die Zotero dafür hat. Hier können Sie außerdem Beta-Versionen erhalten: die nächste Version, vor allen anderen.
+weavero-pref-updates-beta =
+    .label = Beta-Versionen erhalten
+weavero-pref-updates-beta-desc = Probieren Sie neue Funktionen als Erste aus, sobald sie fertig sind. Betas können sich ändern oder fehlerhaft sein, und Ihre Rückmeldungen entscheiden, was in die nächste Version kommt.
+weavero-pref-updates-check = Jetzt prüfen
+weavero-pref-updates-feedback-title = Rückmeldungen zu einer Beta
+weavero-pref-updates-report = Beta-Problem auf GitHub melden
+weavero-pref-updates-report-desc = Öffnet ein neues GitHub-Issue, das schon angibt, welche Beta Sie verwenden. Sagen Sie uns, was funktioniert, was nicht und was Ihnen fehlt, auch Kleinigkeiten. Sie brauchen ein GitHub-Konto.
+weavero-pref-updates-never = Sie haben Weavero { $version }. Weavero hat noch nicht nach Aktualisierungen gesucht.
+weavero-pref-updates-uptodate = Weavero { $version } ist aktuell. Zuletzt geprüft: { $date }.
+weavero-pref-updates-checking = Suche nach Aktualisierungen…
+weavero-pref-updates-latest-beta = Sie haben die neueste Beta, { $version }. Weavero prüft jede Stunde erneut.
+weavero-pref-updates-beta-available = Beta { $version } ist verfügbar. Zotero ist so eingestellt, dass Weavero nicht selbst aktualisiert wird, also wartet sie auf Sie.
+weavero-pref-updates-release-available = Weavero { $version } ist verfügbar. Zotero ist so eingestellt, dass Weavero nicht selbst aktualisiert wird, also wartet die Version auf Sie.
+weavero-pref-updates-installing = Weavero { $version } wird installiert…
+weavero-pref-updates-off-on-beta = Betas sind aus. Sie behalten { $version }, bis eine neuere Version erscheint, und erhalten danach nur noch stabile Versionen; Weavero geht nie auf eine ältere Version zurück.
+weavero-pref-updates-failed = Aktualisierungen konnten nicht geprüft werden (keine Verbindung zu GitHub). Weavero versucht es in einer Stunde erneut.
+weavero-pref-updates-test-build = Dies ist eine Testversion, { $version }: Weavero ersetzt sie nie selbst, und Betas sind aus, solange sie installiert ist.
+weavero-pref-updates-test-release = Weavero { $version } ist erschienen.
+weavero-updates-ask-title = Beta-Versionen von Weavero erhalten?
+weavero-updates-ask-body = Weavero installiert jede neue Beta innerhalb einer Stunde, so wie Zotero Weavero für Sie aktualisiert.
+
+    Betas sind nicht fertig: Eine Funktion kann sich vor der Version noch ändern, und etwas kann kaputtgehen. { $backups ->
+        [on] Weavero sichert seine Daten jeden Tag und vor jeder Aktualisierung, Sie können also zurück.
+       *[off] Schalten Sie zuerst „Automatisch sichern“ unter Einstellungen → Weavero → Sicherungen ein, damit Sie zurück können, falls etwas kaputtgeht.
+    }
+
+    Ihre Rückmeldungen sind sehr nützlich: Sie entscheiden, was in die Version kommt. Sagen Sie uns, was funktioniert und was nicht, in einem GitHub-Issue, das angibt, dass Sie eine Beta verwenden: „Beta-Problem auf GitHub melden“ unter Einstellungen → Weavero → Aktualisierungen öffnet eines mit Ihrer Version schon eingetragen.
+
+    Zum Beenden deaktivieren Sie „Beta-Versionen erhalten“: Sie behalten die Beta bis zur nächsten Version und erhalten danach nur noch stabile Versionen.
+weavero-updates-ask-ok = Betas erhalten
+weavero-updates-updated-title = Weavero auf { $version } aktualisiert
+weavero-updates-updated-beta = Eine neue Beta ist installiert. Sagen Sie uns, was funktioniert und was nicht: Ihre Rückmeldungen entscheiden, was in die Version kommt.
+weavero-updates-updated-release = Die Beta, die Sie ausprobiert haben, ist jetzt die Version. Danke für Ihre Rückmeldungen.
+weavero-updates-whats-new = Neuigkeiten
+weavero-updates-report = Beta-Problem melden
+weavero-updates-done = Fertig
+weavero-updates-later = Später erinnern
+weavero-updates-install = Installieren
+weavero-updates-install-version = Weavero { $version } installieren
+weavero-updates-beta-available-title = Beta { $version } ist verfügbar
+weavero-updates-release-out-title = Weavero { $version } ist erschienen
+weavero-updates-test-build = Sie verwenden eine Testversion, { $version }. Weavero ersetzt eine Testversion nie selbst.
+weavero-updates-offer-manual = Zotero ist so eingestellt, dass Weavero nicht selbst aktualisiert wird, also wartet die Aktualisierung auf Sie.

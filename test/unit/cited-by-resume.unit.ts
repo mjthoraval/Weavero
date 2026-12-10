@@ -69,6 +69,15 @@ function mkPlugin(rix: any, paced?: boolean): any {
     return p;
 }
 
+/** What a pass leaves to write at its end, written: its closing flush, then the
+ *  signatures (_wvCbFlushSigs `after`), whose write starts a few tasks after it. */
+async function passWritten(p: any): Promise<void> {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    await p._wvCbFlushing;
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    await wvStoreSettled(DIR);
+}
+
 async function session(withNew: boolean, stopAfter: number, prep?: (p: any) => void, onMark?: (p: any, marks: number) => void) {
     const rix: any = wvRefIndexNew();
     wvRefIndexPut(rix, { id: 1, lib: 1, title: "The splash of a liquid drop numerically computed", date: "1967", first: "Harlow" });
@@ -85,12 +94,7 @@ async function session(withNew: boolean, stopAfter: number, prep?: (p: any) => v
     };
     await p._wvCbLoad();
     await p._wvCbPass("start");
-    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
-    await p._wvCbFlushing;
-    // The signatures go once the records are written (_wvCbFlushSigs `after`): their
-    // write starts a few tasks after the flush.
-    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
-    await wvStoreSettled(DIR);
+    await passWritten(p);
     const ix = p._wvCbIx;
     const st = p._wvCbStatsObj();
     return { records: ix.recs.size, read: st.read.ft, rematched: st.rematched, citersOfOld: wvCbCiters(ix, 1).length, citersOfNew: wvCbCiters(ix, 2).length,
@@ -148,6 +152,21 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
         refuse = () => false;
         crash = null;
         for (const c of cands) files.set("S/" + c.key + "/.zotero-ft-cache", "Body text of the paper. ".repeat(50) + REFS);
+    });
+
+    // Every test ends with its writes done. The tests share one in-memory store, and
+    // the PDFs of the sessions (1000-1099) share filter files with the 64 PDFs of the
+    // citedby-5 test (1025 sits in att 1's): a flush still running when its test ended
+    // wrote 1025's OLD filter over that test's, and "the same PDFs" missed exactly
+    // 1025 (CI 48229366335, Ubuntu beta 1/3, 2026-12-09; the switched-off test's
+    // last pass never waited for its closing flush).
+    afterEach(async function () {
+        await wvStoreSettled(DIR);
+        const before = new Map(files);
+        for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
+        await wvStoreSettled(DIR);
+        const changed = [...new Set([...before.keys(), ...files.keys()])].filter((k) => before.get(k) !== files.get(k)).sort();
+        expect(changed, "no write lands after the test ended (" + (this.currentTest ? this.currentTest.title : "?") + ")").to.deep.equal([]);
     });
 
     it("an item added after a first pass cut at 20 of 100 PDFs is found in all 100", async () => {
@@ -343,6 +362,7 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
                 expect(list, "queued like a new PDF").to.deep.equal([c.id]);
                 p._wvCbNewPdfs = new Set();
                 await p._wvCbPass("new PDFs", list);
+                await passWritten(p);
                 expect(p._wvCbIx.recs.get(c.id).p, "its record names the item kept").to.equal(c.parent);
                 expect(wvCbCiters(p._wvCbIx, 1)).to.include(c.id);
             }
@@ -365,6 +385,7 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
             expect(list, "both queued").to.deep.equal([a.id, b.id].sort((x, y) => x - y));
             p._wvCbNewPdfs = new Set();
             await p._wvCbPass("new PDFs", list);
+            await passWritten(p);
             const cited = wvCbCiters(p._wvCbIx, 1);
             expect(cited).to.include(a.id);
             expect(cited).to.include(b.id);
@@ -428,6 +449,14 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
             const note = s.p._wvCbDiskNoteL10n();
             expect(note && note.id).to.equal("weavero-citedby-write-failed");
             expect(note.args.count).to.be.above(0);
+            // The refusal holds until this pass's writes are over: its closing signatures
+            // write comes after the first refusal is counted, and it landed in the next
+            // test, which no longer refuses it (the guard in afterEach, 2026-12-09).
+            for (let n = -1; n !== s.p._wvCbStatsObj().writeFails;) {
+                n = s.p._wvCbStatsObj().writeFails;
+                await new Promise((r) => setTimeout(r, 1500));   // fixed-wait: one whole retry schedule (lib/store.ts 100 + 300 + 1000 ms)
+                await wvStoreSettled(DIR);
+            }
         });
 
         it("Settings' note has its words in every locale", async () => {
@@ -722,6 +751,7 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
         const ix = await p._wvCbLoad();
         expect(ix.recs.size, "the records written before the release").to.equal(20);
         await p._wvCbPass("setting on");
+        await passWritten(p);
         expect(p._wvCbStatsObj().lastPassReads, "only the PDFs not read before").to.equal(N - 20);
         expect(wvCbCiters(p._wvCbIx, 1).length).to.equal(N);
     });

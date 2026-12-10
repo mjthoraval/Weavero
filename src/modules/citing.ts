@@ -37,7 +37,7 @@ import { WvPpRecord, wvPpNameForms, wvPpSplitName } from "../lib/people-record";
 import { WvPpWork, wvPpWorkIsDoiOnly } from "../lib/people-sources";
 import {
     WvCtCiter, WvCtRow, WvCtStore, WvCtView, WV_CT_ROWS, WV_CT_SINCE, WV_CT_SORTS,
-    wvCtAggregateSteps, wvCtCountedOf, wvCtDiff, wvCtFilter, wvCtFiltersOn, wvCtGroups, wvCtIsSelf, wvCtMarkSeen,
+    wvCtAggregateSteps, wvCtSlice, wvCtCountedOf, wvCtDiff, wvCtFilter, wvCtFiltersOn, wvCtGroups, wvCtIsSelf, wvCtMarkSeen,
     wvCtNewCount, wvCtOwnItems, wvCtStoreNorm, wvCtToggle, wvCtViewNew,
 } from "../lib/citing";
 
@@ -289,10 +289,7 @@ class _CitingMixin {
         const st: CtStat = { citers: 0, slices: 0, maxSliceMs: 0, workMs: 0 };
         const run = (async (): Promise<WvCtCiter[] | null> => {
             for (;;) {
-                const t0 = Date.now();
-                let r = g.next();
-                while (!r.done && Date.now() - t0 < SLICE_MS) r = g.next();
-                const d = Date.now() - t0;
+                const { r, ms: d } = wvCtSlice(g, SLICE_MS);
                 st.slices++; st.workMs += d; if (d > st.maxSliceMs) st.maxSliceMs = d;
                 if (r.done) { st.citers = r.value.length; P._wvCitingStat = st; return r.value; }
                 await this._wvCitingIdle();

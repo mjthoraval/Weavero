@@ -12,6 +12,7 @@ Connect your whole Zotero library for easier navigation in your research. This d
 
 ## Pages
 
+- [Weavero's philosophy](../philosophy.md): why Weavero works the way it does
 - [References and Cited by](references.md)
 - [Links and relations](links.md)
 - [Filters](filters.md)

@@ -102,14 +102,14 @@ Weavero's tests run in a separate Zotero with a temporary profile, never on your
 
 Many Zotero plugins cover some of what Weavero does, and they often made different choices for good reasons. From our tests and code reading in November and December 2026:
 
-- **Online by design.** Some reference plugins look up every PDF you open on an online service; one starts the request while the PDF loads, so the wait is short. Another looks up every item of every library online, and that cannot be turned off. Online lookups have a real strength: they know papers outside your library, which Weavero does not. Inside your library, local matching loses little: on 10 of my papers, with 628 cited works in my library, Weavero's matching found 626 and an online matcher 625 (November 2026, with a development build of Weavero).
-- **Indexing.** One plugin rebuilds its index of the library after any item change; another matches only the rows you scroll into view, about one per second. Weavero builds its index once per session and then updates it item by item.
-- **Writing to items.** Some plugins keep their data in your items: a reading position or a reference list in the Extra field, or citation counts written into each new item, group libraries included, on by default. Data in an item syncs to all your computers, which Weavero's own data does not. The price: it stays in your items after the plugin is gone, it can clash with other plugins' lines in the same field, and in one reported case a reference list too long for the Extra field stopped sync.
-- **Some make the same choices.** One citation-graph plugin, for example, reads only what is on your computer and keeps its online lookups off by default.
+- **Online by design.** Some plugins look papers up online, for the PDF you open or for the items of your libraries. Online lookups have a real strength: they know papers outside your library, which Weavero does not. Inside your library, local matching loses little: on 10 of my papers, with 628 cited works in my library, Weavero's matching found 626 and an online matcher 625 (November 2026, with a development build of Weavero).
+- **Indexing.** Some plugins rebuild their index of the library often, or look references up one by one as you scroll. Weavero builds its index once per session and then updates it item by item.
+- **Writing to items.** Some plugins keep their data in your items, often in the Extra field. Data in an item syncs to all your computers, which Weavero's own data does not. The price: it stays in your items after the plugin is gone, and plugins writing into the same field can get in each other's way.
+- **Some make the same choices**: they read only what is on your computer, with online lookups off by default.
 
 ## What I learn from other plugins
 
-But I still learn from them to make it work for my own workflow. I read other plugins' code, issues and forum threads regularly: several of Weavero's features answer requests their users made, and their bug reports show me what to avoid. When another plugin already holds your choices (default attachments, a list of "not duplicates"), Weavero imports them only when you ask. Weavero's test suite also runs with several other plugins installed, so that they keep working together.
+But I still learn from them to make it work for my own workflow. I read other plugins' code, issues and forum threads regularly: several of Weavero's features answer requests their users made, and their bug reports show me what to avoid. When another plugin already holds some of your choices, Weavero imports them only when you ask. Weavero's test suite also runs with several other plugins installed, so that they keep working together.
 
 ## Help make it work for your field
 

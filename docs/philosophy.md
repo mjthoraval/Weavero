@@ -1,0 +1,120 @@
+---
+layout: default
+title: "Weavero's philosophy — Weavero"
+description: "Why Weavero works the way it does: fast on a large library, local first, nothing written to your libraries unless you ask, part of Zotero."
+---
+
+{% include features-nav.html %}
+
+# Weavero's philosophy
+
+Weavero connects your whole Zotero library for easier navigation in your research: from a paper to its references and to the works that cite it, from the citations in your PDFs to the papers they name, from a note or an annotation to any item or page. That is the spirit behind the name Weavero.
+
+I built it for my own research, under three rules, and a fourth that comes with being inside Zotero.
+
+## Four rules
+
+**1. No speed compromise.** My library is large, so a feature that makes Zotero wait is not good enough. Heavy work is done once, in the background, and then kept up to date as the library changes; what you click on answers from memory. For example, References reads a paper's reference list and finds the cited works in your libraries in 21–84 ms (median 43 ms), with no network. The index behind it takes 1.5–1.9 s to build, once per session, for 18,657 items in 23 libraries (measured on 19 November 2026, with a development build before 1.3.0).
+
+**2. Local first.** Weavero works from what is already on your computer: your libraries, the full-text index Zotero keeps, and the structure data Zotero builds when you open a PDF. Nothing goes online in the background. The few features that are online by nature, such as looking up a researcher or opening a reference you do not have, go online only when you click, and send only what they need ([the full list](#what-goes-online-and-what-is-written)).
+
+**3. Nothing written to your libraries, so you can leave.** If you stop using Weavero, you go back to your normal Zotero. Weavero never modifies your PDFs or other attachments. Its own data (bookmarks, edited outlines, tab groups and sessions, researcher records, feed lists, the Cited by index) lives in its own folder, `<Zotero data dir>/weavero/`. Weavero changes an item only when you ask for that change, and then in Zotero's own forms (a related item, a tag, a citation in a note), which keep their meaning without Weavero. Uninstalling Weavero leaves its folder where it is, for you to keep or delete.
+
+**4. Zotero first: it should feel like part of Zotero.** Weavero follows Zotero's design: its icons, sizes, menus, wording, and light and dark themes. Its item-pane sections are drawn like Zotero's own, and any departure from Zotero's design needs a stated reason. When Zotero builds a feature itself, Weavero steps aside: on a Zotero that pins tabs, every pin is Zotero's own; on a Zotero with several main windows of its own, Weavero leaves windows to Zotero and keeps its features in each one.
+
+Every feature can be turned off in Settings, and a feature that is turned off does nothing.
+
+Rule 3 has a cost: Weavero's own data does not sync between your computers, because Zotero does not yet give plugins storage that syncs. Weavero backs its data up every day, and *Export…* puts it in one file; also back up your Zotero data folder. The Zotero developers have said they intend to add synced storage for plugins, and Weavero will use it when it exists.
+
+## What goes online, and what is written
+
+Everything not in this table reads your libraries and writes nothing to them.
+
+| Feature | Goes online | Written to your libraries |
+|---|---|---|
+| [References](features/references.md) | Only *Open in Browser* (the globe or the grey ring) for a reference you do not have: its own link, else one Crossref lookup of that reference, else a Google Scholar search | Nothing |
+| [Cited by](features/references.md) | Never | Nothing; its index is in Weavero's folder |
+| [Links and relations](features/links.md) | A web or app link opens in your browser or app when you click it | *Add Related…* and *Add as Related*, or removing a relation: Zotero's own related-item relations, when you click |
+| [Bookmarks](features/bookmarks.md) | Never | Editing the comment of an annotation's bookmark edits that annotation's comment (Zotero's own Undo reverts it) |
+| [Notes](features/notes.md) | Never | *Add Citation After Link*: Zotero's own citation, in the note. The first link you copy to a heading adds a small id to that heading, saved with the note |
+| [Default attachment](features/default-attachment.md) | Never | A tag, `▶️ wv-defatt`, on the child you choose |
+| [Feeds](features/feeds.md) | A feed item's graphical abstract, loaded from its publisher when you select the item, as Zotero's own Abstract section does | Nothing |
+| [Researchers](features/researchers.md) | OpenAlex, ORCID, theses.fr, IdRef and Wikidata, and a Google Scholar profile or Semantic Scholar figures you ask for: only when you click. The requests carry the researcher's name and identifiers, nothing of yours | Nothing; the records are in Weavero's folder |
+| [Extras](features/extras.md) | Never | Merging duplicates is Zotero's own merge, when you click; Weavero only puts the newest item first, as the master. In the collections manager, renaming, moving or creating a collection are Zotero's collection actions |
+| [Updates](features/settings-and-backups.md#beta-versions) | With *Get beta versions* on (off by default), Weavero checks GitHub for a new beta at start and every hour. Otherwise Zotero's own updater updates Weavero, as it does every plugin | Nothing |
+| [Outline](features/outline.md) | Never | Nothing. The option *Build Zotero's structure data for all PDFs* (off by default) writes Zotero's own cache file beside each PDF, as Zotero does when you open one; *Remove Built Data…* removes it |
+
+## Feature by feature
+
+### References and Cited by
+
+Weavero starts from what Zotero already gives: its citation popup, and the reference list it finds in a PDF's structure data. Matching is offline, by DOI, title, or volume and first page, across all your libraries, groups included. Cited by reads the reference lists of all your PDFs in the background, from Zotero's full-text index and structure data. While you work, it reads in short slices with pauses, using at most a quarter of one processor core; once you have been away for a minute it reads at full speed, and it pauses when less than 1 GB is free on Zotero's data disk. The rules that read reference lists and match them were developed and tested mostly on my own library, so papers from other fields may trip them ([help](#help-make-it-work-for-your-field)). [More](features/references.md)
+
+### Links and relations
+
+Links in your comments and notes become clickable on screen; the text you wrote is not changed. The links Weavero copies are standard `zotero://` links, which work without Weavero and from other apps. *Item Links* and *Backlinks* keep nothing on disk: their index is rebuilt from your notes at each start and follows every edit. Optional link schemes are off by default, and so is opening an app without the browser's question first. [More](features/links.md)
+
+### Filters
+
+A filter changes what the list shows, in one window, and writes nothing. It applies as fast as Zotero's own quick search narrows the list, or faster; the measurements and the method are public in [bench/](https://github.com/mjthoraval/Weavero/blob/main/bench/README.md). Picked tags, authors and collections show as pills, like Zotero's tag selector. [More](features/filters.md)
+
+### Bookmarks and the collections pane
+
+Bookmarks live in Weavero's folder (`bookmarks.json`), not in your items, so they do not sync: the cost of rule 3, covered by the daily backups and *Export…*. The Bookmarks Toolbar jumps to My Library, Group Libraries and Feeds with Zotero's own icons; untick it and the collections pane looks as before. [More](features/bookmarks.md)
+
+### Reader outline
+
+Your edits go to Weavero's folder (`outlines.json`); the document's own outline is never changed, and Zotero's outline stays one click away as a source, for comparison. Weavero's extracted outline reads the structure data Zotero builds when you open a PDF. Building that data for every PDF ahead of time is an option, off by default because it takes time. Like References, the outline rules were developed and tested mostly on my own library ([help](#help-make-it-work-for-your-field)). [More](features/outline.md)
+
+### Notes
+
+Folding headings and lists changes only the view: folds are remembered on this computer, and the note is not touched. *Add Citation After Link* writes Zotero's own citation into the note when you ask, so it syncs and works without Weavero. [More](features/notes.md)
+
+### Tabs and windows
+
+Tab groups, sessions and saved windows live in Weavero's folder. A PDF moves to another window without reloading, keeping its scroll position, zoom and selection. Where Zotero brings a feature itself (pinned tabs, several main windows), Weavero hands it over and keeps its additions on top. Weavero runs no native code of its own: on Windows, its taskbar icons use Firefox's own services. One visible departure from Zotero's look is on by default, Firefox-style tabs; one box in Settings brings Zotero's own tabs back. [More](features/tabs-and-windows.md)
+
+### Default attachment
+
+Here the choice is stored in your library, on purpose, so that it syncs to your other computers: an automatic tag, `▶️ wv-defatt`, on the child you choose. Date Modified is left as it is. Without Weavero the tag is an ordinary tag and Zotero goes back to its own rule, with nothing to repair. The feature keeps a name distinct from the *Primary Attachment* Zotero is preparing, so the two cannot be confused. [More](features/default-attachment.md)
+
+### Feeds
+
+Relevance is computed on your computer from your libraries, without the Internet, and nothing in your libraries changes. The one download is a feed item's graphical abstract, from its publisher, when you select the item: the picture Zotero's own Abstract section loads, never handled more openly than Zotero handles it. Your lists (followed authors, alerts) are kept in Weavero's data, and the alerts file is written only when you export it. [More](features/feeds.md)
+
+### Researchers and Citing My Work
+
+The one part of Weavero that is online by nature, and only when you click: looking a researcher up in OpenAlex, ORCID, theses.fr, IdRef and Wikidata. The requests carry the researcher's name and identifiers, nothing of yours, and the records stay in Weavero's folder, never in your libraries. *Citing My Work* reads the local Cited by index. *Settings → Weavero → Researchers* turns it all off. [More](features/researchers.md)
+
+### Extras
+
+The items-list columns count what is already in your library, and are hidden until you add them. Hiding collections, saved searches and group libraries only changes the display, per window: nothing changes in your library, and without Weavero everything shows. *Not Duplicates* is kept in Weavero's data, never in the items. When you merge duplicates, the merge is Zotero's own; Weavero only puts the newest item first, a setting gives Zotero's order back, and once Zotero lists the newest first itself, Weavero leaves it alone. [More](features/extras.md)
+
+### Settings, backups and beta versions
+
+Every feature has its switch. Weavero backs up its data and settings on your computer, every day and before each update; a backup that does not match its manifest is never offered, and a restore first backs up what you have, so it can be undone. Beta versions are opt-in. [More](features/settings-and-backups.md)
+
+### Development
+
+Weavero's tests run in a separate Zotero with a temporary profile, never on your library, and run on every pull request. Turning Weavero off must leave nothing of it in Zotero: a test turns it off and searches Zotero's windows and objects for anything left behind. The method, the AI workflow and the benchmarks are public. [More](features/development.md)
+
+## Other plugins made other choices
+
+Many Zotero plugins cover some of what Weavero does, and they often made different choices for good reasons. From our tests and code reading in November and December 2026:
+
+- **Online by design.** Some reference plugins look up every PDF you open on an online service; one starts the request while the PDF loads, so the wait is short. Another looks up every item of every library online, and that cannot be turned off. Online lookups have a real strength: they know papers outside your library, which Weavero does not. Inside your library, local matching loses little: on 10 of my papers, with 628 cited works in my library, Weavero's matching found 626 and an online matcher 625 (November 2026, with a development build of Weavero).
+- **Indexing.** One plugin rebuilds its index of the library after any item change; another matches only the rows you scroll into view, about one per second. Weavero builds its index once per session and then updates it item by item.
+- **Writing to items.** Some plugins keep their data in your items: a reading position or a reference list in the Extra field, or citation counts written into each new item, group libraries included, on by default. Data in an item syncs to all your computers, which Weavero's own data does not. The price: it stays in your items after the plugin is gone, it can clash with other plugins' lines in the same field, and in one reported case a reference list too long for the Extra field stopped sync.
+- **Some make the same choices.** One citation-graph plugin, for example, reads only what is on your computer and keeps its online lookups off by default.
+
+## What I learn from other plugins
+
+But I still learn from them to make it work for my own workflow. I read other plugins' code, issues and forum threads regularly: several of Weavero's features answer requests their users made, and their bug reports show me what to avoid. When another plugin already holds your choices (default attachments, a list of "not duplicates"), Weavero imports them only when you ask. Weavero's test suite also runs with several other plugins installed, so that they keep working together.
+
+## Help make it work for your field
+
+Weavero's rules for reading reference lists, matching references and finding a document's outline were developed and tested mostly on my own library: papers in fluid mechanics and physics, from publishers such as AIP, APS, Cambridge, Elsevier, IOP and RSC, plus a smaller set of open-access papers from other fields. Other fields print their references, citations and headings in other ways. If a paper's references or citations misbehave, please tell me in [this discussion](https://github.com/mjthoraval/Weavero/discussions/75); for an outline, in [this one](https://github.com/mjthoraval/Weavero/discussions/73). Each such paper helps make Weavero work for everyone.
+
+## Credits
+
+Weavero is built on the work of Zotero's developers: the reader and its citation popup, the structure data Zotero builds for PDFs, its full-text index, its note editor and its icons. Weavero uses the same licence as Zotero, AGPL-3.0. The credits and licences of the code and ideas Weavero reuses are in [THIRD-PARTY-NOTICES.md](https://github.com/mjthoraval/Weavero/blob/main/THIRD-PARTY-NOTICES.md).

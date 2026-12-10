@@ -17,6 +17,8 @@ Connect your whole Zotero library for easier navigation in your research: follow
 
 Your PDFs are never modified; bookmarks stay on this computer (back up your Zotero data folder). Report problems in [Issues](https://github.com/mjthoraval/Weavero/issues).
 
+Why Weavero works the way it does: [Weavero's philosophy](https://mjthoraval.github.io/Weavero/philosophy).
+
 ## References and citations
 
 In a PDF, Zotero's citation popup marks the references you already have and opens them in a new tab, beside the paper or in a new window. A **References** section lists everything the paper cites, with where each one is cited in the text; **Citing Papers** lists the papers in your libraries that cite it. [More](https://mjthoraval.github.io/Weavero/features/references)

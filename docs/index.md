@@ -30,7 +30,7 @@ In a PDF, Zotero's citation popup marks the references you already have and open
 
 Links in annotation comments and notes are clickable. Right-click to copy a `zotero://` link to an item, a collection or a page of a PDF; links made this way work without Weavero. The **Item Links** and **Backlinks** sections show what an item links to and what links to it. [More](https://mjthoraval.github.io/Weavero/features/links)
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/3a-reading-note-dark.png"><img src="screenshots/readme/3a-reading-note.png" width="320" alt="A note with clickable links to an annotation and to a paper"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/3-links-backlinks-dark.png"><img src="screenshots/readme/3-links-backlinks.png" width="320" alt="The linked paper's Backlinks section: the note and the annotation comment that link to it"></picture>
+<div class="shots"><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/3a-reading-note-dark.png"><img src="screenshots/readme/3a-reading-note.png" width="320" alt="A note with clickable links to an annotation and to a paper"></picture></figure><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/3-links-backlinks-dark.png"><img src="screenshots/readme/3-links-backlinks.png" width="320" alt="The linked paper's Backlinks section: the note and the annotation comment that link to it"></picture></figure></div>
 
 ## Filters
 
@@ -42,7 +42,7 @@ A funnel next to the search box filters the items list by annotation color, item
 
 The **Bookmarks Toolbar** at the top of the collections pane jumps to My Library, your group libraries and feeds, and holds the bookmarks you pin to it. In the reader, a Bookmarks tab keeps places in the document, and the Outline tab can be edited and marks the section you are reading. More: [bookmarks](https://mjthoraval.github.io/Weavero/features/bookmarks), [outline](https://mjthoraval.github.io/Weavero/features/outline)
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/5-bookmarks-toolbar-dark.png"><img src="screenshots/readme/5-bookmarks-toolbar.png" width="360" alt="The Bookmarks Toolbar and its Bookmarks dropdown at the top of the collections pane"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/6-reader-outline-dark.png"><img src="screenshots/readme/6-reader-outline.png" width="400" alt="The reader's Outline tab beside a PDF, the section being read marked"></picture>
+<div class="shots"><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/5-bookmarks-toolbar-dark.png"><img src="screenshots/readme/5-bookmarks-toolbar.png" width="360" alt="The Bookmarks Toolbar and its Bookmarks dropdown at the top of the collections pane"></picture></figure><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/6-reader-outline-dark.png"><img src="screenshots/readme/6-reader-outline.png" width="180" alt="The reader's Outline tab beside a PDF, the section being read marked"></picture></figure></div>
 
 ## Tabs and windows
 

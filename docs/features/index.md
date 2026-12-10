@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Weavero documentation — Weavero"
+title: "Weavero documentation"
 description: "Every feature of the Weavero plugin for Zotero, one page per group."
 ---
 

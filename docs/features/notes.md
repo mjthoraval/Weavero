@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Notes — Weavero"
+title: "Notes"
 description: "An outline beside a note, fold arrows, citations after links, links to headings."
 ---
 

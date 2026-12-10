@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Bookmarks and the collections pane — Weavero"
+title: "Bookmarks and the collections pane"
 description: "Library and document bookmarks; the Bookmarks Toolbar at the top of the collections pane."
 ---
 

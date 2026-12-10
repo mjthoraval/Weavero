@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "References and Cited by — Weavero"
+title: "References and Cited by"
 description: "Zotero's citation popup marks the references you have; the References and Cited by sections."
 ---
 

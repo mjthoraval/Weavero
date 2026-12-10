@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Filters — Weavero"
+title: "Filters"
 description: "The items-list filter, the reader's annotation filter, the tabs menu."
 ---
 

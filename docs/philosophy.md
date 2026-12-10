@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Weavero's philosophy — Weavero"
+title: "Weavero's philosophy"
 description: "Why Weavero works the way it does: fast on a large library, local first, nothing written to your libraries unless you ask, part of Zotero."
 ---
 

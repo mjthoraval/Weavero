@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Tabs and windows — Weavero"
+title: "Tabs and windows"
 description: "Pinned tabs, tab groups, split view, Lock Tab, tab sessions, reader windows with their own tabs."
 ---
 

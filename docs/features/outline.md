@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Reader outline — Weavero"
+title: "Reader outline"
 description: "The reader's editable Outline tab and its current-section mark."
 ---
 

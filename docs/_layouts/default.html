@@ -16,7 +16,11 @@
 <link rel="preload" href="{{ '/assets/fonts/InterVariable.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ '/assets/css/site.css' | relative_url }}">
 <link rel="icon" href="{{ '/assets/img/mark.svg' | relative_url }}" type="image/svg+xml">
-{% seo %}
+{%- comment -%} The browser tab's title: the page's name, then " — Weavero" (MJT 2026-12-10: "Why written twice?").
+The front matter's title is the name alone; the page's visible heading is its own "#" line. {%- endcomment -%}
+{%- assign t = page.title | default: site.title -%}
+<title>{% if t contains "Weavero" %}{{ t | escape_once }}{% else %}{{ t | escape_once }} — Weavero{% endif %}</title>
+{% seo title=false %}
 </head>
 {%- assign cur = page.url | replace: ".html", "" -%}
 {%- if cur == "/index" -%}{%- assign cur = "/" -%}{%- endif -%}

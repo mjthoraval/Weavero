@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Extras — Weavero"
+title: "Extras"
 description: "Items-list columns, group-library marks, window extras, duplicates and more."
 ---
 

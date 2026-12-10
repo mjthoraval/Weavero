@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Development — Weavero"
+title: "Development"
 description: "Building Weavero, its AI-assisted workflow, third-party assets."
 ---
 

@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Feeds — Weavero"
+title: "Feeds"
 description: "Relevance in Zotero's feeds, alerts lists, the Feeds tab."
 ---
 

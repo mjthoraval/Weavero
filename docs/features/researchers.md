@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Researchers and Citing My Work — Weavero"
+title: "Researchers and Citing My Work"
 description: "Records of the researchers you follow; the works in your libraries that cite yours."
 ---
 

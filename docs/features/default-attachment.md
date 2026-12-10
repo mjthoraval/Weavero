@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Default attachment — Weavero"
+title: "Default attachment"
 description: "Choose what a double-click on an item opens; coming from PikaPei's Default Attachment."
 ---
 

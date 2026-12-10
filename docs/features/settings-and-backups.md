@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Settings, backups and beta versions — Weavero"
+title: "Settings, backups and beta versions"
 description: "Weavero's settings, the backups of its data, beta versions."
 ---
 

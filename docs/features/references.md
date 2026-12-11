@@ -33,6 +33,8 @@ The same marks sit in the margin beside every entry of the paper's reference lis
 - A click on a **dot** opens the reference's menu: its card, the open entries, Show in Library, Copy As.
 - A click on a **gray ring** opens the reference's card: the reference as printed, the places where the paper cites it, and **Open in Browser**. Nothing goes online until you choose it.
 
+<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/8-references-in-pdf-dark.png"><img src="../screenshots/readme/8-references-in-pdf.png" width="557" alt="A paper's reference list in Zotero's reader: a green or blue dot beside each reference in the library, a gray ring beside the others, and one ring's card with Open in Browser"></picture><figcaption>The marks beside a paper's reference list, and a gray ring's card.</figcaption></figure>
+
 Everything is one click away while the page stays quiet. On a popup row and a References row the mark only says where the reference is; the row's buttons, shown on hover, act.
 
 ### The References section

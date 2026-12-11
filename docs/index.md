@@ -22,7 +22,9 @@ Why Weavero works the way it does: [Weavero's philosophy](https://mjthoraval.git
 
 ## References and citations
 
-In a PDF, Zotero's citation popup marks the references you already have and opens them in a new tab, beside the paper or in a new window. A **References** section lists everything the paper cites, with where each one is cited in the text; **Citing Papers** lists the papers in your libraries that cite it. [More](https://mjthoraval.github.io/Weavero/features/references)
+In a PDF, every entry of the paper's reference list gets a mark: a green dot for a reference you have with its PDF, a blue dot for one without, a gray ring for one you do not have; a click on a ring opens the reference with a link to find it online. Zotero's citation popup carries the same marks and opens the references you have in a new tab, beside the paper or in a new window. A **References** section lists everything the paper cites, with where each one is cited in the text; **Citing Papers** lists the papers in your libraries that cite it. [More](https://mjthoraval.github.io/Weavero/features/references)
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/8-references-in-pdf-dark.png"><img src="screenshots/readme/8-references-in-pdf.png" width="557" alt="A paper's reference list in Zotero's reader: a green or blue dot beside each reference in the library, a gray ring beside the others, and one ring's card with Open in Browser"></picture>
 
 <div class="shots"><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/1-citation-popup-dark.png"><img src="screenshots/readme/1-citation-popup.png" width="722" alt="A PDF in Zotero's reader: the citation popup over an in-text citation, with the cited works marked and a card for one of them"></picture></figure><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/2-references-cited-by-crop-dark.png"><img src="screenshots/readme/2-references-cited-by-crop.png" width="271" alt="The item pane's References and Citing Papers sections for one paper"></picture></figure></div>
 

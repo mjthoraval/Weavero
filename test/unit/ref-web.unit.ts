@@ -100,6 +100,7 @@ describe("lib/ref-web -- wvRefWebOwnLink()", () => {
         ["a DOI ending \".x\", then a year", "Jones, K. doi:10.1111/j.1365-2958.2006.05172.x. 2006 Mol. Microbiol.", null, [], doi("10.1111/j.1365-2958.2006.05172.x")],
         ["a volume(issue) after the DOI", "A. Smith. doi:10.1234/abcd.12. 12(3), 45.", null, [], doi("10.1234/abcd.12")],
         ["a word after a cut-looking DOI", "A. Smith. doi:10.1017/jfm. Cambridge.", null, [], doi("10.1017/jfm")],
+        ["a four-digit year after a DOI ending in a year", "A. Smith. doi:10.1109/ICASSP.2007. 2007 Proc.", null, [], doi("10.1109/icassp.2007")],
         // The PDF's own link on the entry comes first; the citing paper's is never taken.
         ["the PDF's link before a written DOI", "Smith J. 2017 J. Fluid Mech. doi:10.1017/jfm. 2017.424", "https://doi.org/10.1017/jfm.2017.424", [],
             { url: "https://doi.org/10.1017/jfm.2017.424", how: "pdf" }],
@@ -108,6 +109,116 @@ describe("lib/ref-web -- wvRefWebOwnLink()", () => {
         ["a PDF link that is no web address: the written DOI", "Smith J. doi:10.5555/other.2", "file:///C:/x.pdf", [], doi("10.5555/other.2")],
     ];
     for (const [name, t, pdf, self, want] of read4) it("refs-read-4: " + name, () => expect(wvRefWebOwnLink(t, pdf, self)).to.deep.equal(want));
+
+    // refweb (2026-12-11, the README shots of v1.3.2): the PDF's link on the entry, as Zotero's
+    // structure data gives it, is sometimes Zotero's own reading of the entry's TEXT across a line
+    // break -- the next entry's number glued on ("https://agilemanifesto.org/.15"), or a DOI cut at
+    // the break ("https://doi.org/10") -- while the PDF's own link annotations hold the right
+    // addresses. Such a link is checked against what the entry writes, and the written address,
+    // joined across the break, opens instead.
+    const refweb: Array<[string, string, string | null, string[], WvRefWebTarget | null, string?]> = [
+        ["a URL with the next entry's number glued on (PLOS pcbi.1008549, entry 14)",
+            "14. Beck K, Beedle M, Van Bennekum A, Cockburn A, Cunningham W, Fowler M, et al. Manifesto for agile software Development; 2001. Available from: https:// agilemanifesto.org/.",
+            "https://agilemanifesto.org/.15", [], { url: "https://agilemanifesto.org/", how: "url" }],
+        ["a doi.org link cut at a line break (PLOS pcbi.1008549, entry 15)",
+            "15. Blankenberg D, Kuster GV, Coraor N, Ananda G, Lazarus R, Mangan M, et al. Galaxy: a web-based genome analysis tool for experimentalists. Curr Protoc Mol Biol. 2010; 89(1):19–0. https://doi.org/10. 1002/0471142727.mb1910s89 PMID: 20069535",
+            "https://doi.org/10", [], doi("10.1002/0471142727.mb1910s89")],
+        // The written address alone, joined across the break.
+        ["a URL cut after its scheme", "Available from: https:// agilemanifesto.org/.", null, [], { url: "https://agilemanifesto.org/", how: "url" }],
+        ["a DOI cut right after \"10.\"", "Curr Protoc Mol Biol. 2010. https://doi.org/10. 1002/0471142727.mb1910s89 PMID: 20069535", null, [],
+            doi("10.1002/0471142727.mb1910s89")],
+        ["the same after \"doi:\"", "Curr Protoc Mol Biol. 2010. doi:10. 1002/0471142727.mb1910s89", null, [], doi("10.1002/0471142727.mb1910s89")],
+        // A link of the PDF that is NOT the text's keeps its place before the written one.
+        ["the PDF's link to another address: kept", "Data at https://example.org/data/set1.", "https://pubs.example.org/abs/1", [], { url: "https://pubs.example.org/abs/1", how: "pdf" }],
+        ["the PDF's link longer than the written URL, by a path: kept", "Available from: https://example.org/.", "https://example.org/data/set1", [],
+            { url: "https://example.org/data/set1", how: "pdf" }],
+        ["the PDF's whole DOI where the text is cut: kept", "Smith J. 2017 J. Fluid Mech. doi:10.1017/jfm. 2017.424", "https://doi.org/10.1017/jfm.2017.424", [],
+            { url: "https://doi.org/10.1017/jfm.2017.424", how: "pdf" }],
+        ["the PDF's DOI escaped as Zotero writes it (%2F): kept", "Smith J. 2017. doi:10.1017/jfm.2017.424", "https://doi.org/10.1017%2Fjfm.2017.424", [],
+            { url: "https://doi.org/10.1017%2Fjfm.2017.424", how: "pdf" }],
+        ["the PDF's DOI ending in a number the text cut off: kept", "Smith J. 2001. doi:10.1000/abc. 1", "https://doi.org/10.1000/abc.1", [],
+            { url: "https://doi.org/10.1000/abc.1", how: "pdf" }],
+        // A doi.org link without a DOI is no link to a work, even with nothing written.
+        ["a doi.org link without a DOI, nothing written: none", "Smith J. A book. 2010.", "https://doi.org/10", [], null],
+        // refweb, the probe over ten PLOS papers on Zotero 10.0.10 (2026-12-11): the structure gives an
+        // entry the PREVIOUS entry's address with this entry's number glued on, or an address cut where
+        // the line breaks; Zotero 11 beta 8 gives the PDF's own links there.
+        ["the previous entry's DOI with this entry's number glued on (pcbi.1005412, 14)",
+            "14. Gentleman RC, Carey VJ, Bates DM, et al. Bioconductor: open software development for computational biology and bioinformatics. Genome Biology. 2004; 5(10):1–16. https://doi.org/10.1186/gb-2004-5-10-r80 PMID: 15461798",
+            "https://doi.org/10.1109/MCSE.2012.6214", [], doi("10.1186/gb-2004-5-10-r80"),
+            "13. Howe B. Virtual Appliances, Cloud Computing, and Reproducible Research. Computing in Science Engineering. 2012; 14(4):36–41. https://doi.org/10.1109/MCSE.2012.62"],
+        ["the same, nothing written: none (pbio.1001745, 3)", "3. Vardi M (2010) Science has only two legs. Communications of the ACM 53: 5.",
+            "https://doi.org/10.1145%2F2063348.2063374.3", [], null,
+            "2. Doe J (2011) Proceedings 24th ACM/IEEE Conference on High Performance Computing, Networking, Storage and Analysis. pp. 19:1–19:12. doi:10.1145/2063348.2063374."],
+        ["the previous entry's URL with this entry's number glued on, nothing written: none (pbio.1001745, 47)",
+            "47. McConnell S (2004) Code complete: a practical handbook of software construction, 2nd edition. Seattle: Microsoft Press.",
+            "http://www.infoq.com/minibooks/scrum-xp-from-thetrenches.47", [], null,
+            "46. Kniberg H (2007) Scrum and XP from the trenches. C4Media, 978-1-43032264-1, Available from http://www.infoq.com/minibooks/scrum-xp-from-thetrenches."],
+        ["a DOI cut after a journal code, the rest digits (pcbi.1005412, 7)",
+            "7. Stein LD. Creating a bioinformatics nation. Genome Research. 2002; 12(10):1611–1618. https://doi.org/10.1101/gr. 361602 PMID: 12368254",
+            "https://doi.org/10.1101/gr", [], doi("10.1101/gr.361602")],
+        ["the same in a PLOS DOI (pcbi.1006561, 6)", "6. Sandve GK. Ten simple rules. PLoS Comput Biol. 2014; https://doi.org/10.1371/journal.pcbi. 1003506 PMID: 24675742",
+            "https://doi.org/10.1371/journal.pcbi", [], doi("10.1371/journal.pcbi.1003506")],
+        ["a DOI cut after a year (pbio.1001745, 42)", "42. Doe J (2007) A talk. In: ICASSP 2007. doi:10.1109/ICASSP.2007. 366430",
+            "https://doi.org/10.1109%2FICASSP.2007", [], doi("10.1109/icassp.2007.366430")],
+        ["a URL cut after a \"/\" (pcbi.1005412, 16)", "16. Brown CT. Research software reuse; 2013. http://ivory.idyll.org/ blog/research-software-reuse.html.",
+            "http://ivory.idyll.org/", [], { url: "http://ivory.idyll.org/blog/research-software-reuse.html", how: "url" }],
+        ["the same, the structure's link another entry's (pcbi.1012410, 61)", "61. Doe J. Models; 2023. Available from: https://arxiv.org/abs/ 2310.13468.",
+            "http://spiral.imperial.ac.uk/handle/10044/1/77482.61", [], { url: "https://arxiv.org/abs/2310.13468", how: "url" },
+            "60. Ferguson N, et al. Report 9: Impact of nonpharmaceutical interventions (NPIs); 2020. Available from: http://spiral.imperial.ac.uk/handle/10044/1/77482."],
+        // Kept: what Zotero 11 gives on the same entries -- the text lost a hyphen at the line end.
+        ["the PDF's URL whose hyphen the text lost: kept (pcbi.1004947, 15)", "15. FORCE11 Software Citation Working Group. https://www.force11.org/group/software-citation-workinggroup.",
+            "https://www.force11.org/group/software-citation-working-group", [], { url: "https://www.force11.org/group/software-citation-working-group", how: "pdf" }],
+        ["the PDF's DOI whose hyphen the text lost: kept (pcbi.1012410, 38)", "38. Barker M. Principles for research software. Sci Data. 2022; 9(1). https://doi.org/10.1038/s41597-02201710-x PMID: 36241754",
+            "https://doi.org/10.1038/s41597-022-01710-x", [], { url: "https://doi.org/10.1038/s41597-022-01710-x", how: "pdf" }],
+        // Kept: a link the text does not print, with no number glued on -- the publisher's own
+        // ("[CrossRef]" and the like), as refs-read-4 decided.
+        ["the PDF's link the text does not print, no number glued on: kept", "12. Smith J. A paper. J. Fluid Mech. 2017, 820, 1-20. [CrossRef]",
+            "https://doi.org/10.1017/jfm.2017.199", [], { url: "https://doi.org/10.1017/jfm.2017.199", how: "pdf" }],
+        // Code review of 2026-12-11: a number is taken as glued on only with evidence -- the address
+        // before it printed by this entry or the previous one -- and only a real entry number counts.
+        ["a publisher's link ending in the entry's own digit: kept", "9. Smith J. A paper. J. Fluid Mech. 2017, 820, 1-20. [CrossRef]",
+            "https://doi.org/10.1017/jfm.2017.199", [], { url: "https://doi.org/10.1017/jfm.2017.199", how: "pdf" }],
+        ["an author-year entry starting with a number is not numbered: kept", "100 Years of Fluid Mechanics. Springer; 2020.",
+            "https://doi.org/10.1007/978-3-030-11101", [], { url: "https://doi.org/10.1007/978-3-030-11101", how: "pdf" }],
+        ["a link ending in the entry's number, the address before it printed nowhere: kept", "14. Doe J. A dataset. 2019. [Link]",
+            "https://zenodo.org/record/12345614", [], { url: "https://zenodo.org/record/12345614", how: "pdf" },
+            "13. Roe K. Another paper. 2018. https://doi.org/10.1000/xyz.5"],
+        // ... a URL ending in "/" is not joined to a date or an abbreviation after it ...
+        ["a URL ending in \"/\" before a date", "Available from: https://www.example.org/ 12.05.2020.", null, [], { url: "https://www.example.org/", how: "url" }],
+        ["a URL ending in \"/\" before \"e.g.\"", "See https://github.com/ e.g. for the code.", null, [], { url: "https://github.com/", how: "url" }],
+        // ... a DOI ending a sentence keeps its end when an unlabelled number follows ...
+        ["a DOI ending in \".\" before an unlabelled number", "Doe J. 2019. doi:10.1038/s41467-019-1. 12345678", null, [], doi("10.1038/s41467-019-1")],
+        // ... and a link with no host is none.
+        ["a link with no host (\"https://\"), nothing written: none", "Smith J. A book. 2010.", "https://", [], null],
+        // Second review of 2026-12-11: evidence is an address printed WHOLE (the previous entry's
+        // "jfm.2017.195" prints "jfm.2017.19" only as the start of a longer DOI) ...
+        ["a publisher's link, the previous entry printing a longer DOI of the same journal: kept", "9. Smith J. A paper. J. Fluid Mech. 2017, 820, 1-20. [CrossRef]",
+            "https://doi.org/10.1017/jfm.2017.199", [], { url: "https://doi.org/10.1017/jfm.2017.199", how: "pdf" },
+            "8. Roe K. Another paper. J. Fluid Mech. 2017. doi:10.1017/jfm.2017.195"],
+        // ... AIP's bare entry numbers count, with or without the space ...
+        ["an AIP entry (bare number) carrying the previous entry's DOI with its number glued on: dropped", "15 J. Doe, Phys. Fluids 30, 1 (2018).",
+            "https://doi.org/10.1063/1.500001415", [], null, "14 A. Roe, J. Fluid Mech. 2017. doi:10.1063/1.5000014"],
+        ["an AIP entry whose number touches the initial, the same: dropped", "15J. Doe, Phys. Fluids 30, 1 (2018).",
+            "https://doi.org/10.1063/1.500001415", [], null, "14A. Roe, J. Fluid Mech. 2017. doi:10.1063/1.5000014"],
+        // ... an author-year entry starting with a number never has one (third review) ...
+        ["an author-year entry starting with a number, a publisher's link ending in it: kept", "100 Years of Drop Impact. Annu. Rev. 2012.",
+            "https://doi.org/10.1146/annurev-100", [], { url: "https://doi.org/10.1146/annurev-100", how: "pdf" },
+            "Roe K. Another paper. 2011. https://doi.org/10.1146/annurev-"],
+        // ... a host cut at a line break is none ...
+        ["the PDF's link \"https://www\" (a host cut at a line break): the written URL", "12. Doe J. A page. https://www.nature.com/articles/x",
+            "https://www", [], { url: "https://www.nature.com/articles/x", how: "url" }],
+        // ... a short path piece followed by a comma is joined ...
+        ["a URL cut before a short file name and a comma", "Code at https://example.org/lib/ a.js, version 2", null, [], { url: "https://example.org/lib/a.js", how: "url" }],
+        // ... an APS DOI cut after its volume is joined ...
+        ["an APS DOI cut after its volume", "Doe J. Phys. Rev. Fluids 5, 054003 (2020). doi:10.1103/PhysRevFluids.5. 054003", null, [], doi("10.1103/physrevfluids.5.054003")],
+        // ... "e.g.," is a word of the text, a date with a file extension a piece of path ...
+        ["a URL ending in \"/\" before \"e.g.,\"", "See https://github.com/ e.g., the code.", null, [], { url: "https://github.com/", how: "url" }],
+        ["a URL cut before a dated file name", "Report at https://example.org/reports/ 2019-01-15.pdf", null, [], { url: "https://example.org/reports/2019-01-15.pdf", how: "url" }],
+        // ... and a host without a dot is a host.
+        ["the PDF's link to a host without a dot: kept", "Smith J. A report. 2010.", "http://repository/handle/1", [], { url: "http://repository/handle/1", how: "pdf" }],
+    ];
+    for (const [name, t, pdf, self, want, prev] of refweb) it("refweb: " + name, () => expect(wvRefWebOwnLink(t, pdf, self, prev)).to.deep.equal(want));
 
     it("wvRefDoiUrl escapes each part of a DOI", () => {
         expect(wvRefDoiUrl("10.1175/1520-0493(1999)127<1374:CODAUA>2.0.CO;2")).to.equal("https://doi.org/10.1175/1520-0493(1999)127%3C1374%3ACODAUA%3E2.0.CO%3B2");

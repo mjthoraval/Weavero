@@ -65,6 +65,13 @@ function doiJoinCut(raw: string, m: RegExpMatchArray): string {
         const sep = d[d.length - 1];
         const seg = (d.slice(0, -1).match(/[^./_-]*$/) || [""])[0];
         if (!("/-_".indexOf(sep) >= 0 || (sep === "." && /^\p{L}+$/u.test(seg) && /[./-]/.test(tok))
+            // "10.1101/gr. 361602", "10.1109/ICASSP.2007. 366430": five digits or more
+            // after a "." are no year, page or volume (refweb 2026-12-11).
+            // Only after a journal code or a year: "10.1038/s41467-019-1. 12345678" is a DOI
+            // ending a sentence before an unlabelled PMID (code review 2026-12-11).
+            // A volume after a journal code counts too: APS's "10.1103/PhysRevFluids.5. 054003"
+            // (second review, 2026-12-11).
+            || (sep === "." && /^\d{5,}$/.test(tok) && (/^(?:\p{L}+|\d{4})$/u.test(seg) || /\p{L}\.\d{1,3}\.$/u.test(d)))
             // AIP's "10.1063/5. 0129427" (refs-match.spec.js, the layout's split).
             || (sep === "." && /^\d{1,2}$/.test(seg) && /^\d{5,}$/.test(tok) && /^10\.\d{4,9}\/\d{1,2}\.$/.test(d)))) break;
         d += next[1];
@@ -113,19 +120,115 @@ export function wvRefDoiUrl(doi: string): string {
     return "https://doi.org/" + String(doi).split("/").map((p) => encodeURIComponent(wellFormed(p))).join("/");
 }
 
-/** The entry's own link: the PDF's link on it (`pdfUrl`, WvRefEntry.url),
- *  else a DOI it writes, else a URL it writes; null when none. `selfDOIs`: the
- *  citing paper's (lower case), never taken. The PDF's link first since
- *  refs-read-4 (code review 2026-12-02): the publisher put it on the entry,
- *  where the text's DOI may be cut by the layout or misread. */
-export function wvRefWebOwnLink(text: any, pdfUrl?: string | null, selfDOIs?: string[]): WvRefWebTarget | null {
-    const raw = String(text || "");
-    const self = new Set((selfDOIs || []).map((d) => String(d).toLowerCase()));
-    const p = String(pdfUrl || "");
-    if (/^https?:\/\//i.test(p)) {
-        const d = wvRefCleanDOI(p);
-        if (!d || !self.has(d)) return { url: p, how: "pdf" };
+/** `raw` with the cuts a line break makes in an address that no address can hold
+ *  joined: a space right after the scheme ("https:// agilemanifesto.org/"), a DOI
+ *  cut right after its "10." behind "doi.org/" or "doi:" ("https://doi.org/10.
+ *  1002/0471142727.mb1910s89") -- PLOS pcbi.1008549 -- and a URL cut after a "/"
+ *  before a piece of path holding a "." or a "/" ("http://ivory.idyll.org/
+ *  blog/research-software-reuse.html", "https://arxiv.org/abs/ 2310.13468"), refweb
+ *  2026-12-11. The other cuts of a DOI are doiJoinCut's. Never before a date
+ *  ("https://www.example.org/ 12.05.2020") nor an abbreviation ("e.g.", "i.e."),
+ *  which are words of the text (code review 2026-12-11). */
+function joinCutAddresses(raw: string): string {
+    return raw.replace(/\b(https?:\/\/)\s+(?=[\p{L}\p{N}])/giu, "$1")
+        .replace(/(\bdoi(?:\.org\/|\s*:\s*))10\.\s+(\d{4,9}\/)/giu, "$110.$2")
+        .replace(/(\bhttps?:\/\/\S+\/)\s+(?!\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?![\p{L}\p{N}_~%#?=&/-]|\.[\p{L}\p{N}]))(?!\p{L}{1,2}\.\p{L}{1,2}\.(?=[\s,;:)\]]|$))(?=[\p{L}\p{N}][\p{L}\p{N}_~%-]*(?:[./][\p{L}\p{N}_~%#?=&-]+)+)/giu, "$1");
+}
+
+/** The address of a link as compared with another: lower case, without its scheme,
+ *  "www." and "dx.", escapes read ("10.1017%2Fjfm" is "10.1017/jfm", as Zotero escapes
+ *  the DOIs it reads in a text). */
+function addressOf(url: string): string {
+    let s = String(url || "");
+    try { s = decodeURIComponent(s); } catch (e) {}
+    return s.toLowerCase().replace(/^https?:\/\//, "").replace(/^(?:www\.|dx\.)/, "");
+}
+
+/** Whether the PDF's link on the entry (`p`, WvRefEntry.url) is one to open, given what
+ *  the entry writes (`written`, its own DOI or URL). Zotero's structure data puts on an
+ *  entry the PDF's link annotations AND the addresses Zotero reads in its text, and its
+ *  reading crosses line breaks the wrong way (refweb, MJT's README shots of v1.3.2,
+ *  2026-12-11: the PDF's annotations held the right addresses, the structure did not):
+ *  - a doi.org link holding no DOI ("https://doi.org/10", a DOI cut at the break);
+ *  - the written address cut short: `p` a start of it ("https://doi.org/10.1002/04");
+ *  - the written address with the next entry's number glued on: `p` it, then a few
+ *    digits after punctuation ("https://agilemanifesto.org/.15" for ".../." then "15."),
+ *    digits the entry itself does not write there (its "10.1000/abc. 1" is a DOI
+ *    the text cut, and the PDF's "10.1000/abc.1" the right one);
+ *  - an address the entry prints only as the start of a longer one (printedAs "cut":
+ *    "https://doi.org/10.1101/gr" where it prints "10.1101/gr. 361602");
+ *  - an address the entry does not print, ending with the entry's number or the next
+ *    one: on Zotero 10.0.10 the structure gives an entry the PREVIOUS entry's address
+ *    with the entry's own number glued on ("…/gb-2004-5-10-r8015" on entry 15). The
+ *    probe of ten PLOS papers (refweb 2026-12-11) counted 101 wrong links there, 3 on
+ *    11.0-beta.8, which gives the PDF's own links.
+ *  A link the entry prints whole, or does not print at all with no number glued on (a
+ *  publisher's "[CrossRef]"), keeps its place before the written one (refs-read-4). */
+function pdfLinkOk(p: string, written: WvRefWebTarget | null, raw: string, self: Set<string>, prev: string): boolean {
+    let dec = p;
+    try { dec = decodeURIComponent(p); } catch (e) {}
+    const d = wvRefCleanDOI(dec);
+    if (d && self.has(d)) return false;
+    const isDoi = /^https?:\/\/(?:dx\.)?doi\.org\//i.test(p);
+    if (isDoi && !d) return false;
+    const a = addressOf(p);
+    if (written) {
+        const b = addressOf(written.url);
+        if (a === b) return true;
+        if (b.startsWith(a)) return false;
+        const tail = a.slice(b.length);
+        if (a.startsWith(b) && /^[.,;:)\]]*\d{1,4}$/.test(tail)
+            && addressOf(raw.replace(/\s+/g, "")).indexOf(b.slice(-8) + tail) < 0) return false;
     }
+    const seen = [printedAs(raw, a), isDoi && d ? printedAs(raw, d) : "absent"];
+    if (seen.indexOf("whole") >= 0) return true;
+    if (seen.indexOf("cut") >= 0) return false;
+    // A number glued on only with evidence: the address before it is one this entry or the
+    // previous one prints. An unprinted link that merely ends in the entry's digits is the
+    // publisher's (a "[CrossRef]" on entry 9 ending in "9"), and an author-year entry starting
+    // with a number ("100 Years of ...") has no number: the number takes its "." "]" or ")"
+    // (code review 2026-12-11).
+    // AIP's bare "15 J. Doe" (or "15J. Doe") counts too, a number before an initial -- never
+    // "100 Years of ...", which starts an author-year entry; evidence is an address printed
+    // WHOLE: a longer DOI of the same journal and year proves nothing (reviews of 2026-12-11).
+    const num = /^\s*(?:\[\s*(\d{1,4})\s*\]|\(\s*(\d{1,4})\s*\)|(\d{1,4})[.)]\s|(\d{1,3})\s*(?=\p{Lu}\.))/u.exec(raw);
+    if (num) {
+        const n = parseInt(num[1] || num[2] || num[3] || num[4], 10);
+        for (const k of [n, n + 1]) {
+            const g = new RegExp("[.,;:)\\]]*" + k + "$").exec(a);
+            if (!g || g.index < 4) continue;
+            const s = a.slice(0, g.index);
+            const sd = isDoi ? wvRefCleanDOI(s) : null;
+            for (const t of [raw, prev]) {
+                if (!t) continue;
+                if (printedAs(t, s) === "whole" || (sd && printedAs(t, sd) === "whole")) return false;
+            }
+        }
+    }
+    return true;
+}
+
+/** How `raw` prints `addr`: "whole" -- its characters in order, white space between
+ *  them (a line break may cut an address anywhere) or a hyphen of it missing (the text
+ *  drops one at a line end: "working-group" printed "workinggroup"), then no address
+ *  character ("." or "/" before a space or the end is punctuation, but not "." before
+ *  five digits or more: "10.1101/gr. 361602"); "cut" -- printed, but the text goes on
+ *  with more of the address; "absent". Case-blind. */
+function printedAs(raw: string, addr: string): "whole" | "cut" | "absent" {
+    const a = String(addr || "").replace(/\/$/, "");
+    if (a.length < 4) return "absent";
+    const pat = Array.from(a).map((c) => (c === "-" ? "-?" : c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("\\s*");
+    let seen: "cut" | "absent" = "absent";
+    for (const m of raw.matchAll(new RegExp(pat, "giu"))) {
+        const rest = raw.slice((m.index || 0) + m[0].length);
+        if (/^\/?(?:[.,;:)\]]*(?:\s|$))/u.test(rest) && !/^\/?\.\s+\d{5,}/u.test(rest) && !/^\/\s+[\p{L}\p{N}][\p{L}\p{N}_~%-]*[./]/u.test(rest)) return "whole";
+        seen = "cut";
+    }
+    return seen;
+}
+
+/** The DOI, else the URL, the entry writes; null when none. */
+function writtenLink(raw: string, self: Set<string>): WvRefWebTarget | null {
     for (const m of raw.matchAll(DOI_ANY)) {
         const d = wvRefCleanDOI(doiJoinCut(raw, m));
         if (d && !self.has(d)) return { url: wvRefDoiUrl(d), how: "doi" };
@@ -136,6 +239,25 @@ export function wvRefWebOwnLink(text: any, pdfUrl?: string | null, selfDOIs?: st
         if (url.length > 10 && !/doi\.org\//i.test(url)) return { url, how: "url" };
     }
     return null;
+}
+
+/** The entry's own link: the PDF's link on it (`pdfUrl`, WvRefEntry.url),
+ *  else a DOI it writes, else a URL it writes; null when none. `selfDOIs`: the
+ *  citing paper's (lower case), never taken. The PDF's link first since
+ *  refs-read-4 (code review 2026-12-02): the publisher put it on the entry,
+ *  where the text's DOI may be cut by the layout or misread -- unless it is
+ *  Zotero's own misreading of the entry's text (pdfLinkOk, refweb 2026-12-11).
+ *  `prevText`: the previous entry's text in the list, the evidence for an address
+ *  of its carried onto this entry with this entry's number glued on. */
+export function wvRefWebOwnLink(text: any, pdfUrl?: string | null, selfDOIs?: string[], prevText?: string | null): WvRefWebTarget | null {
+    const raw = joinCutAddresses(String(text || ""));
+    const self = new Set((selfDOIs || []).map((d) => String(d).toLowerCase()));
+    const written = writtenLink(raw, self);
+    const p = String(pdfUrl || "");
+    // A host with a dot, or one a path follows: "https://" alone, or "https://www" cut at a line
+    // break, is none; "http://repository/handle/1" is one (third review, 2026-12-11).
+    if (/^https?:\/\/[^\s/.]+(?:\.[^\s/.][^\s/]*|\/\S)/i.test(p) && pdfLinkOk(p, written, raw, self, joinCutAddresses(String(prevText || "")))) return { url: p, how: "pdf" };
+    return written;
 }
 
 /** The years of one Crossref work: issued, published in print, online, published. */

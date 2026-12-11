@@ -5203,8 +5203,31 @@ class _RefsMixin {
      *  the link that it will open?"), else what a click will do -- Crossref, else
      *  Google Scholar: nothing goes online on a hover. */
     _wvRefsWebTip(reader: any, entry: WvRefsEntry, selfDOIs?: string[]): string {
-        const own = wvRefWebOwnLink(entry.text, entry.url, selfDOIs || this._wvRefsSelfDOIs(reader));
+        const own = wvRefWebOwnLink(entry.text, entry.url, selfDOIs || this._wvRefsSelfDOIs(reader), this._wvRefsPrevText(reader, entry));
         return wvStr("weavero-refs-web-tip", { how: own ? "link" : "lookup", url: own ? own.url : "" }, "title");
+    }
+
+    /** The text of the entry before `entry` in the reader's list ("" for the first, or when the
+     *  list is not at hand): wvRefWebOwnLink's evidence that a link Zotero put on `entry` is the
+     *  previous entry's address with this entry's number glued on (code review 2026-12-11). */
+    _wvRefsPrevText(reader: { itemID?: number } | null | undefined, entry: WvRefsEntry): string {
+        try {
+            const P = this as unknown as { _wvRefsEntriesNow?: Map<number, WvRefsEntry[]> | null };
+            const now = P._wvRefsEntriesNow;
+            const entries: WvRefsEntry[] | null = (now && reader && reader.itemID != null && now.get(reader.itemID)) || null;
+            // The same text when not the same object: a fallback entry or a cached row from an
+            // older list (second review, 2026-12-11).
+            let i = entries ? entries.indexOf(entry) : -1;
+            // Two entries with that text: no guess (third review).
+            if (i < 0 && entries && entry && entry.text) {
+                const same = entries.filter((e) => e && e.text === entry.text);
+                if (same.length === 1) i = entries.indexOf(same[0]);
+            }
+            return i > 0 && entries ? String(entries[i - 1].text || "") : "";
+        }
+        catch (e) {
+            return "";
+        }
     }
 
     /** Crossref's answer for the request `url` (lib/ref-web.ts
@@ -5222,7 +5245,7 @@ class _RefsMixin {
      *  is kept for the session (by the entry's text); a failed or timed-out
      *  ask is not, the next click asks again. */
     _wvRefsWebTarget(reader: any, entry: WvRefsEntry): Promise<WvRefWebTarget> {
-        const own = wvRefWebOwnLink(entry.text, entry.url, this._wvRefsSelfDOIs(reader));
+        const own = wvRefWebOwnLink(entry.text, entry.url, this._wvRefsSelfDOIs(reader), this._wvRefsPrevText(reader, entry));
         if (own) return Promise.resolve(own);
         const key = wvRefWebBare(entry.text);
         const had = webCache.get(key);
@@ -5312,7 +5335,7 @@ class _RefsMixin {
             pop.appendChild(card);
             if (!this._wvRefsCardCites(doc, pop, reader, entry, card, null)) refsCardTop(doc, pop, card, null);
             wvMenuSeparator(doc, pop);
-            const own = wvRefWebOwnLink(entry.text, entry.url, this._wvRefsSelfDOIs(reader));
+            const own = wvRefWebOwnLink(entry.text, entry.url, this._wvRefsSelfDOIs(reader), this._wvRefsPrevText(reader, entry));
             const isMark = !!(anchor && anchor.classList && anchor.classList.contains("wv-refs-bibmark"));
             const mi = wvMenuItem(doc, {
                 label: wvStr("weavero-menu-refs-web", null, "label"),

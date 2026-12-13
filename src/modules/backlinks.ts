@@ -2,8 +2,10 @@
 // item: the zotero:// links other annotation comments and notes carry,
 // turned around, and Zotero's own references in notes (2026-10-26): a
 // citation (`span.citation[data-citation]`) and a quoted annotation
-// (`[data-annotation]`), each marked as such. A link is enough; no
-// symmetric relation is written.
+// (`[data-annotation]`), each marked as such -- in the note's STORED HTML;
+// an open editor draws most of them without those attributes, so there they
+// are found in its model (wvBlModelRefs, GitHub #79 / #80). A link is
+// enough; no symmetric relation is written.
 //
 // The index is DERIVED and never stored (links are plain Zotero data,
 // backlinks are a view over them -- the no-plugin-only-data rule): two SQL
@@ -407,8 +409,10 @@ export interface WvBacklinkSource {
     kind: "annotation" | "itemNote" | "standaloneNote";
     /** What carries it (MJT 2026-10-26: Zotero's own references count too,
      *  well identified): a zotero:// `link`; a Zotero `citation` in a note
-     *  (`span.citation[data-citation]`); an annotation `quote`d in a note
-     *  (`[data-annotation]`, "Add Note from Annotations" or a drag). */
+     *  (`span.citation[data-citation]` in the stored HTML); an annotation
+     *  `quote`d in a note (`[data-annotation]` there: a highlight, an
+     *  underline or an image; "Add Note from Annotations" or a drag). An
+     *  open editor keeps the attribute on an underline only (wvBlModelRefs). */
     ref: "link" | "citation" | "quote";
     /** The link as written; for a citation the cited item's URI, for a
      *  quote "annotation:<key>" -- what finds it again in the note. */
@@ -1065,16 +1069,277 @@ export function wvBlExcerpt(text: string, at: number, len: number, html: boolean
     return { before: segsText(before).trim(), after: segsText(after).trim(), segs };
 }
 
-/** The DOM range of a link inside a note editor's content: the anchor whose
- *  href is `url`, else `url` written as text. A citation is the
- *  `[data-citation]` citing `url` (the item URI); a quote the
- *  `[data-annotation]` whose annotation key `url` names ("annotation:KEY"):
- *  the editor keeps both attributes in its DOM (note-editor schema/nodes.js
- *  toDOM). */
-/** The `nth` reference (0 = the first) of the note editor's text with this
- *  `ref` and `url`, in the note's order -- the order the index numbered them
- *  in (`nth`): an anchor by its href, an address typed outside any anchor;
- *  the first when the note now has fewer. */
+// ---- a quote or a citation in an OPEN note editor: by its identity ------
+// Zotero's note editor DRAWS a highlight, a citation and an image through
+// node views that set a class alone (note-editor node-views/highlight.js,
+// citation.js, image.js: div.regular-image > ... > div.image.annotation);
+// only an underline, which has no node view, keeps its `data-annotation`.
+// The attributes are the STORED form (schema/nodes.js toDOM), the one the
+// index reads. Matching the live DOM by attribute found nothing (GitHub #80:
+// a Backlinks row opened the note at the top), and matching it by position
+// among the nodes a selector finds shifted one row per image annotation
+// before a quote (GitHub #79: the hover card showed the annotation five
+// entries earlier). A reference in an open editor is found in the editor's
+// ProseMirror MODEL by what it is, then mapped to its DOM (`nodeDOM`).
+// Read from chrome through the waived view with plain index loops: no chrome
+// callback is handed to content (`descendants`, `Array.some`), no page
+// script is needed (note-editor-inject.ts exists only with the notes
+// linkify pref on, and a new export there reconfigures every open editor at
+// the update). 2026-12-11.
+
+/** What Weavero reads of the note editor's ProseMirror objects (content-side,
+ *  read through the waived view). */
+interface WvPmNode {
+    childCount: number;
+    child(i: number): WvPmNode;
+    type?: { name?: string };
+    attrs?: {
+        annotation?: { attachmentURI?: string; uri?: string; annotationKey?: string } | null;
+        citation?: { citationItems?: ArrayLike<{ uris?: ArrayLike<string> } | null> } | null;
+    };
+    isText?: boolean;
+    isLeaf?: boolean;
+    text?: string;
+    nodeSize: number;
+}
+export interface WvPmView {
+    dom: Element;
+    state: { doc: WvPmNode };
+    nodeDOM(pos: number): Node | null;
+}
+interface WvPmEditorWin {
+    _currentEditorInstance?: { instanceID?: string; _editorCore?: { view?: WvPmView } } | null;
+}
+const blUnwaive = <T>(x: T): T => (Components as unknown as { utils: { unwaiveXrays<U>(y: U): U } }).utils.unwaiveXrays(x);
+
+/** One quote or citation node of an open note's model, in document order. */
+export interface WvBlModelRef {
+    kind: "quote" | "citation";
+    /** The node's type: highlight, underline_annotation, image, citation. */
+    type: string;
+    pos: number;
+    /** A quote's "annotation:<key>", as the index writes it; a citation's
+     *  first cited URI. */
+    url: string;
+    /** A citation's cited URIs (each item's first, as the index reads them). */
+    uris: string[];
+    /** A quote's rank among the quotes with the same `url` (the index's `nth`
+     *  rule, backlinks.ts _wvBlIndexText); -1 for a citation. */
+    nth: number;
+    /** A citation with only spaces between it and the quote before it: that
+     *  quote's index in the list (-1 otherwise). Whether the index JOINED the
+     *  two is its quote row's `joined` (the index alone knows the papers). */
+    after: number;
+}
+
+/** The ProseMirror view of the note editor in `iwin`, when it is up and in
+ *  the page -- and, given an instance id, that instance's (a note loaded
+ *  into the same iframe has a new instance and a new view). */
+export function wvBlEditorView(iwin: Window | null | undefined, instanceID?: string | null): WvPmView | null {
+    try {
+        const w = iwin && (iwin as unknown as { wrappedJSObject?: WvPmEditorWin }).wrappedJSObject;
+        const ci = w && w._currentEditorInstance;
+        const view = ci && ci._editorCore && ci._editorCore.view;
+        if (!view || !view.dom || !view.dom.isConnected) return null;
+        if (instanceID && String(ci.instanceID || "") !== String(instanceID)) return null;
+        return view;
+    } catch (e) { return null; }
+}
+
+const BL_QUOTE_NODES = ["highlight", "underline_annotation", "image"];
+
+/** Every quote and citation node of `view`'s document, in order, numbered as
+ *  the index numbers them: a quote counts when its annotation names its file
+ *  (`attachmentURI`, or `uri` before note schema v4 -- the index skips the
+ *  others, wvBlExtractRefs), ranked among the quotes of the same key. */
+export function wvBlModelRefs(view: WvPmView): WvBlModelRef[] {
+    const out: WvBlModelRef[] = [];
+    const counts = new Map<string, number>();
+    const walk = (parent: WvPmNode, start: number) => {
+        let pos = start;
+        let lastQuote = -1;
+        const n = Number(parent.childCount) || 0;
+        for (let i = 0; i < n; i++) {
+            const c = parent.child(i);
+            const type = String((c.type && c.type.name) || "");
+            if (BL_QUOTE_NODES.indexOf(type) >= 0) {
+                const a = c.attrs && c.attrs.annotation;
+                if (a && (a.attachmentURI || a.uri)) {
+                    const url = "annotation:" + String(a.annotationKey || "");
+                    const k = counts.get(url) || 0;
+                    counts.set(url, k + 1);
+                    out.push({ kind: "quote", type, pos, url, uris: [], nth: k, after: -1 });
+                    lastQuote = out.length - 1;
+                }
+                else lastQuote = -1;
+            }
+            else if (type === "citation") {
+                const cit = c.attrs && c.attrs.citation;
+                const items = cit && cit.citationItems;
+                const uris: string[] = [];
+                const m = items ? Number(items.length) || 0 : 0;
+                for (let j = 0; j < m; j++) {
+                    const it = items[j];
+                    const u = it && it.uris && it.uris.length ? String(it.uris[0] || "") : "";
+                    if (u) uris.push(u);
+                }
+                out.push({ kind: "citation", type, pos, url: uris[0] || "", uris, nth: -1, after: lastQuote });
+                lastQuote = -1;
+            }
+            // Spaces keep a quote's citation joined to it (the index's rule:
+            // only spaces between the two in the stored HTML).
+            else if (!(c.isText && !/\S/.test(String(c.text || "")))) lastQuote = -1;
+            if (!c.isLeaf && Number(c.childCount) > 0) walk(c, pos + 1);
+            pos += Number(c.nodeSize) || 0;
+        }
+    };
+    try { walk(view.state.doc, 0); } catch (e) { Zotero.debug("[Weavero] note model walk err: " + ((e as Error) && (e as Error).message)); }
+    return out;
+}
+
+/** A model ref's element in the editor (the node view's outer element:
+ *  span.highlight, span.underline, span.citation, div.regular-image), as a
+ *  chrome-side node. */
+export function wvBlModelDOM(view: WvPmView, ref: WvBlModelRef): Element | null {
+    try {
+        const d = view.nodeDOM(ref.pos);
+        return d && d.nodeType === 1 ? blUnwaive(d as Element) : null;
+    } catch (e) { return null; }
+}
+
+/** `node`'s quote or citation in the model of the note editor drawing it:
+ *  the refs in order and the index of the one whose element `node` is (or
+ *  lies in), -1 when it is none of them; null when no editor view holds
+ *  `node` (stored-form HTML: a comment's preview, a tree cell). */
+export function wvBlModelRefAt(node: Element | null): { refs: WvBlModelRef[]; i: number } | null {
+    try {
+        const doc = node && node.ownerDocument;
+        const view = wvBlEditorView(doc && doc.defaultView);
+        if (!node || !view) return null;
+        const root = blUnwaive(view.dom);
+        if (!root || !root.contains(node)) return null;
+        const refs = wvBlModelRefs(view);
+        let inside = -1;
+        for (let i = 0; i < refs.length; i++) {
+            const el = wvBlModelDOM(view, refs[i]);
+            if (!el) continue;
+            // The same element: each contains the other, whatever wrapper
+            // each side holds.
+            if (el.contains(node) && node.contains(el)) return { refs, i };
+            if (inside < 0 && el.contains(node)) inside = i;
+        }
+        return { refs, i: inside };
+    } catch (e) { return null; }
+}
+
+/** The index row of the quote `refs[i]` (a citation: the row of the quote it
+ *  is joined to, when the index joined them), by key and rank; another
+ *  occurrence of the same annotation when the ranks differ (a note edited
+ *  since the index read it): the same target, never a neighbour's. */
+function blQuoteRowOf<R extends { entry: WvBacklinkSource }>(rows: R[], refs: WvBlModelRef[], i: number): R | null {
+    const r = refs[i];
+    if (!r) return null;
+    if (r.kind === "citation") {
+        const q = r.after >= 0 ? refs[r.after] : null;
+        const row = q ? blQuoteRowOf(rows, refs, r.after) : null;
+        return row && row.entry.joined ? row : null;
+    }
+    const hits = rows.filter((x) => x.entry.ref === "quote" && x.entry.url === r.url);
+    return hits.find((x) => x.entry.nth === r.nth) || hits[0] || null;
+}
+
+/** Whether the citation `refs[i]` is read by the index as part of the quote
+ *  before it (no citation row of its own). */
+function blJoinedCitation<R extends { entry: WvBacklinkSource }>(rows: R[], refs: WvBlModelRef[], i: number): boolean {
+    const r = refs[i];
+    return !!(r && r.kind === "citation" && r.after >= 0 && blQuoteRowOf(rows, refs, i));
+}
+
+/** The citation `refs[i]`'s rank among the note's citations of `uri` the
+ *  index lists on their own (joined ones left out, as the index does). */
+function blCitationNth<R extends { entry: WvBacklinkSource }>(rows: R[], refs: WvBlModelRef[], i: number, uri: string): number {
+    let k = 0;
+    for (let j = 0; j < i; j++) {
+        if (refs[j].kind === "citation" && refs[j].uris.indexOf(uri) >= 0 && !blJoinedCitation(rows, refs, j)) k++;
+    }
+    return k;
+}
+
+/** The index row behind the model ref `refs[i]`: a quote's by key and rank;
+ *  a citation joined to its quote, the quote's (one reference); another
+ *  citation, the row of its first cited item that has one. Null when the
+ *  index has none (a reference typed since it read the note). */
+export function wvBlRowOfModelRef<R extends { entry: WvBacklinkSource }>(rows: R[], refs: WvBlModelRef[], i: number): R | null {
+    const r = refs[i];
+    if (!r) return null;
+    if (r.kind === "quote") return blQuoteRowOf(rows, refs, i);
+    const joined = blQuoteRowOf(rows, refs, i);
+    if (joined) return joined;
+    for (const u of r.uris) {
+        const hits = rows.filter((x) => x.entry.ref === "citation" && x.entry.url === u);
+        if (!hits.length) continue;
+        const nth = blCitationNth(rows, refs, i, u);
+        return hits.find((x) => x.entry.nth === nth) || hits[0];
+    }
+    return null;
+}
+
+/** The model ref `refs[i]` an index entry names: a quote by key and rank, a
+ *  citation by URI and rank among the citations the index lists on their
+ *  own; -1 when the note has none now. */
+function blModelRefIndex<R extends { entry: WvBacklinkSource }>(rows: R[], refs: WvBlModelRef[], ref: WvBacklinkSource["ref"], url: string, nth: number): number {
+    let first = -1;
+    if (ref === "quote") {
+        for (let i = 0; i < refs.length; i++) {
+            if (refs[i].kind !== "quote" || refs[i].url !== url) continue;
+            if (refs[i].nth === nth) return i;
+            if (first < 0) first = i;
+        }
+        return first;
+    }
+    let k = 0;
+    for (let i = 0; i < refs.length; i++) {
+        if (refs[i].kind !== "citation" || refs[i].uris.indexOf(url) < 0 || blJoinedCitation(rows, refs, i)) continue;
+        if (k === nth) return i;
+        if (first < 0) first = i;
+        k++;
+    }
+    return first;
+}
+
+/** The range of the `nth` quote or citation with this `url` in an open
+ *  editor's model (the joined citation after a quote too), or null when the
+ *  view has none. `rows`: the note's index rows, which say which citations
+ *  the index joined to their quote. */
+function wvBlFindInModel<R extends { entry: WvBacklinkSource }>(view: WvPmView, rows: R[], url: string, ref: WvBacklinkSource["ref"], nth: number, joined: boolean): Range | null {
+    const refs = wvBlModelRefs(view);
+    const i = blModelRefIndex(rows, refs, ref, url, nth);
+    if (i < 0) return null;
+    const el = wvBlModelDOM(view, refs[i]);
+    if (!el || !el.ownerDocument) return null;
+    const r = el.ownerDocument.createRange();
+    // A highlight's or an underline's text; a citation (an atom) or an image
+    // as a whole.
+    if (refs[i].type === "highlight" || refs[i].type === "underline_annotation") r.selectNodeContents(el); else r.selectNode(el);
+    // A quote read with its citation (`joined`): the citation after it too.
+    const nx = refs[i + 1];
+    if (joined && nx && nx.kind === "citation" && nx.after === i) {
+        const ce = wvBlModelDOM(view, nx);
+        if (ce) r.setEndAfter(ce);
+    }
+    return r;
+}
+
+/** The DOM range of a reference inside a note's content, by its attributes:
+ *  a link is the anchor whose href is `url`, else `url` written as text; a
+ *  citation the `[data-citation]` citing `url` (the item URI); a quote the
+ *  `[data-annotation]` whose annotation key `url` names ("annotation:KEY").
+ *  Those attributes are the STORED form: in an open editor only an
+ *  underline keeps one, so a quote or a citation there is found in the model
+ *  first (wvBlFindInModel); this is its fallback. The `nth` reference
+ *  (0 = the first) with this `ref` and `url`, in the note's order -- the
+ *  order the index numbered them in (`nth`): an anchor by its href, an
+ *  address typed outside any anchor; the first when the note now has fewer. */
 function wvBlFindInNote(root: any, url: string, ref: WvBacklinkSource["ref"] = "link", nth = 0, joined = false): any {
     const doc = root.ownerDocument;
     const found: any[] = [];
@@ -4016,22 +4281,35 @@ class _BacklinksMixin {
      *  "OK"). The flash is an overlay above the editor that fades out --
      *  never a change to the note's DOM (ProseMirror owns it) nor its
      *  selection (typing would replace a selected link). The editor fills
-     *  its content asynchronously, so the link is polled for (3 s). */
+     *  its content asynchronously, so the link is polled for (3 s). A quote or
+     *  a citation is found in the editor's model (wvBlFindInModel: the
+     *  editor draws them without the attributes the index read, GitHub #80,
+     *  2026-12-11), the attribute search kept as the fallback. */
     async _wvBlRevealInNote(inst: any, note: any, url: string | null, ref: WvBacklinkSource["ref"] = "link", nth = 0, joined = false): Promise<boolean> {
         if (!url) return false;
+        const self = this as unknown as { _wvLkOut?(n: Zotero.Item): WvLkRow[] };
         const want = ref === "link" ? unescapeEntities(String(url)) : String(url);
         let iwin: any = null, range: any = null;
         for (let i = 0; i < 30 && !range; i++) {
             try {
-                iwin = inst && inst._iframeWindow;
+                let ei = inst;
+                iwin = ei && ei._iframeWindow;
                 if (!iwin) {
                     // A tab opened another way: its note-editor element.
                     const win = Zotero.getMainWindow();
                     const tabID = win && win.Zotero_Tabs && win.Zotero_Tabs.getTabIDByItemID(note.id);
                     const ed = tabID && win.document.getElementById(tabID) && win.document.getElementById(tabID).querySelector("note-editor");
-                    iwin = ed && ed._editorInstance && ed._editorInstance._iframeWindow;
+                    ei = ed && ed._editorInstance;
+                    iwin = ei && ei._iframeWindow;
                 }
-                const root = iwin && iwin.document && (iwin.document.querySelector(".primary-editor") || iwin.document.querySelector(".ProseMirror"));
+                if (ref !== "link" && iwin) {
+                    // The view of THIS editor instance: a note loaded into the
+                    // same iframe has its own (the instance ids match across
+                    // the frame, note-editor index.zotero.js).
+                    const view = wvBlEditorView(iwin, ei && ei.instanceID);
+                    if (view) range = wvBlFindInModel(view, (self._wvLkOut && self._wvLkOut(note)) || [], want, ref, nth, joined);
+                }
+                const root = !range && iwin && iwin.document && (iwin.document.querySelector(".primary-editor") || iwin.document.querySelector(".ProseMirror"));
                 if (root) range = wvBlFindInNote(root, want, ref, nth, joined);
             } catch (e) { range = null; }
             if (!range) await new Promise(r => setTimeout(r, 100));

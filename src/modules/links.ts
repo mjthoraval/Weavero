@@ -24,13 +24,15 @@ import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { wvItemsTreeEls, wvMainWins } from "../lib/windows";
 import { wvLinkGlyphUri } from "../lib/link-glyph";
 import { wvParseCollectionLink, wvCollChain, wvCollPathText, wvCollTrashed } from "../lib/coll-link";
-import { WvSectionDesc, WvLkRow, WvBlEnd, wvBlCardFoot, wvBlBodyRegister, wvBlBodyForget, wvBlCardHide, wvBlCardHost, wvBlHtmlToText, wvBlAttOf, wvBlAnnText, wvBlTargetHl } from "./backlinks";
+import { WvSectionDesc, WvLkRow, WvBlEnd, wvBlCardFoot, wvBlBodyRegister, wvBlBodyForget, wvBlCardHide, wvBlCardHost, wvBlHtmlToText, wvBlAttOf, wvBlAnnText, wvBlTargetHl, wvBlModelRefAt, wvBlRowOfModelRef } from "./backlinks";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import type { WvOpenWhere } from "../lib/keys";
 
 /** A note citation node and a quoted annotation node, as the note editor
  *  draws them (its node views set the class alone) or as a note's stored
- *  HTML holds them (the data attribute). */
+ *  HTML holds them (the data attribute). The editor draws an image
+ *  annotation with neither (div.regular-image): in an open editor the row
+ *  behind a node comes from the model (_wvLkHoverRow), never from these. */
 const LK_CITATION_SEL = ".citation, [data-citation]";
 const LK_QUOTE_SEL = ".highlight, .underline, [data-annotation]";
 
@@ -180,8 +182,9 @@ class _LinksMixin {
     // citation node, a quoted annotation node -- in the chrome window of
     // whatever frame holds it (blCardHost). The index row behind the node
     // gives the reference and its target: by address for a link (the k-th
-    // of that address when a note writes it twice), by order for citations
-    // and quotes (the index lists them in text order). The note editor's
+    // of that address when a note writes it twice); a citation or a quote in
+    // an open editor by its identity in the editor's model (GitHub #79), in
+    // stored-form HTML by order (the index lists them in text order). The note editor's
     // hook is in note-editor.ts (its mousemove, after the rows' rest), the
     // sidebar's in reader.ts (_renderPreviewPanel, _wvBlCardHover).
 
@@ -210,8 +213,8 @@ class _LinksMixin {
     }
 
     /** The index row behind `node` in `srcItem`'s text; `scope` is where
-     *  that text is drawn (the editor's document, a comment's preview),
-     *  the nodes counted in it. */
+     *  that text is drawn (a comment's preview, a tree cell: stored-form
+     *  HTML), the nodes counted in it; none for a note's open editor. */
     _wvLkHoverRow(node: any, srcItem: any, scope?: any): WvLkRow | null {
         try {
             if (!node || !srcItem) return null;
@@ -219,7 +222,6 @@ class _LinksMixin {
             if (!rows.length) return null;
             const root = scope || node.ownerDocument;
             const kind = this._wvLkHoverKind(node);
-            if (!kind) return null;
             const hrefOf = (n: any) => String(n.getAttribute("href") || n.getAttribute("data-wv-href") || n.getAttribute("data-href") || "").trim();
             if (kind === "link") {
                 const href = hrefOf(node);
@@ -229,6 +231,21 @@ class _LinksMixin {
                 const hits = rows.filter((r) => r.entry.ref === "link" && r.entry.url === href);
                 return hits[k] || hits[0] || null;
             }
+            // A quote or a citation in a note's open editor: by its identity
+            // in the editor's model (backlinks.ts wvBlModelRefs). The editor
+            // draws an image annotation with no class or attribute a selector
+            // can tell, so the position among the nodes a selector found was
+            // one row off per image before a quote (GitHub #79, 2026-12-11).
+            // Once the model answers, the position path is never taken: that
+            // path is the bug, and a node the index does not hold yet (typed
+            // since) gets no card rather than a neighbour's.
+            if (!scope) {
+                const m = wvBlModelRefAt(node);
+                if (m) return m.i >= 0 ? wvBlRowOfModelRef(rows, m.refs, m.i) : null;
+            }
+            if (!kind) return null;
+            // Stored-form HTML (no editor): every quote and citation carries
+            // its data attribute, images included.
             const all = Array.from(root.querySelectorAll(kind === "citation" ? LK_CITATION_SEL : LK_QUOTE_SEL));
             const k = all.indexOf(node);
             const hits = rows.filter((r) => r.entry.ref === kind);

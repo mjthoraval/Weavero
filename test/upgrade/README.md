@@ -74,7 +74,8 @@ runs the checks. Session 2, "restart": Zotero starts again; the checks run again
    `KNOWN_CHANGES` with its reason (none so far).
 4. Every user-set pref kept its value, except installation state (`_*`,
    `*Migrated`, `nextWindowId`, `windowsTransferred`,
-   `defaultChildLegacyPending`, as `wvBkPrefExcluded`). A renamed key
+   `defaultChildLegacyPending`, as `wvBkPrefExcluded`; and `updates.lastRun`,
+   the version last started, which the update rewrites). A renamed key
    (`devNewMainWindow`, `devSessionAutoReopen`, `showNativeAnnSelector`) must
    be gone AND its value be on the new key (inverted for the selector); a
    cleared key (`readerAnnSort`) must be gone. Saved tab groups in

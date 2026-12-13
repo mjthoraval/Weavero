@@ -332,8 +332,11 @@ var wvUpgradeCheck = async function (ctx, phase) {
     // Installation state, never a user's choice (lib/backup.ts wvBkPrefExcluded),
     // and the migrations of index.ts _wvRegisterDefaultPrefs (old key retired,
     // value carried to the new one) and reader-panels.ts (readerAnnSort cleared).
+    // `updates.lastRun` is the version last started (updates.ts
+    // _wvUpdNoticeAfterUpdate): the update rewrites it by design, to announce
+    // itself once (the 1.3.2 upgrade check, 2026-12-11).
     const PREF_STATE = (k) => !k || k.startsWith("_") || /Migrated$/.test(k)
-        || ["nextWindowId", "windowsTransferred", "defaultChildLegacyPending"].includes(k);
+        || ["nextWindowId", "windowsTransferred", "defaultChildLegacyPending", "updates.lastRun"].includes(k);
     // A rename: [new key, inverted]. The old key must be gone and the new key
     // hold its value (index.ts: `!!old`, inverted for the selector), unless
     // the user had set the new key already (then that value stays).

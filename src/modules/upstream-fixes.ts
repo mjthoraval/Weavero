@@ -1291,16 +1291,24 @@ class _UpstreamFixesMixin {
     // what gives Zotero 10 several main windows, so this stand-in is Weavero's to carry
     // (MJT 2026-11-24, "Ok"). Here: for that one branch, the method's synchronous start
     // sees a stand-in for `_ownerDocument` whose createElement refuses a closed window;
-    // Zotero's own code runs otherwise, and the refusal ends it quietly. Zotero 10 and
-    // older only (11's windows are Zotero's own, #6035).
+    // Zotero's own code runs otherwise, and the refusal ends it quietly.
     //
-    // RETIRE WHEN Weavero drops Zotero 10, or the method checks its window after the
-    // await (the gate reads its source and installs nothing then). Guard:
-    // test/upstream-fixes.spec.js ("WV-TEMP-INTROCRASH").
+    // Zotero 11 too (#79, 2026-12-11): it was gated to Zotero 10 ("11's windows are
+    // Zotero's own", #6035), but 11.0-beta.8 on Linux dies the same way (SIGSEGV, a null
+    // read at 0x170 in nsINode::operator new <- nsXMLFragmentContentSink <- set_innerHTML).
+    // In the z79 A/B traces, every one of 96 crashed runs with Weavero on ended on this
+    // write landing in a window whose document had already lost its defaultView, 26-130
+    // ms after the close; the 549 such writes that still found the closed window's
+    // defaultView (0-62 ms) never crashed, and with Weavero off (43 writes) the write
+    // always came within 7 ms of the close. Weavero's extra work in a new window makes
+    // the write late enough to be fatal, so the stand-in is Weavero's on 11 as well.
+    //
+    // RETIRE WHEN Weavero drops Zotero 10 and Zotero 11's method checks its window after
+    // the await, or that check reaches both (the gate reads the method's source and
+    // installs nothing then). Guard: test/upstream-fixes.spec.js ("WV-TEMP-INTROCRASH").
     // ─────────────────────────────────────────────────────────────────────────
     _wvWireIntroCrashFix(win: any) {
         try {
-            if (!(parseInt(String(Zotero.version), 10) <= 10)) return;
             const proto: any = wvIntroTreeProto(win);
             if (!proto || typeof proto._updateIntroText !== "function") return;
             const wraps = Object.prototype.hasOwnProperty.call(proto, "_wvWraps") && proto._wvWraps && proto._wvWraps._updateIntroText;

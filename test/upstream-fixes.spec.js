@@ -1079,20 +1079,27 @@ describe("Weavero — upstream fixes", function () {
     // the closed window's document. Weavero gives Zotero 10 several main windows, hence the
     // stand-in. The crash case runs the method on a CLOSED window: on unfixed code Zotero dies
     // (the merge agent's probe, D:/tmp/zz-wvprobe-intro.spec.js, crashed within seconds).
-    describe("WV-TEMP-INTROCRASH: no intro text is written into a closed main window (Zotero 10)", function () {
-        const z10 = () => parseInt(String(Zotero.version), 10) <= 10;
+    // Zotero 11 too since #79 (2026-12-11): 11.0-beta.8 on Linux died the same way, so the
+    // stand-in is wired wherever the method still has the bug's shape (tripwire below).
+    describe("WV-TEMP-INTROCRASH: no intro text is written into a closed main window", function () {
         const protoOf = (w) => { try { return w.require("zotero/collectionViewItemTree").prototype; } catch (e) { return null; } };
+        const SHAPE = /this\._ownerDocument[\s\S]{0,600}await\s+this\.collectionTreeRows\[0\]\.ref\.hasItems\(\)[\s\S]{0,400}createElement/;
+        const nativeSrc = (proto) => {
+            const own = Object.prototype.hasOwnProperty.call(proto, "_wvWraps") && proto._wvWraps && proto._wvWraps._updateIntroText;
+            return String(own ? own.native : proto._updateIntroText);
+        };
+        const buggy = () => { const proto = protoOf(win); return !!proto && SHAPE.test(nativeSrc(proto)) && !/\.closed\b/.test(nativeSrc(proto)); };
         const emptyLib = async () => !Zotero.Groups.getAll().length && !(await Zotero.Libraries.userLibrary.hasItems());
 
-        it("is wired on Zotero 10 and older only", function () {
+        it("is wired wherever Zotero's method has the bug's shape, Zotero 11 included (#79)", function () {
             const proto = protoOf(win);
             assert.isOk(proto, "the main window's items-list class");
             const wired = !!(Object.prototype.hasOwnProperty.call(proto, "_wvWraps") && proto._wvWraps && proto._wvWraps._updateIntroText);
-            assert.equal(wired, z10(), "wrapped on " + Zotero.version + ": " + wired);
+            assert.equal(wired, buggy(), "wrapped on " + Zotero.version + ": " + wired);
         });
 
         it("a window closed while its list loads gets no intro text, and Zotero stays up", async function () {
-            if (!z10()) this.skip();
+            if (!buggy()) this.skip();
             if (!(await emptyLib())) this.skip();   // the intro shows only for an empty My Library with no groups
             const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
             const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
@@ -1106,15 +1113,24 @@ describe("Weavero — upstream fixes", function () {
             w._wvSavedParkClose = true;
             w.close();
             await wvT.waitFor(() => (w.closed && mainWins().length === 1) || null, 8000);
+            // Count the nodes Zotero's code makes in the closed window's document: unguarded, the
+            // method builds the intro there (#79: such a write, once the document has lost its
+            // window, is the SIGSEGV).
+            const doc = iv._ownerDocument;
+            let made = 0;
+            const ce = doc.createElement;
+            doc.createElement = function (...a) { made++; return ce.apply(this, a); };
             let err = null;
             try { await iv._updateIntroText(); } catch (e) { err = e; }
+            finally { try { delete doc.createElement; } catch (e) {} }
             assert.isNull(err, "the method ends quietly: " + err);
+            assert.equal(made, 0, "no node made in the closed window's document");
             assert.isTrue(iv._introText === true, "nothing written after the await: the intro state is still the open window's (" + iv._introText + ")");
             assert.isTrue(await Zotero.Libraries.userLibrary.hasItems() === false, "Zotero still answers after the call");
         });
 
         it("an open window still gets its intro text", async function () {
-            if (!z10()) this.skip();
+            if (!buggy()) this.skip();
             if (!(await emptyLib())) this.skip();
             await win.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
             const iv = win.ZoteroPane.itemsView;
@@ -1124,12 +1140,10 @@ describe("Weavero — upstream fixes", function () {
             assert.isTrue(iv._introText === true, "the intro set by Zotero's own code (" + iv._introText + ")");
         });
 
-        it("Zotero 10's method still awaits hasItems() and then writes in the document taken before (tripwire: fails once Zotero checks the window -- retire WV-TEMP-INTROCRASH)", function () {
-            if (!z10()) this.skip();
+        it("Zotero's method still awaits hasItems() and then writes in the document taken before (tripwire: fails once Zotero checks the window -- retire WV-TEMP-INTROCRASH)", function () {
             const proto = protoOf(win);
-            const own = Object.prototype.hasOwnProperty.call(proto, "_wvWraps") && proto._wvWraps && proto._wvWraps._updateIntroText;
-            const src = String(own ? own.native : proto._updateIntroText);
-            assert.match(src, /this\._ownerDocument[\s\S]{0,600}await\s+this\.collectionTreeRows\[0\]\.ref\.hasItems\(\)[\s\S]{0,400}createElement/, "the await between the document and its use");
+            const src = nativeSrc(proto);
+            assert.match(src, SHAPE, "the await between the document and its use");
             assert.notMatch(src, /\.closed\b/, "no check of the window after the await (if there is one now: retire WV-TEMP-INTROCRASH)");
         });
     });

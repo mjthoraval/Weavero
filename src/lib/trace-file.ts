@@ -16,8 +16,8 @@
 //    session's first write, so the record of a freeze survives the restart
 //    that follows the kill.
 //
-// Bounded: at most `max` records (oldest dropped), at most one write in
-// flight, non-urgent records flushed at most once per `gapMs`. Not a store:
+// Bounded: at most `max` records (oldest dropped), at most one non-urgent
+// write in flight, non-urgent records flushed at most once per `gapMs`. Not a store:
 // Weavero never reads it back (the stores go through lib/store.ts). The
 // state lives on the Zotero global, and the instance's destroy releases it
 // (`wvTraceFileRelease`), so the next instance starts a new session file.
@@ -36,6 +36,8 @@ interface WvTraceFileState {
     ready: boolean;
     preparing: boolean;
     session: string;
+    /** The last write the OS refused (for a spec or a probe; never written). */
+    lastError?: string;
 }
 
 export interface WvTraceFileOpts {
@@ -97,13 +99,22 @@ export function wvTraceFileRecords(name: string): any[] {
     return wvTraceFileState(name).ring.slice();
 }
 
-function wvTraceFileWrite(name: string, build: string) {
+function wvTraceFileWrite(name: string, build: string, urgent?: boolean) {
     if (WV_TRACE_RELEASED) return;
     const st = wvTraceFileState(name);
     if (!st.ready) { st.pending = true; return; }
     // A write whose completion never came back (its instance was unloaded
     // mid-write) must not block the file for the rest of the session.
-    if (st.inflight && Date.now() - st.lastWrite < 10000) { st.pending = true; return; }
+    // An URGENT write goes out even while another is in flight: that one's
+    // completion runs on the main thread, which the freeze this record is
+    // for may already hold -- held back, the record reached the disk only
+    // after the freeze, i.e. never if it ends in a kill (2026-12-13). Safe:
+    // IOUtils runs its operations one at a time, in call order (one
+    // background task queue, IOUtils.cpp EventQueue), so two writes never
+    // touch the file or its tmp file at once, and the later, fuller text
+    // lands last. Guard: test/filter-trace-file.spec.js ("even while an
+    // earlier write is still in flight").
+    if (!urgent && st.inflight && Date.now() - st.lastWrite < 10000) { st.pending = true; return; }
     st.inflight = true;
     st.pending = false;
     st.lastWrite = Date.now();
@@ -114,7 +125,12 @@ function wvTraceFileWrite(name: string, build: string) {
     let p: any;
     try { p = IOUtils.writeUTF8(path, text, { tmpPath: path + ".tmp" }); }
     catch (e) { st.inflight = false; return; }
-    Promise.resolve(p).catch(() => {}).then(() => {
+    Promise.resolve(p).catch((e: unknown) => {
+        try {
+            const m = e && typeof e === "object" && "message" in e ? (e as { message: unknown }).message : e;
+            st.lastError = new Date().toISOString() + " " + String(m).slice(0, 300);
+        } catch (_) {}
+    }).then(() => {
         st.inflight = false;
         if (st.pending) wvTraceFileWrite(name, build);
     });
@@ -162,7 +178,7 @@ export function wvTraceFilePush(name: string, rec: any, opts?: WvTraceFileOpts) 
         }
         if (st.ring.length > max) st.ring.splice(0, st.ring.length - max);
         if (!st.ready) { wvTraceFilePrepare(name, build); return; }
-        if (opts && opts.urgent) { wvTraceFileWrite(name, build); return; }
+        if (opts && opts.urgent) { wvTraceFileWrite(name, build, true); return; }
         const gap = (opts && opts.gapMs) || 2000;
         const due = st.lastWrite + gap - Date.now();
         if (due <= 0) { wvTraceFileWrite(name, build); return; }

@@ -309,7 +309,10 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
             T.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-before-disable" }, { urgent: true });
             assert.isOk(await wvT.waitFor(() => (tf() && tf().ready && !tf().inflight) || null, 5000), "fixture: the trace file is ready");
             T.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-in-flight" }, { urgent: true });
-            T.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-queued" }, { urgent: true });
+            // Queued: an ORDINARY record due at once (gapMs 1, a ms after the write above) -- an urgent one no
+            // longer waits behind a write in flight (filter-trace-file.spec.js, 2026-12-13).
+            const tq = Date.now(); while (Date.now() - tq < 2) { /* spin: 2 ms past the write above */ }
+            T.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-queued" }, { gapMs: 1 });
             T.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-on-timer" });
             const tst = tf();
             assert.isOk(tst && tst.inflight && tst.pending && tst.timer != null,

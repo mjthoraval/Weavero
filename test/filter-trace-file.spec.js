@@ -8,6 +8,7 @@
 //  - a user gesture's apply is ON DISK while the apply is still running and
 //    the main thread is blocked (the write is dispatched before the apply;
 //    IOUtils does the I/O on its own thread);
+//  - an urgent record is not held back by an earlier write still in flight (2026-12-13, failing on 1.3.4);
 //  - the previous session's file is kept (filter-trace.prev.json);
 //  - the ring is bounded; repeats of one event fold into one record;
 //  - `extensions.zotero.weavero.filterTrace` = false turns it off.
@@ -16,12 +17,28 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
     let wv, lib, path;
     // Healthy time (test/000-helpers.spec.js): the runner's lag is added to the waits and the budgets.
     const sleep = (ms) => wvT.sleep(ms);
-    /** The file's text read SYNCHRONOUSLY (works while the thread is blocked). */
+    /** The file's text read SYNCHRONOUSLY (works while the thread is blocked). Opened with SHARE_DELETE: the trace
+     *  lands by an atomic replace (a tmp file moved over the file, MoveFileExW on Windows), which Windows refuses
+     *  while any handle on the file lacks FILE_SHARE_DELETE -- and a plain nsIFileInputStream lacks it
+     *  (nsLocalFileWin.cpp OpenFile). The watcher must not refuse the write it watches (Windows CI on the beta,
+     *  2026-12-11/13: the record never landed during the block; Gecko: the flag is ignored off Windows). */
+    const SHARE_DELETE = (Ci.nsIFileInputStream && Ci.nsIFileInputStream.SHARE_DELETE) || 0;
     const readSync = (p) => {
         try {
             const f = Zotero.File.pathToFile(p);
-            return f.exists() ? Zotero.File.getContents(f) : "";
+            if (!f.exists()) return "";
+            const fis = Cc["@mozilla.org/network/file-input-stream;1"].createInstance(Ci.nsIFileInputStream);
+            fis.init(f, 0x01, 0o664, SHARE_DELETE);
+            return Zotero.File.getContents(fis);
         } catch (e) { return ""; }
+    };
+    /** The trace's state, for a failure message. */
+    const traceState = () => {
+        try {
+            const st = /** @type {any} */ (Zotero)._wvTraceFiles["filter-trace"];
+            return "ready " + st.ready + ", inflight " + st.inflight + ", pending " + st.pending
+                + ", last write " + (Date.now() - st.lastWrite) + " ms ago, last write error " + (st.lastError || "none recorded");
+        } catch (e) { return "no state"; }
     };
     const records = async () => {
         try { return JSON.parse(await IOUtils.readUTF8(path)).records || []; } catch (e) { return []; }
@@ -65,16 +82,19 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         const marker = "wvTraceMarker" + Date.now();
         const g = wv._emptyFilterGroup();
         g.itemType = [marker];   // an enumerated dimension: recorded by value
-        let seenAtMs = -1, ctrlAtMs = -1, blockedMs = 0;
-        // A CONTROL write, dispatched with the trace's: a plain IOUtils write of a scratch file, watched the same
-        // way. Under load the I/O thread itself is late (Windows CI, 2026-12-08: the record not on disk after
-        // 1.5 s, three tries); the control's time says how late, so the bound below measures the trace against
-        // a plain write, not against the machine.
+        let seenAtMs = -1, ctrlAtMs = -1, blockedMs = 0, atBlock = "";
+        // A CONTROL write, dispatched with the trace's: the same kind of IOUtils write of a scratch file (an
+        // atomic replace of an existing file through a tmp file), watched the same way. Under load the I/O thread
+        // itself is late (Windows CI, 2026-12-08: the record not on disk after 1.5 s, three tries); the control's
+        // time says how late, so the bound below measures the trace against a plain write, not against the machine.
         const ctrlPath = PathUtils.join(PathUtils.parent(path), "filter-trace-spec-control.txt");
-        try { await IOUtils.remove(ctrlPath); } catch (e) {}
+        await IOUtils.writeUTF8(ctrlPath, "-");
         const own = Object.prototype.hasOwnProperty.call(wv, "_applyItemsListFilterInner");
         const orig = wv._applyItemsListFilterInner;
         wv._applyItemsListFilterInner = function () {
+            // Where the record is when the block starts: in memory? written, held back, refused?
+            atBlock = "in memory " + lib.wvTraceFileRecords("filter-trace").some(r => String(r.state || "").includes(marker))
+                + ", " + traceState();
             // Block the main thread, as MJT's freeze did, and watch the file the whole time: 1.5 s, longer only
             // while the record is not on disk yet (6 s at most) -- the record must land WHILE it is blocked.
             const t0 = Date.now();
@@ -88,14 +108,14 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         };
         try {
             wv._filterState = { groups: [g], activeGroupIndex: 0 };
-            IOUtils.writeUTF8(ctrlPath, marker).catch(() => {});   // dispatched now, as the trace's write
+            IOUtils.writeUTF8(ctrlPath, marker, { tmpPath: ctrlPath + ".tmp" }).catch(() => {});   // dispatched now, as the trace's write
             wv._applyItemsListFilter({ cascade: true, deliberate: true });
         }
         finally { if (own) wv._applyItemsListFilterInner = orig; else delete wv._applyItemsListFilterInner; }
         try { await IOUtils.remove(ctrlPath); } catch (e) {}
         assert.isAbove(blockedMs, 0, "fixture: the apply ran in the call and blocked the thread (a bounced apply runs later, unblocked)");
         assert.isAtLeast(seenAtMs, 0, "the apply's record reached the disk while the thread was blocked (" + blockedMs + " ms; a plain write: "
-            + (ctrlAtMs < 0 ? "not seen either" : ctrlAtMs + " ms") + ")");
+            + (ctrlAtMs < 0 ? "not seen either" : ctrlAtMs + " ms") + "; at the block: " + atBlock + "; after: " + traceState() + ")");
         // Within a second, as a plain write lands; on a machine whose I/O thread is late, no later than the plain
         // write dispatched with it (+ 500 ms).
         assert.isBelow(seenAtMs, Math.max(1000, (ctrlAtMs < 0 ? 0 : ctrlAtMs) + 500),
@@ -107,6 +127,34 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         assert.strictEqual(begin.src, "gesture");
         const end = recs.find(r => r.ev === "apply-end" && r.src === "gesture" && r.ms >= 1450);
         assert.isOk(end, "the end record carries the blocked duration: " + JSON.stringify(recs.slice(-4)));
+    });
+
+    it("an urgent record is on disk on a blocked thread even while an earlier write is still in flight", async function () {
+        // An earlier write's completion runs on the main thread, which a freeze holds: until 1.3.4 an urgent record
+        // pushed while one was in flight was held back ("pending") and written only once the thread ran again -- a
+        // freeze that started then lost its record (the ordinary record before it: an observer's apply-end, a
+        // bounce, a slow panel, written at once when 2 s have passed since the last write; 2026-12-13).
+        const st = /** @type {any} */ (Zotero)._wvTraceFiles && /** @type {any} */ (Zotero)._wvTraceFiles["filter-trace"];
+        assert.isOk(st && st.ready, "fixture: the trace is ready: " + traceState());
+        const marker = "wvTraceInflight" + Date.now();
+        // gapMs 1: written at once (an ordinary record 2 s after the last write), its completion not run yet.
+        lib.wvTraceFilePush("filter-trace", { t: "x", ev: "spec-ordinary" }, { max: 300, gapMs: 1 });
+        assert.isTrue(st.inflight, "fixture: the ordinary record's write is in flight: " + traceState());
+        lib.wvTraceFilePush("filter-trace", { t: "x", ev: "spec-urgent", state: marker }, { urgent: true, max: 300 });
+        const atPush = traceState();
+        // Block the main thread and watch the file: the record must land while it is blocked (3 s at most).
+        let seenAtMs = -1;
+        const t0 = Date.now();
+        while (seenAtMs < 0 && Date.now() - t0 < 3000) {
+            if (readSync(path).includes(marker)) seenAtMs = Date.now() - t0;
+            const t1 = Date.now(); while (Date.now() - t1 < 20) { /* spin */ }
+        }
+        assert.isAtLeast(seenAtMs, 0, "the urgent record reached the disk while the thread was blocked (after the push: " + atPush + ")");
+        assert.isBelow(seenAtMs, 1000, "within a second");
+        // And the file ends with every record: the ordinary one too, and nothing torn.
+        const both = (recs) => recs.some(r => r.ev === "spec-ordinary") && recs.some(r => r.state === marker);
+        const recs = await until(async () => { const r = await records(); return both(r) ? r : null; }, 3000);
+        assert.isOk(recs, "both records on disk: " + JSON.stringify((await records()).slice(-3)));
     });
 
     it("free-text values are counted, never written", async function () {

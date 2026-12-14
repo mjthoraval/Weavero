@@ -30,7 +30,23 @@ describe("Weavero — Researchers: the Contact card and the custom fields", func
         el.value = value;
         el.dispatchEvent(new win.Event(el.tagName.toLowerCase() === "select" ? "change" : "input", { bubbles: true }));
     };
-    const save = async () => { q("[data-wv-pp-cact='save']").click(); await settle(); };
+    // The Save click does not await `_wvPeopleCardSave`, which sets the record in memory and
+    // then writes people.json through the store's chain: a read-back 60 ms after the click saw
+    // 3 lines of 4 on the macOS CI runner (2026-12-14, run 49203568368). Wait until the file
+    // holds what memory holds (a refused Save changes neither, and returns at once).
+    const save = async () => {
+        q("[data-wv-pp-cact='save']").click();
+        await settle();
+        const sig = (r) => r ? JSON.stringify([(r.contact || []).map((x) => [x.kind, x.label, x.value]), (r.custom || []).map((x) => [x.label, x.value])]) : "";
+        const b = wvT.budget(5000);
+        while (!b.over()) {
+            const mem = wv._wvPeopleAllSync().find((p) => p.id === rec.id);
+            const s = await readStore();
+            const disk = s && s.people.find((p) => p.id === rec.id);
+            if (sig(mem) === sig(disk)) return;
+            await wvT.sleep(50);
+        }
+    };
     const stored = async (key) => {
         const s = await readStore();
         const r = s && s.people.find((p) => p.id === rec.id);
@@ -112,6 +128,14 @@ describe("Weavero — Researchers: the Contact card and the custom fields", func
     });
 
     it("an email, a mobile phone, an address on two lines, a website with a label of one's own: stored and shown by kind", async function () {
+        // A retry starts from no line, not from the last try's four (CI retries: 3, 8, 12 lines,
+        // 2026-12-14).
+        const mem = wv._wvPeopleAllSync().find((p) => p.id === rec.id);
+        if (mem && (mem.contact || []).length) {
+            mem.contact = [];
+            await wv._wvPeopleSave([mem]);
+            wv._wvPeopleRenderAll();
+        }
         await addContact("web", "custom", "www.kaust.edu.sa/thoroddsen", "Lab page");
         await addContact("email", "work", "sigurdur.thoroddsen@kaust.edu.sa");
         await addContact("address", "work", "KAUST, Building 4\n  Thuwal 23955, Saudi Arabia  ");

@@ -20,17 +20,22 @@ describe("Weavero — lookup engine icons survive a moved data directory (WV-TEM
     const engine = () => LM.getEngines().find((e) => /^file:/.test(String(e.icon || "")));
     /** Set the icon, wait until Zotero has written engines.json (a 0-ms
      *  timer), then make Zotero read the file back as at startup. */
+    // A budget of healthy time, not a count of polls: under load the count ran out before the
+    // write landed, the give-up went unseen, and LM.init() read the previous test's icon back
+    // (macOS CI, 2026-12-14: one try of 8.6 s, then a string mismatch).
     const written = async (url) => {
-        for (let i = 0; i < 60; i++) {
-            const s = String(await Zotero.File.getContentsAsync(jsonFile));
+        const b = wvT.budget(5000);
+        for (;;) {
+            let s = "";
+            try { s = String(await Zotero.File.getContentsAsync(jsonFile)); } catch (e) {}
             if (s.includes(url)) return true;
+            if (b.over()) return false;
             await wvT.sleep(50);
         }
-        return false;
     };
     const storeAndReload = async (url) => {
         engine().icon = url;
-        await written(url);
+        assert.isTrue(await written(url), "engines.json holds the icon set (Zotero's write landed)");
         await LM.init();
     };
 

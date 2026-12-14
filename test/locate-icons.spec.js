@@ -23,19 +23,28 @@ describe("Weavero — lookup engine icons survive a moved data directory (WV-TEM
     // A budget of healthy time, not a count of polls: under load the count ran out before the
     // write landed, the give-up went unseen, and LM.init() read the previous test's icon back
     // (macOS CI, 2026-12-14: one try of 8.6 s, then a string mismatch).
-    const written = async (url) => {
+    // `nudge`: Zotero writes only on a CHANGED value, and a change made while
+    // its previous write is still in flight is dropped (locateManager.js,
+    // _serializeLocateEngines: `if(_timer) return`, the timer cleared only
+    // after the write). Once dropped, setting the same value again writes
+    // nothing, so every retry failed alike (macOS CI, Zotero beta,
+    // 2026-12-14, 3 of 3). The fixture re-arms Zotero's own write by a
+    // passing change and back; a test's own read-back (the repair) never
+    // nudges.
+    const written = async (url, nudge) => {
         const b = wvT.budget(5000);
-        for (;;) {
+        for (let i = 1; ; i++) {
             let s = "";
             try { s = String(await Zotero.File.getContentsAsync(jsonFile)); } catch (e) {}
             if (s.includes(url)) return true;
             if (b.over()) return false;
+            if (nudge && i % 10 === 0) { const e = engine(); e.icon = url + "#wv-rewrite"; e.icon = url; }
             await wvT.sleep(50);
         }
     };
     const storeAndReload = async (url) => {
         engine().icon = url;
-        assert.isTrue(await written(url), "engines.json holds the icon set (Zotero's write landed)");
+        assert.isTrue(await written(url, true), "engines.json holds the icon set (Zotero's write landed)");
         await LM.init();
     };
 

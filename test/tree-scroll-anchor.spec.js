@@ -14,7 +14,7 @@
 
 describe("Weavero — WV-TEMP-6023: an expanded row stays where it was", function () {
     this.timeout(90000);
-    let wv, win, ZP, iv, coll, parent, items = [];
+    let wv, win, ZP, iv, coll, parent, unpinSort, items = [];
 
     const tb = () => iv._treebox;
     const pos = (i) => (typeof tb().getRowPosition === "function" ? tb().getRowPosition(i) : tb()._getItemPosition(i));
@@ -47,9 +47,13 @@ describe("Weavero — WV-TEMP-6023: an expanded row stays where it was", functio
         await ZP.collectionsView.selectByID("C" + coll.id);
         iv = ZP.itemsView;
         await iv.waitForLoad();
+        // "The container sorts first" needs Title order; an earlier spec can leave the list
+        // sorted on another column (macOS CI, 2026-12-14: the container was row 39).
+        unpinSort = await wvT.pinTitleSort(iv);
     });
 
     after(async function () {
+        try { if (unpinSort) await unpinSort(); } catch (e) {}
         try { wv._wvWireTreeScrollAnchorFix(win); } catch (e) {}
         await ZP.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
         await wvT.erase(parent, ...items, coll);

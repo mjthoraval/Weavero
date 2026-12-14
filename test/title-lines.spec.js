@@ -19,7 +19,7 @@
 
 describe("Weavero — multi-line titles in the items list", function () {
     this.timeout(120000);
-    let wv, win, ZP, tree, native, items = [];
+    let wv, win, ZP, tree, native, unpinSort, items = [];
     const P = (k) => "weavero." + k;
     const LONG = "wv-title-lines " + "a long title that needs several lines to fit in the column ".repeat(8);
     const opened = [];
@@ -63,6 +63,11 @@ describe("Weavero — multi-line titles in the items list", function () {
             items.push(it);
         }
         await wvT.waitFor(() => ZP.itemsView.rowCount >= 40, 8000);
+        // The tests read the list in Title order (long and short titles alternate, a parent
+        // "sorts first", a flip of the Title direction moves the rows). An earlier spec can
+        // leave the list sorted on another column: then nothing here holds (macOS CI,
+        // 2026-12-14, attempts 2 and 5 of run 49203568368). Pin Title ascending first.
+        unpinSort = await wvT.pinTitleSort(ZP.itemsView);
         // Zotero brings a selected row back into view on a refresh, and the Visual
         // Extras test here makes Weavero re-register its columns, which refreshes the
         // list a moment later. A row another spec left selected scrolled "the last row"
@@ -79,6 +84,7 @@ describe("Weavero — multi-line titles in the items list", function () {
     });
 
     after(async function () {
+        try { if (unpinSort) await unpinSort(); } catch (e) {}
         await wvT.erase(...items);
     });
 

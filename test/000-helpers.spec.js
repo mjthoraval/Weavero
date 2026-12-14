@@ -261,6 +261,30 @@
                 await rawSleep(rem);
             }
         },
+        /** Sort an items view on Title ascending through Zotero's own header-click path
+         *  (itemTree `_handleColumnSort`), for a spec that reads the list in title order: an
+         *  earlier spec can leave it sorted on another column (title-lines and WV-TEMP-6023 on
+         *  the macOS CI, 2026-12-14). Resolves to a function that puts the previous sort back. */
+        async pinTitleSort(iv) {
+            assert.isFunction(iv._handleColumnSort, "itemTree._handleColumnSort");
+            const prev = iv._getColumns().find((c) => c.sortDirection);
+            const prevKey = prev ? prev.dataKey : null, prevDir = prev ? prev.sortDirection : 1;
+            const sortBy = async (key, dir) => {
+                const i = iv._getColumns().findIndex((c) => c.dataKey === key);
+                if (i < 0) return;
+                await iv._handleColumnSort(i, dir);
+                await iv.waitForLoad();
+            };
+            if (iv.getSortField() !== "title" || iv.getSortDirection() !== 1) {
+                Zotero.debug("[wv-test] pinTitleSort: the list was sorted on " + iv.getSortField() + " " + iv.getSortDirection());
+                await sortBy("title", 1);
+            }
+            assert.strictEqual(iv.getSortField(), "title", "the items list sorted on Title");
+            assert.strictEqual(iv.getSortDirection(), 1, "ascending");
+            return async () => {
+                if (prevKey && (prevKey !== "title" || prevDir !== 1)) await sortBy(prevKey, prevDir);
+            };
+        },
         /** A budget of `ms` HEALTHY time from now, for a loop of your own that wvT.waitFor
          *  cannot be (an async predicate, several checks per round): `.over()` turns true once
          *  it is spent, the runner's lag added (at most 4 x ms). Never time with Date.now(). */

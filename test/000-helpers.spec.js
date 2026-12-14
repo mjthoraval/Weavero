@@ -1351,6 +1351,24 @@
         } catch (e) {}
         // A no-op transaction: returns once no other transaction holds the DB.
         try { await Zotero.DB.executeTransaction(async () => {}); } catch (e) {}
+        // The first window's first filter apply is part of "the main window as wired": it sets
+        // `_wvLastLibraryID` and installs the items view's and row provider's first-apply patches
+        // (window-wiring.spec.js, NOT_ON_SECOND: 9 marks). It is run by an EVENT (the items tree's
+        // observer, a setFilter, a collection change), and a profile with no items gives such an
+        // event only when the tree happens to mutate after the plugin wired its observer: on
+        // Zotero 10 one start in five probe runs had none, nor any in the next 30 s, and the
+        // recording then lacked the 9 marks ("matches the recording" red; 2026-12-13, probe
+        // runs fhp1n1-n4 and fhp1p1). Give the event a moment, then run the apply ourselves, so
+        // the recording no longer depends on whether a start happened to have one.
+        try {
+            const w0 = Zotero.getMainWindow();
+            const p0 = wvT.plugin();
+            const applied = () => typeof w0._wvLastLibraryID === "number";
+            if (w0 && p0 && !applied()) {
+                await wvT.waitFor(applied, 2000);
+                if (!applied() && typeof p0._applyItemsListFilter === "function") p0._applyItemsListFilter();
+            }
+        } catch (e) {}
         // The main window as wired, before any spec uses it.
         try { wvT.mainAtStart = wvT.wiringSnapshot(Zotero.getMainWindow()); } catch (e) {}
         // The collections column with its tree whole in the first window, as the specs that read

@@ -127,8 +127,9 @@ function wvTraceFileWrite(name: string, build: string, urgent?: boolean) {
     catch (e) { st.inflight = false; return; }
     Promise.resolve(p).catch((e: unknown) => {
         try {
-            const m = e && typeof e === "object" && "message" in e ? (e as { message: unknown }).message : e;
-            st.lastError = new Date().toISOString() + " " + String(m).slice(0, 300);
+            const raw = e && typeof e === "object" && "message" in e ? (e as { message: unknown }).message : e;
+            const m = typeof raw === "string" ? raw : JSON.stringify(raw);
+            st.lastError = new Date().toISOString() + " " + (m ?? "").slice(0, 300);
         } catch (_) {}
     }).then(() => {
         st.inflight = false;

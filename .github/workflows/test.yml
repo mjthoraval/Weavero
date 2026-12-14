@@ -58,8 +58,10 @@ jobs:
     # job took 25 min with Zotero 10 and 30 with the beta (two shards), and a
     # slow macOS runner took 1.43 times as long as another for the same suites
     # (25 x 1.43 = 36 min): 30 minutes cut three macOS beta jobs short, two of
-    # them before the end of their tests.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 30 }}
+    # them before the end of their tests. 60 since 1.3.4 (2026-12-14): the shard
+    # split put 1727 tests in macOS release 2/2 (1521 on 1.3.3), and a slow
+    # runner hit 45 min there (run 49203568368, attempt 4, 05:32-06:17 UTC).
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 60 || 30 }}
     # A row marked `experimental` reports but does not decide the run (a red
     # job leaves the run -- and release.yml's gate on it -- green). The
     # macOS rows were, from 2026-11-03 until their crash was found and fixed

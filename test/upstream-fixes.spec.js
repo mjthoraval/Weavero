@@ -1101,8 +1101,13 @@ describe("Weavero — upstream fixes", function () {
         it("a window closed while its list loads gets no intro text, and Zotero stays up", async function () {
             if (!buggy()) this.skip();
             if (!(await emptyLib())) this.skip();   // the intro shows only for an empty My Library with no groups
-            const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
-            const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
+            // Zotero 11 opens its own main windows (#6035; Weavero's spawn hands back null there).
+            let w;
+            if (wvT.nativeWindows()) w = await wvT.openMainWindow(25000);
+            else {
+                const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
+                w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
+            }
             assert.isOk(w, "a second main window");
             // The new window restores the last view: put it on My Library, the one view whose
             // intro takes the await.
@@ -1119,7 +1124,12 @@ describe("Weavero — upstream fixes", function () {
             const doc = iv._ownerDocument;
             let made = 0;
             const ce = doc.createElement;
-            doc.createElement = function (...a) { made++; return ce.apply(this, a); };
+            // Only the intro's own nodes: on Zotero 11 the closing window's other code still
+            // renders there meanwhile (23 calls seen, none from the intro, 2026-12-11).
+            doc.createElement = function (...a) {
+                if (/_updateIntroText/.test(String(new Error().stack))) made++;
+                return ce.apply(this, a);
+            };
             let err = null;
             try { await iv._updateIntroText(); } catch (e) { err = e; }
             finally { try { delete doc.createElement; } catch (e) {} }

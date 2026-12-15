@@ -263,6 +263,53 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
         await close();
     });
 
+    it("Zotero's link scan landing after Weavero built the page: its citation and its links are there", function () {
+        // 2026-12-15 (CI, 1.3.5): the scan and the structure data race after the opening. Weavero kept the list
+        // it had built before the scan, and the scan's areas never came to that page. That order, forced here.
+        // version: the scan came with 11.0-beta.11 (reader 3fd95ec2, PDFDocumentData._loadLinks).
+        if (!(pv._options && pv._options.linkScan)) {
+            assert.isNotOk(pv._documentData && pv._documentData._links, "no scan record where Zotero has no scan");
+            return;
+        }
+        for (const m of ["_wvCzForget", "_wvCzReport"]) wvT.method(m);
+        const dd = pv._documentData, scan = dd._links;
+        const ovs = () => Array.from(pv._pdfPages[0].overlays || []);
+        const own = () => ovs().filter(o => o.type === "citation" && !o._wvCiteAdded).length;
+        const added = () => ovs().filter(o => o.type === "citation" && o._wvCiteAdded).length;
+        // Two more areas only the scan knows, where Weavero reads nothing.
+        const more = JSON.parse(JSON.stringify(scan));
+        const far = JSON.parse(JSON.stringify(more[0].overlays.find(o => o.type === "citation")));
+        far.position.rects = [[400, 500, 430, 512]];
+        more[0].overlays.push(far, { type: "internal-link", source: "matched", position: { pageIndex: 0, rects: [[400, 400, 430, 412]] },
+            destinationPosition: { pageIndex: 1, rects: [[72, 300, 100, 312]] } });
+        const extra = () => ovs().filter(o => Number(o.position.rects[0][0]) === 400).map(o => o.type);
+        try {
+            // As at the opening: no scan yet, nothing kept from before.
+            dd._links = undefined;
+            wv._wvCzForget(dd);
+            dd._publishPage(0);
+            assert.equal(own(), 0, "before the scan: no citation of Zotero's");
+            assert.equal(added(), 1, "before the scan: Weavero's card for \"[1-5]\"");
+            // The scan lands, as _loadLinks does it.
+            dd._links = Cu.cloneInto(more, reader._iframeWindow);
+            dd._publishPage(0);
+            assert.deepEqual(extra(), ["citation", "internal-link"], "the scan's citation and link, where Weavero reads nothing");
+            assert.equal(own(), 2, "Zotero's citations: \"[1-5]\" and the other");
+            assert.equal(added(), 0, "Weavero's card for \"[1-5]\" gives way to Zotero's");
+            // Nothing new: what was built is used again, the page is not matched again.
+            const stat = () => wv._wvCzReport()[reader.itemID + ":0"];
+            const was = { matched: stat().matched, reused: stat().reused };
+            dd._publishPage(0);
+            assert.deepEqual({ matched: stat().matched, reused: stat().reused }, { matched: was.matched, reused: was.reused + 1 }, "kept while nothing changes");
+        }
+        finally {
+            dd._links = scan;
+            dd._publishPage(0);
+        }
+        assert.equal(own(), 1, "the scan's own answer is back");
+        assert.deepEqual(extra(), []);
+    });
+
     it("a hover on a numbered citation shows its entry as Zotero's citation popup, not the page picture", async function () {
         const st = await hover(linkOverlay("1"));
         assert.ok(st, "a popup opened");

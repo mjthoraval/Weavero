@@ -50,7 +50,8 @@
 // its characters, its structure data: pdf-document-data.mjs ensurePage and
 // _runSemanticEntry). The whole result is memoised per page on what it is
 // made of -- the BASIC page's chars and overlays (the composed chars are a
-// new array at every compose: critique A1), the page's structure data, the
+// new array at every compose: critique A1), what Zotero's link scan found on it
+// (11.0-beta.11, below), the page's structure data, the
 // paper's list -- and later composes hand back the SAME overlay list. The
 // targets are not in the key: when they change, a page whose own references
 // now resolve otherwise (or whose matched figure links are judged otherwise,
@@ -65,6 +66,10 @@
 // pointer down or a drag (dd._isInteractionActive(), A2), and telling the
 // view `semanticChanged: false` when nothing of Zotero's was hidden before or
 // after, so an open popup stays (B3). Per page: `_wvCzReport()`.
+// Every input of Zotero's compose must be in the key (2026-12-15): since 11.0-beta.11 (reader
+// 3fd95ec2) a whole-document scan finds Zotero's citations and links, and _loadLinks composes
+// the loaded pages again with them (composeLegacyLinks), their basic page unchanged. A page
+// built before the scan kept its old list, and the scan's areas never showed on it.
 //
 // WHERE. Zotero 11 builds a page's areas in PDFDocumentData._composePage
 // (reader pdf-document-data.mjs), the one place both page publishes pass
@@ -83,13 +88,13 @@
 // again, as _runSemanticEntry does.
 //
 // Private reader members: view._documentData (_composePage, pages,
-// _basicPages, _semanticPages, _onPageData, _isInteractionActive), view._outline
+// _basicPages, _semanticPages, _links (11.0-beta.11), _onPageData, _isInteractionActive), view._outline
 // (title, location.position), page.overlays (type, source, references[].text,
 // references[].position, position.rects, destinationPosition), page.chars (c,
 // rect, fontSize, fontName, sup, sub, spaceAfter, lineBreakAfter, ignorable,
 // flowClass), page.semanticFlowRevision.
 // Shutdown: reader.ts _wvReaderUnwireInternals unwraps, forgets (_wvCzForget)
-// and composes again. Tripwire: test/cite-zones.spec.js.
+// and composes again. Tripwires: test/cite-zones.spec.js, test/refs-cards.spec.js (the link scan).
 
 import { wvWrap, wvWrapLayers } from "../lib/wrap";
 import { WvCzChar, WvCzOverlay, wvCiteZonesNear, wvCiteZonesPlan } from "../lib/cite-zones";
@@ -146,6 +151,8 @@ interface RdDocData {
     pages: Record<number, RdPage | undefined>;
     _basicPages?: Record<number, RdPage | undefined>;
     _semanticPages?: Record<number, unknown>;
+    /** The link scan's record per page (11.0-beta.11 on; unset until the scan lands). */
+    _links?: Record<number, unknown>;
     _onPageData?: (pageIndex: number, page: RdPage, opts: unknown) => void;
     _isInteractionActive?: () => boolean;
     _wvWraps?: Record<string, unknown>;
@@ -161,7 +168,7 @@ interface CzCtx { dd: RdDocData; view: RdView | null; itemID: number }
  *  section 4 are not in it: the match does not depend on them (its `pending` references are
  *  resolved at each compose), so a target found or lost never matches a page again -- only its
  *  list is built again, when its own resolved references changed (`tsig`). */
-interface CzKey { chars: unknown; bov: unknown; sem: unknown; rev: unknown; on: boolean; entries: unknown }
+interface CzKey { chars: unknown; bov: unknown; links: unknown; sem: unknown; rev: unknown; on: boolean; entries: unknown }
 interface CzRec extends CzKey { list: unknown; hidden: number; added: number; res: WvCfResult | null; tsig: string }
 interface CzMemo {
     pages: Map<number, CzRec>;
@@ -293,7 +300,7 @@ function memoOf(dd: RdDocData): CzMemo {
 }
 
 function sameKey(a: CzKey, b: CzKey): boolean {
-    return a.chars === b.chars && a.bov === b.bov && a.sem === b.sem && a.rev === b.rev && a.on === b.on && a.entries === b.entries;
+    return a.chars === b.chars && a.bov === b.bov && a.links === b.links && a.sem === b.sem && a.rev === b.rev && a.on === b.on && a.entries === b.entries;
 }
 
 /** A match's references whose figure number carries Zotero's matched link (wvCfPickLinks). */
@@ -424,8 +431,8 @@ class _CiteZonesMixin {
         let reuse: WvCfResult | null = null;
         if (m && dd && bp && ctx) {
             if (on) this._wvCzTargets(m, { ...ctx, dd }, pi, bp, entries);
-            const sp = dd._semanticPages;
-            key = { chars: bp.chars, bov: bp.overlays, sem: sp ? sp[pi] : undefined, rev: pg.semanticFlowRevision, on, entries };
+            const sp = dd._semanticPages, lk = dd._links;
+            key = { chars: bp.chars, bov: bp.overlays, links: lk ? lk[pi] : undefined, sem: sp ? sp[pi] : undefined, rev: pg.semanticFlowRevision, on, entries };
             const rec = m.pages.get(pi);
             if (rec && sameKey(rec, key)) {
                 if (targetSig(rec.res, m) === rec.tsig) {

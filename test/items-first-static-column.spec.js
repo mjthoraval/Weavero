@@ -64,13 +64,26 @@ describe("Weavero — a static-width first column follows the resizer (issue #81
         for (const m of ["_handleResizerDragStart", "_handleResizerDrag", "_handleResizerDragStop"]) {
             assert.isFunction(t[m], "Zotero's resize path: " + m);
         }
-        // Put back through Zotero's own column paths only (setOrder, toggleHidden,
-        // onResize as a drag's end stores it): a hand-made restore of the column
-        // objects and prefs left the first column without Weavero's model
-        // minimum for the specs after this one.
-        const first = visible()[0];
-        saved = { firstKey: first.dataKey, firstW: headCell(first.dataKey).getBoundingClientRect().width,
-            yearHidden: !!(col("year") && col("year").hidden) };
+        // The whole column state, put back in after(): every column's order,
+        // visibility and MODEL width, and the table's stored column prefs.
+        // Restoring only the first column, from its rendered width, left Title
+        // at 283 px of model width instead of 822 (its header is squeezed in
+        // the runner's pane), Year at ordinal 1 with a stored 120, and the
+        // next spec's rows wrapping differently: title-lines.spec.js failed
+        // after this file in CI's macOS shard and on Linux (2026-12-15, the
+        // minimal pair on 10.0.10).
+        const C0 = t._columns;
+        const ruleOf = key => {
+            const i = C0._columnStyleMap && C0._columnStyleMap[win.CSS.escape(key)];
+            return (i !== undefined && C0._stylesheet) ? C0._stylesheet.sheet.cssRules[i] : null;
+        };
+        saved = {
+            ruleOf,
+            cols: cols().map(c => ({ dataKey: c.dataKey, ordinal: c.ordinal, hidden: !!c.hidden,
+                hasWidth: Object.prototype.hasOwnProperty.call(c, "width") && c.width != null, width: c.width,
+                rule: ruleOf(c.dataKey) ? ruleOf(c.dataKey).style.cssText : null })),
+            prefs: JSON.parse(JSON.stringify(t.props.getColumnPrefs() || {})),
+        };
         const year = col("year");
         assert.isOk(year, "Zotero's Year column");
         assert.isTrue(!!year.staticWidth, "Year is a staticWidth column (itemTreeColumns.jsx)");
@@ -86,24 +99,51 @@ describe("Weavero — a static-width first column follows the resizer (issue #81
     });
 
     after(async () => {
+        // The fixture item goes first, so that the list's refresh after the
+        // erase lands before the restore below, not after it.
+        try { if (item) await item.eraseTx(); } catch (e) {}
+        await tick(150); // fixed-wait: the items list refreshes after the erase
         try {
             if (saved) {
                 const t = tree();
-                const f = col(saved.firstKey);
-                if (f && visible()[0] !== f) {
-                    t._columns.setOrder(cols().indexOf(f), visible()[0].ordinal);
-                    await tick(60);
+                const C = t._columns;
+                // Order and visibility through Zotero's own paths (setOrder puts
+                // the column before the one holding that ordinal, then renumbers).
+                saved.cols.slice().sort((a, b) => a.ordinal - b.ordinal).forEach((s, i) => {
+                    const c = col(s.dataKey);
+                    if (c && c.ordinal !== i) C.setOrder(cols().indexOf(c), i);
+                });
+                for (const s of saved.cols) {
+                    const c = col(s.dataKey);
+                    if (c && !!c.hidden !== s.hidden) C.toggleHidden(cols().indexOf(c));
                 }
-                if (saved.yearHidden && !col("year").hidden) {
-                    t._columns.toggleHidden(cols().indexOf(col("year")));
-                    await tick(60);
+                await tick(60);
+                // Model widths, then the stored prefs (the live object the
+                // table reads; keys the drags added go).
+                for (const s of saved.cols) {
+                    const c = col(s.dataKey);
+                    if (!c) continue;
+                    if (s.hasWidth) c.width = s.width;
+                    else delete c.width;
                 }
-                t._columns.onResize({ [saved.firstKey]: saved.firstW }, true);
+                const live = t.props.getColumnPrefs();
+                if (live) {
+                    for (const k of Object.keys(live)) if (!(k in saved.prefs)) delete live[k];
+                    Object.assign(live, JSON.parse(JSON.stringify(saved.prefs)));
+                    t.props.storeColumnPrefs(live);
+                }
+                // Every column's CSS rule as it was (Zotero's onResize skips a
+                // hidden column: Year kept its static 120 px rule), then the
+                // repaint Zotero runs after its own column changes.
+                for (const s of saved.cols) {
+                    const r = saved.ruleOf(s.dataKey);
+                    if (r && s.rule !== null) r.style.cssText = s.rule;
+                }
+                C._updateVirtualizedTable();
                 await tick(80);
             }
         }
         catch (e) {}
-        try { if (item) await item.eraseTx(); } catch (e) {}
     });
 
     it("Year as the first column takes the width a drag gives it, header and rows", async () => {

@@ -803,6 +803,9 @@
             { re: /^Weavero — the Bookmarks pane in the collections column (tools: the dropdown's, same icons and tooltips|tool icons at native size|tools: one magnifier and one funnel|a chip on with the search row closed)/, why: "platform: macOS until 1.3.1 (M5-M8): the same row-2 tool geometry (the funnel's box 28x25, 2 px over the magnifier)" },
             { re: /^Weavero — the collections column's tabs \(Collections, Bookmarks\) the magnifier never moves/, why: "platform: macOS until 1.3.1 (M9): the bookmarks' magnifier 4 px off Zotero's, the same row-2 tool geometry" },
             { re: /^Weavero — the left pane's row 1 \(layout D\): the Bookmarks Toolbar, its default and user pins Restore Default Bookmarks is greyed out while every default is on row 1/, why: "platform: macOS until 1.3.1 (M10): the entry stayed greyed after a default was removed -- possibly a real macOS bug, under study" },
+            // macOS, 1.3.5 (test.yml on 4348c1e9, macOS release 2/2 and beta 2/3, 2026-12-15): the spec skips on
+            // Zotero.isMac alone, so this entry matches nothing elsewhere.
+            { re: /^Weavero — no empty squares for linked PDFs and Zotero's collection menu Zotero's collection menu: the stand-in sheet gives Open in New Tab \/ Window their icons/, why: "platform: macOS hides these menus' icons (Zotero's macOS-hide-menu-icons), so there is no empty square to fix (menu-linked-icons.spec.js)" },
             // Every system: a precondition of the screen, not of the platform.
             { re: /^Weavero — upstream fixes WV-TEMP-133075: the item pane keeps its place after an Info edit torn down, the pane jumps/, why: "precondition: the window could not be made short enough to put ISBN at the item pane's bottom edge (macOS release CI's 1024-px screen, 1.3.0), so Zotero's jump has nothing to show; the spec logs the measured edge" },
         ],

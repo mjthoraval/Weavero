@@ -30,6 +30,7 @@
     "bookmark-undo.spec.js": {"10":332, "11":617},
     "caption-reserve.spec.js": {"10":105, "11":139},
     "chrome-icon-cache.spec.js": {"10":27, "11":34},
+    "cited-by.spec.js": {"10":33791, "11":30250},
     "collapse-to-quick-search.spec.js": {"10":115, "11":144},
     "collection-drop-lib.spec.js": {"10":711, "11":876},
     "collection-open-in-window.spec.js": {"10":19156, "11":13285},

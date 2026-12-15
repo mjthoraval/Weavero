@@ -35,6 +35,7 @@ import { wvMainWins, wvViewEl } from "../lib/windows";
 import { wvTimeout } from "../lib/timers";
 import { wvTabSessionErrText } from "../lib/tab-session";
 import { wvMenuImage } from "../lib/menu";
+import { BM_FALLBACK_DATA_URI } from "./bookmarks";
 import { LJ_SECTIONS, wvLjName, wvLjSectionOfRow } from "./left-jumps";
 import type { WvLjCv, WvLjSection } from "./left-jumps";
 
@@ -599,9 +600,18 @@ class _LeftPinsMixin {
                 let src = "";
                 if (bm.jump) src = LP_JUMP_ICON(bm.jump, dark);
                 else { try { const ic = this._bmIconInfo(bm, win); src = ic && ic.image ? ic.image : ""; } catch (e) {} }
+                // Never an <img> left on a URL that fails: the bookmark rows'
+                // fallback, as bookmarks.ts _bmRowParts (an empty square,
+                // menu audit 2026-12-13).
                 const ic = wvHtmlEl(doc, "img", "wv-bm-popup-ico", undefined, r);
-                if (src) ic.setAttribute("src", src);
-                else ic.setAttribute("alt", "");
+                ic.setAttribute("alt", "");
+                ic.setAttribute("src", src || BM_FALLBACK_DATA_URI);
+                ic.addEventListener("error", () => {
+                    try {
+                        if (ic.getAttribute("src") !== BM_FALLBACK_DATA_URI) ic.setAttribute("src", BM_FALLBACK_DATA_URI);
+                    }
+                    catch (_) {}
+                });
                 wvHtmlEl(doc, "span", "wv-bm-label", lpTitle(bm), r);
                 const id = bm.id;
                 r.addEventListener("click", (e: MouseEvent) => {

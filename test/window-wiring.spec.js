@@ -482,6 +482,7 @@ const WIRING_EXPECTED = {
             // No "wv-nd-button" (Not Duplicates, nondup.ts): since the merge review of
             // 2026-12-04 it is drawn only on a merge pane of Duplicate Items, never on the idle
             // pane of a window at its wiring (nondup.spec.js holds the button).
+            "wv-menusq-fix",   // WV-TEMP-MENUSQ (upstream-fixes.ts): the collection menu's stand-in icons
             "wv-panelock-style", "wv-pinned-tab-style", "wv-pp-cmark-style",
             // The Researchers button and its sheet (1.3.0-rsbtn; only with Researchers on:
             // researchersGate): at row 1's end since citetab.13 (MJT 2026-12-07 ~17:5x, "Row 1 end, trial
@@ -638,6 +639,7 @@ const WIRING_EXPECTED = {
             "wv-lt-jumps", "wv-lt-pin", "wv-lt-pin", "wv-lt-pin",   // the three default pins, seeded at start (left-pins.ts)
             "wv-lt-strip", "wv-lt-style",
             "wv-lt-tab-collections",
+            "wv-menusq-fix",   // WV-TEMP-MENUSQ (upstream-fixes.ts): the collection menu's stand-in icons
             "wv-panelock-style", "wv-pinned-tab-style", "wv-pp-cmark-style",
             "wv-pp-tb-button", "wv-pp-tb-style",   // the Researchers button, row 1's end since citetab.13
             "wv-selected-tab-ring", "wv-sf-styles", "wv-sticky-heads-styles", "wv-tab-group-styles", "wv-tab-library-tooltip", "wv-tabs-menu-clear-btn",

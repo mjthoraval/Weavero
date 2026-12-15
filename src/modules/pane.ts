@@ -39,7 +39,7 @@ import { WV_EXT_ICON_CONTEXT } from "./count-popups";
 import { wvLinkGlyphEl, WV_LINK_MENU_ICON } from "../lib/link-glyph";
 import { wvInjectStyle, wvRemoveStyle, wvViewIdsCss } from "../lib/style";
 import { wvTimeout } from "../lib/timers";
-import { wvMenuItem, wvMMRegister, wvMenuImage } from "../lib/menu";
+import { wvMenuItem, wvMMRegister, wvMenuImage, wvItemIconURL } from "../lib/menu";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
@@ -483,22 +483,10 @@ class _PaneMixin {
         }
     }
 
-    /** Wrapper around `att.getImageSrc()` that patches an upstream bug.
-     *  Zotero's kebab regex doesn't insert a dash between adjacent
-     *  uppercase runs, so `attachmentPDFLink` / `attachmentEPUBLink`
-     *  collapse to `attachment-pdflink.svg` / `attachment-epublink.svg`
-     *  — but the actual skin files are `attachment-pdf-link.svg` and
-     *  `attachment-epub-link.svg`. Without this fix linked-PDF /
-     *  linked-EPUB attachments get a broken (blank) menu icon. */
+    /** `att.getImageSrc()` made loadable (lib/menu.ts wvAttIconFix: the
+     *  linked PDF / EPUB icon names), or null. */
     _wvAttachmentIconURL(att: any): string | null {
-        try {
-            if (!att || typeof att.getImageSrc !== "function") return null;
-            const raw = att.getImageSrc();
-            if (!raw) return null;
-            return String(raw).replace(
-                /attachment-(pdf|epub)link(@\dx)?\.svg$/i,
-                "attachment-$1-link$2.svg");
-        } catch (_) { return null; }
+        return wvItemIconURL(att) || null;
     }
 
     /** Internal helper to create a XUL menuitem with consistent styling. */

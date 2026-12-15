@@ -67,6 +67,30 @@ export function wvMenuItem(doc: any, spec: WvMenuItemSpec, parent?: any): any {
     return mi;
 }
 
+/** An item icon URL from Zotero (`item.getImageSrc()`,
+ *  `Zotero.ItemTypes.getImageSrc(type)`) made loadable. Zotero's kebab-case
+ *  conversion puts no dash between two capital runs, so `attachmentPDFLink` /
+ *  `attachmentEPUBLink` become `attachment-pdflink.svg` / `-epublink.svg`,
+ *  files the skin does not have (`attachment-pdf-link.svg`): a linked PDF or
+ *  EPUB drew an empty square in every Weavero menu and bookmark row that took
+ *  the raw URL (menu audit 2026-12-13, Zotero 11.0-beta.10; MJT 2026-12-14
+ *  "fix in Weavero"). Every Weavero use of an item's icon URL goes through
+ *  this. Guard: test/menu-linked-icons.spec.js. */
+export function wvAttIconFix(src: string | null | undefined): string {
+    if (!src) return "";
+    return String(src).replace(/attachment-(pdf|epub)link(@\dx)?\.svg$/i, "attachment-$1-link$2.svg");
+}
+
+/** `item.getImageSrc()` through wvAttIconFix; "" when it has none or throws. */
+export function wvItemIconURL(item: { getImageSrc?: () => string } | null | undefined): string {
+    try {
+        return item && typeof item.getImageSrc === "function" ? wvAttIconFix(item.getImageSrc()) : "";
+    }
+    catch (_) {
+        return "";
+    }
+}
+
 /** The menu entries whose `image` Weavero set (wvMenuImage). Kept here, not
  *  as an attribute: Weavero also puts its icon on one of Zotero's own entries
  *  (the tab menu's Show in Library, pane.ts), which a `data-wv*` mark would

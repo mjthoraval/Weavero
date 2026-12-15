@@ -808,10 +808,22 @@ export const PLUGIN_CSS = [
     // less than the floor while the cell holds -- over-constrained row,
     // every other column squeezed (real-drag trace, 2026-09-16). 50 + 16 =
     // 66. Change one, change the other.
-    "#item-tree-main-default .virtualized-table-header > .cell:first-child,",
+    //
+    // `:where()`, specificity 0: the floor YIELDS to a width Zotero sets
+    // itself. A static-width column (Year) and a fixed-width one are sized by
+    // `flex: 0 0; min-width = max-width = <width> !important` in their own
+    // column rule (`.year-<key>`, one class; virtualized-table.jsx
+    // Columns#onResize). With an id in the selector this floor out-ranked
+    // it, and a first Year column stayed at 66 px whatever a drag asked:
+    // Title gave up the width and the drag's end stored 66 (issue #81,
+    // Weavero 1.3.3). Such a column keeps the floor through its model twin
+    // above (a drag stops at 66). A flexible column's rule sets only
+    // flex-basis, and this important floor still beats Zotero's plain
+    // `.cell { min-width: 30px }`. Guard: test/items-first-static-column.spec.js.
+    ":where(#item-tree-main-default .virtualized-table-header > .cell:first-child,",
     "#item-tree-main-default .row > .cell.first-column,",
     "#item-tree-main .virtualized-table-header > .cell:first-child,",
-    "#item-tree-main .row > .cell.first-column {",
+    "#item-tree-main .row > .cell.first-column) {",
     "  min-width: 66px !important;",
     "}",
     // Items-list custom column header icons. iconPath plugs the

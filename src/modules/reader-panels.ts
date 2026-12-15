@@ -31,7 +31,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance, wvZoteroAccelShiftCommand } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
-import { wvMenuItem, wvMenuItemByLabel, wvMenuImage } from "../lib/menu";
+import { wvMenuItem, wvMenuItemByLabel, wvMenuImage, wvItemIconURL } from "../lib/menu";
 import { wvInjectStyle, wvRemoveStyle, wvFilterTileRules, wvDataColor, wvSetIconFill } from "../lib/style";
 import { wvListen, wvUnlisten, wvListenKeys } from "../lib/listen";
 import { wvMainWins, wvWinType } from "../lib/windows";
@@ -13061,8 +13061,7 @@ class _ReaderPanelsMixin {
             // No doubled separator when the entries between two are hidden (multi-selection).
             const sep = () => this._wvCtxSep(idoc, menu, true);
             const att0 = this._wvReaderAtt(reader);
-            let openIcon = "";
-            try { openIcon = att0 && att0.att ? att0.att.getImageSrc() : ""; } catch (_) {}
+            const openIcon = wvItemIconURL(att0 && att0.att);
             // Right-click INSIDE a multi-selection acts on the whole selection,
             // as Zotero's collection menu does (zoteroPane.js buildCollection-
             // ContextMenu: Delete counts the rows, Rename / New Subcollection
@@ -24529,8 +24528,7 @@ class _ReaderPanelsMixin {
                 } else if (section === "local") {
                     // In-document location: opens "here" in this reader (no
                     // library equivalent). Plain/Shift/Ctrl mirror a row click.
-                    let openIcon = "";
-                    try { openIcon = att.att.getImageSrc(); } catch (_) {}
+                    const openIcon = wvItemIconURL(att.att);
                     item(wvStr("weavero-menu-ctx-open"), openIcon, () => this._wvNavigateReaderBookmark(reader, entry, {}));
                     item(wvStr("weavero-menu-ctx-open-new-window"), openIcon, () => this._wvNavigateReaderBookmark(reader, entry, { shiftKey: true }));
                     // No "Show in Library" for in-document bookmarks — the
@@ -24702,8 +24700,7 @@ class _ReaderPanelsMixin {
                     // there's an openable file, then Show in Library.
                     const t = await this._bmResolveOpenTarget(entry);
                     if (t && t.attachment) {
-                        let attIcon = "";
-                        try { attIcon = t.attachment.getImageSrc(); } catch (_) {}
+                        const attIcon = wvItemIconURL(t.attachment);
                         item(wvStr("weavero-menu-open-type-in", { type: t.typeKey, where: "tab" }), attIcon,
                             () => this._wvNavigateReaderBookmark(reader, entry, {}));
                         item(wvStr("weavero-menu-open-type-in", { type: t.typeKey, where: "window" }), attIcon,

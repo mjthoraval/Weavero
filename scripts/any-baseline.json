@@ -185,6 +185,15 @@
         "src/modules/url.ts": "134 -> 136",
         "src/modules/window-state.ts": "70 -> 71"
       }
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "restores v1.3.4's count: ca3628df put the _wvTeardownIntroCrashFix() call (one 'as any') inside the previous line's comment, and its baseline update counted the lost call as a removed any",
+      "from": 17525,
+      "to": 17526,
+      "files": {
+        "src/index.ts": "456 -> 457"
+      }
     }
   ]
 }

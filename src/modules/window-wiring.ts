@@ -272,6 +272,9 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     // feed item under a non-feed row (a refresh landing across a collection switch); the
     // window's item-pane prototype.
     { id: "feed-head", on: "both", wire: (p, win) => p._wvWireFeedHeadFix(win) },
+    // WV-TEMP-MENUSQ (upstream-fixes.ts): Zotero's collection menu draws empty squares
+    // for Open in New Tab / New Window and Mark Feed as Read; one sheet per window.
+    { id: "menu-squares", on: "both", unwire: (p, win) => p._wvUnwireMenuSquaresFix(win), wire: (p, win) => p._wvWireMenuSquaresFix(win) },
     // WV-TEMP-INTROCRASH (upstream-fixes.ts): Zotero 10 crashes when a main window closes
     // while its items list loads over an empty library -- the intro text written into the
     // closed window. Each window's own items-list class (one loader per window); Zotero 10

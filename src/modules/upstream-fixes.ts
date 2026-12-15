@@ -22,6 +22,8 @@ import { wvLibraryViews, wvMainWins, wvNativeWindows } from "../lib/windows";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvTimeout } from "../lib/timers";
 import { wvSetBoolAttr, winOf } from "../lib/dom";
+import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
+import { wvPrErrText } from "../lib/prefs-reset";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -1363,6 +1365,79 @@ class _UpstreamFixesMixin {
             } catch (e) {}
         }
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // WV-TEMP-MENUSQ (forums 134355 / 134702, MJT's reports; menu audit 2026-12-13,
+    // D:/tmp/menu-audit-1213/live-audit.md Z1/Z2; MJT 2026-12-14 "Now just fix in
+    // Weavero"). The collection pane's right-click menu draws empty squares, with
+    // Weavero on or off (Zotero 11.0-beta.10): Open in New Tab / Open in New Window
+    // (`#openInNewTab`, `#openInNewWindow`: `menuitem-iconic` but not the
+    // `zotero-menuitem-new-tab` / `-new-window` classes Zotero's _menu.scss draws the
+    // icons from), and Mark Feed as Read (`.zotero-menuitem-mark-read-feed`, which
+    // _menu.scss gives no icon). Here: one sheet in each main window gives the two
+    // entries Zotero's own new-tab.svg / new-window.svg, and keeps the mark-read
+    // entry's empty icon box laid out but unpainted (its label stays aligned). Not on
+    // macOS, where Zotero hides these menus' icons (`macOS-hide-menu-icons`).
+    //
+    // Compatible with Zotero's fix: the icon rules match only while the entry lacks a
+    // `zotero-menuitem-` class, and the gate (wvMenuSqZoteroHas) installs nothing for
+    // an entry once one of Zotero's own sheets names it.
+    // RETIRE WHEN Zotero draws the three icons; the tripwire in
+    // test/menu-linked-icons.spec.js fails then.
+    // ─────────────────────────────────────────────────────────────────────────
+    _wvWireMenuSquaresFix(win: WvMenuSqWin | null | undefined) {
+        try {
+            const doc = win && win.document;
+            if (!doc || !doc.getElementById("zotero-collectionmenu")) return;
+            const rules: string[] = [];
+            const tab = "chrome://zotero/skin/16/universal/new-tab.svg";
+            const nw = "chrome://zotero/skin/16/universal/new-window.svg";
+            if (!wvMenuSqZoteroHas(doc, "openInNewTab")) {
+                rules.push(`#zotero-collectionmenu > #openInNewTab:not([class*="zotero-menuitem-"]) { --menuitem-icon: url("${tab}"); list-style-image: url("${tab}"); }`);
+            }
+            if (!wvMenuSqZoteroHas(doc, "openInNewWindow")) {
+                rules.push(`#zotero-collectionmenu > #openInNewWindow:not([class*="zotero-menuitem-"]) { --menuitem-icon: url("${nw}"); list-style-image: url("${nw}"); }`);
+            }
+            if (!wvMenuSqZoteroHas(doc, "mark-read-feed")) {
+                rules.push(`#zotero-collectionmenu > #markReadFeed > .menu-icon { visibility: hidden; }`);
+            }
+            if (!rules.length) { wvRemoveStyle(doc, WV_MENUSQ_STYLE_ID); return; }
+            wvInjectStyle(doc, WV_MENUSQ_STYLE_ID, `@media not (-moz-platform: macos) {\n${rules.join("\n")}\n}`);
+        } catch (e) { Zotero.debug("[Weavero] _wvWireMenuSquaresFix err: " + wvPrErrText(e)); }
+    }
+
+    _wvUnwireMenuSquaresFix(win: WvMenuSqWin | null | undefined) {
+        try { if (win && win.document) wvRemoveStyle(win.document, WV_MENUSQ_STYLE_ID); } catch (e) {}
+    }
+}
+
+/** A main window as WV-TEMP-MENUSQ reads it. */
+interface WvMenuSqWin { document?: Document | null }
+
+/** WV-TEMP-MENUSQ's sheet (one per main window). */
+export const WV_MENUSQ_STYLE_ID = "wv-menusq-fix";
+
+/** Does one of Zotero's own sheets in `doc` style `key` (an entry id or a
+ *  `zotero-menuitem-<key>` class)? Weavero's sheets (`wv-` ids) are skipped. */
+export function wvMenuSqZoteroHas(doc: Document, key: string): boolean {
+    const seen = (list: CSSRuleList | null | undefined): boolean => {
+        for (const r of Array.from(list || []) as Array<CSSRule & { selectorText?: unknown; cssRules?: CSSRuleList }>) {
+            try {
+                const sel = typeof r.selectorText === "string" ? r.selectorText : "";
+                if (sel && (sel.includes("#" + key) || sel.includes("zotero-menuitem-" + key))) return true;
+                if (r.cssRules && seen(r.cssRules)) return true;
+            } catch (e) {}
+        }
+        return false;
+    };
+    for (const sh of Array.from(doc.styleSheets || [])) {
+        try {
+            const owner = sh.ownerNode as Element | null;
+            if (owner && typeof owner.id === "string" && owner.id.startsWith("wv-")) continue;
+            if (seen(sh.cssRules)) return true;
+        } catch (e) {}
+    }
+    return false;
 }
 
 /** WV-TEMP-INTROCRASH: what the stand-in document throws in a closed window. */

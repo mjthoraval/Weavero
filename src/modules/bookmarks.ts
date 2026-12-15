@@ -43,7 +43,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvTimeout } from "../lib/timers";
-import { wvMenuItem, wvMenuImage } from "../lib/menu";
+import { wvMenuItem, wvMenuImage, wvItemIconURL, wvAttIconFix } from "../lib/menu";
 import { wvMainWins, wvOpenLibraryView, wvViewEls } from "../lib/windows";
 import { wvAccel } from "../lib/keys";
 import { wvSvgEl } from "../lib/svg";
@@ -140,7 +140,7 @@ const BM_ANNOTATION_ICONS: { [k: string]: string } = {
 const BOOKMARK_SVG = wvRibbonSvg(20, "context-fill", "context-stroke");
 
 // Neutral-gray fallback for a row whose target can't be resolved.
-const BM_FALLBACK_DATA_URI = "data:image/svg+xml," + encodeURIComponent(
+export const BM_FALLBACK_DATA_URI = "data:image/svg+xml," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'
     + '<path fill="#888" d="M4 1.5h8a1 1 0 0 1 1 1V15l-5-3.2L3 15V2.5a1 1 0 0 1 1-1z"/>'
     + '</svg>');
@@ -4075,9 +4075,10 @@ class _BookmarksMixin {
                         fill: item.annotationColor || null,
                     };
                 }
-                if (typeof item.getImageSrc === "function") {
-                    return { image: item.getImageSrc() };
-                }
+                // A linked PDF / EPUB's raw URL names a file Zotero lacks (an
+                // empty square, menu audit 2026-12-13): wvItemIconURL.
+                const src = wvItemIconURL(item);
+                if (src) return { image: src };
             }
             // ORPHAN: draw what it WAS -- the annotation type's icon in its
             // colour, or the item type's icon -- from the kind remembered at
@@ -4091,7 +4092,7 @@ class _BookmarksMixin {
             }
             if (was && was.itemType) {
                 try {
-                    const src = (Zotero as any).ItemTypes.getImageSrc(was.itemType);
+                    const src = wvAttIconFix((Zotero as any).ItemTypes.getImageSrc(was.itemType));
                     if (src) return { image: src };
                 } catch (_) {}
             }
@@ -5393,8 +5394,7 @@ class _BookmarksMixin {
             }
             const target = isSess ? null : await this._bmResolveOpenTarget(bm);
             if (target) {
-                let attIcon = "";
-                try { attIcon = target.attachment.getImageSrc(); } catch (e) {}
+                const attIcon = wvItemIconURL(target.attachment);
                 add({ id: "weavero-menu-open-type-in", args: { type: target.typeKey, where: "tab" } }, () => {
                     this._bmOpenInReader(bm, false);
                     this._bmHidePopup(win);

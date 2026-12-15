@@ -221,7 +221,16 @@ describe("Weavero — one area per in-text citation (WV-TEMP-CITEZONES)", functi
 
         it("a page with no citation passes through as it is", function () {
             const pd = Cu.cloneInto({ chars: [], overlays: [{ type: "external-link", source: "annotation", url: "https://example.com", position: { pageIndex: 0, rects: [[1, 1, 2, 2]] } }] }, g);
-            assert.strictEqual(Cu.waiveXrays(dd._composePage(999, pd)), Cu.waiveXrays(pd));
+            const out = Cu.waiveXrays(dd._composePage(999, pd)), inp = Cu.waiveXrays(pd);
+            // version: 11.0-beta.11 desktop (reader 3fd95ec2, _composePage + composeLegacyLinks) copies every page
+            // it composes; "as it is" is then the same characters and the same overlay objects, none added.
+            if (dd._linkScan) {
+                assert.strictEqual(out.chars, inp.chars, "the same characters");
+                const a = Array.from(out.overlays), b = Array.from(inp.overlays);
+                assert.strictEqual(a.length, b.length, "as many overlays");
+                a.forEach((o, i) => assert.strictEqual(o, b[i], "Zotero's overlay " + i + ", the same object"));
+            }
+            else assert.strictEqual(out, inp);
         });
 
         it("the reader's teardown gives Zotero's own areas back; wiring again restores the fix", function () {

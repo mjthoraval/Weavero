@@ -197,6 +197,13 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
             assert.ok(await wvT.waitFor(() => pv._processedPageOverlays[0] && pv._processedPageOverlays[1]
                 && Array.from(pv._pdfPages[0].overlays || []).some(o => o.type === "citation"), 30000, 100), "Zotero 10's processed data is in");
         }
+        // version: 11.0-beta.11 desktop -- Zotero's own citations come from a whole-document link scan after the
+        // first page (reader 3fd95ec2, PDFDocumentData._loadLinks sets _links, then composes the pages again):
+        // wait for it as for Zotero 10's processed data.
+        if (pv._options && pv._options.linkScan) {
+            assert.ok(await wvT.waitFor(() => pv._documentData && pv._documentData._links
+                && Array.from(pv._pdfPages[0].overlays || []).some(o => o.type === "citation" && !o._wvCiteAdded), 30000, 100), "Zotero's link scan is in");
+        }
         // The PDF's link annotations on page 1 (published apart from its text).
         assert.ok(await wvT.waitFor(() => LINKS.every(l => linkOverlay(l.text)), 20000, 100), "Zotero made an overlay for each of the PDF's links");
         // Weavero's reading of the list, as the reader's wiring asks for it.
@@ -230,14 +237,15 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
         // 2026-12-07, "Zotero 11 made no card").
         const ovs = () => Array.from(pv._pdfPages[0].overlays || []);
         const cit = ovs().find(o => o.type === "citation" && !o._wvCiteAdded);
-        if (!pv._processedPageOverlays) {
+        // version: Zotero 11 up to beta.10 reads none of "[1-5]"; Zotero 10.0.8 and 11.0-beta.11's scan read it.
+        if (!pv._processedPageOverlays && !(pv._options && pv._options.linkScan)) {
             assert.notOk(cit, "Zotero 11 made no card in the fixture");
             const added = await wvT.waitFor(() => ovs().find(o => o.type === "citation" && o._wvCiteAdded) || null, 10000, 100);
             assert.ok(added, "Weavero's card for the unlinked \"[1-5]\"");
             assert.deepEqual(Array.from(added.references).map(r => String(r.text).slice(0, 3)), ["[1]", "[2]", "[3]", "[4]", "[5]"], "it names the five entries of the range");
             return;
         }
-        assert.ok(cit, "Zotero 10 made its card for \"[1-5]\"");
+        assert.ok(cit, "Zotero 10 / 11.0-beta.11's scan made its card for \"[1-5]\"");
         await close();
         if (typeof pv._openOverlayPopup === "function") pv._openOverlayPopup(cit);
         else {

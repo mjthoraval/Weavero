@@ -88,7 +88,10 @@ describe("Weavero — a link preview tints the whole reference entry", function 
      *  renderer's picture handed to `_onSetOverlayPopup` with the overlay. */
     async function fire(overlay) {
         const rwin = reader._iframeWindow;
-        if (typeof pv._openOverlayPopup === "function") {
+        // version: 11.0-beta.11 desktop (reader 3fd95ec2) opens a popup only for an overlay ON the page
+        // (`_pdfPages[pi].overlays.includes(overlay)`): the made-up targets here take the Zotero 10 route, which
+        // hands the popup to the same `_onSetOverlayPopup` Weavero wraps.
+        if (typeof pv._openOverlayPopup === "function" && !(pv._options && pv._options.linkScan)) {
             pv._openOverlayPopup(Cu.cloneInto(overlay, rwin));
             return;
         }
@@ -537,10 +540,17 @@ describe("Weavero — a link preview tints the whole reference entry", function 
         // 10.0.8 the stand-in finds no PDF link at this spot and keeps the "self-link"
         // fallback (the page with no mark, measured 2026-11-19, full run + alone): the
         // own-link half is Zotero 11's.
-        if (parseInt(String(Zotero.version), 10) < 11) this.skip();
+        const own = [128, 697, 140, 709];
+        // 11.0-beta.11 desktop scans like Zotero 10 (reader 3fd95ec2, composeLegacyLinks): it drops
+        // the PDF's link on "[2]" under its own card, so the stand-in finds no PDF link there either.
+        // Skipped only when that link is really gone from page 1.
+        const pdfLinkHere = () => Array.from(pv._pdfPages[0].overlays || []).some(o => o.type === "internal-link"
+            && o.source !== "matched" && o.source !== "sdt"
+            && Array.from(o.position.rects).some(r => Math.min(r[2], own[2]) > Math.max(r[0], own[0]) && Math.min(r[3], own[3]) > Math.max(r[1], own[1])));
+        if (parseInt(String(Zotero.version), 10) < 11) this.skip();   // version: Zotero 10
+        if (pv._options && pv._options.linkScan && !pdfLinkHere()) this.skip();   // version: 11.0-beta.11+ (no PDF link left on the spot)
         // The fixture's page 1 has its own link annotation on these words ([128 697 140
         // 709] -> page 2): that one is previewed instead of the matched paragraph.
-        const own = [128, 697, 140, 709];
         const dest = [72, 697, 430, 710];
         const target = { type: "internal-link", source: "matched", position: { pageIndex: 0, rects: [own] },
             destinationPosition: { pageIndex: 0, rects: [dest] } };
@@ -592,7 +602,9 @@ describe("Weavero — a link preview tints the whole reference entry", function 
         // Zotero 10.0.8 builds no overlay for the PDF's link where it has a card of its
         // own (measured 2026-11-19: page 1 holds the card alone), so it never had two
         // popups on one citation: the card is all there is.
-        if (!link && parseInt(String(Zotero.version), 10) < 11) {
+        // version: 11.0-beta.11 desktop scans like Zotero 10 (reader 3fd95ec2, composeLegacyLinks drops an
+        // internal link under a card of its own): the same checks of Zotero's page hold there.
+        if (!link && (parseInt(String(Zotero.version), 10) < 11 || (pv._options && pv._options.linkScan))) {
             const crossesTwo = (o) => { try { return Array.from(o.position.rects).some(r => Math.min(r[2], 140) > Math.max(r[0], 128) && Math.min(r[3], 709) > Math.max(r[1], 697)); } catch (e) { return false; } };
             const seen = JSON.stringify(Array.from(ovs).map(o => o.type + " " + JSON.stringify(o.position && o.position.rects)));
             assert.isOk(Array.from(ovs).some(o => o.type === "citation" && crossesTwo(o)), "Zotero 10: its own card on [2]; page 1: " + seen);

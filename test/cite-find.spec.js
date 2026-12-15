@@ -135,6 +135,17 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
         return Cu.cloneInto(o, g);
     }
     const compose = (pi, pd) => Cu.waiveXrays(dd._composePage(pi, pd));
+    /** Zotero's page as it is: the same object, or -- version: 11.0-beta.11 desktop, where Zotero copies each page
+     *  it composes (reader 3fd95ec2, _composePage + composeLegacyLinks) -- the same characters and the same overlay
+     *  objects, none added. */
+    function assertAsItIs(out, pd, msg) {
+        const inp = Cu.waiveXrays(pd);
+        if (!dd._linkScan) return assert.strictEqual(out, inp, msg);
+        assert.strictEqual(out.chars, inp.chars, msg + " (its characters)");
+        const a = Array.from(out.overlays), b = Array.from(inp.overlays);
+        assert.strictEqual(a.length, b.length, msg + " (as many overlays)");
+        a.forEach((o, i) => assert.strictEqual(o, b[i], msg + " (overlay " + i + ")"));
+    }
     const added = (out) => Array.from(out.overlays || []).filter((o) => o._wvCiteAdded);
     const rects = (o) => Array.from(o.position.rects, (r) => Array.from(r, Number));
     const near = (a, b, tol = 0.6) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= tol);
@@ -189,7 +200,7 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
         const B = build(["as shown in [2] and in other work"]);
         use(NUM);
         const pd = pdOf(B, [], false);
-        assert.strictEqual(compose(902, pd), Cu.waiveXrays(pd), "no structure data: Zotero's page as it is");
+        assertAsItIs(compose(902, pd), pd, "no structure data: Zotero's page as it is");
         await wvT.withPref("weavero.enableReferences", false, async () => {
             use(NUM);
             const out = compose(903, pdOf(B));
@@ -381,7 +392,7 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
             assert.notInclude(wvT.lib().wvWrapLayers(dd, "_composePage").map((l) => l.layer), "citeZones");
             use(NUM);
             const pd = pdOf(B);
-            assert.strictEqual(compose(911, pd), Cu.waiveXrays(pd), "Zotero's page as it is");
+            assertAsItIs(compose(911, pd), pd, "Zotero's page as it is");
         }
         finally {
             // Everything the teardown took, back (not only the cite zones): 8b below needs

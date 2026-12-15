@@ -203,6 +203,9 @@ describe("Weavero — references in your library: the citation popup", function 
     /** Open the citation popup as a hover does, and wait for its rows and Weavero's marks. */
     async function openPopup(wantMarks = true) {
         await closePopup();
+        // version: 11.0-beta.11 desktop (reader 3fd95ec2) opens a popup only for an overlay on the page NOW, and
+        // composes the page again after a References switch or the link scan: take the citation from the page again.
+        if (pv._options && pv._options.linkScan) citeOverlay = (await findOverlay()) || citeOverlay;
         if (typeof pv._openOverlayPopup === "function") await pv._openOverlayPopup(citeOverlay);
         else {
             const W = Cu.waiveXrays(reader._iframeWindow);
@@ -2665,7 +2668,9 @@ describe("Weavero — references in your library: the citation popup", function 
             position: { pageIndex: 0, rects: [[r0[0] - 1, r0[1] - 1, r0[2] + 1, r0[3] + 1]] },
             destinationPosition: { pageIndex: Number(ref0.position.pageIndex), rects: [Array.from(ref0.position.rects[0]).map(Number)] } };
         const cl = Cu.cloneInto(link, W);
-        if (typeof pv._openOverlayPopup === "function") await pv._openOverlayPopup(cl);
+        // version: a made-up link is not on the page, and 11.0-beta.11 desktop (reader 3fd95ec2) opens nothing
+        // for it: the Zotero 10 route, the same `_onSetOverlayPopup` Weavero wraps.
+        if (typeof pv._openOverlayPopup === "function" && !(pv._options && pv._options.linkScan)) await pv._openOverlayPopup(cl);
         else {
             // Zotero 10.0.8: the open's two steps by hand, as openPopup does (the rect from the
             // reader's own copy: an array of this scope is out of the page's reach).

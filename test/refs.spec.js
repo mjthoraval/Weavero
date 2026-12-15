@@ -3601,11 +3601,26 @@ describe("Weavero — references in your library: the citation popup", function 
     });
 
     it("the setting off: no mark and no button; the reader page's teardown leaves nothing", async function () {
+        // version: 11.0-beta.11 desktop (reader 3fd95ec2, pdf-view.js _resetSemanticOverlayState(pageIndex,
+        // retained)) closes an open popup whenever its page is published again with new overlay objects, and the
+        // References switch makes Weavero compose page 1 again: open the popup once that page is in, as the
+        // user's next hover would. The closing itself is WV-TEMP-B11RECOMPOSE (work/upstream-beta11-2026-12-14.md,
+        // collision 4; fix in 1.3.6).
+        const pageIn = async (before) => {
+            if (pv._options && pv._options.linkScan) await wvT.waitFor(() => pv._pdfPages[0] && pv._pdfPages[0].overlays !== before, 3000, 50);
+        };
+        const why = (before, rev) => " (page 1 composed again since: " + (pv._pdfPages[0].overlays !== before) + "; overlay revision moved: " + (pv._overlayRevision !== rev) + ")";
+        let before = pv._pdfPages[0] && pv._pdfPages[0].overlays;
         await wvT.withPref("weavero.enableReferences", false, async () => {
+            await pageIn(before);
+            before = pv._pdfPages[0].overlays;
+            const rev = pv._overlayRevision;
             await openPopup(false);
             await wvT.sleep(300);
+            assert.ok(popupEl(), "the popup is still up" + why(before, rev));
             assert.notOk(popupEl().querySelector(".wv-refs-ctl"), "nothing on the rows");
         });
+        await pageIn(before);
         await openPopup();
         wv._wvRefsReaderTeardown(reader);
         const doc = reader._iframeWindow.document;

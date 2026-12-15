@@ -578,7 +578,27 @@ describe("Weavero — Cited by", function () {
 
     it("a pass reads every PDF: the structure cache where Zotero made one, else the full text; each cited item knows its citing papers", async function () {
         assert.isTrue(await IOUtils.exists(cacheOf(P2pdf, ".zotero-ft-cache")), "fixture: P2's full text indexed");
-        await runPass();
+        // Each attempt measures a pass of its own. The plugin's recorder keeps the longest
+        // slice since Zotero started, so a CI retry read the first attempt's slice again (154 ms
+        // three times, 2026-12-15): set to 0 here, put back after. And a retry's pass would find
+        // the three PDFs read already: their records get a stamp no file has (as a change of the
+        // reading code gives them), so this pass reads all three, whatever ran before it. No full
+        // match yet either: the pass does a first pass's whole work, the entries folders' sweep too.
+        await wvT.waitFor(() => !wv._wvCbRunning, 120000, 50);
+        wv._wvCbFullAt = 0;
+        wv._wvCbFullGen = 0;
+        const loaded = await wv._wvCbLoad();
+        for (const a of [P1pdf, P2pdf, P3pdf]) { const r = loaded.recs.get(a.id); if (r) r.s = ""; }
+        const live = wv._wvCbStatsObj();
+        const was = { slices: live.slices, over: live.over, max: live.maxSliceMs };
+        live.maxSliceMs = 0;
+        let n, st;
+        try { n = await counting(() => runPass()); }
+        finally {
+            st = { slices: live.slices - was.slices, over: live.over - was.over, maxSliceMs: live.maxSliceMs };
+            live.maxSliceMs = Math.max(was.max, live.maxSliceMs);
+        }
+        assert.deepEqual(n.reads, ids(P1pdf, P2pdf, P3pdf), "the pass measured read the three PDFs");
         const ix = wv._wvCbIx;
         assert.ok(ix, "the index is there");
         const r1 = ix.recs.get(P1pdf.id), r2 = ix.recs.get(P2pdf.id), r3 = ix.recs.get(P3pdf.id);
@@ -591,11 +611,12 @@ describe("Weavero — Cited by", function () {
         assert.deepEqual(citers(Y), [P1pdf.id, P3pdf.id].sort((a, b) => a - b), "Y: cited by P1 and P3 (a group's paper too)");
         assert.deepEqual(citers(Z), [], "Z: cited by nobody");
         assert.deepEqual(citers(P1), [], "a paper does not cite itself");
-        const st = wv._wvCbStats();
         assert.isAbove(st.slices, 0, "the work went in slices");
         // The budget is 8 ms a slice (cited-by.ts WV_CB_SLICE_MS); a loaded runner adds
         // GC pauses, so the guard is a sanity bound -- the plan's numbers come from the probe.
-        assert.isAtMost(st.maxSliceMs, 100, "no slice blocked for long (" + st.maxSliceMs + " ms, " + st.over + " over budget of " + st.slices + ")");
+        const figures = st.maxSliceMs + " ms, " + st.over + " over budget of " + st.slices + "; before this pass: " + was.max + " ms, " + was.over + " of " + was.slices;
+        try { if (typeof globalThis.debug === "function") globalThis.debug("[wv-test] cited-by: the pass's longest slice " + figures); } catch (e) {}
+        assert.isAtMost(st.maxSliceMs, 100, "no slice blocked for long (" + figures + ")");
     });
 
     it("nothing generated, nothing written to any library: no structure cache made for a PDF read from its full text", async function () {

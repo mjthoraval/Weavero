@@ -280,7 +280,12 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
         // Zotero 10 has neither.
         if (typeof ZT._hasHook === "function") assert.isFalse(ZT._hasHook("wvpeople", "transfer"), "Zotero: no transfer hook, so no Move to New Window");
         if (typeof ZT.moveToWindow === "function") assert.isNull(await ZT.moveToWindow(P.id, win), "Zotero's moveToWindow refuses it");
-        const el = Array.from(doc.querySelectorAll('#tab-bar-container .tab[data-id="' + P.id + '"]')).find(x => x.getBoundingClientRect().width > 0);
+        // The tab bar draws the unpin of the test before this one on a later
+        // frame: on Zotero 10 nothing above awaits, and a synchronous read found
+        // no drawn tab in CI's macOS release job (three attempts within 20 ms,
+        // 2026-12-15; the same order passed there in the run's first attempt).
+        const el = await wvT.waitFor(() => Array.from(doc.querySelectorAll('#tab-bar-container .tab[data-id="' + P.id + '"]'))
+            .find(x => x.getBoundingClientRect().width > 0), 5000, 50);
         const r = el.getBoundingClientRect();
         ZT._openMenu(Math.round(win.mozInnerScreenX + r.left + 10), Math.round(win.mozInnerScreenY + r.top + 10), P.id);
         await sleep(600);

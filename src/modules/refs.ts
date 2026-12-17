@@ -1789,6 +1789,44 @@ function refsMenuUndoMacFade(pop: Element) {
     } catch (e) {}
 }
 
+/** The reference menu (`pop`) kept clear of Zotero's macOS menu fade (customElements.js,
+ *  `Zotero.isMac`, read in Zotero 10.0 and main), issue #88 (macOS, 2026-12-15):
+ *  - Every CLICK inside a menupopup sets an inline `pointer-events: none` on it
+ *    (commandCallback, refsMenuUndoMacFade), which its submenus inherit, and Gecko makes a popup
+ *    whose pointer-events is none transparent to the mouse (nsMenuPopupFrame.cpp
+ *    IsMouseTransparent -> SetInputRegion; nsCocoaWindow.mm setIgnoresMouseEvents; esr140 and
+ *    esr153). A click that leaves the menu open -- on Copy As, a menu button since DEC-23, or on
+ *    the card -- left the card and the Copy As menu taking no pointer: no highlight, no click, the
+ *    window under them took both. Undone after the click's system-group pass, unless the click
+ *    is on an enabled entry (its command closes the menu: the state Zotero readies).
+ *  - Zotero fades a closing menupopup out by CANCELLING its popuphiding, unless its grandparent
+ *    is a menupopup. Copy As's menu and a document row's submenu sit in a menugroup: taken for
+ *    top-level menus, their cancelled popuphiding ended Gecko's chain close there
+ *    (nsXULPopupManager.cpp FirePopupHidingEvent), so leaving the application (windowDidResignKey
+ *    rolls the popups up) closed the submenu alone and left the card on the screen. Each submenu
+ *    carries `animate="false"`: Zotero leaves it alone, and Gecko neither waits for a transition
+ *    (FirePopupHidingEvent) nor stops the chain. Set at the opening and at each submenu's
+ *    popupshowing (bubbled here: a submenu built later too). Off macOS nothing reads either.
+ *  Guard: test/refs.spec.js "#88". */
+function refsMenuMacFadeWire(pop: Element) {
+    const noFade = (sub: Element) => { if (sub !== pop && sub.localName === "menupopup") sub.setAttribute("animate", "false"); };
+    try { for (const sub of Array.from(pop.querySelectorAll("menupopup"))) noFade(sub); } catch (e) {}
+    pop.addEventListener("popupshowing", (e: Event) => { try { noFade(e.target as Element); } catch (er) {} });
+    // In the CAPTURE phase: the card's own click handlers (the abstract's More / Less, "N other
+    // libraries", a link, the picture) stop the click's propagation, and a bubble listener here
+    // never heard them while Zotero's system-group listener still ran (review of 2026-12-16).
+    // refsMenuIdle removes it with its own capture flag. A DISABLED entry runs no command: the
+    // menu stays open, so it is undone there too.
+    pop.addEventListener("click", (e: Event) => {
+        try {
+            const t = e.target as Element | null;
+            const entry = t && typeof t.closest === "function" ? t.closest("menuitem") : null;
+            if (entry && !wvBoolAttrOn(entry, "disabled")) return;
+            wvTimeout(() => refsMenuUndoMacFade(pop), 0);
+        } catch (er) {}
+    }, true);
+}
+
 /** A caption over a group of the reference menu's rows of the cited item's own
  *  (_wvRefsMenu): `id` is weavero-menu-refs-attachments or -notes, `count` the
  *  rows under it (MJT 2026-11-25, on Carslaw & Jaeger's menu, a DjVu row right
@@ -4809,6 +4847,8 @@ class _RefsMixin {
         });
         // Gecko draws it and its submenus, never macOS (refsMenuNonNative).
         refsMenuNonNative(pop);
+        // Zotero's macOS fade never takes its pointer nor holds its submenus open (#88).
+        refsMenuMacFadeWire(pop);
         // Its icons drawn, not only their boxes (lib/menu.ts wvMenuIconsEager: Firefox 153's
         // lazy menu icons left the button row an empty band, MJT 2026-12-02): now, and in each
         // submenu as it fills (Copy As builds its entries at its own popupshowing, which has

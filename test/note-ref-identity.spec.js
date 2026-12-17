@@ -198,4 +198,200 @@ describe("Weavero — references in an open note resolved by identity (#79, #80)
         }
         assert.deepEqual(fails, [], "each reveal on its own node, in view");
     });
+
+    // GitHub #89 (2026-12-16): the flash is drawn as fixed boxes over the
+    // node. They were redrawn on a scroll event only, and each redraw made new
+    // boxes at full opacity: a scroll during the fade lit the flash up again,
+    // and a layout change that moved the text with no scroll left the flash
+    // where the text had been.
+    const frames = (w, n) => /** @type {Promise<void>} */ (new Promise((res) => { const f = () => (--n <= 0 ? res(undefined) : w.requestAnimationFrame(f)); w.requestAnimationFrame(f); }));
+    const revealUnderline = async () => {
+        const ed = tabEditor();
+        assert.isOk(ed, "the note open in its tab");
+        win.Zotero_Tabs.select(ed.tid);
+        for (const f of [...ed.d.querySelectorAll(".wv-bl-flash")]) f.remove();
+        const e = rowsOf().find((r) => r.entry.url === "annotation:" + U.key);
+        assert.isOk(e, "the underline's index row");
+        assert.isTrue(await wv._wvBlRevealInNote(null, N, e.entry.url, e.entry.ref, e.entry.nth || 0, !!e.entry.joined), "the reveal found the underline");
+        const flash = ed.d.querySelector(".wv-bl-flash");
+        assert.isOk(flash && flash.firstElementChild, "a flash on screen");
+        return { ed, flash, sc: ed.d.querySelector(".editor-core"), node: ed.d.querySelector(".primary-editor .underline") };
+    };
+
+    it("#89: a scroll during the fade leaves the flash fading", async function () {
+        const { ed, flash, sc } = await revealUnderline();
+        // What a box is drawn with: its own opacity times the layer's.
+        const shown = () => {
+            const b = flash.firstElementChild;
+            if (!b || !flash.isConnected) return null;
+            return Number(ed.iwin.getComputedStyle(b).opacity) * Number(ed.iwin.getComputedStyle(flash).opacity);
+        };
+        const fading = await wvT.waitFor(() => { const o = shown(); return o != null && o < 0.9 ? { o } : null; }, 5000, 20);
+        assert.isOk(fading, "the flash began its fade (drawn at " + shown() + ")");
+        assert.isAbove(sc.scrollHeight - sc.clientHeight - sc.scrollTop, 3, "room to scroll the note");
+        sc.scrollTop += 3;
+        await frames(ed.iwin, 3);
+        const after = shown();
+        assert.isOk(after != null, "the flash still on screen after the scroll");
+        assert.isAtMost(after, fading.o + 0.02, "the flash goes on fading after the scroll (" + fading.o.toFixed(2) + " before, " + after.toFixed(2) + " after)");
+    });
+
+    // The text pushed down by a sheet (ProseMirror owns the note's DOM), the
+    // scroller's anchoring off as on Zotero 10, whose Firefox did not keep
+    // the scroll anchored when the note's image annotations got their size.
+    const pushDown = (ed) => {
+        const st = ed.d.createElement("style");
+        st.textContent = ".editor-core { overflow-anchor: none !important; } .primary-editor { padding-top: 80px !important; }";
+        ed.d.head.appendChild(st);
+        return st;
+    };
+
+    it("#89: the revealed node stays where the reveal put it while the note's layout settles", async function () {
+        const { ed, flash, sc, node } = await revealUnderline();
+        const s0 = sc.scrollTop, t0 = node.getBoundingClientRect().top, f0 = flash.firstElementChild.getBoundingClientRect().top;
+        const st = pushDown(ed);
+        try {
+            await frames(ed.iwin, 3);
+            const t1 = node.getBoundingClientRect().top;
+            assert.isAtMost(Math.abs(t1 - t0), 2, "the node kept its place (" + Math.round(t0) + " -> " + Math.round(t1) + ", scrollTop " + Math.round(s0) + " -> " + Math.round(sc.scrollTop) + ")");
+            assert.isAbove(sc.scrollTop - s0, 40, "the note scrolled with the text that moved");
+            const b = flash.firstElementChild;
+            assert.isOk(flash.isConnected && b, "the flash still on screen");
+            const f1 = b.getBoundingClientRect().top;
+            assert.isAtMost(Math.abs((f1 - f0) - (t1 - t0)), 2, "the flash on the node (flash " + Math.round(f0) + " -> " + Math.round(f1) + ", node " + Math.round(t0) + " -> " + Math.round(t1) + ")");
+        }
+        finally {
+            st.remove();
+        }
+    });
+
+    it("#89: the flash follows its node when the note's layout moves it without a scroll", async function () {
+        const { ed, flash, sc, node } = await revealUnderline();
+        // The user takes over (a wheel turn): the reveal no longer holds the
+        // node, the flash still has to stay on it.
+        ed.d.dispatchEvent(new ed.iwin.Event("wheel"));
+        const s0 = sc.scrollTop, t0 = node.getBoundingClientRect().top, f0 = flash.firstElementChild.getBoundingClientRect().top;
+        const st = pushDown(ed);
+        try {
+            await frames(ed.iwin, 3);
+            const t1 = node.getBoundingClientRect().top;
+            assert.equal(sc.scrollTop, s0, "the note did not scroll");
+            assert.isAbove(t1 - t0, 40, "the node moved down (" + Math.round(t0) + " -> " + Math.round(t1) + ")");
+            const b = flash.firstElementChild;
+            assert.isOk(flash.isConnected && b, "the flash still on screen");
+            const f1 = b.getBoundingClientRect().top;
+            assert.isAtMost(Math.abs((f1 - f0) - (t1 - t0)), 2, "the flash moved with the node (flash " + Math.round(f0) + " -> " + Math.round(f1) + ", node " + Math.round(t0) + " -> " + Math.round(t1) + ")");
+        }
+        finally {
+            st.remove();
+        }
+    });
+
+    // The hold corrects a layout shift only (MJT 2026-12-16 21:28): a scroll
+    // no input event announced -- a scrollbar drag, an autoscroll, find, a
+    // script, Zotero 11's scroll anchoring -- is never undone, and the hold
+    // lets go for good.
+    it("#89: a scroll during the hold with no input event is not undone", async function () {
+        const { ed, flash, sc, node } = await revealUnderline();
+        assert.isAbove(sc.scrollHeight - sc.clientHeight - sc.scrollTop, 60, "room to scroll the note");
+        const s0 = sc.scrollTop;
+        sc.scrollTop = s0 + 50;
+        const s1 = sc.scrollTop;
+        await frames(ed.iwin, 3);
+        assert.isAtMost(Math.abs(sc.scrollTop - s1), 1, "the scroll stays (scrollTop " + Math.round(s0) + " -> " + Math.round(s1) + ", then " + Math.round(sc.scrollTop) + ")");
+        const t0 = node.getBoundingClientRect().top, f0 = flash.firstElementChild.getBoundingClientRect().top;
+        const st = pushDown(ed);
+        try {
+            await frames(ed.iwin, 3);
+            const t1 = node.getBoundingClientRect().top;
+            assert.isAtMost(Math.abs(sc.scrollTop - s1), 1, "the hold let go: a layout change after the scroll is not corrected (scrollTop " + Math.round(s1) + " -> " + Math.round(sc.scrollTop) + ")");
+            const b = flash.firstElementChild;
+            assert.isOk(flash.isConnected && b, "the flash still on screen");
+            const f1 = b.getBoundingClientRect().top;
+            assert.isAtMost(Math.abs((f1 - f0) - (t1 - t0)), 2, "the flash moved with the node (flash " + Math.round(f0) + " -> " + Math.round(f1) + ", node " + Math.round(t0) + " -> " + Math.round(t1) + ")");
+        }
+        finally {
+            st.remove();
+        }
+    });
+
+    // A plain-text address (no anchor) in a note the click opens: the range
+    // sits in a text node, and Weavero's linkify decoration, installed a
+    // moment after the note loads (note-editor.ts _wvInstallNoteLinkify),
+    // makes ProseMirror draw that text again inside its span. The flash,
+    // redrawn every frame, must stay on the address until its fade
+    // (independent review of the #89 fix, 2026-12-16 22:21).
+    it("#89: a plain-text address in a note the click opens keeps its flash until the fade", async function () {
+        this.timeout(60000);
+        const sel = "zotero://select/library/items/" + P5.key;
+        const N3 = /** @type {any} */ (new Zotero.Item("note"));
+        N3.libraryID = lib;
+        N3.setNote('<div data-schema-version="9"><h1>' + NEEDLE + " plain</h1>" + filler(1, 40) + "<p>Plain " + sel + " here.</p>" + filler(41, 40) + "</div>");
+        await N3.saveTx({ skipSelect: true });
+        let tid = null;
+        try {
+            const src = await wvT.waitFor(() => wv._wvBlDirect(P5).find((s) => s.srcID === N3.id && s.url === sel) || null, 15000);
+            assert.isOk(src, "the index holds N3's plain-text address");
+            await wv._wvBlOpenSource(N3, src);
+            const t0 = Date.now();
+            tid = win.Zotero_Tabs.getTabIDByItemID(N3.id);
+            assert.isOk(tid, "the note opened in a tab");
+            const ne = /** @type {any} */ (win.document.getElementById(tid).querySelector("note-editor"));
+            const iwin = ne && ne._editorInstance && ne._editorInstance._iframeWindow;
+            assert.isOk(iwin, "its editor");
+            const d = iwin.document;
+            const flash = d.querySelector(".wv-bl-flash");
+            assert.isOk(flash && flash.firstElementChild, "a flash on screen after the reveal");
+            const addrTop = () => {
+                const para = [...d.querySelectorAll(".primary-editor p")].find((p) => p.textContent.includes(sel));
+                if (!para) return null;
+                const tw = d.createTreeWalker(para, 4);
+                let n;
+                while ((n = tw.nextNode())) {
+                    const i = String(n.nodeValue).indexOf(sel);
+                    if (i < 0) continue;
+                    const r = d.createRange();
+                    r.setStart(n, i);
+                    r.setEnd(n, i + sel.length);
+                    const rc = r.getClientRects()[0];
+                    return rc ? rc.top : null;
+                }
+                return null;
+            };
+            const rows = [];
+            let linkAt = null;
+            const linkedAtStart = !!d.querySelector(".primary-editor .wv-note-linkified");
+            while (Date.now() - t0 < 1500 && flash.isConnected) {
+                const t = Date.now() - t0;
+                const linked = !!d.querySelector(".primary-editor .wv-note-linkified");
+                if (linked && linkAt == null) linkAt = t;
+                const b = flash.firstElementChild;
+                rows.push({ t, n: flash.children.length, fl: b ? Math.round(b.getBoundingClientRect().top) : null, ad: addrTop() == null ? null : Math.round(addrTop()), linked });
+                await frames(iwin, 1);
+            }
+            const line = "[wv89c] " + JSON.stringify({ linkedAtStart, linkAt, rows });
+            try { Zotero.debug(line); } catch (e) {}
+            try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (e) {}
+            const empty = rows.filter((r) => !r.n);
+            const off = rows.filter((r) => r.n && r.ad != null && Math.abs(r.fl - (r.ad - 1)) > 3);
+            assert.deepEqual(empty.map((r) => r.t), [], "the flash stays drawn until its fade (linkify drawn at " + linkAt + " ms, at the start: " + linkedAtStart + ", " + rows.length + " frames)");
+            assert.deepEqual(off.map((r) => r.t + ": " + r.fl + " vs " + r.ad), [], "the flash stays on the address");
+        }
+        finally {
+            if (tid) { try { win.Zotero_Tabs.close(tid); } catch (e) {} }
+            await wvT.sleep(500);   // fixed-wait: let the editor's own save settle before the note goes
+            await wvT.erase(N3);
+        }
+    });
+
+    it("#89: a newer reveal replaces the flash, and a flash ends by itself", async function () {
+        const { ed, flash } = await revealUnderline();
+        const e = rowsOf().find((r) => r.entry.url === "annotation:" + H.key && r.entry.nth === 1);
+        assert.isOk(e, "the second highlight's index row");
+        assert.isTrue(await wv._wvBlRevealInNote(null, N, e.entry.url, e.entry.ref, 1, false), "the second reveal found the highlight");
+        assert.lengthOf(ed.d.querySelectorAll(".wv-bl-flash"), 1, "one flash on screen");
+        assert.isFalse(flash.isConnected, "the older flash removed");
+        const gone = await wvT.waitFor(() => (ed.d.querySelector(".wv-bl-flash") ? null : true), 5000, 50);
+        assert.isOk(gone, "the flash ends by itself");
+    });
 });

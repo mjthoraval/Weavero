@@ -444,6 +444,106 @@ describe("Weavero — Not Duplicates in Duplicate Items", function () {
         await ZP.collectionsView.selectLibrary(libID());
     });
 
+    // Issue #87 (2026-12-15): a Book and a Journal Article with one title are one set (Zotero's
+    // title pass does not compare types, duplicates.js), and selecting it shows Zotero's "Merged
+    // items must all be of the same item type." -- setItems returns false and the item pane shows
+    // its MESSAGE pane (duplicatesMergePane.js setItems -> itemPane.js setItemPaneMessage), so the
+    // button inside the merge pane is never seen. The button goes below that message and acts on
+    // the items setItems was given; the merge stays Zotero's (impossible). Both modes.
+    /** A book with this title. */
+    async function book(title) {
+        const it = /** @type {any} */ (new Zotero.Item("book"));
+        it.libraryID = libID();
+        it.setField("title", title);
+        await it.saveTx();
+        made.push(it);
+        return it;
+    }
+    /** The item pane of the window's active library view (a Zotero 11 tab's, or the one pane). */
+    const itemPaneOf = (ZP) => /** @type {any} */ ((ZP.libraryView && ZP.libraryView.itemPane) || ZP.itemPane);
+    async function selectIn(ZP, ids) {
+        const lv = ZP.libraryView;
+        if (lv && typeof lv.waitForLibraryTabState === "function") await lv.waitForLibraryTabState();
+        await ZP.itemsView.selectItems(ids);
+        await wvT.waitFor(() => ZP.getSelectedItems(true).length >= ids.length, 8000);
+    }
+
+    it("two items of different types (#87): Not Duplicates below Zotero's type message; Remove Mark in Not Duplicates", async function () {
+        const title = nonce + " types";
+        const A = await article(title), B = await book(title);
+        const ZP = /** @type {any} */ (win.ZoteroPane);
+        const rowOf = () => {
+            const v = /** @type {any} */ (ZP.itemsView);
+            return v && ((Array.isArray(v.collectionTreeRows) && v.collectionTreeRows[0]) || v.collectionTreeRow);
+        };
+        const has = (it) => ZP.itemsView.getRowIndexByID(it.id) !== false;
+        const typeMsg = Zotero.getString("pane.item.duplicates.onlySameItemType");
+        await ZP.setVirtual(libID(), "duplicates", true, true);
+        assert.isOk(await wvT.waitFor(() => { const r = rowOf(); return !!(r && r.isDuplicates()); }, 10000), "Duplicate Items is selected");
+        assert.isOk(await wvT.waitFor(() => has(A) && has(B), 8000), "fixture: the article and the book listed as duplicates");
+        try {
+            await selectIn(ZP, [A.id, B.id]);
+            const ip = itemPaneOf(ZP);
+            const box = ip && ip.querySelector("#zotero-item-pane-message-box");
+            assert.isOk(await wvT.waitFor(() => !!box && ip.mode === "message" && (box.textContent || "").includes(typeMsg), 5000),
+                "fixture: Zotero's type message, the merge pane not shown (mode " + (ip && ip.mode) + ")");
+            const btn = await wvT.waitFor(() => box.querySelector("#wv-nd-msg-button"), 3000, 30);
+            assert.isOk(btn, "the Not Duplicates button in Zotero's message box (#87)");
+            assert.strictEqual(btn.getAttribute("label"), "Not Duplicates", "its label (en-US runner)");
+            const prev = btn.previousElementSibling;
+            assert.isOk(prev && (prev.textContent || "").includes(typeMsg), "below Zotero's message");
+            assert.isAbove(btn.getBoundingClientRect().height, 0, "laid out (the message pane is the one shown)");
+            // The items menu offered it already (the reporter's own reading): still there.
+            const menu = win.document.createXULElement("menupopup");
+            wv._wvNdItemsMenu(win.document, menu, [A, B], win);
+            assert.isOk(menu.querySelector("#wv-itemmenu-nondup"), "the items menu entry for the same selection");
+            // The button marks THESE two items, not the merge pane's earlier `_items`. The store in
+            // memory is one object, changed in place: a SYNCHRONOUS predicate (wvT.waitFor ends at
+            // once on a promise).
+            const s = await wv._wvNdStoreForTest();
+            btn.doCommand();
+            assert.isOk(await wvT.waitFor(() => !!(s.libraries.u && s.libraries.u.pairs.length === 1), 5000), "the pair is marked");
+            assert.sameMembers([s.libraries.u.pairs[0].a, s.libraries.u.pairs[0].b], [A.key, B.key], "the pair is the article and the book");
+            assert.isOk(await wvT.waitFor(() => !has(A) && !has(B), 5000), "the set left Duplicate Items");
+            // Not Duplicates mode: the same message, now Remove Mark and the marks line.
+            await wv._wvNdSetMode(win, "not");
+            assert.isOk(await wvT.waitFor(() => has(A) && has(B), 5000), "Not Duplicates: both shown");
+            await selectIn(ZP, [A.id, B.id]);
+            const ip2 = itemPaneOf(ZP);
+            const box2 = ip2.querySelector("#zotero-item-pane-message-box");
+            const rm = await wvT.waitFor(() => {
+                const b = box2.querySelector("#wv-nd-msg-button");
+                return b && b.getAttribute("label") === "Remove Mark" ? b : null;
+            }, 5000, 30);
+            assert.isOk(rm, "Remove Mark below the type message");
+            const info = box2.querySelector("#wv-nd-msg-info");
+            assert.isOk(info && /1/.test(info.textContent || ""), "the marks line: 1 pair (" + (info && info.textContent) + ")");
+            rm.doCommand();
+            assert.isOk(await wvT.waitFor(() => !s.libraries.u || !s.libraries.u.pairs.length, 5000), "Remove Mark removed the pair");
+        }
+        finally {
+            try { await wv._wvNdSetMode(win, "dup"); } catch (e) {}
+            await ZP.collectionsView.selectLibrary(libID());
+            await clearMarks();
+        }
+    });
+
+    it("Merge Items outside Duplicate Items on two types (#87): Zotero's message alone, no button", async function () {
+        const A = await article(nonce + " types outside"), B = await book(nonce + " types outside");
+        const ZP = /** @type {any} */ (win.ZoteroPane);
+        await ZP.collectionsView.selectLibrary(libID());
+        const pane = await mergePaneFor(ZP, [A.id, B.id]);
+        assert.isOk(pane, "the merge pane");
+        const ip = itemPaneOf(ZP);
+        const box = ip.querySelector("#zotero-item-pane-message-box");
+        const typeMsg = Zotero.getString("pane.item.duplicates.onlySameItemType");
+        assert.isOk(await wvT.waitFor(() => (box.textContent || "").includes(typeMsg), 5000), "fixture: Zotero's type message");
+        await wvT.sleep(150); // fixed-wait: an absence -- a decoration that should NOT come
+        assert.isNull(box.querySelector("#wv-nd-msg-button"), "no Not Duplicates button");
+        assert.isNull(box.querySelector("#wv-nd-msg-info"), "no marks line");
+        await ZP.collectionsView.selectLibrary(libID());
+    });
+
     it("export is Zoplicate's format; an import merges and keeps pairs for absent items", async function () {
         const A = await article(nonce + " io"), B = await article(nonce + " io");
         await wv._wvNdMarkItems(win, [A, B]);

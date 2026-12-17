@@ -69,7 +69,7 @@ interface WvNdDup {
     _getObjectFromID(id: number): WvNdForestObj;
 }
 interface WvNdItem {
-    id: number; key: string; libraryID: number; deleted?: boolean;
+    id: number; key: string; libraryID: number; deleted?: boolean; itemTypeID?: number;
     isRegularItem?(): boolean;
 }
 interface WvNdMergePane extends Element {
@@ -130,6 +130,9 @@ const FILE = "nondup.json";
 const BTN_ID = "wv-nd-button";
 const INFO_ID = "wv-nd-info";
 const MENU_ID = "wv-itemmenu-nondup";
+/** The button and the marks line below Zotero's "same item type" message (#87). */
+const MSG_BTN_ID = "wv-nd-msg-button";
+const MSG_INFO_ID = "wv-nd-msg-info";
 
 /** The store in memory (this bundle's), loaded once. */
 let STORE: WvNdStore | null = null;
@@ -521,9 +524,16 @@ class _NonDupMixin {
             }
             catch (e) { Zotero.debug("[Weavero] nondup mode refresh err: " + wvTabSessionErrText(e)); }
         }
-        // The open merge panes' button follows the mode (Not Duplicates / Remove Mark).
+        // The open merge panes' button follows the mode (Not Duplicates / Remove Mark), and
+        // the one below a "same item type" message too (#87).
         for (const el of Array.from((win && win.document ? win.document.querySelectorAll("duplicates-merge-pane") : []) as ArrayLike<Element>)) {
             try { this._wvNdPaneDecorate(el as WvNdMergePane); } catch (e) {}
+            try {
+                const ip = el.closest("item-pane");
+                const mb = ip && ip.querySelector("#" + MSG_BTN_ID) as (Element & { _wvNdItems?: WvNdItem[] }) | null;
+                if (mb && mb._wvNdItems) (this as unknown as { _wvNdMsgDecorate(p: Element, i: WvNdItem[]): void })._wvNdMsgDecorate(el, mb._wvNdItems);
+            }
+            catch (e) {}
         }
     }
 
@@ -674,8 +684,13 @@ class _NonDupMixin {
             wvWrap(proto, "setItems", LAYER, this._wvWireTag(), (orig: (...a: unknown[]) => unknown) => function (this: WvNdMergePane, ...args: unknown[]) {
                 const r = orig.apply(this, args);
                 try {
-                    const lp = wvLivePlugin() as WvNdHost | null;
-                    if (lp) lp._wvNdPaneDecorate(this);
+                    const lp = wvLivePlugin() as (WvNdHost & { _wvNdMsgDecorate(p: WvNdMergePane, items: WvNdItem[] | null): void }) | null;
+                    if (lp) {
+                        // setItems answers false when it put a message in the item pane instead of
+                        // the merge pane (duplicatesMergePane.js): the button goes there (#87).
+                        if (r === false) lp._wvNdMsgDecorate(this, args[1] ? null : (Array.isArray(args[0]) ? args[0] as WvNdItem[] : null));
+                        else { lp._wvNdMsgDecorate(this, null); lp._wvNdPaneDecorate(this); }
+                    }
                 }
                 catch (e) { Zotero.debug("[Weavero] nondup pane err: " + wvTabSessionErrText(e)); }
                 return r;
@@ -691,7 +706,7 @@ class _NonDupMixin {
     _wvNdPaneUnwire(this: WvNdHost, win: WvNdWin | null): void {
         try {
             const doc = win && win.document;
-            if (doc) for (const el of Array.from(doc.querySelectorAll("#" + BTN_ID + ", #" + INFO_ID))) el.remove();
+            if (doc) for (const el of Array.from(doc.querySelectorAll("#" + BTN_ID + ", #" + INFO_ID + ", #" + MSG_BTN_ID + ", #" + MSG_INFO_ID))) el.remove();
             const C = win && win.customElements ? win.customElements.get("duplicates-merge-pane") as { prototype?: object } | undefined : undefined;
             if (C && C.prototype) wvUnwrap(C.prototype, "setItems", LAYER);
         }
@@ -750,6 +765,62 @@ class _NonDupMixin {
             box.insertBefore(info, merge);
         }
         info.textContent = wvStr("weavero-nondup-pairs-marked", { count: n }, null);
+    }
+
+    /** Issue #87 (2026-12-15): items of different types in one duplicate set (Zotero's title
+     *  pass does not compare types). Zotero's setItems then shows "Merged items must all be of
+     *  the same item type." in the item pane's MESSAGE pane and returns false before it sets
+     *  `_items` (duplicatesMergePane.js; Zotero 10.0 through `ZoteroPane.itemPane`, 11 through
+     *  `closest('item-pane')`: the same element), so the button inside the merge pane is never
+     *  seen. The same button goes below that message, as Zotero's batch-edit prompt puts its
+     *  button below its text (itemPane.js `#batch-edit-prompt`), and acts on `items`, the
+     *  selection setItems was given. The merge stays impossible: Zotero's own refusal is
+     *  untouched. `items` null: only what an earlier call left is removed. Zotero's next
+     *  message replaces the box's children (itemMessagePane.js render), the button with them. */
+    _wvNdMsgDecorate(this: WvNdHost, pane: WvNdMergePane, items: WvNdItem[] | null): void {
+        const ip = pane.closest("item-pane");
+        const box = ip && ip.querySelector("#zotero-item-pane-message-box");
+        if (!box) return;
+        for (const el of Array.from(box.querySelectorAll("#" + MSG_BTN_ID + ", #" + MSG_INFO_ID))) el.remove();
+        const doc = pane.ownerDocument;
+        const win = doc && doc.defaultView as unknown as WvNdWin | null;
+        if (!doc || !items || items.length < 2) return;
+        // Only the type refusal: every item regular (else Zotero's "only top-level" message),
+        // one library, two types or more.
+        if (!items.every((it) => it && typeof it.isRegularItem === "function" && it.isRegularItem())) return;
+        const libraryID = items[0].libraryID;
+        if (items.some((it) => it.libraryID !== libraryID)) return;
+        if (new Set(items.map((it) => it.itemTypeID)).size < 2) return;
+        // Duplicate Items only, as the merge pane's button (Merge Items elsewhere: Zotero's alone).
+        const dup = this._wvNdDupOfPane(pane, libraryID);
+        if (!dup) return;
+        const mode = MODE.get(dup as object) || "dup";
+        const its = items.slice();
+        const n = mode === "dup" ? 0 : (this as unknown as { _wvNdMarkedAmong(d: WvNdDup | null, i: WvNdItem[]): number })._wvNdMarkedAmong(dup, its);
+        if (n) {
+            const info = doc.createXULElement("description") as unknown as HTMLElement;
+            info.id = MSG_INFO_ID;
+            info.className = "wv-nd-info";
+            info.style.cssText = "color: var(--fill-secondary); align-self: center; text-align: center;";
+            info.textContent = wvStr("weavero-nondup-pairs-marked", { count: n }, null);
+            box.appendChild(info);
+        }
+        const btn = doc.createXULElement("button") as Element & { _wvNdItems?: WvNdItem[] };
+        btn.id = MSG_BTN_ID;
+        btn._wvNdItems = its;
+        btn.setAttribute("label", wvStr(mode === "not" ? "weavero-nondup-remove-mark" : "weavero-nondup-button", null, null));
+        (btn as unknown as HTMLElement).style.alignSelf = "center";
+        btn.addEventListener("command", () => {
+            try {
+                const lp = wvLivePlugin() as WvNdHost | null;
+                if (!lp) return;
+                const m = lp._wvNdModeOfPane(pane, libraryID);
+                const p = m === "not" ? lp._wvNdUnmarkItems(win, its) : lp._wvNdMarkItems(win, its);
+                p.catch((e: unknown) => Zotero.debug("[Weavero] nondup command err: " + wvTabSessionErrText(e)));
+            }
+            catch (e) { Zotero.debug("[Weavero] nondup command err: " + wvTabSessionErrText(e)); }
+        });
+        box.appendChild(btn);
     }
 
     // ---- The items menu entry (pane.ts onShowing)

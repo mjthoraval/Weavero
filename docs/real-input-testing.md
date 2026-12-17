@@ -199,6 +199,18 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       with the arrow keys → the highlight is still visible over the mark.
       *Why:* the menu's real keyboard highlight (`_moz-menuactive`) against
       `--fill-quarternary`.
+- [ ] **macOS** (issue #88). In a reader tab, click a row's ⋯ in the item
+      pane's References section → the card; click Copy As → its menu drops;
+      move over Citation, Bibliography... → each entry highlights, nothing
+      under the card highlights; click Citation → the clipboard has it. Open
+      it again, click the card's abstract "More" → the card and Copy As still
+      take the pointer. Open Copy As once more and switch to another
+      application (⌘-Tab) → the card and its menu both close.
+      *Code:* `src/modules/refs.ts` `refsMenuMacFadeWire`. *Why:* Zotero's
+      macOS menu fade makes a clicked menupopup mouse-transparent and holds
+      the close of a submenu in a menugroup; a spec emulates Zotero's
+      listeners, only a real pointer and a real deactivation show the window
+      behaviour.
 
 ## Items list and collections
 

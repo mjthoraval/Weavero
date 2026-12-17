@@ -1388,29 +1388,111 @@ function wvBlFindInNote(root: any, url: string, ref: WvBacklinkSource["ref"] = "
 }
 
 /** A highlighter-yellow flash over `range` (Zotero's yellow annotation
- *  colour), fixed-positioned above the editor and repainted while the note
- *  scrolls, fading out after 1.6 s. */
-function wvBlFlash(iwin: any, range: any) {
+ *  colour), fixed-positioned above the editor, fading out after 1.6 s.
+ *  GitHub #89 (2026-12-16): the boxes follow the range on every animation
+ *  frame while the flash lives, not only on a scroll event -- the note's
+ *  layout can move the text with no scroll (an image sized when its data
+ *  arrives, a reflow), and the flash stayed where the text had been. And
+ *  the fade is on the LAYER: a repaint rebuilds the boxes, and boxes that
+ *  carried the fade themselves came back at full opacity mid-fade. A newer
+ *  reveal replaces a flash still on screen (its frame loop ends with it).
+ *  `hold`: the node the reveal scrolled to is kept where it is for the
+ *  flash's first 1.5 s, until the user scrolls, clicks or types, or the
+ *  note scrolls by any other means (the hold corrects only a layout shift,
+ *  never a scroll). A note opened by the click fills in its image
+ *  annotations' pictures after the reveal, and each image box changes height (measured 174 -> 155.5 px,
+ *  and 24 -> 155.5 px for an image stored without a size); Zotero 11's
+ *  Firefox keeps the scroll anchored through it, Zotero 10's did not, and
+ *  the note moved 92.5 px -- or the node out of view -- after the reveal
+ *  (runs hf136-89a/b, 2026-12-16). */
+function wvBlFlash(iwin: any, range: any, hold: Element | null = null, refind: (() => Range | null) | null = null) {
     const doc = iwin.document;
+    for (const old of Array.from<Element>(doc.querySelectorAll(".wv-bl-flash"))) old.remove();
     const layer = doc.createElement("div");
     layer.className = "wv-bl-flash";
     layer.setAttribute("aria-hidden", "true");
-    layer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483000;";
+    layer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483000;transition:opacity 0.6s;";
+    let drawn = "";
     const paint = () => {
+        // Reads first, then writes only when the geometry changed.
+        let rects = Array.from<DOMRect>(range.getClientRects());
+        // ProseMirror drew the range's text again (a plain-text address
+        // getting Weavero's linkify span after the note loaded): the range
+        // collapsed. Find the reference again; failing that, keep the boxes
+        // already drawn rather than none.
+        if (!rects.length && refind) {
+            let again: Range | null = null;
+            try { again = refind(); }
+            catch (e) {}
+            if (again) {
+                range = again;
+                rects = Array.from<DOMRect>(range.getClientRects());
+            }
+        }
+        if (!rects.length && drawn) return;
+        const boxes = rects.map((rc) => "left:" + (rc.left - 2) + "px;top:" + (rc.top - 1)
+            + "px;width:" + (rc.width + 4) + "px;height:" + (rc.height + 2) + "px;");
+        const key = boxes.join("|");
+        if (key === drawn) return;
+        drawn = key;
         while (layer.firstChild) layer.removeChild(layer.firstChild);
-        for (const rc of Array.from(range.getClientRects()) as any[]) {
+        for (const box of boxes) {
             const b = doc.createElement("div");
-            b.style.cssText = "position:fixed;left:" + (rc.left - 2) + "px;top:" + (rc.top - 1) + "px;width:" + (rc.width + 4)
-                + "px;height:" + (rc.height + 2) + "px;border-radius:3px;background:rgba(255,212,0,0.45);transition:opacity 0.6s;";
+            b.style.cssText = "position:fixed;" + box + "border-radius:3px;background:rgba(255,212,0,0.45);";
             layer.appendChild(b);
         }
     };
     paint();
     (doc.body || doc.documentElement).appendChild(layer);
-    const onScroll = () => { try { paint(); } catch (e) {} };
-    iwin.addEventListener("scroll", onScroll, true);
-    iwin.setTimeout(() => { for (const b of Array.from(layer.children) as any[]) b.style.opacity = "0"; }, 1600);
-    iwin.setTimeout(() => { try { iwin.removeEventListener("scroll", onScroll, true); layer.remove(); } catch (e) {} }, 2400);
+    const scroller: Element | null = hold && (hold.closest(".editor-core") || doc.scrollingElement);
+    const holdTop = hold ? hold.getBoundingClientRect().top : 0;
+    // The hold corrects a LAYOUT shift only: the node moved while scrollTop
+    // did not. `ownTop` is the scrollTop the reveal left, then the one read
+    // back after each correction of ours (a write may be rounded or clamped);
+    // any other value means someone else scrolled -- a scrollbar drag, an
+    // autoscroll, the keyboard, find, a script, or Zotero 11's own scroll
+    // anchoring -- and the hold lets go at once, correcting nothing (the
+    // Weavero master's decision, 2026-12-16 21:28: the hold must never fight
+    // a scroll).
+    let ownTop = scroller ? scroller.scrollTop : 0;
+    const t0 = Date.now();
+    let holding = !!(hold && scroller);
+    const INPUT = ["wheel", "mousedown", "keydown", "touchstart"];
+    const release = () => {
+        if (!holding) return;
+        holding = false;
+        for (const t of INPUT) { try { iwin.removeEventListener(t, release, true); } catch (e) {} }
+    };
+    if (holding) for (const t of INPUT) iwin.addEventListener(t, release, true);
+    const follow = () => {
+        // The loop ends with the layer: its removal at 2.4 s, a newer flash
+        // removing it, the note's document going away (no frame comes then).
+        // The time cap ends it even if the removal timer never ran.
+        if (!layer.isConnected || Date.now() - t0 > 3000) {
+            release();
+            try { layer.remove(); }
+            catch (e) {}
+            return;
+        }
+        try {
+            if (holding && hold && scroller) {
+                if (!hold.isConnected || Date.now() - t0 > 1500 || scroller.scrollTop !== ownTop) release();
+                else {
+                    const d = hold.getBoundingClientRect().top - holdTop;
+                    if (Math.abs(d) >= 1) {
+                        scroller.scrollTop += d;
+                        ownTop = scroller.scrollTop;
+                    }
+                }
+            }
+            paint();
+        }
+        catch (e) {}
+        try { iwin.requestAnimationFrame(follow); } catch (e) {}
+    };
+    iwin.requestAnimationFrame(follow);
+    iwin.setTimeout(() => { layer.style.opacity = "0"; }, 1600);
+    iwin.setTimeout(() => { try { layer.remove(); } catch (e) {} }, 2400);
 }
 
 /** An excerpt's runs into `parent`: text; links as the source shows them,
@@ -4290,36 +4372,44 @@ class _BacklinksMixin {
         const self = this as unknown as { _wvLkOut?(n: Zotero.Item): WvLkRow[] };
         const want = ref === "link" ? unescapeEntities(String(url)) : String(url);
         let iwin: any = null, range: any = null;
+        let inEd: { instanceID?: string | null; _iframeWindow?: Window } | null = null;
+        const find = (ei: { instanceID?: string | null } | null, iw: Window): Range | null => {
+            let r: Range | null = null;
+            if (ref !== "link") {
+                // The view of THIS editor instance: a note loaded into the
+                // same iframe has its own (the instance ids match across
+                // the frame, note-editor index.zotero.js).
+                const view = wvBlEditorView(iw, ei && ei.instanceID);
+                if (view) r = wvBlFindInModel(view, (self._wvLkOut && self._wvLkOut(note)) || [], want, ref, nth, joined);
+            }
+            const root = !r && iw.document && (iw.document.querySelector(".primary-editor") || iw.document.querySelector(".ProseMirror"));
+            if (root) r = wvBlFindInNote(root, want, ref, nth, joined);
+            return r;
+        };
         for (let i = 0; i < 30 && !range; i++) {
             try {
-                let ei = inst;
-                iwin = ei && ei._iframeWindow;
+                inEd = inst;
+                iwin = inEd && inEd._iframeWindow;
                 if (!iwin) {
                     // A tab opened another way: its note-editor element.
                     const win = Zotero.getMainWindow();
                     const tabID = win && win.Zotero_Tabs && win.Zotero_Tabs.getTabIDByItemID(note.id);
                     const ed = tabID && win.document.getElementById(tabID) && win.document.getElementById(tabID).querySelector("note-editor");
-                    ei = ed && ed._editorInstance;
-                    iwin = ei && ei._iframeWindow;
+                    inEd = ed && ed._editorInstance;
+                    iwin = inEd && inEd._iframeWindow;
                 }
-                if (ref !== "link" && iwin) {
-                    // The view of THIS editor instance: a note loaded into the
-                    // same iframe has its own (the instance ids match across
-                    // the frame, note-editor index.zotero.js).
-                    const view = wvBlEditorView(iwin, ei && ei.instanceID);
-                    if (view) range = wvBlFindInModel(view, (self._wvLkOut && self._wvLkOut(note)) || [], want, ref, nth, joined);
-                }
-                const root = !range && iwin && iwin.document && (iwin.document.querySelector(".primary-editor") || iwin.document.querySelector(".ProseMirror"));
-                if (root) range = wvBlFindInNote(root, want, ref, nth, joined);
+                if (iwin) range = find(inEd, iwin);
             } catch (e) { range = null; }
             if (!range) await new Promise(r => setTimeout(r, 100));
         }
         if (!range || !iwin) return false;
+        let el: Element | null = null;
         try {
-            const el = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+            el = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
             if (el && el.scrollIntoView) el.scrollIntoView({ block: "center" });
         } catch (e) {}
-        wvBlFlash(iwin, range);
+        const edAt = inEd, winAt = iwin;
+        wvBlFlash(iwin, range, el, () => find(edAt, winAt));
         return true;
     }
 

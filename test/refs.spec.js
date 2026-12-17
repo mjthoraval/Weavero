@@ -1920,6 +1920,115 @@ describe("Weavero — references in your library: the citation popup", function 
         await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50);
     });
 
+    // Issue #88 (macOS, 2026-12-15): Copy As's entries took no pointer -- the window under the card
+    // took it -- and with Copy As open, leaving the application left the card on the screen.
+    // Zotero's macOS menu fade (customElements.js, Zotero.isMac): a capture click / command listener
+    // in the SYSTEM group sets an inline pointer-events none on the menupopup (Gecko then makes the
+    // popup's window mouse-transparent, nsMenuPopupFrame.cpp IsMouseTransparent), and a popuphiding
+    // listener cancels the hide to fade out, except for a submenu -- one whose grandparent is a
+    // menupopup; Copy As's sits in a menugroup. A cancelled popuphiding ends Gecko's chain close
+    // (nsXULPopupManager.cpp FirePopupHidingEvent), as the rollup at a deactivation does. Off macOS
+    // Zotero's code as it is is installed here (refs-menu-children.spec.js "past eight rows" does
+    // the same); hiding the card's menu with Copy As open goes through the same chain close.
+    it("#88: with Zotero's macOS menu fade, a click on Copy As leaves the card and its menu taking the pointer, and a close from the open Copy As closes the card too", async function () {
+        const menu = await openMarkMenu(0);
+        const copyAs = btnsOf(menu).find(b => actOf(b) === "copy-as");
+        assert.ok(copyAs, "fixture: Copy As");
+        const sub = copyAs.querySelector(":scope > menupopup");
+        const emulate = !Zotero.isMac;
+        let added = [];
+        const fades = new Map();
+        const on = (el, type, fn, opts) => { el.addEventListener(type, fn, opts); added.push([el, type, fn, opts]); };
+        const uninstall = () => { for (const [el, type, fn, opts] of added) el.removeEventListener(type, fn, opts); added = []; };
+        // Zotero's code (customElements.js main l.211-301, 10.0 l.208-298), on one menupopup.
+        const install = (p, initNow) => {
+            if (!emulate) return;
+            if (initNow && p.getAttribute("animate") !== "false") p.setAttribute("animate", "open");
+            on(p, "popupshowing", (e) => {
+                if (e.target !== p) return;
+                p.style.removeProperty("pointer-events");
+                if (p.getAttribute("animate") === "false") return;
+                p.setAttribute("animate", "open");
+            });
+            on(p, "popuphiding", (e) => {
+                if (p !== e.target
+                    || p.parentElement?.parentElement?.localName === "menupopup"
+                    || (p.getAttribute("open", "true") && p.getAttribute("aria-hidden", "true"))
+                    || !p.getAttribute("animate")
+                    || ["false", "false-once"].includes(p.getAttribute("animate"))) return;
+                e.preventDefault();
+                e.stopPropagation();
+                p.setAttribute("animate", "cancel");
+                // fixed-wait: Zotero's own fade timer, as customElements.js sets it
+                fades.set(p, setTimeout(() => { p.removeAttribute("animate"); p.hidePopup(); }, 200));
+            });
+            const cb = (e) => {
+                const st = p.getAttribute("animate");
+                if (st === "false") return;
+                if (st === "false-once") { e.preventDefault(); e.stopPropagation(); return; }
+                p.setAttribute("animate", "false-once");
+                p.style.pointerEvents = "none";
+            };
+            on(p, "command", cb, { capture: true, mozSystemGroup: true });
+            on(p, "click", cb, { capture: true, mozSystemGroup: true });
+        };
+        install(menu, true);
+        install(sub, false);
+        const got = {};
+        try {
+            pointer(copyAs, ["mousemove", "mousedown", "mouseup", "click"]);
+            assert.ok(await wvT.waitFor(() => sub.state === "open" && sub.querySelector("menuitem"), 3000, 20), "a click opens Copy As (" + sub.state + ")");
+            const pe = () => [win.getComputedStyle(menu).pointerEvents, win.getComputedStyle(sub).pointerEvents];
+            await wvT.waitFor(() => pe().every(v => v !== "none") || null, 2000, 20);
+            await wvT.sleep(100);   // fixed-wait: a late system-group pass would set it again
+            got.pointer = pe().map(v => v !== "none").join(" / ");
+            got.cardOpen = menu.state;
+            // The close from the open submenu: Gecko's chain close, the rollup's way.
+            menu.hidePopup();
+            await wvT.waitFor(() => (menu.state === "closed" && sub.state === "closed") || null, 3000, 20);
+            got.afterClose = menu.state + " / " + sub.state;
+            await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50);
+            uninstall();
+            // Review of 2026-12-16: the card's own click handlers stop the click's propagation (the
+            // abstract's More, "N other libraries"), and a DISABLED entry runs no command: in each case
+            // the menu stays open and must take the pointer again after Zotero's system-group pass.
+            const m2 = await openMarkMenu(0);
+            install(m2, true);
+            const more = m2.querySelector(".wv-refs-card-more");
+            assert.ok(more && await wvT.waitFor(() => !more.hidden || null, 3000, 20), "fixture: the abstract's More");
+            // A reference in three libraries: its card's "2 other libraries" toggle, in this open menu.
+            const third = { id: 987654321, libraryID: groupB.libraryID };
+            const card3 = wv._wvRefsCard(win.document, a4g, [a4g, a4u, third], Zotero.Libraries.userLibraryID, () => {});
+            assert.ok(card3, "fixture: a three-library card");
+            m2.appendChild(card3);
+            const toggle = card3.querySelector(".wv-refs-card-libtoggle");
+            assert.ok(toggle, "fixture: the libraries toggle");
+            const off = btnsOf(m2).find(b => actOf(b) === "tab");
+            assert.ok(off, "fixture: New Tab");
+            off.setAttribute("disabled", "true");
+            const takes = async (el) => {
+                m2.style.removeProperty("pointer-events");
+                if (m2.getAttribute("animate") === "false-once") m2.setAttribute("animate", "open");
+                el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, view: win, button: 0 }));
+                await wvT.waitFor(() => win.getComputedStyle(m2).pointerEvents !== "none" || null, 1000, 20);
+                await wvT.sleep(100);   // fixed-wait: a late system-group pass would set it again
+                return m2.state + " / " + (win.getComputedStyle(m2).pointerEvents !== "none");
+            };
+            got.more = await takes(more);
+            got.libraries = await takes(toggle);
+            got.disabled = await takes(off);
+        }
+        finally {
+            uninstall();
+            for (const t of fades.values()) clearTimeout(t);
+            const left = win.document.getElementById("wv-refs-menu");
+            if (left && left.state !== "closed") { try { left.hidePopup(); } catch (e) {} }
+            await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50);
+        }
+        assert.deepEqual(got, { pointer: "true / true", cardOpen: "open", afterClose: "closed / closed", more: "open / true", libraries: "open / true", disabled: "open / true" },
+            "the card's menu and Copy As's take the pointer after the click, the card stays up, and a close from the open Copy As closes both; after More, the libraries toggle and a disabled entry the open menu takes the pointer");
+    });
+
     /** Run `fn(calls)` with the menu's commands recorded instead of done: [act, item id]. */
     async function withActsRecorded(fn) {
         const calls = [];

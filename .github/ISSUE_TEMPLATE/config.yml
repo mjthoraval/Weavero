@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A question ("How do I...?")
+    url: https://github.com/mjthoraval/Weavero/discussions/new?category=q-a
+    about: Ask in Discussions, also when you are not sure whether something is a bug.
+  - name: A paper whose outline or references come out wrong
+    url: https://github.com/mjthoraval/Weavero/discussions/categories/test-corpus
+    about: Add the paper to the test corpus. Post its DOI or link, not the file.
+  - name: A problem that is also there with Weavero turned off
+    url: https://forums.zotero.org
+    about: It comes from Zotero or from another plugin. The Zotero forums can help.
+  - name: How to report a problem, with or without AI
+    url: https://mjthoraval.github.io/Weavero/reporting
+    about: A short guide, a prompt for AI chats, and a path for Claude Code and Codex users.

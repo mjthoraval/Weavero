@@ -36,6 +36,8 @@
       url: /features/extras
 - group: About
   pages:
+    - title: Report a problem
+      url: /reporting
     - title: Settings, backups and beta versions
       url: /features/settings-and-backups
     - title: Development

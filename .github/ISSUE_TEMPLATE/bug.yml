@@ -1,0 +1,80 @@
+name: Something is broken
+description: Weavero does something wrong, or a Zotero feature stopped working with Weavero on.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. Plain words are enough: no technical knowledge needed, and your own language is fine.
+        One problem per issue, please: two problems need two fixes. This page is public: hide anything private in your screenshots.
+        More help: [how to report a problem](https://mjthoraval.github.io/Weavero/reporting).
+  - type: textarea
+    id: what
+    attributes:
+      label: What you saw
+      description: What happened, in your own words. Drag a screenshot or a short video into this box if it is something you can see.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+      description: If it worked before, say so, and since which update it does not.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      description: What to click, one action per line, starting from the Zotero window. If it does not happen every time, say how often.
+      placeholder: |
+        1. Open a PDF
+        2. Click ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: weavero
+    attributes:
+      label: Weavero version
+      description: In Zotero, Tools → Plugins, on Weavero's card.
+      placeholder: "1.3.7"
+    validations:
+      required: true
+  - type: input
+    id: zotero
+    attributes:
+      label: Zotero version
+      description: Help → About Zotero (Zotero → About Zotero on macOS).
+      placeholder: "10.0.10"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "Windows 11, macOS 26, Ubuntu 24.04..."
+    validations:
+      required: true
+  - type: dropdown
+    id: others
+    attributes:
+      label: Does it depend on another plugin?
+      description: To find out, turn plugins off in Tools → Plugins, restart Zotero and try again.
+      options:
+        - I have not tried
+        - It still happens when Weavero is the only plugin on
+        - It stops when another plugin is off (name it below)
+        - It also happens when Weavero is off
+    validations:
+      required: true
+  - type: textarea
+    id: plugins
+    attributes:
+      label: Other plugins installed
+      description: |
+        The quick way: choose Help → Report Errors…, copy the last paragraph (it starts with "appName") and paste it here, then press Cancel: nothing is sent. It lists your versions and all your plugins.
+  - type: textarea
+    id: ai
+    attributes:
+      label: AI analysis (optional)
+      description: Anything an AI worked out goes here, not in the boxes above. Name the AI, and say what was tried in Zotero and what is only a guess.

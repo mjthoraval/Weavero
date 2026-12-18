@@ -1,0 +1,31 @@
+name: An idea or a wish
+description: Something Weavero could do, or do better.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Many wishes turn out to be possible already: look in Settings → Weavero, or ask in [Q&A](https://github.com/mjthoraval/Weavero/discussions/categories/q-a).
+        One idea per issue, please.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you are trying to do
+      description: The task in your work, with an example, rather than the button you have in mind. It often leads to a better solution.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you do it today
+      description: The steps you take now, what gets in the way, or the setting you tried.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How it could look or work. A sketch, a screenshot, or another program that does it well helps.
+  - type: input
+    id: weavero
+    attributes:
+      label: Weavero version
+      description: In Zotero, Tools → Plugins, on Weavero's card.
+      placeholder: "1.3.7"

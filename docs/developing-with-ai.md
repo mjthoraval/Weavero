@@ -666,4 +666,6 @@ human reviews diffs, tests the gestures, and decides.
 *This page reflects the Weavero workflow as of August 2026 (Zotero 10).
 The instruction files it describes are published in the repo: the root
 `AGENTS.md` and the `.claude/` directory. Corrections and additions welcome —
-[open an issue](https://github.com/mjthoraval/Weavero/issues).*
+[open an issue](https://github.com/mjthoraval/Weavero/issues/new/choose).
+To report a problem in Weavero with the help of an agent, see
+[How to report a problem](reporting#with-claude-code-codex-or-another-coding-agent).*

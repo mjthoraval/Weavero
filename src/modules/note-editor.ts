@@ -653,7 +653,18 @@ class _NoteEditorMixin {
                     // (its toggle is off) sets the body class, so the blanket
                     // popup-hide CSS skips it and the native popup shows; on-scheme
                     // links (and non-links) clear it so the popup stays hidden.
+                    // A press INSIDE that popup (its Unlink and Edit buttons, its
+                    // address, the edit field) leaves the flag as it is: the
+                    // press is on no link, and clearing the flag hid the popup
+                    // under the press, so the click never reached the button
+                    // (issue #90, 2026-12-17: Unlink and Edit did nothing).
+                    let inPopup = false;
                     try {
+                        let t = e.target;
+                        if (t && t.nodeType === 3) t = t.parentNode;
+                        inPopup = !!(t && t.closest && t.closest(".popup.link-popup"));
+                    } catch (er) {}
+                    if (!inPopup) try {
                         const a = findAnchor(e);
                         const href = hrefOf(a);
                         const takeover = !!a && this._noteTakeoverForHref(href);

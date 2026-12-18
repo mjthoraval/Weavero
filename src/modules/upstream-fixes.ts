@@ -1281,6 +1281,89 @@ class _UpstreamFixesMixin {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // WV-TEMP-INFOROWS (Weavero issue #92, 2026-12-16: Better BibTeX's Citation Key row
+    // gone from the Info section; no forum thread yet). Zotero's Info box keeps its
+    // "custom rows up to date" mark across a redraw from scratch: when the Info section
+    // is MOVED in the item pane -- itemDetails.initPaneOrder / changePaneOrder re-insert
+    // every pane -- base.js's disconnectedCallback empties the box (replaceChildren, then
+    // destroy()), connectedCallback builds an empty table and calls init(), and the next
+    // render's renderCustomRows() (itemBox.js) finds `_lastUpdateCustomRows` equal to the
+    // rows' update id and adds no row: every plugin's Info row is gone until a row is
+    // registered or unregistered, or Zotero restarts. Measured without Weavero on 10.0.10 and
+    // 11.0-beta.13 (2026-12-17). Weavero
+    // triggers it: registering its item-pane sections at start (enable, update, reload)
+    // while an Info box is drawn makes Zotero re-order the panes (pluginAPIBase _refresh ->
+    // itemDetails notify -> initPaneOrder). Here: a layer on the window's own info-box
+    // class (each window has its own registry) clears the mark and the row cache where
+    // the box is torn down, so the redraw adds the rows again. The layer is put on every
+    // open window BEFORE Weavero registers a section (_wvBlRegisterSectionFor), and on
+    // each window that opens later (wiring tables).
+    //
+    // RETIRE WHEN itemBox resets `_lastUpdateCustomRows` itself in destroy() or init(), or
+    // has no such field (the gate reads both and installs nothing then). Guard and
+    // tripwire: test/info-rows-move.spec.js.
+    // ─────────────────────────────────────────────────────────────────────────
+    _wvWireInfoRowsFix(win: WvInfoRowsWin | null | undefined) {
+        try {
+            const CE = win && win.customElements;
+            if (!win || !CE || win.closed) return;
+            const cls = CE.get("info-box");
+            if (!cls) {
+                // Zotero defines its elements lazily: wire once it is.
+                try {
+                    CE.whenDefined("info-box").then(() => {
+                        try { const lp = live(); if (lp && !lp._wvDestroyed && !win.closed) lp._wvWireInfoRowsFix(win); } catch (e) {}
+                    }, () => {});
+                } catch (e) {}
+                return;
+            }
+            const proto = cls.prototype;
+            if (!wvInfoRowsBugIn(cls)) return;
+            wvWrap(proto, "destroy", "infoRows", (this as unknown as WvInfoRowsHost)._wvWireTag(), (orig: (...a: unknown[]) => unknown) => function (this: WvInfoBox, ...args: unknown[]) {
+                try { return orig.apply(this, args); }
+                finally { wvInfoRowsReset(this); }
+            });
+            // The boxes drawn now may have lost their rows already -- moved while Weavero was off
+            // or before it started -- and the enable need not move them (Zotero 10.0.10 re-orders
+            // no pane then, measured 2026-12-17): their next render adds the rows again. Rows still there
+            // are only updated, never doubled (renderCustomRows looks each one up first).
+            for (const b of Array.from(win.document.querySelectorAll("info-box")) as unknown as WvInfoBox[]) wvInfoRowsReset(b);
+        } catch (e) { Zotero.debug("[Weavero] _wvWireInfoRowsFix err: " + wvPrErrText(e)); }
+    }
+
+    /** The layer on every open window that has an Info box class (main windows -- their
+     *  reader context pane included -- and the reader windows' item pane Weavero builds). */
+    _wvWireInfoRowsFixAll() {
+        try {
+            const e = Services.wm.getEnumerator(null);
+            while (e.hasMoreElements()) {
+                const w = e.getNext() as WvInfoRowsWin;
+                try { if (w && !w.closed && w.customElements && w.customElements.get("info-box")) this._wvWireInfoRowsFix(w); } catch (er) {}
+            }
+        } catch (er) {}
+    }
+
+    _wvTeardownInfoRowsFix() {
+        try {
+            const e = Services.wm.getEnumerator(null);
+            while (e.hasMoreElements()) {
+                const w = e.getNext() as WvInfoRowsWin;
+                try {
+                    const cls = w && !w.closed && w.customElements && w.customElements.get("info-box");
+                    if (!cls || !cls.prototype) continue;
+                    wvUnwrap(cls.prototype, "destroy", "infoRows");
+                    // A plain value on the boxes drawn now (no function left behind): a move
+                    // that lands after the give-back -- the panes re-ordered as Weavero's
+                    // sections go -- still redraws their rows once.
+                    if (wvInfoRowsBugIn(cls)) {
+                        for (const b of Array.from(w.document.querySelectorAll("info-box")) as unknown as WvInfoBox[]) wvInfoRowsReset(b);
+                    }
+                } catch (er) {}
+            }
+        } catch (er) {}
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // WV-TEMP-INTROCRASH (no forum thread: found by Weavero's suite on 2026-11-24 -- the
     // Zotero 10 runs that died in bg-restore-guard; upstream register entry). Zotero 10
     // CRASHES (WER APPCRASH, xul.dll+0x19f329d, a null read in nsNodeInfoManager::Allocate,
@@ -1438,6 +1521,54 @@ export function wvMenuSqZoteroHas(doc: Document, key: string): boolean {
         } catch (e) {}
     }
     return false;
+}
+
+/** WV-TEMP-INFOROWS: a window, its Info box class, and the fields of a box the fix reads. */
+interface WvInfoBox { _lastUpdateCustomRows?: unknown; _customRowElemCache?: Record<string, unknown> | null }
+interface WvInfoBoxProto extends WvInfoBox {
+    init?: unknown;
+    destroy?: (...a: unknown[]) => unknown;
+    renderCustomRows?: unknown;
+    _wvWraps?: { destroy?: { native: unknown } };
+}
+interface WvInfoRowsWin {
+    closed: boolean;
+    document: Document;
+    customElements: { get(n: string): { prototype: WvInfoBoxProto } | undefined; whenDefined(n: string): Promise<unknown> };
+}
+interface WvInfoRowsHost { _wvDestroyed?: boolean; _wvWireTag(): string; _wvWireInfoRowsFix(win: WvInfoRowsWin): void }
+
+/** Does Info box class `cls` have Zotero's bug (WV-TEMP-INFOROWS)? Its rows are skipped
+ *  on the `_lastUpdateCustomRows` mark, set only by the constructor: neither its own
+ *  destroy() (read under any layer) nor init() resets it. */
+export function wvInfoRowsBugIn(cls: { prototype: WvInfoBoxProto } | null | undefined): boolean {
+    try {
+        const proto = cls && cls.prototype;
+        if (!proto || typeof proto.destroy !== "function" || typeof proto.renderCustomRows !== "function") return false;
+        const MARK = "_lastUpdateCustomRows";
+        // A function's source (the class's own: its constructor sets the mark).
+        const src = (f: unknown): string => (typeof f === "function" ? Function.prototype.toString.call(f) : "");
+        if (!src(proto.renderCustomRows).includes(MARK) || !src(cls).includes(MARK)) return false;
+        const wraps = Object.prototype.hasOwnProperty.call(proto, "_wvWraps") && proto._wvWraps && proto._wvWraps.destroy;
+        const native = wraps ? wraps.native : proto.destroy;
+        if (src(native).includes(MARK)) return false;   // Zotero resets it at the teardown now
+        if (src(proto.init).includes(MARK)) return false;   // or at the build
+        return true;
+    }
+    catch (e) {
+        return false;
+    }
+}
+
+/** Forget what box `b` drew of the plugins' Info rows: its next render adds them again. */
+function wvInfoRowsReset(b: WvInfoBox | null | undefined): void {
+    try {
+        if (!b || !("_lastUpdateCustomRows" in b)) return;
+        b._lastUpdateCustomRows = "";
+        const c = b._customRowElemCache;
+        if (c && typeof c === "object") for (const k of Object.keys(c)) { if (Array.isArray(c[k])) c[k] = []; }
+    }
+    catch (e) {}
 }
 
 /** WV-TEMP-INTROCRASH: what the stand-in document throws in a closed window. */

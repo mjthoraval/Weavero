@@ -8287,13 +8287,7 @@ class _TabsMixin {
                         try { this._wvMoveTabsToNewReaderWindow(win, tids.slice(), !!target.newGroup); } catch (e) {}
                         return;
                     }
-                    let i = 0;
-                    const step = () => {
-                        if (i >= tids.length) return;
-                        try { this._wvMoveTabToTarget(win, tids[i++], target); } catch (e) {}
-                        if (i < tids.length) (win.setTimeout || setTimeout)(step, 500);
-                    };
-                    step();
+                    this._wvMoveTabsInSequence(win, tids, target);
                 } catch (e) {}
             };
             this._wvBuildMoveTargetsInto(doc, submenu, win, onPick, before);

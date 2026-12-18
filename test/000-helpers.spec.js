@@ -135,6 +135,7 @@
          *  run; everywhere else they run as ever. Bring an entry back with its
          *  feature. */
         NATIVE_RETIRED: [
+            /^Weavero — Move Tab in a reader window lists that window's tab groups/,
             /^Weavero — the main window reopens on its own collection/,
             /^Weavero — the background-restore focus guard ends/,
             /^Weavero — the background-restore focus guard reads the user's presses and keys/,

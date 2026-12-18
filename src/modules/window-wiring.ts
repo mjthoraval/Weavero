@@ -256,6 +256,9 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     // field near its bottom edge (upstream-fixes.ts; installs nothing once the Info
     // box's render no longer restores the focus inside its block layout).
     { id: "pane-jump", on: "both", wire: (p, win) => p._wvWirePaneJumpFix(win) },
+    // WV-TEMP-INFOROWS (#92): plugins' Info rows lost when the Info section moves
+    // (upstream-fixes.ts; installs nothing once Zotero's Info box resets its mark).
+    { id: "info-rows", on: "both", unwire: "auto", wire: (p, win) => p._wvWireInfoRowsFix(win) },
     // Researchers' authors marked in the Info section (people-cmark.ts).
     { id: "people-cmark", on: "both", wire: (p, win) => p._wvPpCmarkWire(win) },
     // WV-TEMP-134893 (upstream-fixes.ts): a feed abstract blank after the item
@@ -675,6 +678,9 @@ export const WV_READER_WIRES: WvReaderWire[] = [
     // exists), Colour and Tag Selector.
     { id: "layout-menu", on: ["render", "init"], anyReader: true, wire: (p, win) => p._wvWireLayoutMenu(win) },
     { id: "item-pane", on: ["render", "init"], wire: (p, _win, r) => p._ensureReaderWindowItemPane(r) },
+    // WV-TEMP-INFOROWS (#92): the item pane above has its own Info box class (the window's
+    // registry); upstream-fixes.ts.
+    { id: "info-rows", on: ["render", "init"], wire: (p, win) => p._wvWireInfoRowsFix(win) },
     // The render path appends the button through the event's own `append`
     // (_toolbarHandlerImpl); the other paths add or remove it in the page.
     { id: "move-to-tab-button", on: ["init", "pref"], wire: (p, _win, r) => p._wvSyncReaderMoveButton(r) },

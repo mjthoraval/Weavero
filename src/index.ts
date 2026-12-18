@@ -4991,6 +4991,9 @@ class WeaveroPlugin {
         try { (this as any)._wvTeardownWindowPanePrefs(); } catch (e) {}
         try { (this as any)._wvTeardownCollectionDropFix(); } catch (e) {}   // WV-TEMP-134361
         try { (this as any)._wvTeardownPaneJumpFix(); } catch (e) {}   // WV-TEMP-133075 (upstream-fixes.ts)
+        // WV-TEMP-INFOROWS (upstream-fixes.ts, #92): after _wvBlDestroy took Weavero's sections
+        // away, so the boxes drawn now get the mark cleared once more at the give-back.
+        try { (this as unknown as { _wvTeardownInfoRowsFix(): void })._wvTeardownInfoRowsFix(); } catch (e) {}
         try { (this as any)._wvTeardownExtAnnDeleteFix(); } catch (e) {}   // WV-TEMP-124063 (upstream-fixes.ts)
         try { (this as any)._wvTeardownPageCountFix(); } catch (e) {}   // WV-TEMP-99239 (upstream-fixes.ts)
         try { (this as any)._wvTeardownRowCountFix(); } catch (e) {}   // WV-TEMP-132551 (upstream-fixes.ts)

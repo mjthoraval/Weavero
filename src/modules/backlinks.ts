@@ -3015,6 +3015,9 @@ class _BacklinksMixin {
             if (desc.buttons && desc.buttons.length) {
                 opts.sectionButtons = desc.buttons.map((b) => ({ type: b.type, icon: b.icon, darkIcon: b.darkIcon || b.icon, l10nID: b.l10nID, onClick: hook(b.onClick) }));
             }
+            // WV-TEMP-INFOROWS (upstream-fixes.ts, #92): the registration makes Zotero re-order
+            // the panes of every Info box drawn now; the layer must be on before it.
+            try { self._wvWireInfoRowsFixAll(); } catch (e) {}
             const key = M.registerSection(opts);
             if (!key) return false;
             self[desc.inst] = key;

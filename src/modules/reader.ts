@@ -17639,13 +17639,7 @@ class _ReaderMixin {
                                                 try { lpMv._wvMoveTabsToNewReaderWindow(win, ids.slice(), !!target.newGroup); } catch (e) {}
                                                 return;
                                             }
-                                            let i = 0;
-                                            const step = () => {
-                                                if (i >= ids.length) return;
-                                                try { lpMv._wvMoveTabToTarget(win, ids[i++], target); } catch (e) {}
-                                                if (i < ids.length) (win.setTimeout || setTimeout)(step, 500);
-                                            };
-                                            step();
+                                            lpMv._wvMoveTabsInSequence(win, ids, target);
                                         } catch (e) {}
                                     };
                                     added = lpMv._wvBuildMoveTargetsInto(doc, movePopup, win, onPick, null);

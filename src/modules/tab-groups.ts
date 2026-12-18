@@ -26,6 +26,7 @@ import { wvOnRealHover } from "../lib/hover";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSleep, wvTimeout } from "../lib/timers";
+import { wvLivePlugin } from "../lib/live";
 import { wvMenuItem, wvMMRegister, wvMenuImage } from "../lib/menu";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
@@ -189,7 +190,9 @@ const WV_SURFACE_READER: WvTabSurface = {
     },
     close: (p, win, id) => p._wvWTCloseTab(win, id),
     send: (p, win, tab, home, groupID) => p._wvTabGroupSendDeckTabToWin(win, tab, home, groupID),
-    place: (p, win, tab, groupID) => p._wvTabGroupDeckPlaceNearGroup(win, tab.itemID, groupID),
+    // By the tab's id: a reader window can hold two tabs of one item, and the
+    // item's first tab is not always the one that joined (issue #91).
+    place: (p, win, tab, groupID) => p._wvTabGroupDeckPlaceNearGroup(win, tab.itemID, groupID, tab.id),
     // Cluster the members contiguously at the first member's slot, drop the
     // strip selection, re-render + persist.
     afterNewGroup: (p, win, members) => {
@@ -208,6 +211,13 @@ const WV_SURFACE_READER: WvTabSurface = {
 
 declare const Zotero: any;
 declare const Services: any;
+
+/** A window a tab moves from or to: a main window (its tab bar) or a reader
+ *  window (its deck). */
+interface WvMoveWin {
+    Zotero_Tabs?: { close(id: string | number): void };
+    _wvWT?: unknown;
+}
 
 /** The block a split's two tabs take in the strip while dragged together
  *  (_wvDragCacheGeom): the first tab's left outer edge to the last one's right
@@ -2244,6 +2254,16 @@ class _TabGroupsMixin {
                     return;
                 }
                 if (!homeWin) return;
+                // A group whose home is a READER window stays there (issue #91,
+                // 2026-12-17: every group target went to a MAIN home, so a reader
+                // window's own groups could not be offered). Same window: the tab
+                // joins in place; another window: mounted there, then the original
+                // closes.
+                if (this._wvTabGroupIsReaderWin(homeWin)) {
+                    if (srcWin === homeWin) this._wvTabGroupAddDeckTab(srcWin, tabId, groupId);
+                    else await this._wvMoveTabIntoReaderGroup(srcWin, tabId, itemID, srcIsReader, homeWin, groupId, noFocus);
+                    return;
+                }
                 if (srcIsReader) {
                     this._wvMoveReaderTabToMainGroup(srcWin, tabId, itemID, homeWin, groupId, { noFocus });
                 } else if (srcWin === homeWin) {
@@ -2265,20 +2285,11 @@ class _TabGroupsMixin {
                         try { const g = this._tabGroupCreate("", this._wvTabGroupNextColor()); target._wvReaderGroupId = g.id; } catch (e) {}
                     }
                     const gid = target._wvReaderGroupId;
-                    let newId: any = tabId;
-                    if (srcWin !== tgtWin) {
-                        newId = null;
-                        try { newId = await this._wvWTMountTab(tgtWin, itemID, { allowDuplicate: true, select: !noFocus, await: true }); } catch (e) {}
-                        // Never destroy the original before the replacement is
-                        // alive (the rule at _wvTabGroupSendTabToWin; survey
-                        // 2026-10-06: a failed mount still closed the source).
-                        if (newId == null || (Zotero as any).Weavero?.plugin !== this) return;
-                        try {
-                            if (srcIsReader) this._wvWTCloseTab(srcWin, tabId);
-                            else { (this as any)._wvBlindAutomationTabClose(tabId); srcWin.Zotero_Tabs.close(tabId); }
-                        } catch (e) {}
+                    if (srcWin === tgtWin) {
+                        if (gid != null) { try { this._wvReaderStampTabGroup(tgtWin, tabId, gid); } catch (e) {} }
+                        return;
                     }
-                    if (gid != null && newId != null) { try { this._wvReaderStampTabGroup(tgtWin, newId, gid); } catch (e) {} }
+                    await this._wvMoveTabIntoReaderGroup(srcWin, tabId, itemID, srcIsReader, tgtWin, gid, noFocus);
                     return;
                 }
                 if (srcWin === tgtWin) {
@@ -2355,6 +2366,47 @@ class _TabGroupsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvMoveTabToTarget err: " + e); }
     }
 
+    /** A tab of another window -> a group of READER window `tgtWin`: mount the
+     *  item there, close the original, then stamp the new tab into `groupId`
+     *  next to the group's other members. */
+    async _wvMoveTabIntoReaderGroup(srcWin: WvMoveWin, tabId: string | number, itemID: number, srcIsReader: boolean, tgtWin: WvMoveWin, groupId: string | number | null, noFocus: boolean) {
+        let newId: string | number | null = null;
+        try { newId = await this._wvWTMountTab(tgtWin, itemID, { allowDuplicate: true, select: !noFocus, await: true }); } catch (e) {}
+        // Never destroy the original before the replacement is alive (the rule
+        // at _wvTabGroupSendTabToWin; survey 2026-10-06: a failed mount still
+        // closed the source).
+        if (newId == null || (Zotero as any).Weavero?.plugin !== this) return;
+        try {
+            if (srcIsReader) this._wvWTCloseTab(srcWin, tabId);
+            else { (this as any)._wvBlindAutomationTabClose(tabId); srcWin.Zotero_Tabs?.close(tabId); }
+        } catch (e) {}
+        if (groupId == null) return;
+        try { this._wvReaderStampTabGroup(tgtWin, newId, groupId); } catch (e) {}
+        try { this._wvTabGroupDeckPlaceNearGroup(tgtWin, itemID, groupId, String(newId)); } catch (e) {}
+    }
+
+    /** Several selected tabs to ONE target (the tab menus' Move Tab), one at a
+     *  time: each move is awaited -- at most 15 s, a reader that never comes up
+     *  does not hold the rest back -- then the next starts 500 ms later, so each
+     *  docshell swap finishes first. Until issue #91 (2026-12-17) the next move
+     *  started after a fixed 500 ms: a move into a reader window stamps and
+     *  places its tab only once that tab's reader is up, and a first tab that
+     *  loaded slowly landed after the second. */
+    _wvMoveTabsInSequence(srcWin: WvMoveWin, ids: Array<string | number>, target: unknown) {
+        let i = 0;
+        const step = () => {
+            if (i >= ids.length || wvLivePlugin() !== this) return;
+            let p: unknown = null;
+            try { p = this._wvMoveTabToTarget(srcWin, ids[i++], target); } catch (e) {}
+            if (i >= ids.length) return;
+            let next = false;
+            const go = () => { if (next) return; next = true; wvTimeout(step, 500); };
+            Promise.resolve(p).then(go, go);
+            wvTimeout(go, 15000);
+        };
+        step();
+    }
+
     /** reader-window tab → a tab GROUP: move it to the group's home main window,
      *  then file the freshly-landed tab into the group (found by diffing the home
      *  window's tab ids against a pre-move snapshot). */
@@ -2427,27 +2479,24 @@ class _TabGroupsMixin {
                 else wi.addEventListener("command", () => { try { onPick({ win: w, isReader: t.isReader, groupId: null }); } catch (e) {} });
                 place(wi);
                 added++;
-                // Groups + "New Group", indented under the window. Main windows list
-                // their existing groups too; reader windows host groups (wvGroupId
-                // stamps) but only offer "New Group" there — moving into an existing
-                // reader-homed group would go through the main-home group path, out
-                // of scope here.
+                // Groups + "New Group", indented under the window, main and reader
+                // windows alike (a reader window's groups were left out until issue
+                // #91, 2026-12-17: _wvMoveTabToTarget sent every group target to a
+                // main window).
                 if (groupsEnabled) {
-                    if (!t.isReader) {
-                        const winGroups = groups.filter((g: any) => this._wvTabGroupHomeWin(g.id) === w);
-                        for (const g of winGroups) {
-                            const gi = doc.createXULElement("menuitem");
-                            gi.classList.add("menuitem-iconic");
-                            if (g.name) wvDataLabel(gi, g.name);
-                            else wvL10n(gi, "weavero-menu-group-unnamed");
-                            gi.setAttribute("style", INDENT);
-                            try { wvMenuImage(gi, this._wvGroupColorDotURI(this._tabGroupColorHex(g.color))); } catch (e) {}
-                            const gid = g.id;
-                            gi.addEventListener("command", () => { try { onPick({ win: w, isReader: false, groupId: gid }); } catch (e) {} });
-                            place(gi);
-                        }
-                    }
                     const isRdr = t.isReader;
+                    const winGroups = groups.filter((g: any) => this._wvTabGroupHomeWin(g.id) === w);
+                    for (const g of winGroups) {
+                        const gi = doc.createXULElement("menuitem");
+                        gi.classList.add("menuitem-iconic");
+                        if (g.name) wvDataLabel(gi, g.name);
+                        else wvL10n(gi, "weavero-menu-group-unnamed");
+                        gi.setAttribute("style", INDENT);
+                        try { wvMenuImage(gi, this._wvGroupColorDotURI(this._tabGroupColorHex(g.color))); } catch (e) {}
+                        const gid = g.id;
+                        gi.addEventListener("command", () => { try { onPick({ win: w, isReader: !!isRdr, groupId: gid }); } catch (e) {} });
+                        place(gi);
+                    }
                     const ng = doc.createXULElement("menuitem");
                     ng.classList.add("menuitem-iconic");
                     wvL10n(ng, "weavero-menu-new-group");
@@ -6833,12 +6882,15 @@ class _TabGroupsMixin {
     _wvWTMultiSelTargets(win: any, tabId: any) { return this._wvTabSelTargets(win, tabId, WV_TABSEL_READER); }
 
 
-    /** Reposition a deck tab right after its group's last OTHER member. */
-    _wvTabGroupDeckPlaceNearGroup(win: any, itemID: any, groupID: any) {
+    /** Reposition a deck tab right after its group's last OTHER member. `tabId`
+     *  names the tab when the window may hold two of the item. */
+    _wvTabGroupDeckPlaceNearGroup(win: any, itemID: any, groupID: any, tabId?: string | number) {
         try {
             const st = win._wvWT;
             if (!st || !st.tabs) return;
-            const idx = st.tabs.findIndex((t: any) => t.itemID === itemID);
+            const idx = (tabId != null)
+                ? st.tabs.findIndex((t: any) => String(t.id) === String(tabId))
+                : st.tabs.findIndex((t: any) => t.itemID === itemID);
             let last = -1;
             for (let i = 0; i < st.tabs.length; i++) {
                 if (i === idx) continue;

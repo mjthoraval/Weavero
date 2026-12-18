@@ -39,7 +39,13 @@ describe("Weavero — stuck-state and tab-loss contracts", () => {
 
     it("moving a tab into a reader window closes the source only after the mount succeeded", () => {
         const s = wvT.src("_wvMoveTabToTarget");
-        assert.include(s, "if (newId == null", "new-group branch");
+        // The new-group branch and a reader window's group share one helper
+        // since issue #91 (2026-12-17).
+        assert.include(s, "_wvMoveTabIntoReaderGroup(", "new-group and group branches go through the helper");
+        const h = wvT.src("_wvMoveTabIntoReaderGroup");
+        const guard = h.indexOf("if (newId == null");
+        assert.isAbove(guard, -1, "the helper's guard");
+        assert.isBelow(guard, h.indexOf("_wvWTCloseTab("), "the guard comes before any close");
         assert.include(s, "if (newRId == null", "loose-move branch");
     });
 

@@ -28,9 +28,13 @@ describe("Weavero — Settings grey-out matches the code's gates", () => {
         return ms;
     };
 
+    // A block marked data-wv-no-grey keeps its data-gated-by for the fold and the search only:
+    // the grey-out skips it (prefs/index.ts bindMasterDisable), so it greys nothing here either
+    // (the reference card's five ticks, which no switch turns off: review of card138, F1).
     const greyedUnder = (cb) => {
         const out = new Set();
         for (let el = cb; el; el = el.parentElement) {
+            if (el.hasAttribute && el.hasAttribute("data-wv-no-grey")) continue;
             for (const g of String(el.getAttribute && el.getAttribute("data-gated-by") || "").split(/\s+/)) if (g) out.add(g);
             const m = el.getAttribute && el.getAttribute("data-master");
             if (m) out.add(m);

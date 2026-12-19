@@ -15,12 +15,12 @@
 //    start holds the Toggle Outline button), the reader outline's look and
 //    its current-section rule (the last heading the reading line, a quarter
 //    of the way down the view, has passed);
-//  - heading links: "Copy Select Link to Heading" gives the heading an `id`
+//  - heading links: "Copy zotero://select Link to Heading" gives the heading an `id`
 //    once (a real, synced edit) and copies
 //    zotero://select/<lib>/items/<noteKey>?wvheading=<id>. Without Weavero,
 //    Zotero selects the note; with it the note also scrolls to the heading
-//    -- the second Weavero-only link exception (MJT, 2026-11-03). "Copy Open
-//    Link to Heading" puts the same id on the note's open link,
+//    -- the second Weavero-only link exception (MJT, 2026-11-03). "Copy
+//    zotero://note Link to Heading" puts the same id on the note's open link,
 //    zotero://note/<u | gid>/<noteKey>/?wvheading=<id>: a note tab at the
 //    heading with Weavero, the note from its top with Better Notes alone,
 //    which ignores the id (MJT, 2026-11-05).

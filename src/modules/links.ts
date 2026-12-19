@@ -22,7 +22,8 @@
 import { wvHtmlEl, wvPopupHost, winOf } from "../lib/dom";
 import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { wvItemsTreeEls, wvMainWins } from "../lib/windows";
-import { wvLinkGlyphUri } from "../lib/link-glyph";
+import { wvLinkGlyphUri, wvLinkGlyphBody, WV_LINK_VIEWBOX } from "../lib/link-glyph";
+import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvParseCollectionLink, wvCollChain, wvCollPathText, wvCollTrashed } from "../lib/coll-link";
 import { WvSectionDesc, WvLkRow, WvBlEnd, wvBlCardFoot, wvBlBodyRegister, wvBlBodyForget, wvBlCardHide, wvBlCardHost, wvBlHtmlToText, wvBlAttOf, wvBlAnnText, wvBlTargetHl, wvBlModelRefAt, wvBlRowOfModelRef } from "./backlinks";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
@@ -46,14 +47,16 @@ const LK_MENU_ID = "wv-links-menu";
 export const WV_LK_ICON_CONTEXT = wvLinkGlyphUri("context-fill", 16, "out");
 const LK_ICON_16_LIGHT = wvLinkGlyphUri("#5a5a5a", 16, "out");
 const LK_ICON_16_DARK = wvLinkGlyphUri("#c8c8c8", 16, "out");
-const LK_ICON_20_LIGHT = wvLinkGlyphUri("#5a5a5a", 20, "out");
-const LK_ICON_20_DARK = wvLinkGlyphUri("#c8c8c8", 20, "out");
+/** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
+ *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
+const LK_SIDE_LIGHT = wvAmberHalfIconUri(20, WV_LINK_VIEWBOX, (p) => wvLinkGlyphBody(p, "out"), "#5a5a5a", WV_AMBER_LIGHT);
+const LK_SIDE_DARK = wvAmberHalfIconUri(20, WV_LINK_VIEWBOX, (p) => wvLinkGlyphBody(p, "out"), "#c8c8c8", WV_AMBER_DARK);
 
 const LK_SECTION: WvSectionDesc = {
     paneID: WV_LK_PANE_ID,
     inst: "_wvLkPaneKey", glob: "_wvLkPaneKey", at: "_wvLkUnregisteredAt", timer: "_wvLkRegisterTimer",
     header: { l10nID: "weavero-links-header", icon: LK_ICON_16_LIGHT, darkIcon: LK_ICON_16_DARK },
-    sidenav: { l10nID: "weavero-links-sidenav", icon: LK_ICON_20_LIGHT, darkIcon: LK_ICON_20_DARK },
+    sidenav: { l10nID: "weavero-links-sidenav", icon: LK_SIDE_LIGHT, darkIcon: LK_SIDE_DARK },
     bodyXHTML: '<html:div class="wv-lk-body"></html:div>',
     hooks: { init: "_wvLkHookInit", destroy: "_wvLkHookDestroy", itemChange: "_wvLkHookItemChange", render: "_wvLkHookRender", asyncRender: "_wvLkHookAsyncRender" },
     enabled: (p) => { try { return !!p._getEnableLinks(); } catch (e) { return false; } },

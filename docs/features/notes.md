@@ -24,4 +24,4 @@ Right-click a `zotero://` link in a note for *Add Citation After Link*: the link
 
 ## Links to notes and headings
 
-Right-click a heading for *Copy Select Link to Heading* (selects the note and goes to the heading; without Weavero it still selects the note) or *Copy Open Link to Heading* (opens the note in a tab and lights the heading up). *Copy Open Link* on a note writes a `zotero://note/…` link, the form other note plugins already use, so it opens with them too. The first link to a heading adds a small id to it, saved with the note and synced.
+Right-click a heading for *Copy zotero://select Link to Heading* (selects the note and goes to the heading; without Weavero it still selects the note) or *Copy zotero://note Link to Heading* (opens the note in a tab and lights the heading up). *Copy As → zotero://note Link* on a note writes a `zotero://note/…` link, the form other note plugins already use, so it opens with them too. The first link to a heading adds a small id to it, saved with the note and synced.

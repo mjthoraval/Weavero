@@ -38,7 +38,7 @@ describe("Weavero — open links to a paper carry the paper's key", function () 
         await wvT.erase(P, N);
     });
 
-    it("Copy Open Link from a paper writes the paper's key; from its file, an annotation or a page, the file's", function () {
+    it("Copy As, zotero://open Link from a paper writes the paper's key; from its file, an annotation or a page, the file's", function () {
         assert.strictEqual(wv._buildOpenLink(P), "zotero://open/" + lib + "/items/" + P.key, "the paper's own key");
         assert.strictEqual(wv._buildOpenLink(A), "zotero://open/" + lib + "/items/" + A.key, "the attachment's key");
         assert.strictEqual(wv._buildOpenLink(X), "zotero://open/" + lib + "/items/" + A.key + "?annotation=" + X.key, "an annotation: its file and itself");

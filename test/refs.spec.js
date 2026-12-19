@@ -1173,7 +1173,9 @@ describe("Weavero — references in your library: the citation popup", function 
             const m = await bibMenu(1);
             // With its EPUB: the open buttons, the citation popup's (MJT 2026-11-26), each
             // named by its tooltip.
-            assert.deepEqual(m.btns, [["tab", "Open in a new tab"], ["split", "Open in split view"], ["window", "Open in a new window"], ["copy-as", "Copy As"]], JSON.stringify(m));
+            // DEC-55 (1.3.8): the library button first, External Viewer after the three (no URL or
+            // DOI on [2]: no View Online).
+            assert.deepEqual(m.btns, [["library", "Show in " + userLibName() + " (this paper's library)"], ["tab", "Open in a new tab"], ["split", "Open in split view"], ["window", "Open in a new window"], ["viewer", "Open in external viewer"], ["copy-as", "Copy As"]], JSON.stringify(m));
             // The tooltips name the file too (MJT 2026-11-20, "Is the text of the tooltip
             // automatically adjusted in that case?").
             await openPopup();
@@ -1788,7 +1790,14 @@ describe("Weavero — references in your library: the citation popup", function 
         const row = menu.querySelector("menugroup.wv-refs-btn-row").getBoundingClientRect();
         const card = menu.querySelector(".wv-refs-card");
         for (const b of btns) {
-            for (const sel of [".menu-text", ".menu-accel"]) {
+            // DEC-55 (1.3.8): the library button ("My Library", "+N ▾") shows its words, at
+            // the line's start; refs-card-buttons.spec.js holds its look.
+            if (actOf(b) === "library" || actOf(b) === "libraries") {
+                assert.ok(String(b.getAttribute("tooltiptext") || "").trim(), label + ": " + actOf(b) + "'s words in its tooltip");
+                continue;
+            }
+            // Copy As reads "Copy As ▾" (DEC-50; refs-card-buttons.spec.js and the Copy As tests hold it).
+            for (const sel of actOf(b) === "copy-as" ? [".menu-accel"] : [".menu-text", ".menu-accel"]) {
                 const t = b.querySelector(":scope > " + sel);
                 if (t) assert.equal(win.getComputedStyle(t).display, "none", label + ": " + actOf(b) + " shows no words");
             }
@@ -1826,11 +1835,13 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.isNull(menu.querySelector("menugroup.wv-refs-cites-row"), "no \"Cited on p.\" line besides");
         assert.deepEqual(Array.from(menu.querySelectorAll(':scope > [data-wv-refs-act="child"], :scope > menugroup.wv-refs-att-row > [data-wv-refs-act="child"]')).map(r => r.getAttribute("data-wv-refs-child")), [String(a1pdf.id), String(a1img.id)], "the PDF's row, then the picture's");
         const btns = btnsOf(menu);
-        assert.deepEqual(btns.map(actOf), ["tab", "split", "window", "copy-as"], "the citation popup's buttons, in its order");
-        assert.deepEqual(btns.map(b => b.localName), ["menuitem", "menuitem", "menuitem", "menu"], "the popup's own entries, Copy As a submenu");
+        // DEC-55 (1.3.8): the library button first, then the open buttons -- External Viewer after
+        // the three ([1] has no URL or DOI: no View Online) -- and Copy As.
+        assert.deepEqual(btns.map(actOf), ["library", "tab", "split", "window", "viewer", "copy-as"], "the card's line, in its order");
+        assert.deepEqual(btns.map(b => b.localName), ["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menu"], "the popup's own entries, Copy As a submenu");
         const L = new (win.Localization)(["weavero.ftl"], true);
         const titleOf = (id) => { const m = L.formatMessagesSync([id])[0]; return ((m && m.attributes) || []).find(x => x.name === "title").value; };
-        for (const b of btns.slice(0, 3)) {
+        for (const b of btns.filter(x => ["tab", "split", "window"].includes(actOf(x)))) {
             assert.ok(b.classList.contains("menuitem-iconic") && /^data:image\/svg\+xml,/.test(String(b.getAttribute("image"))), actOf(b) + ": the popup button's drawing");
             assert.equal(b.getAttribute("tooltiptext"), titleOf("weavero-refs-act-" + actOf(b)), actOf(b) + ": the popup button's words");
         }
@@ -1850,13 +1861,14 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.notMatch(splitImg, /stroke="(?!context-fill|none)/, "Split View: every line in the icon's colour");
         // Copy As set apart from the buttons that open: a gap, larger than theirs.
         const gapBefore = (i) => btns[i].getBoundingClientRect().left - btns[i - 1].getBoundingClientRect().right;
-        assert.isAtLeast(gapBefore(3) - gapBefore(1), 6, "Copy As apart from the three open buttons (" + gapBefore(3) + " / " + gapBefore(1) + " px)");
-        assert.isNull(menu.querySelector('[data-wv-refs-act="library"]'), "no Show in Library entry: the card's library name shows the item, as in the popup");
-        assert.ok(menu.querySelector('.wv-refs-card .wv-refs-card-libname[data-wv-refs-copy="' + a1.id + '"]'), "the card's library name acts");
+        const ci = btns.length - 1, ti = btns.findIndex(x => actOf(x) === "split");
+        assert.isAtLeast(gapBefore(ci) - gapBefore(ti), 6, "Copy As apart from the open buttons (" + gapBefore(ci) + " / " + gapBefore(ti) + " px)");
+        assert.isNull(menu.querySelector(".wv-refs-card .wv-refs-card-lib"), "DEC-55: no library line in the menu's card");
+        assert.ok(menu.querySelector('menugroup.wv-refs-btn-row > menuitem[data-wv-refs-act="library"][data-wv-refs-copy="' + a1.id + '"]'), "the library button shows the copy");
         rowGeometry(menu, "the row");
         // Copy As, the items list's copies (MJT 2026-11-20, "I would like to get a Copy As,
-        // same as in the items list"): Select Link copies what Copy Link did.
-        const copyAs = btns[3];
+        // same as in the items list"): zotero://select Link copies what Copy Link did.
+        const copyAs = btns[btns.length - 1];
         // Its words set directly: a data-l10n-id would have Fluent strip its tooltip (2026-11-27).
         assert.equal(copyAs.getAttribute("data-wv-refs-act"), "copy-as");
         assert.equal(copyAs.getAttribute("label"), "Copy As", "its words");
@@ -1915,7 +1927,7 @@ describe("Weavero — references in your library: the citation popup", function 
             await wvT.waitFor(() => copied.length > 0, 3000, 20);
         }
         finally { U.copyTextToClipboard = orig; }
-        assert.deepEqual(copied, [wv._buildSelectLink(a1)], "Select Link: the cited item's zotero://select link");
+        assert.deepEqual(copied, [wv._buildSelectLink(a1)], "zotero://select Link: the cited item's zotero://select link");
         menu.hidePopup();
         await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50);
     });
@@ -2071,7 +2083,7 @@ describe("Weavero — references in your library: the citation popup", function 
             await wvT.sleep(300);
         }
         await withActsRecorded(async (calls) => {
-            for (const want of ["tab", "split", "window"]) {
+            for (const want of ["tab", "split", "window", "viewer"]) {
                 const menu = await openMarkMenu(0);
                 const c = btnsOf(menu).find(x => actOf(x) === want);
                 pointer(c, ["mousemove", "mousedown", "mouseup", "click"]);
@@ -2081,8 +2093,9 @@ describe("Weavero — references in your library: the citation popup", function 
                 assert.deepEqual(calls.splice(0), [[want, a1pdf.id]], want + ": its own command, on [1]'s PDF");
             }
             const menu = await openMarkMenu(0);
-            pointer(menu.querySelector(".wv-refs-card .wv-refs-card-libname[data-wv-refs-copy]"), ["click"]);
-            assert.ok(await menuGone(), "the library name closes the menu");
+            // DEC-55 (1.3.8): the library button at the line's start, where the card's library name was.
+            pointer(btnsOf(menu).find(x => actOf(x) === "library"), ["mousemove", "mousedown", "mouseup", "click"]);
+            assert.ok(await menuGone(), "the library button closes the menu");
             assert.ok(await wvT.waitFor(() => calls.length, 3000, 20), "and shows the item");
             assert.deepEqual(calls.splice(0), [["library", a1.id]], "Show in Library, on [1]");
         });
@@ -2095,16 +2108,17 @@ describe("Weavero — references in your library: the citation popup", function 
             let menu = await openMarkMenu(0);
             const seen = [];
             const press = async (k) => { key(k); seen.push(k.replace("Arrow", "") + ":" + await settled(menu)); };
-            for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"]) await press(k);
+            for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"]) await press(k);
             for (const k of ["ArrowUp", "ArrowUp"]) await press(k);
             // The picture's caption ("Attachment") under the buttons is passed: not an entry
             // (activeIn would name it "menucaption").
             // After the buttons, the column of places beside the card (plan row AC): the card's
             // half first, then the column, in reading order.
-            assert.deepEqual(seen.splice(0), ["Down:tab", "Down:split", "Down:window", "Down:copy-as", "Down:cited-at", "Up:copy-as", "Up:window"],
+            // DEC-55 (1.3.8): the line starts with the library button and has External Viewer.
+            assert.deepEqual(seen.splice(0), ["Down:library", "Down:tab", "Down:split", "Down:window", "Down:viewer", "Down:copy-as", "Down:cited-at", "Up:copy-as", "Up:viewer"],
                 "Up and Down: the buttons in order, then the column's first place, and back");
-            for (const k of ["ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) await press(k);
-            assert.deepEqual(seen.splice(0), ["Left:split", "Left:tab", "Left:tab", "Right:split", "Right:window", "Right:copy-as", "Left:window", "Left:split", "Left:tab"],
+            for (const k of ["ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) await press(k);
+            assert.deepEqual(seen.splice(0), ["Left:window", "Left:split", "Left:tab", "Left:library", "Left:library", "Right:tab", "Right:split", "Right:window", "Right:viewer", "Right:copy-as", "Left:viewer", "Left:window", "Left:split", "Left:tab"],
                 "Left and Right: along the row, nothing past its start");
             assert.equal(calls.length, 0, "no command while moving");
             key("Enter");
@@ -2120,7 +2134,7 @@ describe("Weavero — references in your library: the citation popup", function 
             // Copy As by keyboard (DEC-23): Enter on it drops its menu, the card's menu stays; Escape
             // closes its menu only. (Down stays the card menu's own step, asserted above.)
             menu = await openMarkMenu(0);
-            for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"]) await press(k);
+            for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"]) await press(k);
             assert.equal(seen.splice(0).pop(), "Down:copy-as", "on Copy As");
             const ca = btnsOf(menu).find(x => actOf(x) === "copy-as");
             const sub = ca.querySelector("menupopup");
@@ -2138,17 +2152,21 @@ describe("Weavero — references in your library: the citation popup", function 
         });
     });
 
-    it("a reference in two libraries ([4]): the card names both, each name shows its copy; the same buttons, no submenu over them", async function () {
+    // DEC-55 (1.3.8, MJT 2026-12-17 13:26): the library button names the citing paper's library
+    // (My Library holds a copy), "+1 ▾" lists both; refs-card-buttons.spec.js holds the details.
+    it("a reference in two libraries ([4]): the library button names My Library and shows its copy, \"+1 ▾\" lists both; the same open buttons", async function () {
         await withActsRecorded(async (calls) => {
             const menu = await openMarkMenu(3);
-            assert.deepEqual(btnsOf(menu).map(actOf), ["tab", "split", "window", "copy-as"], "the same buttons");
-            assert.isNull(menu.querySelector('menu[data-wv-refs-act="library"]'), "no Show in Library submenu");
-            const names = Array.from(menu.querySelectorAll(".wv-refs-card .wv-refs-card-libname[data-wv-refs-copy]"));
-            assert.deepEqual(names.map(n => n.getAttribute("data-wv-refs-copy")), [String(a4g.id), String(a4u.id)], "both libraries in the card, the open copy's first");
-            assert.isNull(menu.querySelector(".wv-refs-card-libtoggle"), "two libraries: both named, no Other Libraries button");
+            assert.deepEqual(btnsOf(menu).map(actOf), ["library", "libraries", "tab", "split", "window", "viewer", "copy-as"], "the library button and +N, then the same buttons");
+            assert.isNull(menu.querySelector(".wv-refs-card .wv-refs-card-lib"), "no library line in the menu's card");
+            const lib = btnsOf(menu)[0];
+            assert.equal(lib.getAttribute("data-wv-refs-copy"), String(a4u.id), "the citing paper's library first: My Library's copy");
+            const more = btnsOf(menu)[1];
+            const entries = Array.from(more.querySelectorAll(':scope > menupopup > menuitem[data-wv-refs-copy]')).map(n => n.getAttribute("data-wv-refs-copy"));
+            assert.sameMembers(entries, [String(a4g.id), String(a4u.id)], "+1 lists both libraries");
             rowGeometry(menu, "two libraries");
-            pointer(names[1], ["click"]);
-            assert.ok(await menuGone(), "a library's name closes the menu");
+            pointer(lib, ["mousemove", "mousedown", "mouseup", "click"]);
+            assert.ok(await menuGone(), "the library button closes the menu");
             assert.ok(await wvT.waitFor(() => calls.length, 3000, 20), "and shows its copy");
             assert.deepEqual(calls.splice(0), [["library", a4u.id]], "My Library's copy");
         });
@@ -2224,7 +2242,7 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.ok(await menuGone());
         await wvT.withPref("weavero.enableSplitView", false, async () => {
             menu = await openMarkMenu(0);
-            assert.deepEqual(btnsOf(menu).map(actOf), ["tab", "window", "copy-as"], "no Split View");
+            assert.deepEqual(btnsOf(menu).map(actOf), ["library", "tab", "window", "viewer", "copy-as"], "no Split View");
             rowGeometry(menu, "without Split View");
             menu.hidePopup();
             assert.ok(await menuGone());
@@ -2238,10 +2256,12 @@ describe("Weavero — references in your library: the citation popup", function 
         try {
             assert.equal(win.getComputedStyle(menu).direction, "rtl", "fixture: the menu right to left");
             const R = rowGeometry(menu, "right to left", true);
-            assert.isAbove(R[0].left, R[1].left, "New Tab on the right, Split View on its left");
+            const ix = (a) => btnsOf(menu).findIndex(x => actOf(x) === a);
+            assert.isAbove(R[ix("tab")].left, R[ix("split")].left, "New Tab on the right, Split View on its left");
+            assert.isAbove(R[ix("library")].left, R[ix("tab")].left, "the library button at the start: the right");
             const seen = [];
             for (const k of ["ArrowDown", "ArrowLeft", "ArrowLeft", "ArrowRight"]) { key(k); seen.push(k.replace("Arrow", "") + ":" + await settled(menu)); }
-            assert.deepEqual(seen, ["Down:tab", "Left:split", "Left:window", "Right:split"], "Left goes to the button on the left");
+            assert.deepEqual(seen, ["Down:library", "Left:tab", "Left:split", "Right:tab"], "Left goes to the button on the left");
         }
         finally {
             try { menu.hidePopup(); } catch (e) {}
@@ -2266,7 +2286,7 @@ describe("Weavero — references in your library: the citation popup", function 
             key("ArrowDown");
             await settled(menu);
             key("ArrowRight");
-            assert.equal(await settled(menu), "split", "Right acts on the menu that is up");
+            assert.equal(await settled(menu), "tab", "Right acts on the menu that is up (DEC-55: Down lands on the library button)");
         }
         finally {
             // Never left up for the next test, which would take it for its own.
@@ -2727,7 +2747,7 @@ describe("Weavero — references in your library: the citation popup", function 
                 const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
                 assert.ok(m, "the ⋯ menu");
                 assert.notOk(m.querySelector('[data-wv-refs-act="split"]'), "no Open PDF in Split View there");
-                assert.deepEqual(btnsOf(m).map(actOf), ["tab", "window", "copy-as"], "the buttons without Split View");
+                assert.deepEqual(btnsOf(m).map(actOf), ["library", "tab", "window", "viewer", "copy-as"], "the buttons without Split View");
                 m.hidePopup();
                 // The close FINISHED before the next ⋯ click: macOS fades a menu out (~0.3 s) and it
                 // keeps its id until its popuphidden (refsMenuIdle); a click inside the fade replaced
@@ -2740,7 +2760,7 @@ describe("Weavero — references in your library: the citation popup", function 
             libRows()[0].querySelector('.wv-refs-btn[data-wv-refs-act="more"]').dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
             const m2 = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
             assert.ok(m2 && m2.querySelector('[data-wv-refs-act="split"]'), "the ⋯ menu offers Open PDF in Split View");
-            assert.deepEqual(btnsOf(m2).map(actOf), ["tab", "split", "window", "copy-as"], "the library pane's ⋯: the buttons");
+            assert.deepEqual(btnsOf(m2).map(actOf), ["library", "tab", "split", "window", "viewer", "copy-as"], "the library pane's ⋯: the buttons");
             m2.hidePopup();
             assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 5000, 20), "the second ⋯ menu closed (state " + (win.document.getElementById("wv-refs-menu") || {}).state + ")");
             pressAt(0);
@@ -2864,8 +2884,9 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.approximately(r.top, d.top + 0.3 * (d.bottom - d.top), 0.75, label + ": and 30 % down");
         }
     }
-    /** Open the reference-list mark k's menu: its buttons as [act, tooltip], and the card's
-     *  library names as [copy id, name, tooltip] -- the copy the buttons open first. */
+    /** Open the reference-list mark k's menu: its buttons as [act, tooltip], its library
+     *  button as [copy id, label, tooltip] (DEC-55: the card has no library line in the menu),
+     *  and the entries of its "+N" menu as [copy id, name, tooltip] (none with one library). */
     async function bibMenu(k) {
         const m = bibMarkOf(k);
         assert.ok(m, "a mark beside entry " + k);
@@ -2875,7 +2896,9 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.ok(menu, "the menu");
         const out = {
             btns: Array.from(menu.querySelectorAll("menugroup.wv-refs-btn-row > *")).map(i => [i.getAttribute("data-wv-refs-act"), plain(i.getAttribute("tooltiptext"))]),
-            libs: Array.from(menu.querySelectorAll(".wv-refs-card .wv-refs-card-libname")).map(n => [n.getAttribute("data-wv-refs-copy"), plain(n.textContent), plain(n.getAttribute("title") || "")]),
+            lib: Array.from(menu.querySelectorAll('menugroup.wv-refs-btn-row > menuitem[data-wv-refs-act="library"]')).map(n => [n.getAttribute("data-wv-refs-copy"), plain(n.getAttribute("label")), plain(n.getAttribute("tooltiptext") || "")])[0] || null,
+            more: Array.from(menu.querySelectorAll('menugroup.wv-refs-btn-row > menu[data-wv-refs-act="libraries"] menuitem[data-wv-refs-act="library"]')).map(n => [n.getAttribute("data-wv-refs-copy"), plain(n.getAttribute("label")), plain(n.getAttribute("tooltiptext") || "")]),
+            cardLib: !!menu.querySelector(".wv-refs-card .wv-refs-card-lib"),
         };
         menu.hidePopup();
         await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50);
@@ -2925,14 +2948,17 @@ describe("Weavero — references in your library: the citation popup", function 
             // [4]'s best copy is the group's (with a PDF), a copy is here too:
             // no badge, and the menu names where the copy it opens is.
             const m4 = await bibMenu(3);
-            assert.deepEqual(m4.btns.map(x => x[0]), ["tab", "split", "window", "copy-as"], JSON.stringify(m4));
-            // The card names both libraries, the copy the buttons open first; each name shows
-            // its own copy (Show in Library, MJT 2026-11-26).
-            assert.deepEqual(m4.libs.map(x => [x[0], x[1]]), [[String(a4g.id), "wv-refs-group"], [String(a4u.id), userLibName()]], "its libraries, the open copy's first");
-            assert.equal(m4.libs[0][2], "Show in wv-refs-group", "a name says what a click does");
+            assert.deepEqual(m4.btns.map(x => x[0]), ["library", "libraries", "tab", "split", "window", "viewer", "copy-as"], JSON.stringify(m4));
+            assert.isFalse(m4.cardLib, "DEC-55: no library line in the menu's card");
+            // The library button names the citing paper's library, which holds a copy; "+1"
+            // lists both, each entry showing its own copy (Show in Library, MJT 2026-11-26).
+            assert.deepEqual(m4.lib, [String(a4u.id), userLibName(), "Show in " + userLibName() + " (this paper's library)"], "the citing paper's library first");
+            assert.sameDeepMembers(m4.more.map(x => [x[0], x[1]]), [[String(a4g.id), "wv-refs-group"], [String(a4u.id), userLibName()]], "its libraries, each with its own copy");
+            assert.include(m4.more.map(x => x[2]), "Show in wv-refs-group", "a name says what a click does");
             const m1 = await bibMenu(0);
-            assert.deepEqual(m1.btns.slice(0, 3).map(x => x[1]), ["Open in a new tab", "Open in split view", "Open in a new window"], "a copy in this library: the plain buttons");
-            assert.deepEqual(m1.libs.map(x => x[1]), [userLibName()], "and its one library in the card");
+            assert.deepEqual(m1.btns.slice(1, 4).map(x => x[1]), ["Open in a new tab", "Open in split view", "Open in a new window"], "a copy in this library: the plain buttons");
+            assert.deepEqual(m1.lib.slice(1), [userLibName(), "Show in " + userLibName() + " (this paper's library)"], "and its one library on the library button");
+            assert.deepEqual(m1.more, [], "no +N with one library");
             // The References section.
             await showSection();
             assert.ok(await wvT.waitFor(() => secMarkOf(2) && secMarkOf(2).getAttribute("data-wv-refs-kind") === "nopdf", 8000, 100), "the section's [3] marked");
@@ -2992,8 +3018,9 @@ describe("Weavero — references in your library: the citation popup", function 
                 await badgesClearOfText("from the group");
                 const m1 = await bibMenu(0);
                 // One library holds [1]: the card names it, and the name shows it there.
-                assert.equal(m1.btns[0][1], "Open in a new tab", JSON.stringify(m1));
-                assert.deepEqual(m1.libs.map(x => [x[1], x[2]]), [[ML, "Show in " + ML]]);
+                assert.equal(m1.btns[1][1], "Open in a new tab", JSON.stringify(m1));
+                assert.deepEqual(m1.lib.slice(1), [ML, "Show in " + ML], "the library button: away from the citing paper's group");
+                assert.deepEqual(m1.more, [], "no +N with one library");
                 // The References section.
                 await showSection();
                 assert.ok(await wvT.waitFor(() => secRows().length === 4 && secMarkOf(2) && secMarkOf(2).getAttribute("data-wv-refs-kind") === "nopdf", 10000, 100), "its section's rows");
@@ -3174,8 +3201,8 @@ describe("Weavero — references in your library: the citation popup", function 
         rclick(rowOf(0).querySelector(".wv-refs-sec-text"));
         const m0 = await menuNow();
         assert.ok(m0 && m0.querySelector('.wv-refs-card[data-wv-refs-card="' + a1.id + '"]'), "[1]: the ⋯ menu, its card first");
-        assert.ok(m0.querySelector('.wv-refs-card .wv-refs-card-libname[role="button"]'), "its library's name shows it there");
-        assert.deepEqual(btnsOf(m0).map(actOf), ["tab", "split", "window", "copy-as"], "a References row's right-click: the buttons");
+        assert.ok(m0.querySelector('menugroup.wv-refs-btn-row > menuitem[data-wv-refs-act="library"][data-wv-refs-copy="' + a1.id + '"]'), "its library button shows it there (DEC-55)");
+        assert.deepEqual(btnsOf(m0).map(actOf), ["library", "tab", "split", "window", "viewer", "copy-as"], "a References row's right-click: the buttons");
         m0.hidePopup();
         await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50);
     });
@@ -3441,11 +3468,13 @@ describe("Weavero — references in your library: the citation popup", function 
             const ti = typeIcon.getBoundingClientRect(), tx = card.querySelector(".wv-refs-card-reftext").getBoundingClientRect();
             assert.ok(ti.width > 15 && ti.right <= tx.left, "16 px, before the work (" + ti.left + ".." + ti.right + ", text at " + tx.left + ")");
             assert.ok(ti.top >= tx.top - 1 && ti.top < tx.top + 6, "on its first line (" + ti.top + " / " + tx.top + ")");
-            const lib = card.querySelector(".wv-refs-card-lib");
-            assert.equal(plain(lib.textContent), "In " + userLibName(), "the library");
-            const nm = lib.querySelectorAll(":scope > .wv-refs-card-libname");
-            assert.equal(nm.length, 1, "the name in its own piece");
-            assert.equal(nm[0].querySelector(":scope > .wv-refs-libbadge").getAttribute("data-wv-lib"), "user", "after My Library's icon");
+            // DEC-55: where it is, on the library button of the button line, not a line of the card.
+            assert.isNull(card.querySelector(".wv-refs-card-lib"), "no library line in the menu's card");
+            const libBtn = menu.querySelector('menugroup.wv-refs-btn-row > menuitem[data-wv-refs-act="library"]');
+            assert.ok(libBtn, "the library button");
+            assert.equal(plain(libBtn.getAttribute("label")), userLibName(), "the library");
+            assert.equal(libBtn.getAttribute("data-wv-refs-lib"), String(Zotero.Libraries.userLibraryID), "My Library");
+            assert.isNull(menu.querySelector('menugroup.wv-refs-btn-row > menu[data-wv-refs-act="libraries"]'), "one library: no +N");
             assert.equal(seen.db, 0, "no database query to build it");
             assert.equal(seen.net, 0, "no request");
             // The abstract: four lines, More where it is cut, Less to fold it back.
@@ -3463,11 +3492,8 @@ describe("Weavero — references in your library: the citation popup", function 
             more.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
             assert.approximately(abs.getBoundingClientRect().height, h0, 1, "Less folds it back");
             // Theme: Zotero's own variable for the lesser lines.
-            const probe = win.document.createElementNS("http://www.w3.org/1999/xhtml", "span");
-            probe.style.color = "var(--fill-secondary)";
-            card.appendChild(probe);
-            assert.equal(win.getComputedStyle(card.querySelector(".wv-refs-card-lib")).color, win.getComputedStyle(probe).color, "--fill-secondary");
-            probe.remove();
+            // (The library line that showed it is gone from the menu's card: DEC-55; the
+            // citation popup's page card keeps it, checked in the hover-card test below.)
         }
         finally { await closeMenu(menu); }
     });
@@ -3503,7 +3529,12 @@ describe("Weavero — references in your library: the citation popup", function 
         try {
             assert.equal(m3.card.getAttribute("data-wv-refs-card"), String(a4g.id));
             // The copy shown first, then every other library holding one (MJT 2026-11-20).
-            assert.equal(plain(m3.card.querySelector(".wv-refs-card-lib").textContent), "In wv-refs-group and " + userLibName(), "the libraries holding a copy");
+            // DEC-55: the library button names the citing paper's library (it holds a copy), "+1" the rest.
+            const lb3 = m3.menu.querySelector('menugroup.wv-refs-btn-row > menuitem[data-wv-refs-act="library"]');
+            assert.equal(lb3 && plain(lb3.getAttribute("label")), userLibName(), "the citing paper's library first");
+            const more3 = m3.menu.querySelector('menugroup.wv-refs-btn-row > menu[data-wv-refs-act="libraries"]');
+            assert.equal(more3 && plain(more3.getAttribute("label")), "+1", "one other library");
+            assert.sameMembers(Array.from(more3.querySelectorAll('menuitem[data-wv-refs-act="library"]')).map(n => plain(n.getAttribute("label"))), ["wv-refs-group", userLibName()], "the libraries holding a copy");
             await wvT.sleep(300);
             assert.ok(m3.card.querySelector(".wv-refs-card-more").hidden, "a short abstract: no More");
             assert.notOk(m3.card.querySelector(".wv-refs-card-ga"), "no picture");

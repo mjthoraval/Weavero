@@ -19,6 +19,9 @@ export function wvBuildKind(version) {
 }
 
 export function wvUpdateUrl(version, repo = "mjthoraval/Weavero") {
-    const file = wvBuildKind(version) === "test" ? "update-dev.json" : "update.json";
+    // A release candidate (-rc.N) follows update.json, so Zotero updates it to the release by itself
+    // (MJT 2026-12-18); its kind stays "test".
+    const rc = /^\d+(\.\d+)*-rc\.\d+$/.test(String(version || ""));
+    const file = wvBuildKind(version) === "test" && !rc ? "update-dev.json" : "update.json";
     return "https://github.com/" + repo + "/releases/download/release/" + file;
 }

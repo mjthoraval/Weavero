@@ -199,6 +199,14 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       with the arrow keys → the highlight is still visible over the mark.
       *Why:* the menu's real keyboard highlight (`_moz-menuactive`) against
       `--fill-quarternary`.
+- [ ] The card's two drop-down menus. Open the card of a reference held by
+      several libraries, click **+1 ▾** → its menu drops; click the abstract →
+      the menu closes, the card stays; the same on the title, and on the
+      abstract's scrollbar once **More** has opened it. Click **+1 ▾** again,
+      then **Copy As ▾** → the first menu closes, the second opens; Escape →
+      only the menu closes. A click outside the card closes both.
+      *Code:* `src/modules/refs.ts` `refsCopyAsMenuButton`. *Why:* Gecko
+      itself rolls up menus on a real press, by rules a dispatched one skips.
 - [ ] **macOS** (issue #88). In a reader tab, click a row's ⋯ in the item
       pane's References section → the card; click Copy As → its menu drops;
       move over Citation, Bibliography... → each entry highlights, nothing

@@ -1010,7 +1010,7 @@ describe("Weavero — Cited by", function () {
             assert.ok(m, "the menu");
             assert.ok(m.querySelector(".wv-refs-card[data-wv-refs-card='" + P1.id + "']"), "P1's card");
             const btns = Array.from(m.querySelectorAll(":scope > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
-            assert.deepEqual(btns, ["tab", "split", "window", "copy-as"], "the buttons");
+            assert.deepEqual(btns, ["library", "tab", "split", "window", "viewer", "copy-as"], "the buttons (DEC-55: the library button first)");
             m.hidePopup();
             assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50), "closed");
         }

@@ -7690,7 +7690,7 @@ class _TabsMixin {
     }
 
     /** Register the Pin/Unpin entry via Zotero's MenuManager plugin API
-     *  (`target: "main/tab"`) — same mechanism the Copy Select/Open Link
+     *  (`target: "main/tab"`) — same mechanism the Copy As
      *  entries use. Appending to the popup AFTER Zotero's _openMenu opens
      *  it doesn't show the new items (the popup is already shown by
      *  popup.openPopupAtScreen), so MenuManager — which is invoked by

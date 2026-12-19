@@ -512,11 +512,37 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
             W._highlightedPosition = null;
             // A mouse press reaches the view as `mousedown` (its pointerdown is ignored for a
             // mouse), the release as `pointerup`.
-            const el = idoc.elementFromPoint(x, y) || idoc.body;
-            el.dispatchEvent(new iw.MouseEvent("mousedown", Cu.cloneInto({ clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: 1 }, iw)));
-            await wvT.sleep(50);
-            el.dispatchEvent(new iw.PointerEvent("pointerup", Cu.cloneInto({ clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: 0, pointerType: "mouse", isPrimary: true, pointerId: 1 }, iw)));
-            assert.ok(await wvT.waitFor(() => !!W._highlightedPosition, 5000, 50), "the click navigated and Zotero marked where");
+            // The view acts on the release only when the overlay under it is the one under the
+            // press, both read from page 1 as it is at the release (pdf-view.js _handlePointerUp).
+            // A recompose of page 1 between the two (Zotero's page back in the slot, see above)
+            // leaves no added citation under either, so no navigation: red 3 times in full shards
+            // (dl128m, gh7980m1, r138rc8c; 2 % of runs), never alone. Such a click is not the
+            // user's case (the page they click is the page drawn): plant the page again and click
+            // again, said in the trace; a release that met the planted page and still did not
+            // navigate fails with what the view recorded at the press.
+            const press = () => {
+                const el = idoc.elementFromPoint(x, y) || idoc.body;
+                el.dispatchEvent(new iw.MouseEvent("mousedown", Cu.cloneInto({ clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: 1 }, iw)));
+                return el;
+            };
+            const release = (el) => el.dispatchEvent(new iw.PointerEvent("pointerup", Cu.cloneInto({ clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: 0, pointerType: "mouse", isPrimary: true, pointerId: 1 }, iw)));
+            let clicks = "";
+            for (let n = 1; ; n++) {
+                const el = press();
+                const atPress = { planted: pages[0] === out, pdp: !!W.pointerDownPosition, action: W.action && W.action.type };
+                await wvT.sleep(50);
+                const atUp = pages[0] === out;
+                release(el);
+                const ok = await wvT.waitFor(() => !!W._highlightedPosition, 5000, 50);
+                clicks += " click " + n + ": " + JSON.stringify({ atPress, plantedAtRelease: atUp, planted: pages[0] === out, marked: !!ok });
+                if (ok) break;
+                if (n < 3 && (!atPress.planted || !atUp)) {
+                    wvT.trace("[cite-find 8b] page 1 replaced between press and release:" + clicks + ": planted again");
+                    pages[0] = out;
+                    continue;
+                }
+                assert.fail("the click navigated and Zotero marked where:" + clicks);
+            }
             const hp = JSON.parse(JSON.stringify(W._highlightedPosition));
             assert.strictEqual(Number(hp.pageIndex), posOf(NUM[0]).pageIndex, "entry [1]'s page");
             assert.deepEqual(hp.rects[0].map((v) => Math.round(Number(v))), posOf(NUM[0]).rects[0].map(Math.round), "entry [1]'s box");

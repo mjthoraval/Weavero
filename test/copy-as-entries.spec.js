@@ -73,7 +73,7 @@ describe("Weavero — Copy As: one entry list for the main window's and the read
         wv._wvBuildCopyAsSubmenu(doc, sub, () => targets);
         const got = [...sub.children].map(c => c.localName === "menuseparator" ? "-" : c.getAttribute("label"));
         assert.deepEqual(got, expectedLabels([att]), "the entries the predicates allow, in order");
-        assert.include(got, "Citation"); assert.include(got, "Citation Key"); assert.include(got, "Select Link");
+        assert.include(got, "Citation"); assert.include(got, "Citation Key"); assert.include(got, "zotero://select Link");
         assert.strictEqual(got.indexOf("-"), 3, "the separator after the cite entries");
         const byKey = (k) => [...sub.children].find(c => c.getAttribute("data-wv-key") === k);
         const calls = [];
@@ -82,11 +82,34 @@ describe("Weavero — Copy As: one entry list for the main window's and the read
             assert.deepEqual(calls[0], ["cite", [parent.id], true], "Citation cites the attachment's parent");
             targets = [note];
             byKey("selectLink").dispatchEvent(new win.Event("command", { bubbles: true }));
-            assert.deepEqual(calls[1], ["select", [note.id]], "the targets are re-read at command time; Select Link takes the items themselves");
+            assert.deepEqual(calls[1], ["select", [note.id]], "the targets are re-read at command time; zotero://select Link takes the items themselves");
         });
         const sub2 = /** @type {any} */ (doc.createXULElement("menupopup"));
         wv._wvBuildCopyAsSubmenu(doc, sub2, () => []);
         assert.strictEqual(sub2.children.length, 0, "nothing for no items");
+    });
+
+    // The labels say what is copied (issue #93): a note's link is
+    // zotero://note/..., every other open link zotero://open/...
+    it("the open link's label names the link it copies: zotero://note for notes, zotero://open otherwise", () => {
+        const str = Zotero.Weavero.lib.wvStr;
+        const label = (id, items) => str(id, { target: wv._wvOpenLinkTarget(items) });
+        const entry = wv._wvCopyAsEntries().find(e => e.key === "openLink");
+        const l = entry.l10n(wv, [note]);
+        assert.strictEqual(str(l.id, l.args), "zotero://note Link", "Copy As on a note");
+        assert.match(wv._buildOpenLink(note), /^zotero:\/\/note\//, "which is what it copies");
+        assert.strictEqual(label("weavero-menu-related-copy-open-link", [note]), "Copy zotero://note Link");
+        assert.strictEqual(label("weavero-menu-copy-as-open-links-separate", [note, standalone]), "zotero://note Links (Separate Links per Item)", "notes only");
+        // The parent has no file: its open link is given here.
+        const orig = wv._buildOpenLink;
+        withStubs({ _buildOpenLink: (it) => (it === parent ? "zotero://open/library/items/" + it.key : orig.call(wv, it)), _isExternalOpenTarget: () => false }, () => {
+            assert.strictEqual(label("weavero-menu-copy-as-open-link", [parent]), "zotero://open Link", "a paper");
+            assert.strictEqual(label("weavero-menu-related-copy-open-link", [parent]), "Copy zotero://open Link");
+            assert.strictEqual(label("weavero-menu-copy-as-open-links-separate", [note, parent]), "zotero://open Links (Separate Links per Item)", "a mixed selection");
+        });
+        withStubs({ _buildOpenLink: () => "zotero://open/library/items/ABCD2345", _isExternalOpenTarget: () => true }, () => {
+            assert.strictEqual(label("weavero-menu-copy-as-open-link", [parent]), "zotero://open Link (external app)");
+        });
     });
 
     it("the MenuManager adapter: one child per entry, label and visibility from the same predicates in onShowing, commands on the resolved set", () => {

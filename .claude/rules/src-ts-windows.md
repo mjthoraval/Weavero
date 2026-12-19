@@ -186,6 +186,18 @@ paths:
   toggles) acts in EVERY main window and voids every view's memo
   (`_wvApplyMemoInvalidate`): the signature does not name it, and a library
   tab off screen would skip its next apply onto the old rows (2026-11-11).
+- ROW NUMBERS on a filtered list are of two kinds: the tree's selection, focus and
+  `getRow` count the rows SHOWN, `_rowMap` and `_rows` the whole list. Zotero code
+  that takes a number from one and uses it in the other picks another item
+  (selectItems: Show in Library landed on a neighbour, 14 of 39 asked, until
+  1.3.8): give it a translated `_rowMap` for its synchronous part
+  (`_wvSelectThroughFilter`) or run it raw (`runQueued`). Compare item ids, never
+  numbers (2026-12-18, guard filter-select-item.spec.js).
+- The ids INSIDE an item pane (`zotero-item-pane-message-box`, `batch-edit-prompt`)
+  are the same in every library tab, unlike the pane's own: `getElementById` finds
+  the first tab's. Look inside the pane (`pane.querySelector`), and wire every
+  pane (`wvViewEls`), each reading its own `itemsView` (the count boxes piled up in
+  the first tab's pane until 1.3.8; 2026-12-18, guard item-count-tabs.spec.js).
 - Zotero 10.0 and later switch collections through the PLURAL
   `itemsView.changeCollectionTreeRows` (the pane calls it; the singular only
   forwards to it): a wrap on the singular never runs there. Wrap the method

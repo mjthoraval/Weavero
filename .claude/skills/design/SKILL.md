@@ -103,6 +103,19 @@ the plan's report and the hand-over.
      in the reader page). A bookmark ENTRY's icon (a page, a position, a text) stays one
      colour. *Why: MJT 2026-12-06, "a Weavero style icon ... the bottom half in the same color
      as the bottom half of the funnel", on every Bookmarks icon.*
+   - Every item-pane section Weavero adds -- References, Cited by, Item Links, Backlinks, Why
+     relevant, Graphical Abstract -- has a side-navigation icon with its lower half amber: the
+     section's own glyph drawn twice by `wvAmberHalfIconUri` (`src/modules/constants.ts`), cut at
+     the middle of its 24-unit grid (y 12: a whole pixel at 20 px), the upper half in the
+     sidenav's ink (#5a5a5a light, #c8c8c8 dark), the lower in `WV_AMBER_LIGHT` on the light icon
+     and `WV_AMBER_DARK` on the dark one -- the two halves of `WV_AMBER_THEMED`, the funnel stem's
+     per-theme amber (ItemPaneManager takes an `icon` and a `darkIcon`, so each data: URI bakes
+     its theme's). Its tooltip names Weavero at the end, in every locale: "References (Weavero)"
+     (zh-CN with full-width parentheses). The section's HEADER keeps its one-colour glyph and its
+     plain name, the feature's name everywhere else (§4.5). More generally: a new icon Weavero
+     puts beside Zotero's own icons of the same kind takes the amber lower half. *Why: MJT
+     2026-12-10, after forum thread https://forums.zotero.org/discussion/135141 (users cannot
+     tell which plugin added an icon): "I have adopted the orange bottom identity".*
    - A button that opens a menu shows ▾ beside its icon, after it, vertically centred: Zotero's
      `toolbarbutton-menu-dropmarker` in a `type="menu"` toolbarbutton; in an HTML funnel built with
      `src/lib/funnel.ts`, Zotero's 8-px `8/universal/chevron-6.svg` (`WV_FUNNEL_ARROW_URL`), the
@@ -270,7 +283,9 @@ the plan's report and the hand-over.
    - [ ] Sits on or beside its target; anything it writes works without Weavero.
    - [ ] Zotero's artwork, loaded, pixel-sharp at its shown size.
    - [ ] Markers: amber stem on a funnel, ▾ beside a menu button's icon, accent dot only for "on",
-         the one outline padlock for every lock; badges inside the box, no count, no new mark.
+         the one outline padlock for every lock; badges inside the box, no count, no new mark;
+         an icon beside Zotero's own of the same kind (a side-navigation icon, a ribbon) with
+         its lower half amber and, for a section, "(Weavero)" at the end of its tooltip (§2.6).
    - [ ] Ownership map; kind by role; a requested look beside the Zotero-first one (§1.7-1.9).
    - [ ] Structure (§3.8): one row per role, row 1 the same in every view (shots side by side),
          edges measured; stacked parts each with their head (§3.9); a customizable bar's menu,

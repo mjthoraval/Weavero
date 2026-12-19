@@ -39,7 +39,7 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // on by default in a pre-release build only, and off in a public beta too (betaOff,
         // MJT 2026-11-28). People and the collections funnel were too, until 1.3.0: on
         // in every build since (MJT 2026-12-08), as EXPECTED records them.
-        const pre = String(wv._version || "").includes("-");
+        const pre = /-/.test(String(wv._version || "")) && !/-rc\.\d+$/.test(String(wv._version));
         const beta = /-beta\.\d+$/.test(String(wv._version || ""));
         const want = Object.assign({}, EXPECTED, { collectionsSearchFolders: pre && !beta, collectionsSearchFoldersNames: pre });
         assert.deepEqual(got, want);
@@ -353,6 +353,12 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "readerUndoButtons": true,
         "recolorAmLinks": true,
         "referencesBibliographyMarks": true,
+        // The reference card's open buttons (DEC-55, card138).
+        "referencesCardExternal": true,
+        "referencesCardOnline": true,
+        "referencesCardSplit": true,
+        "referencesCardTab": true,
+        "referencesCardWindow": true,
         // Build Zotero's structure data for all PDFs (sdt-build.ts, citations M5): OFF.
         "referencesBuildStructure": false,
         "referencesBuildStructurePaused": false,

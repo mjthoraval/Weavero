@@ -473,6 +473,13 @@ describe("Weavero — Researchers: the right pane", function () {
             await mk("WV-TEST work F", "2008", { co: [carl] });
             await mk("WV-TEST work G", "2008-05-01", {});
             await mk("WV-TEST work G", "2008-05-01", {});
+            // The saves armed the index's own rebuild (people.ts _wvPeopleLibWire, LIB_REBUILD_MS = 2 s after the last
+            // one), which draws the tab again and so every row of the pane: let it come and go before the pane is read.
+            // Landing between the read of the latest works and their second hover, it took that row out of the pane and
+            // the card never came (r138g7, r138rc7f Z11 4of6, 2026-12-18).
+            await wvT.waitFor(() => (wv._wvPpLibT ? true : null), 3000, 20);
+            assert.isOk(await wvT.waitFor(() => (!wv._wvPpLibT && !wv._wvPpLibBuilding && !wv._wvPpRenderPending ? true : null), 8000, 30),
+                "the index's own rebuild after the saves is done");
             await wv._wvPeopleLibIndexBuild();
             wv._wvPeopleTabRender(win);
             assert.isOk(await wvT.waitFor(() => (rowOf(R.Works.id) ? true : null), 4000, 30), "in the table");
@@ -541,9 +548,12 @@ describe("Weavero — Researchers: the right pane", function () {
             link.dispatchEvent(new win.MouseEvent("mouseleave", { bubbles: false }));
             assert.isOk(await wvT.waitFor(() => (doc.querySelector("[data-wv-pp-whcard]") ? null : true), 4000, 30), "gone after the pointer leaves");
             // The pane drawn again under an open card (its link is removed, and sends no mouseleave): the card goes with it.
-            latest[0].dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: false }));
-            latest[0].dispatchEvent(new win.MouseEvent("mousemove", { bubbles: true }));   // A pointer that enters also moves (the card arms on the first move: lib/hover.ts).
-            assert.isOk(await wvT.waitFor(() => doc.querySelector("[data-wv-pp-whcard]"), 4000, 30), "the card again");
+            // The row the pane shows now, read again: a card comes only on a row still in the pane.
+            const again = sec().querySelector(".wv-pp-wklatest");
+            assert.isOk(again && again.isConnected, "the latest work's row");
+            again.dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: false }));
+            again.dispatchEvent(new win.MouseEvent("mousemove", { bubbles: true }));   // A pointer that enters also moves (the card arms on the first move: lib/hover.ts).
+            assert.isOk(await wvT.waitFor(() => doc.querySelector("[data-wv-pp-whcard]"), 4000, 30), "the card again (row in the pane " + again.isConnected + ")");
             wv._wvPeoplePaneFill(win);
             assert.isNull(doc.querySelector("[data-wv-pp-whcard]"), "no card left over a redrawn pane");
             // 6. The button.

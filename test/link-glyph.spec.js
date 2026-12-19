@@ -99,7 +99,7 @@ describe("Weavero — one links glyph: the logo's chain, without needle or threa
 		host.className = "context-menu";
 		const row = /** @type {any} */ (doc.createElementNS("http://www.w3.org/1999/xhtml", "div"));
 		row.className = "row basic";
-		row.textContent = "Copy Select Link";
+		row.textContent = "Copy zotero://select Link";
 		host.appendChild(row);
 		doc.documentElement.appendChild(host);
 		try {

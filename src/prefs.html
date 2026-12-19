@@ -361,6 +361,14 @@
     background: var(--material-background, Canvas);
     border-bottom: 1px solid rgba(127, 127, 127, 0.35);
   }
+  /* A jump stops under the strip, not behind it (prefs.js keeps its height in
+     --wv-nav-h): the strip's tabs land on a section's header, Zotero's own
+     scrollTo on any block. */
+  .wv-pane > groupbox, .wv-pane > .wv-block, .wv-tophead { scroll-margin-top: calc(var(--wv-nav-h, 0px) + 8px); }
+  /* Room under the last sections, made by a click on their tab (prefs.js). A
+     pseudo-element: an element here would be one more search block, and the
+     pane's own padding would push the sticky strip away. */
+  .wv-pane::after { content: ""; flex: 0 0 var(--wv-nav-room, 0px); }
   .wv-nav-tab {
     appearance: none;
     -moz-appearance: none;
@@ -646,6 +654,32 @@
       <checkbox data-l10n-id="weavero-pref-relations-references-section" native="true"
         preference="extensions.zotero.weavero.referencesSection"/>
       <html:p class="wv-desc" data-l10n-id="weavero-pref-relations-references-section-desc"/>
+    </vbox>
+  </vbox>
+  <!-- The reference card's open buttons (DEC-55, MJT 2026-12-17 13:22: "options in the settings to
+       choose which of the 6 open options to show. All by default"): five ticks (the sixth, View in
+       Library, is the card's library button, always there) as ONE row, the Links section's
+       "Show:" row (.wv-show-row): one search block, one line, beside References' other parts
+       (the section is over DEC-29's 520 px already; work/decisions.md). Never greyed
+       (data-wv-no-grey, as Remove Built Data): the Feeds card is the same card and keeps its
+       buttons whatever Links and relations' switches say (review of card138, F1, 2026-12-17);
+       data-gated-by stays for the section's fold and the search. -->
+  <vbox id="wv-refs-card-buttons-block" class="wv-block wv-subblock" data-gated-by="enableLinksAndRelations enableRelations enableReferences" data-wv-no-grey="true" data-wv-in="links relations">
+    <vbox class="wv-dep">
+      <html:div class="wv-show-row">
+        <html:span class="wv-show-label" data-l10n-id="weavero-pref-relations-references-card-buttons"/>
+        <checkbox data-l10n-id="weavero-pref-relations-references-card-tab" native="true"
+          preference="extensions.zotero.weavero.referencesCardTab"/>
+        <checkbox data-l10n-id="weavero-pref-relations-references-card-split" native="true"
+          preference="extensions.zotero.weavero.referencesCardSplit"/>
+        <checkbox data-l10n-id="weavero-pref-relations-references-card-window" native="true"
+          preference="extensions.zotero.weavero.referencesCardWindow"/>
+        <checkbox data-l10n-id="weavero-pref-relations-references-card-online" native="true"
+          preference="extensions.zotero.weavero.referencesCardOnline"/>
+        <checkbox data-l10n-id="weavero-pref-relations-references-card-external" native="true"
+          preference="extensions.zotero.weavero.referencesCardExternal"/>
+      </html:div>
+      <html:p class="wv-desc" data-l10n-id="weavero-pref-relations-references-card-buttons-desc"/>
     </vbox>
   </vbox>
   <vbox class="wv-block wv-subblock" data-gated-by="enableLinksAndRelations enableRelations enableReferences" data-wv-in="links relations">

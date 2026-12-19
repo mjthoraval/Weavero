@@ -334,10 +334,22 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         // LIB1 has no file: no open buttons -- Show in Library, then Copy As, in the one row
         // of buttons under the card; no entry of its own any more.
         const btns = Array.from(menu.querySelectorAll(":scope > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
-        assert.deepEqual(btns, ["library", "copy-as"], "Show in Library and Copy As, the card's buttons, without a file");
+        // DEC-55: View Online too, for its DOI (Zotero's View Online rule).
+        assert.deepEqual(btns, ["library", "online", "copy-as"], "Show in Library, View Online and Copy As, the card's buttons, without a file");
         assert.isNull(menu.querySelector(":scope > menuitem[data-wv-refs-act], :scope > menu[data-wv-refs-act]"), "no action outside the button row");
         wv._wvFdCardHide(win);
         assert.ok(await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return !p || p.state === "closed" || null; }, 5000, 100), "closed again");
+        // The card's open buttons hang on no Links and relations switch: Feeds keep them with
+        // Relations off (review of card138, F1, 2026-12-17: View Online went away).
+        await wvT.withPref("weavero.enableRelations", false, async () => {
+            line.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            const m2 = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.querySelector(".wv-refs-card[data-wv-refs-card='" + LIB1.id + "']") ? p : null; }, 5000, 100);
+            assert.ok(m2, "Relations off: the card");
+            const b2 = Array.from(m2.querySelectorAll(":scope > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
+            assert.deepEqual(b2, ["library", "online", "copy-as"], "Relations off: the same buttons");
+            wv._wvFdCardHide(win);
+            assert.ok(await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return !p || p.state === "closed" || null; }, 5000, 100), "closed");
+        });
         // The item count box in a feed view (MJT 2026-11-22, "Replace its rows with feed
         // counts"): Unread, Already in your library, Not in your library -- no levels.
         const cm = wv._wvBuildCountMessage(win);
@@ -985,6 +997,11 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         // until a restart, and a pending scores.json write still landed after.
         const W = /** @type {any} */ (wv);
         await wv._wvFdRefresh("spec-f8");
+        // Start from no pending write, so the one checked below is this test's: a write
+        // armed earlier (the previous test's last pass) keeps its own time, and
+        // _wvFdSaveSoon leaves it; once due before the switch lands, it reached the stub
+        // and counted as a write after the switch (flake 2026-12-13, xloop3g Z10, no lag).
+        L.wvClearTimeout(W._wvFdSaveT); W._wvFdSaveT = null;
         let saves = 0;
         W._wvFdSave = () => { saves++; return Promise.resolve(); };
         W._wvFdSaveSoon();

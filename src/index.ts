@@ -798,7 +798,7 @@ class WeaveroPlugin {
                         { key: openItem === null && zotfilePage === null ? lastKey : parts[0] }));
                     return;
                 }
-                // A PAPER's key (the form Copy Open Link writes since
+                // A PAPER's key (the form "zotero://open Link" writes since
                 // 0.22.3-dev.49, url.ts _buildOpenLink): open what a
                 // double-click opens -- the best attachment (Weavero's
                 // default-attachment choice included), else the URL / DOI.
@@ -3534,8 +3534,8 @@ class WeaveroPlugin {
         // 7b-bis. Collections-tree right-click menu — adds
         // "Copy Collection Link" on collection rows.
         this._setupCollectionsContextMenu();
-        // 7b-ter. Reader-tab right-click menu — adds Copy Select Link /
-        // Copy Open Link for the tab's attachment (via Zotero.MenuManager;
+        // 7b-ter. Reader-tab right-click menu — adds zotero://select Link /
+        // zotero://open Link for the tab's attachment (via Zotero.MenuManager;
         // no-op on builds without that API).
         this._registerTabContextMenu();
         // 7b-quater. File / Edit menubar entries for the window commands (the

@@ -362,6 +362,11 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.referencesBibliographyMarks": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesBibliographyMarks\")"],
         "extensions.zotero.weavero.referencesBuildStructure": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesBuildStructure\")"],
         "extensions.zotero.weavero.referencesBuildStructurePaused": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesBuildStructurePaused\")"],
+        "extensions.zotero.weavero.referencesCardExternal": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesCardExternal\")"],
+        "extensions.zotero.weavero.referencesCardOnline": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesCardOnline\")"],
+        "extensions.zotero.weavero.referencesCardSplit": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesCardSplit\")"],
+        "extensions.zotero.weavero.referencesCardTab": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesCardTab\")"],
+        "extensions.zotero.weavero.referencesCardWindow": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesCardWindow\")"],
         "extensions.zotero.weavero.referencesCitedBy": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesCitedBy\")"],
         "extensions.zotero.weavero.referencesSection": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesSection\")"],
         // 1.2.1 (2026-11-23): file:// links to another computer -- switched off, the remembered links are forgotten.

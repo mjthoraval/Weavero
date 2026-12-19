@@ -1,6 +1,6 @@
 {
   "_about": "Explicit `any` per file in src/, held by scripts/check-any.mjs (prebuild). Lower it with `node scripts/check-any.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's any, a counter change), in its own build: commit, never by hand.",
-  "total": 17524,
+  "total": 17516,
   "files": {
     "src/doc-layer-worker.ts": 8,
     "src/index.ts": 457,
@@ -64,7 +64,7 @@
     "src/modules/feeds-graphical.ts": 80,
     "src/modules/feeds.ts": 147,
     "src/modules/filter-facets.ts": 18,
-    "src/modules/filter.ts": 849,
+    "src/modules/filter.ts": 846,
     "src/modules/group-fold.ts": 106,
     "src/modules/links.ts": 77,
     "src/modules/list-filter.ts": 118,
@@ -95,7 +95,7 @@
     "src/modules/reader-toolbar-overflow.ts": 55,
     "src/modules/reader.ts": 1442,
     "src/modules/refs-cards.ts": 31,
-    "src/modules/refs.ts": 536,
+    "src/modules/refs.ts": 533,
     "src/modules/sdt-build.ts": 77,
     "src/modules/search-folders.ts": 153,
     "src/modules/sessions.ts": 292,
@@ -111,7 +111,7 @@
     "src/modules/window-state.ts": 71,
     "src/modules/window-wiring.ts": 53,
     "src/note-editor-inject.ts": 154,
-    "src/prefs/index.ts": 116
+    "src/prefs/index.ts": 114
   },
   "raises": [
     {

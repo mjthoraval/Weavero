@@ -67,7 +67,7 @@ Diagnostics for a misbehaving link are recorded automatically in a capped ring:
 
 ## Open links to a paper (Weavero-only)
 
-Since 0.22.3-dev.49, "Copy Open Link" on a **paper** (a regular item, not one
+Since 0.22.3-dev.49, "zotero://open Link" (in Copy As) on a **paper** (a regular item, not one
 of its files) writes the paper's own key:
 
 ```
@@ -91,7 +91,7 @@ everywhere: a page (`?page=`), a position (`wvpos`), an annotation
 
 ## Links to a heading in a note (Weavero-only jump)
 
-"Copy Select Link to Heading" -- in a note's right-click menu when the click is
+"Copy zotero://select Link to Heading" -- in a note's right-click menu when the click is
 in a heading, and on a heading in the note outline -- writes a select link to
 the note with one extra parameter:
 
@@ -122,7 +122,7 @@ as it does on a plain Zotero.
 
 ## Open links to a note
 
-"Copy Open Link" on a note, and "Copy Open Link to Heading" beside the entry
+"zotero://note Link" on a note, and "Copy zotero://note Link to Heading" beside the entry
 above, write Better Notes' link form, the second with the same `wvheading`:
 
 ```

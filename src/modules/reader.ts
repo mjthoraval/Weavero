@@ -1505,7 +1505,8 @@ class _ReaderMixin {
             // items-list right-click menu. Order: Add to Bookmarks first
             // (add-actions lead, matching the view context menu's
             // Bookmarks → Outline → Copy Link order — user request
-            // 2026-08-04), then Copy Select Link → Copy Open Link →
+            // 2026-08-04), then Copy zotero://select Link →
+            // Copy zotero://open Link →
             // Add Related… (that trio still matches the items-list menu).
             // The `createAnnotationContextMenu` event fires for both an
             // in-PDF right-click and the sidebar 3-dots ("more") button,
@@ -8269,8 +8270,10 @@ class _ReaderMixin {
      *  DPI (observed: 150% secondary → window stayed on the primary). Moving
      *  by the remaining device-pixel DELTA, re-measured after each hop,
      *  converges regardless of the scales involved; the resize runs at the
-     *  destination, where the captured CSS width/height are the right units. */
-    _wvApplyWindowGeom(w: any, geom: any) {
+     *  destination, where the captured CSS width/height are the right units.
+     *  `opts.open`: the window was already open and in use (a session switch
+     *  pours the session into it), so no late size of Zotero's is coming. */
+    _wvApplyWindowGeom(w: any, geom: any, opts?: { open?: boolean }) {
         try {
             if (!w || !geom || geom.x == null) return;
             // Never move a window to off-screen parking coordinates (stale
@@ -8316,7 +8319,29 @@ class _ReaderMixin {
                         // mount, drop, reveal) with Better Notes initialising its
                         // editor came back 80 px taller after the 3-s pass
                         // (2026-09-16, extended fixture, two quick restarts).
-                        try { w.setTimeout(reassert, 900); w.setTimeout(reassert, 3000); w.setTimeout(reassert, 8000); } catch (e) {}
+                        if (!(opts && opts.open)) {
+                            try { for (const ms of [900, 3000, 8000]) w.setTimeout(reassert, ms); } catch (e) {}
+                            return;
+                        }
+                        // A window already open: the passes above undid any resize,
+                        // maximize or restore the user made in the 8 s after a session
+                        // switch. It gets one check, for a size the OS did not take at
+                        // once, and none once it has HAD its size: what comes after is
+                        // the user's, however soon (2026-12-18, a resize 135 ms after
+                        // the switch was undone; guard native-sessions.spec.js).
+                        const there = () => geom.st === 1 ? w.windowState === 1
+                            : !(geom.w > 200 && geom.h > 150)
+                                || (Math.abs(w.outerWidth - geom.w) <= 8 && Math.abs(w.outerHeight - geom.h) <= 8);
+                        try {
+                            if (there()) return;
+                            let had = false;
+                            const onSize = () => { try { if (there()) had = true; } catch (e) {} };
+                            w.addEventListener("resize", onSize);
+                            w.setTimeout(() => {
+                                try { w.removeEventListener("resize", onSize); } catch (e) {}
+                                if (!had) reassert();
+                            }, 150);
+                        } catch (e) {}
                     };
                     if (Math.abs(dx) < 8 && Math.abs(dy) < 8) { finish(); return; }
                     w.moveTo(w.screenX + dx / dpr, w.screenY + dy / dpr);
@@ -17282,8 +17307,8 @@ class _ReaderMixin {
      *  this provides the actionable subset:
      *    - Show in Library    — selects the reader's item in the main window
      *    - Move to Tab        — convert this window back into a tab
-     *    - Copy Select Link   — `zotero://select/…/items/<key>`
-     *    - Copy Open Link     — `zotero://open/…/items/<key>`
+     *    - Copy zotero://select Link — `zotero://select/…/items/<key>`
+     *    - Copy zotero://open Link   — `zotero://open/…/items/<key>`
      *    - Close              — close the reader window
      *  Copy-link entries inherit the same enable-state from prefs as the
      *  main-window menu (gated by `_getEnableCopyItemLink`). */
@@ -17509,7 +17534,7 @@ class _ReaderMixin {
                 });
 
                 // "Copy As" submenu — Weavero-added, mirrors the main-window tab menu
-                // (Citation / Bibliography / Select Link / Open Link / Online / BBT).
+                // (Citation / Bibliography / zotero://select Link / zotero://open Link / Online / BBT).
                 // Built from the shared `_wvBuildCopyAsSubmenu`, repopulated per target
                 // on submenu open (the entries depend on the right-clicked tab's item).
                 const copyAs = doc.createXULElement("menu");
@@ -17848,7 +17873,7 @@ class _ReaderMixin {
                         if (item) (this as any)._copyItemLinks([item], "select");
                     } catch (e) {}
                 }, { icon: WV_LINK_MENU_ICON, getVisible: () => (this as any)._getEnableCopyItemLink?.() ?? false });
-                const copyOpen = mkItem({ id: "weavero-menu-related-copy-open-link", args: { external: "no" } }, () => {
+                const copyOpen = mkItem({ id: "weavero-menu-related-copy-open-link", args: { target: "note" } }, () => {
                     try {
                         const item = Zotero.Items.get(itemID);
                         if (item) (this as any)._copyItemLinks([item], "open");

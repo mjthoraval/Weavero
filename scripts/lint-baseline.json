@@ -1,6 +1,6 @@
 {
   "_about": "Oxlint findings per file and rule in src/ (.oxlintrc.json), plus disable directives, plus test/'s unjustified fixed waits, held by scripts/check-lint.mjs (prebuild). Lower it with `node scripts/check-lint.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's findings, a tsconfig or tool change), in its own build: commit, never by hand.",
-  "total": 5595,
+  "total": 5593,
   "rules": {
     "(disable directive)": 1,
     "(test fixed wait)": 1815,
@@ -11,7 +11,7 @@
     "eslint(no-useless-escape)": 11,
     "typescript(await-thenable)": 8,
     "typescript(ban-ts-comment)": 2,
-    "typescript(no-base-to-string)": 1544,
+    "typescript(no-base-to-string)": 1543,
     "typescript(no-floating-promises)": 209,
     "typescript(no-implied-eval)": 3,
     "typescript(no-misused-promises)": 37,
@@ -19,7 +19,7 @@
     "typescript(only-throw-error)": 6,
     "typescript(prefer-promise-reject-errors)": 3,
     "typescript(require-array-sort-compare)": 2,
-    "typescript(restrict-plus-operands)": 1519,
+    "typescript(restrict-plus-operands)": 1518,
     "typescript(switch-exhaustiveness-check)": 1,
     "typescript(unbound-method)": 10,
     "unicorn(no-new-array)": 10,
@@ -455,9 +455,9 @@
       "typescript(restrict-plus-operands)": 8
     },
     "src/prefs/index.ts": {
-      "typescript(no-base-to-string)": 44,
+      "typescript(no-base-to-string)": 43,
       "typescript(no-floating-promises)": 1,
-      "typescript(restrict-plus-operands)": 43
+      "typescript(restrict-plus-operands)": 42
     },
     "test/000-helpers.spec.js": {
       "(test fixed wait)": 3

@@ -369,8 +369,9 @@ class _WindowStateMixin {
 
     /** Pour a saved window into one that is open: its missing tabs, selection,
      *  geometry and own state. Its columns and pane settings take at the next
-     *  start, like any window setting. Returns the tabs added. */
-    async _wvWindowsFill(w: any, fill: any) {
+     *  start, like any window setting. Returns the tabs added. `opts.open`: not
+     *  at startup, the window has been in use (reader.ts _wvApplyWindowGeom). */
+    async _wvWindowsFill(w: any, fill: any, opts?: { open?: boolean }) {
         const p: any = this;
         const Z = w.Zotero_Tabs, zp = w.ZoteroPane;
         const added = await p._wvReaddDroppedTabs(Z, fill.tabs, { tag: "transfer" });
@@ -378,7 +379,7 @@ class _WindowStateMixin {
             const t = Z._tabs.find((x: any) => x.data && x.data.itemID === fill.selectID);
             if (t) Z.select(t.id);
         }
-        if (fill.geom) p._wvApplyWindowGeom(w, fill.geom);
+        if (fill.geom) p._wvApplyWindowGeom(w, fill.geom, opts);
         for (const [name, value] of Object.entries((fill.settings && fill.settings.prefs) || {})) zp.setWindowSetting(name, value);
         for (const [id, prefs] of Object.entries((fill.settings && fill.settings.itemTreeColumns) || {})) zp.setItemTreeColumnPrefs(id, prefs);
         const st = fill.state;
@@ -434,8 +435,8 @@ class _WindowStateMixin {
     /** Open what `doc` (windows.json) holds as Zotero's own windows: the first
      *  window's tabs in the window that is there, each other window in the one
      *  Zotero reopened for it or through Zotero's own restore. Returns
-     *  `{ added, opened }`. */
-    async _wvWindowsTransfer(doc: any, opts?: { focus?: boolean }) {
+     *  `{ added, opened }`. `opts.open`: see _wvWindowsFill. */
+    async _wvWindowsTransfer(doc: any, opts?: { focus?: boolean; open?: boolean }) {
         const p: any = this;
         const wins = wvMainWins();
         const first: any = wins[0];
@@ -456,8 +457,8 @@ class _WindowStateMixin {
             newId: () => Zotero.Utilities.randomString(8),
             spare: others.length,
         });
-        let added = await this._wvWindowsFill(first, plan.first);
-        for (let i = 0; i < plan.fills.length; i++) added += await this._wvWindowsFill(others[i], plan.fills[i]);
+        let added = await this._wvWindowsFill(first, plan.first, opts);
+        for (let i = 0; i < plan.fills.length; i++) added += await this._wvWindowsFill(others[i], plan.fills[i], opts);
         // In saved order, the focused one last and so on top, as Zotero does.
         const opened: any[] = plan.windows.map((sessionState: any) => Zotero.openMainWindow({ sessionState }));
         await this._wvWindowsOpened(opened);

@@ -639,16 +639,16 @@ class _PaneMixin {
                     const wantAdd = this._getEnableAddRelatedMenu();
                     if (!wantCopy && !wantAdd) return;
 
-                    // --- Copy Select / Open Link entries ---------
+                    // --- zotero://select / zotero://open Link entries ---
                     // Zotero exposes none of these in the items-tree
-                    // menu by default. Single selection: "Copy Select
-                    // Link" (+ "Copy Open Link" when the item has an
-                    // openable file). Multi selection:
-                    //   • Copy Select Link — ONE link selecting all of
+                    // menu by default. Single selection: "zotero://select
+                    // Link" (+ "zotero://open Link" when the item has an
+                    // openable file; "zotero://note Link" for a note). Multi selection:
+                    //   • zotero://select Link — ONE link selecting all of
                     //     them (`…/items?itemKey=K1,K2,…`)
-                    //   • Copy Select Links (Separate Links per Item) —
+                    //   • zotero://select Links (Separate Links per Item) —
                     //     one `…/items/<key>` link per line
-                    //   • Copy Open Links (Separate Links per Item) —
+                    //   • zotero://open Links (Separate Links per Item) —
                     //     one `…/items/<key>` open link per line, for
                     //     the selected items that have one (others
                     //     skipped). `zotero://open` can't take a list,
@@ -716,8 +716,7 @@ class _PaneMixin {
                     const collection = this._currentCollectionScope(win) ? "yes" : "no";
                     const multi = targets.length > 1;
                     const openTargets = targets.filter((it) => !!this._buildOpenLink(it));
-                    const external = openTargets.length === 1
-                        && this._isExternalOpenTarget(openTargets[0]) ? "yes" : "no";
+                    const target = this._wvOpenLinkTarget(openTargets);
 
                     // --- Citation / Bibliography (user's QuickCopy cite style) ---
                     // Accel hints mirror Zotero's own shortcuts:
@@ -743,11 +742,11 @@ class _PaneMixin {
                         addEntry(COPY_SELECT_SEP_ID, "weavero-menu-copy-as-select-links-separate", { collection },
                             (fresh) => this._copyItemLinks(fresh, "select", collScopeNow()));
                         if (openTargets.length) {
-                            addEntry(COPY_OPEN_ID, "weavero-menu-copy-as-open-links-separate", null,
+                            addEntry(COPY_OPEN_ID, "weavero-menu-copy-as-open-links-separate", { target },
                                 (fresh) => this._copyItemLinks(fresh, "open"));
                         }
                     } else if (openTargets.length) {
-                        addEntry(COPY_OPEN_ID, "weavero-menu-copy-as-open-link", { external },
+                        addEntry(COPY_OPEN_ID, "weavero-menu-copy-as-open-link", { target },
                             (fresh) => this._copyItemLinks(fresh, "open"));
                     }
 
@@ -9727,9 +9726,9 @@ class _PaneMixin {
     /** Register the reader-tab right-click menu entries via Zotero's
      *  MenuManager plugin API (`target: "main/tab"`). Two entries, both
      *  acting on the tab's own item (the file attachment being read):
-     *    Copy Select Link — `zotero://select/…/items/<key>` (selects
+     *    zotero://select Link — `zotero://select/…/items/<key>` (selects
      *                       the attachment row in the library)
-     *    Copy Open Link   — `zotero://open/…/items/<key>` (re-opens
+     *    zotero://open Link   — `zotero://open/…/items/<key>` (re-opens
      *                       that document in the reader)
      *  Each is hidden (`onShowing` → `setVisible(false)`) when the
      *  Copy-Item-Link pref is off or the link doesn't apply (e.g. a

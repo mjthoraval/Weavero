@@ -142,6 +142,7 @@ const WV_FILTER_RP_MEMBERS: Array<[string, string]> = [
     ["collapseRows", "_wvOrigCollapseRows"],
     ["expandAllRows", "_wvOrigExpandAllRows"],
     ["collapseAllRows", "_wvOrigCollapseAllRows"],
+    ["expandToItem", "_wvOrigExpandToItem"],
 ];
 
 // PubMed identifiers live in the Extra field by Zotero convention
@@ -770,6 +771,25 @@ const _ATTACHMENT_FILE_TYPES_DATA = [
       icon: "chrome://zotero/skin/16/universal/attachment.svg" },
 ];
 
+/** A library view's item pane (itemPane.js), with the detailed count's marks. */
+interface WvCountPane extends HTMLElement {
+    itemsView?: object | null;
+    setItemPaneMessage: (msg: { l10nId?: string } | string) => void;
+    renderBatchEditorPrompt?: (...args: unknown[]) => unknown;
+    _wvCountWired?: number;
+    _wvOrigSetItemPaneMessage?: (msg: { l10nId?: string } | string) => void;
+    _wvOrigRenderBatchPrompt?: (...args: unknown[]) => unknown;
+}
+
+/** What `_wvSelectThroughFilter` reads of an items view and its row provider (Zotero 9: one object). */
+interface WvSelRows {
+    _rowMap: Record<string, number>;
+    _rows: Array<{ id?: number | string; ref: { id: number } }>;
+    _wvFilterView?: { keep: number[]; keepRowsLen: number };
+    expandToItem?: (id: number) => void;
+}
+interface WvSelView extends WvSelRows { rowProvider?: WvSelRows; }
+
 class _FilterMixin {
     [k: string]: any;
 
@@ -1259,6 +1279,7 @@ class _FilterMixin {
             const rpCollapse = findProtoMethod(rp, "collapseRows");
             const rpExpandAll = findProtoMethod(rp, "expandAllRows");
             const rpCollapseAll = findProtoMethod(rp, "collapseAllRows");
+            const rpExpandToItem = isV9 ? null : findProtoMethod(rp, "expandToItem");
             rp._wvOrigGetRow = (rpGetRow || rp.getRow).bind(rp);
             // Zotero 9 has no `getRowCount` method — the count comes from
             // `_rows.length`. Synthesise one so the rest is uniform.
@@ -1280,6 +1301,7 @@ class _FilterMixin {
             if (rpCollapse) rp._wvOrigCollapseRows = rpCollapse.bind(rp);
             if (rpExpandAll) rp._wvOrigExpandAllRows = rpExpandAll.bind(rp);
             if (rpCollapseAll) rp._wvOrigCollapseAllRows = rpCollapseAll.bind(rp);
+            if (rpExpandToItem) rp._wvOrigExpandToItem = rpExpandToItem.bind(rp);
         }
 
         // V9-COMPAT: Zotero 9's `isContainer` / `isContainerOpen` are
@@ -1620,7 +1642,30 @@ class _FilterMixin {
         };
         if (rp._wvOrigExpandAllRows) wvWrap(rp, "expandAllRows", "filter", tag, all);
         if (rp._wvOrigCollapseAllRows) wvWrap(rp, "collapseAllRows", "filter", tag, all);
+        // expandToItem(id) (Zotero's selectItems, for a child under a closed parent) closes and
+        // opens the ancestors by their `_rowMap` numbers, REAL ones: through the translation its
+        // probes asked about another row. Same treatment. Not a gesture on a container, so nothing
+        // is recorded as opened by the user: a child the filter hides stays hidden.
+        if (rp._wvOrigExpandToItem) {
+            wvWrap(rp, "expandToItem", "filter", tag, (orig: (id: number) => void) => function (this: Record<string, unknown>, id: number) {
+                if (this[SELF] || stale()) return orig.call(this, id);
+                return runQueued.call(this, orig, [id], []);
+            });
+        }
         rp._wvFilterPatchTag = tag;
+    }
+
+    /** The tree's selection in the whole list's row numbers, while the translation is still there
+     *  to say them. It counts the rows SHOWN; left as it was when the filter went, the same numbers
+     *  named other items, and Zotero's collapse right after (it saves the selection by item and
+     *  puts it back) told the item pane so. The items are the same: nothing to announce.
+     *  2026-12-18; guard filter-clear-selection.spec.js. */
+    _wvSelectionOffFilter(rp: WvSelRows, itemsView: { selection?: { selected: Set<number>; focused: number; pivot: number } } | null) {
+        const v = rp._wvFilterView, sel = itemsView && itemsView.selection;
+        if (!v || !sel || !sel.selected || !rp._rows || rp._rows.length !== v.keepRowsLen) return;
+        sel.selected = new Set(Array.from(sel.selected, (i) => v.keep[i]).filter((i) => i !== undefined));
+        if (v.keep[sel.focused] !== undefined) sel.focused = v.keep[sel.focused];
+        if (v.keep[sel.pivot] !== undefined) sel.pivot = v.keep[sel.pivot];
     }
 
     /** V9-COMPAT: Zotero 9's virtualized-table React props are captured
@@ -1660,6 +1705,7 @@ class _FilterMixin {
      *  watermark. The user-open tracker (its own layer) survives. */
     _wvFilterPatchRemove(rp: any, itemsView: any) {
         try {
+            this._wvSelectionOffFilter(rp, itemsView);
             // A pre-layer build's own-prop wrappers (saved natives, no tag):
             // v9's natives are own arrow fields, so the saved one goes back;
             // v10's live on the prototype, so the own property goes.
@@ -7400,7 +7446,22 @@ class _FilterMixin {
                 wvWrap(itemsView, "selectItems", "filterParity", this._wvWireTag(), (orig: any) => {
                 const origSelect = (ids: any, noRecurse: any, noScroll: any) => orig.call(itemsView, ids, noRecurse, noScroll);
                 return async (ids, noRecurse, noScroll) => {
-                    let result = await origSelect(ids, noRecurse, noScroll);
+                    // A list the filter narrows: the selection in ITS row numbers.
+                    const throughFilter = (only: boolean): Promise<number> | "hidden" | null => {
+                        try {
+                            const lp = wvLivePlugin();
+                            return lp && ids && ids.length
+                                ? lp._wvSelectThroughFilter(itemsView, ids, only, (x: number[]) => origSelect(x, only, noScroll)) : null;
+                        } catch (e) {
+                            dbg("[Weavero][filter] selectItems through the filter err: " + (e as Error).message);
+                            return null;
+                        }
+                    };
+                    const through = throughFilter(!!noRecurse);
+                    if (through && through !== "hidden") return through;
+                    // Hidden by the filter: Zotero's call would select another item. The check
+                    // below clears the filter and asks again.
+                    let result = through === "hidden" ? 0 : await origSelect(ids, noRecurse, noScroll);
                     try {
                         // Resolve the LIVE plugin instance at call time —
                         // this closure survives plugin reloads, so a
@@ -7461,9 +7522,17 @@ class _FilterMixin {
                                 + "Weavero filter and retrying once "
                                 + "(parity with Zotero's clear-on-miss)");
                             live._clearAllFilters();
+                            // The apply that follows waits its turn within 300 ms of
+                            // another one (the post-apply window): the list was still
+                            // filtered below, and nothing got selected. With no filter left an
+                            // apply only takes the row translation off: do that now.
+                            const rows: WvSelRows = itemsView.rowProvider || itemsView;
+                            if (rows._wvFilterView && !live._isFilterActive(live._filterState)) {
+                                live._wvPinnedApply(win, () => live._applyItemsListFilterInner({ deliberate: true }));
+                            }
                             return true;
                         }));
-                        if (cleared) result = await origSelect(ids, true, noScroll);
+                        if (cleared) result = await (throughFilter(true) || origSelect(ids, true, noScroll));
                     } catch (e) {
                         dbg("[Weavero][filter] selectItems filter-parity err: " + e);
                     }
@@ -7472,6 +7541,49 @@ class _FilterMixin {
             }
         } catch (e) {
             dbg("[Weavero][filter] selectItems wrap err: " + e);
+        }
+    }
+
+    /** Zotero's selectItems on a list a Weavero filter narrows. The tree's selection holds FILTERED
+     *  row numbers, and Zotero's selectItems hands it `_rowMap`'s, the whole list's: it selected
+     *  whatever item sat at that number -- 14 of 39 asked in a library of 118 rows -- and the item
+     *  pane followed (2026-12-18; guard filter-select-item.spec.js). So Zotero's own code runs with
+     *  `_rowMap` answering the filtered numbers. Only for its synchronous part: once every row is
+     *  in the list, all its reads of `_rowMap` come before its first await.
+     *
+     *  `native` = Zotero's selectItems on these ids, bound. Null: no filter on this view (or a
+     *  view being rebuilt), or a row Zotero must look for itself (a search to clear) -- Zotero's
+     *  call goes ahead. "hidden": the filter hides a requested item, and nothing was selected.
+     *  `noRecurse` (Zotero's "do not clear anything to find them"): the items shown are selected,
+     *  the others left, as Zotero does. Synchronous, so that a caller that never awaits
+     *  (itemTree.jsx handleRowModelUpdate) finds the selection made. */
+    _wvSelectThroughFilter(itemsView: WvSelView, ids: number[], noRecurse: boolean,
+        native: (ids: number[]) => Promise<number>): Promise<number> | "hidden" | null {
+        const rp = itemsView.rowProvider || itemsView;
+        const live = () => {
+            const v = rp._wvFilterView;
+            return v && rp._rowMap && rp._rows && rp._rows.length === v.keepRowsLen ? v.keep : null;
+        };
+        if (!live()) return null;
+        if (typeof rp.expandToItem === "function" && itemsView.rowProvider) {
+            for (const id of ids) if (rp._rowMap[id] === undefined) rp.expandToItem(id);
+        }
+        const keep = live();
+        if (!keep || (!noRecurse && ids.some((id) => rp._rowMap[id] === undefined))) return null;
+        const shown: Record<string, number> = {};
+        for (let f = 0; f < keep.length; f++) {
+            const row = rp._rows[keep[f]];
+            if (row) shown[row.id !== undefined ? row.id : row.ref.id] = f;
+        }
+        const there = ids.filter((id) => shown[id] !== undefined);
+        if (there.length < ids.length && !noRecurse) return "hidden";
+        if (!there.length) return Promise.resolve(0);
+        const own = Object.getOwnPropertyDescriptor(itemsView, "_rowMap");
+        Object.defineProperty(itemsView, "_rowMap", { configurable: true, enumerable: true, writable: true, value: shown });
+        try { return native(there); }
+        finally {
+            if (own) Object.defineProperty(itemsView, "_rowMap", own);
+            else delete (itemsView as Partial<WvSelView>)._rowMap;
         }
     }
 
@@ -14128,11 +14240,13 @@ class _FilterMixin {
      *
      *  Counted through the PATCHED accessors, so the figures describe the
      *  filtered view for free. Returns null when it cannot build a
-     *  trustworthy string, and the caller falls back to Zotero's own. */
-    _wvBuildCountMessage(win: any, onlySelected?: boolean): any | null {
+     *  trustworthy string, and the caller falls back to Zotero's own.
+     *  `view`: the items view counted, a library tab's own (default: the one on
+     *  screen). */
+    _wvBuildCountMessage(win: any, onlySelected?: boolean, view?: object | null): any | null {
         try {
             const zp: any = win && win.ZoteroPane;
-            const iv: any = zp && zp.itemsView;
+            const iv: any = view || (zp && zp.itemsView);
             const rp: any = iv && (iv.rowProvider || iv);
             if (!rp || typeof rp.getRowCount !== "function") return null;
             const n = rp.getRowCount();
@@ -14169,9 +14283,11 @@ class _FilterMixin {
             // Read bound to `win`: the published set, the filter and the
             // signature are that window's view's (the focused window's were
             // read for a background window's count until 2026-11-11).
+            // A tab in the back keeps its filter aside (_wvFilterViewShown), so there is
+            // no match / context split for it: totals until it is on screen again.
             let primary: any = null;
             try {
-                primary = this._wvWithFilterWin(win, () => {
+                if (!zp || iv === zp.itemsView) primary = this._wvWithFilterWin(win, () => {
                     const pub: any = this._wvLastPrimaryIDs;
                     return (pub && pub.ids && this._isFilterActive(this._filterState)
                         && pub.sig === this._wvFilterStateSig(win, iv)) ? pub.ids : null;
@@ -14207,8 +14323,9 @@ class _FilterMixin {
                     if (sIDs && typeof sIDs.has === "function") {
                         // Quick search owns the toolbar box; anything else
                         // in search mode is the advanced-search channel.
-                        const sb: any = win.document
-                            && wvViewEl(win.document, "zotero-tb-search");
+                        const own = wvLibraryViews(win).find((v) => v && v.itemsView === iv);
+                        const sb: any = own && typeof own.getElement === "function" ? own.getElement("zotero-tb-search")
+                            : win.document && wvViewEl(win.document, "zotero-tb-search");
                         const live = (sb && sb.value)
                             ? String(sb.value).trim() : "";
                         sources.push({
@@ -14400,24 +14517,31 @@ class _FilterMixin {
      *  replaced by the tiered version. `setItemPaneMessage` is the single
      *  seam every path funnels through (itemPane.js `renderMessage`), so
      *  one wrap covers selection changes, refreshes and our own applies.
-     *  Versioned + stored-original so a plugin reload re-hooks cleanly. */
+     *  Versioned + stored-original so a plugin reload re-hooks cleanly.
+     *
+     *  Every library tab's pane (Zotero 11), each with ITS list's numbers in ITS
+     *  message box. Until 1.3.8 one pane was wired, the selected tab's, and the box
+     *  went into the one found by its id: the ids inside an item pane are the same
+     *  in every tab, so that was the first tab's. Weavero started with the second
+     *  tab selected, each collection switch there added one more box to the first
+     *  tab's pane (1 -> 11 -> 21 -> 31, 2026-12-18; guard item-count-tabs.spec.js).
+     *  Look inside the pane, never in the document. */
     _wvWireItemCountBreakdown(win: any) {
+        if (!win || !win.document) return;
+        for (const pane of wvViewEls(win.document, "zotero-item-pane")) this._wvWireItemCountPane(win, pane);
+    }
+
+    _wvWireItemCountPane(win: Window, pane: WvCountPane) {
         try {
-            const pane: any = win && win.document
-                && wvViewEl(win.document, "zotero-item-pane");
             if (!pane || typeof pane.setItemPaneMessage !== "function") return;
             if (pane._wvCountWired === 1) return;
-            // One pane per window: the count is the window's items list's, and it goes
-            // into the message box found by its id, the first pane's. A further library
-            // tab's pane keeps Zotero's line alone (the table runs this for each view).
-            if (wvViewEls(win.document, "zotero-item-pane").some((p) => p !== pane && p._wvCountWired === 1)) return;
             // Re-wire cleanly across reloads rather than stacking wraps.
             if (pane._wvOrigSetItemPaneMessage) {
                 pane.setItemPaneMessage = pane._wvOrigSetItemPaneMessage;
             }
             const orig = pane.setItemPaneMessage;
             pane._wvOrigSetItemPaneMessage = orig;
-            pane.setItemPaneMessage = function (msg) {
+            pane.setItemPaneMessage = function (this: WvCountPane, msg) {
                 // Let Zotero render its own message FIRST and untouched --
                 // the native "N items in this view" stays the headline and
                 // Weavero's breakdown is appended beneath it, so the tiers
@@ -14431,9 +14555,7 @@ class _FilterMixin {
                     // `this` goes stale across reloads.
                     const lp: any = (Zotero as any).Weavero
                         && (Zotero as any).Weavero.plugin;
-                    const doc = win.document;
-                    const box = doc.getElementById(
-                        "zotero-item-pane-message-box");
+                    const box: HTMLElement | null = this.querySelector("#zotero-item-pane-message-box");
                     // CENTERING: the native line is `text-align: start`
                     // and full-width — it only LOOKS centered because the
                     // box shrinks to fit it and the groupbox centers the
@@ -14450,12 +14572,12 @@ class _FilterMixin {
                     // SELECTION. (A single selected item renders the item
                     // pane itself, not a message, so it never arrives
                     // here.) Same box, same rules, different scope.
-                    const l10n = msg && msg.l10nId;
+                    const l10n = msg && typeof msg === "object" ? msg.l10nId : null;
                     const forSelection = l10n === "item-pane-message-items-selected";
                     if (!lp || !msg
                         || (l10n !== "item-pane-message-unselected" && !forSelection)
                         || !lp._wvCountBreakdownEnabled()) { clear(); return ret; }
-                    const lines = lp._wvBuildCountMessage(win, forSelection);
+                    const lines = lp._wvBuildCountMessage(win, forSelection, this.itemsView);
                     // `lines` is an OBJECT now ({rows, split, sourceLabel}),
                     // so probe `.rows` — `.length` on the object is
                     // undefined and would silently suppress the whole
@@ -14465,6 +14587,8 @@ class _FilterMixin {
                     }
                     box.style.textAlign = "center";
                     const holder = lp._wvRenderCountBox(win, lines);
+                    // One box, whatever Zotero's render left in place.
+                    for (const old of Array.from(box.querySelectorAll(".wv-count-tree"))) old.remove();
                     box.appendChild(holder);
                 } catch (e) {}
                 return ret;
@@ -14487,12 +14611,12 @@ class _FilterMixin {
                 }
                 const origBatch = pane.renderBatchEditorPrompt;
                 pane._wvOrigRenderBatchPrompt = origBatch;
-                pane.renderBatchEditorPrompt = function () {
-                    const ret = origBatch.apply(this, arguments);
+                pane.renderBatchEditorPrompt = function (this: WvCountPane, ...args: unknown[]) {
+                    const ret = origBatch.apply(this, args);
                     try {
                         const lp: any = (Zotero as any).Weavero
                             && (Zotero as any).Weavero.plugin;
-                        const gb = win.document.getElementById("batch-edit-prompt");
+                        const gb = this.querySelector("#batch-edit-prompt");
                         if (!gb) return ret;
                         // This branch re-renders in place rather than
                         // replacing children, so drop any previous box or
@@ -14500,7 +14624,7 @@ class _FilterMixin {
                         const prev = gb.querySelector(".wv-count-tree");
                         if (prev) prev.remove();
                         if (!lp || !lp._wvCountBreakdownEnabled()) return ret;
-                        const lines = lp._wvBuildCountMessage(win, true);
+                        const lines = lp._wvBuildCountMessage(win, true, this.itemsView);
                         if (!lines || !lines.rows || !lines.rows.length) return ret;
                         const holder = lp._wvRenderCountBox(win, lines);
                         // Breathing room before the Edit Multiple Items
@@ -14508,8 +14632,7 @@ class _FilterMixin {
                         // button's own grouping rather than as information
                         // about the selection (MJT, 9 Aug 2026).
                         holder.style.marginBlockEnd = "1.1em";
-                        const msgEl = win.document.getElementById(
-                            "batch-edit-prompt-message");
+                        const msgEl = gb.querySelector("#batch-edit-prompt-message");
                         if (msgEl && msgEl.nextSibling) {
                             gb.insertBefore(holder, msgEl.nextSibling);
                         }
@@ -14523,30 +14646,26 @@ class _FilterMixin {
     }
 
     _wvUnwireItemCountBreakdown(win: any) {
-        try {
-            // The pane wired, whichever library tab is in front now.
-            const pane: any = win && win.document
-                && wvViewEls(win.document, "zotero-item-pane").find((p) => p._wvOrigSetItemPaneMessage);
-            if (!pane) return;
-            // Drop the centring we applied to Zotero's own message box.
+        if (!win || !win.document) return;
+        // Every pane wired, whichever library tab is in front now.
+        for (const pane of wvViewEls(win.document, "zotero-item-pane") as WvCountPane[]) {
             try {
-                const box: any = win.document.getElementById(
-                    "zotero-item-pane-message-box");
-                if (box) box.style.textAlign = "";
+                if (!pane._wvOrigSetItemPaneMessage) continue;
+                // The boxes, and the centring we applied to Zotero's own message box.
+                try {
+                    for (const b of Array.from(pane.querySelectorAll(".wv-count-tree"))) b.remove();
+                    const box: HTMLElement | null = pane.querySelector("#zotero-item-pane-message-box");
+                    if (box) box.style.textAlign = "";
+                } catch (e) {}
+                pane.setItemPaneMessage = pane._wvOrigSetItemPaneMessage;
+                delete pane._wvOrigSetItemPaneMessage;
+                if (pane._wvOrigRenderBatchPrompt) {
+                    pane.renderBatchEditorPrompt = pane._wvOrigRenderBatchPrompt;
+                    delete pane._wvOrigRenderBatchPrompt;
+                }
+                delete pane._wvCountWired;
             } catch (e) {}
-            pane.setItemPaneMessage = pane._wvOrigSetItemPaneMessage;
-            delete pane._wvOrigSetItemPaneMessage;
-            if (pane._wvOrigRenderBatchPrompt) {
-                pane.renderBatchEditorPrompt = pane._wvOrigRenderBatchPrompt;
-                delete pane._wvOrigRenderBatchPrompt;
-            }
-            try {
-                const gb = win.document.getElementById("batch-edit-prompt");
-                const prev = gb && gb.querySelector(".wv-count-tree");
-                if (prev) prev.remove();
-            } catch (e) {}
-            delete pane._wvCountWired;
-        } catch (e) {}
+        }
     }
 
     _applyItemsListFilterInner(opts?) {

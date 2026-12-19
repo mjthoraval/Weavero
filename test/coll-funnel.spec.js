@@ -299,12 +299,6 @@ describe("Weavero — the funnel above the collections pane", function () {
         // erased last group until its next refresh.
         try { await wv._wvCfRefreshWin(win); } catch (e) {}
         try { await cv.selectLibrary(L); } catch (e) {}
-        // The "nothing matches the funnel" message the tests here made the funnel show stays in the
-        // window, hidden: _wvCfDecorate builds it when needed and then only hides it. A later
-        // window-unwire.spec.js round trip drops it (the unwire removes it, the wire builds it only
-        // when it must show) and read the missing id as wiring lost (dl130s, 2026-12-08). The window
-        // as this spec found it: a hidden one goes.
-        try { for (const m of [...doc.querySelectorAll(".wv-cf-empty[hidden]")]) m.remove(); } catch (e) {}
         // The focus back where it was (the runner's own window): the two-window tests focus the
         // main window, and Zotero then lets that window's tree follow every collection added
         // or removed elsewhere -- hidden-collections.spec.js's manager tests moved its
@@ -360,7 +354,7 @@ describe("Weavero — the funnel above the collections pane", function () {
         assert.equal(marks.length, 1, "one ▾");
         const mark = marks[0];
         const ss = win.getComputedStyle(stem);
-        assert.include(["rgb(180, 83, 9)", "rgb(251, 191, 36)"], ss.fill, "the stem is Weavero's amber (light or dark)");
+        assert.include(["rgb(176, 116, 0)", "rgb(251, 191, 36)"], ss.fill, "the stem is Weavero's amber (light or dark)");
         assert.match(ss.clipPath, /^inset\(44%( 0px)*\)$/, "clipped to the stem");
         const R = (el) => el.getBoundingClientRect();
         const rbox = (r) => [r.left, r.top, r.width, r.height].map(x => Math.round(x * 2) / 2).join(",");
@@ -1140,7 +1134,11 @@ describe("Weavero — the funnel above the collections pane", function () {
             assert.ok(link, "a Clear link");
             link.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
             await settle(() => has("C" + colA.id) && has("F1"), "Clear: everything back");
-            await settle(() => msg.hidden || win.getComputedStyle(msg).display === "none", "the message gone");
+            await settle(() => !msg.isConnected, "the message gone");
+            // Gone from the window, not kept hidden: a hidden note outlived the funnel's state, and
+            // window-unwire.spec.js's round trip (whose wire builds it only to show it) read the
+            // missing id as wiring lost (full runs 2026-12-08 .. 12-18; coll-funnel.ts _wvCfDecorate).
+            assert.isNull(doc.querySelector(".wv-cf-empty"), "no funnel note left in the window");
         }
         finally { await reset(false); }
     });

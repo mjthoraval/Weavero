@@ -1209,7 +1209,7 @@ class _TabSessionsMixin {
         await P._wvWindowsTransfer({
             windows: list.map((w: any) => this._wvTabSessionStoredWindow(w, w === first)),
             focused: { kind: "anchor" },
-        }, { focus: true });
+        }, { focus: true, open: true });
         // The window that stayed held another session's own state until now.
         try { await this._wvTabSessionApplyMainState(keep, first || {}); } catch (_) {}
         // Its other library tabs: the fill places documents, a library tab is there.

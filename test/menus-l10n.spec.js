@@ -601,7 +601,7 @@ describe("Weavero — menus take their words from weavero.ftl", function () {
             "    wvMenuItem(doc, { label: \"Fold All\", attrs: { id: \"x\" } });",
             "    wvMenuItem(doc, { label: name, cls: \"wv-x\" });",
             "    wvMenuItem(doc, { l10n: { id: \"weavero-menu-x\" }, cls: \"wv-x wv-y\" });",
-            "    append({ label: \"Copy Select Link\", onCommand: () => {} });",
+            "    append({ label: \"Copy zotero://select Link\", onCommand: () => {} });",
             "    const re = /\"/g;",
             "    ctx.menuElem.setAttribute(\"label\", \"Open in New Window\");",
             "    mkItem(\"Show in Library\", () => { Zotero.debug(\"[Weavero] x err: \" + e); });",
@@ -615,7 +615,7 @@ describe("Weavero — menus take their words from weavero.ftl", function () {
             'sample: mi.setAttribute(label) "Close Tab"',
             'sample: menuElem.setAttribute(label) "Open in New Window"',
             'sample: wvMenuItem label "Fold All"',
-            'sample: menu entry label "Copy Select Link"',
+            'sample: menu entry label "Copy zotero://select Link"',
             'sample: mkItem() "Show in Library"',
         ]);
     });
@@ -708,7 +708,7 @@ describe("Weavero — menus take their words from weavero.ftl", function () {
             const labels = [];
             wv._contextHandlerImpl({ reader, params: { ids: [X.key] }, append: (...xs) => { for (const x of xs) labels.push(String(x.label)); } });
             const want = labels.filter(l => /add-related|copy-select|copy-open/.test(l));
-            assert.strictEqual(want.length, 3, "Add Related, Copy Select Link, Copy Open Link in the stand-in language");
+            assert.strictEqual(want.length, 3, "Add Related, Copy zotero://select Link, Copy zotero://open Link in the stand-in language");
             for (const l of labels) {
                 const row = /** @type {any} */ (doc.createElementNS("http://www.w3.org/1999/xhtml", "div"));
                 row.className = "row basic";

@@ -10,7 +10,7 @@ weavero-backlinks-header =
        *[other] { $count } rétroliens
     }
 weavero-backlinks-sidenav =
-    .tooltiptext = Rétroliens
+    .tooltiptext = Rétroliens (Weavero)
 weavero-links-header =
     .label = { $count ->
         [one] { $count } lien de document
@@ -18,7 +18,7 @@ weavero-links-header =
        *[other] { $count } liens de document
     }
 weavero-links-sidenav =
-    .tooltiptext = Liens de document
+    .tooltiptext = Liens de document (Weavero)
 weavero-pref-nav-links = Liens et relations
 weavero-pref-nav-filters = Tri et filtres
 weavero-pref-nav-bookmarks = Marque-pages
@@ -140,7 +140,7 @@ weavero-pref-uri-enable =
     .aria-label = Activer les utilitaires d’URI
 weavero-pref-uri-desc = Entrées du clic droit qui copient des liens profonds <span data-l10n-name="mono">zotero://</span> dans le presse-papiers.
 weavero-pref-uri-copy-item =
-    .label = « Copier le lien de sélection » / « Copier le lien d’ouverture » dans les menus des documents
+    .label = « Copier le lien zotero://select » / « Copier le lien zotero://open » dans les menus des documents
 weavero-pref-uri-copy-item-desc = Copie un lien <span data-l10n-name="mono">zotero://select/…</span> qui mène au document.
 weavero-pref-uri-copy-collection =
     .label = « Copier le lien de la collection » / « Copier le lien de la recherche enregistrée »
@@ -681,20 +681,24 @@ weavero-menu-copy-as-citation-key =
     .label = Clé de citation
 weavero-menu-copy-as-select-link =
     .label = { $collection ->
-        [yes] Lien de sélection (avec la collection)
-       *[no] Lien de sélection
+        [yes] Lien zotero://select (avec la collection)
+       *[no] Lien zotero://select
     }
 weavero-menu-copy-as-select-links-separate =
     .label = { $collection ->
-        [yes] Liens de sélection (un lien par document) (avec la collection)
-       *[no] Liens de sélection (un lien par document)
+        [yes] Liens zotero://select (un lien par document) (avec la collection)
+       *[no] Liens zotero://select (un lien par document)
     }
 weavero-menu-copy-as-open-links-separate =
-    .label = Liens d’ouverture (un lien par document)
+    .label = { $target ->
+        [note] Liens zotero://note (un lien par document)
+       *[open] Liens zotero://open (un lien par document)
+    }
 weavero-menu-copy-as-open-link =
-    .label = { $external ->
-        [yes] Lien d’ouverture (application externe)
-       *[no] Lien d’ouverture
+    .label = { $target ->
+        [external] Lien zotero://open (application externe)
+        [note] Lien zotero://note
+       *[open] Lien zotero://open
     }
 weavero-menu-copy-as-online-link =
     .label = Lien vers la bibliothèque en ligne
@@ -917,15 +921,15 @@ weavero-menu-reader-ann-copy-text =
     }
 weavero-menu-reader-ann-copy-select-link =
     .label = { $count ->
-        [one] Copier le lien de sélection
-        [many] Copier les liens de sélection  ({ $count } annotations)
-       *[other] Copier les liens de sélection  ({ $count } annotations)
+        [one] Copier le lien zotero://select
+        [many] Copier les liens zotero://select  ({ $count } annotations)
+       *[other] Copier les liens zotero://select  ({ $count } annotations)
     }
 weavero-menu-reader-ann-copy-open-link =
     .label = { $count ->
-        [one] Copier le lien d’ouverture
-        [many] Copier les liens d’ouverture  ({ $count } annotations)
-       *[other] Copier les liens d’ouverture  ({ $count } annotations)
+        [one] Copier le lien zotero://open
+        [many] Copier les liens zotero://open  ({ $count } annotations)
+       *[other] Copier les liens zotero://open  ({ $count } annotations)
     }
 weavero-menu-reader-ann-add-related =
     .label = { $count ->
@@ -1120,13 +1124,13 @@ weavero-menu-note-unfold-all =
     .label = Tout déplier
 weavero-menu-note-heading-link =
     .label = { $kind ->
-        [open] Copier le lien d’ouverture vers le titre
-       *[select] Copier le lien de sélection vers le titre
+        [open] Copier le lien zotero://note vers le titre
+       *[select] Copier le lien zotero://select vers le titre
     }
 weavero-menu-note-heading-link-readonly =
     .label = { $kind ->
-        [open] Copier le lien d’ouverture vers le titre
-       *[select] Copier le lien de sélection vers le titre
+        [open] Copier le lien zotero://note vers le titre
+       *[select] Copier le lien zotero://select vers le titre
     }
     .tooltiptext = Cette note est en lecture seule, et le titre n’a pas encore d’ancre de lien.
 weavero-menu-outline-toggle =
@@ -1209,11 +1213,12 @@ weavero-menu-open-annotation-in =
 weavero-menu-related-show-file =
     .label = Localiser le fichier
 weavero-menu-related-copy-select-link =
-    .label = Copier le lien de sélection
+    .label = Copier le lien zotero://select
 weavero-menu-related-copy-open-link =
-    .label = { $external ->
-        [yes] Copier le lien d’ouverture (application externe)
-       *[no] Copier le lien d’ouverture
+    .label = { $target ->
+        [external] Copier le lien zotero://open (application externe)
+        [note] Copier le lien zotero://note
+       *[open] Copier le lien zotero://open
     }
 weavero-menu-related-add-related =
     .label = Ajouter un document connexe…
@@ -3215,6 +3220,18 @@ weavero-pref-relations-references-section-desc = La liste de références de l�
 weavero-pref-relations-references-citedby =
     .label = Section « Cité par » dans le panneau du document
 weavero-pref-relations-references-citedby-desc = Les articles de vos bibliothèques dont la liste de références cite le document, avec leur nombre. Weavero lit les listes de références de vos PDF en arrière-plan, dans ce que Zotero garde à côté de chaque PDF (son index du texte intégral, et la structure des PDF que vous avez ouverts dans le lecteur de Zotero). Cliquez sur un article pour l’ouvrir à sa référence au document. Rien ne passe par Internet et rien n’est modifié dans vos bibliothèques.
+weavero-pref-relations-references-card-buttons = Boutons de la fiche de référence :
+weavero-pref-relations-references-card-tab =
+    .label = Nouvel onglet
+weavero-pref-relations-references-card-split =
+    .label = Vue scindée
+weavero-pref-relations-references-card-window =
+    .label = Nouvelle fenêtre
+weavero-pref-relations-references-card-external =
+    .label = Visionneuse externe
+weavero-pref-relations-references-card-online =
+    .label = Afficher en ligne
+weavero-pref-relations-references-card-buttons-desc = Les boutons sous la fiche d’un article, dans le menu d’une référence et dans les flux, après le bouton de la bibliothèque qui l’y montre : ouvrir son PDF ou son EPUB dans un nouvel onglet, à côté de l’article (vue scindée), dans une nouvelle fenêtre ou avec la visionneuse du système ; ou ouvrir sa page web (son URL, sinon son DOI, sinon une page jointe). Les pièces jointes listées dessous ont les mêmes boutons pour leur propre fichier (sauf la page web).
 # Build Zotero's structure data for all PDFs (modules/sdt-build.ts, citations M5).
 weavero-pref-relations-references-sdt-build =
     .label = Construire les données de structure de Zotero pour tous les PDF
@@ -3384,6 +3401,10 @@ weavero-refs-act-external =
     .title = Zotero ouvre ce fichier dans une autre application (Paramètres → Général → Lecteur)
 weavero-refs-act-library =
     .title = Afficher dans la bibliothèque
+weavero-refs-act-viewer =
+    .title = Ouvrir avec une visionneuse externe
+weavero-refs-act-online =
+    .title = Afficher en ligne
 weavero-refs-act-more =
     .title = Plus
 weavero-open-go-tab = Aller à l’onglet ouvert « { $title } »
@@ -3395,6 +3416,8 @@ weavero-open-also = Aussi ouvert dans { $places }
 weavero-open-this-window = cette fenêtre
 weavero-menu-refs-show-in =
     .label = Afficher dans { $library }
+weavero-menu-refs-show-in-current =
+    .label = Afficher dans { $library } (la bibliothèque de cet article)
 weavero-refs-bibmark =
     .title = { $where ->
         [other] { $others ->
@@ -3432,7 +3455,7 @@ weavero-refs-header =
        *[none] Références
     }
 weavero-refs-sidenav =
-    .tooltiptext = Références
+    .tooltiptext = Références (Weavero)
 weavero-refs-sec-fulltext = D’après le texte intégral du PDF. Ouvrez le PDF pour la liste exacte.
 weavero-refs-cited = { $count ->
         [one] Citée une fois dans le texte
@@ -3465,7 +3488,7 @@ weavero-citedby-header =
        *[none] Cité par
     }
 weavero-citedby-sidenav =
-    .tooltiptext = Cité par
+    .tooltiptext = Cité par (Weavero)
 weavero-citedby-row = { $title }
     Cliquez pour ouvrir cet article à sa référence au document.
 weavero-citedby-building = Lecture des listes de références de vos PDF en cours : { $done } sur { $total }…
@@ -3563,7 +3586,17 @@ weavero-refs-card-library-more = { $where ->
         [other] Seulement dans { $library } et { $others }
        *[here] Dans { $library } et { $others }
     }
-weavero-refs-card-library-others = { $count } autres bibliothèques
+weavero-refs-card-library-others = { $count ->
+        [one] { $count } autre bibliothèque
+        [many] { $count } autres bibliothèques
+       *[other] { $count } autres bibliothèques
+    }
+# The library button's second part, with several libraries (DEC-55): how many more.
+weavero-refs-card-libs-more = +{ $count }
+# The heading of that part's menu of the libraries.
+weavero-refs-card-libs-caption =
+    .label = Montrer dans la bibliothèque
+weavero-refs-card-libs-current = cette bibliothèque
 weavero-refs-libname = « { $name } »
 weavero-refs-uncertain = Plusieurs documents de vos bibliothèques pourraient correspondre à cette référence ; Weavero affiche le premier :
 weavero-refs-uncertain-item = { $year ->
@@ -3605,7 +3638,7 @@ weavero-feeds-libcol = Dans la bibliothèque
 weavero-feeds-header =
     .label = Pourquoi pertinent
 weavero-feeds-sidenav =
-    .tooltiptext = Pourquoi pertinent
+    .tooltiptext = Pourquoi pertinent (Weavero)
 weavero-feeds-inlib-tip = Déjà dans votre bibliothèque
 weavero-feeds-inlib = Déjà dans votre bibliothèque
 weavero-feeds-card-tip = Déjà dans { $library } — cliquez pour sa fiche
@@ -3640,7 +3673,7 @@ weavero-feeds-reason-journal = { $count ->
 weavero-ga-header =
     .label = Résumé graphique
 weavero-ga-sidenav =
-    .tooltiptext = Résumé graphique
+    .tooltiptext = Résumé graphique (Weavero)
 weavero-ga-failed = L’image n’a pas pu être chargée.
 weavero-ga-open =
     .title = Cliquer pour voir l’image en taille réelle

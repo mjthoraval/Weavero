@@ -208,8 +208,35 @@ export const BOOKMARK_RIBBON_BOTTOM = "M3 8H13V15L8 12L3 15ZM4 8H12V13.234L8 10.
 export const BOOKMARK_RIBBON_20_TOP = "M4 1H16V10H4ZM5 2H15V10H5Z";
 export const BOOKMARK_RIBBON_20_BOTTOM = "M4 10H16V19L10 15L4 19ZM5 10H15V16.5L10 13.5L5 16.5Z";
 /** The per-theme amber of the funnel stems Zotero's chrome draws (wvFunnelStemEl): the darker
- *  amber on a light background, the bright one on a dark. */
-export const WV_AMBER_THEMED = "light-dark(#b45309, #fbbf24)";
+ *  amber on a light background, the bright one on a dark.
+ *  The light one sits among Zotero's own section icons in the item pane's side navigation
+ *  (Tags `--accent-orange` #ff794c, hue 15; Related `--accent-wood` #cc7a52, hue 20;
+ *  zotero scss/themes/_light.scss, scss/abstracts/_variables.scss `$item-pane-sections`): it
+ *  stays at least 15 degrees of hue toward yellow from both (#b07400: hue 39.5) and at least
+ *  3:1 against the light side pane `--color-sidepane` #f2f2f2 (3.51; non-text icon contrast).
+ *  #b45309 (hue 26) read as Zotero's peach (MJT 2026-12-10 16:23: "A bit more yellow would be
+ *  better in light mode"). */
+export const WV_AMBER_LIGHT = "#b07400";
+export const WV_AMBER_DARK = "#fbbf24";
+export const WV_AMBER_THEMED = "light-dark(" + WV_AMBER_LIGHT + ", " + WV_AMBER_DARK + ")";
+
+/** Weavero's identity on an icon it puts among Zotero's own icons of the same kind (g5cf.5,
+ *  MJT 2026-12-10, forum thread 135141: "I have adopted the orange bottom identity"): the glyph
+ *  drawn twice, its upper half in `ink`, its lower half in `amber` -- as the funnel's stem and the
+ *  Bookmarks ribbon. A data: URI, so no light-dark(): the caller passes each theme's pair
+ *  (WV_AMBER_LIGHT with the light ink, WV_AMBER_DARK with the dark; Zotero's ItemPaneManager takes
+ *  `icon` and `darkIcon`). `body(paint)` returns the glyph's markup painted with `paint`. The cut
+ *  is the viewBox's middle: y 12 of the 24-unit grid falls on a whole pixel at 16 and 20 px. */
+export function wvAmberHalfIconUri(size: number, viewBox: string, body: (paint: string) => string, ink: string, amber: string): string {
+    const [x, y, w, h] = viewBox.split(/[\s,]+/).map(Number);
+    const mid = y + h / 2;
+    return "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size
+        + '" viewBox="' + viewBox + '" fill="none" aria-hidden="true">'
+        + '<clipPath id="wvidtop"><rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + (h / 2) + '"/></clipPath>'
+        + '<clipPath id="wvidbot"><rect x="' + x + '" y="' + mid + '" width="' + w + '" height="' + (h / 2) + '"/></clipPath>'
+        + '<g clip-path="url(#wvidtop)">' + body(ink) + "</g>"
+        + '<g clip-path="url(#wvidbot)">' + body(amber) + "</g></svg>");
+}
 
 /** The ribbon's markup at 16 or 20 px: `ink` paints the top half (`context-fill`,
  *  `currentColor`), `amber` the bottom -- `context-stroke` where the image's element sets

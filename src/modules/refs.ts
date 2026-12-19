@@ -77,11 +77,12 @@ import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSvgEl } from "../lib/svg";
 import { wvLibBadgeEl, WV_LIB_BADGE_FILL, WV_LIB_BADGE_SHAPES } from "../lib/library-badge";
-import { wvPaperGlyphUri } from "../lib/link-glyph";
+import { wvPaperGlyphUri, wvPaperGlyphBody, WV_LINK_VIEWBOX } from "../lib/link-glyph";
+import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvStr, wvL10n, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import { wvMenuItem, wvMenuSeparator, wvMenuIconsEager, wvMenuImage } from "../lib/menu";
 import { WvRefAttKey, wvRefAttachmentOrder, wvRefRowsCap, wvRefSqlEqRank } from "../lib/ref-children";
-import { wvPopupHost, winOf, wvHtmlEl, wvSetBoolAttr, wvBoolAttrOn, wvPlaceOnPages } from "../lib/dom";
+import { wvPopupHost, winOf, wvHtmlEl, wvSetBoolAttr, wvBoolAttrOn, wvPlaceOnPages, wvWithin } from "../lib/dom";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvAccelAny } from "../lib/keys";
 import { wvCloneFor } from "../lib/xray";
@@ -99,7 +100,7 @@ import type { WvCbChar } from "../lib/cite-box";
 import { WvRefWebTarget, wvRefWebOwnLink, wvRefWebPick, wvRefWebScholarUrl, wvRefWebCrossrefUrl, wvRefWebBare, wvRefDoiUrl, wvRefWebKey, wvRefWebCardText, wvRefWebShownUrl } from "../lib/ref-web";
 import { WV_JUMP_MARK_COLOR, WV_JUMP_MARK_LIGHT, WV_JUMP_MARK_DARK, WV_JUMP_MARK_MS, wvJumpMarkLook } from "./constants";
 import { refsCardsMethods } from "./refs-cards";
-import { urlLinkClass, WV_LINK_SCAN_MAX } from "../lib/links";
+import { urlLinkClass, wvIsWebURL, WV_LINK_SCAN_MAX } from "../lib/links";
 import { WV_LF_SECTION_BUTTONS, WvLfList, wvLfMarkEl, wvLfSortKey } from "./list-filter";
 import { WvLfRow, WvLfField, wvLfFold } from "../lib/list-filter";
 import { wvCbEntryKeys } from "../lib/ref-citedby";
@@ -400,12 +401,17 @@ const SEC_PANE_ID = "weavero-references";
 function secIcon(color: string, size: number): string {
     return wvPaperGlyphUri(color, size, "out");
 }
+/** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
+ *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
+function sideIcon(ink: string, amber: string): string {
+    return wvAmberHalfIconUri(20, WV_LINK_VIEWBOX, (p) => wvPaperGlyphBody(p, "out"), ink, amber);
+}
 
 const REFS_SECTION: WvSectionDesc = {
     paneID: SEC_PANE_ID,
     inst: "_wvRefsSecKey", glob: "_wvRefsSecKey", at: "_wvRefsSecUnregAt", timer: "_wvRefsSecTimer",
     header: { l10nID: "weavero-refs-header", icon: secIcon("#5a5a5a", 16), darkIcon: secIcon("#c8c8c8", 16) },
-    sidenav: { l10nID: "weavero-refs-sidenav", icon: secIcon("#5a5a5a", 20), darkIcon: secIcon("#c8c8c8", 20) },
+    sidenav: { l10nID: "weavero-refs-sidenav", icon: sideIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: sideIcon("#c8c8c8", WV_AMBER_DARK) },
     bodyXHTML: '<html:div class="wv-refs-sec"></html:div>',
     hooks: { init: "_wvRefsSecInit", destroy: "_wvRefsSecDestroy", itemChange: "_wvRefsSecItemChange", render: "_wvRefsSecRender", asyncRender: "_wvRefsSecAsyncRender" },
     enabled: (p) => { try { return !!p._wvRefsSectionOn(); } catch (e) { return false; } },
@@ -660,19 +666,56 @@ const CARD_CSS = `
    Firefox's navigation row), so Up / Down and the highlight are the menu's. Their words are their
    tooltips and accessible names. They replaced the 2 x 2 grid of words (MJT 2026-11-22) and the
    Copy As row. */
-#${MENU_ID} menugroup.wv-refs-btn-row { display: flex; justify-content: flex-end; gap: 2px; padding: 0 6px 4px; }
+#${MENU_ID} menugroup.wv-refs-btn-row { display: flex; justify-content: flex-end; gap: 2px; box-sizing: border-box; max-width: 420px; padding: 0 6px 4px; }
+/* (420 px: the card's width. A long library name beside "+N" and every button gives way, cut with "…",
+   instead of making the menu wider than the card.) */
 #${MENU_ID} menugroup.wv-refs-btn-row > :is(menuitem, menu) { flex: none; margin: 0; padding: 4px; min-width: 0; border-radius: 4px; }
-#${MENU_ID} menugroup.wv-refs-btn-row > :is(menuitem, menu) > :is(.menu-text, .menu-highlightable-text, .menu-accel) { display: none; }
+#${MENU_ID} menugroup.wv-refs-btn-row > :is(menuitem, menu):not(:is([data-wv-refs-act="copy-as"], [data-wv-refs-act="library"], [data-wv-refs-act="libraries"])) > :is(.menu-text, .menu-highlightable-text, .menu-accel) { display: none; }
+/* The library button (DEC-55, MJT 2026-12-17 13:24, "move the in In My Library to the same line as the
+   opening buttons, left aligned, so that it is more clear that it is a button opening something"): the
+   card's library line made a button, at the row's start -- the library's icon, then its name ("My Library")
+   cut with an ellipsis past its width (its full name in the tooltip). It shows the first library's copy;
+   with several libraries a second button, "+N ▾" (_wvRefsLibButtons), opens the menu of all of them: a
+   button of its own, 4 px after the first, each with its whole frame (MJT 2026-12-18 16:53, "The +1
+   should be made more clear that it is a separate button"; until then two parts of one frame, as
+   Zotero's split menu button). Framed with that button's --fill-quinary line (scss/elements/
+   _splitMenuButton.scss), so they read as buttons among the bare icons; their states (hover,
+   highlight) are the menu's own, each its own. The same height as
+   the icon buttons: 1 + 3 + 16 + 3 + 1 = 24 = 4 + 16 + 4. */
+#${MENU_ID} menugroup.wv-refs-btn-row > menuitem[data-wv-refs-act="library"] { flex: 0 1 auto; min-width: 0; max-width: 190px; align-items: center; padding: 3px 6px 3px 5px; border: 1px solid var(--fill-quinary, GrayText); border-radius: 5px; }
+#${MENU_ID} menugroup.wv-refs-btn-row > menuitem[data-wv-refs-act="library"] > :is(.menu-text, .menu-highlightable-text) { flex: 0 1 auto; min-width: 0; margin: 0; margin-inline-start: 4px; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#${MENU_ID} menugroup.wv-refs-btn-row > :is(menuitem[data-wv-refs-act="library"], menu[data-wv-refs-act="libraries"]) > :is(.menu-accel, .menu-accel-container) { display: none; }
+#${MENU_ID} menugroup.wv-refs-btn-row > menu[data-wv-refs-act="libraries"] { flex: none; align-items: center; margin-inline-start: 2px; padding: 3px 5px 3px 6px; border: 1px solid var(--fill-quinary, GrayText); border-radius: 5px; }
+/* (2 px more than the row's 2-px gap: 4 px between the two buttons.) */
+#${MENU_ID} menugroup.wv-refs-btn-row > menu[data-wv-refs-act="libraries"] > :is(.menu-text, .menu-highlightable-text) { flex: none; margin: 0; padding: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#${MENU_ID} menugroup.wv-refs-btn-row > menu[data-wv-refs-act="libraries"] > .menu-icon { display: none; }
+/* Left-aligned: the open buttons and Copy As stay at the row's end. */
+#${MENU_ID} menugroup.wv-refs-btn-row > :is(menuitem[data-wv-refs-act="library"]:not(:has(+ menu[data-wv-refs-act="libraries"])), menu[data-wv-refs-act="libraries"]) { margin-inline-end: auto; }
+/* Its menu's entries: each library's icon and name, a long name cut, never widening the menu past the card. */
+#${MENU_ID} menu[data-wv-refs-act="libraries"] > menupopup > menuitem { max-width: 420px; }
+#${MENU_ID} menu[data-wv-refs-act="libraries"] > menupopup > menuitem > :is(.menu-text, .menu-highlightable-text) { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* "this library", right after the name of the library of the paper being read: whole, in the card's
+   muted words' size and colour (.wv-refs-card-meta). */
+#${MENU_ID} menu[data-wv-refs-act="libraries"] > menupopup > menuitem[acceltext] > :is(.menu-accel, .menu-accel-container) { flex: none; margin: 0; margin-inline-start: 8px; padding: 0; white-space: nowrap; font-size: 0.92em; }
+#${MENU_ID} menu[data-wv-refs-act="libraries"] > menupopup > menuitem[acceltext]:not([_moz-menuactive]) > :is(.menu-accel, .menu-accel-container) { color: var(--fill-secondary, GrayText); }
+#${MENU_ID} menugroup.wv-refs-btn-row > menu[data-wv-refs-act="copy-as"] > :is(.menu-accel, .menu-accel-container) { display: none; }
+/* Copy As carries its words, "Copy As ▾" (DEC-50, MJT 2026-12-11 22:10, "(wildcard) The button reads
+   'Copy As ▾'; no heading in the menu"): icon, 4 px, the words, 4 px, the chevron -- the options
+   page's state W1 (work/mockups/copyas-caption-2026-12-11). Whichever label the toolkit shows (its
+   menu.css hides .menu-text or .menu-highlightable-text by itself) keeps its whole width: never
+   cropped, never wrapped (measured at the card's 420 px with the longest locale's words,
+   refs-menu-children.spec.js). */
+#${MENU_ID} menugroup.wv-refs-btn-row > menu[data-wv-refs-act="copy-as"] > :is(.menu-text, .menu-highlightable-text) { flex: none; margin: 0; margin-inline-start: 4px; padding: 0; white-space: nowrap; }
 #${MENU_ID} menugroup.wv-refs-btn-row > :is(menuitem, menu) > .menu-icon { margin: 0; }
 /* Copy As, a MENU BUTTON (DEC-23, MJT 2026-12-07, "Click + ▾, both"; the submenu arrow had been
    hidden on 2026-11-27, 7baf0162): its icon, then Zotero's 8-px chevron in the arrow's place, 4 px
    after the icon -- the citation popup's button's ▾ (CTL CSS), the reader's menu buttons' drawing
    (reader res/icons/8/chevron-8.svg, the skin's 8/universal/chevron-8.svg; the library's toolbar
    dropmarker draws chevron-6, _toolbarbutton.scss: the card is a reader surface, so the reader's)
-   in the icon's colour. 12 px wider than its siblings, as the reader's 40-px menu button beside its
-   28-px ones: 4 + 16 + 4 + 8 + 4. A click or Enter drops its menu under it (refsCopyAsMenuButton). */
+   in the icon's colour: 4 + 16 + 4 + the words + 4 + 8 + 4 (the words since DEC-50, below). A click
+   or Enter drops its menu under it (refsCopyAsMenuButton). */
 #${MENU_ID} menugroup.wv-refs-btn-row > menu[data-wv-refs-act="copy-as"] { align-items: center; }
-#${MENU_ID} menugroup.wv-refs-btn-row > menu[data-wv-refs-act="copy-as"]::after {
+#${MENU_ID} menugroup.wv-refs-btn-row > menu:is([data-wv-refs-act="copy-as"], [data-wv-refs-act="libraries"])::after {
   content: ""; display: block; flex: none; width: 8px; height: 8px; margin: 0; margin-inline-start: 4px; padding: 0; border: 0;
   background: url("${CHEVRON_8_URL}") center / 8px 8px no-repeat; list-style-image: none;
   -moz-context-properties: fill; fill: currentColor; transform: none; opacity: 1;
@@ -759,7 +802,7 @@ const CARD_CSS = `
 #${MENU_ID} menupopup { --wv-refs-pad: 0px; }
 #${MENU_ID}:has(> menugroup.wv-refs-top) > :is(menuitem:is([data-wv-refs-act="child"], [data-wv-refs-act="more"]), menugroup.wv-refs-att-row) { margin-inline: calc(var(--wv-refs-pad) + 5px); }
 /* A document the reader shows: its row, then the card's open buttons on it (New Tab, Split View,
-   New Window), drawn as the card's (CARD_CSS .wv-refs-btn-row), at the row's end, shown while the
+   New Window, External Viewer), drawn as the card's (CARD_CSS .wv-refs-btn-row), at the row's end, shown while the
    row is under the pointer or holds the menu's highlight -- hidden, never removed, so nothing
    moves when they show (Zotero's row buttons, _mixins.scss; MJT 2026-12-03). In the menu the row
    never sets its width (the card and the column do): a long name is cut with an ellipsis. */
@@ -807,7 +850,7 @@ ${refsUrlCSS(".wv-refs-card-bib")}
 .wv-refs-card-libmore { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin-top: 2px; padding-inline-start: 1em; }
 .wv-refs-card-libmore[hidden] { display: none; }
 .wv-refs-card-abs { margin-top: 4px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-.wv-refs-card.wv-refs-card-open .wv-refs-card-abs { display: block; -webkit-line-clamp: none; max-height: 18em; overflow-y: auto; }
+.wv-refs-card.wv-refs-card-open .wv-refs-card-abs { display: block; -webkit-line-clamp: none; max-height: min(18em, var(--wv-refs-abs-room, 18em)); overflow-y: auto; }
 .wv-refs-card-more { align-self: flex-start; font-size: 0.92em; color: var(--fill-secondary, GrayText); text-decoration: underline; cursor: pointer; }
 .wv-refs-card-more:hover { color: inherit; }
 .wv-refs-card-more[hidden], .wv-refs-card-ga[hidden] { display: none; }
@@ -1201,6 +1244,32 @@ function refsCardMoreNow(card: any) {
         if (abs && more) more.hidden = !(abs.scrollHeight > abs.clientHeight + 1);
     } catch (e) {}
 }
+/** Open the abstract of `card` in its menu `pop` with the menu where it is (MJT 2026-12-18, "The
+ *  window is jumping place when expanding the abstract"). The menu hangs from a screen point: grown
+ *  past the screen's end, Gecko flips it to the point's other side, over the lines above the mark, or
+ *  slides a context menu up (nsMenuPopupFrame.cpp FlipOrResize). So the abstract takes at most the
+ *  room between the menu and the screen's edge on the side it grows to, and scrolls inside. All in
+ *  the click's task: the menu's window moves once, if at all. Guard:
+ *  test/refs-card-more-place.spec.js. */
+function refsCardOpenInPlace(pop: Element, card: HTMLElement, abs: Element) {
+    const win = winOf(pop) as Window & { mozInnerScreenY: number };
+    const scr = win.screen as Screen & { availTop: number };
+    const limit = (px: number) => card.style.setProperty("--wv-refs-abs-room", px + "px");
+    card.style.removeProperty("--wv-refs-abs-room");
+    const r0 = pop.getBoundingClientRect(), h0 = abs.getBoundingClientRect().height;
+    card.classList.add("wv-refs-card-open");
+    const r1 = pop.getBoundingClientRect();
+    // Already above its point, it grows up from there.
+    const up = Math.abs(r1.bottom - r0.bottom) < 1 && r1.top < r0.top - 1;
+    const room = up ? win.mozInnerScreenY + r0.top - scr.availTop
+        : scr.availTop + scr.availHeight - (win.mozInnerScreenY + r0.bottom);
+    const h = h0 + Math.max(0, Math.floor(room));
+    if (abs.getBoundingClientRect().height > h) limit(h);
+    // The window's screen may not be the menu's (a window across two): no growth, no move.
+    const r2 = pop.getBoundingClientRect();
+    if (Math.abs(up ? r2.bottom - r0.bottom : r2.top - r0.top) >= 1) limit(h0);
+}
+
 function refsTypeIconInto(box: any, iconName: string) {
     try {
         const doc = box.ownerDocument;
@@ -1266,15 +1335,21 @@ function refsGridKey(pop: any) {
             // The button row is the popup's own child, or in the card's half beside the column of
             // places (_wvRefsCardCites); the column's entries are under each other: Up / Down. A
             // document's row may be in the submenu of the cited item's rows.
-            const cur: any = tab ? refsActiveIn(pop, "menugroup.wv-refs-att-row > [_moz-menuactive]")
-                : pop.querySelector(":scope > menugroup:is(.wv-refs-btn-row, .wv-refs-cites-row) > [_moz-menuactive], "
-                + ":scope > menugroup.wv-refs-top > menugroup.wv-refs-top-main > menugroup.wv-refs-btn-row > [_moz-menuactive]")
+            // The card's button row too takes Tab / Shift+Tab along it (DEC-55: "Tab and arrows reach
+            // every button"), as a document's row does.
+            const btnRowSel = ":scope > menugroup.wv-refs-btn-row > [_moz-menuactive], "
+                + ":scope > menugroup.wv-refs-top > menugroup.wv-refs-top-main > menugroup.wv-refs-btn-row > [_moz-menuactive]";
+            const cur: any = tab ? refsActiveIn(pop, "menugroup.wv-refs-att-row > [_moz-menuactive]") || pop.querySelector(btnRowSel)
+                : pop.querySelector(":scope > menugroup.wv-refs-cites-row > [_moz-menuactive], " + btnRowSel)
                 || refsActiveIn(pop, "menugroup.wv-refs-att-row > [_moz-menuactive]");
             if (!cur || (cur.localName !== "menuitem" && cur.localName !== "menu")) return;
             const toEnd = tab ? !e.shiftKey : (e.key === "ArrowRight") !== (w.getComputedStyle(pop).direction === "rtl");
-            // Past what is not an entry: the commas between the cited pages.
+            // Past what is not an entry -- the commas between the cited pages -- and past a greyed
+            // button (New Tab and Split View when Zotero opens the file elsewhere), as Gecko's Up /
+            // Down pass a disabled entry.
+            const skip = (el: any) => !!el && (el.localName === "span" || ((el.localName === "menuitem" || el.localName === "menu") && wvBoolAttrOn(el, "disabled")));
             let next: any = toEnd ? cur.nextElementSibling : cur.previousElementSibling;
-            while (next && next.localName === "span") next = toEnd ? next.nextElementSibling : next.previousElementSibling;
+            while (skip(next)) next = toEnd ? next.nextElementSibling : next.previousElementSibling;
             if (!next || (next.localName !== "menuitem" && next.localName !== "menu") || wvBoolAttrOn(next, "disabled")) return;
             e.preventDefault();
             e.stopPropagation();
@@ -1397,7 +1472,11 @@ const COPY_AS_ARM_MS = 1000;
  *  It drops under the button from its start ('after_start', as Zotero's split button,
  *  showNativeElementPopup) where a submenu would open beside its entry. It stays a submenu of
  *  the card's menu: a popup of its own would close that menu; this one is in its chain, so the
- *  card stays up while it is open, and Up / Down / Left / Right keep walking the card. */
+ *  card stays up while it is open, and Up / Down / Left / Right keep walking the card.
+ *  A press anywhere else on the card closes it, and does what it does there (MJT 2026-12-18 16:52,
+ *  "A click within the popup window does not discard the +1 drop-down menu"): Gecko closes a submenu
+ *  when the pointer reaches another entry or a press falls outside the whole chain, and the card's
+ *  title and abstract are neither. Guard: refs-card-buttons.spec.js "a press elsewhere on the card". */
 function refsCopyAsMenuButton(btn: Element & { open?: boolean }, sub: Element & { state?: string; hidePopup?: () => void }) {
     btn.setAttribute("aria-haspopup", "menu");
     btn.setAttribute("aria-expanded", "false");
@@ -1423,25 +1502,84 @@ function refsCopyAsMenuButton(btn: Element & { open?: boolean }, sub: Element & 
         copyAsArmed.delete(btn);
         if (btn.hasAttribute("_moz-menuactive") && !(at && Date.now() - at < COPY_AS_ARM_MS)) e.preventDefault();
     });
-    sub.addEventListener("popupshown", (e: Event) => { if (e.target === sub) btn.setAttribute("aria-expanded", "true"); });
-    sub.addEventListener("popuphidden", (e: Event) => { if (e.target === sub) btn.setAttribute("aria-expanded", "false"); });
+    // On the card's menu, capturing: More, a link and the picture stop their own presses. pointerdown
+    // comes before mousedown, so a press on the other menu button finds this menu closed. wvWithin:
+    // the press may be on the abstract's scrollbar (native anonymous).
+    let card: Element | null = null;
+    const pressed = (e: Event) => {
+        try { if (sub.hidePopup && !wvWithin(btn, e.target)) sub.hidePopup(); } catch (er) {}
+    };
+    sub.addEventListener("popupshown", (e: Event) => {
+        if (e.target !== sub) return;
+        btn.setAttribute("aria-expanded", "true");
+        card = btn.closest("menupopup");
+        if (card) card.addEventListener("pointerdown", pressed, true);
+    });
+    sub.addEventListener("popuphidden", (e: Event) => {
+        if (e.target !== sub) return;
+        btn.setAttribute("aria-expanded", "false");
+        if (card) card.removeEventListener("pointerdown", pressed, true);
+        card = null;
+    });
 }
 
 /** Enter or Space on the card's Copy As while it holds the highlight opens its menu
  *  (refsCopyAsMenuButton); Right (Left, right to left) arms it for Gecko's own submenu key.
- *  True when the key was taken. */
+ *  True when the key was taken -- Right too, without a preventDefault: Gecko's menu key
+ *  opens the submenu, and refsGridKey must not walk on. Copy As opened on Right only because it
+ *  ends the row; "+N", which buttons follow, moved the highlight on (review of card138, F2,
+ *  2026-12-17). Guard: refs-card-buttons.spec.js "the keys". */
 function refsCopyAsKey(pop: Element, e: KeyboardEvent, rtl: boolean): boolean {
     const open = e.key === "Enter" || e.key === " ";
     if (!open && e.key !== (rtl ? "ArrowLeft" : "ArrowRight")) return false;
-    const btn = pop.querySelector('menugroup.wv-refs-btn-row > menu[data-wv-refs-act="copy-as"][_moz-menuactive]') as (Element & { open?: boolean }) | null;
+    // Copy As ▾ and the library button's "+N ▾" (DEC-55): the row's two menu buttons, one behaviour.
+    const btn = pop.querySelector('menugroup.wv-refs-btn-row > menu:is([data-wv-refs-act="copy-as"], [data-wv-refs-act="libraries"])[_moz-menuactive]') as (Element & { open?: boolean }) | null;
     const sub = btn && btn.querySelector(":scope > menupopup") as (Element & { state?: string }) | null;
     if (!btn || !sub || sub.state !== "closed") return false;
     copyAsArmed.set(btn, Date.now());
-    if (!open) return false;
+    if (!open) return true;
     e.preventDefault();
     e.stopPropagation();
     btn.open = true;
     return true;
+}
+
+/** The reference card's five open buttons and their ticks in Settings (DEC-55, MJT 2026-12-17
+ *  13:22: "With options in the settings to choose which of the 6 open options to show. All by
+ *  default" -- five ticks, as the sixth, View in Library, is the library button, always there). */
+export const WV_REFS_CARD_ACT_PREFS: Record<"tab" | "split" | "window" | "online" | "viewer", string> = {
+    tab: "referencesCardTab",
+    split: "referencesCardSplit",
+    window: "referencesCardWindow",
+    online: "referencesCardOnline",
+    viewer: "referencesCardExternal",
+};
+
+/** Which of the card's open buttons the user keeps (WV_REFS_CARD_ACT_PREFS), each on when its
+ *  pref cannot be read. */
+function refsCardActs(P: { _wvPref?: (k: string) => unknown }): Record<keyof typeof WV_REFS_CARD_ACT_PREFS, boolean> {
+    const out = { tab: true, split: true, window: true, online: true, viewer: true };
+    for (const k of Object.keys(WV_REFS_CARD_ACT_PREFS) as Array<keyof typeof WV_REFS_CARD_ACT_PREFS>) {
+        try { if (P._wvPref) out[k] = !!P._wvPref(WV_REFS_CARD_ACT_PREFS[k]); } catch (e) {}
+    }
+    return out;
+}
+
+/** A card button's icon: the one its entry wears in the items list's right-click menu, in the same
+ *  colour, Zotero's menu icons' --fill-secondary (MJT 2026-12-18 15:42, "Also use the same colors
+ *  as in the right-click menu options"). New Tab, Split View and New Window: refsActIconURI, as
+ *  tab-split.ts _wvItemsMenuOpenIcons draws that menu's Open entries; View Online: Zotero's own
+ *  file (scss/components/_menu.scss: view-online -> globe; the card lives in a chrome window, which
+ *  loads chrome:// images); External Viewer:
+ *  `fileIcon`, the icon of the file it opens in its own colours, as that menu's entry (Weavero's,
+ *  pane.ts _appendExternalViewerToItemsMenu: Zotero never shows its own, locateMenu.js
+ *  externalViewer.canHandleItem). Not the library button: it keeps the collections pane's library
+ *  icon in colour (MJT 2026-12-18 16:45). Guard: refs-card-buttons.spec.js "the right-click menu's
+ *  icons". */
+function refsCardActIcon(act: string, fileIcon?: string | null): string {
+    if (act === "viewer") return fileIcon || "chrome://zotero/skin/16/universal/page.svg";
+    if (act === "online") return "chrome://zotero/skin/16/universal/globe.svg";
+    return refsActIconURI(act);
 }
 
 export function refsActIconURI(act: string): string {
@@ -2210,15 +2348,18 @@ function refsLibNames(libIDs: number[]): string {
     return lf ? lf.format(shown) : shown.join(", ");
 }
 
-/** The libraries holding copies `libIDs`, best copy first, each once. */
-function refsLibs(libIDs: number[]): Array<{ id: number; name: string; kind: "user" | "group" | "" }> {
+/** The libraries holding copies `libIDs`, best copy first, each once: by name for a sentence
+ *  (two names alike would read as one library twice), by id with `byId` -- the library button,
+ *  which leads to each copy: two groups of one name are two places to go (review of card138, F6,
+ *  2026-12-17; guard refs-card-buttons.spec.js "two groups of the same name"). */
+function refsLibs(libIDs: number[], byId?: boolean): Array<{ id: number; name: string; kind: "user" | "group" | "" }> {
     const out: Array<{ id: number; name: string; kind: "user" | "group" | "" }> = [];
     for (const id of libIDs) {
         try {
             const lib = Zotero.Libraries.get(id);
             const n = String((lib && lib.name) || "");
             const t = lib && lib.libraryType;
-            if (n && !out.some((o) => o.name === n)) out.push({ id, name: n, kind: t === "user" || t === "group" ? t : "" });
+            if (n && !out.some((o) => byId ? o.id === id : o.name === n)) out.push({ id, name: n, kind: t === "user" || t === "group" ? t : "" });
         } catch (e) {}
     }
     return out;
@@ -4222,6 +4363,13 @@ class _RefsMixin {
         this._wvRefsClosePopup(reader, view);
         const win = this._wvRefsHostWin(reader);
         if (act === "library") return this._wvRefsShowInLibrary(item, win);
+        // View Online (DEC-55): the page Zotero's View Online opens -- the item's URL, else its DOI,
+        // else an attachment's URL (locateMenu.js ViewOptions.online; tabs.ts _wvViewOnlineURL) --
+        // in the browser, as Zotero opens it (ZoteroPane.loadURI).
+        if (act === "online") return this._wvRefsViewOnline(item, win);
+        // External Viewer (DEC-55): the document in the system's application, as Weavero's "Open in
+        // External Viewer" of the items list (pane.ts _wvOpenItemsExternal: never a program).
+        if (act === "viewer") return this._wvRefsOpenViewer(item, win);
         // An attachment named itself (the menu's grid and its rows of the cited
         // item's documents) opens through the links' check (url.ts
         // _wvMayOpenAttachment): a document the reader shows passes at once; one
@@ -4250,6 +4398,140 @@ class _RefsMixin {
             await P.handleZoteroURI(link, { win });
             return true;
         } catch (e) { Zotero.debug("[Weavero] references show err: " + e); return false; }
+    }
+
+    /** The page the card's View Online opens, Zotero's rule (locateMenu.js ViewOptions.online
+     *  `_getURL`): the item's URL, else its DOI, else the URL of ANY of its attachments -- a linked
+     *  page included. tabs.ts _wvViewOnlineURL looks at the best attachment only (a tab's), so
+     *  an item with a PDF and a link would show no View Online here while Zotero's has one. */
+    _wvRefsOnlineURL(item: Zotero.Item): string | null {
+        try {
+            const P = this as unknown as { _wvViewOnlineURL(it: Zotero.Item): string | null };
+            const url = P._wvViewOnlineURL(item);
+            if (url) return url;
+            if (!item.isRegularItem()) return null;
+            for (const a of Zotero.Items.get(item.getAttachments())) {
+                const u = String(a.getField("url") || "").trim();
+                if (wvIsWebURL(u)) return u;
+            }
+        } catch (e) { Zotero.debug("[Weavero] references online url err: " + ((e as Error | null)?.message ?? "?")); }
+        return null;
+    }
+
+    /** The card's View Online: `item`'s page (_wvRefsOnlineURL) opened through `win`'s
+     *  ZoteroPane.loadURI, Zotero's own View Online path (locateMenu.js handleItems); the main
+     *  window's where `win` has none (a reader window); the system's browser where no main window
+     *  is open (a reader window left alone on macOS: Zotero.getMainWindow() is null, and reading
+     *  its pane threw before the fallback, review of card138, F4, 2026-12-17; guard
+     *  refs-card-buttons.spec.js "View Online with no main window"). */
+    async _wvRefsViewOnline(item: Zotero.Item, win: unknown): Promise<boolean> {
+        try {
+            const url = this._wvRefsOnlineURL(item);
+            if (!url) return false;
+            type ZP = { ZoteroPane?: { loadURI?: (u: string) => void } };
+            const w = win as ZP | null;
+            const mw = Zotero.getMainWindow() as unknown as ZP | null;
+            const zp = (w && w.ZoteroPane && w.ZoteroPane.loadURI ? w.ZoteroPane : null) || (mw && mw.ZoteroPane) || null;
+            if (zp && typeof zp.loadURI === "function") zp.loadURI(url);
+            else Zotero.launchURL(url);
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] references view online err: " + ((e as Error | null)?.message ?? "?")); return false; }
+    }
+
+    /** The card's External Viewer: `item`'s document (the attachment itself, or a regular item's
+     *  best) launched with the system's application, through the check that refuses a program --
+     *  what the items list's "Open in External Viewer" does (pane.ts _wvOpenItemsExternal,
+     *  _wvMayLaunchExternal; guard test/open-guard.spec.js). */
+    async _wvRefsOpenViewer(item: Zotero.Item, win: unknown): Promise<boolean> {
+        try {
+            const P = this as unknown as {
+                _wvGetBestAttachmentSync(it: Zotero.Item): Zotero.Item | null;
+                _wvMayLaunchExternal(att: Zotero.Item, path: string, w: unknown): Promise<boolean>;
+            };
+            const att = item.isAttachment() ? item : P._wvGetBestAttachmentSync(item);
+            if (!att) return false;
+            if (!(await this._wvRefsEnsureFile(att))) return false;
+            const path: string | false = await att.getFilePathAsync().catch(() => false as const);
+            if (!path) return false;
+            if (!(await P._wvMayLaunchExternal(att, path, win))) return false;
+            Zotero.launchFile(path);
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] references external viewer err: " + ((e as Error | null)?.message ?? "?")); return false; }
+    }
+
+    /** The reference card's library button (DEC-55, MJT 2026-12-17 13:24, "move the in In My
+     *  Library to the same line as the opening buttons, left aligned, so that it is more clear
+     *  that it is a button opening something"; 13:26, several libraries): at the start of
+     *  `btnRow`, the card's former library line as an entry of the menu -- the library's icon
+     *  as the collections pane draws it, in colour (MJT 2026-12-18 16:45: back to blue) and
+     *  the library's name alone ("My Library"; "In" and "Only in" left out, MJT 2026-12-18 16:48),
+     *  a click away from that copy (Show in Library); the card's former sentence ("In X", "Only in X"
+     *  when the citing paper's library holds no copy) is what a screen reader says. With
+     *  several libraries a second button, "+N ▾", a menu button as Copy As ▾ (refsCopyAsMenuButton:
+     *  a click, Enter or Space opens it under it) holding "Show in Library" and every library
+     *  holding a copy, each with its own icon in colour, as Zotero's Add to Collection menu lists the
+     *  libraries. The name part shows the FIRST library's copy: the
+     *  citing paper's library when it holds one, else the copy the card shows (refsCardLibMore's
+     *  rule). The library of the paper being read (`citingLib`; none in Feeds) is marked: in the
+     *  menu a muted "this library" after its name, and in the tooltips (MJT 2026-12-18 16:54).
+     *  `show(copy)`: the command that shows a copy. */
+    _wvRefsLibButtons(doc: Document & { createXULElement(name: string): Element }, btnRow: Element, best: Zotero.Item, copies: Zotero.Item[], citingLib: number | null, host: unknown, show: (copy: Zotero.Item) => () => unknown) {
+        const P = this as unknown as { _bmShowInLibraryIcon(bm: { libraryID: number }, win: unknown): string };
+        try {
+            const libs = refsLibs([best.libraryID].concat(copies.map((c) => c.libraryID)), true);
+            if (!libs.length) return;
+            const held = new Set(copies.map((c) => c.libraryID));
+            // "Only in X" for ONE library; with several, "In X" beside "+N" (the master's decision,
+            // 2026-12-17 14:54: "Only in A +1" contradicts itself).
+            const away = citingLib != null && !held.has(citingLib) && libs.length < 2;
+            const first = libs.find((l) => citingLib != null && l.id === citingLib) || libs[0];
+            const copyIn = (libID: number) => best.libraryID === libID ? best : copies.find((c) => c.libraryID === libID);
+            const bare = (s: string) => String(s || "").replace(/[⁨⁩]/g, "");
+            const c0 = copyIn(first.id);
+            if (!c0) return;
+            const mi = wvMenuItem(doc, {
+                label: first.name,
+                attrs: { "data-wv-refs-act": "library", "data-wv-refs-lib": String(first.id), "data-wv-refs-copy": String(c0.id) },
+                image: P._bmShowInLibraryIcon({ libraryID: first.id }, host),
+                onCommand: show(c0),
+            }, btnRow);
+            // The full name where the label is cut: "Show in <library>" (design 4.6: the action).
+            const current = (l: { id: number }) => citingLib != null && l.id === citingLib;
+            const tip = (l: { id: number; name: string }) => wvStr(current(l) ? "weavero-menu-refs-show-in-current" : "weavero-menu-refs-show-in", { library: l.name }, "label");
+            mi.setAttribute("tooltiptext", tip(first));
+            // Its accessible name: the whole sentence, "In X" or "Only in X", which holds the words on
+            // screen (a voice user says those, WCAG 2.5.3; review of card138, F5, 2026-12-17; guard
+            // refs-card-buttons.spec.js).
+            mi.setAttribute("aria-label", bare(wvStr("weavero-refs-card-library", { where: away ? "other" : "here", library: first.name }, null)));
+            if (libs.length < 2) return;
+            const more = doc.createXULElement("menu");
+            more.setAttribute("data-wv-refs-act", "libraries");
+            more.setAttribute("label", bare(wvStr("weavero-refs-card-libs-more", { count: libs.length - 1 }, null)));
+            const others = wvStr("weavero-refs-card-library-others", { count: libs.length - 1 }, null);
+            more.setAttribute("tooltiptext", bare(others));
+            more.setAttribute("aria-label", bare(others));
+            const sub = doc.createXULElement("menupopup");
+            more.appendChild(sub);
+            const cap = doc.createXULElement("menucaption");
+            cap.setAttribute("data-wv-refs-caption", "libraries");
+            cap.setAttribute("label", wvStr("weavero-refs-card-libs-caption", null, "label"));
+            sub.appendChild(cap);
+            // The name part's library first, then the others in their order (the sketch's state 4).
+            for (const l of [first].concat(libs.filter((x) => x !== first))) {
+                const copy = copyIn(l.id);
+                if (!copy) continue;
+                const e = wvMenuItem(doc, {
+                    label: l.name,
+                    attrs: { "data-wv-refs-act": "library", "data-wv-refs-lib": String(l.id), "data-wv-refs-copy": String(copy.id) },
+                    image: P._bmShowInLibraryIcon({ libraryID: l.id }, host),
+                    onCommand: show(copy),
+                }, sub);
+                if (current(l)) e.setAttribute("acceltext", wvStr("weavero-refs-card-libs-current", null, null));
+                e.setAttribute("tooltiptext", tip(l));
+            }
+            refsCopyAsMenuButton(more, sub);
+            btnRow.appendChild(more);
+        } catch (e) { Zotero.debug("[Weavero] references library button err: " + ((e as Error | null)?.message ?? "?")); }
     }
 
     /** The cited document in a tab of `win`, selected: an open one reached --
@@ -4335,13 +4617,8 @@ class _RefsMixin {
             // from the item alone; its picture after the menu is up.
             // The menu's sheet (the card, the Open entries' file icons), card or not.
             wvInjectStyle(doc, CARD_STYLE_ID, CARD_CSS);
-            const card = this._wvRefsCard(doc, best, items, citingLib, (copy: any) => {
-                try { pop.hidePopup(); } catch (e) {}
-                const lp: any = wvLivePlugin();
-                if (!lp) return;
-                lp._wvRefsClosePopup(reader, view);
-                return lp._wvRefsShowInLibrary(copy, host);
-            });
+            // No library line in this card: the button row's library button (DEC-55).
+            const card = this._wvRefsCard(doc, best, items, citingLib, undefined, { noLib: true });
             if (card) {
                 pop.appendChild(card);
                 pop.addEventListener("popupshown", (e: any) => {
@@ -4376,11 +4653,23 @@ class _RefsMixin {
                     const r = ix && wvRefIndexGet(ix, best.id);
                     has = !!(r && r.pdf);
                 }
+                // Each open button behind its tick in Settings (DEC-55, MJT 2026-12-17 13:22, "With
+                // options in the settings to choose which of the 6 open options to show. All by
+                // default"; refsCardActs): New Tab, Split View and New Window with a PDF or EPUB, View
+                // Online with a page to open (the item's URL, its DOI, an attachment's URL:
+                // _wvRefsOnlineURL, Zotero's locateMenu.js rule), External Viewer with a PDF or EPUB.
+                // In the order of Zotero's item menu, locateMenu.js ViewOptions: the web page before
+                // the external viewer (MJT 2026-12-18 15:42).
+                const on = refsCardActs(P);
                 if (has) {
-                    acts.push("tab");
-                    if (canSplit) acts.push("split");
-                    acts.push("window");
+                    if (on.tab) acts.push("tab");
+                    if (canSplit && on.split) acts.push("split");
+                    if (on.window) acts.push("window");
                 }
+                let online: string | null = null;
+                try { online = on.online ? this._wvRefsOnlineURL(best) : null; } catch (e) { online = null; }
+                if (online) acts.push("online");
+                if (has && on.viewer) acts.push("viewer");
             }
             const openIds = gridAtt ? [gridAtt.id] : ids;
             // The card says where the reference is; the menu acts (MJT 2026-11-20, "The
@@ -4400,17 +4689,33 @@ class _RefsMixin {
             // (refsGridKey). Copy As is a submenu -- one of this menu's own popups, so it never
             // closes this menu -- made a menu button (DEC-23, refsCopyAsMenuButton).
             // Replaced the 2 x 2 grid of words (MJT 2026-11-22) and the Copy As row.
+            // DEC-55 (MJT 2026-12-17 13:22-13:26): ONE line of buttons under the abstract -- the
+            // library button at its start (the card's former library line, _wvRefsLibButtons), then
+            // the open buttons and Copy As ▾ at its end.
             const btnRow = doc.createXULElement("menugroup");
             btnRow.classList.add("wv-refs-btn-row");
-            const opens: any[] = [];
-            for (const a of (acts.length ? acts : ["library"])) {
-                const lib = a === "library";
+            this._wvRefsLibButtons(doc, btnRow, best, items, citingLib, host, (copy: Zotero.Item) => done(() => {
+                const lp = wvLivePlugin() as unknown as { _wvRefsShowInLibrary(it: Zotero.Item, w: unknown): Promise<boolean> } | null;
+                return lp && lp._wvRefsShowInLibrary(copy, host);
+            }));
+            const opens: Element[] = [];
+            const files: Element[] = [];
+            // External Viewer's icon: the file it opens (_wvRefsOpenViewer).
+            let viewerIcon: string | null = null;
+            try {
+                const VP = this as unknown as { _wvGetBestAttachmentSync(it: Zotero.Item): Zotero.Item | null; _wvAttachmentIconURL(att: Zotero.Item): string | null };
+                const file = acts.includes("viewer") ? gridAtt || VP._wvGetBestAttachmentSync(best) : null;
+                if (file) viewerIcon = VP._wvAttachmentIconURL(file);
+            } catch (e) { viewerIcon = null; }
+            for (const a of acts) {
                 const mi = wvMenuItem(doc, {
                     attrs: { "data-wv-refs-act": a },
-                    image: lib ? P._bmShowInLibraryIcon({ libraryID: best.libraryID }, host) : refsActIconURI(a),
+                    image: refsCardActIcon(a, viewerIcon),
                     // `btn` names the library tab a library pane's Split opens beside.
-                    onCommand: lib ? done(() => wvLivePlugin()._wvRefsShowInLibrary(best, host))
-                        : () => { const lp: any = wvLivePlugin(); return lp && lp._wvRefsAct(reader, a, openIds, view, btn); },
+                    onCommand: () => {
+                        const lp = wvLivePlugin() as unknown as { _wvRefsAct(r: unknown, act: string, ids: number[], v: string, b: unknown): Promise<boolean> } | null;
+                        return lp && lp._wvRefsAct(reader, a, a === "online" ? [best.id] : openIds, view, btn);
+                    },
                 }, btnRow);
                 const tip = wvStr("weavero-refs-act-" + a, null, "title");
                 mi.setAttribute("tooltiptext", tip);
@@ -4419,10 +4724,11 @@ class _RefsMixin {
                 // New Tab and Split View greyed, saying why; New Window opens it there
                 // (refs-ui-3).
                 if ((a === "tab" || a === "split") && wvRefsExternal(gridAtt || best)) wvRefsMarkExternal(mi);
-                else if (!lib) opens.push(mi);
+                else if (a === "viewer") files.push(mi);
+                else if (a !== "online") { opens.push(mi); files.push(mi); }
             }
             // Its file gone from the disk: the open buttons greyed out, as a row would be.
-            if (gridAtt) refsMarkMissing(opens, gridAtt);
+            if (gridAtt) refsMarkMissing(files, gridAtt);
             // Its document open already: each button marked, its tooltip naming where the
             // click goes (modules/open-state.ts; kept up while the menu is open). Greyed
             // buttons keep their own words (_wvOpenMarkEl); one opened in another
@@ -4433,10 +4739,11 @@ class _RefsMixin {
             }
             // Copy As, the items list's copies of the cited item (MJT 2026-11-20, "I would
             // like to get a Copy As, same as in the items list"): Citation, Bibliography,
-            // Citation Key, Select Link (the former Copy Link), Open Link, Online Library
+            // Citation Key, zotero://select Link (the former Copy Link), zotero://open Link, Online Library
             // Link, Better BibTeX's formats -- url.ts WV_COPY_AS through
             // _wvBuildCopyAsSubmenu, as the reader windows' tab menus build it, filled
-            // when it opens. It wears the items list's Copy As icon.
+            // when it opens. It wears the items list's Copy As icon AND its words, "Copy As ▾"
+            // (DEC-50, MJT 2026-12-11 22:10; CARD_CSS).
             const copyAs = doc.createXULElement("menu");
             copyAs.setAttribute("data-wv-refs-act", "copy-as");
             const copyIcon = P._menuItemIconURL;
@@ -4597,9 +4904,12 @@ class _RefsMixin {
      *  reader shows (a PDF, an EPUB, an HTML snapshot -- MJT 2026-11-24, "Should
      *  also work for snapshots") is that entry in a row (`menugroup.wv-refs-att-row`)
      *  with the card's open buttons on it at its end -- New Tab, Split View where
-     *  the card has it, New Window -- through the same _wvRefsAct, shown on hover
-     *  or with the highlight (MJT 2026-12-03; until then a submenu of the same
-     *  three). A file gone from the disk that Zotero cannot fetch is greyed out
+     *  the card has it, New Window, and External Viewer on a PDF or EPUB (MJT
+     *  2026-12-19 06:55: "the same buttons that apply to a file ... in the same
+     *  order. They follow the same Settings ticks. No View online: that opens the
+     *  paper's web page, not the file"; refsCardActs) -- through the same
+     *  _wvRefsAct, shown on hover or with the highlight (MJT 2026-12-03; until
+     *  then a submenu of the first three). A file gone from the disk that Zotero cannot fetch is greyed out
      *  (refsMarkMissing). Null for an item that is neither. */
     _wvRefsChildRow(doc: any, reader: any, view: string, btn: any, it: any, dark: boolean, canSplit: boolean): any {
         try {
@@ -4627,13 +4937,14 @@ class _RefsMixin {
                 return el;
             }
             // A document the reader shows: the row, then the card's own open buttons on that
-            // document at its end -- New Tab, Split View where the card has it, New Window: the
+            // document at its end -- New Tab, Split View where the card has it, New Window, External
+            // Viewer on a PDF or EPUB, each behind the card's own tick in Settings (refsCardActs): the
             // same icons, tooltips and commands (_wvRefsAct) -- shown while the row is under the
             // pointer or holds the menu's highlight, their room always kept (MJT 2026-12-03, "Ok"
             // to the designer's report: "A click on a row should open the file. The same icon
             // buttons as above appear at the row's end on hover or keyboard focus, in place of the
             // chevron"; Zotero's row buttons, _mixins.scss, hidden until the row is active). They
-            // replace the row's submenu, whose entries were exactly these three. A menugroup of
+            // replace the row's submenu, whose entries were the first three. A menugroup of
             // the popup's own entries, as the card's button row: Right / Left (and Tab) move
             // along it, Up / Down from row to row (refsGridKey).
             const row = doc.createXULElement("menugroup");
@@ -4645,11 +4956,19 @@ class _RefsMixin {
             // saying why, as the card's (refs-ui-3) -- and kept out of refsMarkMissing, whose
             // "the file is there" would enable them again (merge review 2026-12-04).
             const ext = wvRefsExternal(it);
-            for (const a of canSplit ? ["tab", "split", "window"] : ["tab", "window"]) {
+            const on = refsCardActs(this as unknown as { _wvPref?: (k: string) => unknown });
+            const acts: string[] = [];
+            if (on.tab) acts.push("tab");
+            if (canSplit && on.split) acts.push("split");
+            if (on.window) acts.push("window");
+            // As the card's: a PDF or EPUB (a snapshot has none), under the icon of the file it opens.
+            if (on.viewer && DOC_TYPES.indexOf(it.attachmentContentType) >= 0) acts.push("viewer");
+            const viewerIcon = acts.includes("viewer") ? (this as unknown as { _wvAttachmentIconURL(att: Zotero.Item): string | null })._wvAttachmentIconURL(it) : null;
+            for (const a of acts) {
                 const b = wvMenuItem(doc, {
                     cls: "wv-refs-att-btn",
                     attrs: { "data-wv-refs-act": a, "data-wv-refs-child": String(it.id) },
-                    image: refsActIconURI(a),
+                    image: refsCardActIcon(a, viewerIcon),
                     onCommand: () => { const lp: any = wvLivePlugin(); return lp && lp._wvRefsAct(reader, a, [it.id], view, btn); },
                 }, row);
                 const tip = wvStr("weavero-refs-act-" + a, null, "title");
@@ -4663,7 +4982,11 @@ class _RefsMixin {
             // the click goes (modules/open-state.ts); the row shows them while one is.
             if (!ext) {
                 const from = reader.wvLib ? this._wvRefsLibTabOf(this._wvRefsHostWin(reader), btn) : reader.tabID;
-                for (const b of parts.slice(1)) this._wvOpenMark(b, b.getAttribute("data-wv-refs-act"), it.id, from);
+                for (const b of parts.slice(1)) {
+                    const a = b.getAttribute("data-wv-refs-act");
+                    // Another application's window is not Weavero's to know: never marked, as the card's.
+                    if (a !== "viewer") this._wvOpenMark(b, a, it.id, from);
+                }
             }
             return row;
         } catch (e) { Zotero.debug("[Weavero] references menu row err: " + e); return null; }
@@ -4896,7 +5219,7 @@ class _RefsMixin {
      *  read. `onShow(copy)`: a library's name is a click away from showing the
      *  copy in that library (MJT 2026-11-20, "The Show in Library and Copy As
      *  options are too many steps away now"). */
-    _wvRefsCard(doc: any, item: any, copies: any[], citingLib: number | null, onShow?: (copy: any) => any): any {
+    _wvRefsCard(doc: any, item: any, copies: any[], citingLib: number | null, onShow?: (copy: any) => any, opts?: { noLib?: boolean }): any {
         try {
             if (!item || !item.isRegularItem || !item.isRegularItem()) return null;
             const field = (f: string) => { try { return String(item.getField(f, false, true) || "").trim(); } catch (e) { return ""; } };
@@ -4940,7 +5263,10 @@ class _RefsMixin {
             const away = citingLib != null && !libs.has(citingLib);
             let lib: any = null;
             try { lib = Zotero.Libraries.get(item.libraryID); } catch (e) {}
-            if (lib) {
+            // The reference menu's card has no library line: its button row's library button says
+            // where the work is and shows it there (DEC-55, _wvRefsLibButtons). The citation popup's
+            // page card and the Researchers tab's card keep the line.
+            if (lib && !(opts && opts.noLib)) {
                 const line = wvHtmlEl(doc, "div", "wv-refs-card-lib", undefined, card);
                 // Every library holding a copy, the shown one first, each name after
                 // its library's icon (refsCardLibLine).
@@ -4972,7 +5298,12 @@ class _RefsMixin {
                         const zp: any = card.closest ? card.closest(".citation-popup") : null;
                         const h0 = zp && !card.closest(".wv-refs-hcard") ? zp.offsetHeight : -1;
                         const open = !card.classList.contains("wv-refs-card-open");
-                        card.classList.toggle("wv-refs-card-open", open);
+                        const pop = card.closest ? card.closest("menupopup") : null;
+                        const abs = card.querySelector(".wv-refs-card-abs");
+                        if (open && pop && abs) refsCardOpenInPlace(pop, card, abs);
+                        else card.classList.toggle("wv-refs-card-open", open);
+                        // Closed, its first lines again, not those scrolled to.
+                        if (!open && abs) abs.scrollTop = 0;
                         more.textContent = wvStr(open ? "weavero-refs-card-less" : "weavero-refs-card-more", null, null);
                         if (h0 >= 0) refsPopupKeepPlace(zp, h0);
                     } catch (er) {}

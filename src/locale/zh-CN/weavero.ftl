@@ -6,11 +6,11 @@
 weavero-backlinks-header =
     .label = { $count } 个反向链接
 weavero-backlinks-sidenav =
-    .tooltiptext = 反向链接
+    .tooltiptext = 反向链接（Weavero）
 weavero-links-header =
     .label = { $count } 个条目链接
 weavero-links-sidenav =
-    .tooltiptext = 条目链接
+    .tooltiptext = 条目链接（Weavero）
 
 weavero-pref-nav-links = 链接与关联
 weavero-pref-nav-filters = 排序与筛选
@@ -138,7 +138,7 @@ weavero-pref-uri-enable =
     .aria-label = 启用 URI 工具
 weavero-pref-uri-desc = 右键菜单项，可将 <span data-l10n-name="mono">zotero://</span> 深层链接复制到剪贴板。
 weavero-pref-uri-copy-item =
-    .label = 条目菜单中的“复制选择链接”/“复制打开链接”
+    .label = 条目菜单中的“复制 zotero://select 链接”/“复制 zotero://open 链接”
 weavero-pref-uri-copy-item-desc = 复制一个可前往该条目的 <span data-l10n-name="mono">zotero://select/…</span> 链接。
 weavero-pref-uri-copy-collection =
     .label = “复制分类链接”/“复制已保存搜索链接”
@@ -678,20 +678,24 @@ weavero-menu-copy-as-citation-key =
     .label = 引用关键词
 weavero-menu-copy-as-select-link =
     .label = { $collection ->
-        [yes] 选择链接（包含分类）
-       *[no] 选择链接
+        [yes] zotero://select 链接（包含分类）
+       *[no] zotero://select 链接
     }
 weavero-menu-copy-as-select-links-separate =
     .label = { $collection ->
-        [yes] 选择链接（每个条目单独一个链接）（包含分类）
-       *[no] 选择链接（每个条目单独一个链接）
+        [yes] zotero://select 链接（每个条目单独一个链接）（包含分类）
+       *[no] zotero://select 链接（每个条目单独一个链接）
     }
 weavero-menu-copy-as-open-links-separate =
-    .label = 打开链接（每个条目单独一个链接）
+    .label = { $target ->
+        [note] zotero://note 链接（每个条目单独一个链接）
+       *[open] zotero://open 链接（每个条目单独一个链接）
+    }
 weavero-menu-copy-as-open-link =
-    .label = { $external ->
-        [yes] 打开链接（外部应用）
-       *[no] 打开链接
+    .label = { $target ->
+        [external] zotero://open 链接（外部应用）
+        [note] zotero://note 链接
+       *[open] zotero://open 链接
     }
 weavero-menu-copy-as-online-link =
     .label = 在线文库链接
@@ -850,13 +854,13 @@ weavero-menu-reader-ann-copy-text =
     }
 weavero-menu-reader-ann-copy-select-link =
     .label = { $count ->
-        [1] 复制选择链接
-       *[other] 复制选择链接（{ $count } 个注释）
+        [1] 复制 zotero://select 链接
+       *[other] 复制 zotero://select 链接（{ $count } 个注释）
     }
 weavero-menu-reader-ann-copy-open-link =
     .label = { $count ->
-        [1] 复制打开链接
-       *[other] 复制打开链接（{ $count } 个注释）
+        [1] 复制 zotero://open 链接
+       *[other] 复制 zotero://open 链接（{ $count } 个注释）
     }
 weavero-menu-reader-ann-add-related =
     .label = { $count ->
@@ -1048,13 +1052,13 @@ weavero-menu-note-unfold-all =
     .label = 全部展开
 weavero-menu-note-heading-link =
     .label = { $kind ->
-        [open] 复制指向标题的打开链接
-       *[select] 复制指向标题的选择链接
+        [open] 复制指向标题的 zotero://note 链接
+       *[select] 复制指向标题的 zotero://select 链接
     }
 weavero-menu-note-heading-link-readonly =
     .label = { $kind ->
-        [open] 复制指向标题的打开链接
-       *[select] 复制指向标题的选择链接
+        [open] 复制指向标题的 zotero://note 链接
+       *[select] 复制指向标题的 zotero://select 链接
     }
     .tooltiptext = 此笔记为只读，且该标题尚无链接锚点。
 weavero-menu-outline-toggle =
@@ -1142,11 +1146,12 @@ weavero-menu-open-annotation-in =
 weavero-menu-related-show-file =
     .label = 打开文件目录
 weavero-menu-related-copy-select-link =
-    .label = 复制选择链接
+    .label = 复制 zotero://select 链接
 weavero-menu-related-copy-open-link =
-    .label = { $external ->
-        [yes] 复制打开链接（外部应用）
-       *[no] 复制打开链接
+    .label = { $target ->
+        [external] 复制 zotero://open 链接（外部应用）
+        [note] 复制 zotero://note 链接
+       *[open] 复制 zotero://open 链接
     }
 weavero-menu-related-add-related =
     .label = 添加关联…
@@ -2940,6 +2945,18 @@ weavero-pref-relations-references-section-desc = 论文的参考文献列表，�
 weavero-pref-relations-references-citedby =
     .label = 条目窗格中的“被引用”栏
 weavero-pref-relations-references-citedby-desc = 您文库中参考文献列表引用了该条目的论文，并显示其数量。Weavero 在后台读取您的 PDF 的参考文献列表，所用的是 Zotero 在每个 PDF 旁保存的内容（其全文索引，以及您在 Zotero 阅读器中打开过的 PDF 的结构）。单击某篇论文可在其引用该条目的参考文献处打开它。不经过互联网，也不会修改您的文库。
+weavero-pref-relations-references-card-buttons = 参考文献卡片按钮：
+weavero-pref-relations-references-card-tab =
+    .label = 新标签页
+weavero-pref-relations-references-card-split =
+    .label = 拆分视图
+weavero-pref-relations-references-card-window =
+    .label = 新窗口
+weavero-pref-relations-references-card-external =
+    .label = 外部程序
+weavero-pref-relations-references-card-online =
+    .label = 在线查看
+weavero-pref-relations-references-card-buttons-desc = 论文卡片下方的按钮（在参考文献菜单和订阅源中），位于在您的文库中显示它的文库按钮之后：在新标签页、论文旁（拆分视图）、新窗口或系统的查看器中打开其 PDF 或 EPUB；或打开其网页（其 URL，否则其 DOI，否则其附加的网页）。下方列出的附件也有相同的按钮，用于打开各自的文件（网页除外）。
 # Build Zotero's structure data for all PDFs (modules/sdt-build.ts, citations M5).
 weavero-pref-relations-references-sdt-build =
     .label = 为所有 PDF 构建 Zotero 的结构数据
@@ -3072,6 +3089,10 @@ weavero-refs-act-external =
     .title = Zotero 在其他应用程序中打开此文件（设置 → 常规 → 阅读器）
 weavero-refs-act-library =
     .title = 在文库中显示
+weavero-refs-act-viewer =
+    .title = 用外部程序打开
+weavero-refs-act-online =
+    .title = 在线查看
 weavero-refs-act-more =
     .title = 更多
 weavero-open-go-tab = 转到已打开的标签页“{ $title }”
@@ -3083,6 +3104,8 @@ weavero-open-also = 也在{ $places }中打开
 weavero-open-this-window = 此窗口
 weavero-menu-refs-show-in =
     .label = 在 { $library } 中显示
+weavero-menu-refs-show-in-current =
+    .label = 在 { $library } 中显示（此论文所在文库）
 weavero-refs-bibmark =
     .title = { $where ->
         [other] { $others ->
@@ -3111,7 +3134,7 @@ weavero-refs-header =
        *[none] 参考文献
     }
 weavero-refs-sidenav =
-    .tooltiptext = 参考文献
+    .tooltiptext = 参考文献（Weavero）
 weavero-refs-sec-fulltext = 来自 PDF 的全文。打开 PDF 可获得精确的列表。
 weavero-refs-cited = 文中引用 { $count } 次
 weavero-refs-cited-tip =
@@ -3138,7 +3161,7 @@ weavero-citedby-header =
        *[none] 被引用
     }
 weavero-citedby-sidenav =
-    .tooltiptext = 被引用
+    .tooltiptext = 被引用（Weavero）
 weavero-citedby-row = { $title }
     单击可在此论文引用该条目的参考文献处打开它。
 weavero-citedby-building = 仍在读取您的 PDF 的参考文献列表：{ $total } 个中已读取 { $done } 个…
@@ -3231,6 +3254,12 @@ weavero-refs-card-library-more = { $where ->
        *[here] 在 { $library } 和{ $others }中
     }
 weavero-refs-card-library-others = 另外 { $count } 个文库
+# The library button's second part, with several libraries (DEC-55): how many more.
+weavero-refs-card-libs-more = +{ $count }
+# The heading of that part's menu of the libraries.
+weavero-refs-card-libs-caption =
+    .label = 在文献库中显示
+weavero-refs-card-libs-current = 此文库
 weavero-refs-libname = “{ $name }”
 weavero-refs-uncertain = 您的文库中有多个条目可能是这条参考文献；Weavero 显示第一个：
 weavero-refs-uncertain-item = { $year ->
@@ -3271,7 +3300,7 @@ weavero-feeds-libcol = 已在文库中
 weavero-feeds-header =
     .label = 为何相关
 weavero-feeds-sidenav =
-    .tooltiptext = 为何相关
+    .tooltiptext = 为何相关（Weavero）
 weavero-feeds-inlib-tip = 已在您的文库中
 weavero-feeds-inlib = 已在您的文库中
 weavero-feeds-card-tip = 已在{ $library }中 — 点击查看卡片
@@ -3302,7 +3331,7 @@ weavero-feeds-reason-journal = 您常读的期刊：{ $journal }（{ $count } �
 weavero-ga-header =
     .label = 图形摘要
 weavero-ga-sidenav =
-    .tooltiptext = 图形摘要
+    .tooltiptext = 图形摘要（Weavero）
 weavero-ga-failed = 无法加载图片。
 weavero-ga-open =
     .title = 单击以查看原始大小的图片

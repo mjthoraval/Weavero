@@ -17,6 +17,11 @@ describe("scripts/update-url -- update_url by version", () => {
         expect(wvUpdateUrl("1.3.0-citetab.11")).to.equal(BASE + "update-dev.json");
         expect(wvUpdateUrl("0.21.2-issue48.dev.1")).to.equal(BASE + "update-dev.json");
     });
+    it("a release candidate (-rc.N): update.json, so it updates to the release", () => {
+        expect(wvUpdateUrl("1.3.8-rc.5")).to.equal(BASE + "update.json");
+        expect(wvUpdateUrl("1.3.8-rcx.5")).to.equal(BASE + "update-dev.json");
+        expect(wvBuildKind("1.3.8-rc.5")).to.equal("test");
+    });
     it("another repository", () => {
         expect(wvUpdateUrl("1.3.0", "someone/weavero-fork")).to.equal("https://github.com/someone/weavero-fork/releases/download/release/update.json");
     });

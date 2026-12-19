@@ -28780,7 +28780,7 @@ class _ReaderPanelsMixin {
      *      Bookmarks list already shows for same-page annotations.
      *
      *    • "Copy Link to This Page" — gated by the URI-utilities pref
-     *      (matches the items-list "Copy Open Link"). Builds
+     *      (matches the items-list "Copy zotero://open Link"). Builds
      *      `zotero://open/…/items/<attKey>?page=N` for the page;
      *      multi-select copies one link per line.
      *
@@ -28856,7 +28856,7 @@ class _ReaderPanelsMixin {
                     }
 
                     // The Copy Link entry is a sibling of the items-tree
-                    // "Copy Open Link", so gate it the same way: URI
+                    // "Copy zotero://open Link", so gate it the same way: URI
                     // utilities master + Copy Item Link sub-toggle (the
                     // sub-toggle is named for items-list links but its
                     // contract is broader — "Weavero may copy zotero://

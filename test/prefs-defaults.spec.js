@@ -63,6 +63,8 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         // References in your library: the citation popup, the reference list's
         // marks, the item pane section (branch refs, 2026-11-18).
         "enableReferences", "referencesBibliographyMarks", "referencesSection", "referencesCitedBy",
+        // The reference card's open buttons, each a tick (DEC-55, card138, 2026-12-17).
+        "referencesCardTab", "referencesCardSplit", "referencesCardWindow", "referencesCardExternal", "referencesCardOnline",
         // Build Zotero's structure data for all PDFs (citations M5): its checkbox has no
         // native binding (the warning first), its pref a default all the same (OFF).
         "referencesBuildStructure",
@@ -111,6 +113,8 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         "showLibraryBookmarksInReader", "windowIcons", "itemPaneStickyHeaders", "enableTagsRelatedScope",
         "noteOutline", "noteFolding", "splitViewFooter", "previewEntryHighlight",
         "enableReferences", "referencesBibliographyMarks", "referencesSection", "referencesCitedBy",
+        // The reference card's open buttons, each a tick (DEC-55, card138, 2026-12-17).
+        "referencesCardTab", "referencesCardSplit", "referencesCardWindow", "referencesCardExternal", "referencesCardOnline",
         // enablePeople and collectionsFunnel: on by default in every build since 1.3.0 (MJT 2026-12-08;
         // until then pre-release builds only, test/people-gate.spec.js).
         "enablePeople", "collectionsFunnel",

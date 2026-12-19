@@ -370,7 +370,7 @@ describe("Weavero — default child (attachments, notes, links)", () => {
             await wv._wvClearDefaultChild(fileAtt);
         });
 
-        // Since 0.22.3-dev.49 a paper's "Copy Open Link" carries the PAPER's
+        // Since 0.22.3-dev.49 a paper's "zotero://open Link" carries the PAPER's
         // key (MJT 2026-10-26, test/open-parent-link.spec.js): the chosen
         // default applies when the link is CLICKED, so it follows a later
         // change of default. Until then the link baked the chosen

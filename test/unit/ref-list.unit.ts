@@ -403,6 +403,17 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
             const one = [Q(1, C1, 300, "The body."), Q(1, C1, 40, "• Folsom, Rept. No. 949, June 11, 1942.")];
             expect(heads(doc([], one))).to.deep.equal(base);
         });
+        // Review of 1.4.0 (2026-12-18): a surname could be read in several ways (two letters or more, then
+        // any letters), multiplied over the names: a bulleted row of capitalized words with no "and" took
+        // 2.4 s at 11 words and 4 times more for each further one, on Zotero's main thread.
+        it("a bulleted row of capitalized words with no \"and\" is refused at once", () => {
+            const row = "France, Germany, Italy, Spain, Portugal, Belgium, Austria, Switzerland, Denmark, Norway, Sweden";
+            for (const mark of ["• ", "a ", ""]) {
+                const t0 = performance.now();
+                expect(heads(doc([], [Q(1, C1, 300, "The body."), Q(1, C1, 40, mark + row)]))).to.deep.equal(base);
+                expect(performance.now() - t0, JSON.stringify(mark) + " before the row").to.be.below(100);
+            }
+        });
         // 2026-11-30 (MJT, after refsnames): two notes merged into one block, the second starting with a
         // mark and a surname alone (r5 document 153, "...; 1910. 25 Fery, J. de Phys. ..."), are two entries
         // -- the mark a number or OCR's characters after the first note's full stop, the surname followed by

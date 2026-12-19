@@ -26,14 +26,16 @@ describe("prefs.html -- Remove Built Data is not greyed by the switches (upgrade
         expect(tag![0]).to.match(/\bdata-gated-by="enableLinksAndRelations enableRelations enableReferences"/);
     });
 
-    it("the grey-out skips a block marked data-wv-no-grey; no other block is marked", () => {
+    // The reference card's five ticks are the other marked block: no switch turns them off, as
+    // the Feeds card uses them with Relations off (review of card138, F1, 2026-12-17).
+    it("the grey-out skips a block marked data-wv-no-grey; no other block is marked than Remove Built Data and the card's ticks", () => {
         const src = readFileSync(join(root, "src", "prefs", "index.ts"), "utf8");
         const body = /function bindMasterDisable\(doc\) \{[\s\S]*?\n {4}\}\n/.exec(src);
         expect(body, "bindMasterDisable").to.not.equal(null);
         expect(body![0]).to.match(/hasAttribute\("data-wv-no-grey"\)\) continue;/);
         const html = readFileSync(join(root, "src", "prefs.html"), "utf8");
         const marked = html.match(/<[a-z:]+\b[^>]*\bdata-wv-no-grey="true"[^>]*>/g) || [];
-        expect(marked.map((t) => (/\bid="([^"]+)"/.exec(t) || [])[1])).to.deep.equal(["wv-sdt-clean-block"]);
+        expect(marked.map((t) => (/\bid="([^"]+)"/.exec(t) || [])[1])).to.deep.equal(["wv-refs-card-buttons-block", "wv-sdt-clean-block"]);
     });
 });
 

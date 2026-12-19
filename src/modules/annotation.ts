@@ -532,7 +532,8 @@ class _AnnotationMixin {
      *    Note              Open Note in New Tab / New Window
      *    Regular Item      Open <best attachment type> in New Tab / New Window / View Online
      *    All               Show in Library (unless opts.skipShowInLibrary),
-     *                       Copy Select Link, Copy Open Link (when one
+     *                       Copy zotero://select Link, Copy zotero://open Link
+     *                       (zotero://note for a note; when one
      *                       applies for this item type), Add Related…
      *
      *  `opts.skipShowInLibrary`: omit the "Show in Library" entry —
@@ -853,7 +854,7 @@ class _AnnotationMixin {
         // ---- Copy links + Add Related (one group, separator above) ---------
         // The links glyph marks the copy-link entries ("copy a zotero://
         // URI for this item"); Zotero's two-link chain below means "related
-        // items". "Copy Open Link" is only added when an
+        // items". "Copy zotero://open Link" is only added when an
         // open link applies (this item is a file attachment, has a best
         // attachment, or — for an annotation — its parent attachment is
         // openable).
@@ -861,7 +862,7 @@ class _AnnotationMixin {
             () => this._copyItemLinks([item], "select"),
             { iconURL: WV_LINK_MENU_ICON });
         if (this._buildOpenLink(item)) {
-            append({ id: "weavero-menu-related-copy-open-link", args: { external: this._isExternalOpenTarget(item) ? "yes" : "no" } },
+            append({ id: "weavero-menu-related-copy-open-link", args: { target: this._wvOpenLinkTarget([item]) } },
                 () => this._copyItemLinks([item], "open"),
                 { iconURL: WV_LINK_MENU_ICON });
         }

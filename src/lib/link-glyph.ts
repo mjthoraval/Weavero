@@ -164,12 +164,17 @@ export function wvExternalLinkGlyphUri(paint: string, size: number): string {
  *  reader's; chrome XML documents sanitise SVG out of innerHTML, use the
  *  element builder there). */
 export function wvLinkGlyphMarkup(paint: string, size: number, backlink?: WvLinkGlyphArrow): string {
-    const attr = (o: any) => Object.keys(o).map(k => " " + k + '="' + o[k] + '"').join("");
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size
         + '" viewBox="' + WV_LINK_VIEWBOX + '" fill="none" aria-hidden="true">'
-        + parts(paint, backlink).map(p => "<" + p.tag + attr(p.attrs) + ">"
-            + (p.kids || []).map(d => '<path d="' + d + '" fill="none"/>').join("") + "</" + p.tag + ">").join("")
+        + wvLinkGlyphBody(paint, backlink)
         + "</svg>";
+}
+
+/** The glyph's drawn nodes alone, painted with `paint` (wvAmberHalfIconUri's `body`). */
+export function wvLinkGlyphBody(paint: string, backlink?: WvLinkGlyphArrow): string {
+    const attr = (o: any) => Object.keys(o).map(k => " " + k + '="' + o[k] + '"').join("");
+    return parts(paint, backlink).map(p => "<" + p.tag + attr(p.attrs) + ">"
+        + (p.kids || []).map(d => '<path d="' + d + '" fill="none"/>').join("") + "</" + p.tag + ">").join("");
 }
 
 /** The same glyph as an SVG data: URI (for <img>, column iconPath, CSS
@@ -187,18 +192,23 @@ export function wvLinkGlyphUri(paint: string, size: number, backlink?: WvLinkGly
 export const WV_PAPER_PATHS = ["M3,2H11.5L17,7.5V20H3Z", "M11.5,2V7.5H17", "M6.5,11.5H13.5", "M6.5,15.5H13.5"];
 
 export function wvPaperGlyphUri(paint: string, size: number, arrow: "out" | "in"): string {
-    const s = WV_BACKLINK_CHAIN_SCALE;
-    const line = Object.keys(LINE).map(k => " " + k + '="' + (LINE as any)[k] + '"').join("");
     return "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size
         + '" viewBox="' + WV_LINK_VIEWBOX + '" fill="none" aria-hidden="true">'
-        + '<g transform="scale(' + s + ')" stroke="' + paint + '" stroke-width="' + (+(2 / s).toFixed(3)) + '"' + line + ">"
-        + WV_PAPER_PATHS.map(d => '<path d="' + d + '" fill="none"/>').join("") + "</g>"
-        + '<path d="' + (arrow === "out" ? WV_OUTLINK_ARROW_PATH : WV_BACKLINK_ARROW_PATH) + '" stroke="' + paint + '" stroke-width="2"' + line + "/>"
+        + wvPaperGlyphBody(paint, arrow)
         + "</svg>");
 }
 
-/** The copy-link menu entries' icon ("Copy Select Link", "Copy Open
- *  Link", "Copy Collection Link", "Copy Link to This Page", ...): stroked in
+/** The paper glyph's drawn nodes alone, painted with `paint` (wvAmberHalfIconUri's `body`). */
+export function wvPaperGlyphBody(paint: string, arrow: "out" | "in"): string {
+    const s = WV_BACKLINK_CHAIN_SCALE;
+    const line = Object.keys(LINE).map(k => " " + k + '="' + (LINE as any)[k] + '"').join("");
+    return '<g transform="scale(' + s + ')" stroke="' + paint + '" stroke-width="' + (+(2 / s).toFixed(3)) + '"' + line + ">"
+        + WV_PAPER_PATHS.map(d => '<path d="' + d + '" fill="none"/>').join("") + "</g>"
+        + '<path d="' + (arrow === "out" ? WV_OUTLINK_ARROW_PATH : WV_BACKLINK_ARROW_PATH) + '" stroke="' + paint + '" stroke-width="2"' + line + "/>";
+}
+
+/** The copy-link menu entries' icon ("Copy zotero://select Link",
+ *  "Copy zotero://open Link", "Copy Collection Link", "Copy Link to This Page", ...): stroked in
  *  `context-fill`, which Zotero's menu CSS paints like its own menu icons
  *  (scss/components/_menu.scss: `menupopup :is(image, .menu-icon)` exposes
  *  fill, `--fill-secondary`). They carried the Weavero logo until

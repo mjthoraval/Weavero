@@ -30,7 +30,7 @@ weavero-backlinks-header =
        *[other] { $count } Backlinks
     }
 weavero-backlinks-sidenav =
-    .tooltiptext = Backlinks
+    .tooltiptext = Backlinks (Weavero)
 
 # The Links section (outgoing references, 2026-10-27): the same shape. The
 # count is the references that resolve to an item; the broken ones (an item
@@ -50,7 +50,7 @@ weavero-links-header =
        *[other] { $count } Item Links
     }
 weavero-links-sidenav =
-    .tooltiptext = Item Links
+    .tooltiptext = Item Links (Weavero)
 
 # The Settings pane (src/prefs.html). Zotero mounts the pane into the
 # Settings window and translates it (preferences.js _loadPane ->
@@ -199,7 +199,7 @@ weavero-pref-uri-enable =
     .aria-label = Enable URI utilities
 weavero-pref-uri-desc = Right-click items that copy <span data-l10n-name="mono">zotero://</span> deep links to the clipboard.
 weavero-pref-uri-copy-item =
-    .label = “Copy Select Link” / “Copy Open Link” in the item menus
+    .label = “Copy zotero://select Link” / “Copy zotero://open Link” in the item menus
 weavero-pref-uri-copy-item-desc = Copies a <span data-l10n-name="mono">zotero://select/…</span> link that navigates to the item.
 weavero-pref-uri-copy-collection =
     .label = “Copy Collection Link” / “Copy Saved Search Link”
@@ -237,6 +237,18 @@ weavero-pref-relations-references-section-desc = The paper’s reference list, i
 weavero-pref-relations-references-citedby =
     .label = “Cited by” section in the item pane
 weavero-pref-relations-references-citedby-desc = The papers of your libraries whose reference lists cite the item, with how many there are. Weavero reads your PDFs’ reference lists in the background, from what Zotero keeps beside each PDF (its full-text index, and the structure of the PDFs you opened in Zotero’s reader). Click a paper to open it at its reference to the item. Nothing goes through the Internet and nothing is changed in your libraries.
+weavero-pref-relations-references-card-buttons = Reference card buttons:
+weavero-pref-relations-references-card-tab =
+    .label = New tab
+weavero-pref-relations-references-card-split =
+    .label = Split view
+weavero-pref-relations-references-card-window =
+    .label = New window
+weavero-pref-relations-references-card-external =
+    .label = External viewer
+weavero-pref-relations-references-card-online =
+    .label = View online
+weavero-pref-relations-references-card-buttons-desc = The buttons under a paper’s card, in a reference’s menu and in Feeds, after the library button that shows it in your library: open its PDF or EPUB in a new tab, beside the paper (split view), in a new window, or in your system’s viewer; or open its web page (its URL, else its DOI, else a page attached to it). The attachments listed below have the same buttons for their own file (not the web page).
 # Build Zotero's structure data for all PDFs (modules/sdt-build.ts, citations M5):
 # the option, the warning shown before it goes on (its figures counted from the
 # library: $count PDFs; $time and $disk are -dur / -size below), the status line in
@@ -1025,21 +1037,28 @@ weavero-menu-copy-as-citation-key =
 # left pane (the items list's menu).
 weavero-menu-copy-as-select-link =
     .label = { $collection ->
-        [yes] Select Link (include Collection)
-       *[no] Select Link
+        [yes] zotero://select Link (include Collection)
+       *[no] zotero://select Link
     }
 weavero-menu-copy-as-select-links-separate =
     .label = { $collection ->
-        [yes] Select Links (Separate Links per Item) (include Collection)
-       *[no] Select Links (Separate Links per Item)
+        [yes] zotero://select Links (Separate Links per Item) (include Collection)
+       *[no] zotero://select Links (Separate Links per Item)
     }
+# $target, here and in the other open-link messages: what the copied link is
+# (url.ts _wvOpenLinkTarget). "note" for notes, whose link is zotero://note/..., "external" when the one item's link
+# opens in another application, else "open". The labels name the link's own
+# address: keep zotero://select, zotero://open and zotero://note as they are.
 weavero-menu-copy-as-open-links-separate =
-    .label = Open Links (Separate Links per Item)
-# $external: "yes" when the one item's link opens in another application.
+    .label = { $target ->
+        [note] zotero://note Links (Separate Links per Item)
+       *[open] zotero://open Links (Separate Links per Item)
+    }
 weavero-menu-copy-as-open-link =
-    .label = { $external ->
-        [yes] Open Link (external app)
-       *[no] Open Link
+    .label = { $target ->
+        [external] zotero://open Link (external app)
+        [note] zotero://note Link
+       *[open] zotero://open Link
     }
 weavero-menu-copy-as-online-link =
     .label = Online Library Link
@@ -1302,13 +1321,13 @@ weavero-menu-reader-ann-copy-text =
     }
 weavero-menu-reader-ann-copy-select-link =
     .label = { $count ->
-        [1] Copy Select Link
-       *[other] Copy Select Links  ({ $count } annotations)
+        [1] Copy zotero://select Link
+       *[other] Copy zotero://select Links  ({ $count } annotations)
     }
 weavero-menu-reader-ann-copy-open-link =
     .label = { $count ->
-        [1] Copy Open Link
-       *[other] Copy Open Links  ({ $count } annotations)
+        [1] Copy zotero://open Link
+       *[other] Copy zotero://open Links  ({ $count } annotations)
     }
 weavero-menu-reader-ann-add-related =
     .label = { $count ->
@@ -1570,17 +1589,18 @@ weavero-note-cite-why-missing = The linked item is not in the library.
 weavero-note-cite-why-noparent = A file with no parent item cannot be cited.
 weavero-note-cite-why-notcitable = This item cannot be cited.
 weavero-note-cite-why-cited = Already cited right after the link.
-# $kind: select (selects the note in the library) or open (opens the note).
+# $kind: select (selects the note in the library) or open (opens the note: a
+# zotero://note link, as every link that opens a note).
 weavero-menu-note-heading-link =
     .label = { $kind ->
-        [open] Copy Open Link to Heading
-       *[select] Copy Select Link to Heading
+        [open] Copy zotero://note Link to Heading
+       *[select] Copy zotero://select Link to Heading
     }
 # The same, greyed out: a read-only note cannot take the heading's anchor.
 weavero-menu-note-heading-link-readonly =
     .label = { $kind ->
-        [open] Copy Open Link to Heading
-       *[select] Copy Select Link to Heading
+        [open] Copy zotero://note Link to Heading
+       *[select] Copy zotero://select Link to Heading
     }
     .tooltiptext = This note is read-only, and the heading has no link anchor yet.
 # The note outline's context menu. $shut: yes when the entry is collapsed.
@@ -1644,6 +1664,10 @@ weavero-refs-act-external =
     .title = Zotero opens this file in another application (Settings → General → Reader)
 weavero-refs-act-library =
     .title = Show in library
+weavero-refs-act-viewer =
+    .title = Open in external viewer
+weavero-refs-act-online =
+    .title = View online
 weavero-refs-act-more =
     .title = More
 # The open buttons (New Tab, Split View, New Window) while the document they open is
@@ -1667,6 +1691,9 @@ weavero-open-this-window = this window
 # than the citing paper's ($library: that library's name).
 weavero-menu-refs-show-in =
     .label = Show in { $library }
+# The same, when that library is the one of the paper being read (MJT 2026-12-18 16:54).
+weavero-menu-refs-show-in-current =
+    .label = Show in { $library } (this paper's library)
 # A dot -- a reference that is an item of yours -- on every surface: beside an
 # entry in the PDF, on a popup row, on a References row (one tooltip, MJT
 # 2026-11-20). $pdf: yes when the item has a PDF or EPUB, $file naming which
@@ -1726,7 +1753,7 @@ weavero-refs-header =
        *[none] References
     }
 weavero-refs-sidenav =
-    .tooltiptext = References
+    .tooltiptext = References (Weavero)
 # Above the References list of the library's item pane when it was read from the
 # PDF's full text (no structure cache yet: the PDF never opened in Zotero 11 or
 # 10.0.8): the list may be rougher; opened, Zotero reads the PDF's structure and
@@ -1796,7 +1823,7 @@ weavero-citedby-header =
        *[none] Cited by
     }
 weavero-citedby-sidenav =
-    .tooltiptext = Cited by
+    .tooltiptext = Cited by (Weavero)
 # A row's tooltip: the citing paper's title ($title), then what a click does.
 weavero-citedby-row = { $title }
     Click to open this paper at its reference to the item.
@@ -1942,8 +1969,19 @@ weavero-refs-card-library-more = { $where ->
         [other] Only in { $library } and { $others }
        *[here] In { $library } and { $others }
     }
-# The button in that line; $count: 2 or more.
-weavero-refs-card-library-others = { $count } other libraries
+# The button in that line ($count: 2 or more), and the tooltip of the library button's "+N"
+# part ($count: 1 or more; review of card138, F3: "1 other libraries").
+weavero-refs-card-library-others = { $count ->
+        [1] { $count } other library
+       *[other] { $count } other libraries
+    }
+# The library button's second part, with several libraries (DEC-55): how many more.
+weavero-refs-card-libs-more = +{ $count }
+# The heading of that part's menu of the libraries.
+weavero-refs-card-libs-caption =
+    .label = Show in Library
+# In that menu, after the name of the library of the paper being read, muted.
+weavero-refs-card-libs-current = this library
 # A library's name in a sentence that lists several ($name), in the quotes
 # Zotero puts around a name ("remove “%S” from this computer"), so
 # "My Library and Dome Over" does not read as one name.
@@ -2021,12 +2059,13 @@ weavero-menu-open-annotation-in =
 weavero-menu-related-show-file =
     .label = Show File
 weavero-menu-related-copy-select-link =
-    .label = Copy Select Link
-# $external: yes when the link opens in another application.
+    .label = Copy zotero://select Link
+# $target: as in weavero-menu-copy-as-open-links-separate.
 weavero-menu-related-copy-open-link =
-    .label = { $external ->
-        [yes] Copy Open Link (external app)
-       *[no] Copy Open Link
+    .label = { $target ->
+        [external] Copy zotero://open Link (external app)
+        [note] Copy zotero://note Link
+       *[open] Copy zotero://open Link
     }
 weavero-menu-related-add-related =
     .label = Add Related…
@@ -4928,7 +4967,7 @@ weavero-feeds-libcol = In Library
 weavero-feeds-header =
     .label = Why relevant
 weavero-feeds-sidenav =
-    .tooltiptext = Why relevant
+    .tooltiptext = Why relevant (Weavero)
 # The Relevance cell's mark and the section's line: one of your libraries already holds this feed item.
 weavero-feeds-inlib-tip = Already in your library
 weavero-feeds-inlib = Already in your library
@@ -4972,7 +5011,7 @@ weavero-feeds-reason-journal = { $count ->
 weavero-ga-header =
     .label = Graphical Abstract
 weavero-ga-sidenav =
-    .tooltiptext = Graphical Abstract
+    .tooltiptext = Graphical Abstract (Weavero)
 weavero-ga-failed = The picture could not be loaded.
 # The picture's tooltip: a click shows it full size, over the window.
 weavero-ga-open =

@@ -1554,8 +1554,10 @@ const OCR_JUNK = "(?:[^\\s\\p{L}]{1,2}|[^\\s\\p{L}]\\p{Ll}|\\p{Ll}[^\\s\\p{L}]?|
 const INITIALS_NAME = "(?:\\p{Lu}|j)\\.\\s?(?:-?\\s?\\p{Lu}\\.\\s?){0,3}\\p{Lu}\\p{Ll}[\\p{L}'’-]+";
 /** A surname as a names-list prints it: a capital and two lower-case letters at least ("Folsom",
  *  "Milne-Thomson"), "O'" or "Mc" before it ("O'Brien", "McMillen"); never a word that opens a
- *  sentence ("Then", "Thus", "See"). */
-const LIST_SURNAME = "(?!(?:The|Then|Thus|This|These|There|Here|However|Hence|See|Also|When|With|From|After|Before|Both|For)\\b)(?:O['’]|Mc)?\\p{Lu}\\p{Ll}{2,}[\\p{L}'’-]*";
+ *  sentence ("Then", "Thus", "See"). Exactly two lower-case letters, then the rest: with "two or
+ *  more" each surname could be read in several ways, multiplied over the names of NAMES_LIST, and a
+ *  bulleted row of 12 capitalized words froze Zotero for seconds (review of 1.4.0, 2026-12-18). */
+const LIST_SURNAME = "(?!(?:The|Then|Thus|This|These|There|Here|However|Hence|See|Also|When|With|From|After|Before|Both|For)\\b)(?:O['’]|Mc)?\\p{Lu}\\p{Ll}{2}[\\p{L}'’-]*";
 /** An author list without initials at a note's start (2026-11-29, MJT's "names-list rule", Franz
  *  1959: "x•Helndsmann, Smith, and Ameson, ...", "• Folsom,Howe, and O'Brien, ..."): two surnames
  *  at least, joined by commas and a final "and" / "&", a comma after the last one. */

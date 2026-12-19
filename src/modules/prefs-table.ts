@@ -30,6 +30,7 @@
 //            whose version has a pre-release suffix ("1.3.0-dev.91",
 //            "1.3.0-peoplenet.1") and OFF on a release ("1.3.0"); a trial
 //            with `def: false` is off everywhere until it is switched on.
+//            A release candidate ("1.3.8-rc.5") counts as the release.
 //            The user's own setting wins either way.
 //   betaOff  with devOnly: OFF on a public beta too ("1.3.0-beta.1"), ON on
 //            the other pre-releases (MJT 2026-11-28, the 1.3.0-beta.1 showcase:
@@ -86,9 +87,12 @@ interface WvPtLayoutHost {
 }
 
 /** A pre-release build: its version carries a suffix after a "-"
- *  ("1.3.0-dev.91", "1.3.0-peoplenet.1"). An unknown version is a release. */
+ *  ("1.3.0-dev.91", "1.3.0-peoplenet.1"). Not a release candidate ("1.3.8-rc.5"): it has the
+ *  release's defaults, so a trial build shows what the release will be (MJT 2026-12-18). An
+ *  unknown version is a release. */
 export function wvIsPrerelease(version: any): boolean {
-    return typeof version === "string" && version.trim().includes("-");
+    if (typeof version !== "string" || /^\d+(\.\d+)*-rc\.\d+$/.test(version.trim())) return false;
+    return version.includes("-");
 }
 
 /** A public beta ("1.3.0-beta.1"): the pre-release testers install. */
@@ -179,6 +183,19 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // cite the item -- and the background index behind it. Part of References
     // (the same matcher and library index).
     referencesCitedBy: { def: true, masters: [REL], gate: ["enableReferences"] },
+    // The reference card's open buttons, each a tick (DEC-55, MJT 2026-12-17 13:22: "With options
+    // in the settings to choose which of the 6 open options to show. All by default"; the sixth,
+    // View in Library, is the library button, always there): refs.ts WV_REFS_CARD_ACT_PREFS.
+    // No master and no gate: the card is also the Feeds card's (feeds-badge.ts _wvFdCardShow), which
+    // hangs on enableFeeds alone, and with [REL] the Feeds card lost every open button while
+    // Relations was off (review of card138, F1, 2026-12-17). Settings never greys their row
+    // (prefs.html wv-refs-card-buttons-block, data-wv-no-grey). Guard: refs-card-buttons.spec.js,
+    // feeds.spec.js, prefs-gates.spec.js.
+    referencesCardTab: { def: true },
+    referencesCardSplit: { def: true },
+    referencesCardWindow: { def: true },
+    referencesCardExternal: { def: true },
+    referencesCardOnline: { def: true },
     // Build Zotero's structure data for all PDFs (sdt-build.ts, citations M5; MJT
     // 2026-11-21: "The option should be off by default"). Settings turns it on only
     // after its warning (no native binding); Pause / Resume is the second pref.

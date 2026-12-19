@@ -24,10 +24,15 @@ describe("Weavero — People is on by default in every build, the release includ
         wvT.method("_wvPeopleOn");
     });
 
-    it("a version with a suffix is a pre-release; a bare version, or none, is a release", function () {
+    it("a version with a suffix is a pre-release; a bare version, a release candidate (-rc.N), or none, is a release", function () {
         const v = (x) => wv._wvIsPrerelease(x);
         assert.deepEqual(["1.3.0-dev.91", "1.3.0-peoplenet.1", "1.2.3-hotfix.4", "1.3.0", "10.0.0", "", null, undefined, 3].map(v),
             [true, true, true, false, false, false, false, false, false]);
+        assert.deepEqual(["1.3.8-rc.5", " 1.3.8-rc.12 ", "1.3.8-rc", "1.3.8-rcfix.1", "1.3.8-fix-rc.1"].map(v), [false, false, true, true, true], "only -rc.N after the bare version");
+        // The trial rows have the release's defaults in a release candidate, so what is tried is what ships.
+        const T = wv._wvPrefsTable(), trials = Object.keys(T).filter(k => T[k].devOnly);
+        for (const k of Object.keys(T)) assert.strictEqual(wv._wvPrefDefault(k, "1.3.8-rc.5"), wv._wvPrefDefault(k, "1.3.8"), k + ": the same default in 1.3.8-rc.5 as in 1.3.8");
+        for (const k of trials) if (T[k].def === true) assert.isTrue(wv._wvPrefDefault(k, "1.3.8-dev.5"), k + ": still on in a -dev build");
     });
 
     it("this build registers enablePeople on, whatever its version", function () {

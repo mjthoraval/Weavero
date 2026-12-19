@@ -12,8 +12,9 @@
 //     (lib/ref-children.ts); the PDF or EPUB the buttons open (refs.ts _wvRefsChildren) too.
 //     Every file the reader shows (a PDF, an EPUB, an HTML snapshot -- "Should also work for
 //     snapshots", MJT 2026-11-24) is a row a click opens, with the card's New Tab / Split
-//     View / New Window buttons at its end, shown on hover or with the highlight (MJT
-//     2026-12-03; until then a submenu of the same three);
+//     View / New Window buttons at its end, and External Viewer on a PDF or EPUB (MJT 2026-12-19;
+//     its ticks and its launch: refs-card-buttons.spec.js), shown on hover or with the highlight
+//     (MJT 2026-12-03; until then a submenu of the first three);
 //   - every icon of the menu is DRAWN, not only laid out (iconsDrawn: Firefox 153's lazy menu
 //     icons, the empty band of 2026-12-02);
 //   - any other file opens as Zotero opens an attachment (ZoteroPane.viewAttachment: the
@@ -345,7 +346,9 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             assert.deepEqual(rowIds(m), [trioPdf.id, ...rest], "every attachment, the best first, then the item's own order");
             assert.deepEqual(rest, [trioLink.id, trioCsv.id], "fixture: the link before the table in the item's order");
             assert.deepEqual(shapeOf(m), ["card", "btns", "-", "cap:Attachments", "row:child", "menuitem:child", "menuitem:child"]);
-            assert.deepEqual(btnActs(m), ["tab", "split", "window", "copy-as"], "the buttons still open the PDF");
+            // DEC-55: the library button first; View Online for the link's page (Zotero's View Online
+            // takes any attachment's URL, locateMenu.js).
+            assert.deepEqual(btnActs(m), ["library", "tab", "split", "window", "online", "viewer", "copy-as"], "the buttons still open the PDF");
             for (const it of [trioPdf, trioLink, trioCsv]) {
                 const r = rowOf(m, it);
                 assert.equal(r.getAttribute("label"), it.getField("title"), it.getField("title") + ": its title, as the Attachments section");
@@ -432,7 +435,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         let m = await openMenu(trio);
         try {
             const entries = rowBtns(rowOf(m, trioPdf));
-            assert.deepEqual(entries.map(actOf), ["tab", "split", "window"]);
+            assert.deepEqual(entries.map(actOf), ["tab", "split", "window", "viewer"]);
             entries[0].doCommand();
             assert.ok(await wvT.waitFor(() => calls.length, 3000, 20));
             assert.deepEqual(calls.splice(0), [["tab", trioPdf.id]], "New Tab opens the PDF");
@@ -476,7 +479,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         install();
         const m = await openMenu(multi);
         try {
-            assert.deepEqual(btnActs(m), ["tab", "split", "window", "copy-as"], "the buttons open the best PDF");
+            assert.deepEqual(btnActs(m), ["library", "tab", "split", "window", "online", "viewer", "copy-as"], "the buttons open the best PDF (DEC-55: the library button first, View Online for the link)");
             // Every attachment (MJT 2026-12-02, "I should also be able to see all the attachments"),
             // as Zotero's Attachments section lists them: the best first, then the item's order.
             const kids = [mPdfA.id, ...multi.getAttachments().filter(id => id !== mPdfA.id)];
@@ -511,11 +514,13 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                 const r = rowOf(m2, it);
                 assert.equal(r.localName, "menuitem", label + ": the row is an entry");
                 const btns = rowBtns(r);
-                assert.deepEqual(btns.map(actOf), ["tab", "split", "window"], label + ": New Tab, Split View, New Window");
+                assert.deepEqual(btns.map(actOf), ["tab", "split", "window"].concat(it === mSnap ? [] : ["viewer"]), label + ": New Tab, Split View, New Window, and External Viewer on a PDF or EPUB");
                 const top = Array.from(m2.querySelectorAll(":scope > menugroup.wv-refs-btn-row > menuitem"));
                 for (const b of btns) {
                     const same = top.find(t => actOf(t) === actOf(b));
-                    assert.equal(b.getAttribute("image"), same.getAttribute("image"), label + ": " + actOf(b) + " wears the card's button's icon");
+                    // External Viewer wears the icon of the file it opens: here the row's own.
+                    if (actOf(b) === "viewer") await assertIcon(b, it, label + ": External Viewer");
+                    else assert.equal(b.getAttribute("image"), same.getAttribute("image"), label + ": " + actOf(b) + " wears the card's button's icon");
                     assert.equal(b.getAttribute("tooltiptext"), titleOf("weavero-refs-act-" + actOf(b)), label + ": " + actOf(b) + ": the card's button's words");
                     assert.equal(b.getAttribute("aria-label"), b.getAttribute("tooltiptext"), label + ": and its accessible name");
                     assert.isFalse(shown(b), label + ": " + actOf(b) + " hidden while the row is not pointed at");
@@ -558,7 +563,8 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         let m = await openMenu(snapOnly);
         try {
             assert.deepEqual(shapeOf(m), ["card", "btns", "-", "cap:Attachment", "row:child"]);
-            assert.deepEqual(btnActs(m), ["library", "copy-as"]);
+            // DEC-55: View Online for the snapshot's page (its URL).
+            assert.deepEqual(btnActs(m), ["library", "online", "copy-as"]);
             const r = rowOf(m, soSnap);
             assert.equal(r.getAttribute("data-wv-refs-kind"), "reader");
             await assertIcon(r, soSnap, "the snapshot");
@@ -597,8 +603,8 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                 for (const it of [mPdfA, mPdfB]) {
                     const label = it.getField("title");
                     const btns = rowBtns(rowOf(m, it));
-                    assert.deepEqual(btns.map(actOf), ["tab", "split", "window"], label + ": the row's buttons");
-                    assert.deepEqual(btns.filter(off).map(actOf), ["tab", "split"], label + ": New Tab and Split View greyed, New Window kept");
+                    assert.deepEqual(btns.map(actOf), ["tab", "split", "window", "viewer"], label + ": the row's buttons");
+                    assert.deepEqual(btns.filter(off).map(actOf), ["tab", "split"], label + ": New Tab and Split View greyed, New Window and External Viewer kept");
                     for (const b of btns.filter(off)) assert.include(String(b.getAttribute("tooltiptext")), "another application", label + ": " + actOf(b) + "'s tooltip says why");
                 }
                 assert.deepEqual(rowBtns(rowOf(m, mEpub)).filter(off).map(actOf), [], "the EPUB's row: nothing greyed");
@@ -930,9 +936,11 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                 assert.ok(isOff(c), act + ": disabled (the PDF is gone)");
                 assert.equal(c.getAttribute("tooltiptext"), "File Not Found", act + ": the same words");
             }
-            // Show in Library is the card's library name now (card + buttons, 2026-11-26).
-            const show = m.querySelector(".wv-refs-card-libname[data-wv-refs-lib]");
-            assert.ok(show, "Show in Library stays: the card's library name, a click from the copy");
+            assert.deepEqual(rowBtns(rowOf(m, gonePdf)).map(b => [actOf(b), isOff(b)]), ["tab", "split", "window", "viewer"].map(a => [a, true]), "the gone PDF's own row: every button disabled");
+            // Show in Library is the button line's library button now (DEC-55, 2026-12-17).
+            const show = m.querySelector('menugroup.wv-refs-btn-row > menuitem[data-wv-refs-act="library"][data-wv-refs-lib]');
+            assert.ok(show, "Show in Library stays: the library button, a click from the copy");
+            assert.isFalse(isOff(show),"the library button stays enabled when the file is gone");
             await wv._wvRefsOpenChild(libCtx(), goneDjvu.id, "none");
             assert.deepEqual(calls, [], "a command that gets there anyway opens nothing");
             assert.deepEqual(asked, [], "and asks nothing");

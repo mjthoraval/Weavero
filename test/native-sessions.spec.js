@@ -143,4 +143,36 @@ describe("Weavero — named sessions on Zotero's windows (zotero#6035)", () => {
         const w = windowOf(att2.id);
         assert.notOk(w.Zotero_Tabs._tabs.some(t => t.type.startsWith("library")), "no library tab");
     });
+
+    // MJT 2026-12-18 ("fix them first"): the geometry passes meant for a window just opened
+    // (0.9, 3 and 8 s) also ran on the window a switch pours the session into, and sized it
+    // back over any resize made in those 8 s; split-panes.spec.js failed after a session spec.
+    it("a switch gives the window the session's size, and a resize made right after it holds", async function () {
+        this.timeout(45000);
+        const m = Zotero.getMainWindows()[0];
+        const w0 = m.outerWidth, h0 = m.outerHeight;
+        const size = () => m.outerWidth + "x" + m.outerHeight;
+        try {
+            // A session of another size, then one of the size the window has: there the resize
+            // comes a few ms after the switch, and a first fix's check at 0.15 s undid it.
+            for (const [dw, dh] of [[90, 50], [0, 0]]) {
+                const where = "session +" + dw + ": ";
+                m.resizeTo(w0, h0);
+                await wvT.waitFor(() => m.outerWidth === w0 && m.outerHeight === h0, 5000);
+                const id = "wv-native-size-session-" + dw;
+                wv._wvTabSessionDoc.sessions.push({ id, name: "wv-native-size-" + dw, created: 1, modified: 1, lastUsed: 1, tabGroups: [], windows: [
+                    { kind: "main", tabs: [], collection: "L" + Zotero.Libraries.userLibraryID,
+                        geom: { x: m.screenX, y: m.screenY, w: w0 + dw, h: h0 + dh, dpr: m.devicePixelRatio || 1, st: 3 } },
+                ] });
+                await wv._wvTabSessionSwitch(id);
+                assert.isTrue(Zotero.getMainWindows()[0] === m, where + "fixture: the window stayed, the session was poured into it");
+                await wvT.waitFor(() => m.outerWidth === w0 + dw && m.outerHeight === h0 + dh, 5000);
+                assert.strictEqual(size(), (w0 + dw) + "x" + (h0 + dh), where + "the session's saved size");
+                m.resizeTo(w0 + 20, h0 + 10);
+                await wvT.sleep(4000);   // fixed-wait: nothing may size it back; the old passes ran 0.9 and 3 s after the switch
+                assert.strictEqual(size(), (w0 + 20) + "x" + (h0 + 10), where + "the size given after the switch holds");
+            }
+        }
+        finally { try { m.resizeTo(w0, h0); } catch (e) {} }
+    });
 });

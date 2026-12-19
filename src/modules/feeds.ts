@@ -41,6 +41,7 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvLivePlugin } from "../lib/live";
 import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
@@ -138,19 +139,27 @@ export interface WvFdRec { g: string; f?: string; score: number; inLib: boolean;
  *  encodeURIComponent leaves `'` as it is, so a single-quoted attribute ended
  *  that string and no icon showed, in the header or the side navigation
  *  (MJT 2026-11-22, citations.14). */
+function secBody(color: string): string {
+    return '<circle cx="12" cy="12" r="9" stroke="' + color + '" stroke-width="2"/>'
+        + '<circle cx="12" cy="12" r="4.5" stroke="' + color + '" stroke-width="2"/>'
+        + '<circle cx="12" cy="12" r="1.25" fill="' + color + '"/>';
+}
 function secIcon(color: string, size: number): string {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" aria-hidden="true">'
-        + '<circle cx="12" cy="12" r="9" stroke="' + color + '" stroke-width="2"/>'
-        + '<circle cx="12" cy="12" r="4.5" stroke="' + color + '" stroke-width="2"/>'
-        + '<circle cx="12" cy="12" r="1.25" fill="' + color + '"/></svg>';
+        + secBody(color) + '</svg>';
     return "data:image/svg+xml," + encodeURIComponent(svg);
+}
+/** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
+ *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
+function sideIcon(ink: string, amber: string): string {
+    return wvAmberHalfIconUri(20, "0 0 24 24", secBody, ink, amber);
 }
 
 const FD_SECTION: WvSectionDesc = {
     paneID: SEC_PANE_ID,
     inst: "_wvFdSecKey", glob: "_wvFdSecKey", at: "_wvFdSecUnregAt", timer: "_wvFdSecTimer",
     header: { l10nID: "weavero-feeds-header", icon: secIcon("#5a5a5a", 16), darkIcon: secIcon("#c8c8c8", 16) },
-    sidenav: { l10nID: "weavero-feeds-sidenav", icon: secIcon("#5a5a5a", 20), darkIcon: secIcon("#c8c8c8", 20) },
+    sidenav: { l10nID: "weavero-feeds-sidenav", icon: sideIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: sideIcon("#c8c8c8", WV_AMBER_DARK) },
     bodyXHTML: '<html:div class="wv-fd-sec"></html:div>',
     hooks: { init: "_wvFdSecInit", destroy: "_wvFdSecDestroy", itemChange: "_wvFdSecItemChange", render: "_wvFdSecRender", asyncRender: "_wvFdSecAsyncRender" },
     enabled: (p) => { try { return !!p._wvFdOn(); } catch (e) { return false; } },

@@ -277,9 +277,17 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
 
     /** Sticky section strip (the old design's tabs, as scroll-nav). The
      *  `.wv-nav-tab` buttons each carry a `data-target` groupbox id; clicking
-     *  scrolls there. Every groupbox is mapped (by DOM order, between the
-     *  target ids) to one of the four groups, and an IntersectionObserver
-     *  highlights the tab of the topmost group currently in view. */
+     *  scrolls there, the section's header the first line under the strip.
+     *  Every groupbox is mapped (by DOM order, between the target ids) to one
+     *  of the groups, and an IntersectionObserver highlights the tab of the
+     *  topmost group currently in view.
+     *  The strip COVERS the top of the scrolled pane, one line of tabs high or
+     *  more with the window's width: its height goes into `--wv-nav-h`, which
+     *  the pane's scroll-margin-top reads (prefs.html), so every scrollIntoView
+     *  in the pane stops under it, Zotero's own (navigateToPane's scrollTo)
+     *  included; and nothing under it counts as in view. Until 2026-12-18 a
+     *  click put the section at the pane's top, its header behind the strip
+     *  (MJT). Guard: test/prefs-section-nav.spec.js. */
     function bindSectionNav(doc) {
         const nav: any = doc.querySelector(".wv-nav");
         if (!nav || nav._wvNavBound) return;
@@ -300,20 +308,75 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             if (idx !== -1) gi = idx;
             gb._wvGroup = gi;
         }
-        // Click a tab -> scroll its target groupbox to the top.
+        const view0: any = doc.defaultView;
+        const scroller = doc.getElementById("prefs-content");   // Zotero's scroller of the panes
+        const navHeight = () => Math.ceil(nav.getBoundingClientRect().height);   // 0 while a search hides it
+        const syncNavHeight = () => mainSec.style.setProperty("--wv-nav-h", navHeight() + "px");
+        syncNavHeight();
+        // The last sections are shorter than the pane: room under them (the
+        // pane's ::after) lets their header reach the strip too. Made by the
+        // click, as much as it needs, and gone once it is out of view.
+        let room = 0;
+        const setRoom = (px: number) => {
+            room = Math.max(0, Math.ceil(px));
+            mainSec.style.setProperty("--wv-nav-room", room + "px");
+        };
+        /** The room each of these scroll positions needs to exist. Measured with
+         *  more room than any needs: a pane shorter than its scroller (every
+         *  section folded) reports the scroller's height, not its own. */
+        const roomAt = (...tops: number[]) => {
+            const extra = room + scroller.clientHeight;
+            mainSec.style.setProperty("--wv-nav-room", extra + "px");
+            const own = scroller.scrollHeight - extra;
+            mainSec.style.setProperty("--wv-nav-room", room + "px");
+            return tops.map((top) => top + scroller.clientHeight - own);
+        };
+        /** How far a header is from its place under the strip. */
+        const offBy = (el: Element) => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+            - (parseFloat(view0.getComputedStyle(el).scrollMarginTop) || 0);
+        // The header on its way to the strip. A block passed on the way can
+        // grow (the structure data's counts are read once it is in view), and
+        // a smooth scroll still ends where it was sent at the click: go on
+        // from there, unless the user has taken over.
+        let goal: Element | null = null;
+        let goalUntil = 0;
+        const go = (el: Element) => {
+            syncNavHeight();
+            if (scroller) {
+                // Never less room than where the pane is now: it would jump.
+                const [want, now] = roomAt(scroller.scrollTop + offBy(el), scroller.scrollTop);
+                setRoom(Math.max(want, Math.min(room, now)));
+            }
+            el.scrollIntoView({ block: "start", behavior: "smooth" });
+        };
+        const onScrollEnd = () => {
+            try {
+                if (goal && Date.now() < goalUntil && Math.abs(offBy(goal)) > 1) { go(goal); return; }
+                goal = null;
+                if (room) setRoom(Math.min(room, roomAt(scroller.scrollTop)[0]));
+            } catch (e) { dbg("section nav scroll err: " + wvPrErrText(e)); }
+        };
+        const onUserMove = () => { goal = null; };
+        const USER_MOVES = ["wheel", "mousedown", "keydown", "touchstart"];
+        if (scroller) {
+            scroller.addEventListener("scrollend", onScrollEnd);
+            for (const type of USER_MOVES) scroller.addEventListener(type, onUserMove, true);
+        }
+        // Click a tab -> its section's header goes right under the strip.
         tabs.forEach((t) => {
             t.addEventListener("click", () => {
-                const tgt = doc.getElementById(t.getAttribute("data-target"));
-                if (tgt && tgt.scrollIntoView) {
-                    try { tgt.scrollIntoView({ block: "start", behavior: "smooth" }); }
-                    catch (e) { tgt.scrollIntoView(); }
-                }
+                const sec = doc.getElementById(t.getAttribute("data-target"));
+                const tgt = sec && (sec.querySelector(".wv-tophead") || sec);
+                if (!tgt) return;
+                goal = tgt;
+                goalUntil = Date.now() + 4000;
+                try { go(tgt); }
+                catch (e) { tgt.scrollIntoView(); }
             });
         });
         // Master on/off status dot per tab: filled green when the section's
         // master toggle is on, hollow when off. Derives the master pref from
         // the target section's header checkbox, and tracks it live.
-        const view0: any = doc.defaultView;
         const masterObs: any[] = [];
         tabs.forEach((t) => {
             const tgt = doc.getElementById(t.getAttribute("data-target"));
@@ -343,32 +406,52 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
                 masterObs.push({ full, obs });
             } catch (e) { dbg("nav master observer err: " + e); }
         });
-        const navUnloadAt = mainSec || view0;   // the pane's top-level element: see paneUnloadTarget
-        if (navUnloadAt && masterObs.length) {
-            navUnloadAt.addEventListener("unload", () => {
-                for (const o of masterObs) {
-                    try { Services.prefs.removeObserver(o.full, o.obs); } catch (e) {}
-                }
-            }, { once: true });
-        }
         const setActive = (i) => tabs.forEach((t, k) => t.classList.toggle("is-active", k === i));
         setActive(0);
-        // Scroll-sync: highlight the tab of the topmost group in view.
+        // Scroll-sync: highlight the tab of the topmost group in view, under
+        // the strip: watched again when the strip's height changes.
+        let io: { observe(target: unknown): void; disconnect(): void } | null = null;
+        let ro: typeof io = null;
+        let watched = -1;
+        const watch = () => {
+            const h = navHeight();
+            if (h === watched || !view0 || !view0.IntersectionObserver) return;
+            watched = h;
+            if (io) io.disconnect();
+            const visible = new Set<unknown>();
+            io = new view0.IntersectionObserver((entries) => {
+                for (const e of entries) {
+                    if (e.isIntersecting) visible.add(e.target); else visible.delete(e.target);
+                }
+                for (const gb of groupboxes) {
+                    if (visible.has(gb)) { setActive(gb._wvGroup); break; }
+                }
+            }, { root: scroller, rootMargin: `-${h}px 0px -60% 0px`, threshold: 0 });
+            for (const gb of groupboxes) io.observe(gb);
+        };
         try {
-            const view: any = doc.defaultView;
-            if (view && view.IntersectionObserver) {
-                const visible = new Set<any>();
-                const io = new view.IntersectionObserver((entries) => {
-                    for (const e of entries) {
-                        if (e.isIntersecting) visible.add(e.target); else visible.delete(e.target);
-                    }
-                    for (const gb of groupboxes) {
-                        if (visible.has(gb)) { setActive(gb._wvGroup); break; }
-                    }
-                }, { rootMargin: "-50px 0px -60% 0px", threshold: 0 });
-                for (const gb of groupboxes) io.observe(gb);
+            watch();
+            if (view0 && view0.ResizeObserver) {
+                ro = new view0.ResizeObserver(() => {
+                    try { syncNavHeight(); watch(); } catch (e) { dbg("section nav resize err: " + wvPrErrText(e)); }
+                });
+                ro.observe(nav);
             }
-        } catch (e) { dbg("section nav observer err: " + e); }
+        } catch (e) { dbg("section nav observer err: " + wvPrErrText(e)); }
+        // mainSec: the pane's top-level element, see paneUnloadTarget.
+        mainSec.addEventListener("unload", () => {
+            for (const o of masterObs) {
+                try { Services.prefs.removeObserver(o.full, o.obs); } catch (e) {}
+            }
+            try {
+                if (io) io.disconnect();
+                if (ro) ro.disconnect();
+                if (scroller) {
+                    scroller.removeEventListener("scrollend", onScrollEnd);
+                    for (const type of USER_MOVES) scroller.removeEventListener(type, onUserMove, true);
+                }
+            } catch (e) {}
+        }, { once: true });
     }
 
     /** Live preview of the over-annotation badges next to the "Icons over

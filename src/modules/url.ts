@@ -118,7 +118,7 @@ export const WV_COPY_AS: WvCopyAsEntry[] = [
     { key: "sep1", sep: true, visible: (p, items) => items.length > 0 },
     // ONE link selecting the whole set (`.../items?itemKey=K1,K2` for several).
     { key: "selectLink", l10n: () => ({ id: "weavero-menu-copy-as-select-link", args: { collection: "no" } }), visible: (p, items) => items.some((it: any) => !!p._buildSelectLink(it)), run: (p, items) => p._copyCombinedSelectLink(items, {}) },
-    { key: "openLink", l10n: (p, items) => ({ id: "weavero-menu-copy-as-open-link", args: { external: items.length === 1 && p._isExternalOpenTarget(items[0]) ? "yes" : "no" } }), visible: (p, items) => items.some((it: any) => !!p._buildOpenLink(it)), run: (p, items) => p._copyItemLinks(items, "open") },
+    { key: "openLink", l10n: (p, items) => ({ id: "weavero-menu-copy-as-open-link", args: { target: p._wvOpenLinkTarget(items) } }), visible: (p, items) => items.some((it: any) => !!p._buildOpenLink(it)), run: (p, items) => p._copyItemLinks(items, "open") },
     { key: "onlineLink", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-online-link" }), visible: (p, c) => p._anyHasWebURL(c), run: (p, c) => p._copyOnlineLibraryLinks(c) },
     { key: "sepBbt", sep: true, visible: (p) => p._isBetterBibTeXActive() },
     { key: "bibtex", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-bbt-bibtex" }), visible: (p, c) => p._isBetterBibTeXActive() && c.length > 0, run: (p, c) => p._copyExportToClipboard(c, BBT_BIBTEX_TRANSLATOR_ID) },
@@ -273,7 +273,7 @@ export const urlMethods = {
      *  tree, as a `zotero://select` scope segment, or null when the
      *  selected row isn't a real collection (library root, a saved
      *  search, My Publications, Trash, …) or no main window is open.
-     *  Used so "Copy Select Link" from inside a collection produces
+     *  Used so "Copy zotero://select Link" from inside a collection produces
      *  `zotero://select/<lib>/collections/<collKey>/items/<itemKey>` —
      *  Zotero navigates to that collection (expanding its ancestors)
      *  before selecting the item. Only the leaf collection key fits in
@@ -526,8 +526,8 @@ export const urlMethods = {
             if (!item || !item.isRegularItem || !item.isRegularItem()) return null;
             // The user's chosen default wins over the ranking below, exactly
             // as it does for double-click. This one is the worst place to get
-            // wrong: the chosen key is BAKED INTO the link, so a "Copy Open
-            // Link" built from the heuristic keeps opening the other file
+            // wrong: the chosen key is BAKED INTO the link, so a "Copy
+            // zotero://open Link" built from the heuristic keeps opening the other file
             // forever -- for the user and for anyone they send it to (found
             // 2026-08-04). Only a stored FILE attachment can be a link target
             // (`zotero://open` requires one), so a chosen note or linked URL
@@ -1309,8 +1309,8 @@ export const urlMethods = {
 
     /** Whether `item`'s open link (if any) opens in an *external* app
      *  rather than Zotero's reader — i.e. the file it points at is not
-     *  a PDF / EPUB / HTML snapshot. Used to suffix the "Copy Open
-     *  Link" menu label with "(external app)" so the user knows the
+     *  a PDF / EPUB / HTML snapshot. Used to suffix the "Copy
+     *  zotero://open Link" menu label with "(external app)" so the user knows the
      *  link won't open inside Zotero. Returns false when there's no
      *  open link at all (the menu entry is hidden in that case). */
     _isExternalOpenTarget(item) {
@@ -1329,6 +1329,16 @@ export const urlMethods = {
             const t = att.attachmentReaderType;
             return !(t === "pdf" || t === "epub" || t === "snapshot");
         } catch (e) { return false; }
+    },
+
+    /** What the open link(s) of `items` are, for the labels that name them
+     *  (`$target` in weavero.ftl): "note" when every one is a note's
+     *  (zotero://note/..., `_buildNoteLink`), "external" for one item whose
+     *  file opens in another application, else "open". */
+    _wvOpenLinkTarget(items) {
+        const own = items.filter((it) => !!this._buildOpenLink(it));
+        if (own.length && own.every((it) => it.isNote && it.isNote())) return "note";
+        return own.length === 1 && this._isExternalOpenTarget(own[0]) ? "external" : "open";
     },
 
     /** Copy `items`' links to the clipboard, one per line.

@@ -993,7 +993,13 @@ class _CollFunnelMixin {
                 try { filtering = !!cv && typeof cv._isFilterEmpty === "function" && !cv._isFilterEmpty(); } catch (e) {}
                 const empty = n <= 0 && (!filtering || this._wvCfTextMatchesAny(cv, win));
                 const show = on && cfRowsOn(st) && (empty || (!!cv && this._wvCfNothingShows(cv, win, st)));
-                if (!show) { if (msg) msg.hidden = true; continue; }
+                // Out of the tree's box when it has nothing to say, never kept hidden: a hidden note
+                // stayed for the session once a funnel had emptied the tree, so the window's
+                // `wv-` elements depended on what had happened in it (window-unwire.spec.js read
+                // the note its unwire took and its wire did not rebuild as wiring lost, in every
+                // full run after a spec that emptied the tree; left-tabs-lock.spec.js took the
+                // note for the tree, 2026-12-08).
+                if (!show) { if (msg) msg.remove(); continue; }
                 if (msg && msg.getAttribute("data-wv-tag") !== this._wvWireTag()) { msg.remove(); msg = null; }
                 if (!msg) {
                     msg = this._wvCfBuildEmpty(win, String(colPane.id || "").slice(CF_COLL_PANE.length));

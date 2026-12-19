@@ -47,10 +47,10 @@ import { URL_SCHEMES } from "./url";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvPluginApiBatch } from "../lib/plugin-api-batch";
 import { wvListen } from "../lib/listen";
-import { wvLinkGlyphUri, wvLinkGlyphEl, wvRefMarkGlyphEl, WvRefMark } from "../lib/link-glyph";
+import { wvLinkGlyphUri, wvLinkGlyphEl, wvLinkGlyphBody, wvRefMarkGlyphEl, WvRefMark, WV_LINK_VIEWBOX } from "../lib/link-glyph";
 import { wvSvgEl } from "../lib/svg";
 import { wvStageNativeUndo } from "./undo";
-import { BTN_CLASS, BTN_SIDEBAR_CLASS, WV_GUIDE_COLOR } from "./constants";
+import { BTN_CLASS, BTN_SIDEBAR_CLASS, WV_GUIDE_COLOR, WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import type { WvOpenWhere } from "../lib/keys";
 
@@ -110,8 +110,10 @@ const blHoverMouse = new WeakSet<any>();
 export const WV_BL_ICON_CONTEXT = wvLinkGlyphUri("context-fill", 16, true);
 const BL_ICON_16_LIGHT = wvLinkGlyphUri("#5a5a5a", 16, true);
 const BL_ICON_16_DARK = wvLinkGlyphUri("#c8c8c8", 16, true);
-const BL_ICON_20_LIGHT = wvLinkGlyphUri("#5a5a5a", 20, true);
-const BL_ICON_20_DARK = wvLinkGlyphUri("#c8c8c8", 20, true);
+/** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
+ *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
+const BL_SIDE_LIGHT = wvAmberHalfIconUri(20, WV_LINK_VIEWBOX, (p) => wvLinkGlyphBody(p, true), "#5a5a5a", WV_AMBER_LIGHT);
+const BL_SIDE_DARK = wvAmberHalfIconUri(20, WV_LINK_VIEWBOX, (p) => wvLinkGlyphBody(p, true), "#c8c8c8", WV_AMBER_DARK);
 /** An annotation's two reference buttons (reader card, PDF popup, item-pane
  *  card, items-list row): what it links, what links it. */
 export type WvRefKind = "links" | "backlinks";
@@ -157,7 +159,7 @@ const BL_SECTION: WvSectionDesc = {
     paneID: WV_BL_PANE_ID,
     inst: "_wvBlPaneKey", glob: "_wvBlPaneKey", at: "_wvBlUnregisteredAt", timer: "_wvBlRegisterTimer",
     header: { l10nID: "weavero-backlinks-header", icon: BL_ICON_16_LIGHT, darkIcon: BL_ICON_16_DARK },
-    sidenav: { l10nID: "weavero-backlinks-sidenav", icon: BL_ICON_20_LIGHT, darkIcon: BL_ICON_20_DARK },
+    sidenav: { l10nID: "weavero-backlinks-sidenav", icon: BL_SIDE_LIGHT, darkIcon: BL_SIDE_DARK },
     bodyXHTML: '<html:div class="wv-bl-body"></html:div>',
     hooks: { init: "_wvBlHookInit", destroy: "_wvBlHookDestroy", itemChange: "_wvBlHookItemChange", render: "_wvBlHookRender", asyncRender: "_wvBlHookAsyncRender" },
     enabled: (p) => { try { return !!p._getEnableBacklinks(); } catch (e) { return false; } },

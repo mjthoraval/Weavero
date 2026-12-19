@@ -56,7 +56,8 @@ import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSvgEl } from "../lib/svg";
 import { wvLibBadgeEl } from "../lib/library-badge";
-import { wvPaperGlyphUri } from "../lib/link-glyph";
+import { wvPaperGlyphUri, wvPaperGlyphBody, WV_LINK_VIEWBOX } from "../lib/link-glyph";
+import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, winOf } from "../lib/dom";
 import { wvStoreRead, wvStoreWrite, wvStoreRemove, wvStoreDir } from "../lib/store";
@@ -268,12 +269,17 @@ function sigOf(r: { title: string; dois: string[]; first: string; year: string; 
 function secIcon(color: string, size: number): string {
     return wvPaperGlyphUri(color, size, "in");
 }
+/** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
+ *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
+function sideIcon(ink: string, amber: string): string {
+    return wvAmberHalfIconUri(20, WV_LINK_VIEWBOX, (p) => wvPaperGlyphBody(p, "in"), ink, amber);
+}
 
 const CB_SECTION: WvSectionDesc = {
     paneID: SEC_PANE_ID,
     inst: "_wvCbSecKey", glob: "_wvCbSecKey", at: "_wvCbSecUnregAt", timer: "_wvCbSecTimer",
     header: { l10nID: "weavero-citedby-header", icon: secIcon("#5a5a5a", 16), darkIcon: secIcon("#c8c8c8", 16) },
-    sidenav: { l10nID: "weavero-citedby-sidenav", icon: secIcon("#5a5a5a", 20), darkIcon: secIcon("#c8c8c8", 20) },
+    sidenav: { l10nID: "weavero-citedby-sidenav", icon: sideIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: sideIcon("#c8c8c8", WV_AMBER_DARK) },
     bodyXHTML: '<html:div class="wv-cb-sec"></html:div>',
     hooks: { init: "_wvCbSecInit", destroy: "_wvCbSecDestroy", itemChange: "_wvCbSecItemChange", render: "_wvCbSecRender", asyncRender: "_wvCbSecAsyncRender" },
     enabled: (p) => { try { return !!p._wvCbOn(); } catch (e) { return false; } },

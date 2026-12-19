@@ -197,7 +197,8 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         f.refreshInterval = 24 * 60;
         f.cleanupReadAfter = 60;
         f.cleanupUnreadAfter = 90;
-        await f.saveTx();
+        // skipSelect: see the fixture's F1 below.
+        await f.saveTx({ skipSelect: true });
         return f;
     }
     async function showFeedItem() {
@@ -235,7 +236,18 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         F1.guid = "wv-panelock-" + Zotero.Utilities.randomString();
         F1.setField("title", "WVLOCK feed item about drops");
         F1.setField("abstractNote", "Drops impacting a pool.");
-        await F1.saveTx();
+        // skipSelect on the feed and on F1: Zotero selects a feed added alone
+        // and then the item added alone, so the item pane showed F1 here, and
+        // F1's own "add" reached the Attachments box while it held F1
+        // (attachmentsBox.js notify -> updateCount: the feed item's 0
+        // attachments written as the section's count, the box hidden). Back on
+        // P, Zotero skips the render when P's render dependencies did not move
+        // since its last one (tab, item, attachment ids -- the case when P was
+        // drawn after A2 came), and the section stayed "empty, 0" with two
+        // attachments: Attachments drawn as its header alone in "several
+        // sections lock at once" (2 runs in 4 on 10.0.10 and 11 beta, probe
+        // 2026-12-18 22:40; Zotero's own behaviour, Weavero not involved).
+        await F1.saveTx({ skipSelect: true });
         wv._wvPaneLockApplyAll();
     });
 

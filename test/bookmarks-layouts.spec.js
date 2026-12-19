@@ -123,11 +123,22 @@ describe("Weavero — bookmarks layouts: the contract every layout keeps", funct
         try { if (layoutHad === undefined) Zotero.Prefs.clear(LAYOUT); else Zotero.Prefs.set(LAYOUT, layoutHad); } catch (e) {}
         try { wv._wvBmpRestore(A, stateWas); } catch (e) {}
         for (const k of SEC_PREFS) { try { if (secHad[k] === undefined) Zotero.Prefs.clear(k); else Zotero.Prefs.set(k, secHad[k]); } catch (e) {} }
+        // The section's last choice put back above is a pref nothing watches: with no window slice left
+        // (teardown, test (5)) the state reads it alone, and the section showList drew stayed in the
+        // column while the state read hidden -- a 180-px list that held the next spec's collections
+        // tree at a 60-px body (collection-open-in-window, 6 tests red, 1.3.8 CI macOS shard 2/2; mjt
+        // ci138l traced it, 2026-12-19). The layout wired again draws what the state says; checked at
+        // the end, so a leftover fails here and not in another file.
+        try { wv._wvBmLayoutWireAll(); } catch (e) {}
+        const columnAsState = () => { try { return !!wv._wvBmSecState(A).shown === !!hostOf(A); } catch (e) { return false; } };
+        const columnOk = await wvT.waitFor(() => columnAsState() || null, 5000, 50);
+        const columnSaid = "section shown " + (() => { try { return wv._wvBmSecState(A).shown; } catch (e) { return "?"; } })() + ", list in the column " + !!hostOf(A);
         try { if (savedTree) { wv._bmDoc.bookmarks.splice(0, wv._bmDoc.bookmarks.length, ...savedTree); await wv._bmPersistSilent(); } } catch (e) {}
         try { wv._wvUndoClear(wv._wvBmUndoScope("lib")); } catch (e) {}
         try { if (coll) await coll.eraseTx(); } catch (e) {}
         try { await A.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID); } catch (e) {}
         try { A.focus(); } catch (e) {}
+        assert.ok(columnOk, "cleanup: the collections column shows what the section's state says (" + columnSaid + ")");
     });
 
     after(function () {

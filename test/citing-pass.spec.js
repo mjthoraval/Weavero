@@ -15,7 +15,7 @@
 
 describe("Weavero — Citing my work: the diff at the end of Cited by's pass", function () {
     this.timeout(180000);
-    let wv, lib, win, you, M, C1, C2, ixSaved, passedSaved, rixSaved, ix;
+    let wv, lib, win, you, M, C1, C2, ixSaved, passedSaved, rixSaved, ix, realPass;
     const made = [];
     const storePath = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people.json");
     const citingDir = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "citing");
@@ -43,19 +43,51 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
         M = await mk("journalArticle", "WV-CTP my paper", "2012-03-01");
         C1 = await mk("journalArticle", "WV-CTP citer one", "2020-05-01");
         C2 = await mk("journalArticle", "WV-CTP citer two", "2021-05-01");
+        // This Is Me starts a Citing diff it does not await (people.ts _wvPeopleSetFlag), and
+        // the saves above schedule a real Cited by pass: settled before the seeding, as in
+        // citing-section.spec.js (tests.md, "A spec that SEEDS the Cited by index"). The 1.3.8
+        // CI's Windows runner failed "C1 known" on all three attempts (2026-12-19).
+        const inflight = new Set();
+        const afterPass = wv._wvCitingAfterPass;
+        wv._wvCitingAfterPass = function () {
+            const p = afterPass.apply(this, arguments);
+            inflight.add(p);
+            p.then(() => inflight.delete(p), () => inflight.delete(p));
+            return p;
+        };
         you = await wv._wvPeopleCreate("Passtest", "Wv");
         await wv._wvPeopleSetFlag(you.id, "self", true);
         you.own = { add: ["item:" + M.libraryID + "/" + M.key], drop: [] };
         await wv._wvPeopleSave([you]);
+        // No pass but the first test's over the seeded index: a pass drops every record whose
+        // attachment does not exist. The stub is the instance's own, deleted after; the first
+        // test runs the real one from the prototype.
+        await wvT.waitFor(() => !wv._wvCbRunning, 60000, 50);
+        if (wv._wvCbLoading) { try { await wv._wvCbLoading; } catch (e) {} }
+        realPass = wv._wvCbPass;
+        wv._wvCbPass = function () { return Promise.resolve(); };
+        // A diff still under way ends at its next epoch check and writes nothing; what one
+        // wrote before goes with the record's store.
+        wv._wvCbEpoch = (wv._wvCbEpoch || 0) + 1;
+        await Promise.allSettled([...inflight]);
+        delete wv._wvCitingAfterPass;
+        await wv._wvCitingStoreRemove(you.id);
         ixSaved = wv._wvCbIx; passedSaved = wv._wvCbPassedGen; rixSaved = wv._wvRefsIx;
         ix = lib.wvCbIndexNew();
         lib.wvCbPut(ix, 980001, { s: "ft:1:1", src: "ft", p: C1.id, l: C1.libraryID, g: 1, c: [[0, M.id]] });
         wv._wvCbIx = ix;
         wv._wvCbPassedGen = ix.gen;
+        // The aggregate's memo is keyed on the index's change count, not on which index
+        // (citing.ts _wvCitingAggregate): one taken on the real index at the same count would
+        // be served for this one. Production swaps the index only at a reset.
+        wv._wvCitingAgg = null; wv._wvCitingAggRun = null;
     });
 
     after(async function () {
+        delete wv._wvCbPass;
         wv._wvCbIx = ixSaved; wv._wvCbPassedGen = passedSaved; wv._wvRefsIx = rixSaved;
+        // This file's memo, taken on the seeded index, is never served for the real one.
+        wv._wvCitingAgg = null; wv._wvCitingAggRun = null;
         try { for (const r of wv._wvPeopleAllSync().slice()) await wv._wvPeopleRemove(r.id); } catch (e) {}
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         try { await IOUtils.remove(citingDir(), { recursive: true, ignoreAbsent: true }); } catch (e) {}
@@ -71,8 +103,8 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
         // Counted, not armed: a real pass scheduled from here would run over the
         // seeded index during the next tests.
         wv._wvCbSchedule = function () { scheds++; };
-        // A real pass over the seeded index (the runner's PDFs: few).
-        try { await wv._wvCbPass("citing spec"); }
+        // A real pass over the seeded index (the runner's PDFs: few), past the file's stub.
+        try { await realPass.call(wv, "citing spec"); }
         finally { wv._wvCitingAfterPass = orig; wv._wvCbSchedule = origSched; }
         assert.strictEqual(calls, 1, "called once at the pass end");
         assert.isAtLeast(scheds, 1, "the next pass still scheduled after the failing diff");

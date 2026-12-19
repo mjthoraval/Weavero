@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero */
+/* global describe, it, before, after, assert, Zotero, wvT */
 
 // The items-list header must not size the centre pane (MJT 2026-09-11).
 //
@@ -63,7 +63,7 @@ describe("Weavero — items-list header contributes no intrinsic width", () => {
     // resizer clamps at the model value and never reads CSS, and a floor
     // without its model twin let a drag squeeze every other column
     // (real-drag trace, same day).
-    it("the first column's minimum is Zotero's plus its icon area, in CSS and in the model", () => {
+    it("the first column's minimum is Zotero's plus its icon area, in CSS and in the model", async () => {
         const hf = hdr.firstElementChild;
         assert.isOk(hf && hf.classList.contains("cell"), "header first cell");
         assert.equal(win.getComputedStyle(hf).minWidth, "66px");
@@ -76,9 +76,15 @@ describe("Weavero — items-list header contributes no intrinsic width", () => {
         for (const o of others) {
             assert.equal(win.getComputedStyle(o).minWidth, "30px", "other flexible columns untouched: " + o.className);
         }
+        // The model minimum comes back AFTER a column rebuild (filter.ts
+        // _wvPatchFirstColumnMinWidth: the `_resetColumns` wrap re-patches once
+        // Zotero's rebuild has resolved), so it is waited for, never read on the
+        // spot: the 1.3.8 CI's macOS beta runner read `undefined` right after the
+        // previous spec put its columns back (2026-12-19). Never there: still red.
+        await wvT.waitFor(() => { const f = visible()[0]; return !!f && f.minWidth === 50; }, 3000, 20);
         const first = visible()[0];
         assert.isOk(first, "a first visible column");
-        assert.equal(first.minWidth, 50, "model minimum of the first column: 50 + 16 = the 66px floor");
+        assert.equal(first.minWidth, 50, "model minimum of the first column: 50 + 16 = the 66px floor (" + (first && first.dataKey) + ")");
         assert.equal(cols().filter(c => c._wvMinWidthPatched).length, 1, "exactly one column carries it");
     });
 

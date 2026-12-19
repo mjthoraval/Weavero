@@ -132,10 +132,20 @@ describe("Weavero — references: the card keeps its place when its abstract ope
     });
 
     it("opened above its mark (no room under it): it grows up from the mark, its bottom in place", async function () {
-        const m = await openAt(screenEnd() - 30, false);
+        const y = screenEnd() - 30;
+        const m = await openAt(y, false);
         try {
             const p0 = place(m);
-            assert.isAtMost(p0.bottom, screenEnd() - 20, "fixture: the menu above its mark (" + JSON.stringify(p0) + ")");
+            // Off macOS Gecko flips the menu over the lines above the mark. On macOS it never flips a
+            // menu opened at a screen point vertically (nsMenuPopupFrame.cpp, XP_MACOSX: tooltips
+            // only) and slides it up, its bottom on the screen's end (FlipOrResize, no flip): the
+            // 1.3.8 CI's macOS runner, {"top":558,"bottom":708} with the screen's end at 708. Either
+            // way the menu's top is above the point and it has no room under it.
+            if (Zotero.isMac) {
+                assert.isBelow(p0.top, y - 20, "fixture: the menu slid up from its point (" + JSON.stringify(p0) + ")");
+                assert.approximately(p0.bottom, screenEnd(), 1, "fixture: the menu at the screen's end (" + JSON.stringify(p0) + ")");
+            }
+            else assert.isAtMost(p0.bottom, screenEnd() - 20, "fixture: the menu above its mark (" + JSON.stringify(p0) + ")");
             const open = await press(m);
             kept(p0, open, "bottom", "More");
             assert.isAbove(open.then.abs, p0.abs + 20, "the abstract opened");

@@ -181,6 +181,11 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
         const rix = wv._wvRefsIx || (await wv._wvRefsIndexEnsure());
         wv._wvRefsIx = Object.assign(Object.create(Object.getPrototypeOf(rix)), rix, { items: new Map([...rix.items, ...items]), seq: (rix.seq || 0) + 1 });
         wv._wvCbIx = big; wv._wvCbPassedGen = big.gen;
+        // Each attempt measures its own run. The aggregate's memo is keyed on the two indexes' change counts, and
+        // every attempt makes them the same (the same 2,000 puts, the same References seq + 1): a retry was served
+        // the first attempt's aggregate and read that attempt's `_wvCitingStat` again, one dates slice added --
+        // the 1.3.8 CI's Ubuntu retries ran ~5 ms each and repeated one 44-ms slice (run 50490825867, 2026-12-19).
+        wv._wvCitingAgg = null; wv._wvCitingAggRun = null; wv._wvCitingStat = null;
         try {
             await wv._wvCitingAfterPass();
             const st = wv._wvCitingStat;
@@ -189,6 +194,6 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
             assert.isAtLeast(st.slices, 2, "more than one slice");
             assert.isAtMost(st.maxSliceMs, 8 + 7, "no slice over the budget: " + JSON.stringify(st));
         }
-        finally { wv._wvRefsIx = rixSaved; wv._wvCbIx = ix; wv._wvCbPassedGen = ix.gen; }
+        finally { wv._wvRefsIx = rixSaved; wv._wvCbIx = ix; wv._wvCbPassedGen = ix.gen; wv._wvCitingAgg = null; wv._wvCitingAggRun = null; }
     });
 });

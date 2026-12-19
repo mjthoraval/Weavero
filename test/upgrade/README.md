@@ -14,6 +14,10 @@ npm run test:upgrade -- --zotero <Zotero 11 binary> --zotero <Zotero 10 binary>
 #          --timeout <minutes per Zotero session, default 8>
 ```
 
+Each Zotero it starts has the computer's speech off (`media.webspeech.synth.test`,
+`prefsJs` in `run.mjs`). The environment's `WV_UPG_PREFS`, a JSON object, changes a
+pref for one run: `WV_UPG_PREFS='{"media.webspeech.synth.test": false}'`.
+
 Only a previous version OLDER than the new build runs (Gecko's version order,
 `Services.vc.compare`, read from each XPI's manifest): for a hotfix 1.2.6 while
 1.3.0-beta.2 is out, the default pre-release is skipped and named, since

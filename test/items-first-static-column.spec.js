@@ -41,6 +41,9 @@ describe("Weavero — a static-width first column follows the resizer (issue #81
         t._handleResizerDrag({ stopPropagation() {}, clientX: a.left + target + 2.5 });
         await tick(30);
         t._handleResizerDragStop({ stopPropagation() {} });
+        // Zotero leaves this mark on until the next press on a row; the specs
+        // after this one send their own presses, not always a whole one.
+        t._isMouseDrag = false;
         await tick(80);
     }
 

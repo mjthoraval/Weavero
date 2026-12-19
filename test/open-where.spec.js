@@ -307,7 +307,13 @@ describe("Weavero — opening modifiers: one meaning everywhere", function () {
                 else {
                     const row = doc.getElementById(treeId + "-row-" + zp.itemsView.getRowIndexByID(n.id));
                     assert.ok(row, "fixture: the note's row");
-                    row.dispatchEvent(new win.MouseEvent("mouseup", { button: 0, detail: 2, shiftKey: shift, bubbles: true, cancelable: true, view: win }));
+                    // The press first, as a real double-click has it: the table ignores a mouseup
+                    // while a drag of its own is marked (`_isMouseDrag`, also set by a column
+                    // resize), and only a mousedown on a row ends that mark. Without it this test
+                    // failed after items-first-static-column.spec.js (2026-12-19, both Zoteros).
+                    for (const type of ["mousedown", "mouseup"]) {
+                        row.dispatchEvent(new win.MouseEvent(type, { button: 0, detail: 2, shiftKey: shift, bubbles: true, cancelable: true, view: win }));
+                    }
                 }
                 await waitFor(() => calls.length, 8000, "an open of the note");
                 await sleep(300);

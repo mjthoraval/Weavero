@@ -96,6 +96,18 @@ const drawers = new WeakMap<object, () => void>();
 /** An open funnel's anchor and outside-click holder. */
 const funnels = new WeakMap<Element, { anchor: HTMLElement; holder: { dismiss: (() => void) | null } }>();
 
+/** A number of its own for each index object (0: none), for the aggregate's key: the
+ *  index's change count alone is the same for two indexes changed as often. Weak: an
+ *  index no longer in use is not kept. */
+const ixNumbers = new WeakMap<object, number>();
+let ixLast = 0;
+const ixNumber = (ix: object | null): number => {
+    if (!ix) return 0;
+    let n = ixNumbers.get(ix);
+    if (!n) { n = ++ixLast; ixNumbers.set(ix, n); }
+    return n;
+};
+
 const live = () => wvLivePlugin();
 const keyOfID = (id: number): string | null => {
     try {
@@ -267,8 +279,10 @@ class _CitingMixin {
 
     /** The works citing the You record's papers (lib/citing.ts wvCtAggregateSteps),
      *  in idle slices; null without Cited by's index, or when a reset (Remove Built
-     *  Data) came meanwhile. Kept on the two indexes' states and the counted items:
-     *  never computed again for a redraw. How the last computation went:
+     *  Data) came meanwhile. Kept on the two indexes (which ones, and their states) and
+     *  the counted items: never computed again for a redraw. Until 1.3.9 the key held the
+     *  change counts only, and an index put in another's place at the same count was
+     *  answered with the other's works (citing-pass.spec.js). How the last computation went:
      *  `_wvCitingStat` (citing-pass.spec.js). */
     async _wvCitingAggregate(rec: WvPpRecord): Promise<CtAgg | null> {
         const P = this;
@@ -278,9 +292,9 @@ class _CitingMixin {
         const rix: CtRix | null = P._wvRefsIx || (typeof P._wvRefsIndexEnsure === "function" ? await P._wvRefsIndexEnsure() : null);
         const cited = await this._wvCitingCited(rec);
         if ((P._wvCbEpoch || 0) !== ep || P._wvDestroyed) return null;
-        const key = rec.id + "|" + ix.seq + ":" + ((rix && rix.seq) || 0) + "|" + cited.join(",");
+        const key = rec.id + "|" + ixNumber(ix) + "." + ix.seq + ":" + ixNumber(rix) + "." + ((rix && rix.seq) || 0) + "|" + cited.join(",");
         const memo: CtAgg | null = P._wvCitingAgg;
-        if (memo && memo.key === key && P._wvCbIx === ix) return memo;
+        if (memo && memo.key === key) return memo;
         if (P._wvCitingAggRun && P._wvCitingAggRun.key === key) return P._wvCitingAggRun.p;
         let user = 1;
         try { user = Zotero.Libraries.userLibraryID; }

@@ -77,9 +77,8 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
         lib.wvCbPut(ix, 980001, { s: "ft:1:1", src: "ft", p: C1.id, l: C1.libraryID, g: 1, c: [[0, M.id]] });
         wv._wvCbIx = ix;
         wv._wvCbPassedGen = ix.gen;
-        // The aggregate's memo is keyed on the index's change count, not on which index
-        // (citing.ts _wvCitingAggregate): one taken on the real index at the same count would
-        // be served for this one. Production swaps the index only at a reset.
+        // No memo of the real index left over (its key names the index since 1.3.9: the
+        // test "an index put in another's place" below).
         wv._wvCitingAgg = null; wv._wvCitingAggRun = null;
     });
 
@@ -113,6 +112,41 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
         // seed it back.
         wv._wvCbIx = ix; wv._wvCbPassedGen = ix.gen;
         lib.wvCbPut(ix, 980001, { s: "ft:1:1", src: "ft", p: C1.id, l: C1.libraryID, g: 1, c: [[0, M.id]] });
+    });
+
+    // Until 1.3.9 the aggregate was kept on the two indexes' change counts alone: an index put in
+    // another's place at the same count got the other's citers (1.3.8 CI, Windows, 2026-12-19).
+    it("an index put in another's place, as often changed: its own citers, for Cited by's index and for References'", async function () {
+        const oneCiter = (att, p) => {
+            const x = lib.wvCbIndexNew();
+            lib.wvCbPut(x, att, { s: "ft:1:1", src: "ft", p: p.id, l: p.libraryID, g: 1, c: [[0, M.id]] });
+            return x;
+        };
+        const refs = (doi) => ({ seq: 7, items: new Map([C1, C2, M].map(i => [i.id, { id: i.id, lib: i.libraryID, title: i.getField("title"), ct: "", dois: [doi + i.id], first: "", year: "2020" }])) });
+        const rixWas = wv._wvRefsIx;
+        const a = oneCiter(980011, C1), b = oneCiter(980012, C2);
+        assert.strictEqual(a.seq, b.seq, "the two indexes changed as often");
+        const r1 = refs("10.1/a"), r2 = refs("10.1/b");
+        const keys = (agg) => Array.from(agg.list, c => c.key);
+        try {
+            wv._wvRefsIx = r1;
+            wv._wvCbIx = a;
+            const first = await wv._wvCitingAggregate(you);
+            assert.deepEqual(keys(first), [keyOf(C1)], "the first index's citer");
+            assert.strictEqual(await wv._wvCitingAggregate(you), first, "the same indexes: kept, not computed again");
+            wv._wvCbIx = b;
+            assert.deepEqual(keys(await wv._wvCitingAggregate(you)), [keyOf(C2)], "the other index's citer");
+            wv._wvRefsIx = r2;
+            const other = await wv._wvCitingAggregate(you);
+            assert.deepEqual(Array.from(other.list[0].dois), ["10.1/b" + C2.id], "the other References index's DOI");
+            // Two asked at once, the index changed between them: each its own.
+            wv._wvCbIx = a;
+            const pa = wv._wvCitingAggregate(you);
+            wv._wvCbIx = b;
+            const pb = wv._wvCitingAggregate(you);
+            assert.deepEqual([keys(await pa), keys(await pb)], [[keyOf(C1)], [keyOf(C2)]], "two at once");
+        }
+        finally { wv._wvCbIx = ix; wv._wvRefsIx = rixWas; }
     });
 
     it("a citer found: its first sighting stamped once; an unchanged index writes nothing", async function () {
@@ -181,8 +215,8 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
         const rix = wv._wvRefsIx || (await wv._wvRefsIndexEnsure());
         wv._wvRefsIx = Object.assign(Object.create(Object.getPrototypeOf(rix)), rix, { items: new Map([...rix.items, ...items]), seq: (rix.seq || 0) + 1 });
         wv._wvCbIx = big; wv._wvCbPassedGen = big.gen;
-        // Each attempt measures its own run. The aggregate's memo is keyed on the two indexes' change counts, and
-        // every attempt makes them the same (the same 2,000 puts, the same References seq + 1): a retry was served
+        // Each attempt measures its own run. Until 1.3.9 the aggregate's memo was keyed on the two indexes' change counts
+        // alone, and every attempt makes them the same (the same 2,000 puts, the same References seq + 1): a retry was served
         // the first attempt's aggregate and read that attempt's `_wvCitingStat` again, one dates slice added --
         // the 1.3.8 CI's Ubuntu retries ran ~5 ms each and repeated one 44-ms slice (run 50490825867, 2026-12-19).
         wv._wvCitingAgg = null; wv._wvCitingAggRun = null; wv._wvCitingStat = null;

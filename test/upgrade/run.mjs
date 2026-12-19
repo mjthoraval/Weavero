@@ -159,8 +159,12 @@ export function vcompare(a, b) {
 
 /** prefs.js of a fresh test profile (the scaffold's test-profile prefs, plus
  *  the driver's plan, Zotero's debug store from the start, no updates, no
- *  network-heavy defaults, and a connector port of its own). */
-function prefsJs(planPath, dataDir) {
+ *  network-heavy defaults, no speech, and a connector port of its own).
+ *  WV_UPG_PREFS, a JSON object merged last, changes a pref for one run. Not the
+ *  scaffold's WV_TEST_PREFS: a gate exports that one with its own connector port.
+ *  Guard: test/unit/upgrade-prefs.unit.ts.
+ *  @param {string} planPath @param {string} dataDir */
+export function prefsJs(planPath, dataDir) {
     const prefs = {
         "extensions.experiments.enabled": true,
         "extensions.autoDisableScopes": 0,
@@ -192,6 +196,12 @@ function prefsJs(planPath, dataDir) {
         "extensions.zoteroWinWordIntegration.skipInstallation": true,
         "extensions.zoteroOpenOfficeIntegration.skipInstallation": true,
         "extensions.wvupgrade.plan": planPath,
+        // No speech: every reader that opens asks for the computer's voices, and on Linux
+        // speech-dispatcher writes its whole list (1.4 MB) to its log, in memory, at each
+        // start. With this pref Gecko answers with fake voices. Not
+        // media.webspeech.synth.enabled = false: the reader then never becomes ready.
+        "media.webspeech.synth.test": true,
+        ...JSON.parse(process.env.WV_UPG_PREFS || "{}"),
     };
     return Object.entries(prefs).map(([k, v]) => "user_pref(" + JSON.stringify(k) + ", " + JSON.stringify(v) + ");").join("\n") + "\n";
 }

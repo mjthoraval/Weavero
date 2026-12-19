@@ -546,9 +546,14 @@ describe("Weavero — references: the card's button line, the library button and
         assert.isFalse(await wv._wvRefsAct(ctxOf(true), "viewer", [sEpub.id], "none", null), "refused");
         assert.deepEqual(got.splice(0), [["check", sEpub.id]], "nothing launched");
         wv._wvMayLaunchExternal = async (att) => { got.push(["check", att.id]); return true; };
-        // Right and Tab reach it from the row, after New Window; Enter runs it.
+        // Right and Tab reach it from the row, after New Window; Enter runs it. Enter is the one key here that
+        // Gecko's popup manager runs itself (Right / Tab / Left are Weavero's window listener): the main window
+        // must be the active one, and a failure says what the window held. The 1.3.8 CI's Windows release job
+        // failed "Enter runs it" three times in a new shard order (run 50490825867); the same order passed on
+        // Linux and on a Windows Zotero 10 here, the main window active (2026-12-19).
+        const activeName = () => { try { const a = /** @type {Window} */ (/** @type {unknown} */ (Services.focus.activeWindow)); return a === win ? "the main window" : (a ? String(a.location.href) : "none"); } catch (e) { return "?"; } };
         win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        assert.ok(await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50), "fixture: the main window is the active window, the keys' target; active: " + activeName());
         const m = await openMenu([several]);
         try {
             const entry = attEntry(m, sEpub), line = [entry, ...attBtns(m, sEpub)];
@@ -562,8 +567,34 @@ describe("Weavero — references: the card's button line, the library button and
             assert.ok(await wvT.waitFor(() => line[3].hasAttribute("_moz-menuactive") || null, 2000, 30), "Left: back to New Window");
             key("ArrowRight");
             assert.ok(await wvT.waitFor(() => line[4].hasAttribute("_moz-menuactive") || null, 2000, 30), "Right: External Viewer again");
-            key("Enter");
-            assert.ok(await wvT.waitFor(() => got.length >= 2 || null, 3000, 20), "Enter runs it");
+            const enterSeen = [];
+            const onKey = (e) => { if (e.key === "Enter") enterSeen.push(e.type + (e.defaultPrevented ? " (prevented)" : "")); };
+            win.addEventListener("keydown", onKey, true);
+            win.addEventListener("keypress", onKey, true);
+            let ran;
+            try {
+                key("Enter");
+                ran = await wvT.waitFor(() => got.length >= 2 || null, 3000, 20);
+            }
+            finally {
+                win.removeEventListener("keydown", onKey, true);
+                win.removeEventListener("keypress", onKey, true);
+            }
+            const openPops = () => {
+                const out = [];
+                const en = Services.wm.getEnumerator(null);
+                while (en.hasMoreElements()) {
+                    const w = /** @type {Window} */ (/** @type {unknown} */ (en.getNext()));
+                    try {
+                        for (const p of /** @type {Array<Element & { state?: string }>} */ (Array.from(w.document.querySelectorAll("menupopup, panel")))) {
+                            if (p.state === "open" || p.state === "showing") out.push((p.id || p.localName) + " in " + (w === win ? "the main window" : String(w.location.href)));
+                        }
+                    }
+                    catch (e) {}
+                }
+                return out;
+            };
+            assert.ok(ran, "Enter runs it: " + JSON.stringify({ active: activeName(), menu: m.state, viewerHighlighted: line[4].hasAttribute("_moz-menuactive"), enterAtWindow: enterSeen, open: openPops(), got }));
             assert.deepEqual(got.splice(0), [["check", sEpub.id], ["launchFile", String(await sEpub.getFilePathAsync())]], "the EPUB");
         }
         finally { const p = doc.getElementById("wv-refs-menu"); if (p) await closeMenu(p); }

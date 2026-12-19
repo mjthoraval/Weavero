@@ -672,7 +672,7 @@ weavero-pref-about-bug-report = Signaler un bug / demander une fonctionnalité
 
 # ---- Menus (localisation slice 2, 2026-11-11) ---------------------------
 weavero-menu-copy-as =
-    .label = Copier en tant que
+    .label = Copier comme
 weavero-menu-copy-as-citation =
     .label = Citation
 weavero-menu-copy-as-bibliography =

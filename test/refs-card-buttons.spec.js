@@ -47,7 +47,7 @@ describe("Weavero — references: the card's button line, the library button and
     const PREF = { tab: "referencesCardTab", split: "referencesCardSplit", window: "referencesCardWindow", online: "referencesCardOnline", viewer: "referencesCardExternal" };
     const LONG = "Drop Impact Analysis Reading Group of the Laboratory of Hydrodynamics";
     // weavero-menu-copy-as in the six languages.
-    const COPY_AS = ["Kopieren als", "Copy As", "Copiar como", "Copier en tant que", "Copia come", "复制为"];
+    const COPY_AS = ["Kopieren als", "Copy As", "Copiar como", "Copier comme", "Copia come", "复制为"];
 
     async function article(fields, libraryID) {
         const it = new Zotero.Item("journalArticle");

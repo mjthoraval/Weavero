@@ -331,7 +331,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
             lockEntryLook(mi, "the library tab's entry");
             const at = items.indexOf(mi);
             assert.match(String(keyOf(items[at - 1])), /^split/, "right after the split entries: " + items.map(x => keyOf(x) || "-").join(" "));
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         await sleep(700);
         assert.strictEqual(wv._wvTabDockLib(win), L.id, "the library tab locked");
@@ -363,7 +363,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
             const mi = entryIn(items);
             assert.ok(mi, "the PDF tab's menu has the entry: " + listOf(items));
             assert.strictEqual(mi.getAttribute("label"), LABEL, "Lock Tab");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         await sleep(800);
         assert.strictEqual(wv._wvTabDockLib(win), t1.id, "the PDF locked");
@@ -390,7 +390,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
         await withTabMenu(t1.id, async (items) => {
             const mi = entryIn(items);
             assert.ok(mi && saysUnlock(mi), "Unlock Tab on the locked tab");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         await sleep(600);
         assert.notOk(dock(), "Unlock Tab: unlocked");
@@ -401,7 +401,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
         const [t1, t2] = await fresh();
         const L = libTab();
         clickTab(t2.id); await sleep(400);
-        await withTabMenu(t1.id, async (items) => { entryIn(items).dispatchEvent(new win.Event("command")); });
+        await withTabMenu(t1.id, async (items) => { await wvT.chooseEntry(entryIn(items)); });
         await sleep(800);
         assert.strictEqual(wv._wvTabDockLib(win), t1.id, "the other tab locked");
         assert.strictEqual(ZT.selectedID, t2.id, "the tab you are on stays selected");
@@ -409,7 +409,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
         await withTabMenu(L.id, async (items) => {
             const mi = entryIn(items);
             assert.ok(mi && mi.getAttribute("label") === LABEL, "another tab's entry: Lock Tab");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         await sleep(800);
         assert.strictEqual(wv._wvTabDockLib(win), L.id, "the lock moved to the library tab");
@@ -813,7 +813,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
         const mi = Array.from(pop.children).find(ch => keyOf(ch) === "dockLibrary");
         try {
             assert.ok(mi && saysUnlock(mi), "Unlock Tab");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         }
         finally { try { pop.hidePopup(); } catch (er) {} }
         await sleep(600);
@@ -864,7 +864,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
         await dockOn(L.id);
         await paneOpen();
         clickTab(L.id); await sleep(800);
-        await withTabMenu(L.id, async (items) => { entryIn(items).dispatchEvent(new win.Event("command")); });
+        await withTabMenu(L.id, async (items) => { await wvT.chooseEntry(entryIn(items)); });
         await sleep(800);
         libState("Unlock Tab");
         // A pair made by hand: library|note and library|PDF, Separate with the library selected.
@@ -964,14 +964,14 @@ describe("Weavero — split view: a tab locked on one side", function () {
         await withTabMenu(L.id, async (items) => {
             const mi = colEntry(items);
             assert.strictEqual(mi && mi.getAttribute("label"), "Expand Locked Tab");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         await sleep(700);
         expandedState(t2.id, "the menu entry");
         await withTabMenu(L.id, async (items) => {
             const mi = colEntry(items);
             assert.strictEqual(mi && mi.getAttribute("label"), "Collapse Locked Tab");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         await sleep(700);
         collapsedState(t2.id, "the menu entry");
@@ -1770,7 +1770,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
             const labels = items.map(x => x.getAttribute("label"));
             assert.include(labels, "Separate Split View", "the tab on screen beside the locked one: " + labels.join(" | "));
             assert.notInclude(labels, "Add Split View");
-            items.find(x => x.getAttribute("label") === "Separate Split View").dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(items.find(x => x.getAttribute("label") === "Separate Split View"));
         });
         await sleep(600);
         const clean = (what) => {
@@ -1797,7 +1797,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
         await withTabMenu(L.id, async (items) => {
             const mi = entryIn(items);
             assert.ok(mi && saysUnlock(mi), "fixture: Unlock Tab: " + listOf(items));
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         await sleep(600);
         clean("Unlock Tab");
@@ -1889,7 +1889,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
             const mi = entryIn(items);
             // Beside the locked tab it is a split's tab; its own entry is still there.
             assert.ok(mi && mi.getAttribute("label") === LABEL, "the second library tab's entry: Lock Tab");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         await sleep(700);
         assert.strictEqual(wv._wvTabDockLib(win), L2.id, "the lock moved to the second library tab");

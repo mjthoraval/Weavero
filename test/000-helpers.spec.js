@@ -403,6 +403,16 @@
             const trailer = "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n" + xrefPos + "\n%%EOF\n";
             return body + xref + trailer;
         },
+        /** Chooses the entry `mi` of an OPEN menu the way a click or Enter does, and waits for the menu to
+         *  close: Zotero hides the menu and sends the command again a moment later (customElements.js,
+         *  setTimeout), while its MenuManager drops the entry's listener at the first idle moment after the
+         *  close (menuManager.js, requestIdleCallback). A made-up `command` event lost that race 20 times in
+         *  104 on Zotero 10.0.11 and 11.0, this never in 104 (2026-12-22). */
+        async chooseEntry(mi) {
+            const popup = mi.closest("menupopup");
+            popup.activateItem(mi);
+            await wvT.waitFor(() => popup.state === "closed" || !popup.isConnected, 5000, 20);
+        },
         /** Import that PDF as a standalone attachment (the temp file is
          *  removed at the end of the run). Returns the attachment item. */
         async createTestPDFItem(name, opts) {

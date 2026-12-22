@@ -1382,6 +1382,12 @@ class WeaveroPlugin {
      *  Off: the manager keeps its native title bar and menu bar. */
     _getCompactTitleBarPluginsManager() { return this._getCompactTitleBarChild("compactTitleBarPluginsManager"); }
 
+    /** Whether Weavero draws a reader or note window's title bar itself: its tab
+     *  strip in the title bar's place, with window buttons and a menu button. Never
+     *  on macOS (issue #96), where the window keeps its title bar, traffic lights
+     *  and menu bar, and the strip is a row under them. */
+    _wvDrawsTitleBars() { return !Zotero.isMac; }
+
     /** Register a window-watcher that detects new standalone note windows
      *  (windowtype "zotero:note") and applies the Firefox-style strip if
      *  `compactTitleBarNote` is on. Also scans any already-open note

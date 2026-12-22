@@ -342,7 +342,9 @@ describe("Weavero — reader and note window wiring, characterized (reloads the 
             return;
         }
         // Platform- and theme-neutral (recorded on Windows, dark): wvT.wiringNormalize.
-        assert.deepEqual(wvT.wiringNormalize(got), wvT.wiringNormalize(WIRING2_EXPECTED));
+        // On macOS the window keeps its own title bar (issue #96).
+        const want = Zotero.isMac ? JSON.parse(JSON.stringify(WIRING2_EXPECTED).replace(/customtitlebar=true/g, "customtitlebar=null")) : WIRING2_EXPECTED;
+        assert.deepEqual(wvT.wiringNormalize(got), wvT.wiringNormalize(want));
     });
 });
 

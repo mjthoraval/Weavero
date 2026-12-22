@@ -179,6 +179,10 @@
             // Zotero 11 has no reader windows: a Cited by row's landing in one is Zotero 10's
             // (cited-by.ts _wvCbOpenAt, open-state.ts _wvOpenReaderAt).
             /^Weavero — Cited by Zotero 10: the citing paper open in a reader window/,
+            // Zotero 11 has no reader or note windows: a document opened in a window is a main
+            // window's tab. Issue #96 there: the same spec's main-window suite, on every Zotero.
+            /^Weavero — macOS keeps its own title bar on reader and note windows \(#96\)/,
+            /^Weavero — a reader window's Move to Tab button follows a reload/,
         ],
         /** The shared helpers the plugin publishes (src/lib), or null. */
         lib() { return (Zotero.Weavero && Zotero.Weavero.lib) || null; },
@@ -661,7 +665,10 @@
             // (lib/menubar.ts wvMenubarTakesNonMenus).
             // And the maximize button's right-click (max-span.ts: macOS's
             // button is the system's; no span there).
-            const noMacMain = /^(_wvCompactTitleBar:object|wv-compact-titlebar-styles|wv-early-compact-css|wv-hamburger-popup|wv-win-name-tooltip|_wvCompactMenubar:object|wv-reader-compact-menubar-styles|wv-reader-menubar-icon|wv-reader-iframe-nodrag|wv-menubar-zicon)( x\d+)?$|^listen (hamburgerPromo|maxSpan):/;
+            // And since 1.3.10 (issue #96) what a reader or note window's strip
+            // draws for a title bar elsewhere: the window buttons, the
+            // hamburger, the note's collapsed menu bar and its Alt key.
+            const noMacMain = /^(_wvCompactTitleBar:object|wv-compact-titlebar-styles|wv-early-compact-css|wv-hamburger-popup|wv-win-name-tooltip|_wvCompactMenubar:object|wv-reader-compact-menubar-styles|wv-reader-menubar-icon|wv-reader-iframe-nodrag|wv-menubar-zicon|wv-hamburger-btn|wv-window-(close|controls?|max|min)|wv-note-menubar-styles|_wvNoteAlt(Off:function|Wired:boolean))( x\d+)?$|^listen (hamburgerPromo|maxSpan|winControls):/;
             // The maximize button's right-click off Windows: max-span.ts wires
             // it only where a window may span monitors (_wvMaxSpanSupported),
             // never on Linux Wayland -- the recording's two window marks were
@@ -774,6 +781,7 @@
             { re: /^Weavero — column picker on macOS .* is not installed off macOS$/, why: "platform: the case is for non-macOS and the run is on macOS" },
             { re: /^Weavero — WV-TEMP-134569 \/ 113626: .* no pin: a closed popup of a section \(Zotero's author menu, right-clicked once\) /, why: "platform: macOS shows Zotero's author menu, a context menu, as a native NSMenu (#48), which Gecko does not lay out (a guess: no nsXULPopupManager in the local Firefox mirror), so it keeps no closed box to take -- skipped only on macOS when the menu does not open or keeps no box (pin-anchor.spec.js, 2026-11-28)" },
             { re: /^Weavero -- Plugins Manager title bar is one row on every platform /, why: "platform: macOS, or a display that refuses to maximize" },
+            { re: /^Weavero — macOS keeps its own title bar on reader and note windows \(#96\) off macOS/, why: "platform: macOS never gets the drawn title bar the others compare with; what macOS shows is checked there (mac-window-titlebar.spec.js)" },
             { re: / \(Windows\)$/, why: "platform: Windows only" },
             // Unlisted until macOS CI got past its crash (2026-11-09).
             { re: /^Weavero — File \/ Edit menubar entries for the window commands (opened from the hamburger|the menubar keeps Settings, Plugins and Exit|the hamburger's New Reader Window shows only)/, why: "platform: macOS has no hamburger (_applyCompactTitleBar skips it; the menu bar is the system's)" },

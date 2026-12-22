@@ -34,7 +34,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead, wvStoreRemove } from "../lib/store";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
-import { wvListen, wvListener, wvUnlisten, wvEventOpts } from "../lib/listen";
+import { wvListen, wvListener, wvUnlisten, wvEventOpts, wvListenKeys } from "../lib/listen";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { urlPattern, wvLinkVars, wvLabelMisleads, MD_LINK_SRC, WV_LINK_SCAN_MAX } from "../lib/links";
 import { wvTrimTrailing } from "../lib/text";
@@ -2075,12 +2075,10 @@ class _ReaderMixin {
                 + '<path d="M2.4 5.7V3.7c0-0.39 0.31-0.7 0.7-0.7h3.2c0.39 0 0.7 0.31 0.7 0.7v2z"/>'
                 + '<path d="M8.2 5.7V4.3c0-0.39 0.31-0.7 0.7-0.7h2.4c0.39 0 0.7 0.31 0.7 0.7v1.4z" fill-opacity="0.45"/>'
                 + '</svg>';
-            const self = this;
-            const capturedItemID = itemID;
-            btn.addEventListener("click", (e) => {
+            wvListen(btn, "readerToTab:click", "click", (e: Event) => {
                 try { e.stopPropagation(); e.preventDefault(); } catch (er) {}
-                self._moveReaderToTab(capturedItemID);
-            });
+                this._moveReaderToTab(itemID);
+            }, false, this._wvWireTag());
             return btn;
         } catch (e) {
             Zotero.debug("[Weavero] _buildReaderToTabButton err: " + e);
@@ -2107,14 +2105,18 @@ class _ReaderMixin {
             // insert into the existing `.end > .custom-sections > .section`
             // (Zotero leaves the section element in the DOM even after a
             // re-render that didn't append anything).
-            if (existing) return;
             const itemID = reader.itemID;
             if (!itemID) return;
+            // Another instance's button (before a reload or an update) goes on
+            // calling that instance: this one's takes its place.
+            const tag = this._wvWireTag();
+            if (existing && wvListenKeys(existing).some((k) => k.tag === tag)) return;
             const section = doc.querySelector(".toolbar .end .custom-sections .section")
                 || doc.querySelector(".toolbar .end .custom-sections");
             if (!section) return;
             const btn = this._buildReaderToTabButton(doc, itemID);
-            if (btn) section.appendChild(btn);
+            if (btn && existing) existing.replaceWith(btn);
+            else if (btn) section.appendChild(btn);
         } catch (e) {
             Zotero.debug("[Weavero] _wvSyncReaderMoveButton err: " + e);
         }
@@ -2182,15 +2184,7 @@ class _ReaderMixin {
             // in the strip. State stashed on `win._wvTabStrip` so teardown can
             // restore it. Idempotent — re-running just re-asserts the same.
             const stash: any = win._wvTabStrip || (win._wvTabStrip = {});
-            try {
-                const winEl = doc.documentElement;
-                if (!("customtitlebarOrig" in stash)) {
-                    stash.customtitlebarOrig = winEl.getAttribute("customtitlebar");
-                    stash.drawtitleOrig = winEl.getAttribute("drawtitle");
-                }
-                winEl.setAttribute("customtitlebar", "true");
-                winEl.toggleAttribute("drawtitle", false);
-            } catch (e) {}
+            this._wvDropTitleBar(doc, stash);
             try { this._ensureReaderWindowControls(win, stash); } catch (e) {}
             // Hide the menu bar too — otherwise it sits as a stray row between
             // the strip and the page. Alt summons it. (Idempotent.)
@@ -3745,6 +3739,22 @@ class _ReaderMixin {
         }
     }
 
+    /** The strip takes the title bar's place: the window's own is dropped, its
+     *  attributes kept in `stash` for the teardown. Not on macOS, where the
+     *  strip is a row under it (index.ts _wvDrawsTitleBars). */
+    _wvDropTitleBar(doc: Document, stash: { customtitlebarOrig?: string | null; drawtitleOrig?: string | null }) {
+        try {
+            if (!this._wvDrawsTitleBars()) return;
+            const winEl = doc.documentElement;
+            if (!("customtitlebarOrig" in stash)) {
+                stash.customtitlebarOrig = winEl.getAttribute("customtitlebar");
+                stash.drawtitleOrig = winEl.getAttribute("drawtitle");
+            }
+            winEl.setAttribute("customtitlebar", "true");
+            winEl.toggleAttribute("drawtitle", false);
+        } catch (e) {}
+    }
+
     /** Tear down the "Change Title Bar to Tab Strip" feature: remove the strip
      *  + its styles + window controls, and restore the native OS title bar.
      *  Used when the pref is turned off and on plugin shutdown/disable, so a
@@ -3962,15 +3972,7 @@ class _ReaderMixin {
             // Swap the title bar — collapse the native OS title bar so we
             // don't show both. Mirrors the reader-window flow.
             const stash: any = win._wvTabStrip || (win._wvTabStrip = {});
-            try {
-                const winEl = doc.documentElement;
-                if (!("customtitlebarOrig" in stash)) {
-                    stash.customtitlebarOrig = winEl.getAttribute("customtitlebar");
-                    stash.drawtitleOrig = winEl.getAttribute("drawtitle");
-                }
-                winEl.setAttribute("customtitlebar", "true");
-                winEl.toggleAttribute("drawtitle", false);
-            } catch (e) {}
+            this._wvDropTitleBar(doc, stash);
 
             // Set the compact-menubar stash so the controls follow-menu
             // observer can run, then add window controls.
@@ -3983,8 +3985,12 @@ class _ReaderMixin {
 
             // Hide menubar via our `wv-compact-hidden` attribute (Alt
             // reveals it). Inject the matching collapse CSS if not yet.
-            try { menubar.setAttribute("wv-compact-hidden", "true"); } catch (e) {}
-            this._ensureNoteWindowMenubarStyles(doc);
+            // Not on macOS, as in reader windows: the menu bar is the system's.
+            const drawsBar = this._wvDrawsTitleBars();
+            if (drawsBar) {
+                try { menubar.setAttribute("wv-compact-hidden", "true"); } catch (e) {}
+                this._ensureNoteWindowMenubarStyles(doc);
+            }
 
             // note.xhtml (unlike reader.xhtml) doesn't render the native title-
             // bar app icon, so the Alt-revealed menubar would have no Zotero
@@ -4004,7 +4010,7 @@ class _ReaderMixin {
             } catch (e) {}
 
             // Alt-key reveal + window-control follow.
-            try { this._wvWireNoteMenubarAltReveal(win, menubar); } catch (e) {}
+            try { if (drawsBar) this._wvWireNoteMenubarAltReveal(win, menubar); } catch (e) {}
             try { this._wvEnsureReaderControlsFollowMenu(win); } catch (e) {}
             try { this._wvEnsureReaderMenubarExtras(win); } catch (e) {}
             try { (this as any)._wvWireNewWindowShortcut(win); } catch (e) {}
@@ -6221,11 +6227,22 @@ class _ReaderMixin {
                 try { (this as any)._wvReaderPageTeardown(tab.reader); } catch (e) {}
             }
             // Drop the reader instance from the registry + uninit it.
-            try {
-                const rs = (Zotero.Reader as any)._readers || [];
-                const i = rs.indexOf(tab.reader);
-                if (i >= 0) rs.splice(i, 1);
-            } catch (e) {}
+            const own = tab.reader;
+            const forget = () => {
+                try {
+                    const rs = (Zotero.Reader as any)._readers || [];
+                    const i = rs.indexOf(own);
+                    if (i >= 0) rs.splice(i, 1);
+                } catch (e) {}
+            };
+            forget();
+            // The window stays that reader's (`onclose="reader.close()"`): when it closes, Zotero's
+            // _onClose splices _readers at indexOf -- -1 by then, which took the LAST reader of the
+            // list, another document's: its tab stayed, unknown to Zotero. As tabs.ts does for a
+            // moved reader: only itself, and Zotero's session save.
+            if (tab.native && own) {
+                try { own._onClose = () => { forget(); try { void Zotero.Session.debounceSave(); } catch (e) {} }; } catch (e) {}
+            }
             try { if (tab.reader && typeof tab.reader.uninit === "function") tab.reader.uninit(); } catch (e) {}
             // Flush any pending note edits before the editor is removed.
             try { if (tab.noteEditor && typeof tab.noteEditor.saveSync === "function") tab.noteEditor.saveSync(); } catch (e) {}
@@ -15776,7 +15793,7 @@ class _ReaderMixin {
      *  mode and the strip are present. */
     _ensureReaderWindowControls(win, stashOverride?: any) {
         try {
-            if (!win || !win.document || win.closed) return;
+            if (!win || !win.document || win.closed || !this._wvDrawsTitleBars()) return;
             const stash = stashOverride || win._wvCompactMenubar;
             if (!stash) return;                  // compact mode not applied
             const doc = win.document;
@@ -16536,7 +16553,7 @@ class _ReaderMixin {
 
     _wvEnsureHamburger(win, stripEl, beforeEl, opts?: any) {
         try {
-            if (!win || !win.document || !stripEl) return null;
+            if (!win || !win.document || !stripEl || !this._wvDrawsTitleBars()) return null;
             const doc = win.document;
             // Re-use if already present.
             let btn = stripEl.querySelector(":scope > .wv-hamburger-btn");

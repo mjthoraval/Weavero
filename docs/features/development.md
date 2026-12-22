@@ -40,7 +40,7 @@ Build/test tooling is all `devDependencies` (nothing from npm ships in the XPI):
 
 ## Compatibility
 
-- Zotero 10 (the current release) and Zotero 11 (in beta). Weavero is tested on both.
+- Zotero 11 (the current release) and Zotero 10. Weavero is tested on both.
 
 ## Developer documents
 

@@ -7,7 +7,7 @@ name: Release
 #
 # To cut a public release (the maintainer's /release skill, step 5):
 #   1. Push main: test.yml runs the suite on Ubuntu, Windows and macOS,
-#      each on Zotero stable and beta, for that commit.
+#      each on Zotero 11 (the release) and on Zotero 10, for that commit.
 #   2. Once it is green, push the tag: `git push origin vX.Y.Z`
 #      (a tag push starts no workflow).
 #   3. Run this workflow on the tag (Actions → "Release" → "Run workflow",

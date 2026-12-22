@@ -129,7 +129,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["tree-click-delegate", "reinject-sidebars"],
         docs: "index.md",
         specs: ["annotation-popup-preview.spec.js", "comment-rich-popup.spec.js", "exttip.spec.js", "link-regex-time.spec.js",
-            "link-schemes.spec.js", "xmlns-not-links.spec.js", "sidebar-overflow-icons.spec.js"],
+            "link-schemes.spec.js", "xmlns-not-links.spec.js", "sidebar-overflow-icons.spec.js", "link-press-once.spec.js"],
         readme: ["Clickable links in comments and notes", "Two display modes", "Three colors", "Inline markdown",
             "Copy Link"],
         status: "stable",
@@ -897,7 +897,9 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["group-fold"],
         docs: null,
         // feed-select-folded: a feed selectable under a folded Feeds row (the fold's layers open it; 2026-12-07).
-        specs: ["group-libraries-fold.spec.js", "zz-group-fold-reload.spec.js", "feed-select-folded.spec.js"],
+        // tree-erase-race: a reload nothing awaits overlapping a group or feed erase (the class layer's
+        // dead-row drop, lib/dead-rows.ts; T6 gfrace, 2026-12-20).
+        specs: ["group-libraries-fold.spec.js", "zz-group-fold-reload.spec.js", "feed-select-folded.spec.js", "tree-erase-race.spec.js"],
         readme: [],
         status: "stable",
     },
@@ -1205,7 +1207,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["compact-title-bar"],
         docs: "index.md",
         specs: ["caption-reserve.spec.js", "csd-refresh.spec.js", "linux-window-chrome.spec.js", "menubar-alt-reveal.spec.js",
-            "plugins-chrome-platform.spec.js", "note-deck-anchor.spec.js"],
+            "plugins-chrome-platform.spec.js", "note-deck-anchor.spec.js", "mac-window-titlebar.spec.js", "reader-window-move-button.spec.js", "reader-window-own-close.spec.js"],
         readme: ["Hide title bar (Firefox-style)"],
         status: "stable",
     },

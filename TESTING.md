@@ -410,8 +410,8 @@ companion's data is stable across steps without re-reading it.
 
 ### Verified to coexist
 
-Run continuously or repeatedly alongside Weavero during development on
-Zotero 10 beta: **Better Notes**, **Better BibTeX**, **Actions & Tags**,
+Run continuously or repeatedly alongside Weavero during its development on
+Zotero 10 (its beta, then the release): **Better Notes**, **Better BibTeX**, **Actions & Tags**,
 **PMCID Fetcher**, **Zotero Focused Mode**, and the **MCP Bridge**
 development plugin. **Default Attachment** (PikaPei v1.0.0) is kept
 installed and enabled in the source-build sandbox as a standing
@@ -427,7 +427,7 @@ Compatibility reports (good or bad) are welcome as GitHub issues.
 
 ---
 
-*Weavero targets Zotero 9 and 10; the automated suite runs on the Zotero
-version the scaffold provisions (currently the 10 beta). The
+*Weavero targets Zotero 9, 10 and 11; CI runs the suite on
+Zotero 11 (the release) and Zotero 10. The
 feature-by-version status lives in
 [docs/compatibility.md](docs/compatibility.md).*

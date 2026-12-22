@@ -1,19 +1,19 @@
-# Weavero feature compatibility — Zotero 9 vs Zotero 10-beta
+# Weavero feature compatibility — Zotero 9 vs Zotero 10
 
 Tracks which Weavero features work on **Zotero 9 stable (9.0.3)** vs
-**Zotero 10.0-beta** (the day-to-day dev/test target). Statuses carry the dev build / date they were last exercised.
+**Zotero 10**. The Zotero 10 checks were made on its beta, the development target at the time (hence the
+"v10-beta" column). Statuses carry the dev build / date they were last exercised.
 
-Dev/test runs against Zotero 10-beta via the MCP bridge; the bridge can
-also attach to a running Zotero 9 instance, which is how the v9 rows below
-were checked. The coding rule behind the v9 rows: prefer `rowProvider || itemsView` style fallbacks and guard every v10-only API.
+The checks ran via the MCP bridge, on Zotero 10's beta and, for the v9 rows
+below, on a running Zotero 9 instance. The coding rule behind the v9 rows: prefer `rowProvider || itemsView` style fallbacks and guard every v10-only API.
 
-**Zotero 11 (Firefox 153):** not a column here yet — the Windows Gecko pin
-is still 140, so nothing can be exercised on it locally. One forward-compat
-change has landed regardless (v0.18.1): Firefox 153 renames `ownerGlobal` to
-`documentGlobal`, so every use goes through `winOf()` in `src/lib/dom.ts`,
-which works identically on 9, 10 and 11. Two known items stay deferred until
-the pin moves: the `<search-textbox>` takeover (the filter funnel anchors to
-`zotero-tb-search`) and command events for `<checkbox>` in the prefs pane.
+**Zotero 11 (Firefox 153)**, released on 21 December 2026, and Zotero 10
+are the versions Weavero is tested on: the whole test suite runs on both,
+here and in CI. Zotero 11 is not a column of this table: the table is the record of
+the Zotero 9 and 10 checks, and the test suite now carries what a column
+would. Firefox 153 renames `ownerGlobal` to `documentGlobal`, so every use
+goes through `winOf()` in `src/lib/dom.ts`, which works the same on 9, 10 and 11
+(`test/compat.spec.js`).
 
 ## Legend
 

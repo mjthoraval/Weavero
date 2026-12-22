@@ -1,6 +1,6 @@
 # Weavero — guidance for AI coding agents
 
-Weavero is a Zotero 9+ plugin: clickable links in annotation comments and notes, a filter pane, bookmarks, related-item plumbing, a tabs overhaul, and items-tree columns. TypeScript, built with [zotero-plugin-scaffold](https://github.com/zotero-plugin-dev/zotero-plugin-scaffold).
+Weavero is a Zotero 9+ plugin (tested on 10 and 11): clickable links in annotation comments and notes, a filter pane, bookmarks, related-item plumbing, a tabs overhaul, and items-tree columns. TypeScript, built with [zotero-plugin-scaffold](https://github.com/zotero-plugin-dev/zotero-plugin-scaffold).
 
 This file is the one instruction file for every coding agent; [CLAUDE.md](CLAUDE.md) imports it and adds only what is specific to Claude Code.
 

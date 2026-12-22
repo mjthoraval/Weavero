@@ -14,7 +14,7 @@ Tab and window management on top of Zotero's tab bar. Each piece has its own swi
 
 Drag a tab into the pinned region (or *Pin Tab* in the tab's right-click menu) for a Firefox-style tab with only its icon. Pins persist across restarts, never scroll out of view when the tab bar overflows, and go away by themselves if the item is deleted.
 
-- **On a Zotero that pins tabs itself** (the Zotero 11 beta after beta 4), every pin is Zotero's own: its *Pin Tab* / *Unpin Tab* serves every tab (*Pin N Tabs* for a selection), pins you made with Weavero become Zotero's, and Weavero keeps the icon look and the drag in and out of the pinned region.
+- **On a Zotero that pins tabs itself** (Zotero 11), every pin is Zotero's own: its *Pin Tab* / *Unpin Tab* serves every tab (*Pin N Tabs* for a selection), pins you made with Weavero become Zotero's, and Weavero keeps the icon look and the drag in and out of the pinned region.
 - **A pinned library tab** (*My Library* or a group, on a Zotero with library tabs of its own) shows its name beside its icon, as wide as the name needs, so it stays easy to find. For the icon alone, uncheck *Show the library tab's name when it is pinned* in *Settings → Weavero → Tabs and Windows* (the default for every library tab), or uncheck *Show Tab Name* in one library tab's right-click menu for that tab alone.
 - **Any other pinned tab** can show its name too, to stand out: *Show Tab Name* in that tab's right-click menu (on pinned tabs only), remembered for that item.
 
@@ -89,7 +89,7 @@ With several monitors side by side, right-click a window's maximize button to fi
 
 ## On a Zotero with its own windows
 
-Zotero 11 is bringing several main windows and library tabs of its own ([zotero/zotero#6035](https://github.com/zotero/zotero/pull/6035)). On such a Zotero, Weavero leaves windows, tear-off and moves between windows to Zotero, and keeps its features in every window and library tab: on the first start, the windows Weavero saved open once as Zotero's own, with their tabs, collections, titles and hidden collections; saved windows, tab groups (moved with Zotero's own move), tab sessions, pinned tabs and the items-list filter work there. On Zotero 10 and the current Zotero 11 beta, nothing changes.
+Zotero 11 brings several main windows and library tabs of its own ([zotero/zotero#6035](https://github.com/zotero/zotero/pull/6035)). On such a Zotero, Weavero leaves windows, tear-off and moves between windows to Zotero, and keeps its features in every window and library tab: on the first start, the windows Weavero saved open once as Zotero's own, with their tabs, collections, titles and hidden collections; saved windows, tab groups (moved with Zotero's own move), tab sessions, pinned tabs and the items-list filter work there. On Zotero 10, nothing changes.
 
 <div align="center"><img src="../screenshots/09-tabs-and-windows.png" width="900" alt="Two Zotero windows: the main window's tab bar shows pinned tabs, color-coded tab groups, and window controls moved into the bar (compact title bar); a second reader window in front has its own tab group and an item pane on the right"></div>
 

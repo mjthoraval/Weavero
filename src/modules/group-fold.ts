@@ -78,15 +78,53 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 // Guards: test/group-libraries-fold.spec.js, test/zz-group-fold-reload.spec.js
-// (the hot install: the props, a refresh landing after the new instance wired).
+// (the hot install: the props, a refresh landing after the new instance wired),
+// test/tree-erase-race.spec.js (a refresh that ends after a group or feed erase:
+// the dead rows out before the draw, gfDropDeadRows).
 
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap, wvWrapSettle } from "../lib/wrap";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvMainWins, wvLibraryViews } from "../lib/windows";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvDeadLibraryRows, type WvDeadRowsRow } from "../lib/dead-rows";
 
 declare const Zotero: any;
+
+/** One row of a collection tree, as gfDropDeadRows reads it (CollectionTreeRow). */
+interface GfTreeRow { type?: string; level?: number; ref?: { libraryID?: number } | null }
+
+/** Drops from `cv._rows`, in place (the array is the refresh's, other layers key on it), the
+ *  rows of a group or feed no longer in Zotero.Libraries: a refresh that nothing awaited
+ *  (session apply -> search-folders.ts _wvSfRestore -> _wvSfReload -> _wvGfReloadKeep ->
+ *  cv.refresh(), _wvSfRefreshAll, the funnel's and this fold's reloads) read Zotero.Groups /
+ *  Zotero.Feeds at its start, and an erase in its awaits (a sync leaving a group, a feed deleted)
+ *  left that library's rows in what it assigns. Drawn, a row reads the erased library (library.js
+ *  Proxy, "Library (N) has been disabled"), the refresh's catch calls
+ *  ZoteroPane.displayErrorMessage() -> Zotero.crash(), and every later window says "Please restart
+ *  Zotero" (probe f1403p4, tournesol, 2026-12-20). The rows are those Zotero's own notify drops for
+ *  a deleted group or feed (lib/dead-rows.ts). No dead library (every refresh but that one): one
+ *  pass over the rows' types, nothing changed. Guard: test/tree-erase-race.spec.js. */
+function gfDropDeadRows(cv: { _rows?: GfTreeRow[] }): void {
+    const rows = cv && cv._rows;
+    if (!Array.isArray(rows) || !rows.length) return;
+    let any = false;
+    for (const r of rows) { if (r && (r.type === "group" || r.type === "feed")) { any = true; break; } }
+    if (!any) return;
+    const view: WvDeadRowsRow[] = rows.map((r) => {
+        const type = (r && r.type) || "";
+        let libraryID: number | null = null;
+        // `libraryID` is one of the members the erased library's Proxy still answers.
+        if (type === "group" || type === "feed") { try { const id = r.ref && r.ref.libraryID; libraryID = typeof id === "number" ? id : null; } catch (e) {} }
+        return { type, level: (r && typeof r.level === "number") ? r.level : 0, libraryID };
+    });
+    const alive = (id: number): boolean => { try { return !!Zotero.Libraries.exists(id); } catch (e) { return true; } };
+    const haveFeeds = (() => { try { return !!Zotero.Feeds.haveFeeds(); } catch (e) { return true; } })();
+    const drop = wvDeadLibraryRows(view, alive, haveFeeds);
+    if (!drop.length) return;
+    for (let k = drop.length - 1; k >= 0; k--) rows.splice(drop[k], 1);
+    Zotero.debug("[Weavero] group fold: " + drop.length + " row(s) of an erased library left out of the tree's rows before the draw");
+}
 
 const GF_LAYER = "grpfold";
 const GF_HEADER = "HG";
@@ -1076,6 +1114,10 @@ class _GroupFoldMixin {
         // through the instance (a lookup at call time, so a refresh that
         // started before the layer lands through it too).
         wvWrap(proto, "_refreshRowMap", GF_LAYER, tag, (orig: any) => function (this: any) {
+            // The rows of a group or feed erased while a refresh was building them, out BEFORE
+            // Zotero maps and draws them: drawn, they read the erased library and the refresh's
+            // catch calls Zotero.crash() (T6 gfrace, 2026-12-20; gfDropDeadRows).
+            try { gfDropDeadRows(this); } catch (e) {}
             const r = orig.apply(this, arguments);
             try {
                 const p: any = wvLivePlugin();

@@ -12393,7 +12393,7 @@ class _PaneMixin {
         if (!win || win.closed || !win.document) return;
         const doc  = win.document;
         this._teardownTreeClickDelegate(win, true);
-        const H: any = (win._wvTreeDelegate = { click: null, down: null, up: null, resize: null, resizeTimer: null, mos: [], lastHandled: 0 });
+        const H: any = (win._wvTreeDelegate = { click: null, down: null, up: null, resize: null, resizeTimer: null, mos: [], lastHandled: 0, taken: false });
 
         // Initial mark pass
         this._markCellLinks(doc);
@@ -12756,7 +12756,14 @@ class _PaneMixin {
                 this._dbg("[Weavero] tree click suppressed: button=" + e.button);
                 return;
             }
-            const recentlyHandled = (Date.now() - H.lastHandled) < 600;
+            // The click of a press mousedown already acted on, however long
+            // after it: a launch runs inside that mousedown, and on Windows the
+            // browser start can hold it past any clock window (issue #95: a
+            // 600 ms window let the click open the link a second time). A click
+            // no press made (detail 0: `.click()`, which is how Zotero turns
+            // Enter and Space into a click) is never that one.
+            const recentlyHandled = (!!H.taken && e.detail !== 0) || (Date.now() - H.lastHandled) < 600;
+            H.taken = null;
             if (recentlyHandled) {
                 e.stopPropagation();
                 if (e.stopImmediatePropagation) e.stopImmediatePropagation();
@@ -12792,7 +12799,13 @@ class _PaneMixin {
         // We block subsequent click/mouseup with a short-lived flag so the
         // action doesn't double-fire.
         H.lastHandled = 0;
+        // The current LEFT press, when mousedown acted on it: set there,
+        // cleared by its click, by the next press, or just after its mouseup --
+        // a press released elsewhere makes no click, and this listener sees
+        // every click of the window (issue #95).
+        H.taken = null;
         H.down = (e) => {
+            H.taken = null;
             const tgt = e.target;
             const tgtDesc = tgt
                 ? (tgt.nodeName + "." + (tgt.className || "(no class)"))
@@ -12818,7 +12831,7 @@ class _PaneMixin {
                 e.stopPropagation();
                 if (e.stopImmediatePropagation) e.stopImmediatePropagation();
                 e.preventDefault();
-                H.lastHandled = Date.now();
+                H.lastHandled = Date.now();   // no H.taken: a middle press makes no `click`
                 Promise.resolve((this as any)._wvOpenTarget(null, { url: u1 }, "background", sp1)).catch(() => {});
                 return;
             }
@@ -12912,6 +12925,7 @@ class _PaneMixin {
             if (e.stopImmediatePropagation) e.stopImmediatePropagation();
             e.preventDefault();
             H.lastHandled = Date.now();
+            H.taken = {};
 
             if (urlSpan) {
                 // Markdown links [label](url) put the destination in
@@ -12979,6 +12993,10 @@ class _PaneMixin {
             // The release of a press on a column count opens its popup a
             // tick later (after Zotero's own mouseup); never stopped here.
             try { this._wvCountOnRelease(e, doc.defaultView); } catch (er) {}
+            // The press's click comes with this mouseup, before any timer; a
+            // later click is another one's.
+            const taken = H.taken;
+            if (taken && e.button === 0) win.setTimeout(() => { if (H.taken === taken) H.taken = null; }, 0);
             // Mirror the mousedown short-circuit for .wv-tree-rel-icon
             // — _handleMouseUp finalises selection on left-click, so
             // we have to suppress the mouseup leg too.
@@ -12989,7 +13007,7 @@ class _PaneMixin {
                 if (e.stopImmediatePropagation) e.stopImmediatePropagation();
                 return;
             }
-            if (Date.now() - H.lastHandled < 600) {
+            if (taken || Date.now() - H.lastHandled < 600) {
                 e.stopPropagation();
                 if (e.stopImmediatePropagation) e.stopImmediatePropagation();
                 e.preventDefault();

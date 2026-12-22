@@ -19,7 +19,7 @@ export function parseShard(spec) {
 }
 
 /** The table's one time per file, in ms: the mean of the Zotero majors
- *  measured for it (CI runs the same parts on Zotero's release and beta, so
+ *  measured for it (CI runs the same parts on each Zotero it tests, so
  *  one plan serves both). `table.files` maps a spec file name to
  *  `{ "<major>": ms, ... }`. A malformed table gives {}. */
 export function specTimes(table) {

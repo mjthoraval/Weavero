@@ -31,7 +31,7 @@ Connect your whole Zotero library for easier navigation in your research. This d
 
 > **Weavero is under active development — please report anything that misbehaves** ([how to report a problem](../reporting.md)). A few things to know:
 >
-> - **Built on Zotero's internals.** Weavero hooks deep into Zotero's reader, items tree, tabs menu and settings, and is developed on the **Zotero 11 beta** and tested there and on Zotero 10.0. A Zotero update (beta or stable) can temporarily break a feature until the plugin catches up.
+> - **Built on Zotero's internals.** Weavero hooks deep into Zotero's reader, items tree, tabs menu and settings, and is developed on **Zotero 11** and tested there and on Zotero 10. A Zotero update (a beta or a release) can temporarily break a feature until the plugin catches up.
 > - **Bookmarks are local-only.** The Bookmarks feature stores its data in `<Zotero data dir>/weavero/bookmarks.json`. Bookmarks are **not synced** across computers and are **not included in Zotero's cloud backup** — they won't appear on your other devices, and they're lost if you start a fresh profile or lose that folder. Weavero keeps daily copies of its data inside that same folder ([Backups of Weavero's data](settings-and-backups.md#backups-of-weaveros-data)); **back up your Zotero data directory, or export Weavero's data, if your bookmarks matter to you.** (The Zotero developers have said they intend to add plugin-managed synced storage; Weavero will adopt it once it's available.)
 
 ## Install

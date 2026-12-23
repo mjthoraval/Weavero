@@ -5,6 +5,9 @@ name: Workflow lint
 # permissions, cache poisoning, credentials left by checkout, a Dependabot
 # without cooldown. Since 2026-11-29 (branch supply1), when the workflows were
 # brought to zero findings (pedantic persona, zizmor 1.33.1, run locally).
+# Findings ignored on purpose, each for one file and named audits only, with
+# the reason: .github/zizmor.yml (2026-12-16: the zoteroplugins.org checker's
+# weekly force-pushed tag in check-xpi.yml).
 # Results are annotations on the run; nothing is uploaded, so the job needs no
 # security-events permission. It decides nothing else: release.yml's gate is
 # test.yml's run.

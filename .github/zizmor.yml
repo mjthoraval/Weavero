@@ -1,0 +1,22 @@
+# zizmor configuration (found by the Workflow lint, .github/workflows/zizmor.yml,
+# through zizmor's local discovery of `.github/zizmor.yml`; docs.zizmor.sh,
+# "Configuration").
+#
+# Ignores, each for one file and named audits only, never a whole audit:
+#
+# check-xpi.yml -- the zoteroplugins.org checker. Its `check-v1` tag is an
+# orphan commit rebuilt and force-pushed every week by the checker's own
+# workflow, so every pin becomes unreachable (impostor-commit), never points
+# at the tag's current commit (stale-action-refs) and never matches the
+# version comment (ref-version-mismatch). The check zizmor makes there is done
+# by hand at each re-pin instead: see the comment above the `uses:` line.
+rules:
+  impostor-commit:
+    ignore:
+      - check-xpi.yml
+  stale-action-refs:
+    ignore:
+      - check-xpi.yml
+  ref-version-mismatch:
+    ignore:
+      - check-xpi.yml

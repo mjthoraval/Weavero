@@ -15,6 +15,7 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via
 // defineProperties.
 
+import type { EditorView } from "prosemirror-view";
 import { URL_SCHEMES } from "./url";
 import { wvWhenWindowLoaded, wvHtmlEl } from "../lib/dom";
 import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
@@ -23,6 +24,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvMainWins } from "../lib/windows";
 import { wvCloneFor } from "../lib/xray";
 import { wvLinkVars } from "../lib/links";
+import { wvLinkSpot, wvLinkSpotAt, wvLinkTr, type WvLinkSpot } from "../lib/note-link-edit";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import { wvTabSessionErrText } from "../lib/tab-session";
 
@@ -939,9 +941,12 @@ class _NoteEditorMixin {
                         if (m.type !== "childList") continue;
                         for (const n of m.addedNodes) {
                             if (!n || n.nodeType !== 1) continue;
-                            const cands = (n.matches
-                                && n.matches(".popup.link-popup"))
-                                ? [n]
+                            // With the caret in a link the popup is there
+                            // already, hidden, and only its input comes
+                            // (Ctrl+K then showed nothing, 2026-12-23).
+                            const inside = n.closest && n.closest(".popup.link-popup");
+                            const cands = inside
+                                ? [inside]
                                 : (n.querySelectorAll
                                     ? n.querySelectorAll(".popup.link-popup")
                                     : []);
@@ -957,8 +962,12 @@ class _NoteEditorMixin {
                                 p.dataset.weaveroSeen = "1";
                                 // Defer one tick so React's useLayoutEffect has run
                                 // and pluginState.link.popup is settled.
+                                // The mark is for one batch only: the popup stays
+                                // in the page when the takeover finds nothing to
+                                // do, and the next Ctrl+K must be seen.
                                 iwin.setTimeout(() => {
                                     try {
+                                        delete p.dataset.weaveroSeen;
                                         this._takeOverEditorLinkPopup(idoc, p);
                                     } catch(err) {
                                         Zotero.debug("[Weavero] popup "
@@ -1138,21 +1147,8 @@ class _NoteEditorMixin {
         }
     }
 
-    /** Edit Link command — open a chrome panel (anchored near the
-     *  link) with Text + URL fields + Cancel/Apply buttons, then
-     *  route changes through the editor's link plugin. Mirrors
-     *  the two-field layout used by Evernote / Google Docs /
-     *  Notion: editing existing links generally needs to update
-     *  both the visible text and the underlying URL.
-     *
-     *  Fall-through:
-     *  - URL only changed → `pluginState.link.setURL(newUrl)`
-     *    (plugin uses `updateMarkRangeAtCursor` to find the link
-     *    range from the cursor, which we position inside).
-     *  - Text changed (with or without URL) → dispatch a single
-     *    `replaceWith` transaction that swaps the entire anchor
-     *    range for a new text node carrying the (possibly new)
-     *    link mark. This keeps the edit in one undo step. */
+    /** Edit Link command: the panel with the link's text and address. Both
+     *  are written in one transaction, one undo step (`_applyNoteLinkPanel`). */
     _editNoteLink(anchor, idoc) {
         if (!anchor || !idoc) return;
         const ctx = this._getNoteEditorLinkPlugin(idoc);
@@ -1161,69 +1157,55 @@ class _NoteEditorMixin {
                 + "unavailable");
             return;
         }
-        const oldUrl = anchor.getAttribute("href") || "";
-        const oldText = anchor.textContent || "";
-        this._showLinkEditPanel(idoc, anchor, null, null,
-            oldText, oldUrl,
-            (newText, newUrl) => {
-                this._applyNoteLinkEdit(ctx, anchor,
-                    oldText, oldUrl, newText, newUrl);
-            });
+        const spot = this._noteLinkSpot(ctx.view, anchor);
+        if (!spot) return;
+        this._showLinkEditPanel(idoc, anchor, spot, anchor.getAttribute("href") || "");
     }
 
-    /** Apply Text/URL changes from the Edit Link panel.
-     *
-     *  Cross-realm notes — the editor's prosemirror-* runs in the
-     *  iframe (content) realm; we run in chrome:
-     *  1. `MarkType.create(attrs)` reads `attrs.href`. A bare
-     *     chrome object is Xray-wrapped → property read returns
-     *     undefined → "No value supplied for attribute href".
-     *     `Cu.cloneInto` rehomes attrs into content.
-     *  2. `schema.text(text, [mark])` would route the marks array
-     *     through `Mark.setFrom`, which calls `.slice()`. A
-     *     chrome-side array Xray-blocks `.slice()`. We sidestep
-     *     by creating an UNMARKED text node and applying the link
-     *     mark via `tr.addMark` (single mark, no array). */
-    _applyNoteLinkEdit(ctx, anchor, oldText, oldUrl, newText, newUrl) {
-        const trimmedUrl = (newUrl || "").trim();
-        if (!trimmedUrl) return;  // empty URL is treated as cancel
-        const textChanged = (newText !== null && newText !== oldText);
-        const urlChanged = (trimmedUrl !== oldUrl);
-        if (!textChanged && !urlChanged) return;
-        if (textChanged && !newText) return;  // empty text — skip
-        const view = ctx.view;
+    /** The passage of the link an `<a>` of the page belongs to: the whole link
+     *  (lib/note-link-edit.ts), or the element's own text when the note holds
+     *  no link there. */
+    _noteLinkSpot(view: EditorView, anchor: Node): WvLinkSpot | null {
         try {
-            if (textChanged) {
-                const fromPos = view.posAtDOM(anchor, 0);
-                const toPos = view.posAtDOM(anchor,
-                    anchor.childNodes.length);
-                const schema = view.state.schema;
-                const iwin = view.dom && view.dom.ownerDocument
-                    && view.dom.ownerDocument.defaultView;
-                const rawAttrs = { href: trimmedUrl, title: null };
-                const attrs = (iwin && Components && Components.utils
-                    && Components.utils.cloneInto)
-                    ? wvCloneFor(rawAttrs, iwin)
-                    : rawAttrs;
-                const linkMark = schema.marks.link.create(attrs);
-                // Replace the anchor's contents with an unmarked
-                // text node, then mark the new range with the link
-                // mark. Both ops in one tr → single undo step.
-                const textNode = schema.text(newText);
-                const tr = view.state.tr;
-                tr.replaceWith(fromPos, toPos, textNode);
-                tr.addMark(fromPos, fromPos + newText.length, linkMark);
-                view.dispatch(tr);
-                this._dbg("[Weavero] edit-link: replaced text="
-                    + JSON.stringify(newText) + " href=" + trimmedUrl);
-            } else {
-                if (!this._positionCursorInLink(view, anchor)) return;
-                ctx.link.setURL(trimmedUrl);
-                this._dbg("[Weavero] edit-link: setURL("
-                    + trimmedUrl + ") dispatched");
-            }
+            const doc = view.state.doc;
+            const from = view.posAtDOM(anchor, 0);
+            return wvLinkSpotAt(doc, from)
+                || wvLinkSpot(doc, from, view.posAtDOM(anchor, anchor.childNodes.length));
         } catch (e) {
-            Zotero.debug("[Weavero] edit-link apply err: " + e);
+            Zotero.debug("[Weavero] note-link spot err: " + e);
+            return null;
+        }
+    }
+
+    /** Write what the panel holds: the link's address over `spot`, and its
+     *  text when the passage is plain text (`newText` null: left as it is).
+     *  An empty field is a cancel.
+     *
+     *  The editor's prosemirror-* runs in the iframe's (content) realm, this
+     *  in chrome: `MarkType.create(attrs)` reads `attrs.href`, undefined on a
+     *  bare chrome object, hence the clone; an array of marks handed over
+     *  would be refused, hence `addMark` with one mark. */
+    _applyNoteLinkPanel(idoc: Document, spot: WvLinkSpot, newText: string | null, newUrl: string) {
+        const url = (newUrl || "").trim();
+        if (!url || newText === "") return;
+        // The editor of NOW: a synced change of the note gives a new view.
+        const ctx = this._getNoteEditorLinkPlugin(idoc);
+        if (!ctx) return;
+        try {
+            const view: EditorView = ctx.view;
+            const now = wvLinkSpot(view.state.doc, spot.from, spot.to);
+            if (now.text !== spot.text || now.plain !== spot.plain) {
+                Zotero.debug("[Weavero] note link not written: the note changed under the panel");
+                return;
+            }
+            // A new text alone keeps the link as it is, its title included.
+            const mark = spot.mark && spot.mark.attrs.href === url ? spot.mark
+                : view.state.schema.marks.link.create(wvCloneFor({ href: url, title: null }, idoc.defaultView));
+            const tr = wvLinkTr(view.state, spot, newText, mark);
+            if (tr.docChanged) view.dispatch(tr);
+            view.focus();
+        } catch (e) {
+            Zotero.debug("[Weavero] note link err: " + e);
         }
     }
 
@@ -1250,91 +1232,23 @@ class _NoteEditorMixin {
         // interaction.
         if (!pluginPopup.edit) return;
 
-        const isEdit = !!pluginPopup.node;
+        const anchor = pluginPopup.node || null;
         const initUrl = pluginPopup.href || "";
-        let initText = "";
-        let anchor = null;
-
-        if (isEdit) {
-            anchor = pluginPopup.node;
-            initText = anchor.textContent || "";
-        } else {
+        let spot: WvLinkSpot | null = null;
+        if (anchor) spot = this._noteLinkSpot(ctx.view, anchor);
+        else {
             try {
                 const sel = ctx.view.state.selection;
-                if (!sel.empty) {
-                    initText = ctx.view.state.doc.textBetween(
-                        sel.from, sel.to);
-                }
-            } catch(e) {}
+                spot = wvLinkSpot(ctx.view.state.doc, sel.from, sel.to);
+            } catch (e) {}
         }
-
-        // Capture selection bounds for the create-from-selection
-        // path before cancelling — `cancel()` dispatches a no-op
-        // transaction that doesn't move the selection, but we
-        // capture defensively.
-        const savedFrom = !isEdit ? ctx.view.state.selection.from : null;
-        const savedTo   = !isEdit ? ctx.view.state.selection.to   : null;
 
         try { ctx.link.cancel(); } catch(e) {}
-        this._dbg("[Weavero] popup takeover: isEdit=" + isEdit
+        if (!spot) return;
+        this._dbg("[Weavero] popup takeover: isEdit=" + !!anchor
             + " initUrl=" + initUrl
-            + " initText=" + JSON.stringify(initText));
-
-        this._showLinkEditPanel(idoc,
-            isEdit ? anchor : null,
-            isEdit ? null : savedFrom,
-            isEdit ? null : savedTo,
-            initText, initUrl,
-            (newText, newUrl) => {
-                if (isEdit) {
-                    this._applyNoteLinkEdit(ctx, anchor,
-                        initText, initUrl, newText, newUrl);
-                } else {
-                    this._createNoteLinkFromSelection(ctx, idoc,
-                        savedFrom, savedTo,
-                        initText, newText, newUrl);
-                }
-            });
-    }
-
-    /** Create a new link from the editor's current selection, used
-     *  by the Ctrl-K / toolbar take-over flow when the user invokes
-     *  the link popup with text selected (no existing link mark).
-     *
-     *  Same cross-realm pattern as `_applyNoteLinkEdit`:
-     *  `Cu.cloneInto` the attrs, then `tr.replaceWith` an unmarked
-     *  text node + `tr.addMark` over the new range — avoids the
-     *  marks-array Xray slice() block. */
-    _createNoteLinkFromSelection(ctx, idoc, fromPos, toPos,
-            oldText, newText, newUrl) {
-        const trimmedUrl = (newUrl || "").trim();
-        if (!trimmedUrl) return;
-        if (!newText) return;
-        if (typeof fromPos !== "number" || typeof toPos !== "number") return;
-        const view = ctx.view;
-        try {
-            const schema = view.state.schema;
-            const iwin = idoc && idoc.defaultView;
-            const rawAttrs = { href: trimmedUrl, title: null };
-            const attrs = (iwin && Components && Components.utils
-                && Components.utils.cloneInto)
-                ? wvCloneFor(rawAttrs, iwin)
-                : rawAttrs;
-            const linkMark = schema.marks.link.create(attrs);
-            const tr = view.state.tr;
-            if (newText !== oldText) {
-                const textNode = schema.text(newText);
-                tr.replaceWith(fromPos, toPos, textNode);
-                tr.addMark(fromPos, fromPos + newText.length, linkMark);
-            } else {
-                tr.addMark(fromPos, toPos, linkMark);
-            }
-            view.dispatch(tr);
-            this._dbg("[Weavero] create-link: text="
-                + JSON.stringify(newText) + " href=" + trimmedUrl);
-        } catch (e) {
-            Zotero.debug("[Weavero] create-link err: " + e);
-        }
+            + " initText=" + JSON.stringify(spot.text));
+        this._showLinkEditPanel(idoc, anchor, spot, initUrl);
     }
 
     /** Build and open the Edit Link popup. Implemented as an HTML
@@ -1356,11 +1270,12 @@ class _NoteEditorMixin {
      *  Position source:
      *  - If `anchor` is given (existing-link edit), position from
      *    `anchor.getBoundingClientRect()` + iwin scroll offset.
-     *  - Else if `fromPos` is a number (selection-based new link),
-     *    position from `view.coordsAtPos(fromPos)`.
-     *  Calls `onApply(newText, newUrl)` when the user confirms. */
-    _showLinkEditPanel(idoc, anchor, fromPos, toPos,
-            initText, initUrl, onApply) {
+     *  - Else (a new link on a selection) from
+     *    `view.coordsAtPos(spot.from)`.
+     *  Text that is more than plain text of one paragraph is shown and cannot
+     *  be typed in: the field would write bare characters over the citation,
+     *  the image or the second paragraph (review 2026-12-23). */
+    _showLinkEditPanel(idoc, anchor, spot: WvLinkSpot, initUrl: string) {
         if (!idoc) return;
         const win = Zotero.getMainWindow();
         if (!win) return;
@@ -1410,6 +1325,10 @@ class _NoteEditorMixin {
                 +   "border-color:#4a9eff;"
                 +   "box-shadow:0 0 0 2px rgba(74,158,255,0.25);"
                 + "}"
+                + ".wv-link-edit-overlay .row input[readonly]{"
+                +   "background:#f0f0f0;color:#595959;"
+                +   "border-color:rgba(0,0,0,0.12);cursor:default;"
+                + "}"
                 + ".wv-link-edit-overlay .buttons{"
                 +   "display:flex;justify-content:flex-end;"
                 +   "gap:8px;margin-top:6px;"
@@ -1438,6 +1357,10 @@ class _NoteEditorMixin {
                 +     "background:#1e1e1e;color:#fff;"
                 +     "border-color:rgba(255,255,255,0.30);"
                 +   "}"
+                +   ".wv-link-edit-overlay .row input[readonly]{"
+                +     "background:#333333;color:#b8b8b8;"
+                +     "border-color:rgba(255,255,255,0.12);"
+                +   "}"
                 +   ".wv-link-edit-overlay button{"
                 +     "background:#3a3a3a;"
                 +     "border-color:rgba(255,255,255,0.30);"
@@ -1464,7 +1387,11 @@ class _NoteEditorMixin {
             return { row, input };
         };
 
-        const textRow = makeRow(wvStr("weavero-note-link-edit-text"), initText);
+        const textRow = makeRow(wvStr("weavero-note-link-edit-text"), spot.text);
+        if (!spot.plain) {
+            textRow.input.readOnly = true;
+            textRow.row.title = textRow.input.title = wvStr("weavero-note-link-edit-text-locked");
+        }
         const urlRow  = makeRow(wvStr("weavero-note-link-edit-url"),  initUrl);
         overlay.appendChild(textRow.row);
         overlay.appendChild(urlRow.row);
@@ -1500,10 +1427,10 @@ class _NoteEditorMixin {
             let linkRect = null;
             if (anchor) {
                 linkRect = anchor.getBoundingClientRect();
-            } else if (typeof fromPos === "number") {
+            } else {
                 const ctx = this._getNoteEditorLinkPlugin(idoc);
                 if (ctx) {
-                    const c = ctx.view.coordsAtPos(fromPos);
+                    const c = ctx.view.coordsAtPos(spot.from);
                     if (c) {
                         linkRect = {
                             left: c.left, right: c.right,
@@ -1585,12 +1512,10 @@ class _NoteEditorMixin {
         });
         applyBtn.addEventListener("click", (e) => {
             e.preventDefault();
-            const t = textRow.input.value;
+            const t = spot.plain ? textRow.input.value : null;
             const u = urlRow.input.value;
             close();
-            try { onApply(t, u); } catch(err) {
-                Zotero.debug("[Weavero] link-edit onApply err: " + err);
-            }
+            this._applyNoteLinkPanel(idoc, spot, t, u);
         });
 
         const keyHandler = (e) => {
@@ -2018,6 +1943,8 @@ class _NoteEditorMixin {
                         if (!idoc) continue;
                         const s = idoc.getElementById("weavero-note-editor-styles");
                         if (s) s.remove();
+                        // The link panel left open, and its style.
+                        for (const el of idoc.querySelectorAll(".wv-link-edit-overlay, #wv-link-edit-style")) el.remove();
                         // The injected ProseMirror plugin stays in the editor (an
                         // uninstall is a reconfigure, the t.destroy risk): switch
                         // its decorations off, as the Editor toggle does. Left on

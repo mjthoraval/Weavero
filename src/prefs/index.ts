@@ -1073,7 +1073,7 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         interface NdPlugin {
             _wvNdStats(): Promise<{ pairs: number; waiting: number }>;
             _wvNdExportDoc(): Promise<unknown>;
-            _wvNdImportDoc(d: unknown): Promise<{ added: number; already: number; waiting: number; libsMissing: number }>;
+            _wvNdImportDoc(d: unknown): Promise<{ added: number; already: number; waiting: number; libsMissing: number; unsaved: string }>;
         }
         interface NdPicker {
             init(w: unknown, title: string, mode: number): void;
@@ -1139,10 +1139,10 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             let parsed: unknown = null;
             try { parsed = JSON.parse(await IOUtils.readUTF8(path)); }
             catch (e) { say(str("weavero-pref-nondup-import-failed")); return; }
-            let r: { added: number; already: number; waiting: number; libsMissing: number };
+            let r: { added: number; already: number; waiting: number; libsMissing: number; unsaved: string };
             try { r = await p._wvNdImportDoc(parsed); }
             catch (e) { say(str("weavero-pref-nondup-import-failed")); return; }
-            say(str("weavero-pref-nondup-imported", { added: r.added, already: r.already, waiting: r.waiting, missing: r.libsMissing }));
+            say(r.unsaved || str("weavero-pref-nondup-imported", { added: r.added, already: r.already, waiting: r.waiting, missing: r.libsMissing }));
             await refresh();
         });
         refresh().catch((e: unknown) => dbg("nondup count err: " + errText(e)));

@@ -93,6 +93,7 @@ export interface WvPinHooks {
 /** The plugin, as this module calls it. */
 interface WvPinHost extends WvPinHooks {
     _bmDoc?: { bookmarks: WvPinNode[] } | null;
+    _bmReadOnly?: boolean;
     _bmInit(): Promise<unknown>;
     _bmPersist(): Promise<unknown>;
     _bmPersistSilent(): Promise<unknown>;
@@ -272,7 +273,8 @@ class _LeftPinsMixin {
             try {
                 if (Zotero.Prefs.get(LP_SEEDED) === true) return false;
                 await this._bmInit();
-                if (!this._bmDoc || Zotero.Prefs.get(LP_SEEDED) === true) return false;
+                // A read-only store writes nothing: marked now, the profile would never get its defaults.
+                if (!this._bmDoc || this._bmReadOnly || Zotero.Prefs.get(LP_SEEDED) === true) return false;
                 const have = new Set(this._bmFlatten().filter(b => b && b.jump).map(b => b.jump));
                 const f = this._wvTbPinFolder(true);
                 if (!f || !f.children) return false;

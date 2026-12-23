@@ -725,6 +725,8 @@ weavero-nondup-menu =
 weavero-nondup-menu-remove-mark =
     .label = Rimuovi segno
 weavero-nondup-notice-title = Non duplicati
+weavero-unsaved-read = Weavero non ha potuto leggere questo elenco all’avvio di Zotero, quindi le modifiche fatte ora non vengono salvate. Il file è intatto. Riavviare Zotero per riprovare.
+weavero-unsaved-write = Weavero non ha potuto salvare questa modifica: non è stato possibile scrivere il file. La modifica resta valida fino alla chiusura di Zotero.
 weavero-nondup-marked =
     { $count ->
         [one] { $count } elemento segnato come non duplicato.
@@ -2544,6 +2546,8 @@ weavero-bm-edit-title-caption = Titolo
 weavero-bm-edit-default-title = Titolo predefinito:
 weavero-bm-edit-reset-default = Ripristina il predefinito
 weavero-bm-add-link-title = Aggiungi un link ai segnalibri
+weavero-bm-unsaved = Weavero non è riuscito a leggere i tuoi segnalibri all’avvio di Zotero, quindi le modifiche fatte ora non vengono salvate. Il file è intatto. Riavvia Zotero per riprovare.
+weavero-outline-unsaved = Weavero non è riuscito a leggere i tuoi indici all’avvio di Zotero, quindi le modifiche fatte ora non vengono salvate. Il file è intatto. Riavvia Zotero per riprovare.
 
 # ---- Bookmarks, the reader's Bookmarks pane (reader-panels.ts) ----
 weavero-bm-scope = { $scope ->
@@ -3001,6 +3005,7 @@ weavero-outline-note-no-pin-rm = Non si possono mettere puntine in Modalità let
 weavero-outline-note-anchor-pdf-only = Gli ancoraggi di pagina sono solo per i PDF.
 weavero-outline-note-pin-gone = La destinazione di questa puntina non è più nel documento — la pagina è stata resa in modo diverso. Trascina una nuova puntina per ancorarla di nuovo.
 weavero-outline-note-entry-gone = La destinazione di questa voce non è più nel documento.
+weavero-outline-note-outline-changed = L’indice è appena cambiato: nulla è stato modificato.
 weavero-outline-note-rm-not-found = Impossibile trovare questa voce nel testo della Modalità lettura.
 weavero-outline-note-rm-not-ready = La vista della Modalità lettura non è pronta.
 weavero-outline-note-rm-unmapped = Impossibile ricondurre quella selezione al documento.
@@ -3337,6 +3342,7 @@ weavero-related-different-libraries = Non puoi correlare elementi di biblioteche
 # ---- Notes: note tabs in reader windows, link editor (reader.ts, note-editor.ts) ----
 weavero-note-tab-fallback-title = Nota
 weavero-note-link-edit-text = Testo
+weavero-note-link-edit-text-locked = Il testo resta com’è: contiene più del testo semplice di un solo paragrafo (per esempio una citazione, un’immagine o un passo citato).
 weavero-note-link-edit-url = URL
 weavero-note-link-edit-apply = Applica
 

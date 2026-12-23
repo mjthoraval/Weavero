@@ -236,6 +236,36 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
         assert.equal(row, 0, "no saved search carries a folder's name");
     });
 
+    // safe141 (2026-12-23): a file held by another program at the start was taken for no folders, and the next edit
+    // wrote that over it.
+    it("a file that could not be read is never written over", async () => {
+        await wv._wvSfPersist();
+        const before = await IOUtils.readUTF8(wv._wvSfPath());
+        assert.include(before, P + "Beta", "fixture: folders in the file");
+        const doc = wv._wvSfDoc, loading = wv._wvSfLoading, F = /** @type {any} */ (Zotero.File), orig = F.getContentsAsync;
+        F.getContentsAsync = async function (p, ...rest) {
+            if (String(p) === String(wv._wvSfPath())) throw new Error("EBUSY (the spec holds the file)");
+            return orig.call(this, p, ...rest);
+        };
+        try {
+            wv._wvSfLoading = null;
+            await wv._wvSfLoad();
+        }
+        finally { F.getContentsAsync = orig; }
+        try {
+            wv._wvSfNewFolder(L, P + "Later", null);
+            await wv._wvSfPersist();
+            assert.equal(await IOUtils.readUTF8(wv._wvSfPath()), before, "the file as it was");
+        }
+        finally {
+            wv._wvSfReadOnly = false;
+            wv._wvSfDoc = doc;
+            wv._wvSfLoading = loading;
+            await wv._wvSfPersist();
+            wv._wvSfRefreshAll();
+        }
+    });
+
     it("teardown draws the tree flat and leaves no layer; wiring again brings the folders back", async () => {
         wv._wvSfTeardown();
         await settle(() => !rowsOf().some(x => x.kind === "folder"), "flat");

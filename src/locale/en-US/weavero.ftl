@@ -868,6 +868,9 @@ weavero-nondup-menu =
 weavero-nondup-menu-remove-mark =
     .label = Remove Mark
 weavero-nondup-notice-title = Not Duplicates
+# A change that did not reach its file (lib/unsaved.ts): under the title of the list it was made in.
+weavero-unsaved-read = Weavero could not read this list when Zotero started, so changes made now are not saved. The file is untouched. Restart Zotero to try again.
+weavero-unsaved-write = Weavero could not save this change: its file could not be written. The change lasts until you close Zotero.
 weavero-nondup-marked =
     { $count ->
         [1] Marked 1 item as not duplicates.
@@ -3541,6 +3544,9 @@ weavero-bm-edit-default-title = Default title:
 weavero-bm-edit-reset-default = Reset to default
 # The same editor opened to add a link (a web, app or zotero:// URL).
 weavero-bm-add-link-title = Add Link Bookmark
+# The file could not be read at start (bookmarks.json, outlines.json): shown at the first edit.
+weavero-bm-unsaved = Weavero could not read your bookmarks when Zotero started, so changes made now are not saved. The file is untouched. Restart Zotero to try again.
+weavero-outline-unsaved = Weavero could not read your outlines when Zotero started, so changes made now are not saved. The file is untouched. Restart Zotero to try again.
 
 # ---- Bookmarks, the reader's Bookmarks pane (reader-panels.ts) ----
 
@@ -4235,6 +4241,7 @@ weavero-outline-note-no-pin-rm = Pins can’t be placed in Reading Mode.
 weavero-outline-note-anchor-pdf-only = Page anchors are for PDFs only.
 weavero-outline-note-pin-gone = This pin's target is no longer in the document — the page rendered differently. Drag a new pin to re-anchor it.
 weavero-outline-note-entry-gone = This entry's target is no longer in the document.
+weavero-outline-note-outline-changed = The outline has just changed — nothing was edited.
 weavero-outline-note-rm-not-found = Couldn’t locate this entry in the Reading Mode text.
 weavero-outline-note-rm-not-ready = Reading Mode view not ready.
 weavero-outline-note-rm-unmapped = Couldn’t map that selection back to the document.
@@ -4679,6 +4686,7 @@ weavero-note-tab-fallback-title = Note
 # the link's text, the label of the field holding its address, and the button
 # that applies the change.
 weavero-note-link-edit-text = Text
+weavero-note-link-edit-text-locked = The text stays as it is: it holds more than the plain text of one paragraph (a citation, an image or a quote, for example).
 weavero-note-link-edit-url = URL
 weavero-note-link-edit-apply = Apply
 

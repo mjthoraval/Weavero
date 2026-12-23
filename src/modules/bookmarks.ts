@@ -41,7 +41,8 @@ import { wvOnRealHover } from "../lib/hover";
 import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
-import { wvStoreWrite, wvStoreRead } from "../lib/store";
+import { wvStoreWrite, wvStoreRead, wvStoreRetry } from "../lib/store";
+import { wvPrErrText } from "../lib/prefs-reset";
 import { wvTimeout } from "../lib/timers";
 import { wvMenuItem, wvMenuImage, wvItemIconURL, wvAttIconFix } from "../lib/menu";
 import { wvMainWins, wvOpenLibraryView, wvViewEls } from "../lib/windows";
@@ -614,7 +615,7 @@ class _BookmarksMixin {
     }
 
     _bmNormalize(doc: any) {
-        if (!doc || typeof doc !== "object" || !Array.isArray(doc.bookmarks)) {
+        if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
             return { version: 2, bookmarks: [] };
         }
         const fix = (nodes: any[]): any[] => {
@@ -635,7 +636,38 @@ class _BookmarksMixin {
         // an unlisted field would be silently dropped on the next persist.
         const readerBmSort = (doc.readerBmSort && typeof doc.readerBmSort === "object")
             ? doc.readerBmSort : {};
-        return { version: doc.version || 2, bookmarks: fix(doc.bookmarks), readerBookmarks, readerBmSort };
+        return { version: doc.version || 2, bookmarks: fix(Array.isArray(doc.bookmarks) ? doc.bookmarks : []), readerBookmarks, readerBmSort };
+    }
+
+    /** Copy a store aside before anything is written over it: a file that reads
+     *  and parses but has no usable list (edited by hand, another tool). Same
+     *  name as a corrupt one's, `<file>.corrupt-<time>`, never over an earlier
+     *  copy. False when no copy could be made: the store then runs read-only. */
+    async _bmSetAside(path: string): Promise<boolean> {
+        let copy = "";
+        try {
+            await wvStoreRetry("copy aside", path, () => {
+                copy = path + ".corrupt-" + Date.now();
+                return IOUtils.copy(path, copy, { noOverwrite: true });
+            });
+            Zotero.debug("[Weavero] " + path + " has no usable list: copied to " + copy + ", what it holds is kept");
+            return true;
+        }
+        catch (e) {
+            Zotero.debug("[Weavero] " + path + " has no usable list and could not be copied aside (kept; READ-ONLY this session): " + wvPrErrText(e));
+            return false;
+        }
+    }
+
+    /** A user's edit that a read-only store does not write: said once per store
+     *  and session, until clicked. Only a debug line said it before, and the
+     *  edit was gone at the next start (r3-bookmarks 5). */
+    _wvUnsavedNotice(store: "bm" | "ol") {
+        const told: Set<string> = this._wvUnsavedTold || (this._wvUnsavedTold = new Set());
+        if (told.has(store)) return;
+        const box: unknown = this._wvToast("", [wvStr(store === "bm" ? "weavero-bm-unsaved" : "weavero-outline-unsaved")],
+            { id: "wv-" + store + "-unsaved-toast" });
+        if (box) told.add(store);
     }
 
     // ---- Reader (in-document) bookmarks -----------------------------------
@@ -716,8 +748,15 @@ class _BookmarksMixin {
             const r = await wvStoreRead(this._wvOutlineFilePath());
             if (r.status === "io-error") this._wvOutlineReadOnly = true;
             const j = r.doc;
-            if (r.status === "ok" && j && typeof j === "object" && j.outlines && typeof j.outlines === "object") {
-                root = { producer: "weavero", schemaVersion: j.schemaVersion || 1, outlines: j.outlines };
+            const usable = !!(j && j.outlines && typeof j.outlines === "object" && !Array.isArray(j.outlines));
+            // Readable, but no outlines in it: the file is copied aside before a write replaces it.
+            let odd = false;
+            if (r.status === "ok" && !usable) {
+                odd = await this._bmSetAside(this._wvOutlineFilePath());
+                if (!odd) this._wvOutlineReadOnly = true;
+            }
+            if (r.status === "ok" && j && typeof j === "object" && !Array.isArray(j)) {
+                root = { producer: "weavero", schemaVersion: j.schemaVersion || 1, outlines: usable ? j.outlines : {} };
                 // Per-document DISPLAY settings (issue #42: page numbers)
                 // ride in the same file under their own key, so a view
                 // preference never creates a curated doc and survives
@@ -727,6 +766,8 @@ class _BookmarksMixin {
             if (!root) root = { producer: "weavero", schemaVersion: 1, outlines: {} };
             this._wvOutlineRoot = root;
             try { await this._wvOutlineMigrateFromBookmarks(); } catch (_) {}
+            // Its copy is made: write the usable form, or each start would make another copy.
+            if (odd) { try { this._wvOutlinePersistSilent(); } catch (_) {} }
             // What the first user write diffs against (undo choke point).
             this._wvOlUndoBaseline();
             return this._wvOutlineRoot;
@@ -763,7 +804,11 @@ class _BookmarksMixin {
     _wvOutlinePersist() {
         if (!this._wvOutlineRoot) return Promise.resolve();
         this._wvOlUndoCapture();
-        if (this._wvOutlineReadOnly) { Zotero.debug("[Weavero] outlines persist skipped: store is read-only (unreadable at load)"); return Promise.resolve(); }
+        if (this._wvOutlineReadOnly) {
+            Zotero.debug("[Weavero] outlines persist skipped: store is read-only (unreadable at load)");
+            if (!this._wvOlUndoSilent) this._wvUnsavedNotice("ol");
+            return Promise.resolve();
+        }
         this._wvOutlineWriteChain = wvStoreWrite(this._wvOutlineFilePath(), this._wvOutlineRoot);
         return this._wvOutlineWriteChain;
     }
@@ -2102,6 +2147,7 @@ class _BookmarksMixin {
             // (lib/store.ts answers the three cases; a document that parses
             // but does not normalize is treated as corrupt the same way.)
             const r = await wvStoreRead(path);
+            let odd = false;
             if (r.status === "missing") {
                 this._bmDoc = { version: 2, bookmarks: [] };
             }
@@ -2115,6 +2161,12 @@ class _BookmarksMixin {
                 this._bmDoc = { version: 2, bookmarks: [] };
             }
             else {
+                // Readable, but no list of bookmarks in it: taken as empty, the next write
+                // replaced it, the document bookmarks it did hold included (r3-bookmarks 6).
+                if (!r.doc || !Array.isArray(r.doc.bookmarks)) {
+                    odd = await this._bmSetAside(path);
+                    if (!odd) this._bmReadOnly = true;
+                }
                 try {
                     this._bmDoc = this._bmNormalize(r.doc);
                 } catch (e) {
@@ -2133,6 +2185,10 @@ class _BookmarksMixin {
             }
             try { this._bmStampItemKinds(); } catch (e) {
                 Zotero.debug("[Weavero] _bmStampItemKinds err: " + e);
+            }
+            // The usable form of an odd file lands on disk now, or each start would copy it again.
+            if (odd && !this._bmReadOnly) {
+                try { this._bmPersistSilent(); } catch (_) {}
             }
             // The loaded (migrated) state is what the first user write is
             // diffed against for undo.
@@ -2791,7 +2847,11 @@ class _BookmarksMixin {
         if (!this._bmDoc) return Promise.resolve();
         // The file could not be read at load: never overwrite it with the
         // empty stand-in (see _bmInit).
-        if (this._bmReadOnly) { Zotero.debug("[Weavero] bookmarks persist skipped: store is read-only (unreadable at load)"); return Promise.resolve(); }
+        if (this._bmReadOnly) {
+            Zotero.debug("[Weavero] bookmarks persist skipped: store is read-only (unreadable at load)");
+            if (!this._wvBmUndoSilent) this._wvUnsavedNotice("bm");
+            return Promise.resolve();
+        }
         this._bmAttBmSet = null;   // bookmark set changed → drop the "has bookmarks" cache
         // Undo: every user write lands here -- record the step before the
         // file is written (silent writes update the baseline only).
@@ -3491,7 +3551,11 @@ class _BookmarksMixin {
                     if (entry.type === "url" && newUrl != null && newUrl !== String(entry.url || "")) {
                         try { await strategy.setUrl(newUrl); } catch (_) {}
                     }
-                    if (newComment != null) {
+                    // Against the comment as SHOWN, not as it is now: an untouched
+                    // field must not put an old comment back over one that came
+                    // meanwhile by a sync or an edit in the reader (r3-bookmarks 4).
+                    // A textarea gives its line ends back as "\n".
+                    if (newComment != null && newComment !== curComment.replace(/\r\n?/g, "\n")) {
                         if (ann) {
                             let cur = ""; try { cur = String(ann.annotationComment || ""); } catch (_) {}
                             if (newComment !== cur) {

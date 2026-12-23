@@ -83,4 +83,75 @@ describe("Weavero — per-document annotation sort + manual order", () => {
             assert.deepEqual(wv._wvAnnOrderGet(1, "SPECNOOP"), []);
         });
     });
+
+    // A filter or a search takes the hidden cards out of the sidebar
+    // (reader annotations-view.js renders `!_hidden` only; the reader funnel
+    // takes the annotations out of the reader). Their manual places were lost
+    // at the next move, all of them ending after the visible ones (study of
+    // 2026-12-23, finding 1; same code in 1.3.10; red on 1.4.0-dev.172).
+    describe("with some annotations hidden by a filter", () => {
+        const sidebar = (keys) => {
+            const doc = Zotero.getMainWindow().document.implementation.createHTMLDocument("wv-ann-hidden");
+            const list = doc.createElement("div");
+            list.id = "annotationsView";
+            for (const k of keys) {
+                const card = doc.createElement("div");
+                card.className = "annotation";
+                card.setAttribute("data-sidebar-annotation-id", k);
+                list.appendChild(card);
+            }
+            doc.body.appendChild(list);
+            return doc;
+        };
+        // Document order A..E; date added runs the other way.
+        const ANNS = ["A", "B", "C", "D", "E"].map((key, i) => ({
+            key, annotationSortIndex: "0000" + i + "|000000|00000",
+            dateAdded: "2026-01-0" + (9 - i) + " 10:00:00", dateModified: "2026-01-0" + (i + 1) + " 10:00:00",
+        }));
+        const withAnns = async (key, fn) => {
+            const orig = wv._wvReaderAtt;
+            wv._wvReaderAtt = () => ({ libraryID: 1, itemKey: key, att: { getAnnotations: () => ANNS.slice() } });
+            try { return await fn(stubReaderFor(key)); }
+            finally { wv._wvReaderAtt = orig; }
+        };
+
+        it("a move keeps the hidden ones where they were put", async () => {
+            await withAnns("SPECHID1", async (rd) => {
+                await wv._wvAnnOrderWrite(1, "SPECHID1", { mode: "manual", dir: "asc", keys: ["D", "B", "A", "E", "C"] });
+                await wv._wvAnnManualMove(rd, sidebar(["D", "A", "C"]), "C", "A", true);
+                assert.deepEqual(wv._wvAnnOrderGet(1, "SPECHID1"), ["D", "B", "C", "A", "E"]);
+            });
+        });
+
+        it("the first move, from document order: the hidden ones keep their document place", async () => {
+            await withAnns("SPECHID2", async (rd) => {
+                await wv._wvAnnManualMove(rd, sidebar(["A", "C", "E"]), "E", "A", true);
+                assert.deepEqual(wv._wvAnnOrderGet(1, "SPECHID2"), ["E", "A", "B", "C", "D"]);
+            });
+        });
+
+        it("the first move, from a date order: they keep their place in that order", async () => {
+            await withAnns("SPECHID3", async (rd) => {
+                await wv._wvAnnOrderWrite(1, "SPECHID3", { mode: "dateAdded", dir: "asc", keys: [] });
+                await wv._wvAnnManualMove(rd, sidebar(["E", "C", "A"]), "A", "E", true);
+                assert.deepEqual(wv._wvAnnOrderGet(1, "SPECHID3"), ["A", "E", "D", "C", "B"]);
+            });
+        });
+
+        it("picking Manual with a filter on captures every annotation, not the visible ones only", async () => {
+            await withAnns("SPECHID4", async (rd) => {
+                await wv._wvAnnOrderWrite(1, "SPECHID4", { mode: "dateAdded", dir: "asc", keys: [] });
+                rd._iframeWindow = { document: sidebar(["E", "C"]) };
+                wv._wvAnnSetSort("manual", undefined, rd);
+                assert.deepEqual(wv._wvAnnOrderGet(1, "SPECHID4"), ["E", "D", "C", "B", "A"]);
+            });
+        });
+
+        it("a visible card that is no Zotero annotation (the PDF's own) keeps its place too", async () => {
+            await withAnns("SPECHID5", async (rd) => {
+                await wv._wvAnnManualMove(rd, sidebar(["A", "PDF1", "C"]), "C", "A", true);
+                assert.deepEqual(wv._wvAnnOrderGet(1, "SPECHID5"), ["C", "A", "PDF1", "B", "D", "E"]);
+            });
+        });
+    });
 });

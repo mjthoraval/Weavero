@@ -25,12 +25,13 @@
 
 import { BOOKMARK_PATH, BOOKMARK_PATH_14, wvRibbonSvg, URL_GLOBE_SVG, URL_EXTERNAL_SVG, WV_FUNNEL_DATA_URI, WV_FUNNEL_PATH, WV_FUNNEL_STEM_COLOR, WV_JUMP_MARK_MS, wvJumpMarkSig } from "./constants";
 import { wvLinkGlyphMarkup, wvLinkGlyphEl, WV_LINK_MENU_ICON } from "../lib/link-glyph";
+import { wvBmForDocument, wvBmForLibrary, wvBmSplitFolder, type WvBmNode } from "../lib/bm-transfer";
 import { wvOnRealHover } from "../lib/hover";
 import { wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvBoolAttrOn, wvReaderMenuEvent, wvWithin, wvIsTextEntry, wvHtmlEl } from "../lib/dom";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance, wvZoteroAccelShiftCommand } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
-import { wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvMenuItem, wvMenuItemByLabel, wvMenuImage, wvItemIconURL } from "../lib/menu";
 import { wvInjectStyle, wvRemoveStyle, wvFilterTileRules, wvDataColor, wvSetIconFill } from "../lib/style";
 import { wvListen, wvUnlisten, wvListenKeys } from "../lib/listen";
@@ -41,12 +42,33 @@ import { wvSvgEl } from "../lib/svg";
 import { wvLinkClassRules } from "../lib/links";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import { wvSdtModule, wvSdtOpen, wvSdtVersionOk } from "../lib/sdt";
-import { wvOutlineFromSdt, WvOlSdt } from "../lib/outline-sdt";
+import { wvOutlineFromSdt, WvOlSdt, WvOlNode } from "../lib/outline-sdt";
 import { wvOutlineBuild, wvOlSameTree } from "../lib/outline-build";
 import { wvOlChangeCase, WvCaseFn } from "../lib/outline-case";
+import { wvOlFindEntry, WvOlRowEntry } from "../lib/outline-match";
+import { wvOrderWhole, wvOrderMove } from "../lib/order-keep";
 
 /** A row the outline entry menu acts on (a row's `_wvOl`). */
-interface WvOlMenuTarget { entry: { id?: string; title?: string } | null; index: number; curatedView: boolean }
+interface WvOlMenuTarget { entry: ({ id?: string; title?: string } & WvOlRowEntry) | null; index: number; curatedView: boolean }
+/** An entry of the edited outline, by its document and id. */
+interface WvOlRef { att: { libraryID: number; itemKey: string }; id: string }
+/** The reader's own way of loading a PDF's outline (Zotero 11, pdf-view.js). */
+interface WvOlOwnLoader { _documentData?: { setOutlineActive?: (on: boolean) => void }; _updateOutlineData?: () => void }
+/** A document's own outline, as a reader keeps it. */
+interface WvOlKept { source: string; tree: WvOlNode[] }
+/** What the first edit of an outline reads from its reader. */
+interface WvOlReader {
+    _type?: string;
+    _iframeWindow?: { document: Document } | null;
+    _internalReader?: { _state?: { outline?: unknown }; _primaryView?: WvOlOwnLoader } | null;
+    _wvOutlineCache?: WvOlKept | null;
+    _wvOutlineViewSource?: string | null;
+    _wvOutlineExpanded?: Set<string>;
+}
+/** The fields of an annotation item the sidebar's sort reads. */
+interface WvAnnRow { key: string; annotationSortIndex?: string; dateAdded?: string; dateModified?: string }
+/** A reader's attachment, as _wvReaderAtt gives it. */
+interface WvAnnAtt { libraryID: number; itemKey: string; att?: { getAnnotations?: () => WvAnnRow[] } | null }
 /** One child of a reader-panel submenu (`_wvCtxSub`). */
 interface WvCtxSubChild { label: string; icon?: string; disabled?: boolean; fn: () => void }
 
@@ -2285,6 +2307,10 @@ class _ReaderPanelsMixin {
             // default (position asc, dates desc).
             const att = reader ? this._wvReaderAtt(reader) : null;
             if (!att) return;   // per-document: nothing to set without one
+            if (!this._wvAnnOrderDoc) {
+                void this._wvAnnOrderReady().then(() => { if (this._wvAnnOrderDoc) this._wvAnnSetSort(field, dir, reader); });
+                return;
+            }
             const cur = this._wvAnnSort(reader);
             const d = dir || (cur.field === field ? cur.dir
                 : (field === "position" ? "asc" : "desc"));
@@ -2297,6 +2323,7 @@ class _ReaderPanelsMixin {
                     const idoc = reader._iframeWindow && reader._iframeWindow.document;
                     keys = [...idoc.querySelectorAll("#annotationsView .annotation[data-sidebar-annotation-id]")]
                         .map((c: any) => c.getAttribute("data-sidebar-annotation-id")).filter(Boolean);
+                    if (keys.length) keys = this._wvAnnWholeOrder(reader, att, keys);   // those a filter hides too
                 } catch (_) {}
             }
             this._wvAnnOrderWrite(att.libraryID, att.itemKey, { mode: field, dir: d, keys }).catch(() => {});
@@ -2396,6 +2423,63 @@ class _ReaderPanelsMixin {
         } catch (e) { return false; }
     }
 
+    /** The rank of each annotation key for the sort `cur`, lowest first; a key
+     *  without one goes last, then by sortIndex (the render wrapper's rule). */
+    _wvAnnRanks(att: WvAnnAtt | null, cur: { field: string; dir: string }, anns: WvAnnRow[]): Record<string, number> {
+        const rank: Record<string, number> = {};
+        if (cur.field === "manual") {
+            // Stored per-attachment key order; unranked (new)
+            // annotations fall to the end via the Infinity default,
+            // same rule as the date modes.
+            const order: string[] = (att && att.libraryID != null && att.itemKey)
+                ? this._wvAnnOrderGet(att.libraryID, att.itemKey) : [];
+            for (let i = 0; i < order.length; i++) rank[order[i]] = i;
+        }
+        else if (cur.field === "position") {
+            if (cur.dir !== "desc") return rank;   // document order: sortIndex alone
+            // position|desc: reverse document order. annotationSortIndex
+            // is the same string the reader's own sort keys on.
+            const sorted = anns.slice().sort((a, b) => {
+                const x = String(a.annotationSortIndex || "");
+                const y = String(b.annotationSortIndex || "");
+                return x < y ? -1 : x > y ? 1 : 0;
+            });
+            for (let i = 0; i < sorted.length; i++) rank[sorted[i].key] = -i;
+        } else {
+            for (const a of anns) {
+                try {
+                    const d = cur.field === "dateAdded" ? a.dateAdded : a.dateModified;
+                    const dt = Zotero.Date.sqlToDate(d || "", true) as Date | false;
+                    if (!dt) continue;   // sqlToDate returns false on a bad string
+                    const t = dt.getTime();
+                    rank[a.key] = cur.dir === "asc" ? t : -t;
+                } catch (e) {}
+            }
+        }
+        return rank;
+    }
+
+    /** Every annotation's key in the order the sidebar gives them, `visible`
+     *  being the cards it shows: those a filter or a search hides are in it, at
+     *  their own place. An order made from the cards alone put every hidden one
+     *  last (study 2026-12-23, finding 1). Guard: test/ann-manual-order.spec.js. */
+    _wvAnnWholeOrder(reader: object, att: WvAnnAtt, visible: string[]): string[] {
+        const cur = this._wvAnnSort(reader);
+        const anns: WvAnnRow[] = att.att && typeof att.att.getAnnotations === "function" ? att.att.getAnnotations().slice() : [];
+        const rank = this._wvAnnRanks(att, cur, anns);
+        const of = (k: string) => (rank[k] == null ? Infinity : rank[k]);
+        anns.sort((a, b) => {
+            const x = of(a.key), y = of(b.key);
+            if (x !== y) return x < y ? -1 : 1;
+            const p = String(a.annotationSortIndex || ""), q = String(b.annotationSortIndex || "");
+            return p < q ? -1 : p > q ? 1 : 0;
+        });
+        // A stored order also ranks keys that are no Zotero annotation (the
+        // PDF's own): they keep their place, hidden or not.
+        const stored = cur.field === "manual" ? this._wvAnnOrderGet(att.libraryID, att.itemKey) : [];
+        return wvOrderWhole([...stored, ...anns.map((a) => String(a.key))], visible);
+    }
+
     /** Compute and push the rank map for the current mode, then re-render. */
     _wvAnnPushRanks(reader: any) {
         try {
@@ -2414,38 +2498,9 @@ class _ReaderPanelsMixin {
             } else {
                 const att = this._wvReaderAtt(reader);
                 const attItem: any = att && att.att;
-                const rank: any = {};
-                const anns: any[] = (attItem && typeof attItem.getAnnotations === "function")
-                    ? attItem.getAnnotations() : [];
-                if (cur.field === "manual") {
-                    // Stored per-attachment key order; unranked (new)
-                    // annotations fall to the end via the Infinity default,
-                    // same rule as the date modes.
-                    this._wvAnnOrderEnsureLoaded(reader);
-                    const order: string[] = (att && att.libraryID != null && att.itemKey)
-                        ? this._wvAnnOrderGet(att.libraryID, att.itemKey) : [];
-                    for (let i = 0; i < order.length; i++) rank[order[i]] = i;
-                }
-                else if (cur.field === "position") {
-                    // position|desc: reverse document order. annotationSortIndex
-                    // is the same string the reader's own sort keys on.
-                    const sorted = anns.slice().sort((a, b) => {
-                        const x = String(a.annotationSortIndex || "");
-                        const y = String(b.annotationSortIndex || "");
-                        return x < y ? -1 : x > y ? 1 : 0;
-                    });
-                    for (let i = 0; i < sorted.length; i++) rank[sorted[i].key] = -i;
-                } else {
-                    for (const a of anns) {
-                        try {
-                            const d = cur.field === "dateAdded" ? a.dateAdded : a.dateModified;
-                            const dt: any = Zotero.Date.sqlToDate(d, true);
-                            if (!dt) continue;   // sqlToDate returns false on a bad string
-                            const t = dt.getTime();
-                            rank[a.key] = cur.dir === "asc" ? t : -t;
-                        } catch (e) {}
-                    }
-                }
+                if (cur.field === "manual") this._wvAnnOrderEnsureLoaded(reader);
+                const rank = this._wvAnnRanks(att, cur, attItem && typeof attItem.getAnnotations === "function"
+                    ? attItem.getAnnotations() : []);
                 iw.__wvAnnRank = wvCloneFor(rank, reader._iframeWindow);
             }
             // RENDER ONLY ON CHANGE. This runs on every ensure pass, and the
@@ -2531,10 +2586,7 @@ class _ReaderPanelsMixin {
         try {
             const att = reader ? this._wvReaderAtt(reader) : null;
             if (!att) return;
-            // The load is async and REPLACES the store when it lands: a write
-            // made before it would be lost (spec, 2026-10-05).
-            this._wvAnnOrderEnsureLoaded(reader);
-            for (let i = 0; i < 60 && !this._wvAnnOrderDoc; i++) await Zotero.Promise.delay(50);
+            await this._wvAnnOrderReady();
             const def: any = this._wvAnnDatesDefault();
             const e = this._wvAnnOrderEntry(att.libraryID, att.itemKey);
             const dates: any = Object.assign({}, (e && e.dates) || {});
@@ -2707,7 +2759,7 @@ class _ReaderPanelsMixin {
     _wvAnnOrderEnsureLoaded(this: any, reader?: any) {
         if (this._wvAnnOrderDoc || this._wvAnnOrderLoading) return;
         this._wvAnnOrderLoading = true;
-        (async () => {
+        this._wvAnnOrderLoadP = (async () => {
             let doc: any = { version: 1, orders: {} };
             // lib/store.ts: missing = empty store; corrupt = moved aside;
             // unreadable = kept, and no write may replace it this session.
@@ -2742,6 +2794,16 @@ class _ReaderPanelsMixin {
                 } catch (_) {}
             }
         })();
+    }
+
+    /** Settled once the file has been read. What changes it waits for this: the
+     *  startup holds every store while it copies them after an update (up to
+     *  20 s), and an edit made meanwhile into an empty document was then written
+     *  over every other document's order, sort, filter and dates (safe141).
+     *  Guard: test/ann-order-early.spec.js. */
+    _wvAnnOrderReady(): Promise<void> {
+        this._wvAnnOrderEnsureLoaded();
+        return this._wvAnnOrderDoc ? Promise.resolve() : this._wvAnnOrderLoadP || Promise.resolve();
     }
 
     /** The stored per-document pane filter, in TODAY's shape (the canon
@@ -2813,7 +2875,8 @@ class _ReaderPanelsMixin {
 
     async _wvAnnOrderWrite(this: any, libraryID: number, itemKey: string, entry: any) {
         try {
-            if (!this._wvAnnOrderDoc) this._wvAnnOrderDoc = { version: 1, orders: {} };
+            if (!this._wvAnnOrderDoc) await this._wvAnnOrderReady();
+            if (!this._wvAnnOrderDoc) return;
             const prev = this._wvAnnOrderDoc.orders[libraryID + ":" + itemKey];
             const next: any = {
                 mode: entry.mode || "position",
@@ -2935,23 +2998,27 @@ class _ReaderPanelsMixin {
         (idoc as any).__wvAnnDragWired = WIRE_V;
     }
 
-    /** Apply one manual move. The base order is the CURRENT VISIBLE order
-     *  (auto-switch capture: what you see is what you had, plus the move),
-     *  then the pref flips to manual if it wasn't there already. */
+    /** Apply one manual move. The base order is the CURRENT order (auto-switch
+     *  capture: what you see is what you had, plus the move), the cards a filter
+     *  hides included, then the document flips to manual if it wasn't already. */
     async _wvAnnManualMove(this: any, reader: any, idoc: any, dragKey: string, targetKey: string, before: boolean) {
         try {
             if (!dragKey || !targetKey || dragKey === targetKey) return;
             const att = this._wvReaderAtt(reader);
             if (!att || att.libraryID == null || !att.itemKey) return;
+            // Not read yet: the list shows the page's order, not the one stored. That one comes back, and the move is not made.
+            if (!this._wvAnnOrderDoc) {
+                await this._wvAnnOrderReady();
+                const e = this._wvAnnOrderDoc ? this._wvAnnOrderEntry(att.libraryID, att.itemKey) : null;
+                if (!this._wvAnnOrderDoc || (e && e.keys && e.keys.length)) { this._wvAnnSortEnsure(reader, idoc); return; }
+            }
             const visible: string[] = [];
             for (const card of idoc.querySelectorAll("#annotationsView .annotation[data-sidebar-annotation-id]")) {
                 const k = card.getAttribute("data-sidebar-annotation-id");
                 if (k) visible.push(k);
             }
             if (!visible.includes(dragKey) || !visible.includes(targetKey)) return;
-            const arr = visible.filter(k => k !== dragKey);
-            const ti = arr.indexOf(targetKey);
-            arr.splice(before ? ti : ti + 1, 0, dragKey);
+            const arr = wvOrderMove(this._wvAnnWholeOrder(reader, att, visible), dragKey, targetKey, before);
             await this._wvAnnOrderWrite(att.libraryID, att.itemKey,
                 { mode: "manual", dir: "asc", keys: arr });
             // Per-document: refresh this reader (the ensure sweep covers any
@@ -6052,6 +6119,7 @@ class _ReaderPanelsMixin {
                         if (!indices.length) indices = [i];
                     }
                     reader._wvOutlineDragSrc = indices;
+                    reader._wvOutlineDragEntries = indices.map((ix) => entries[ix]);
                     row.classList.add("wv-outline-dragging");
                     if (indices.length > 1) {
                         for (const r of [...container.querySelectorAll(".wv-outline-row.wv-outline-selected")]) {
@@ -6217,7 +6285,7 @@ class _ReaderPanelsMixin {
                 p._wvOutlineHideDropInd(idoc);
                 reader._wvOutlineDragSrc = null;
                 const ok = Array.isArray(src) ? src.length > 0 : Number.isInteger(src);
-                if (ok && t && t.index >= 0) p._wvOutlineReorder(reader, idoc, src, t.index, t.orient, di);
+                if (ok && t && t.index >= 0) p._wvOutlineReorder(reader, idoc, src, t.index, t.orient, di, reader._wvOutlineDragEntries);
             }, true);
             list.addEventListener("dragleave", (e: any) => {
                 // Only hide when the pointer actually leaves the list bounds.
@@ -6227,9 +6295,10 @@ class _ReaderPanelsMixin {
     }
 
     /** Move a dragged entry's SUBTREE to a new position + indent, in the curated
-     *  store. Curates first if needed (indices map: the store is built in the same
-     *  flatten order the rows were rendered from). Persists + re-renders. */
-    async _wvOutlineReorder(reader: any, idoc: any, srcIndices: any, targetIndex: number, orient: number, desiredIndent?: number | null) {
+     *  store. Curates first if needed; the rows dragged (`srcEntries`, as they
+     *  were when the drag began) and aimed at are then found in the copy by what
+     *  they say, as in _wvOutlineResolveItems. Persists + re-renders. */
+    async _wvOutlineReorder(reader: any, idoc: any, srcIndices: any, targetIndex: number, orient: number, desiredIndent?: number | null, srcEntries?: WvOlRowEntry[]) {
         try {
             const att = this._wvReaderAtt(reader);
             if (!att) return;
@@ -6240,9 +6309,20 @@ class _ReaderPanelsMixin {
                     && this._wvOutlineHasCurated(att.libraryID, att.itemKey)) return;
             // Ensure a curated store (a fresh outline reorders its own copy).
             if (!this._wvOutlineHasCurated(att.libraryID, att.itemKey)) {
-                const cache = reader._wvOutlineCache;
-                await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey,
-                    (cache && cache.source) || "extracted", (cache && cache.tree) || []);
+                const src = await this._wvOutlineForCopy(reader);
+                if (this._wvOutlineHasCurated(att.libraryID, att.itemKey)) return;   // made during the read
+                if (!src) { this._wvOutlineNoteNotDone(reader, "loading"); return; }
+                const flat = this._wvOutlineFlattenTree(src.tree);
+                const rows: Array<{ _wvOl?: WvOlMenuTarget }> = idoc ? [...idoc.querySelectorAll(".wv-outline-row")] : [];
+                const find = (i: number, was?: WvOlRowEntry) => {
+                    const row = was ? null : rows.map((r) => r._wvOl).find((o) => !!o && o.index === i);
+                    return wvOlFindEntry(flat, was || (row ? row.entry : flat[i]), i);
+                };
+                const from: number[] = (Array.isArray(srcIndices) ? srcIndices : [srcIndices]);
+                srcIndices = from.map((i, k) => find(i, srcEntries && srcEntries[k]));
+                targetIndex = find(targetIndex);
+                if (targetIndex < 0 || srcIndices.includes(-1)) { this._wvOutlineNoteNotDone(reader, "changed"); return; }
+                await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey, src.source || "extracted", src.tree);
                 reader._wvOutlineViewSource = null;
             }
             const d = this._wvOutlineDoc(att.libraryID, att.itemKey);
@@ -6635,42 +6715,105 @@ class _ReaderPanelsMixin {
         } catch (_) { return false; }
     }
 
-    /** Resolve an outline entry to a curated entry id, performing copy-on-first-
-     *  edit if the outline isn't curated yet. For the original view this curates
-     *  the whole tree and maps by flatten index; it also expands the target's
-     *  ancestors so the resolved row is visible for an inline rename. Returns
+    /** The document's own outline, as the first edit copies it: the kept one, or
+     *  read now when none is kept (never read yet, or dropped by a render that is
+     *  reading it again). null: a PDF whose outline cannot be read yet -- never
+     *  an empty tree then, which a copy would store as an empty outline that
+     *  hides the document's own, across restarts (study 2026-12-23, findings 5
+     *  and 6). A document read and without an outline gives an empty tree.
+     *  Guard: test/outline-edit-race.spec.js. */
+    async _wvOutlineForCopy(reader: WvOlReader): Promise<WvOlKept | null> {
+        const kept = reader._wvOutlineCache;
+        if (kept && kept.tree) return kept;
+        let got: WvOlKept | null = await this._wvReaderFetchOutline(reader);
+        const isPdf = (reader._type || "pdf") === "pdf";
+        // A PDF gives none while pdf.js is still loading it, and on Zotero 11
+        // until its outline is asked for: 8 s at most for both.
+        const until = Date.now() + 8000;
+        while (!(got && got.tree) && isPdf && reader._iframeWindow && Date.now() < until) {
+            if (!await this._wvOutlineWakeOwn(reader, until)) await wvSleep(100);
+            got = await this._wvReaderFetchOutline(reader);
+        }
+        if (got && got.tree) { reader._wvOutlineCache = got; return got; }
+        return isPdf ? null : { source: "extracted", tree: [] };
+    }
+
+    /** Zotero 11 resolves a PDF's outline only while its Outline view is open
+     *  (reader pdf-view.js _updateOutlineData -> pdf-document-data.mjs
+     *  setOutlineActive), so before that `state.outline` stays null. Ask for it
+     *  as that view does, wait for the answer (until `until`), then put the switch
+     *  back to what the sidebar says. True when there is an outline to read. */
+    async _wvOutlineWakeOwn(reader: WvOlReader, until: number): Promise<boolean> {
+        const ir = reader._internalReader;
+        const view: WvOlOwnLoader | null = (ir && ir._primaryView) || null;
+        const data = view && view._documentData;
+        const there = () => !!(ir && ir._state && ir._state.outline);
+        if (there()) return true;
+        if (!view || !data || typeof data.setOutlineActive !== "function") return false;
+        try {
+            data.setOutlineActive(true);
+            while (!there() && Date.now() < until) await wvSleep(50);
+        } catch (e) { Zotero.debug("[Weavero] outline: the reader's own could not be asked for: " + String(e as Error)); }
+        finally { try { if (view._updateOutlineData) view._updateOutlineData(); } catch (_) {} }
+        return there();
+    }
+
+    /** Why an edit of the outline did nothing: a line in the panel. */
+    _wvOutlineNoteNotDone(reader: WvOlReader, why: "loading" | "changed") {
+        const idoc = reader && reader._iframeWindow && reader._iframeWindow.document;
+        this._wvReaderPanelNote(idoc, why === "loading" ? wvStr("weavero-outline-empty", { state: "extracting" })
+            : wvStr("weavero-outline-note-outline-changed"));
+    }
+
+    /** One row's entry in the edited outline (see _wvOutlineResolveItems):
      *  `{ att, id }` or null. */
     async _wvOutlineResolveId(reader: any, entry: any, index: number, curatedView: boolean): Promise<any> {
+        return (await this._wvOutlineResolveItems(reader, [{ entry, index, curatedView }]))[0];
+    }
+
+    /** The rows an edit acts on, as entries of the edited outline, in the rows'
+     *  order (null: no such entry). Rows of the document's own outline: it is
+     *  copied here, once for all of them (copy-on-first-edit), and each is found
+     *  in the copy by what it says, not by its index alone -- the panel may have
+     *  drawn it from an outline read again since, or from another one (a menu
+     *  left open while the structure data came in). None of them there: nothing
+     *  is copied, and a note says so. Expands the ancestors, so a row is visible
+     *  for an inline rename.
+     *  Once a copy EXISTS it has its own history -- renames, deletes, reorders,
+     *  added entries -- and the original view is a read-only reference: null.
+     *  (Found 2026-07-21: Del in the Embedded view deleted a random Weavero
+     *  entry through the index.) So several rows go through ONE call: a call per
+     *  row made the copy at the first and refused the others (study 2026-12-23,
+     *  findings 3 and 4). Guard: test/outline-edit-race.spec.js. */
+    async _wvOutlineResolveItems(reader: WvOlReader, items: WvOlMenuTarget[]): Promise<Array<WvOlRef | null>> {
         const att = this._wvReaderAtt(reader);
-        if (!att) return null;
-        if (curatedView && entry && entry.id) return { att, id: entry.id };
-        // Index-mapping into the curated entries is ONLY valid when the curation
-        // is created right here, from this very view (copy-on-first-edit: the
-        // snapshot flattens in render order, so row index == entry index). If a
-        // curated store ALREADY exists, it has its own history -- renames,
-        // deletes, reorders, added entries -- and the original view's row index
-        // points at an unrelated entry. Editing from the original view is then
-        // refused (it's a read-only reference); switch to the Weavero source to
-        // edit. (Found 2026-07-21: Del in the Embedded view deleted a random
-        // Weavero entry through exactly this index mismatch.)
-        if (!curatedView && this._wvOutlineHasCurated(att.libraryID, att.itemKey)) return null;
-        const cache = reader._wvOutlineCache;
-        const source = (cache && cache.source) || "extracted";
-        const tree = (cache && cache.tree) || [];
-        await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey, source, tree);
+        const out: Array<WvOlRef | null> = items.map((it) => (att && it.curatedView && it.entry && it.entry.id
+            ? { att, id: it.entry.id } : null));
+        if (!att || !items.some((it) => !it.curatedView)) return out;
+        if (this._wvOutlineHasCurated(att.libraryID, att.itemKey)) return out;
+        const src = await this._wvOutlineForCopy(reader);
+        // A copy made by another edit during the read: the rule above.
+        if (this._wvOutlineHasCurated(att.libraryID, att.itemKey)) return out;
+        if (!src) { this._wvOutlineNoteNotDone(reader, "loading"); return out; }
+        const flat = this._wvOutlineFlattenTree(src.tree);
+        const at = items.map((it) => (it.curatedView ? -1 : wvOlFindEntry(flat, it.entry, it.index)));
+        if (!at.some((i) => i >= 0)) { this._wvOutlineNoteNotDone(reader, "changed"); return out; }
+        await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey, src.source || "extracted", src.tree);
         reader._wvOutlineViewSource = null;
         const d = this._wvOutlineDoc(att.libraryID, att.itemKey);
         const ce = (d && d.entries) || [];
-        const target = Number.isInteger(index) ? ce[index] : null;
-        if (!target) return null;
-        // Expand ancestors so the target row renders (for inline rename).
         const expandedSet: Set<string> = reader._wvOutlineExpanded || (reader._wvOutlineExpanded = new Set());
-        let lvl = Math.max(0, target.indentLevel || 0);
-        for (let j = index - 1; j >= 0 && lvl > 0; j--) {
-            const jl = Math.max(0, ce[j].indentLevel || 0);
-            if (jl < lvl) { expandedSet.add(String(ce[j].id)); lvl = jl; }
-        }
-        return { att, id: target.id };
+        at.forEach((index, n) => {
+            const target = index >= 0 ? ce[index] : null;
+            if (!target) return;
+            out[n] = { att, id: target.id };
+            let lvl = Math.max(0, target.indentLevel || 0);
+            for (let j = index - 1; j >= 0 && lvl > 0; j--) {
+                const jl = Math.max(0, ce[j].indentLevel || 0);
+                if (jl < lvl) { expandedSet.add(String(ce[j].id)); lvl = jl; }
+            }
+        });
+        return out;
     }
 
     /** Begin an inline rename (double-click / menu). Resolves the entry
@@ -7055,10 +7198,9 @@ class _ReaderPanelsMixin {
     }
 
     /** Delete several outline rows in one action. Resolves EVERY row to a
-     *  curated id FIRST (one copy-on-first-edit if needed; in that snapshot,
-     *  row index == entry index, so resolving all before deleting anything is
-     *  what keeps the index mapping valid), then deletes by id -- ids are
-     *  stable under the mutations, indices are not. */
+     *  curated id FIRST, in one call (_wvOutlineResolveItems: one copy for all
+     *  of them), then deletes by id -- ids are stable under the mutations,
+     *  indices are not. */
     async _wvOutlineDeleteSelected(reader: any, idoc: any, items: any[]) {
         try {
             // Capture the FIRST deleted row's rendered position BEFORE the
@@ -7074,8 +7216,7 @@ class _ReaderPanelsMixin {
             } catch (_) {}
             let att: any = null;
             const ids: string[] = [];
-            for (const it of items) {
-                const ref = await this._wvOutlineResolveId(reader, it.entry, it.index, it.curatedView);
+            for (const ref of await this._wvOutlineResolveItems(reader, items)) {
                 if (ref && ref.id != null && !ids.includes(ref.id)) { att = ref.att; ids.push(ref.id); }
             }
             if (!att || !ids.length) return;
@@ -8313,6 +8454,10 @@ class _ReaderPanelsMixin {
     /** A converted annotation keeps its place in a manual order, which
      *  ann-order.json stores by key. */
     _wvAnnOrderRekey(att: any, oldKey: string, newKey: string) {
+        if (!this._wvAnnOrderDoc) {
+            void this._wvAnnOrderReady().then(() => { if (this._wvAnnOrderDoc) this._wvAnnOrderRekey(att, oldKey, newKey); });
+            return;
+        }
         const e = this._wvAnnOrderEntry(att.libraryID, att.key);
         if (!e || e.keys.indexOf(oldKey) < 0) return;
         const keys = e.keys.map((k: string) => (k === oldKey ? newKey : k));
@@ -10721,12 +10866,9 @@ class _ReaderPanelsMixin {
             if (!att) return null;
             await this._wvOutlineInit();
             if (!this._wvOutlineHasCurated(att.libraryID, att.itemKey)) {
-                let cache = reader._wvOutlineCache;
-                if (!cache || !cache.tree) {
-                    try { cache = await this._wvReaderFetchOutline(reader); reader._wvOutlineCache = cache; } catch (_) {}
-                }
-                await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey,
-                    (cache && cache.source) || "extracted", (cache && cache.tree) || []);
+                const src = await this._wvOutlineForCopy(reader);
+                if (!src) { this._wvOutlineNoteNotDone(reader, "loading"); return null; }
+                await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey, src.source || "extracted", src.tree);
                 reader._wvOutlineViewSource = null;
             }
             const d = this._wvOutlineDoc(att.libraryID, att.itemKey);
@@ -11206,13 +11348,11 @@ class _ReaderPanelsMixin {
         try {
             const att = this._wvReaderAtt(reader);
             if (!att) return;
-            let cache = reader._wvOutlineCache;
-            if (!cache || !cache.tree) {
-                try { cache = await this._wvReaderFetchOutline(reader); reader._wvOutlineCache = cache; } catch (_) {}
-            }
+            // Nothing to read, even now: the user asked for an outline under "No
+            // outline for this document", so an empty one is what they get.
+            const src = (await this._wvOutlineForCopy(reader)) || { source: "extracted", tree: [] };
             // The user's own action, with no edit after it: a step of its own.
-            await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey,
-                (cache && cache.source) || "extracted", (cache && cache.tree) || [], { ownStep: true });
+            await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey, src.source || "extracted", src.tree, { ownStep: true });
             reader._wvOutlineViewSource = null;
             this._wvReaderRenderOutline(reader, idoc);
         } catch (e) { Zotero.debug("[Weavero] _wvOutlineCreateEmpty err: " + e); }
@@ -11236,14 +11376,11 @@ class _ReaderPanelsMixin {
             await this._wvOutlineInit();
             if (!this._wvOutlineHasCurated(att.libraryID, att.itemKey)) {
                 // The original tree may never have been fetched (Outline tab not
-                // yet opened this session) -- fetch it so curation snapshots the
-                // real outline, not an empty list.
-                let cache = reader._wvOutlineCache;
-                if (!cache || !cache.tree) {
-                    try { cache = await this._wvReaderFetchOutline(reader); reader._wvOutlineCache = cache; } catch (_) {}
-                }
-                await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey,
-                    (cache && cache.source) || "extracted", (cache && cache.tree) || []);
+                // yet opened this session): read here, so the copy is the real
+                // outline, not an empty list.
+                const src = await this._wvOutlineForCopy(reader);
+                if (!src) { this._wvOutlineNoteNotDone(reader, "loading"); return; }
+                await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey, src.source || "extracted", src.tree);
                 reader._wvOutlineViewSource = null;
             }
             const d = this._wvOutlineDoc(att.libraryID, att.itemKey);
@@ -12880,13 +13017,19 @@ class _ReaderPanelsMixin {
             const changed: string[] = [];
             // One undo step for the multi-selection.
             await this._wvUndoBatch(async () => {
-                for (const it of items) {
+                const fixes: string[] = [];
+                const todo = items.filter((it: any) => {
                     const t = String(it.entry.title || "");
                     const fixed = this._wvCleanTitleSpacing(t);
-                    if (!fixed || fixed === t) continue;
-                    const ref = await this._wvOutlineResolveId(reader, it.entry, it.index, it.curatedView);
+                    if (!fixed || fixed === t) return false;
+                    fixes.push(fixed);
+                    return true;
+                });
+                const refs = todo.length ? await this._wvOutlineResolveItems(reader, todo) : [];
+                for (let i = 0; i < refs.length; i++) {
+                    const ref = refs[i];
                     if (!ref) continue;
-                    await this._wvOutlineRenameEntry(ref.att.libraryID, ref.att.itemKey, ref.id, fixed);
+                    await this._wvOutlineRenameEntry(ref.att.libraryID, ref.att.itemKey, ref.id, fixes[i]);
                     changed.push(String(ref.id));
                     n++;
                 }
@@ -12952,33 +13095,27 @@ class _ReaderPanelsMixin {
      *  capital Roman numerals), written by the store's rename -- title only,
      *  so the page, region and children stay -- in ONE undo step. A title the
      *  change leaves equal is not written. From the original (not yet edited)
-     *  view, the first write makes Weavero's copy of the outline; the other
-     *  rows then map by index into that copy, which `_wvOutlineResolveId`
-     *  refuses once a copy exists. */
+     *  view, Weavero's copy of the outline is made first, once for all the
+     *  rows (_wvOutlineResolveItems). */
     async _wvOutlineChangeCase(reader: unknown, idoc: Document, targets: WvOlMenuTarget[], mode: "title" | "sentence") {
         try {
             const fn = this._wvOutlineCaseFn(mode);
             if (!fn) return;
             const changed: string[] = [];
             await this._wvUndoBatch(async () => {
-                let copiedHere = false;
-                for (const it of targets) {
+                const next: string[] = [];
+                const todo = targets.filter((it) => {
                     const t = String((it && it.entry && it.entry.title) || "");
-                    const next = wvOlChangeCase(t, fn);
-                    if (next === t) continue;
-                    let ref: { att: { libraryID: number; itemKey: string }; id: string } | null = null;
-                    if (!it.curatedView && copiedHere) {
-                        const att = this._wvReaderAtt(reader);
-                        const d = att && this._wvOutlineDoc(att.libraryID, att.itemKey);
-                        const ce = d && Array.isArray(d.entries) && Number.isInteger(it.index) ? d.entries[it.index] : null;
-                        if (att && ce) ref = { att, id: ce.id };
-                    }
-                    else {
-                        ref = await this._wvOutlineResolveId(reader, it.entry, it.index, it.curatedView);
-                        if (ref && !it.curatedView) copiedHere = true;
-                    }
+                    const n = wvOlChangeCase(t, fn);
+                    if (n === t) return false;
+                    next.push(n);
+                    return true;
+                });
+                const refs = todo.length ? await this._wvOutlineResolveItems(reader, todo) : [];
+                for (let i = 0; i < refs.length; i++) {
+                    const ref = refs[i];
                     if (!ref) continue;
-                    await this._wvOutlineRenameEntry(ref.att.libraryID, ref.att.itemKey, ref.id, next);
+                    await this._wvOutlineRenameEntry(ref.att.libraryID, ref.att.itemKey, ref.id, next[i]);
                     changed.push(String(ref.id));
                 }
             });
@@ -13003,8 +13140,7 @@ class _ReaderPanelsMixin {
                 }
             } catch (_) {}
             await this._wvUndoBatch(async () => {   // one undo step for the multi-selection
-                for (const it of items) {
-                    const ref = await this._wvOutlineResolveId(reader, it.entry, it.index, it.curatedView);
+                for (const ref of await this._wvOutlineResolveItems(reader, items)) {
                     if (ref) await this._wvOutlineSetSpacingOk(ref.att.libraryID, ref.att.itemKey, ref.id, true);
                 }
             });
@@ -13027,8 +13163,7 @@ class _ReaderPanelsMixin {
                 }
             } catch (_) {}
             await this._wvUndoBatch(async () => {   // one undo step for the multi-selection
-                for (const it of items) {
-                    const ref = await this._wvOutlineResolveId(reader, it.entry, it.index, it.curatedView);
+                for (const ref of await this._wvOutlineResolveItems(reader, items)) {
                     if (ref) await this._wvOutlineSetEntryKind(ref.att.libraryID, ref.att.itemKey, ref.id, kind);
                 }
             });
@@ -15929,6 +16064,11 @@ class _ReaderPanelsMixin {
             const att = this._wvReaderAtt(reader);
             if (!att || att.libraryID == null || !att.itemKey) return;
             const st = this._wvAnnPaneState(reader);
+            if (!this._wvAnnOrderDoc) {
+                await this._wvAnnOrderReady();
+                // The load forgot what was chosen before it: this is the choice.
+                this._wvAnnPaneWM.set(reader, st);
+            }
             const cur = this._wvAnnOrderEntry(att.libraryID, att.itemKey)
                 || { mode: "position", dir: undefined, keys: [] };
             const next: any = { mode: cur.mode, dir: cur.dir, keys: cur.keys };
@@ -16068,6 +16208,7 @@ class _ReaderPanelsMixin {
         try {
             const att = this._wvReaderAtt(reader);
             if (att && att.libraryID != null && att.itemKey) {
+                await this._wvAnnOrderReady();
                 const cur = this._wvAnnOrderEntry(att.libraryID, att.itemKey)
                     || { mode: "position", dir: undefined, keys: [] };
                 await this._wvAnnOrderWrite(att.libraryID, att.itemKey,
@@ -22130,12 +22271,9 @@ class _ReaderPanelsMixin {
             if (!att) return;
             await this._wvOutlineInit();
             if (!this._wvOutlineHasCurated(att.libraryID, att.itemKey)) {
-                let cache = reader._wvOutlineCache;
-                if (!cache || !cache.tree) {
-                    try { cache = await this._wvReaderFetchOutline(reader); reader._wvOutlineCache = cache; } catch (_) {}
-                }
-                await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey,
-                    (cache && cache.source) || "extracted", (cache && cache.tree) || []);
+                const src = await this._wvOutlineForCopy(reader);
+                if (!src) { this._wvOutlineNoteNotDone(reader, "loading"); return; }
+                await this._wvOutlineEnsureCurated(att.libraryID, att.itemKey, src.source || "extracted", src.tree);
                 reader._wvOutlineViewSource = null;
             }
             const newIds: string[] = [];
@@ -22417,23 +22555,10 @@ class _ReaderPanelsMixin {
         await this._wvUndoBatch(async () => {
         {
             const fresh = this._wvBmCloneNodeFresh(rec);
-            // In-doc location types need a source ref so the library
-            // store knows which attachment to open. Stamp it if missing;
-            // if the entry already carries one (e.g. a text selection
-            // dragged from another doc), keep it as-is.
-            if ((fresh.type === "position" || fresh.type === "page"
-                    || fresh.type === "text") && !fresh.srcItemKey) {
-                fresh.srcLibraryID = src.libraryID;
-                fresh.srcItemKey = src.itemKey;
-            }
-            // For all OTHER types the src refs are noise — the library
-            // record stands on its own.
-            else if (fresh.type !== "position" && fresh.type !== "page"
-                    && fresh.type !== "text") {
-                delete fresh.srcLibraryID; delete fresh.srcItemKey;
-            }
-            // Strip section flag (folders use it for reader-store sectioning).
-            delete fresh._section;
+            // In-doc location types need a source ref so the library store
+            // knows which attachment to open -- inside a folder too, at any
+            // depth (r3-bookmarks 2: a moved folder's pages opened nothing).
+            wvBmForLibrary(fresh, { libraryID: src.libraryID, itemKey: src.itemKey });
             this._bmDoc.bookmarks.push(fresh);
             await this._bmPersist();
         }
@@ -22463,31 +22588,33 @@ class _ReaderPanelsMixin {
         if (!att || att.libraryID == null || !att.itemKey) return;
 
         const fresh = this._wvBmCloneNodeFresh(rec);
-        // `_bmReaderAdd` assigns its own id + created timestamp on the
-        // merged record, so strip the ones we just generated to let the
-        // store-side defaults win (avoids two random-id collisions).
-        delete fresh.id;
-        delete fresh.created;
-        // Round-trip clean-up: if this is an in-doc location bookmark
-        // (position/page/text) that points back at the SAME attachment
-        // we're dropping into, drop the src refs so the entry looks
-        // identical to a freshly-made local bookmark (and `_bmReaderEntrySection`
-        // files it under "This Document" rather than "Elsewhere").
-        if ((fresh.type === "position" || fresh.type === "page"
-                || fresh.type === "text")
-                && fresh.srcItemKey === att.itemKey
-                && fresh.srcLibraryID === att.libraryID) {
-            delete fresh.srcLibraryID;
-            delete fresh.srcItemKey;
-        }
+        // Round-trip clean-up: an in-doc location bookmark (position/page/text)
+        // that points back at the SAME attachment we're dropping into drops
+        // its src refs, so the entry looks identical to a freshly-made local
+        // bookmark (and `_bmReaderEntrySection` files it under "This Document"
+        // rather than "Elsewhere").
+        wvBmForDocument(fresh, { libraryID: att.libraryID, itemKey: att.itemKey });
+        // A folder goes where its bookmarks belong, and one that mixes both
+        // kinds becomes two of the same name: filed under "This Document"
+        // whole, the start-up section repair emptied it (r3-bookmarks 3).
+        const split = fresh.type === "folder"
+            ? wvBmSplitFolder<WvBmNode>(fresh,
+                leaf => (this._bmReaderEntrySection(att.libraryID, att.itemKey, leaf) === "local" ? "local" : "global"),
+                f => Object.assign({}, f, { id: "wv-" + Zotero.Utilities.randomString(8) }))
+            : { local: fresh, global: null };
 
         // A move writes two stores: ONE linked undo step (MJT 2026-10-01).
         const added = await this._wvUndoBatch(async () => {
+            const ids: string[] = [];
             try {
-                await this._bmReaderAdd(att.libraryID, att.itemKey, fresh,
-                    { allowDuplicate: false });
+                for (const part of [split.local, split.global]) {
+                    if (!part) continue;
+                    ids.push((await this._bmReaderAdd(att.libraryID, att.itemKey, part, { allowDuplicate: false })).id);
+                }
             } catch (e) {
                 Zotero.debug("[Weavero] lib→doc add err: " + e);
+                // All or nothing: the source is still whole, so no half stays.
+                for (const id of ids) { try { await this._bmReaderRemove(att.libraryID, att.itemKey, id); } catch (_) {} }
                 return false;
             }
             if (isMove) {

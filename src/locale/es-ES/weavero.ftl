@@ -573,6 +573,8 @@ weavero-nondup-menu =
 weavero-nondup-menu-remove-mark =
     .label = Quitar marca
 weavero-nondup-notice-title = No son duplicados
+weavero-unsaved-read = Weavero no pudo leer esta lista al iniciar Zotero, por lo que los cambios hechos ahora no se guardan. El archivo está intacto. Reinicie Zotero para volver a intentarlo.
+weavero-unsaved-write = Weavero no pudo guardar este cambio: no se pudo escribir su archivo. El cambio dura hasta que cierre Zotero.
 weavero-nondup-marked =
     { $count ->
         [one] { $count } elemento marcado como no duplicado.
@@ -2251,6 +2253,8 @@ weavero-bm-edit-title-caption = Título
 weavero-bm-edit-default-title = Título predeterminado:
 weavero-bm-edit-reset-default = Restablecer el predeterminado
 weavero-bm-add-link-title = Añadir marcador de enlace
+weavero-bm-unsaved = Weavero no pudo leer sus marcadores al iniciar Zotero, por lo que los cambios hechos ahora no se guardan. El archivo está intacto. Reinicie Zotero para volver a intentarlo.
+weavero-outline-unsaved = Weavero no pudo leer sus esquemas al iniciar Zotero, por lo que los cambios hechos ahora no se guardan. El archivo está intacto. Reinicie Zotero para volver a intentarlo.
 
 # ---- Bookmarks, the reader's Bookmarks pane (reader-panels.ts) ----
 weavero-bm-scope = { $scope ->
@@ -2743,6 +2747,7 @@ weavero-outline-note-no-pin-rm = No se pueden colocar chinchetas en el modo lect
 weavero-outline-note-anchor-pdf-only = Los anclajes de página solo son para PDF.
 weavero-outline-note-pin-gone = El destino de esta chincheta ya no está en el documento: la página se ha representado de otra forma. Arrastre una nueva chincheta para volver a anclarla.
 weavero-outline-note-entry-gone = El destino de esta entrada ya no está en el documento.
+weavero-outline-note-outline-changed = El esquema acaba de cambiar: no se ha editado nada.
 weavero-outline-note-rm-not-found = No se ha podido localizar esta entrada en el texto del modo lectura.
 weavero-outline-note-rm-not-ready = La vista del modo lectura no está lista.
 weavero-outline-note-rm-unmapped = No se ha podido trasladar esa selección al documento.
@@ -3095,6 +3100,7 @@ weavero-related-different-libraries = No se pueden relacionar elementos de bibli
 weavero-note-tab-fallback-title = Nota
 
 weavero-note-link-edit-text = Texto
+weavero-note-link-edit-text-locked = El texto se queda como está: contiene algo más que el texto sin formato de un párrafo (por ejemplo, una cita, una imagen o un pasaje citado).
 weavero-note-link-edit-url = URL
 weavero-note-link-edit-apply = Aplicar
 

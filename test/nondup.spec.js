@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT */
+/* global describe, it, before, after, assert, Zotero, wvT, IOUtils, PathUtils */
 
 // "Not Duplicates" in Duplicate Items (src/modules/nondup.ts, src/lib/nondup.ts; MJT
 // 2026-12-04, plan work/nondup-plan-2026-12-04.md in the maintainer's private layer).
@@ -561,6 +561,65 @@ describe("Weavero — Not Duplicates in Duplicate Items", function () {
         try { await wv._wvNdImportDoc({ format: "other" }); } catch (e) { threw = true; }
         assert.isTrue(threw, "a file of another format is refused");
         await clearMarks();
+    });
+
+    // Review r3 (2026-12-23), finding 3: a mark or an import that is not on disk said
+    // "Marked" / "Imported". FAILS before the fix: the notice says Marked.
+    /** Run `fn` while nondup.json cannot be written (a folder with a file in it holds its name). */
+    async function withWriteRefused(fn) {
+        const path = lib.wvStorePath("nondup.json"), aside = path + ".wvtest-aside";
+        await wv._wvNdSave();
+        const had = await IOUtils.exists(path);
+        if (had) await IOUtils.move(path, aside);
+        await IOUtils.makeDirectory(path);
+        await IOUtils.writeUTF8(PathUtils.join(path, "x"), "x");
+        try { await fn(); }
+        finally {
+            await IOUtils.remove(path, { recursive: true, ignoreAbsent: true });
+            if (had) await IOUtils.move(aside, path);
+        }
+    }
+    const notice = () => { const t = win.document.getElementById("wv-nd-toast"); return t ? String(t.textContent) : ""; };
+
+    it("a mark, its removal and an import that cannot be written say so, never \"Marked\" or \"Imported\"; the next change that is written says Marked again", async function () {
+        const A = await article(nonce + " unsaved"), B = await article(nonce + " unsaved"), C = await article(nonce + " unsaved");
+        await withWriteRefused(async () => {
+            assert.strictEqual(await wv._wvNdMarkItems(win, [A, B]), 2, "marked for this session");
+            assert.include(notice(), "could not save", "the notice says the mark is not saved: " + notice());
+            assert.notInclude(notice(), "Marked 2", "and does not say it is done");
+            win.document.getElementById("wv-nd-toast").remove();
+            assert.strictEqual(await wv._wvNdUnmarkItems(win, [A, B]), 1);
+            assert.include(notice(), "could not save", "Remove Mark says it too: " + notice());
+            const r = await wv._wvNdImportDoc({ format: "zoplicate-nonduplicates", version: 1, exportedAt: "", libraries: [
+                { libraryType: "user", groupID: null, libraryName: "", pairs: [{ key1: "ZZZZ0003", key2: "ZZZZ0004" }] },
+            ] });
+            assert.include(String(r.unsaved || ""), "could not save", "the import answers what Settings shows");
+        });
+        assert.strictEqual(await wv._wvNdMarkItems(win, [A, C]), 2);
+        assert.include(notice(), "Marked 2", "written: the usual notice: " + notice());
+        const onDisk = JSON.parse(await IOUtils.readUTF8(lib.wvStorePath("nondup.json")));
+        assert.isTrue(onDisk.libraries.u.pairs.some((p) => p.a === "ZZZZ0003"), "and that write holds the earlier change too");
+        await clearMarks();
+    });
+
+    it("marks that could not be read at start: a mark says it is not saved, the file is untouched", async function () {
+        const A = await article(nonce + " unread"), B = await article(nonce + " unread");
+        const path = lib.wvStorePath("nondup.json");
+        await wv._wvNdSave();
+        const before = await IOUtils.readUTF8(path);
+        const foreign = JSON.stringify({ format: "another-program" });
+        await IOUtils.writeUTF8(path, foreign);
+        try {
+            await wv._wvNdStoreForTest(true);
+            await wv._wvNdMarkItems(win, [A, B]);
+            assert.include(notice(), "could not read", "the notice: " + notice());
+            assert.strictEqual(await IOUtils.readUTF8(path), foreign, "the file is untouched");
+        }
+        finally {
+            await IOUtils.writeUTF8(path, before);
+            await wv._wvNdStoreForTest(true);
+            await clearMarks();
+        }
     });
 
     it("a union another plugin refuses under Weavero's layer adds nothing to the forest (review 2026-12-04)", function () {

@@ -325,6 +325,28 @@ describe("Weavero — backups of Weavero's own data", function () {
         finally { clearKeep(); }
     });
 
+    // safe141 (2026-12-23): the oldest daily chosen to be restored went with the next daily backup, and the restore
+    // failed at the next start.
+    it("retention: the backup staged for a restore stays until it is restored or cancelled", async function () {
+        await resetBackups();
+        await fixtures();
+        const day = 86400000, t0 = new Date(2030, 1, 1, 9).getTime();
+        const first = lib.wvBkFolderName(new Date(t0), "daily");
+        const names = async () => (await listOf("daily")).map((e) => e.name);
+        await wvT.withPref("weavero.backup.auto", true, async () => {
+            for (let i = 0; i < 7; i++) assert.isTrue((await wv._wvBkDailyCheck(t0 + i * day)).took, "daily " + i);
+            assert.isTrue((await wv._wvBkStageRestore(first, { data: true, settings: false })).ok, "staged");
+            try {
+                assert.isTrue((await wv._wvBkDailyCheck(t0 + 7 * day)).took, "the 8th");
+                assert.include(await names(), first, "the staged one stays");
+                assert.strictEqual((await names()).length, 8, "beside the seven kept");
+            }
+            finally { await wv._wvBkCancelPending(); }
+            await wv._wvBkPrune();
+            assert.notInclude(await names(), first, "cancelled: it goes as the others do");
+        });
+    });
+
     it("a damaged or unfinished backup is never offered and is removed; one being written is left alone", async function () {
         await resetBackups();
         await fixtures();
@@ -422,6 +444,39 @@ describe("Weavero — backups of Weavero's own data", function () {
         assert.strictEqual(st.lastBackup && st.lastBackup.name, up[0].name, "the last backup names the one kept");
     });
 
+    // Review r3 (2026-12-23), finding 7: the version was recorded before the copy, and nothing
+    // read the mark left by a copy cut short (Zotero closed or killed during it), so the update
+    // had no backup. FAILS before the fix: no update backup at the second start.
+    it("an update backup cut short by the end of Zotero is taken at the next start; a reload in the same run takes no second one", async function () {
+        await resetBackups();
+        await fixtures();
+        const V = wv._version;
+        const claim = async (at) => {
+            const s = await wv._wvBkStateRead();
+            s.lastVersion = V;
+            s.updateClaim = { from: "0.0.0-wvtest", to: V, at };
+            await wv._wvBkStateWrite(s);
+        };
+        await wvT.withPref("weavero.backup.auto", true, async () => {
+            // A claim of this run: its copy is still being made (or was, by the instance a reload replaced).
+            await claim(Date.now());
+            await (await boot(7)).done();
+            assert.strictEqual((await listOf("update")).length, 0, "a reload leaves the running copy alone");
+            // A claim older than this Zotero: whoever made it is gone.
+            await claim(Date.now() - 24 * 60 * 60 * 1000);
+            await (await boot(1)).done();
+            const up = await listOf("update");
+            assert.strictEqual(up.length, 1, "the update backup is taken now");
+            assert.strictEqual(up[0].fromVersion, "0.0.0-wvtest", "as the copy before the update");
+            assert.strictEqual(up[0].toVersion, V);
+            const st = await wv._wvBkStateRead();
+            assert.isUndefined(st.updateClaim, "the mark is gone");
+            assert.strictEqual(st.lastVersion, V);
+            await (await boot(1)).done();
+            assert.strictEqual((await listOf("update")).length, 1, "and not again");
+        });
+    });
+
     it("a staged restore is written at the next start before any store reads it, the current state backed up first; restoring that copy undoes it", async function () {
         await resetBackups();
         await fixtures();
@@ -479,6 +534,40 @@ describe("Weavero — backups of Weavero's own data", function () {
             assert.strictEqual(keepDaily(), 11, "settings untouched");
         }
         finally { clearKeep(); }
+    });
+
+    // safe141 (2026-12-23): the 20 s limit, reached while the files were being put back, opened the stores: they read
+    // the old files, and the next edit wrote those over the restored ones.
+    it("a staged restore that is putting the files back is waited for past the startup's limit", async function () {
+        this.timeout(60000);
+        await resetBackups();
+        await fixtures();
+        const b1 = await wv._wvBackupNow("manual", { quiet: true });
+        await write(FIX, JSON.stringify({ v: "C" }));
+        assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvBkPutData") ? wv._wvBkPutData : null, put = wv._wvBkPutData;
+        let go, started;
+        const hold = new Promise((r) => { go = r; }), atPut = new Promise((r) => { started = r; });
+        wv._wvBkPutData = async function (...a) { started(); await hold; return put.apply(this, a); };
+        /** @type {any[]} */
+        const reads = [];
+        try {
+            const b = await boot(1);
+            lib.wvStoreRead(at(FIX)).then((r) => { reads.push(r); });
+            await atPut;
+            await wvT.sleep(21000); // fixed-wait: past the startup's 20 s
+            assert.equal(reads.length, 0, "no store is read while the files are put back");
+            go();
+            await b.done();
+        }
+        finally {
+            go();
+            if (own) wv._wvBkPutData = own;
+            else delete wv._wvBkPutData;
+        }
+        await assertRestored(b1.name, "the restore");
+        assert.ok(await wvT.waitFor(() => reads.length > 0, 5000, 20), "then it is");
+        assert.deepEqual(reads[0].doc, { v: "A", list: [1, 2, 3] }, "with what was restored");
     });
 
     it("a store write queued during the startup restore lands after it, never under it", async function () {

@@ -554,6 +554,8 @@ weavero-nondup-menu =
 weavero-nondup-menu-remove-mark =
     .label = Retirer la marque
 weavero-nondup-notice-title = Pas des doublons
+weavero-unsaved-read = Weavero n’a pas pu lire cette liste au démarrage de Zotero : les modifications faites maintenant ne sont pas enregistrées. Le fichier est intact. Redémarrez Zotero pour réessayer.
+weavero-unsaved-write = Weavero n’a pas pu enregistrer cette modification : son fichier n’a pas pu être écrit. Elle est conservée jusqu’à la fermeture de Zotero.
 weavero-nondup-marked =
     { $count ->
         [one] { $count } document marqué comme pas un doublon.
@@ -2183,6 +2185,8 @@ weavero-bm-edit-title-caption = Titre
 weavero-bm-edit-default-title = Titre par défaut :
 weavero-bm-edit-reset-default = Rétablir la valeur par défaut
 weavero-bm-add-link-title = Ajouter un marque-page de lien
+weavero-bm-unsaved = Weavero n’a pas pu lire vos marque-pages au démarrage de Zotero : les modifications faites maintenant ne sont pas enregistrées. Le fichier est intact. Redémarrez Zotero pour réessayer.
+weavero-outline-unsaved = Weavero n’a pas pu lire vos tables des matières au démarrage de Zotero : les modifications faites maintenant ne sont pas enregistrées. Le fichier est intact. Redémarrez Zotero pour réessayer.
 
 # ---- Bookmarks, the reader's Bookmarks pane (reader-panels.ts) ----
 weavero-bm-scope = { $scope ->
@@ -2660,6 +2664,7 @@ weavero-outline-note-no-pin-rm = Impossible de placer des épingles en mode lect
 weavero-outline-note-anchor-pdf-only = Les ancres de page sont réservées aux PDF.
 weavero-outline-note-pin-gone = La cible de cette épingle n’est plus dans le document — la page s’est affichée différemment. Faites glisser une nouvelle épingle pour la réancrer.
 weavero-outline-note-entry-gone = La cible de cette entrée n’est plus dans le document.
+weavero-outline-note-outline-changed = La table des matières vient de changer — rien n’a été modifié.
 weavero-outline-note-rm-not-found = Impossible de trouver cette entrée dans le texte du mode lecture.
 weavero-outline-note-rm-not-ready = La vue du mode lecture n’est pas prête.
 weavero-outline-note-rm-unmapped = Impossible de faire correspondre cette sélection au document.
@@ -3037,6 +3042,7 @@ weavero-related-different-libraries = Vous ne pouvez pas associer des documents 
 # ---- Notes: note tabs in reader windows, link editor (reader.ts, note-editor.ts) ----
 weavero-note-tab-fallback-title = Note
 weavero-note-link-edit-text = Texte
+weavero-note-link-edit-text-locked = Le texte reste tel quel : il contient plus que le texte brut d’un seul paragraphe (par exemple une citation, une image ou un passage cité).
 weavero-note-link-edit-url = URL
 weavero-note-link-edit-apply = Appliquer
 

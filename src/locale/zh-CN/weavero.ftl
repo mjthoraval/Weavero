@@ -550,6 +550,8 @@ weavero-nondup-menu =
 weavero-nondup-menu-remove-mark =
     .label = 移除标记
 weavero-nondup-notice-title = 不是重复条目
+weavero-unsaved-read = Zotero 启动时 Weavero 无法读取此列表，因此现在所做的更改不会保存。文件未被改动。请重新启动 Zotero 再试。
+weavero-unsaved-write = Weavero 无法保存此更改：文件无法写入。此更改在关闭 Zotero 之前有效。
 weavero-nondup-marked = 已将 { $count } 个条目标记为不是重复条目。
 weavero-nondup-undo = 撤销
 weavero-nondup-pairs-marked = { $count } 对已标记为不是重复条目
@@ -2028,6 +2030,8 @@ weavero-bm-edit-title-caption = 标题
 weavero-bm-edit-default-title = 默认标题：
 weavero-bm-edit-reset-default = 重置为默认
 weavero-bm-add-link-title = 添加链接书签
+weavero-bm-unsaved = Zotero 启动时 Weavero 无法读取您的书签，因此现在所做的更改不会被保存。文件未被改动。请重新启动 Zotero 再试一次。
+weavero-outline-unsaved = Zotero 启动时 Weavero 无法读取您的大纲，因此现在所做的更改不会被保存。文件未被改动。请重新启动 Zotero 再试一次。
 
 # ---- Bookmarks, the reader's Bookmarks pane (reader-panels.ts) ----
 weavero-bm-scope = { $scope ->
@@ -2477,6 +2481,7 @@ weavero-outline-note-no-pin-rm = 在阅读模式中无法放置图钉。
 weavero-outline-note-anchor-pdf-only = 页面锚点仅适用于 PDF。
 weavero-outline-note-pin-gone = 此图钉的目标已不在文档中——页面的渲染方式不同了。拖动一个新图钉以重新定位。
 weavero-outline-note-entry-gone = 此大纲项的目标已不在文档中。
+weavero-outline-note-outline-changed = 大纲刚刚发生变化，未作任何编辑。
 weavero-outline-note-rm-not-found = 无法在阅读模式文本中找到此大纲项。
 weavero-outline-note-rm-not-ready = 阅读模式视图尚未就绪。
 weavero-outline-note-rm-unmapped = 无法将该选区映射回文档。
@@ -2778,6 +2783,7 @@ weavero-related-different-libraries = 您不能关联不同文库中的条目。
 # ---- Notes: note tabs in reader windows, link editor (reader.ts, note-editor.ts) ----
 weavero-note-tab-fallback-title = 笔记
 weavero-note-link-edit-text = 文本
+weavero-note-link-edit-text-locked = 文本保持不变：其中不只是一个段落的纯文本（例如含有引注、图片或引文）。
 weavero-note-link-edit-url = 网址
 weavero-note-link-edit-apply = 应用
 

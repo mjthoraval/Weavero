@@ -550,6 +550,8 @@ weavero-nondup-menu =
 weavero-nondup-menu-remove-mark =
     .label = Markierung entfernen
 weavero-nondup-notice-title = Keine Dubletten
+weavero-unsaved-read = Weavero konnte diese Liste beim Start von Zotero nicht lesen, daher werden jetzt vorgenommene Änderungen nicht gespeichert. Die Datei bleibt unverändert. Starten Sie Zotero neu, um es erneut zu versuchen.
+weavero-unsaved-write = Weavero konnte diese Änderung nicht speichern: Die Datei konnte nicht geschrieben werden. Die Änderung gilt, bis Sie Zotero schließen.
 weavero-nondup-marked =
     { $count ->
         [one] { $count } Eintrag als keine Dubletten markiert.
@@ -2133,6 +2135,8 @@ weavero-bm-edit-title-caption = Titel
 weavero-bm-edit-default-title = Standardtitel:
 weavero-bm-edit-reset-default = Auf Standard zurücksetzen
 weavero-bm-add-link-title = Link-Lesezeichen hinzufügen
+weavero-bm-unsaved = Weavero konnte Ihre Lesezeichen beim Start von Zotero nicht lesen. Änderungen werden deshalb jetzt nicht gespeichert. Die Datei ist unverändert. Starten Sie Zotero neu, um es noch einmal zu versuchen.
+weavero-outline-unsaved = Weavero konnte Ihre Gliederungen beim Start von Zotero nicht lesen. Änderungen werden deshalb jetzt nicht gespeichert. Die Datei ist unverändert. Starten Sie Zotero neu, um es noch einmal zu versuchen.
 
 # ---- Bookmarks, the reader's Bookmarks pane (reader-panels.ts) ----
 weavero-bm-scope = { $scope ->
@@ -2590,6 +2594,7 @@ weavero-outline-note-no-pin-rm = In der Leseansicht können keine Nadeln gesetzt
 weavero-outline-note-anchor-pdf-only = Seitenanker gibt es nur für PDFs.
 weavero-outline-note-pin-gone = Das Ziel dieser Nadel ist nicht mehr im Dokument – die Seite wurde anders dargestellt. Ziehen Sie eine neue Nadel, um es neu zu verankern.
 weavero-outline-note-entry-gone = Das Ziel dieses Eintrags ist nicht mehr im Dokument.
+weavero-outline-note-outline-changed = Die Gliederung hat sich gerade geändert – es wurde nichts bearbeitet.
 weavero-outline-note-rm-not-found = Dieser Eintrag wurde im Text der Leseansicht nicht gefunden.
 weavero-outline-note-rm-not-ready = Die Leseansicht ist noch nicht bereit.
 weavero-outline-note-rm-unmapped = Diese Auswahl konnte keiner Stelle im Dokument zugeordnet werden.
@@ -2926,6 +2931,7 @@ weavero-related-different-libraries = Einträge aus verschiedenen Bibliotheken k
 # ---- Notes: note tabs in reader windows, link editor (reader.ts, note-editor.ts) ----
 weavero-note-tab-fallback-title = Notiz
 weavero-note-link-edit-text = Text
+weavero-note-link-edit-text-locked = Der Text bleibt, wie er ist: Er enthält mehr als den reinen Text eines Absatzes (zum Beispiel eine Zitation, ein Bild oder ein Zitat).
 weavero-note-link-edit-url = URL
 weavero-note-link-edit-apply = Anwenden
 

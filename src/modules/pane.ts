@@ -5279,7 +5279,17 @@ class _PaneMixin {
             else if (allCols) { let keep = ""; [title, message, keep] = await l10nValues([{ id: "collections-delete-title", args: { count } }, { id: "collections-delete-message", args: { count } }, { id: "collections-delete-keep-items", args: { count } }]); message += "\n\n" + keep; }
             else [title, message] = await l10nValues([{ id: "collections-delete-search-title", args: { count } }, { id: "collections-delete-search-message", args: { count } }]);
             if (!(await w._wvHidMgrConfirm(title, message))) return;
-            await t.deleteSelection(deleteItems);   // Zotero's own, on this tree's selection
+            // Zotero's own deletion, on the rows the confirmation counted and no others. It takes
+            // the tree's whole selection, which can hold a row a filter keeps out of sight and is
+            // not the one confirmed once the tree reloaded under the open confirmation (a sync, a
+            // row hidden from the main window). Zotero 10 reads getSelectedRows(), 11 the second
+            // argument. One gone meanwhile is left out; none left, nothing happens.
+            const still = rows.filter((r) => {
+                const now = r.isSearch() ? Zotero.Searches.get(r.ref.id) : Zotero.Collections.get(r.ref.id);
+                return !!now && !now.deleted;
+            });
+            if (!still.length) return;
+            await t.deleteSelection.call(Object.create(t, { getSelectedRows: { value: () => still } }), deleteItems, still);
         };
         const exportCols = (cols: any[]) => {
             try {

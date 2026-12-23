@@ -40,7 +40,8 @@
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvMainWins, wvLibraryViews } from "../lib/windows";
-import { wvStorePath, wvStoreRead, wvStoreWrite } from "../lib/store";
+import { wvStorePath, wvStoreRead } from "../lib/store";
+import { WvUnsaved, wvStoreSave, wvUnsavedText } from "../lib/unsaved";
 import { wvStr } from "../lib/l10n";
 import { wvMenuItem } from "../lib/menu";
 import { wvWireOwnerRun } from "../lib/wire-owner";
@@ -93,7 +94,8 @@ interface WvNdHost {
     _wvWireTag(): string;
     _wvToast(title: string, messages: string[], opts: Record<string, unknown>): unknown;
     _wvNdStoreGet(): Promise<WvNdStore>;
-    _wvNdSave(): Promise<void>;
+    _wvNdSave(): Promise<WvUnsaved>;
+    _wvNdUnsavedNotice(win: WvNdWin | null, why: WvUnsaved, undo?: () => void): void;
     _wvNdApply(dup: WvNdDup, forest?: WvNdForest): Promise<void>;
     _wvNdResolve(libraryID: number, pairs: readonly WvNdPair[]): Promise<WvNdResolved>;
     _wvNdStarPairs(ids: number[]): Promise<Array<[number, number]>>;
@@ -130,6 +132,7 @@ const FILE = "nondup.json";
 const BTN_ID = "wv-nd-button";
 const INFO_ID = "wv-nd-info";
 const MENU_ID = "wv-itemmenu-nondup";
+const TOAST_ID = "wv-nd-toast";
 /** The button and the marks line below Zotero's "same item type" message (#87). */
 const MSG_BTN_ID = "wv-nd-msg-button";
 const MSG_INFO_ID = "wv-nd-msg-info";
@@ -139,6 +142,8 @@ let STORE: WvNdStore | null = null;
 let LOADING: Promise<WvNdStore> | null = null;
 /** The file exists but is not ours or did not read: never written over. */
 let READ_ONLY = false;
+/** The open notice saying a change is not saved: gone once a write succeeds. */
+let UNSAVED_BOX: HTMLElement | null = null;
 /** Each forest's joined pairs, as Zotero's pass made them (WeakMap: dies with the forest). */
 const RECORDED = new WeakMap<object, Array<[number, number]>>();
 /** While Weavero builds a forest of its own: its unions are not Zotero's. */
@@ -324,14 +329,28 @@ class _NonDupMixin {
         return LOADING;
     }
 
-    async _wvNdSave(this: WvNdHost): Promise<void> {
-        if (!STORE) return;
-        if (READ_ONLY) { Zotero.debug("[Weavero] nondup: store not written (the file on disk could not be read)"); return; }
-        await wvStoreWrite(wvStorePath(FILE), STORE);
+    /** The marks written; "" when they are on disk, else why not (lib/unsaved.ts). They hold
+     *  in memory either way, and the next write that succeeds carries them all. */
+    async _wvNdSave(this: WvNdHost): Promise<WvUnsaved> {
+        if (!STORE) return "";
+        const why = await wvStoreSave(wvStorePath(FILE), STORE, READ_ONLY);
+        if (!why && UNSAVED_BOX) { try { UNSAVED_BOX.remove(); } catch (e) {} UNSAVED_BOX = null; }
+        return why;
     }
 
-    /** For the spec and Settings: the store in memory (loaded). */
-    async _wvNdStoreForTest(this: WvNdHost): Promise<WvNdStore> {
+    /** The notice of a change that is not saved, until clicked (or undone): in place of
+     *  "Marked N items", which said it was done (review r3 of 2026-12-23, finding 3). */
+    _wvNdUnsavedNotice(this: WvNdHost, win: WvNdWin | null, why: WvUnsaved, undo?: () => void): void {
+        if (!why) return;
+        UNSAVED_BOX = this._wvToast(wvStr("weavero-nondup-notice-title", null, null), [wvUnsavedText(why)], {
+            win, id: TOAST_ID,
+            actions: undo ? [{ label: wvStr("weavero-nondup-undo", null, null), onClick: undo }] : undefined,
+        }) as HTMLElement | null;
+    }
+
+    /** For the specs: the store in memory (loaded); `reread`, from the file again, as at a start. */
+    async _wvNdStoreForTest(this: WvNdHost, reread?: boolean): Promise<WvNdStore> {
+        if (reread) { STORE = null; LOADING = null; READ_ONLY = false; }
         return this._wvNdStoreGet();
     }
 
@@ -603,21 +622,21 @@ class _NonDupMixin {
         // then the menu): no notice. Its Undo would remove nothing, and the notice with the
         // same id would replace the one whose Undo holds the pairs (review 2026-12-04).
         if (!added.length) return 0;
-        await this._wvNdSave();
+        const why = await this._wvNdSave();
         await this._wvNdRefreshAll(libraryID);
         const n = regs.length;
+        const undo = () => {
+            const lp = wvLivePlugin() as WvNdHost | null;
+            if (!lp || !STORE) return;
+            wvNdRemovePairs(STORE, lk, added.map((p) => [p.a, p.b] as [string, string]));
+            // Undone before it was ever written: nothing on disk to correct, nothing to say.
+            lp._wvNdSave().then((w) => { if (!why) lp._wvNdUnsavedNotice(win, w); return lp._wvNdRefreshAll(libraryID); }).catch(() => {});
+        };
+        if (why) { this._wvNdUnsavedNotice(win, why, undo); return n; }
         try {
             this._wvToast(wvStr("weavero-nondup-notice-title", null, null), [wvStr("weavero-nondup-marked", { count: n }, null)], {
-                win, id: "wv-nd-toast", accent: "info", autoCloseMs: 8000,
-                actions: [{
-                    label: wvStr("weavero-nondup-undo", null, null),
-                    onClick: () => {
-                        const lp = wvLivePlugin() as WvNdHost | null;
-                        if (!lp || !STORE) return;
-                        wvNdRemovePairs(STORE, lk, added.map((p) => [p.a, p.b] as [string, string]));
-                        lp._wvNdSave().then(() => lp._wvNdRefreshAll(libraryID), () => {});
-                    },
-                }],
+                win, id: TOAST_ID, accent: "info", autoCloseMs: 8000,
+                actions: [{ label: wvStr("weavero-nondup-undo", null, null), onClick: undo }],
             });
         }
         catch (e) {}
@@ -641,8 +660,9 @@ class _NonDupMixin {
         }
         if (!gone.length) return 0;
         wvNdRemovePairs(store, lk, gone);
-        await this._wvNdSave();
+        const why = await this._wvNdSave();
         await this._wvNdRefreshAll(libraryID);
+        this._wvNdUnsavedNotice(win, why);
         return gone.length;
     }
 
@@ -872,8 +892,9 @@ class _NonDupMixin {
         }, new Date().toISOString());
     }
 
-    /** A Zoplicate file merged into the store. Throws on a file that is not one. */
-    async _wvNdImportDoc(this: WvNdHost, doc: unknown): Promise<{ added: number; already: number; waiting: number; libsMissing: number; bad: number }> {
+    /** A Zoplicate file merged into the store. Throws on a file that is not one. `unsaved`:
+     *  what to say instead of "Imported" when the store could not be written, else "". */
+    async _wvNdImportDoc(this: WvNdHost, doc: unknown): Promise<{ added: number; already: number; waiting: number; libsMissing: number; bad: number; unsaved: string }> {
         const parsed = wvNdParseZoplicate(doc);
         const store = await this._wvNdStoreGet();
         const r = wvNdImport(store, parsed, new Date().toISOString());
@@ -883,9 +904,10 @@ class _NonDupMixin {
             if (!lid) { libsMissing++; waiting += l.pairs.length; continue; }
             try { waiting += (await this._wvNdResolve(lid, l.pairs)).waiting; } catch (e) {}
         }
-        await this._wvNdSave();
+        // Nothing new in the file: nothing to lose, so nothing to say.
+        const why = await this._wvNdSave();
         await this._wvNdRefreshAll();
-        return { ...r, waiting, libsMissing, bad: parsed.badLibraries + parsed.badPairs };
+        return { ...r, waiting, libsMissing, bad: parsed.badLibraries + parsed.badPairs, unsaved: r.added ? wvUnsavedText(why) : "" };
     }
 }
 

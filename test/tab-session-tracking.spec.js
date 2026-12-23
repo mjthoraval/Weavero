@@ -80,7 +80,7 @@ describe("Weavero — session tracking never captures mid-switch or while quitti
         wv._wvTabSessionTrackTimer = 123456789;   // a stale handle: cancel must drop it
         wv._wvTabSessionTrackingCancel();
         assert.isNull(wv._wvTabSessionTrackTimer);
-        for (const name of ["_wvTabSessionSwitch", "_wvTabSessionNewEmpty"]) {
+        for (const name of ["_wvTabSessionSwitchNow", "_wvTabSessionNewEmptyNow"]) {
             const src = String(wv[name]);
             const cancelAt = src.indexOf("_wvTabSessionTrackingCancel");
             assert.isAbove(cancelAt, -1, name + " cancels the pending capture");

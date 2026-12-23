@@ -226,8 +226,14 @@ class _BackupsMixin {
                 const d = JSON.parse(String(Zotero.File.getContents(f)));
                 if (d && typeof d === "object") state = d;
             }
-            if (state.lastVersion === version) return null;
-            const from = state.lastVersion || null;
+            // The version recorded, its copy not finished: a claim of an earlier run of Zotero
+            // (closed or killed during the copy) is taken up, one of this run is a copy still
+            // being made, by the instance a reload replaced (review r3 of 2026-12-23, finding 7:
+            // nothing read the claim, and that update had no backup).
+            const cut = state.lastVersion === version && state.updateClaim && state.updateClaim.to === version
+                && Number(state.updateClaim.at) < Services.startup.getStartupInfo().process.getTime() ? state.updateClaim : null;
+            if (state.lastVersion === version && !cut) return null;
+            const from = (cut ? cut.from : state.lastVersion) || null;
             state.lastVersion = version;
             state.updateClaim = { from, to: version, at: Date.now() };
             const dir = Zotero.File.pathToFile(bkDir());
@@ -521,7 +527,10 @@ class _BackupsMixin {
             try { await IOUtils.remove(e.dir, { recursive: true, ignoreAbsent: true }); removed.push(e.name); } catch (x) {}
         }
         const valid = list.filter((e) => e.valid);
+        // The one to be restored at the next start is needed there.
+        const staged = await this._wvBkPendingRead();
         for (const name of wvBkRetention(valid, this._wvBkKeepDaily(), keep)) {
+            if (staged && staged.name === name) continue;
             try { await IOUtils.remove(PathUtils.join(root, name), { recursive: true, ignoreAbsent: true }); removed.push(name); } catch (x) {}
         }
         if (removed.length) Zotero.debug("[Weavero] backups: removed " + removed.join(", "));
@@ -604,11 +613,19 @@ class _BackupsMixin {
         // The same instance started twice (the specs' boot()): the second
         // waits for the first.
         try { if (P._wvBkBootPromise) chains.push(P._wvBkBootPromise); } catch (e) {}
+        P._wvBkBootTimedOut = P._wvBkBootPutting = false;
         let gateT: any = null;
         const work = this._wvBkBootAsync({ version: String(version || ""), reason, prefsNow, chains, pending, claim });
         P._wvBkBootPromise = work;
         const timeout = new Promise<void>((r) => {
             gateT = wvTimeout(() => {
+                // The files are being put back: a store opened now would read the old ones, and write them over the
+                // restored ones at its next edit (safe141).
+                if (P._wvBkBootPutting) {
+                    Zotero.debug("[Weavero] backups: the startup restore took over " + GATE_TIMEOUT_MS + " ms; the stores wait for its files");
+                    work.then(r, r);
+                    return;
+                }
                 P._wvBkBootTimedOut = true;
                 Zotero.debug("[Weavero] backups: the startup copy took over " + GATE_TIMEOUT_MS + " ms; the stores go on");
                 r();
@@ -777,6 +794,7 @@ class _BackupsMixin {
         res.pre = pre.name;
         if (P._wvBkBootTimedOut) { putPrefsBack(); res.problem = "timeout"; return done(); }
         if (pending.data) {
+            P._wvBkBootPutting = true;
             try { Object.assign(res, await this._wvBkPutData(dir, v.manifest)); }
             catch (e) {
                 // Half written: put the files back as they were.

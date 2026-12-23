@@ -219,12 +219,15 @@ export function wvMMSyncLabels(menus: any[]): any[] {
         if (!m || typeof m !== "object") return m;
         const out: any = Object.assign({}, m);
         if (Array.isArray(m.menus)) out.menus = wvMMSyncLabels(m.menus);
-        if (!m.l10nID || m.menuType === "separator") return out;
+        if (m.menuType === "separator") return out;
+        const run = typeof m.onCommand === "function" ? wvMMOnce(m.onCommand) : null;
+        if (run) out.onCommand = run;
+        if (!m.l10nID && !run) return out;
         const orig = m.onShowing;
-        out.onShowing = function (this: any, ev: any, ctx: any) {
+        out.onShowing = function (this: any, _ev: any, ctx: any) {
             try {
                 const el = ctx && ctx.menuElem;
-                if (el) {
+                if (el && m.l10nID) {
                     const id = el.getAttribute("data-l10n-id") || m.l10nID;
                     let args: any;
                     try { args = JSON.parse(el.getAttribute("data-l10n-args") || "null") || undefined; } catch (e) { args = undefined; }
@@ -232,10 +235,86 @@ export function wvMMSyncLabels(menus: any[]): any[] {
                 }
             }
             catch (e) { Zotero.debug("[Weavero] menu label err: " + e); }
+            if (run) wvMMKeepCommand(ctx, run);
             if (typeof orig === "function") return orig.apply(this, arguments as any);
         };
         return out;
     });
+}
+
+type WvMMCommand = (ev: Event, ctx: unknown) => unknown;
+
+/** The openings of an entry's menu whose command may still come: MenuManager's context of each, and
+ *  when (its window's performance.now(), the clock of Event.timeStamp). */
+const wvMMShowings = new WeakMap<Element, Array<{ ctx: unknown; at: number }>>();
+/** Weavero's own command listener of a MenuManager entry. */
+const wvMMOwn = new WeakMap<Element, (ev: Event) => void>();
+
+/** The context `ev` was chosen in: the last opening before the user's own command, which Zotero's copy
+ *  carries as its source (customElements.js). `ctx`, the listener's, when no opening is known. */
+function wvMMChosenIn(ev: Event, ctx: unknown): unknown {
+    const el = ev.currentTarget as Element | null;
+    const list = el && wvMMShowings.get(el);
+    if (!list || !list.length) return ctx;
+    const src = (ev as Event & { sourceEvent?: Event | null }).sourceEvent;
+    const at = (src && src.type === "command" ? src : ev).timeStamp;
+    for (let i = list.length - 1; i > 0; i--) if (list[i].at <= at) return list[i].ctx;
+    return list[0].ctx;
+}
+
+/** `fn` once per event, with the context it was chosen in, whichever listener hears it first: Weavero's
+ *  own (wvMMKeepCommand), MenuManager's, or one MenuManager put on at an earlier opening, with that
+ *  opening's items, and has not taken off yet (in an idle callback): the command then ran for the item
+ *  clicked before (2026-12-23). Guard: test/menu-latest-showing.spec.js. */
+function wvMMOnce(fn: WvMMCommand): WvMMCommand {
+    const seen = new WeakSet<Event>();
+    return function (this: unknown, ev: Event, ctx: unknown) {
+        if (ev && typeof ev === "object") {
+            if (seen.has(ev)) return undefined;
+            seen.add(ev);
+            ctx = wvMMChosenIn(ev, ctx);
+        }
+        return fn.call(this, ev, ctx);
+    };
+}
+
+/** This opening of the entry `ctx` is of, kept with a second command listener on it while its menu is
+ *  up and a second after. Zotero catches a menu's command, hides the menu and sends the command again
+ *  from a window timeout (customElements.js); MenuManager takes its own listener off in an idle callback
+ *  after `popuphidden` (menuManager.js _updateMenuEvents). Idle first, and the command ran nothing:
+ *  "Lock Tab", 30 of 80 tests on a loaded Zotero 10.0.11 (2026-12-23). This one goes by a later timeout
+ *  of the same window, so never before the command. An event runs once (wvMMOnce).
+ *  Guard: test/menu-command-resend.spec.js. */
+function wvMMKeepCommand(ctx: { menuElem?: Element | null } | null | undefined, run: WvMMCommand): void {
+    try {
+        const el = ctx && ctx.menuElem;
+        const popup = el && el.closest("menupopup");
+        const win = el && el.ownerDocument.defaultView;
+        if (!el || !popup || !win) return;
+        const showing = { ctx, at: win.performance.now() };
+        const list = wvMMShowings.get(el);
+        if (list) list.push(showing);
+        else wvMMShowings.set(el, [showing]);
+        if (!wvMMOwn.has(el)) {
+            const on = (ev: Event) => { if (ev.target === ev.currentTarget) run(ev, ctx); };
+            wvMMOwn.set(el, on);
+            el.addEventListener("command", on);
+        }
+        const hidden = (ev: Event) => {
+            if (ev.target !== popup) return;
+            popup.removeEventListener("popuphidden", hidden);
+            win.setTimeout(() => {
+                const left = (wvMMShowings.get(el) || []).filter((s) => s !== showing);
+                if (left.length) { wvMMShowings.set(el, left); return; }
+                wvMMShowings.delete(el);
+                const on = wvMMOwn.get(el);
+                if (on) el.removeEventListener("command", on);
+                wvMMOwn.delete(el);
+            }, 1000);
+        };
+        popup.addEventListener("popuphidden", hidden);
+    }
+    catch (e) { Zotero.debug("[Weavero] menu command err: " + (e as Error).message); }
 }
 
 /** `MM.registerMenu(opts)` with every entry labelled synchronously

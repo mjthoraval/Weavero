@@ -8933,6 +8933,8 @@ class _TabsMixin {
             // Signal that the clean start (closeAll + restore/selectLibrary) is done,
             // so a caller opening a tab into this window can wait it out.
             try { win._wvDevInitDone = true; } catch (e) {}
+            // The session tracking held its captures until now (_wvDevWindowsPending).
+            try { (this as unknown as { _wvTabSessionTrackingUpdate(): void })._wvTabSessionTrackingUpdate(); } catch (e) {}
         };
         const settle = () => {
             if (done) return;
@@ -10270,6 +10272,7 @@ class _TabsMixin {
             p._wvDevSpawnQueue.push(queued);
         }
         p._wvPendingDevWindow = true;
+        p._wvDevSpawnAt = Date.now();
         try { p._wvClearSessionPaneState(); } catch (e) {}
         // Every spawn but the restore chain's is the user's command. The
         // window is created INSIDE openMainWindow (domwindowopened fires
@@ -10287,6 +10290,17 @@ class _TabsMixin {
         }
         finally { p._wvUserWindowOpening = false; }
         return { before, queued };
+    }
+
+    /** Extra windows Weavero opens (Zotero 9/10) still to come, or not filled yet: what
+     *  is open is then only a part of the workspace. For 35 s after the last one was
+     *  asked for (the startup's own limit, index.ts): one that never comes must not
+     *  hold the sessions for good. */
+    _wvDevWindowsPending(): boolean {
+        const p = this as unknown as { _wvDevSpawnAt?: number; _wvPendingDevWindow?: boolean; _wvDevSpawnQueue?: unknown[] };
+        if (!p._wvDevSpawnAt || Date.now() - p._wvDevSpawnAt > 35000) return false;
+        if (p._wvPendingDevWindow || (p._wvDevSpawnQueue && p._wvDevSpawnQueue.length)) return true;
+        return ((Zotero.getMainWindows() || []) as Array<Window & { _wvManagedWindow?: boolean; _wvDevInitDone?: boolean }>).some((w) => w && !w.closed && w._wvManagedWindow && !w._wvDevInitDone);
     }
 
     /** Take a queued spawn state back (no-op when it was adopted already). */
@@ -12553,7 +12567,9 @@ class _TabsMixin {
             if (entry.kind === "group") {
                 const g = (this as any)._tabGroupsGet().find((x: any) => x.id === entry.groupID);
                 if (g && (this as any)._wvTabGroupOpenCount(entry.groupID) > 0) return false;   // already open
-                return (entry.members || []).some((m: any) => { try { return !!Zotero.Items.getByLibraryAndKey(m.libraryID, m.itemKey); } catch (e) { return false; } });
+                // By its id, known before the library is loaded: getByLibraryAndKey throws until then, and
+                // the group was taken for gone and dropped from the stack (saved-group-unloaded.spec.js).
+                return (entry.members || []).some((m: any) => { try { return !!Zotero.Items.getIDFromLibraryAndKey(m.libraryID, m.itemKey); } catch (e) { return false; } });
             }
             return false;
         } catch (e) { return false; }

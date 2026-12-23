@@ -749,6 +749,7 @@
             { re: /^Weavero — My Library pinned by Zotero's own Pin Tab /, why: "version: needs Zotero's own Pin Tab for library tabs (Zotero_Tabs.setPinned, zotero 49b48f5d08, the beta after 11.0-beta.4)" },
             { re: /^Weavero — any tab pinned by Zotero's own Pin Tab /, why: "version: needs Zotero to pin any tab (zotero b08cc35a50, the beta after 11.0-beta.4)" },
             { re: /^Weavero — Move to Session a Weavero-pinned tab stays on Zotero 9\/10/, why: "version: Zotero pins the tab itself there (t.pinned); the pinned-tab test covers it" },
+            { re: /^Weavero — a session switch keeps every tab of the session it leaves on a Zotero whose extra windows Weavero opens/, why: "version: Zotero 9/10's extra windows (Zotero 11 opens a session's windows itself and the switch waits for them)" },
             { re: /^Weavero — Move to Session on a Zotero with its own windows /, why: "version: needs a Zotero with its own windows (a Zotero 9/10 main window always keeps its library tab)" },
             { re: /^Weavero — context-menu handlers ignore bubbled submenu events Move Tab > Move to Session a reader window's tab menu is not rebuilt/, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows a reader window is a main window)" },
             { re: /^Weavero — Move to Session from a reader window \(Zotero 9\/10\) /, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows a reader window is a main window)" },

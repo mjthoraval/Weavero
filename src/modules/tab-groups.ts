@@ -33,6 +33,7 @@ import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTab
 import { wvAccelAny } from "../lib/keys";
 import { WV_NOVA_RING_GRADIENT, WV_NOVA_TAB_SELECTED_LIGHT, WV_NOVA_TAB_SELECTED_DARK, WV_NOVA_PILL_RADIUS } from "./constants";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvLibrariesToLoad, wvLoadLibraries, WvItemKey } from "../lib/load-items";
 
 /** A surface the tab multi-select runs on: the main window's tab bar
  *  (Zotero's `.tab` nodes + the pinned mirrors, Zotero_Tabs for the active
@@ -291,6 +292,9 @@ const WV_NOVA_GROUP_COLORS: { [id: string]: { l: string; d: string; td: string }
     gray:   { l: "#515054", d: "#949297", td: "#121114" },
     orange: { l: "#cd4208", d: "#ff9565", td: "#250e0b" },
 };
+
+/** What the reopen paths read of a stored group. */
+interface WvGroupState { id: string; saved?: boolean; members?: WvItemKey[] }
 
 class _TabGroupsMixin {
     [k: string]: any;
@@ -5066,19 +5070,31 @@ class _TabGroupsMixin {
             if (!g) return;
             const home = this._wvTabGroupHomeWin(groupID);
             if (!home) {
-                const tabs: any[] = [];
+                // Loaded first, as in _wvTabGroupReopen; the group is saved again when no window came.
+                const toLoad = wvLibrariesToLoad(g.members || []);
+                if (toLoad.length && !await this._wvTabGroupLoad(groupID, toLoad)) return;
+                const tabs: Array<{ itemID: number; grp: string }> = [];
                 for (const m of (g.members || [])) {
                     try {
                         const id = Zotero.Items.getIDFromLibraryAndKey(m.libraryID, m.itemKey);
                         if (id) tabs.push({ itemID: id, grp: groupID });
                     } catch (e) {}
                 }
+                if (!tabs.length) return;
                 reopenSet.add(groupID);
                 const groups = this._tabGroupsGet();
                 const g1 = groups.find((x: any) => x.id === groupID);
                 if (g1 && (g1 as any).saved) { delete (g1 as any).saved; this._tabGroupsSet(groups); }
-                try { (this as any)._wvClosedForgetGroup(groupID); } catch (e) {}
-                await (this as any)._wvOpenStoredWindow({ kind: "reader-orphan", tabs, activeIndex: 0 });
+                let opened = false;
+                try { opened = !!await (this as any)._wvOpenStoredWindow({ kind: "reader-orphan", tabs, activeIndex: 0 }); }
+                finally {
+                    if (opened) { try { (this as any)._wvClosedForgetGroup(groupID); } catch (e) {} }
+                    else {
+                        const now = this._tabGroupsGet();
+                        const g2 = now.find((x: WvGroupState) => x.id === groupID) as WvGroupState | undefined;
+                        if (g2) { g2.saved = true; this._tabGroupsSet(now); }
+                    }
+                }
                 return;
             }
             const Z: any = home.Zotero_Tabs;
@@ -5497,6 +5513,16 @@ class _TabGroupsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvTabGroupSaveAndClose err: " + e); }
     }
 
+    /** Load the libraries `ids` for reopening the group. False when it is not to be reopened after that: one
+     *  did not load, Weavero went away, the group was deleted, or a second click reopened it meanwhile. */
+    async _wvTabGroupLoad(groupID: string, ids: number[]): Promise<boolean> {
+        const find = () => this._tabGroupsGet().find((x: WvGroupState) => x.id === groupID) as WvGroupState | undefined;
+        const was = find();
+        if (!await wvLoadLibraries(ids) || wvLivePlugin() !== this) return false;
+        const now = find();
+        return !!now && !(was && was.saved && !now.saved);
+    }
+
     /** Reopen a saved/dormant group's tabs in `targetWin` (background-opened,
      *  staggered, then clustered). Mirrors the migrate flow's reopen branch. */
     async _wvTabGroupReopen(targetWin: any, groupID: any, opts?: any) {
@@ -5506,6 +5532,11 @@ class _TabGroupsMixin {
             const g0 = this._tabGroupsGet().find((x: any) => x.id === groupID);
             const members = (g0 && g0.members) || [];
             if (!members.length) return;
+            // A member of a library not loaded yet reads as an error, not as a document: loaded first, the
+            // group saved until then. Skipped, it was out of the group for good (the sync that follows
+            // keeps only the members with a tab). Not loading: the group stays saved, whole.
+            const toLoad = wvLibrariesToLoad(members);
+            if (toLoad.length && (!await this._wvTabGroupLoad(groupID, toLoad) || targetWin.closed)) return;
             // Reopening the saved group consumes it: drop it from any closed-window
             // entry so reopening that window won't duplicate it (Firefox parity).
             try { (this as any)._wvClosedForgetGroup(groupID); } catch (e) {}
@@ -5597,6 +5628,9 @@ class _TabGroupsMixin {
             const g = this._tabGroupsGet().find((x: any) => x.id === groupID);
             const members = (g && g.members) || [];
             if (!members.length || !win._wvWT) return;
+            // As in _wvTabGroupReopen: the libraries first, the group saved until then.
+            const toLoad = wvLibrariesToLoad(members);
+            if (toLoad.length && (!await this._wvTabGroupLoad(groupID, toLoad) || win.closed)) return;
             // Reopening the saved group consumes it: drop it from any closed-window
             // entry so reopening that window won't duplicate it (Firefox parity).
             try { (this as any)._wvClosedForgetGroup(groupID); } catch (e) {}
@@ -5676,6 +5710,10 @@ class _TabGroupsMixin {
      *  forgotten, unlike a tear-out), so the new window chips them as one group. */
     async _wvTabGroupMoveToNewWindow(win: any, groupID: any) {
         if (wvNativeWindows()) return this._wvTabGroupMoveToNewWindowNative(win, groupID);
+        // A saved group's libraries first, as in _wvTabGroupReopen; not loading, it stays saved.
+        const parked = this._tabGroupsGet().find((x: WvGroupState) => x.id === groupID && x.saved) as WvGroupState | undefined;
+        const toLoad = parked ? wvLibrariesToLoad(parked.members || []) : [];
+        if (toLoad.length && !await this._wvTabGroupLoad(groupID, toLoad)) return;
         const reopenSet = this._wvReopeningGroups();
         try {
             const home = this._wvTabGroupHomeWin(groupID) || win;
@@ -5711,9 +5749,6 @@ class _TabGroupsMixin {
                 // claim pass over the shadow.
                 entries = open.map((o) => ({ itemID: o.itemID, isNote: o.isNote, grp: groupID }));
             } else {
-                const groups = this._tabGroupsGet();
-                const g1 = groups.find((x: any) => x.id === groupID);
-                if (g1 && (g1 as any).saved) { delete (g1 as any).saved; this._tabGroupsSet(groups); }
                 for (const m of (g.members || [])) {
                     try { const it: any = Zotero.Items.getByLibraryAndKey(m.libraryID, m.itemKey); if (it && (it.attachmentReaderType || (it.isNote && it.isNote()))) entries.push({ itemID: it.id, isNote: !!(it.isNote && it.isNote()), grp: groupID }); } catch (e) {}
                 }
@@ -5730,6 +5765,11 @@ class _TabGroupsMixin {
                 Zotero.debug("[Weavero][move-group] START groupID=" + groupID + " nameLength=" + String(g.name || "").length + " homeIsReader=" + homeIsReader + " openCount=" + open.length + " members=" + JSON.stringify(dbg));
             } catch (eLog) {}
             if (!entries.length) { Zotero.debug("[Weavero][move-group] ABORT — no openable entries (group left intact)"); return; }
+            if (!open.length) {
+                const groups = this._tabGroupsGet();
+                const g1 = groups.find((x: WvGroupState) => x.id === groupID) as WvGroupState | undefined;
+                if (g1 && g1.saved) { delete g1.saved; this._tabGroupsSet(groups); }
+            }
             // Keep the group alive across the close→reopen gap (closing the last
             // member would otherwise delete it before the new window opens).
             reopenSet.add(groupID);

@@ -145,6 +145,8 @@ class _SearchFoldersMixin {
             try {
                 const r = await wvStoreRead(this._wvSfPath());
                 if (r.status === "ok") doc = r.doc;
+                // lib/store.ts: unreadable = kept, and no write may replace it this session.
+                this._wvSfReadOnly = r.status === "io-error";
             } catch (e) { Zotero.debug("[Weavero] search folders: load err: " + e); }
             if (this._wvDestroyed) return;
             if (!doc || typeof doc !== "object" || !doc.libs || typeof doc.libs !== "object") doc = { version: 1, libs: {} };
@@ -172,6 +174,10 @@ class _SearchFoldersMixin {
         try {
             const doc = this._wvSfDoc;
             if (!doc) return Promise.resolve();
+            if (this._wvSfReadOnly) {
+                Zotero.debug("[Weavero] search folders: persist skipped: store is read-only (unreadable at load)");
+                return Promise.resolve();
+            }
             for (const k of Object.keys(doc.libs)) {
                 const s = doc.libs[k];
                 if (s && !Object.keys(s.folders || {}).length && !Object.keys(s.assign || {}).length) delete doc.libs[k];

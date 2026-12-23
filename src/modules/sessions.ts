@@ -110,6 +110,24 @@ interface WvMvDoc {
     getElementById(id: string): Element | null;
 }
 
+/** What a tab's record needs of its item: the item, or only its library and key
+ *  while its library is not loaded. Zotero loads a group library when it is first
+ *  shown and `Zotero.Items.get` THROWS for its items until then, while ids and keys
+ *  are registered at startup (dataObjects.js): read through `get` alone, such a tab
+ *  was left out of the session, and a switch then closed it (review 2026-12-23).
+ *  Null for an item that is gone. Guard: test/session-switch-overlap.spec.js. */
+interface WvTabItemRef { libraryID: number; key: string; isNote?: () => boolean; getAttachmentLastPageIndex?: () => unknown }
+function wvTabItemRef(id: unknown): WvTabItemRef | null {
+    try {
+        const item = Zotero.Items.get(id) as WvTabItemRef | false;
+        return item && item.key ? item : null;
+    }
+    catch (e) {
+        const lk = Zotero.Items.getLibraryAndKeyFromID(id) as WvTabItemRef | false;
+        return lk && lk.key ? { libraryID: lk.libraryID, key: lk.key } : null;
+    }
+}
+
 /** What a Move to Session did: `refused` names why nothing moved ("" = it ran). */
 export interface WvMoveToSessionResult { moved: number; skipped: number; refused: string }
 
@@ -420,8 +438,8 @@ class _TabSessionsMixin {
             if (base !== "reader" && base !== "note") return null;
             const itemID = t.data && t.data.itemID;
             if (!itemID) return null;
-            const item = Zotero.Items.get(itemID);
-            if (!item || !item.key) return null;
+            const item = wvTabItemRef(itemID);
+            if (!item) return null;
             // Pinned too: main-window pins live in the global pin list, and a session
             // recorded none, so a switch away and back lost them (transition test
             // 2026-11-07, on 11.0-beta.3 and on zotero#6035 alike).
@@ -444,9 +462,9 @@ class _TabSessionsMixin {
         try {
             const iid = t && t.itemID;
             if (iid == null) return null;
-            const item = Zotero.Items.get(iid);
-            if (!item || !item.key) return null;
-            const base = (item.isNote && item.isNote()) ? "note" : "reader";
+            const item = wvTabItemRef(iid);
+            if (!item) return null;
+            const base = (item.isNote ? item.isNote() : (t as { type?: string }).type === "note") ? "note" : "reader";
             return this._wvTabSessionMakeRecord(base, "", item, selected, !!t.pinned, this._wvTabSessionTabGroupId(t));
         } catch (e) { return null; }
     }
@@ -468,8 +486,8 @@ class _TabSessionsMixin {
                 for (const r of readers) {
                     if (!r || r._window !== w) continue;
                     const iid = r.itemID || (r._item && r._item.id);
-                    const item = iid && Zotero.Items.get(iid);
-                    if (item && item.key) {
+                    const item = iid && wvTabItemRef(iid);
+                    if (item) {
                         tabs.push(this._wvTabSessionMakeRecord("reader", "", item, true, false));
                     }
                 }
@@ -770,6 +788,9 @@ class _TabSessionsMixin {
             // frozen (never overwritten) and can be recovered when re-enabled.
             if (!this._wvGetEnableTabSessions()) return false;
             if (this._wvTabSessionSwitching) return false;
+            // Extra windows still to come (Zotero 10): the same half-built workspace.
+            // Their init re-arms the tracking (tabs.ts _wvInitDevMainWindow).
+            if (this._wvDevWindowsPending()) return false;
             if (!this._wvTabSessionGetActiveId()) return false;
             // Half-restored startup or quit-teardown must NOT be captured into
             // the active session — a lossy restore would overwrite the saved
@@ -1111,6 +1132,10 @@ class _TabSessionsMixin {
      *  and close every reader window. The anchor (non-managed) window stays and
      *  is reused as the primary, so a switch never leaves an empty window behind. */
     _wvTabSessionTearDown() {
+        // Extra windows of the session being left that never came: not the next one's.
+        // The pending flag stays: a window on its way then opens empty, never as a copy
+        // of the first window's tabs (window-wiring.ts _wvAdoptPendingDevWindow).
+        this._wvDevSpawnQueue = [];
         try {
             for (const w of Zotero.getMainWindows()) {
                 if (w && (w as any)._wvManagedWindow) { try { w.close(); } catch (_) {} }
@@ -1268,12 +1293,19 @@ class _TabSessionsMixin {
                 let activeIndex = items.findIndex((x: any) => x.rec.selected);
                 if (activeIndex < 0) activeIndex = 0;
                 this._wvWTRestoreMap = this._wvWTRestoreMap || {};
-                this._wvWTRestoreMap[first.id] = {
+                const entry = this._wvWTRestoreMap[first.id] = {
                     extras, activeIndex,
                     nativePinned: !!first.rec.pinned, nativeGrp: first.rec.groupId || null,
                     order: items.map((x: any) => x.id),
                 };
                 this._wvWTRestoreActive = true;
+                // As the startup's own limit (reader.ts): a window that never takes its
+                // entry (its file is gone) would hold the tracking for good.
+                wvTimeout(() => {
+                    if (!this._wvWTRestoreMap || this._wvWTRestoreMap[first.id] !== entry) return;
+                    delete this._wvWTRestoreMap[first.id];
+                    this._wvWTRestoreMaybeDone();
+                }, 30000);
             }
             const loc = (first.rec.location && Number.isInteger(first.rec.location.pageIndex))
                 ? { pageIndex: first.rec.location.pageIndex } : null;
@@ -1497,32 +1529,80 @@ class _TabSessionsMixin {
         }
     }
 
+    /** One switch or New Session at a time, in the order asked. A second one started
+     *  while the first rebuilt recorded the half-built workspace into the session
+     *  being left, whose missing tabs were lost (review 2026-12-23). `behind` says one is
+     *  ahead, `before` is its end; `done` lets the next one go and must always run. Guard: test/session-switch-overlap.spec.js. */
+    _wvTabSessionTurnTake(): { behind: boolean; before: Promise<void>; done: () => void } {
+        const behind = this._wvTabSessionTurn != null;
+        const before: Promise<void> = this._wvTabSessionTurn ?? Promise.resolve();
+        let end: () => void = () => {};
+        const mine = new Promise<void>((r) => { end = r; });
+        this._wvTabSessionTurn = mine;
+        return { behind, before, done: () => { if (this._wvTabSessionTurn === mine) this._wvTabSessionTurn = null; end(); } };
+    }
+
+    /** Waits for what a switch or the startup still brings back after it returned:
+     *  the extra windows of Zotero 10, the tabs of its reader windows. False when it
+     *  is not all there after `_wvTabSessionSettleMs`: what is open is then only a part
+     *  of the session, whose saved record is the whole. */
+    async _wvTabSessionSettled(): Promise<boolean> {
+        const max = typeof this._wvTabSessionSettleMs === "number" ? this._wvTabSessionSettleMs : 10000;
+        const t0 = Date.now();
+        while (this._wvWTRestoreActive || this._wvDevWindowsPending()) {
+            if (Date.now() - t0 >= max) {
+                Zotero.debug("[Weavero] session switch: the workspace is still being rebuilt after " + max + " ms; the session left keeps its saved record");
+                return false;
+            }
+            await wvSleep(100);
+        }
+        return true;
+    }
+
     /** SWITCH to a saved session: preserve the outgoing workspace → reconstruct
      *  the target → make the target the active (tracked) session. */
     async _wvTabSessionSwitch(id: string) {
+        const turn = this._wvTabSessionTurnTake();
+        try {
+            if (turn.behind) {
+                await turn.before;
+                // Asked twice (a double click): the one before opened it.
+                if (this._wvDestroyed || this._wvTabSessionGetActiveId() === id) return;
+            }
+            await this._wvTabSessionSwitchNow(id);
+        }
+        finally { turn.done(); }
+    }
+
+    /** The switch itself, its turn come (_wvTabSessionSwitch). */
+    async _wvTabSessionSwitchNow(id: string) {
         await this._wvTabSessionInit();
         try { await this._wvTabSessionMigrateZoteroPins(); } catch (e) { Zotero.debug("[Weavero] session pin migration err: " + e); }
         // A Move to Session under way finishes first (its write, then its close).
         // No await from here to the `_wvTabSessionSwitching` flag below, so no move
         // starts in between: a move asked later sees the flag and refuses.
         await this._wvMoveToSessionSettled();
-        const sess = this._wvTabSessionList().find((s: any) => s.id === id);
-        if (!sess) return;
-        // Copy the target topology BEFORE any flush/autosave rewrites window
-        // objects (e.g. switching to the auto slot rewrites its own `windows`).
-        const targetWindows = Array.isArray(sess.windows) ? sess.windows.slice()
-            : [{ kind: "main", tabs: (sess.tabs || []) }];   // legacy fallback
-        // Snapshot the target's groups too (before any flush rewrites them).
-        const targetGroups = Array.isArray(sess.tabGroups)
-            ? JSON.parse(JSON.stringify(sess.tabGroups)) : undefined;
-        const activeId = this._wvTabSessionGetActiveId();
+        if (!this._wvTabSessionList().some((s: WvSessionEntry) => s.id === id)) return;
         this._wvTabSessionSwitching = true;   // suppress tracking during teardown/rebuild
         this._wvTabSessionTrackingCancel();   // a pending capture must not fire mid-switch
+        let targetWindows: object[] = [];
         try {
+            const settled = await this._wvTabSessionSettled();
+            const sess = this._wvTabSessionList().find((s: any) => s.id === id);
+            if (!sess) return;   // deleted while this waited
+            // Copy the target topology BEFORE any flush/autosave rewrites window
+            // objects (e.g. switching to the auto slot rewrites its own `windows`).
+            targetWindows = Array.isArray(sess.windows) ? sess.windows.slice()
+                : [{ kind: "main", tabs: (sess.tabs || []) }];   // legacy fallback
+            // Snapshot the target's groups too (before any flush rewrites them).
+            const targetGroups = Array.isArray(sess.tabGroups)
+                ? JSON.parse(JSON.stringify(sess.tabGroups)) : undefined;
+            const activeId = this._wvTabSessionGetActiveId();
             // Preserve the OUTGOING workspace: a tracked session is kept current
-            // by flushing it; an untracked one snapshots to the auto slot.
+            // by flushing it (not half-built: its saved record is the whole); an
+            // untracked one snapshots to the auto slot.
             if (activeId && activeId !== id) {
-                try { await this._wvTabSessionTrackingFlush({ force: true }); } catch (_) {}
+                if (settled) { try { await this._wvTabSessionTrackingFlush({ force: true }); } catch (_) {} }
             } else if (!activeId && id !== WV_TABSESSION_AUTOSAVE_ID) {
                 try { await this._wvTabSessionAutosaveCurrent(); } catch (_) {}
             }
@@ -1574,6 +1654,16 @@ class _TabSessionsMixin {
      *  outgoing session is flushed + persisted BEFORE any teardown, and tracking is
      *  suppressed during the rebuild. */
     async _wvTabSessionNewEmpty(win: any) {
+        const turn = this._wvTabSessionTurnTake();
+        try {
+            if (turn.behind) { await turn.before; if (this._wvDestroyed) return; }
+            await this._wvTabSessionNewEmptyNow();
+        }
+        finally { turn.done(); }
+    }
+
+    /** New Session itself, its turn come (_wvTabSessionNewEmpty). */
+    async _wvTabSessionNewEmptyNow() {
         await this._wvTabSessionInit();
         await this._wvMoveToSessionSettled();   // as _wvTabSessionSwitch: a move under way finishes first
         const activeId = this._wvTabSessionGetActiveId();
@@ -1582,7 +1672,8 @@ class _TabSessionsMixin {
         try {
             // Keep the outgoing workspace: flush the live tabs into the active
             // session (or snapshot to the auto slot if somehow none is active).
-            if (activeId) { try { await this._wvTabSessionTrackingFlush({ force: true }); } catch (_) {} }
+            const settled = await this._wvTabSessionSettled();
+            if (activeId) { if (settled) { try { await this._wvTabSessionTrackingFlush({ force: true }); } catch (_) {} } }
             else { try { await this._wvTabSessionAutosaveCurrent(); } catch (_) {} }
             // Create the fresh, empty session and make it the current one.
             const now = Date.now();

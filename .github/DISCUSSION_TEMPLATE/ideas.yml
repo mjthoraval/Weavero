@@ -1,11 +1,10 @@
-name: An idea or a wish
-description: Something Weavero could do, or do better.
 body:
   - type: markdown
     attributes:
       value: |
         Thank you. Many wishes turn out to be possible already: look in Settings → Weavero, or ask in [Q&A](https://github.com/mjthoraval/Weavero/discussions/categories/q-a).
-        One idea per issue, please.
+        Please search [the ideas already here](https://github.com/mjthoraval/Weavero/discussions/categories/ideas) first. If yours is there, vote for it with its up arrow: a vote helps. If your case is different, add it in a comment.
+        One idea per discussion, please.
   - type: textarea
     id: goal
     attributes:

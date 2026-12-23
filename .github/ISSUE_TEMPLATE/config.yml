@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: An idea or a wish
+    url: https://github.com/mjthoraval/Weavero/discussions/new?category=ideas
+    about: Something Weavero could do, or do better. Look at the ideas already there first; a vote helps.
   - name: A question ("How do I...?")
     url: https://github.com/mjthoraval/Weavero/discussions/new?category=q-a
     about: Ask in Discussions, also when you are not sure whether something is a bug.

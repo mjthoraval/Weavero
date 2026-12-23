@@ -8,6 +8,8 @@ description: "What makes a Weavero report easy to act on: a short path without A
 
 [Open an issue](https://github.com/mjthoraval/Weavero/issues/new/choose) and pick the form that fits. You need a GitHub account. Pick the path below that suits you: a good report needs no AI and no technical knowledge.
 
+An idea or a wish goes to [Ideas](https://github.com/mjthoraval/Weavero/discussions/categories/ideas). Look there first: if somebody already had yours, vote for it with its up arrow. If not, [post it](https://github.com/mjthoraval/Weavero/discussions/new?category=ideas), one idea per discussion.
+
 Whatever the path, these make the difference:
 
 - **Steps** that someone else can follow on another computer.

@@ -15,7 +15,7 @@ Connect your whole Zotero library for easier navigation in your research: follow
 
 **Install:** download `weavero.xpi` from the [latest release](https://github.com/mjthoraval/Weavero/releases/latest), then in Zotero: *Tools → Plugins → ⚙ → Install Plugin From File…*.
 
-Your PDFs are never modified; bookmarks stay on this computer (back up your Zotero data folder). Something wrong, or an idea? [How to report it](https://mjthoraval.github.io/Weavero/reporting), with or without AI.
+Your PDFs are never modified; bookmarks stay on this computer (back up your Zotero data folder). Something wrong? [How to report it](https://mjthoraval.github.io/Weavero/reporting), with or without AI. An idea? Share it in [Ideas](https://github.com/mjthoraval/Weavero/discussions/categories/ideas).
 
 Why Weavero works the way it does: [Weavero's philosophy](https://mjthoraval.github.io/Weavero/philosophy).
 
@@ -69,11 +69,12 @@ Weavero is free and open source. If it saves you time, you can support it: [Spon
 
 ## Contribute
 
-Contributions go through [Issues](https://github.com/mjthoraval/Weavero/issues) for now:
+Contributions go through [Issues](https://github.com/mjthoraval/Weavero/issues) and [Discussions](https://github.com/mjthoraval/Weavero/discussions) for now:
 
-- **Bugs and ideas**: [open an issue](https://github.com/mjthoraval/Weavero/issues/new/choose) and pick the form that fits. [How to report a problem](https://mjthoraval.github.io/Weavero/reporting) has a short path without AI, a prompt for AI chats, and a path for Claude Code and Codex users. Beta testers: *Settings → Weavero → Updates → Report a Beta Problem on GitHub* fills in your versions.
+- **Bugs**: [open an issue](https://github.com/mjthoraval/Weavero/issues/new/choose) and pick the form that fits. [How to report a problem](https://mjthoraval.github.io/Weavero/reporting) has a short path without AI, a prompt for AI chats, and a path for Claude Code and Codex users. Beta testers: *Settings → Weavero → Updates → Report a Beta Problem on GitHub* fills in your versions.
+- **Ideas**: look through [Ideas](https://github.com/mjthoraval/Weavero/discussions/categories/ideas) first. If yours is there, vote for it. If not, [post it](https://github.com/mjthoraval/Weavero/discussions/new?category=ideas), one idea per discussion.
 - **Questions**: ask in [Q&A](https://github.com/mjthoraval/Weavero/discussions/categories/q-a).
-- **Code**: start with an issue, and offer your branch or failing test there. Please open a pull request only once we have agreed on it.
+- **Code**: start with an issue for a fix, or with an idea for something new, and offer your branch or failing test there. Please open a pull request only once we have agreed on it.
 - **Translations** are machine-assisted: corrections by native speakers are welcome, in an issue.
 
 ## License

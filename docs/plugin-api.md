@@ -348,5 +348,5 @@ plugin stops, so an `api` object kept across a Weavero update stops
 working: look it up on each call, as [Finding the API](#finding-the-api)
 does.
 
-Missing something your plugin needs from Weavero? Open an issue at
-[github.com/mjthoraval/Weavero](https://github.com/mjthoraval/Weavero/issues).
+Missing something your plugin needs from Weavero? Post it in
+[Ideas](https://github.com/mjthoraval/Weavero/discussions/new?category=ideas), on GitHub.

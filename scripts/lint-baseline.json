@@ -1,6 +1,6 @@
 {
   "_about": "Oxlint findings per file and rule in src/ (.oxlintrc.json), plus disable directives, plus test/'s unjustified fixed waits, held by scripts/check-lint.mjs (prebuild). Lower it with `node scripts/check-lint.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's findings, a tsconfig or tool change), in its own build: commit, never by hand.",
-  "total": 5593,
+  "total": 5590,
   "rules": {
     "(disable directive)": 1,
     "(test fixed wait)": 1815,
@@ -11,15 +11,15 @@
     "eslint(no-useless-escape)": 11,
     "typescript(await-thenable)": 8,
     "typescript(ban-ts-comment)": 2,
-    "typescript(no-base-to-string)": 1543,
-    "typescript(no-floating-promises)": 209,
+    "typescript(no-base-to-string)": 1542,
+    "typescript(no-floating-promises)": 208,
     "typescript(no-implied-eval)": 3,
     "typescript(no-misused-promises)": 37,
     "typescript(no-redundant-type-constituents)": 2,
     "typescript(only-throw-error)": 6,
     "typescript(prefer-promise-reject-errors)": 3,
     "typescript(require-array-sort-compare)": 2,
-    "typescript(restrict-plus-operands)": 1518,
+    "typescript(restrict-plus-operands)": 1517,
     "typescript(switch-exhaustiveness-check)": 1,
     "typescript(unbound-method)": 10,
     "unicorn(no-new-array)": 10,
@@ -238,9 +238,9 @@
     "src/modules/note-editor.ts": {
       "eslint(no-unused-expressions)": 3,
       "eslint(no-unused-vars)": 8,
-      "typescript(no-base-to-string)": 29,
+      "typescript(no-base-to-string)": 28,
       "typescript(no-floating-promises)": 3,
-      "typescript(restrict-plus-operands)": 29
+      "typescript(restrict-plus-operands)": 28
     },
     "src/modules/note-nav.ts": {
       "eslint(no-unused-vars)": 5,
@@ -333,7 +333,7 @@
       "eslint(no-unused-vars)": 47,
       "eslint(no-useless-escape)": 4,
       "typescript(no-base-to-string)": 178,
-      "typescript(no-floating-promises)": 61,
+      "typescript(no-floating-promises)": 60,
       "typescript(no-misused-promises)": 18,
       "typescript(only-throw-error)": 1,
       "typescript(require-array-sort-compare)": 1,

@@ -118,7 +118,7 @@ describe("Weavero — Copy As: one entry list for the main window's and the read
         const entries = wv._wvCopyAsMenuManagerEntries(() => items);
         assert.strictEqual(entries.length, wv._wvCopyAsEntries().length);
         const show = (en) => { const ctx = { items, menuElem: doc.createXULElement("menuitem"), vis: null, setVisible(v) { this.vis = v; } }; en.onShowing(null, ctx); return ctx; };
-        const labels = entries.map((en, i) => { const ctx = show(en); return ctx.vis ? (en.menuType === "separator" ? "-" : ctx.menuElem.getAttribute("label")) : null; }).filter(x => x !== null);
+        const labels = entries.map((en, _i) => { const ctx = show(en); return ctx.vis ? (en.menuType === "separator" ? "-" : ctx.menuElem.getAttribute("label")) : null; }).filter(x => x !== null);
         assert.deepEqual(labels, expectedLabels([att]), "the same entries as the XUL builder");
         assert.strictEqual(entries[3].menuType, "separator"); assert.strictEqual(entries[7].menuType, "separator");
         const calls = [];
@@ -142,5 +142,212 @@ describe("Weavero — Copy As: one entry list for the main window's and the read
         const reader = String(wv._ensureReaderWindowTabContextMenu);
         assert.include(reader, "_wvBuildCopyAsSubmenu");
         assert.include(reader, "_getEnableCopyItemLink", "the reader's Copy As is gated");
+    });
+
+    // Copy As tooltips (MJT 2026-12-19, option A of the copy-as report): an entry's tooltip is
+    // the text its own copy puts on the clipboard -- its first 3 lines or items, then "and N
+    // more" -- and, for a citation or a bibliography whose rich version differs from the plain
+    // one, a line on formatting. Computed once the menu is shown (_wvCopyTipsFill), kept
+    // through a later Fluent pass (Fluent removes a tooltiptext its message lacks).
+    describe("tooltips: the text each entry copies", () => {
+        const lib = () => Zotero.Weavero.lib;
+        const FMT = () => lib().wvStr("weavero-menu-copy-as-tip-formatted", null, null);
+        const MORE = (n) => lib().wvStr("weavero-menu-copy-as-tip-more", { count: n }, null);
+        const norm = (s) => String(s || "").replace(/\r\n/g, "\n").replace(/\s+$/, "");
+        const clipText = () => norm(Zotero.Utilities.Internal.getClipboard("text/plain"));
+        const clipHtml = () => String(Zotero.Utilities.Internal.getClipboard("text/html") || "");
+        // The rule of lib/copy-tip.ts wvCslFormatted, written again here on purpose.
+        const richHtml = (h) => /<(i|b|em|strong|sup|sub|a)(\s[^>]*)?>/i.test(h) || /<span\s[^>]*\bstyle\s*=\s*["']\s*[^"'\s]/i.test(h);
+        const SENTINEL = "wv-copy-tip-sentinel";
+        let extra = [];
+
+        before(async function () {
+            for (const t of ["Alpha", "Beta", "Gamma", "Delta"]) {
+                const it = new Zotero.Item("journalArticle");
+                it.setField("title", "WV copy-as tip " + t);
+                it.setField("citationKey", "wvTip" + t);
+                await it.saveTx();
+                extra.push(it);
+            }
+        });
+        after(async function () {
+            for (const it of extra) { try { await it.eraseTx(); } catch (e) {} }
+            extra = [];
+        });
+
+        /** A popup in the main window's document, removed by `done`. */
+        function hostPopup() {
+            const doc = win.document;
+            const pop = doc.createXULElement("menupopup");
+            (doc.getElementById("mainPopupSet") || doc.documentElement).appendChild(pop);
+            return pop;
+        }
+        /** The tooltip Gecko shows on `mi`: read once the entry is highlighted (DOMMenuItemActive,
+         *  which the pointer sends before the tooltip delay). A menu filled here without being
+         *  shown still has Fluent's pass for its new entries ahead: it lands at a later refresh
+         *  tick -- the first wait, a copy's -- and removes the tooltiptext the entries' messages
+         *  lack; the highlight puts it back (probe cptprobe1, 2026-12-19: removed 74 ms after the
+         *  build with no copy, kept with Fluent's observer paused; a menu opened for real kept
+         *  every tooltip). */
+        function tipOf(mi) {
+            mi.dispatchEvent(new win.Event("DOMMenuItemActive", { bubbles: true }));
+            return mi.getAttribute("tooltiptext");
+        }
+        /** Run `mi`'s command; the clipboard's plain text after it. */
+        async function copyOf(mi) {
+            Zotero.Utilities.Internal.copyTextToClipboard(SENTINEL);
+            mi.dispatchEvent(new win.Event("command", { bubbles: true }));
+            await wvT.waitFor(() => clipText() !== SENTINEL, 3000);
+            return clipText();
+        }
+        /** One item: the tooltip, the formatting line set aside, is the copied text. */
+        async function assertTipIsCopy(mi, key) {
+            const tip = tipOf(mi);
+            assert.isOk(tip, key + ": a tooltip");
+            const fmtTail = "\n\n" + FMT();
+            const hasFmt = tip.endsWith(fmtTail);
+            const shown = hasFmt ? tip.slice(0, -fmtTail.length) : tip;
+            const copied = await copyOf(mi);
+            assert.strictEqual(shown, copied, key + ": the tooltip shows the copied text");
+            if (key === "citation" || key === "bibliography") {
+                const want = key === "bibliography" || richHtml(clipHtml());
+                assert.strictEqual(hasFmt, want, key + ": the formatting line only when the rich version differs (html: " + clipHtml().slice(0, 200) + ")");
+            }
+            else assert.isFalse(hasFmt, key + ": no formatting line on a plain-text copy");
+        }
+
+        it("the XUL builder (reader and note windows, the references' Copy As): each entry's tooltip is what its command copies, kept through a later Fluent pass", async function () {
+            const doc = win.document;
+            const sub = hostPopup();
+            try {
+                wv._wvBuildCopyAsSubmenu(doc, sub, () => [att]);
+                const entries = [...sub.children].filter((c) => c.localName === "menuitem");
+                assert.isTrue(entries.every((c) => !c.hasAttribute("tooltiptext")), "nothing computed while the menu is built");
+                const n = await wv._wvCopyTipsFill(sub);
+                const keyed = entries.filter((c) => !/^bib(la)?tex$/.test(c.getAttribute("data-wv-key")));
+                assert.strictEqual(n, keyed.length, "a tooltip for every entry but the export formats");
+                // A Fluent pass over the entries after the fill: highlighting an entry (before
+                // Gecko's tooltip delay) gives its tooltip back.
+                const before = entries.map((c) => c.getAttribute("tooltiptext"));
+                await doc.l10n.translateElements(entries);
+                for (const c of entries) c.dispatchEvent(new win.Event("DOMMenuItemActive", { bubbles: true }));
+                assert.deepEqual(entries.map((c) => c.getAttribute("tooltiptext")), before, "kept through a Fluent pass");
+                assert.deepEqual(entries.map((c) => c.getAttribute("label")), expectedLabels([att]).filter((l) => l !== "-"), "the labels untouched");
+                for (const c of keyed) await assertTipIsCopy(c, c.getAttribute("data-wv-key"));
+            }
+            finally { sub.remove(); }
+        });
+
+        it("opened for real: the popup's own popupshown fills it once; a submenu's popupshown bubbling up does not", async function () {
+            const doc = win.document;
+            const sub = hostPopup();
+            const inner = doc.createXULElement("menupopup");
+            const calls = [];
+            const orig = wv._wvCopyTipsFill;
+            try {
+                wv._wvBuildCopyAsSubmenu(doc, sub, () => [att]);
+                sub.appendChild(inner);
+                wv._wvCopyTipsFill = function (p) { calls.push(p); return orig.call(this, p); };
+                inner.dispatchEvent(new win.Event("popupshown", { bubbles: true }));
+                sub.openPopupAtScreen(win.screenX + 40, win.screenY + 40, false);
+                await wvT.waitFor(() => sub.state === "open", 3000);
+                assert.strictEqual(sub.state, "open", "the menu opened");
+                const keyMi = sub.querySelector('[data-wv-key="citationKey"]');
+                await wvT.waitFor(() => !!keyMi.getAttribute("tooltiptext"), 3000);
+                assert.deepEqual(calls, [sub], "one fill, for the popup itself, not for the submenu's bubbled event");
+                assert.strictEqual(keyMi.getAttribute("tooltiptext"), "wvCopyAsKey");
+            }
+            finally {
+                delete wv._wvCopyTipsFill;
+                if (wv._wvCopyTipsFill !== orig) wv._wvCopyTipsFill = orig;
+                try { sub.hidePopup(); } catch (e) {}
+                sub.remove();
+            }
+        });
+
+        it("several items: the first three, then \"and N more\"; the combined Select link cut after its third key", async function () {
+            const doc = win.document;
+            const sub = hostPopup();
+            const five = [parent, ...extra];
+            try {
+                wv._wvBuildCopyAsSubmenu(doc, sub, () => five);
+                await wv._wvCopyTipsFill(sub);
+                const byKey = (k) => sub.querySelector(`[data-wv-key="${k}"]`);
+                // Citation Key: one key per line.
+                const keyTip = tipOf(byKey("citationKey"));
+                const keys = (await copyOf(byKey("citationKey"))).split("\n");
+                assert.lengthOf(keys, 5);
+                assert.strictEqual(keyTip, keys.slice(0, 3).join("\n") + "\n" + MORE(2));
+                // Select Link: one link for the five.
+                const selTip = tipOf(byKey("selectLink"));
+                const link = await copyOf(byKey("selectLink"));
+                const m = /^(.*itemKey=)(.*)$/.exec(link);
+                assert.isOk(m, "a combined link: " + link);
+                assert.strictEqual(selTip, m[1] + m[2].split(",").slice(0, 3).join(",") + ",…\n" + MORE(2));
+                // Bibliography: three entries, each in the copied list, the count, the formatting line.
+                const bibTip = tipOf(byKey("bibliography"));
+                const bib = await copyOf(byKey("bibliography"));
+                assert.isTrue(bibTip.endsWith("\n" + MORE(2) + "\n\n" + FMT()), "count, then the formatting line: " + bibTip);
+                const shownEntries = bibTip.slice(0, -("\n" + MORE(2) + "\n\n" + FMT()).length).split("\n").filter((l) => l.trim());
+                assert.lengthOf(shownEntries, 3, "three entries: " + bibTip);
+                for (const e of shownEntries) assert.include(bib, e.trim(), "a shown entry is in the copied bibliography");
+                // Citation: computed on three items, then the count.
+                assert.include(tipOf(byKey("citation")), "\n" + MORE(2));
+            }
+            finally { sub.remove(); }
+        });
+
+        it("the MenuManager adapter (main window's tab menu): registered in onShowing, filled once shown, cleared when the entry hides at the next opening", async function () {
+            const doc = win.document;
+            const pop = hostPopup();
+            try {
+                let items = [att];
+                const entries = wv._wvCopyAsMenuManagerEntries(() => items);
+                const els = entries.map((en) => pop.appendChild(doc.createXULElement(en.menuType === "separator" ? "menuseparator" : "menuitem")));
+                const show = () => entries.forEach((en, i) => en.onShowing(null, { items, menuElem: els[i], setVisible(v) { els[i].hidden = !v; } }));
+                show();
+                await wv._wvCopyTipsFill(pop);
+                const keyIdx = wv._wvCopyAsEntries().findIndex((e) => e.key === "citationKey");
+                const selIdx = wv._wvCopyAsEntries().findIndex((e) => e.key === "selectLink");
+                assert.strictEqual(els[keyIdx].getAttribute("tooltiptext"), "wvCopyAsKey");
+                assert.strictEqual(els[selIdx].getAttribute("tooltiptext"), wv._buildSelectLink(att));
+                // Commands on the resolved set copy what the tooltip says.
+                Zotero.Utilities.Internal.copyTextToClipboard(SENTINEL);
+                entries[selIdx].onCommand(null, { items });
+                assert.strictEqual(clipText(), els[selIdx].getAttribute("tooltiptext"));
+                // The next opening, nothing to act on: every entry hidden, no tooltip left.
+                items = [];
+                show();
+                assert.isTrue(els.every((el) => !el.hasAttribute("tooltiptext")), "registration clears the last opening's tooltip");
+                assert.strictEqual(await wv._wvCopyTipsFill(pop), 0, "nothing to fill");
+            }
+            finally { pop.remove(); }
+        });
+
+        it("the items list's Copy As: the tooltips follow the selection and the collection scope of its own entries", async function () {
+            const doc = win.document;
+            const menu = doc.getElementById("zotero-itemmenu");
+            if (!menu) wvT.absent("#zotero-itemmenu");
+            const fire = (type, el) => el.dispatchEvent(new win.Event(type, { bubbles: true }));
+            await win.ZoteroPane.selectItems([parent.id, extra[0].id]);
+            try {
+                fire("popupshowing", menu);
+                const copyAs = doc.getElementById("wv-itemmenu-copy-as");
+                assert.isOk(copyAs, "the Copy As submenu");
+                const sub = copyAs.querySelector("menupopup");
+                assert.strictEqual(await wv._wvCopyTipsFill(sub) > 0, true, "tooltips filled");
+                const keyMi = doc.getElementById("wv-itemmenu-copy-citekey");
+                const keyTip = tipOf(keyMi);
+                assert.sameMembers(String(keyTip).split("\n"), ["wvCopyAsKey", "wvTipAlpha"], "both keys, one per line");
+                assert.strictEqual(keyTip, await copyOf(keyMi), "in the order copied");
+                const sepMi = doc.getElementById("wv-itemmenu-copy-select-sep");
+                assert.strictEqual(tipOf(sepMi), await copyOf(sepMi), "the separate Select links, as copied (with the collection scope the command uses)");
+                const selMi = doc.getElementById("wv-itemmenu-copy-select");
+                assert.strictEqual(tipOf(selMi), await copyOf(selMi));
+                await assertTipIsCopy(doc.getElementById("wv-itemmenu-copy-bibliography"), "bibliography");
+                await assertTipIsCopy(doc.getElementById("wv-itemmenu-copy-citation"), "citation");
+            }
+            finally { try { fire("popuphidden", menu); } catch (e) {} }
+        });
     });
 });

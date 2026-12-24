@@ -44,7 +44,7 @@ describe("Weavero — dropped-tab re-add: one copy-aware implementation", () => 
         const r = rig([lib(), noteSt(), readerSt()]);
         const saved = [lib(), noteSt(), readerSt(), noteSt({ title: "N2" })];
         const live = [], added = [];
-        const n = await wv._wvReaddDroppedTabs(r.Z, saved, { onLive: (st, i) => live.push(i), onAdded: (st, i, at) => added.push([i, at]) });
+        const n = await wv._wvReaddDroppedTabs(r.Z, saved, { onLive: (_st, i) => live.push(i), onAdded: (_st, i, at) => added.push([i, at]) });
         assert.strictEqual(n, 1, "one copy re-added");
         assert.strictEqual(r.adds.length, 1);
         assert.deepEqual(r.adds[0], { type: "note-unloaded", title: "N2", index: 3, data: { itemID: note.id }, select: false }, "unloaded, at the saved slot, never selected");

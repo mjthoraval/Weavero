@@ -16,6 +16,9 @@
 // placed once, where the search met them first, and the other edge is drawn to
 // that card.
 
+import type { WvPpFrom } from "./people-srctip";
+import { WV_LT_AFT, wvLtFromsMerge } from "./people-tree-src";
+
 /** An edge's kind: PhD (the Academic Family Tree's "grad student"), postdoc,
  *  research scientist, undergraduate research assistant, anything else. */
 export type WvLtType = "phd" | "postdoc" | "research" | "ra" | "other";
@@ -37,6 +40,10 @@ export interface WvLtEdge {
     thesis?: string;
     /** Where the edge comes from: a Researchers record's link, or the Academic Family Tree. */
     src: "people" | "aft";
+    /** A record's link: the source of its line ("wikidata", "thesesfr", "me"...; ppage140 cut 4). */
+    from?: string;
+    /** Every source that gives this link, with the day it was read (ltsrc140; lib/people-tree-src.ts). */
+    froms?: WvPpFrom[];
 }
 
 /** What an edge's dates say (MJT 2026-11-26: "Postdoc and PhD links are not
@@ -83,40 +90,114 @@ export function wvLtWhen(e: { type: WvLtType; years?: string; end?: boolean }): 
     return e.end ? { kind: "until", from: "", to: one } : { kind: "unknown", from: one, to: "" };
 }
 
-/** Edge labels placed so that none covers another (MJT 2026-11-26: labels of
- *  links that share a path were drawn on top of each other): in the order
- *  given, each at its anchor, else moved a line away from its edge's end -- down
- *  under a mentor (`dir` 1), up above a trainee (-1) -- until it overlaps no
- *  label placed before (at most 12 lines).
- *  The sizes are MEASURED by the caller where it can (item M, 2026-12-02): an
- *  item's `w` is its drawn width, and `m` the drawn line -- `top` and `bottom`
- *  the most any label reaches above and below its baseline, `line` the step
- *  (people-lineage.ts reads them with getBBox). The labels are in the system's
- *  font (`font: message-box`), whose metrics differ by platform: the fixed
- *  estimate -- 5.9 px per character, a 15-px line, the box 13 px above the
- *  baseline and 2 below -- let "PhD 1992 · Postdoc 1993–1995" run over "PhD
- *  1985" on Linux (test/people-page.spec.js). The estimate stays for what
- *  is not measured: a tree drawn while its tab is hidden, the SVG export. */
-export interface WvLtLabelMetrics { line: number; top: number; bottom: number; charW: number }
-export function wvLtPlaceLabels(items: Array<{ x: number; y: number; text: string; dir: 1 | -1; w?: number }>, m?: Partial<WvLtLabelMetrics> | number, charW?: number): Array<{ x: number; y: number }> {
-    const o: Partial<WvLtLabelMetrics> = typeof m === "number" ? { line: m, charW } : (m || {});
-    const line = o.line && o.line > 0 ? o.line : 15;
-    const top = o.top && o.top > 0 ? o.top : line - 2;
-    const bottom = o.bottom != null && o.bottom >= 0 ? o.bottom : 2;
-    const cw = o.charW && o.charW > 0 ? o.charW : 5.9;
-    const boxes: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
-    const hits = (b: { x0: number; x1: number; y0: number; y1: number }) => boxes.some((q) => b.x0 < q.x1 && q.x0 < b.x1 && b.y0 < q.y1 && q.y0 < b.y1);
-    return items.map((it) => {
-        const w = it.w && it.w > 0 ? it.w : Math.max(1, String(it.text || "").length) * cw;
-        let y = it.y;
-        let box = { x0: it.x, x1: it.x + w, y0: y - top, y1: y + bottom };
-        for (let n = 0; n < 12 && hits(box); n++) {
-            y += it.dir * line;
-            box = { x0: it.x, x1: it.x + w, y0: y - top, y1: y + bottom };
-        }
-        boxes.push(box);
-        return { x: it.x, y };
+/** Whether the line that comes down to a card already says `year` as the end of that person's PhD ("PhD 1995"): the
+ *  card leaves its own out then (the master 2026-12-22 19:24: "leave the PhD year off a card when the line above it
+ *  already says the same year, and only then"). A line drawn upwards (a mentor lower in the tree) is not above it. */
+export function wvLtYearAbove(edges: readonly WvLtPlacedEdge[], key: string, year: string): boolean {
+    return !!year && edges.some((e) => e.trainee === key && e.y1 < e.y2
+        && [e as WvLtEdge, ...(e.also || [])].some((l) => l.type === "phd" && !l.co && wvLtWhen(l).to.slice(0, 4) === year));
+}
+
+/** The last year a link tells of -- the latest of its kinds (`also`), its end before its start; -Infinity: no year. */
+export function wvLtLastYear(e: { type: WvLtType; years?: string; end?: boolean; also?: WvLtEdge[] }): number {
+    let out = -Infinity;
+    for (const x of [e, ...(e.also || [])]) {
+        const w = wvLtWhen(x), m = /\d{4}/.exec(w.to || w.from);
+        if (m) out = Math.max(out, Number(m[0]));
+    }
+    return out;
+}
+
+/** The `cap` latest of `all`, the latest first, those without a year last; and how many are left out -- never one alone: it
+ *  is shown. */
+export function wvLtLatest<T>(all: readonly T[], year: (t: T) => number, cap: number): { shown: T[]; left: number } {
+    const n = all.length <= cap + 1 ? all.length : cap;
+    const last = all.map((t, i) => ({ t, i, y: year(t) })).sort((a, b) => (a.y === b.y ? a.i - b.i : b.y - a.y)).slice(0, n);
+    return { shown: last.map((x) => x.t), left: all.length - n };
+}
+
+/** Where an edge's label stands: on the end of its line that no other link shares -- under the mentor who has one student in
+ *  the picture, else above the student (the master 2026-12-22 19:55: labels stacked under a mentor of several, "nothing says
+ *  which label belongs to which student"). A student with one label there has every mentor's there, `named`: each says which
+ *  mentor (the master 2026-12-22 20:31: "PhD 1960" under one mentor and again over the student "reads as a repeat");
+ *  but a curve's, from a mentor of one: the curve reaches the student from the side, across that place. */
+export interface WvLtLabelEnd { at: "mentor" | "trainee"; named: boolean }
+export function wvLtLabelEnds(edges: readonly WvLtPlacedEdge[]): WvLtLabelEnd[] {
+    const count = (keys: string[]) => { const m = new Map<string, number>(); for (const k of keys) m.set(k, (m.get(k) || 0) + 1); return m; };
+    const students = count(edges.map((e) => e.mentor)), mentors = count(edges.map((e) => e.trainee));
+    const alone = (e: WvLtPlacedEdge) => students.get(e.mentor) === 1 && (e.labelAt === "mentor" || mentors.get(e.trainee) !== 1);
+    const over = new Set(edges.filter((e) => !alone(e)).map((e) => e.trainee));
+    return edges.map((e) => (over.has(e.trainee) && !(alone(e) && e.y2 <= e.y1) ? { at: "trainee", named: (mentors.get(e.trainee) as number) > 1 } : { at: "mentor", named: false }));
+}
+
+/** A label's line; the gap over a card grows by one for each label more than one that stands there (wvLtLayout). */
+const LABEL_LINE = 17;
+/** A label to place: its edge, the end it stands at, its text, its drawn width where the caller could measure it. */
+export interface WvLtLabel { edge: WvLtPlacedEdge; at: "mentor" | "trainee"; text: string; w?: number }
+/** How far the drawn text reaches above and below its baseline (people-lineage.ts reads them with getBBox: the labels are in
+ *  the system's font, whose metrics differ by platform). Not measured -- a tree drawn while its tab is hidden --:
+ *  13 px, 2 px, and 5.9 px a character. */
+export interface WvLtLabelMetrics { top: number; bottom: number }
+/** The label's start and baseline; `left`: it ends at its line, so a text drawn in another font is held by its end; `over`: a line still runs behind it, so it is drawn on the canvas's own ground. */
+export interface WvLtLabelSpot { x: number; y: number; w: number; left: boolean; over: boolean }
+const labelHeights = (m?: WvLtLabelMetrics | null) => ({ top: m && m.top > 0 ? m.top : 13, bottom: m && m.bottom >= 0 ? m.bottom : 2 });
+interface Box { x0: number; x1: number; y0: number; y1: number }
+const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** An edge's line as thin boxes: down, across, down; or the curve to a card that is not lower, in short steps. */
+function edgeBoxes(e: WvLtPlacedEdge, gy: number): Box[] {
+    const line = (xa: number, ya: number, xb: number, yb: number): Box => ({ x0: Math.min(xa, xb) - 1, x1: Math.max(xa, xb) + 1, y0: Math.min(ya, yb) - 1, y1: Math.max(ya, yb) + 1 });
+    if (e.y2 > e.y1) return [line(e.x1, e.y1, e.x1, e.ym), line(e.x1, e.ym, e.x2, e.ym), line(e.x2, e.ym, e.x2, e.y2)];
+    const at = (t: number, a: number, b: number, c: number, d: number) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d;
+    const pt = (t: number): [number, number] => [at(t, e.x1, e.x1, e.x2, e.x2), at(t, e.y1, e.y1 + gy, e.y2 - gy, e.y2)];
+    const out: Box[] = [];
+    for (let i = 0; i < 64; i++) { const a = pt(i / 64), b = pt((i + 1) / 64); out.push(line(a[0], a[1], b[0], b[1])); }
+    return out;
+}
+
+/** The edges' labels, each beside its own end of the line: right of it, else left, between the card and the crossing line (one
+ *  over another where several stand over one card), else beyond that line; the first place where it covers no card, no "+N", no other label and no line. None free: the
+ *  first, going away from the card, without a card or a label, and `over` where a line runs behind it. (MJT 2026-11-26:
+ *  labels were drawn on top of each other; the master 2026-12-22 19:55: crossed by the lines, one under a card.) */
+export function wvLtPlaceLabels(items: readonly WvLtLabel[], lay: Pick<WvLtLayout, "nodes" | "edges">, size: { w: number; gy: number }, m?: WvLtLabelMetrics | null): WvLtLabelSpot[] {
+    const { top, bottom } = labelHeights(m);
+    const cards: Box[] = [];
+    for (const n of lay.nodes) {
+        cards.push({ x0: n.x, x1: n.x + size.w, y0: n.y, y1: n.y + n.h });
+        // The "+N" at the card's end corner (people-lineage.ts .wv-pp-lt-more), at most three digits.
+        if (n.gen <= 0 && n.hidUp) cards.push({ x0: n.x + size.w - 48, x1: n.x + size.w - 6, y0: n.y - 21, y1: n.y - 3 });
+        if (n.gen >= 0 && n.hidDown) cards.push({ x0: n.x + size.w - 48, x1: n.x + size.w - 6, y0: n.y + n.h + 3, y1: n.y + n.h + 21 });
+    }
+    const lines = lay.edges.flatMap((e) => edgeBoxes(e, size.gy));
+    const labels: Box[] = [];
+    return items.map(({ edge: e, at, text, w: drawn }) => {
+        const w = drawn && drawn > 0 ? drawn : Math.max(1, text.length) * 5.9;
+        const box = (x: number, y: number): Box => ({ x0: x, x1: x + w, y0: y - top, y1: y + bottom });
+        const x = at === "mentor" ? e.x1 : e.x2, dir = at === "mentor" ? 1 : -1;
+        const near = at === "mentor" ? e.y1 + 13 : e.y2 - 6;
+        const beyond = at === "mentor" ? near + size.gy / 2 : (e.y2 > e.y1 ? e.ym : e.y2 - size.gy / 2) - bottom - 3;
+        const sides = [x + 5, x - 5 - w];
+        const rows = [near];
+        if (at === "trainee") for (let y = near - LABEL_LINE; y - top > e.ym; y -= LABEL_LINE) rows.push(y);
+        const spots = [...sides.flatMap((sx) => rows.map((y) => ({ x: sx, y }))), ...sides.map((sx) => ({ x: sx, y: beyond }))];
+        const clear = (s: { x: number; y: number }) => { const b = box(s.x, s.y); return !cards.some((c) => meets(b, c)) && !labels.some((c) => meets(b, c)); };
+        const crossed = (s: { x: number; y: number }) => { const b = box(s.x, s.y); return lines.some((l) => meets(b, l)); };
+        let at1 = spots.find((s) => clear(s) && !crossed(s)) || spots.find(clear);
+        for (let n = 1; !at1 && n <= 12; n++) at1 = sides.map((sx) => ({ x: sx, y: near + dir * n * (top + bottom) })).find(clear);
+        const spot = at1 || spots[0];
+        labels.push(box(spot.x, spot.y));
+        return { x: spot.x, y: spot.y, w, left: spot.x < x, over: crossed(spot) };
     });
+}
+
+/** What the drawing covers: the cards, and the labels that go past them (a label at the outer side of the last card is often
+ *  wider than the half card beside its line: cut in the exported picture, and not counted by Fit). */
+export function wvLtBounds(lay: Pick<WvLtLayout, "minX" | "minY" | "maxX" | "maxY">, spots: readonly WvLtLabelSpot[], m?: WvLtLabelMetrics | null): Pick<WvLtLayout, "minX" | "minY" | "maxX" | "maxY"> {
+    const { top, bottom } = labelHeights(m);
+    return {
+        minX: Math.min(lay.minX, ...spots.map((s) => s.x)), maxX: Math.max(lay.maxX, ...spots.map((s) => s.x + s.w)),
+        minY: Math.min(lay.minY, ...spots.map((s) => s.y - top)), maxY: Math.max(lay.maxY, ...spots.map((s) => s.y + bottom)),
+    };
 }
 
 /** What the layout reads of the people: their mentor and trainee edges, and
@@ -140,9 +221,9 @@ export interface WvLtOpts {
      *  rest counts in "+N". */
     capUp?: number;
     capDown?: number;
-    /** Card size and gaps (px). */
+    /** Card size and gaps (px). The height one for all, or each card's own: a generation is then as high as its highest. */
     w: number;
-    h: number;
+    h: number | ((key: string) => number);
     gx: number;
     gy: number;
 }
@@ -154,6 +235,8 @@ export interface WvLtNode {
     /** Top-left corner. */
     x: number;
     y: number;
+    /** Its height, its generation's. */
+    h: number;
     /** The card it was reached from (null: the focus). */
     via: string | null;
     /** Mentors (above the focus) / trainees (below) this card has and the tree does not show. */
@@ -174,6 +257,12 @@ export interface WvLtPlacedEdge extends WvLtEdge {
     /** The other links between the same two people (a PhD, then a postdoc with
      *  the same mentor): one path, one label that names them all. */
     also?: WvLtEdge[];
+    /** Every source of the links this path stands for, once each: "aft" for the Academic Family Tree, else the
+     *  record line's own (`from`; "people" when unknown) -- a person both sources know is one path (ppage140 cut 4,
+     *  MJT 2026-12-20 22:34: "I feel that they should be consolidated"). */
+    srcs?: string[];
+    /** ... with the day each was read, for the tooltips (`froms` stays this kind of link's own: the CSV's row). */
+    all?: WvPpFrom[];
 }
 
 export interface WvLtLayout {
@@ -206,14 +295,16 @@ export function wvLtRelType(rel: number): WvLtType {
 const firstYear = (y?: string): number => { const m = /\d{4}/.exec(String(y || "")); return m ? Number(m[0]) : 9999; };
 
 /** One edge per (other person, kind): a co-advisor link and the same
- *  person's PhD edge from the tree are one; a PhD and a postdoc with the same
- *  person are two. The first keeps its place; a later one fills what it lacks. */
+ *  person's PhD edge from the tree are one; a PhD (or a co-advisor link) and a
+ *  postdoc with the same person are two. The first keeps its place; a later one fills what it lacks. */
 export function wvLtDedupe(edges: WvLtEdge[], side: "mentor" | "trainee"): WvLtEdge[] {
     const out: WvLtEdge[] = [];
+    const postdoc = (e: WvLtEdge) => e.type === "postdoc";
     for (const e of edges || []) {
         if (!e || !e[side]) continue;
-        const twin = out.find((o) => o[side] === e[side] && (o.type === e.type || o.co || e.co));
+        const twin = out.find((o) => o[side] === e[side] && (o.type === e.type || ((o.co || e.co) && !postdoc(o) && !postdoc(e))));
         if (!twin) { out.push(Object.assign({}, e)); continue; }
+        if (e.froms) twin.froms = wvLtFromsMerge(twin.froms, e.froms);
         // The dates that say more: a range over one end; one end with what it is.
         const tw = wvLtWhen(twin), ew = wvLtWhen(e);
         if (!twin.years && e.years || (tw.kind !== "range" && ew.kind === "range") || (tw.kind === "unknown" && ew.kind !== "none" && ew.kind !== "unknown")) {
@@ -357,11 +448,21 @@ export function wvLtLayout(graph: WvLtGraph, focus: string, opts: WvLtOpts): WvL
     measure(focus, 1);
     assign(focus, 0, -1);
     assign(focus, 0, 1);
-    const rowH = opts.h + opts.gy;
+    const rows = new Map<number, number>();
+    for (const p of placed.values()) rows.set(p.gen, Math.max(rows.get(p.gen) || 0, typeof opts.h === "number" ? opts.h : opts.h(p.key)));
+    const rowOf = (g: number) => rows.get(g) as number;
+    // `more`: what the gap over a row has besides opts.gy, for its labels.
+    const topsOf = (more: Map<number, number>) => {
+        const tops = new Map<number, number>([[0, 0]]), gap = (g: number) => opts.gy + (more.get(g) || 0);
+        for (let g = 1; rows.has(g); g++) tops.set(g, (tops.get(g - 1) as number) + rowOf(g - 1) + gap(g));
+        for (let g = -1; rows.has(g); g--) tops.set(g, (tops.get(g + 1) as number) - gap(g + 1) - rowOf(g));
+        return tops;
+    };
+    const tops = topsOf(new Map());
     const nodes: WvLtNode[] = [];
     const byKey = new Map<string, WvLtNode>();
     for (const p of placed.values()) {
-        const n: WvLtNode = { key: p.key, gen: p.gen, x: (cx.get(p.key) as number) - opts.w / 2, y: p.gen * rowH, via: p.via, hidUp: 0, hidDown: 0 };
+        const n: WvLtNode = { key: p.key, gen: p.gen, x: (cx.get(p.key) as number) - opts.w / 2, y: tops.get(p.gen) as number, h: rowOf(p.gen), via: p.via, hidUp: 0, hidDown: 0 };
         nodes.push(n);
         byKey.set(p.key, n);
     }
@@ -373,14 +474,17 @@ export function wvLtLayout(graph: WvLtGraph, focus: string, opts: WvLtOpts): WvL
         if (!m || !t) return;
         const id = e.mentor + "\u0001" + e.trainee;
         const was = seen.get(id);
+        const sks = e.froms ? e.froms.map((f) => (f.source === WV_LT_AFT ? "aft" : f.source)) : [e.src === "aft" ? "aft" : (e.from || "people")];
         if (was) {
+            for (const sk of sks) if (!(was.srcs || []).includes(sk)) (was.srcs = was.srcs || []).push(sk);
+            was.all = wvLtFromsMerge(was.all, e.froms);
             // Another kind of link between the two (a postdoc after the PhD): the
             // same path, its label added to the first one's.
             if (was.type !== e.type && !(was.also || []).some((a) => a.type === e.type)) (was.also = was.also || []).push(Object.assign({}, e));
             return;
         }
-        const x1 = m.x + opts.w / 2, y1 = m.y + opts.h, x2 = t.x + opts.w / 2, y2 = t.y;
-        const pe: WvLtPlacedEdge = Object.assign({}, e, { x1, y1, x2, y2, ym: y2 - opts.gy / 2, labelAt: (t.gen <= 0 ? "mentor" : "trainee") as "mentor" | "trainee" });
+        const x1 = m.x + opts.w / 2, y1 = m.y + m.h, x2 = t.x + opts.w / 2, y2 = t.y;
+        const pe: WvLtPlacedEdge = Object.assign({}, e, { x1, y1, x2, y2, ym: y2 - opts.gy / 2, labelAt: (t.gen <= 0 ? "mentor" : "trainee") as "mentor" | "trainee", srcs: sks, all: e.froms || [] });
         seen.set(id, pe);
         edges.push(pe);
     };
@@ -389,6 +493,18 @@ export function wvLtLayout(graph: WvLtGraph, focus: string, opts: WvLtOpts): WvL
     for (const n of nodes) {
         for (const e of mentorsOf(n.key)) addEdge(e);
         for (const e of traineesOf(n.key)) addEdge(e);
+    }
+    // Several labels over one card: each has a line of its own under the crossing line.
+    const over = new Map<string, number>(), more = new Map<number, number>();
+    wvLtLabelEnds(edges).forEach((l, i) => { if (l.at === "trainee") over.set(edges[i].trainee, (over.get(edges[i].trainee) || 0) + 1); });
+    for (const [k, n] of over) { const g = (byKey.get(k) as WvLtNode).gen; if (n > 1) more.set(g, Math.max(more.get(g) || 0, (n - 1) * LABEL_LINE)); }
+    if (more.size) {
+        const at = topsOf(more);
+        for (const n of nodes) n.y = at.get(n.gen) as number;
+        for (const e of edges) {
+            const m = byKey.get(e.mentor) as WvLtNode, t = byKey.get(e.trainee) as WvLtNode;
+            e.y1 = m.y + m.h; e.y2 = t.y; e.ym = t.y - opts.gy / 2 - (more.get(t.gen) || 0);
+        }
     }
     for (const n of nodes) {
         if (n.gen <= 0) {
@@ -407,7 +523,7 @@ export function wvLtLayout(graph: WvLtGraph, focus: string, opts: WvLtOpts): WvL
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const n of nodes) {
         minX = Math.min(minX, n.x); minY = Math.min(minY, n.y);
-        maxX = Math.max(maxX, n.x + opts.w); maxY = Math.max(maxY, n.y + opts.h);
+        maxX = Math.max(maxX, n.x + opts.w); maxY = Math.max(maxY, n.y + n.h);
     }
     return { nodes, edges, minX, minY, maxX, maxY };
 }
@@ -433,7 +549,8 @@ export interface WvSlOpts {
     /** A card's width, and the least it shrinks to in a room narrower than one card. */
     w: number;
     minW: number;
-    h: number;
+    /** A card's height: one for all, or each card's own at the width the cards get; a row is as high as its highest. */
+    h: number | ((key: string, w: number) => number);
     gx: number;
     gy: number;
     /** The margin kept free at each side of the cards; the left one holds the
@@ -454,6 +571,8 @@ export interface WvSlCard {
     /** Top-left corner. */
     x: number;
     y: number;
+    /** Its height, its row's. */
+    h: number;
 }
 
 export interface WvSlEdge {
@@ -491,7 +610,7 @@ export interface WvSlLayout {
  *  cards paint over it; review 2026-12-02 -- drawn, the piece between two peers
  *  reads as a link between them; a short bus above the row is the way out). */
 export function wvLtSuggestLayout(self: string, cards: Array<{ key: string; band: WvSlBand }>, opts: WvSlOpts): WvSlLayout {
-    const rail = Math.max(0, opts.rail), gx = Math.max(0, opts.gx), gy = Math.max(0, opts.gy), h = opts.h;
+    const rail = Math.max(0, opts.rail), gx = Math.max(0, opts.gx), gy = Math.max(0, opts.gy);
     const room = Math.max(0, Math.floor(opts.width));
     const w = Math.max(Math.min(opts.w, opts.minW), Math.min(opts.w, room - 2 * rail));
     const width = Math.max(room, w + 2 * rail);
@@ -509,27 +628,30 @@ export function wvLtSuggestLayout(self: string, cards: Array<{ key: string; band
     const selfRow = rows.findIndex((r) => r.band === "self");
     const top = selfRow === 0 && beside.length ? Math.max(0, opts.label) : 0;
     const placed: WvSlCard[] = [];
+    let y = top;
     rows.forEach((r, i) => {
+        const h = Math.max(0, ...r.keys.map((k) => (typeof opts.h === "number" ? opts.h : opts.h(k, w))));
         const x0 = Math.round((width - (r.keys.length * w + (r.keys.length - 1) * gx)) / 2);
         r.keys.forEach((key, j) => {
             const band = r.band !== "self" ? r.band : j === 0 ? "self" : "side";
-            placed.push({ key, band, row: i, x: x0 + j * (w + gx), y: top + i * (h + gy) });
+            placed.push({ key, band, row: i, x: x0 + j * (w + gx), y, h });
         });
+        y += h + gy;
     });
     const me = placed[placed.findIndex((c) => c.band === "self")];
-    const fx = me.x + w / 2, fTop = me.y, fBot = me.y + h, railX = rail / 2;
+    const fx = me.x + w / 2, fTop = me.y, fBot = me.y + me.h, railX = rail / 2;
     const edges: WvSlEdge[] = [];
     for (const c of placed) {
         if (c.band === "self") continue;
         const cx = c.x + w / 2;
         const next = Math.abs(c.row - selfRow) === 1;
         if (c.row === selfRow) {
-            edges.push({ key: c.key, band: c.band, via: "beside", d: "M" + (me.x + w) + " " + (me.y + h / 2) + " H" + c.x, lx: c.x + 5, ly: c.y - 6 });
+            edges.push({ key: c.key, band: c.band, via: "beside", d: "M" + (me.x + w) + " " + (me.y + me.h / 2) + " H" + c.x, lx: c.x + 5, ly: c.y - 6 });
         }
         else if (c.row < selfRow) {
-            const d = next ? "M" + cx + " " + (c.y + h) + " V" + (fTop - gy / 2) + " H" + fx + " V" + fTop
-                : "M" + cx + " " + (c.y + h) + " V" + (c.y + h + gy / 2) + " H" + railX + " V" + (fTop - gy / 2) + " H" + fx + " V" + fTop;
-            edges.push({ key: c.key, band: c.band, via: next ? "direct" : "rail", d, lx: cx + 5, ly: c.y + h + 13 });
+            const d = next ? "M" + cx + " " + (c.y + c.h) + " V" + (fTop - gy / 2) + " H" + fx + " V" + fTop
+                : "M" + cx + " " + (c.y + c.h) + " V" + (c.y + c.h + gy / 2) + " H" + railX + " V" + (fTop - gy / 2) + " H" + fx + " V" + fTop;
+            edges.push({ key: c.key, band: c.band, via: next ? "direct" : "rail", d, lx: cx + 5, ly: c.y + c.h + 13 });
         }
         else {
             const d = next ? "M" + fx + " " + fBot + " V" + (c.y - gy / 2) + " H" + cx + " V" + c.y
@@ -537,7 +659,7 @@ export function wvLtSuggestLayout(self: string, cards: Array<{ key: string; band
             edges.push({ key: c.key, band: c.band, via: next ? "direct" : "rail", d, lx: cx + 5, ly: c.y - 6 });
         }
     }
-    return { cols, w, width, height: top + rows.length * h + (rows.length - 1) * gy, cards: placed, edges };
+    return { cols, w, width, height: y - gy, cards: placed, edges };
 }
 
 /** A tree's history of focus cards (Back / Forward / Home). */
@@ -559,19 +681,32 @@ export function wvLtHistMove(h: WvLtHistory, step: -1 | 1): WvLtHistory {
     return { list: h.list, at };
 }
 
+/** `key` gone from the history: `to` in its place, or its steps left out (the focus then the step before it); the same
+ *  focus twice in a row is one step. null when nothing is left. */
+export function wvLtHistGone(h: WvLtHistory, key: string, to: string | null): WvLtHistory | null {
+    const list: string[] = [];
+    let at = 0;
+    h.list.forEach((k, i) => {
+        const now = k === key ? to : k;
+        if (now && list[list.length - 1] !== now) list.push(now);
+        if (i === h.at) at = Math.max(0, list.length - 1);
+    });
+    return list.length ? { list, at } : null;
+}
+
 /** The tree as CSV, one row per edge, for a spreadsheet (UTF-8, RFC 4180
  *  quoting). `who(key)`: a card's name, institution and tree id. */
-export function wvLtCsv(layout: WvLtLayout, who: (key: string) => { name: string; inst: string; aft: string }, credit: string): string {
+export function wvLtCsv(layout: WvLtLayout, who: (key: string) => { name: string; inst: string; aft: string }, from: (e: WvLtEdge) => { source: string; read: string }): string {
     const q = (v: any) => { const s = String(v == null ? "" : v); return /[",\r\n]/.test(s) ? "\"" + s.replace(/"/g, "\"\"") + "\"" : s; };
     const gen = new Map(layout.nodes.map((n) => [n.key, n.gen]));
     const rows = [["mentor", "mentor_institution", "mentor_generation", "mentor_aft_pid", "trainee", "trainee_institution", "trainee_generation", "trainee_aft_pid",
-        "relation", "years", "institution", "thesis", "source"]];
+        "relation", "years", "institution", "thesis", "source", "source_read"]];
     // Every link, the ones that share a path with another (`also`) too.
     for (const pe of layout.edges) {
         for (const e of [pe, ...(pe.also || [])]) {
-            const m = who(e.mentor), t = who(e.trainee);
+            const m = who(e.mentor), t = who(e.trainee), f = from(e);
             rows.push([m.name, m.inst, String(gen.get(e.mentor)), m.aft, t.name, t.inst, String(gen.get(e.trainee)), t.aft,
-                e.co ? "coadvisor" : e.type, e.years || "", e.inst || "", e.thesis || "", e.src === "aft" ? credit : "researchers"]);
+                e.co ? "coadvisor" : e.type, e.years || "", e.inst || "", e.thesis || "", f.source, f.read]);
         }
     }
     return rows.map((r) => r.map(q).join(",")).join("\r\n") + "\r\n";

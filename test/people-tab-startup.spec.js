@@ -13,7 +13,7 @@ describe("Weavero — the Researchers tab at a start", function () {
     const isPp = (t) => /^wvpeople(-|$)/.test(String((t && t.type) || ""));
     const pp = (win) => win.Zotero_Tabs._tabs.find(isPp) || null;
     const ids = () => T._tabs.filter((t) => !isPp(t)).map((t) => t.id);
-    const FIELDS = ["_wvTabGroupRestoreGuard", "_wvStartupGuard", "_wvTabSessionSwitching", "_wvPpTabsPending", "_wvPpTabsUntil", "_wvPpTabsRead"];
+    const FIELDS = ["_wvTabGroupRestoreGuard", "_wvStartupGuard", "_wvTabSessionSwitching", "_wvPpTabsPending", "_wvPpTabsUntil", "_wvPpTabsRead", "_wvStartupReason"];
 
     /** The record Weavero keeps of window `win`'s Researchers tab, closed after. */
     function recordOf(win, opts) {
@@ -32,13 +32,15 @@ describe("Weavero — the Researchers tab at a start", function () {
         assert.isNull(pp(win), "fixture: closed");
         return rec;
     }
-    /** The state of a start: these records to bring back, the start's guard on. */
-    function starting(recs) {
+    /** The state of a start: these records to bring back, the start's guard on. `reason`:
+     *  the bootstrap reason, APP_STARTUP (1) unless given (a reload: 3, 5, 7...). */
+    function starting(recs, reason) {
         wv._wvPpTabsPending = recs;
         wv._wvPpTabsUntil = Date.now() + 60000;
         wv._wvTabGroupRestoreGuard = true;
         wv._wvStartupGuard = true;
         wv._wvTabSessionSwitching = false;
+        wv._wvStartupReason = reason === undefined ? 1 : reason;
     }
     const stopTimer = () => { try { lib.wvClearTimeout(wv._wvPpTabsRestoreT); } catch (e) {} wv._wvPpTabsRestoreT = null; };
     /** One try, its own timer stopped: what the next try sees is this test's to set. */
@@ -148,6 +150,35 @@ describe("Weavero — the Researchers tab at a start", function () {
         assert.lengthOf(wv._wvPpTabsPending, 0);
     });
 
+    // safe140 (2026-12-22): two windows with the same tabs, a Researchers tab in each: both records went to the first.
+    it("two windows holding the same, a Researchers tab in each: each gets its own back", async function () {
+        const w2 = await wvT.openMainWindow();
+        assert.ok(w2, "a third main window");
+        try {
+            w2.Zotero_Tabs.add({ type: "reader-unloaded", title: "WV pdf", data: { itemID: pdf.id }, select: false });
+            w2.Zotero_Tabs.add({ type: "note-unloaded", title: "WV note", data: { itemID: note.id }, select: false });
+            const rec = recordOf(w);
+            wv._wvPeopleTabClose(w);
+            starting([rec, JSON.parse(JSON.stringify(rec))], 7);
+            wv._wvTabGroupRestoreGuard = false;
+            wv._wvStartupGuard = false;
+            tryNow();
+            assert.ok(pp(w), "one in the first");
+            assert.ok(pp(w2), "one in the second");
+            assert.lengthOf(wv._wvPpTabsPending, 0);
+            // A tab the user opened meanwhile is that window's own: none is added to the other one.
+            wv._wvPeopleTabClose(w);
+            wv._wvPeopleTabClose(w2);
+            starting([rec], 7);
+            wv._wvTabGroupRestoreGuard = false;
+            wv._wvStartupGuard = false;
+            wv._wvPeopleTabOpen(w, { select: false });
+            tryNow();
+            assert.isNull(pp(w2), "the user's own tab is enough");
+        }
+        finally { stopTimer(); w2.close(); await wvT.waitFor(() => w2.closed, 8000); }
+    });
+
     it("Zotero 9 and 10: the guard is waited for", function () {
         if (wvT.nativeWindows()) this.skip(); // version: Zotero 11 does not wait for it (below)
         const rec = recordOf(w);
@@ -160,19 +191,84 @@ describe("Weavero — the Researchers tab at a start", function () {
         assert.ok(pp(w), "back with the guard's end");
     });
 
+    // ptab140 (MJT 2026-12-20, "The Researchers tab is taking some time to appear after a reload
+    // of the plugin"): at a reload no saved window is put back; Zotero 10 waited 4-5 s for the guard.
+    it("a reload (any reason but APP_STARTUP): the start's guard holds nothing, on any Zotero", async function () {
+        const rec = recordOf(w, { index: 1, select: true });
+        starting([rec], 7);
+        // Zotero 11's list of saved windows still to restore is not what a reload waits on.
+        await withPending([{ type: "pane" }], () => tryNow());
+        const t = pp(w);
+        assert.ok(t, "back with the guard on");
+        assert.strictEqual(T._tabs.indexOf(t), rec.i, "at its place");
+        assert.strictEqual(T.selectedID, t.id, "selected as it was");
+        assert.isTrue(wv._wvTabGroupRestoreGuard, "the group guard untouched");
+    });
+
+    it("a reload: a session switch still holds it", function () {
+        const rec = recordOf(w);
+        starting([rec], 3);
+        wv._wvTabSessionSwitching = true;
+        tryNow();
+        assert.isNull(pp(w), "held during a session switch");
+        assert.deepEqual(wv._wvPpTabsPending, [rec]);
+    });
+
+    it("the session filter put on: the held tab comes back a task later, not at the next 250 ms try", async function () {
+        const rec = recordOf(w);
+        starting([rec], 7);
+        lib.wvUnwrap(T, "getState", "normalize");
+        try {
+            tryNow();
+            assert.isNull(pp(w), "held without the filter");
+        }
+        finally { wv._wvPatchTabsGetState(w); }
+        stopTimer();
+        // What the "tabs-getstate" wiring entry does after the wrap (window-wiring.ts).
+        wv._wvPeopleTabsFilterOn(w);
+        assert.isNull(pp(w), "not inside the wiring entry");
+        assert.ok(await wvT.waitFor(() => !!pp(w), 200, 5), "back a task later: " + JSON.stringify(wv._wvPpTabsPending));
+        assert.isFalse(T.getState().some(isPp), "left out of what Zotero saves");
+    });
+
+    // Zotero.Notifier.trigger awaits each observer in turn (notifier.js), so the notice of a tab added just before can
+    // reach Weavero's observer after the filter is on. Its "look again in 1 s" took the place of the return a task
+    // later, and the tab came back a second later. Here Weavero's answer to that notice is held until the filter is on.
+    it("a tab's late \"added\" notice does not put the held tab off by a second", async function () {
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleTabsRestoreSoon"), orig = wv._wvPeopleTabsRestoreSoon;
+        const held = [];
+        try {
+            wv._wvPeopleTabsRestoreSoon = function (ms) { if (ms === 1000) held.push(ms); else orig.call(this, ms); };
+            const rec = recordOf(w);
+            assert.ok(await wvT.waitFor(() => held.length > 0, 5000, 5), "fixture: the notice of the added tab reached Weavero");
+            if (own) wv._wvPeopleTabsRestoreSoon = orig; else delete wv._wvPeopleTabsRestoreSoon;
+            starting([rec], 7);
+            wv._wvPeopleTabsFilterOn(w);
+            assert.isNull(pp(w), "fixture: not back yet");
+            wv._wvPeopleTabsRestoreSoon(held[0]);
+            assert.ok(await wvT.waitFor(() => !!pp(w), 200, 5), "back a task later");
+        }
+        finally { if (own) wv._wvPeopleTabsRestoreSoon = orig; else delete wv._wvPeopleTabsRestoreSoon; }
+    });
+
     describe("on a Zotero with its own windows, the start's guard on", function () {
         before(function () {
             if (!wvT.nativeWindows()) this.skip(); // version: Zotero.Session.getPendingPaneStates is Zotero 11's
         });
 
         it("every saved window restored: the tab is back at its place, pinned, selected; the guard, the groups and the other tabs as they were", async function () {
+            // Each tab brought back asks for its split once the guard is off, looking every 500 ms. The looks the cases
+            // before left would ask during this one: twice between two looks at the count (0, then 2), or in its place.
+            wv._wvTabGroupRestoreGuard = false;
+            // fixed-wait: one look (500 ms) with the guard off ends them all.
+            await wvT.sleep(700);
             const rec = recordOf(w, { index: 1, pin: true, select: true });
             const order = ids();
             const groups = JSON.stringify(wv._tabGroupsGet());
             T.select(order[0]);
             starting([rec]);
-            let splits = 0;
-            wv._wvTabSplitRestore = () => { splits++; };
+            const asked = [];
+            wv._wvTabSplitRestore = (win) => { asked.push(win); };
             try {
                 await withPending([], () => tryNow());
                 const t = pp(w);
@@ -186,9 +282,9 @@ describe("Weavero — the Researchers tab at a start", function () {
                 assert.strictEqual(JSON.stringify(wv._tabGroupsGet()), groups, "the groups too");
                 assert.isFalse(T.getState().some(isPp), "never in what Zotero saves");
                 assert.lengthOf(wv._wvPpTabsPending, 0);
-                assert.strictEqual(splits, 0, "its split waits for the guard");
+                assert.lengthOf(asked, 0, "its split waits for the guard");
                 wv._wvTabGroupRestoreGuard = false;
-                assert.ok(await wvT.waitFor(() => splits === 1, 5000, 50), "and forms after it");
+                assert.ok(await wvT.waitFor(() => asked.includes(w), 5000, 50), "and forms after it");
             }
             finally { delete wv._wvTabSplitRestore; }
         });
@@ -221,7 +317,7 @@ describe("Weavero — the Researchers tab at a start", function () {
                     { type: "note", title: "WV note", data: { itemID: note.id } },
                 ]);
                 // What the window holds so far, as its record.
-                await wvT.waitFor(() => Tx._tabs.some((t) => t.data && t.data.itemID === pdf.id), 5000, 20);
+                assert.isOk(await wvT.waitFor(() => Tx._tabs.some((t) => t.data && t.data.itemID === pdf.id), 5000, 20), "fixture: the PDF's tab back, the restore still running");
                 const part = Object.assign({}, rec, { w: rec.w.filter((d) => !d.startsWith("note")), i: 1 });
                 starting([part]);
                 await withPending([], () => tryNow());

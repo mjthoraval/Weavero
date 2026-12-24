@@ -16,25 +16,70 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via
 // defineProperties (see modules/annotation.ts for the pattern).
 
-import { winOf, wvSetBoolAttr, wvWithin, wvHtmlEl, wvIsHiddenOrCollapsed } from "../lib/dom";
+import { wvDoiUrl } from "../lib/text";
+import { winOf, wvSetBoolAttr, wvHtmlEl, wvIsHiddenOrCollapsed, wvTouch } from "../lib/dom";
 import { wvLivePlugin } from "../lib/live";
+import { wvFoldForSearch } from "../lib/fold";
 import { wvOpenedInstance } from "../lib/compat";
-import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
-import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
+import { wvInjectStyle, wvRemoveStyle, wvTagPaint } from "../lib/style";
+import { wvOutsideClick, wvDismissOff } from "../lib/dismiss";
+import { wvAltPress, wvPopupEscape, wvPopupEscapeOff } from "../lib/popup-keys";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvListen, wvListener, wvUnlisten } from "../lib/listen";
 import { wvStoreWrite, wvStoreRead, wvStoreRemove, wvStoreGate } from "../lib/store";
+import { WvUnsaved, wvStoreSave, wvUnsavedAfter, wvUnsavedNotice, wvUnsavedOver, wvUnsavedRefused } from "../lib/unsaved";
 import { wvTimeout, wvSleep } from "../lib/timers";
-import { wvMenuItem, wvMMRegister } from "../lib/menu";
-import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvSelectLibraryTab, wvStoredFromSaved, wvWindowArgs, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
+import { wvTabItemRef } from "../lib/load-items";
+import { wvMenuItem, wvMMRegister, wvMMUnregister } from "../lib/menu";
+import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvSelectLibraryTab, wvStoredFromSaved, wvWindowArgs, wvWindowPutAway, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
 import { wvTabSessionHooksOn, wvRestoreBegin, wvRestoreEnd, wvZoteroSession, wvBootPaneStates, wvMissingSavedTabs, wvStoppedRestoreGap, wvTabSessionRestored, wvTabSessionListRan, wvTabSessionListWent, wvOtherPluginRestores, wvTabContentType, wvTabSessionErrText, wvMayBeFirstWindow, WvBootPaneState, WvSavedTab, WvRepairTabs } from "../lib/tab-session";
 import { wvAccel } from "../lib/keys";
 import { WV_BL_PLUGIN_ID } from "./backlinks";
 import { wvSvgEl } from "../lib/svg";
 import { wvIsWebURL } from "../lib/links";
 import { WV_GROUPLIB_BADGE_SVG } from "../lib/library-badge";
+import { wvTabsMenuItemOf, wvTabsMenuUnloadedRow, wvTabsMenuItemless } from "../lib/tabs-rows";
+import { wvTmParse, wvTmMatch, wvTmBoldRanges, wvTmMakeFields, WvTmIndex, wvTmRunPass, wvTmTagNames } from "../lib/tabs-match";
+import type { WvTmQuery, WvTmResult, WvTmFolds, WvTmFields, WvTmFieldsInput, WvTmWhy } from "../lib/tabs-match";
+import { wvTtActive, wvTtPasses, wvTtCollect, wvTtCompare, wvTtShown, WV_TT_FIELD_FROM } from "../lib/tabs-tags";
+import type { WvTtFilter, WvTtTab, WvTtChip } from "../lib/tabs-tags";
 import { WV_FUNNEL_DATA_URI } from "./constants";
-import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvRcOnStackPush, wvRcOnStackTaken } from "./recently-closed";
+import { wvL10n, wvStr, wvDataLabel } from "../lib/l10n";
+
+/** Where the record of a window that closes goes (_wvWindowRecordKept). */
+interface WvWindowRecordStore {
+    /** The notice's name and title (lib/unsaved.ts). */
+    store: string; titleID: string;
+    list(): object[];
+    write(): Promise<WvUnsaved>;
+    /** The write was refused and the record is out of the list again. */
+    undone(): void;
+}
+/** A saved main window, as Save and Close stores it (_wvSaveAndCloseWindow) and
+ *  Recently Closed keeps a Zotero 10 managed window. */
+interface WvSavedMainEntry {
+    tabs?: unknown;
+    geom?: unknown;
+    wvMainState?: unknown;
+    glyph?: number | null;
+    name?: string;
+    named?: boolean;
+}
+
+/** An entry of Weavero's closed stack (_wvClosedPush): a reader window (reader.ts)
+ *  or a group (tab-groups.ts). */
+interface WvClosedStackEntry {
+    kind?: string;
+    tabs?: Array<{ itemID?: number; isNote?: boolean; grp?: string | null }>;
+    groupIds?: string[];
+    groupID?: string;
+    name?: string;
+    color?: string;
+    members?: Array<{ libraryID: number; itemKey: string }>;
+    /** Its place in the stack (_wvClosedPush). */
+    seq?: number;
+}
 
 /** When each window's place last changed (ms), for the taskbar badge's drag
  *  test (_wvOvDragLive). Keyed by window, so a closed one is not kept. */
@@ -183,19 +228,35 @@ const WV_WIN_BADGE_COLORS = [
 // (`_decorateTabBar`) and the references' marks (refs.ts), so they stay
 // identical — edit there only.
 
-/** A tab Zotero's List all tabs cannot draw: not a library tab, and no item
- *  Zotero can read the type icon of (tabsMenuPanel.js refreshList calls
- *  Zotero.Items.get(tab.data.itemID).getItemTypeIconName). Weavero's
- *  Researchers tab is one (it has no item); so is a tab whose item went away. */
-function wvTabsMenuItemless(ZT: any, t: any): boolean {
-    try {
-        if (!t) return false;
-        const lib = ZT && typeof ZT._isLibraryTab === "function" ? ZT._isLibraryTab(t) : wvIsLibraryTabID(t.id);
-        if (lib) return false;
-        const it: any = t.data && t.data.itemID != null ? Zotero.Items.get(t.data.itemID) : null;
-        return !(it && typeof it.getItemTypeIconName === "function");
-    } catch (e) { return false; }
+/** A tab as the List all Tabs search reads it (Zotero_Tabs._tabs entries). */
+interface WvTmTabLike {
+    id?: string | number;
+    type?: string;
+    title?: string;
+    data?: { itemID?: number | string };
 }
+
+/** One refresh of the List all Tabs search (issue #78 A, plan H1-H3): the
+ *  query, one matcher result and the drawn title per tab id. */
+interface WvTmSearch {
+    q: WvTmQuery;
+    results: Map<string, WvTmResult>;
+    titles: Map<string, string>;
+    folds: WvTmFolds;
+}
+
+/** At most this many "why" labels on a row, then "+N" (Q3, decided 19:59). */
+const WV_TM_WHY_SHOWN = 2;
+/** Stored sessions drawn per slice of the records pass (plan §15 measure 4). */
+const WV_TM_RECORDS_CHUNK = 4;
+/** The longest an idle slice waits for idle time before it runs anyway. */
+const WV_TM_IDLE_TIMEOUT_MS = 50;
+
+/** The funnel's choices as last written to every main window (_wvTabsFunnelApply). */
+let TABS_FUNNEL_SIG: string | null = null;
+
+/** A button of List All Tabs that opens a popup; `_wvKbOpen`: its last click came from the keyboard. */
+type WvTmBtn = HTMLButtonElement & { _wvKbOpen?: boolean };
 
 class _TabsMixin {
     /** The rows of the tabs Zotero's list left out (wvTabsMenuItemless), in
@@ -203,8 +264,10 @@ class _TabsMixin {
      *  the bar's order, the title filter applied as Zotero applies it: the icon
      *  the tab bar shows (`data.icon`, the Researchers' person; else a
      *  document), the title, the close button where the tab can be closed;
-     *  Zotero's own handlers (they read the row's data-tab-id). */
-    _wvTabsMenuItemlessRows(panel: any, tabs: any[]) {
+     *  Zotero's own handlers (they read the row's data-tab-id). With text
+     *  typed, the List all Tabs search decides (`search`, plan H3: the row
+     *  text, and the item's fields when the item is only not loaded yet). */
+    _wvTabsMenuItemlessRows(panel: any, tabs: any[], search?: WvTmSearch | null) {
         try {
             if (!panel || !tabs || !tabs.length || !panel.visible) return;
             const list = panel._tabsList || panel.querySelector("#zotero-tabs-menu-list");
@@ -212,10 +275,19 @@ class _TabsMixin {
             const ZT: any = win && win.Zotero_Tabs;
             const doc = panel.ownerDocument;
             if (!list || !ZT) return;
-            const filter = String(panel._filterText || "");
+            // Folded as Zotero folds its own rows' titles (lib/fold.ts):
+            // from zotero f56e4691 (#6116, after 11.0-beta.10) `_filterText` is
+            // normalizeForSearch's, and a lower-cased title missed "seance" for
+            // "Séance" while Zotero's own row stayed (forum 135166, 2026-12-12).
+            // Guard: test/tabs-menu-fold.spec.js.
+            const filter = wvFoldForSearch(String(panel._filterText || ""));
             for (const t of tabs) {
                 const title = String(t.title || "");
-                if (filter && !title.toLowerCase().includes(filter)) continue;
+                if (search) {
+                    const res = search.results.get(String(t.id));
+                    if (res && !res.ok) continue;
+                }
+                else if (filter && !wvFoldForSearch(title).includes(filter)) continue;
                 if (list.querySelector('.row[data-tab-id="' + t.id + '"]')) continue;
                 const row = doc.createElement("div");
                 row.className = "row";
@@ -235,7 +307,9 @@ class _TabsMixin {
                 ic.setAttribute("data-item-type", String((t.data && t.data.icon) || "document"));
                 name.appendChild(ic);
                 let lab: any = null;
-                try { if (typeof panel.createLabel === "function") lab = panel.createLabel(title, filter); } catch (e) {}
+                // Zotero's createLabel(title) bolds what its own `_filterText`
+                // matches (accent-blind from f56e4691 on).
+                try { if (typeof panel.createLabel === "function") lab = panel.createLabel(title); } catch (e) {}
                 name.appendChild(lab || doc.createTextNode(title));
                 if (typeof panel._handleTitleClick === "function") name.addEventListener("click", panel._handleTitleClick);
                 const close = doc.createElement("div");
@@ -255,7 +329,399 @@ class _TabsMixin {
                 for (let i = i0 + 1; i0 >= 0 && i < ZT._tabs.length && !before; i++) before = list.querySelector('.row[data-tab-id="' + ZT._tabs[i].id + '"]');
                 list.insertBefore(row, before);
             }
+            // Zotero's "No matching tabs" row stays here: the post-pass may still
+            // hide every row drawn above (_wvTmDropEmptyRow).
         } catch (e) { Zotero.debug("[Weavero] tabs menu itemless rows err: " + e); }
+    }
+
+    /** Zotero's pass, finding none of ITS tabs, drew "No matching tabs"
+     *  (tabsMenuPanel.js refreshList: #zotero-tabs-menu-row-empty, then
+     *  return) and pointed the filter's aria-activedescendant at it: while a
+     *  row of ours (a tab without an item) is SHOWN, that row goes, and the
+     *  pointer with it. Nothing else of Zotero's reads it (its keyboard walk
+     *  takes `[index]` rows only). Called at the end of the row filters'
+     *  post-pass, once the funnel and the tag chips have hidden what they
+     *  hide: removed before it, the list could end with no row at all and no
+     *  "No matching tabs" (master review 2026-12-12 06:48; mergeb's review of
+     *  tabfold 07:43). Guard: test/tabs-menu-fold.spec.js. */
+    _wvTmDropEmptyRow(panel, list: Element) {
+        try {
+            const empty = list.querySelector("#zotero-tabs-menu-row-empty");
+            if (!empty) return;
+            const ours = Array.from(list.querySelectorAll(".row[data-wv-itemless]"));
+            let shown = false;
+            for (const r of ours) {
+                if (!r.classList.contains("wv-tabs-menu-row-hidden") && !(r as HTMLElement).hidden) {
+                    shown = true;
+                    break;
+                }
+            }
+            if (!shown) return;
+            empty.remove();
+            const input = panel._filterInput || panel.querySelector("#zotero-tabs-menu-filter");
+            if (input && input.getAttribute("aria-activedescendant") === "zotero-tabs-menu-row-empty") input.removeAttribute("aria-activedescendant");
+        } catch (e) { Zotero.debug("[Weavero] tabs menu empty row err: " + (e as Error).message); }
+    }
+
+    /** The query's `whole` by the running Zotero's own rule (branch tabfold,
+     *  2026-12-12). From zotero f56e4691 (#6116, after 11.0-beta.10) the List
+     *  all Tabs panel keeps `_filterText` as normalizeForSearch(value) and
+     *  bolds with `_getMatchRanges` (tabsMenuPanel.js createLabel): the raw
+     *  title lower-cased no longer holds it, so "–" hid "1–2" that Zotero's
+     *  rule keeps, and "café soc" was bolded in two pieces. Feature-tested on
+     *  `_getMatchRanges`, never by version; only while the panel's
+     *  `_filterText` is the query (the reader window's list has neither: the
+     *  older rule stays). Guard: test/tabs-menu-fold.spec.js.
+     *  Zotero's test, exactly: `_getMatchRanges` folds the title ONE CODE
+     *  POINT at a time, so a formatting tag stays ("/" is in
+     *  "<i>Drosophila</i>") and a final Σ folds to σ; a whole-title fold
+     *  (wvFoldForSearch) as a pre-test hid the first row and bolded
+     *  "ΟΔΥΣΣΕΥΣ n" in two pieces (mergeb's review of tabfold, 2026-12-12).
+     *  Its text, cached per title for the panel's opening (`folds.byChar`),
+     *  when Zotero's normalizeForSearch is there; else `_getMatchRanges`. */
+    _wvTmZoteroWhole(panel, q: WvTmQuery, folds?: WvTmFolds): WvTmQuery {
+        if (!panel || typeof panel._getMatchRanges !== "function" || typeof panel._filterText !== "string" || !q.raw || panel._filterText !== q.raw) return q;
+        const ZUI = (Zotero.Utilities as unknown as { Internal?: { normalizeForSearch?: (s: string) => string } }).Internal;
+        const nfs = ZUI && ZUI.normalizeForSearch;
+        const norm = typeof nfs === "function" ? (c: string) => String(nfs.call(ZUI, c)) : null;
+        q.wholeIn = (t: string) => {
+            const f = panel._filterText;
+            if (f !== q.raw) return t.toLowerCase().includes(q.rawLower);
+            if (!f || !t) return false;
+            if (norm && folds) return folds.byChar(t, norm).includes(f);
+            const ranges = panel._getMatchRanges(t);
+            return Array.isArray(ranges) && ranges.length > 0;
+        };
+        return q;
+    }
+
+    /** The List all Tabs search (issue #78 A, plan H1): with text typed, every
+     *  tab of the window against the matcher -- the title as drawn, the item's
+     *  tags, creators, year and titles -- one result per tab id. Null when
+     *  nothing is typed or the panel lacks what the swap needs (Zotero's
+     *  `_filterText` string): Zotero's own filter runs then. */
+    _wvTmPanelSearch(panel, tabs: unknown[]): WvTmSearch | null {
+        const text = panel && panel._filterText;
+        if (typeof text !== "string" || !text || !Array.isArray(tabs)) return null;
+        const index: WvTmIndex = this._wvTmPanelIndex(panel);
+        const q = this._wvTmZoteroWhole(panel, wvTmParse(text), index.folds);
+        const results = new Map<string, WvTmResult>();
+        const titles = new Map<string, string>();
+        for (const t of tabs as WvTmTabLike[]) {
+            if (!t || t.id == null) continue;
+            const id = String(t.id);
+            const title = typeof t.title === "string" ? t.title : "";
+            const itemID = Number(t.data && t.data.itemID);
+            // A library tab and a tab without an item (the Researchers tab)
+            // have the row text alone; an item not loaded reads null (kept).
+            const noItem = wvIsLibraryTabID(id) || t.type === "library" || !(itemID > 0);
+            results.set(id, wvTmMatch(title, noItem ? undefined : index.get(itemID), q, index.folds));
+            titles.set(id, title);
+        }
+        this._wvTmLoadPending(panel, index);
+        return { q, results, titles, folds: index.folds };
+    }
+
+    /** The panel's item index, one per opening (plan §1.4): built at the first
+     *  search, dropped at the panel's hide -- Zotero clears its `_filterText`
+     *  there (tabsMenuPanel.js:451-453) -- and when the tag selector's Show
+     *  Automatic changes (Q16: automatic tags follow it; read at each refresh,
+     *  no pref observer to give back). */
+    _wvTmPanelIndex(panel): WvTmIndex {
+        const auto = Zotero.Prefs.get("tagSelector.showAutomatic") !== false;
+        const had = panel._wvTmIndex;
+        if (had instanceof WvTmIndex && panel._wvTmIndexAuto === auto) return had;
+        const ix = new WvTmIndex((itemID: number) => {
+            const lp = wvLivePlugin();
+            return lp ? lp._wvTmReadFields(itemID, auto) : null;
+        });
+        panel._wvTmIndex = ix;
+        panel._wvTmIndexAuto = auto;
+        // Per opening, taken off at the hide (src-ts-core.md: a popup's
+        // per-open listeners). Zotero's own hiding handler guards on
+        // `originalTarget !== this` (tabsMenuPanel.js:449): a submenu or group
+        // menu inside the panel bubbles its hiding here (menu-bubble-guard).
+        wvListen(panel, "lazy:tabsMenu:tmIndex", "popuphiding", (ev) => {
+            if (!ev || ev.target !== panel) return;
+            const lp = wvLivePlugin();
+            if (lp) lp._wvTmPanelDrop(panel);
+            else wvUnlisten(panel, "lazy:tabsMenu:tmIndex");
+        }, false, this._wvWireTag());
+        return ix;
+    }
+
+    /** The tabs' tags read once, for one pass over the tab bar while no list is open: kept nowhere. */
+    _wvTmLooseIndex(): WvTmIndex {
+        const auto = Zotero.Prefs.get("tagSelector.showAutomatic") !== false;
+        return new WvTmIndex((itemID: number) => this._wvTmReadFields(itemID, auto));
+    }
+
+    /** Give back what the search left on the panel: the index (plugin-realm
+     *  closures, dead objects under zotero#6080 if left), its marks and its
+     *  hide listener. Also from the wrapper's peel (destroy, re-wire). */
+    _wvTmPanelDrop(panel) {
+        if (!panel) return;
+        // A records pass under way stops at its next slice.
+        panel._wvTmGen = (panel._wvTmGen || 0) + 1;
+        try { delete panel._wvTmIndex; } catch (e) {}
+        try { delete panel._wvTmIndexAuto; } catch (e) {}
+        try { delete panel._wvTmLoading; } catch (e) {}
+        try { wvUnlisten(panel, "lazy:tabsMenu:tmIndex"); } catch (e) {}
+    }
+
+    /** What one item gives the search (plan §1.4 `read`): the parent's display
+     *  title and the item's own (every attachment, F23), creators, Zotero's
+     *  firstCreator, year and tags of the parent (or of the item itself when
+     *  it is a regular item), the item's own tags; a child note takes its
+     *  parent's as a PDF does (Q5). The file name only to cut a Filename-format
+     *  row's extension (Q20). Null when the item or its parent is not loaded
+     *  (Zotero.Items.get throws, dataObjects.js) or is gone. */
+    _wvTmReadFields(itemID: number, auto: boolean): WvTmFields | null {
+        const got = wvTabsMenuItemOf(itemID);
+        if (!got || got === "unloaded") return null;
+        const item = got;
+        let parent: Zotero.Item | null = null;
+        if (item.parentID) {
+            const p = wvTabsMenuItemOf(item.parentID);
+            if (p === "unloaded") return null;
+            parent = p || null;
+        }
+        const tagsOf = (it: Zotero.Item, from: "own" | "parent") => it.getTags()
+            .filter((t) => auto || t.type !== 1)
+            .map((t) => ({ name: String(t.tag), from }));
+        const src = parent || (item.isRegularItem() ? item : null);
+        const inp: WvTmFieldsInput = { itemTitles: [], tags: tagsOf(item, "own") };
+        if (parent) {
+            inp.itemTitles!.push(parent.getDisplayTitle());
+            inp.tags!.push(...tagsOf(parent, "parent"));
+        }
+        inp.itemTitles!.push(item.getDisplayTitle());
+        if (item.isAttachment()) inp.fileName = String(item.attachmentFilename || "");
+        if (src) {
+            inp.creators = src.getCreators();
+            // Unformatted: without the bidi isolates (tabs' titles drop them on Windows, item.js getTabTitle).
+            inp.firstCreator = String(src.getField("firstCreator", true) || "");
+            inp.year = String(src.getField("year") || "");
+            inp.formatTitle = src.getDisplayTitle();
+        }
+        return wvTmMakeFields(inp);
+    }
+
+    /** Items the index read as not loaded (a restored tab of a group library
+     *  not loaded yet, plan §1.4 F2): their libraries load in the background,
+     *  once per library per opening, never on a keystroke's path; then their
+     *  entries are dropped and the list refreshed once if still open. */
+    _wvTmLoadPending(panel, index: WvTmIndex) {
+        // Never in a keystroke's call stack (plan §1.4, §15 measure 5): a load
+        // with nothing loading reads a whole library (library.js waitForDataLoad).
+        try {
+            const w = winOf(panel);
+            if (!w || !index.pending().length) return;
+            const run = () => {
+                const lp = wvLivePlugin();
+                if (lp && panel._wvTmIndex === index) lp._wvTmLoadPendingNow(panel, index);
+            };
+            if (typeof w.requestIdleCallback === "function") w.requestIdleCallback(run, { timeout: WV_TM_IDLE_TIMEOUT_MS });
+            else w.setTimeout(run, 0);
+        }
+        catch (e) { Zotero.debug("[Weavero] tabs search pending err: " + (e as Error).message); }
+    }
+
+    _wvTmLoadPendingNow(panel, index: WvTmIndex) {
+        try {
+            const ids = index.pending();
+            if (!ids.length) return;
+            const loading: Set<number> = panel._wvTmLoading || (panel._wvTmLoading = new Set<number>());
+            for (const id of ids) {
+                let libID = 0;
+                try {
+                    const lk = Zotero.Items.getLibraryAndKeyFromID(id);
+                    libID = lk ? Number(lk.libraryID) : 0;
+                }
+                catch (e) {}
+                if (!libID || loading.has(libID)) continue;
+                const lib = Zotero.Libraries.get(libID);
+                if (!lib || typeof lib.waitForDataLoad !== "function") continue;
+                loading.add(libID);
+                lib.waitForDataLoad("item").then(() => {
+                    // The same opening only: a hide dropped the index.
+                    if (panel._wvTmIndex !== index) return;
+                    index.dropWhere((iid, f) => {
+                        if (f !== null) return false;
+                        try {
+                            const lk = Zotero.Items.getLibraryAndKeyFromID(iid);
+                            return !!lk && Number(lk.libraryID) === libID;
+                        }
+                        catch (e) { return false; }
+                    });
+                    if (panel.visible && typeof panel.refreshList === "function") panel.refreshList();
+                    // The reader list has no refreshList: its own render (review
+                    // 2026-12-12, nit: its pending rows stayed pending).
+                    else if (panel.state === "open" && typeof panel.refreshList !== "function") {
+                        const lp = wvLivePlugin();
+                        const pw = winOf(panel);
+                        if (lp && pw && typeof lp._wvWTRenderTabListPanel === "function") {
+                            // The arrow keys' highlight (data-selected) is kept on
+                            // the same row across the re-render (re-review
+                            // 2026-12-12, nit).
+                            const sel = panel.querySelector('.row[data-selected="true"]') as Element | null;
+                            const attr = sel ? (["data-tab-id", "data-wv-itemid"].find((a) => sel.hasAttribute(a)) || null) : null;
+                            const val = sel && attr ? sel.getAttribute(attr) : null;
+                            // An item shows in several rows (its live tabs, its
+                            // records in stored sessions): the same occurrence in
+                            // list order, not the first (round 2 N4).
+                            const sameOf = (a: string, v: string) => [...panel.querySelectorAll(".row")].filter((r) => r.getAttribute(a) === v);
+                            const occ = sel && attr && val != null ? sameOf(attr, val).indexOf(sel) : -1;
+                            lp._wvWTRenderTabListPanel(pw);
+                            if (attr && val != null) {
+                                const twins = sameOf(attr, val);
+                                const again = twins[occ >= 0 && occ < twins.length ? occ : 0];
+                                if (again) {
+                                    for (const x of panel.querySelectorAll(".row[data-selected]")) x.removeAttribute("data-selected");
+                                    again.setAttribute("data-selected", "true");
+                                }
+                            }
+                        }
+                    }
+                }, (e) => Zotero.debug("[Weavero] tabs search library load err: " + e));
+            }
+        }
+        catch (e) { Zotero.debug("[Weavero] tabs search pending err: " + (e as Error).message); }
+    }
+
+    /** Zotero's rows after its pass (plan H2): the title's bold -- Zotero's
+     *  own `createLabel` when the whole typed text is in it (it bolded nothing
+     *  during the swapped pass), else the query's words found in it -- then,
+     *  after the label, what kept the row and is not in its text
+     *  (`span.wv-tabs-menu-why`: Q3 option 1, 2 labels then "+N", all of
+     *  them in the tooltip). Every `.row[data-tab-id]` of the current window,
+     *  the itemless rows included; the tab icon and `.close` untouched. */
+    _wvTmDecorateRows(panel, search: WvTmSearch) {
+        try {
+            const list = panel._tabsList || panel.querySelector("#zotero-tabs-menu-list");
+            if (!list) return;
+            for (const row of list.querySelectorAll(".row[data-tab-id]")) {
+                const id = String(row.dataset.tabId);
+                const res = search.results.get(id);
+                const name = row.querySelector(":scope > .title");
+                if (!res || !res.ok || !name) continue;
+                this._wvTmLabelRow(panel, name, search.titles.get(id) || "", res, search.folds);
+            }
+        }
+        catch (e) { Zotero.debug("[Weavero] tabs search rows err: " + (e as Error).message); }
+    }
+
+    /** One row's label and why span (H2; H5 reuses it for Weavero's rows). */
+    _wvTmLabelRow(panel, name, title: string, res: WvTmResult, folds: WvTmFolds) {
+        const doc = name.ownerDocument;
+        const old = name.querySelector(":scope > label");
+        let lab = null;
+        if (res.whole && typeof panel.createLabel === "function") {
+            try { lab = panel.createLabel(title); } catch (e) {}
+        }
+        if (!lab) {
+            lab = doc.createElement("label");
+            let at = 0;
+            for (const [a, b] of wvTmBoldRanges(title, res.titleWords, folds)) {
+                if (a > at) lab.appendChild(doc.createTextNode(title.slice(at, a)));
+                const bold = doc.createElement("b");
+                bold.textContent = title.slice(a, b);
+                lab.appendChild(bold);
+                at = b;
+            }
+            if (at < title.length) lab.appendChild(doc.createTextNode(title.slice(at)));
+        }
+        if (old) old.replaceWith(lab);
+        else name.appendChild(lab);
+        for (const w of name.querySelectorAll(":scope > .wv-tabs-menu-why")) w.remove();
+        name.setAttribute("title", title);
+        if (!res.why.length) return;
+        const why = wvHtmlEl(doc, "span", "wv-tabs-menu-why");
+        why.setAttribute("aria-hidden", "true");
+        res.why.slice(0, WV_TM_WHY_SHOWN).forEach((w: WvTmWhy) => {
+            const e = wvHtmlEl(doc, "span", "wv-tabs-menu-why-entry", undefined, why);
+            e.dataset.kind = w.kind;
+            if (w.kind === "tag") wvHtmlEl(doc, "span", "wv-tabs-menu-why-icon", undefined, e);
+            wvHtmlEl(doc, "span", "wv-tabs-menu-why-text", w.text, e);
+        });
+        if (res.why.length > WV_TM_WHY_SHOWN) {
+            wvHtmlEl(doc, "span", "wv-tabs-menu-why-more", wvStr("weavero-tabs-why-more", { count: res.why.length - WV_TM_WHY_SHOWN }), why);
+        }
+        lab.after(why);
+        const listed = res.why.map((w: WvTmWhy) => this._wvTmWhyText(w)).join(wvStr("weavero-tabs-why-separator"));
+        name.setAttribute("title", title + "\n" + wvStr("weavero-tabs-why-listed-for", { labels: listed }));
+    }
+
+    /** Whether a filter is on in a tab list (the interface with W2's bulk move,
+     *  master 23:15): text typed in it, or any funnel choice. `listRoot`: the
+     *  List all Tabs list or the reader window's tab list (plan H6). */
+    _wvTmFilterOn(listRoot): boolean {
+        try {
+            const panel = listRoot && listRoot.closest ? listRoot.closest("#zotero-tabs-menu-panel, #wv-window-tablist-panel") : null;
+            if (this._wvTmTypedText(panel) !== "") return true;
+            return !!this._wvTabsFilterAnyActive();
+        }
+        catch (e) { return false; }
+    }
+
+    /** The text typed in a tab list's search: Zotero's `_filterText` in the
+     *  main window's List all Tabs (the box's text lower-cased up to
+     *  11.0-beta.10 and on Zotero 10; normalizeForSearch's output from zotero
+     *  f56e4691, #6116: accents and formatting tags gone), the reader window's
+     *  "Search Tabs" box (its panel state) there (plan H6: one matcher for
+     *  both lists). A query of spaces only is no query. */
+    _wvTmTypedText(panel): string {
+        if (!panel) return "";
+        if (typeof panel._filterText === "string") return panel._filterText;
+        if (panel.id !== "wv-window-tablist-panel" || !this._wvWTPanelState) return "";
+        const ps = this._wvWTPanelState(winOf(panel));
+        const s = ps && typeof ps.search === "string" ? ps.search : "";
+        return s.trim() ? s : "";
+    }
+
+    /** The rows of a tab list that stand for a LIVE tab and are shown (W2's
+     *  bulk move, master 23:15): the current window's (`data-tab-id`) and the
+     *  other windows' (their drag source); never a row hidden by a filter
+     *  (`wv-tabs-menu-row-hidden`, `wv-tgrow-hidden`, `hidden`) or under a
+     *  collapsed window, never a stored session's or saved window's row (no
+     *  live tab). */
+    _wvTmShownRows(listRoot): Array<{ row: Element; tabId: string; win: Window }> {
+        const out: Array<{ row: Element; tabId: string; win: Window }> = [];
+        try {
+            if (!listRoot || !listRoot.querySelectorAll) return out;
+            const here = winOf(listRoot);
+            for (const row of listRoot.querySelectorAll(".row")) {
+                const cl = row.classList;
+                if (cl.contains("wv-tabs-menu-row-hidden") || cl.contains("wv-tgrow-hidden") || row.hidden) continue;
+                const scope = row.parentElement && row.parentElement.closest(".wv-winscope");
+                if (scope && scope.classList.contains("wv-win-collapsed") && scope.firstElementChild !== row) continue;
+                let tabId = "";
+                let win = null;
+                if (row._wvSrcWin && row._wvSrcTabId != null) {
+                    win = row._wvSrcWin;
+                    tabId = String(row._wvSrcTabId);
+                }
+                else if (row.dataset && row.dataset.tabId && listRoot.id === "zotero-tabs-menu-list") {
+                    win = here;
+                    tabId = String(row.dataset.tabId);
+                }
+                if (!win || win.closed || !tabId) continue;
+                out.push({ row, tabId, win });
+            }
+        }
+        catch (e) { Zotero.debug("[Weavero] tabs shown rows err: " + (e as Error).message); }
+        return out;
+    }
+
+    /** One "why" label as the tooltip names it. */
+    _wvTmWhyText(w: WvTmWhy): string {
+        if (w.kind === "tag") {
+            const id = w.from === "parent" ? "weavero-tabs-why-tag-parent" : w.from === "both" ? "weavero-tabs-why-tag-both" : "weavero-tabs-why-tag";
+            return wvStr(id, { name: w.text });
+        }
+        if (w.kind === "creator") return wvStr("weavero-tabs-why-creator", { name: w.text });
+        if (w.kind === "year") return wvStr("weavero-tabs-why-year", { year: w.text });
+        return wvStr("weavero-tabs-why-title", { text: w.text });
     }
 
     [k: string]: any;
@@ -323,30 +789,24 @@ class _TabsMixin {
                 home.appendChild(lst);
             }
         } catch (e) {}
-        // If a previous Weavero load left a patched refreshList on
-        // this panel, restore the upstream version before re-binding
-        // — otherwise we'd build the new wrapper on top of the old
-        // one (and on plugin upgrade the old wrapper's closure runs
-        // forever, leaking stale code paths).
-        if (panel._wvLibrarySortInstalled) {
-            try {
-                if (panel._wvOrigRefreshList) {
-                    panel.refreshList = panel._wvOrigRefreshList;
-                    delete panel._wvOrigRefreshList;
-                }
-            } catch (e) {}
-            delete panel._wvLibrarySortInstalled;
-        }
-        panel._wvLibrarySortInstalled = true;
+        // Peel any wrapper a Weavero instance left (this one, a reload's
+        // predecessor, a boolean-era build) before wrapping: Zotero's
+        // refreshList is a PROTOTYPE method (tabsMenuPanel.js), so the give-back
+        // is `delete`. The old give-back assigned a bound copy back as an own
+        // property: a function of Weavero's global left in a slot Zotero calls
+        // after a disable (src-ts.md, wire stamps; issue #78 plan H11).
+        // Guard: test/wire-stamps.spec.js "the List all Tabs wrapper".
+        this._wvTabsMenuRefreshPeel(panel);
+        panel._wvLibrarySortInstalled = this._wvWireTag();
         // Always apply the wider-panel class once Weavero is active
         // on the panel, regardless of grouping / filter state — the
         // gear and funnel buttons flanking the search input need the
         // extra horizontal room either way, and a constant width
         // avoids a UI jump when the user toggles "Sort by Library".
         panel.classList.add("wv-tabs-menu-wide");
-        const orig = panel.refreshList && panel.refreshList.bind(panel);
-        if (!orig) return;
-        panel._wvOrigRefreshList = orig;
+        const native = panel.refreshList;
+        if (typeof native !== "function") return;
+        const orig = (opts) => native.call(panel, opts);
         const self = this;
         panel.refreshList = function (opts) {
             // Tabs Zotero's list cannot draw -- a non-library tab whose item it
@@ -362,17 +822,67 @@ class _TabsMixin {
             const ZT: any = win.Zotero_Tabs;
             const all: any[] = ZT && Array.isArray(ZT._tabs) ? ZT._tabs : [];
             const itemless = all.filter((t: any) => wvTabsMenuItemless(ZT, t));
-            if (itemless.length) ZT._tabs = all.filter((t: any) => itemless.indexOf(t) < 0);
+            // The List all Tabs search (issue #78 A, plan H1): with text typed,
+            // Zotero's pass is handed exactly the tabs the matcher keeps and an
+            // empty filter, so it draws them with its own indexes 0..n-1, its
+            // "N of M" (the row's l10n args), selection, keyboard and empty
+            // row; both are put back in the same finally. Its bold and the
+            // labels follow (_wvTmDecorateRows).
+            // A new list: a records pass of the previous one stops (plan §15 measure 4).
+            panel._wvTmGen = (panel._wvTmGen || 0) + 1;
+            // The clear button follows the field at each drawing, the opening's included:
+            // Zotero empties the field as the menu closes, without an `input` event
+            // (tabsMenuPanel.js _handleHiding), and the x stayed on it.
+            // Guard: test/tabs-menu-clear-x.spec.js.
+            try {
+                const field = panel.querySelector("#zotero-tabs-menu-filter");
+                if (field && field._wvClearInputListener) field._wvClearInputListener();
+            } catch (e) {}
+            let search: WvTmSearch | null = null;
+            // The funnel's choices leave Zotero's pass too (plan H1): Zotero's
+            // arrows skip only rows with the `hidden` ATTRIBUTE
+            // (tabsMenuPanel.js), and the funnel hid native rows by class, so
+            // the keys landed on rows the funnel had hidden.
+            let funnel: ((t: WvTmTabLike) => boolean) | null = null;
+            const lpS = wvLivePlugin();
+            try {
+                if (lpS && lpS._wvTmPanelSearch && Array.isArray(ZT && ZT._tabs)) search = lpS._wvTmPanelSearch(panel, all);
+            } catch (e) { search = null; }
+            try {
+                if (lpS && lpS._wvTabsFunnelPassesTab && lpS._wvTabsFilterAnyActive()) {
+                    const ix: WvTmIndex | null = wvTtActive(lpS._tabsMenuTagFilter) ? lpS._wvTmPanelIndex(panel) : null;
+                    funnel = (t) => {
+                        try { return lpS._wvTabsFunnelPassesTab(t, ix); }
+                        catch (e) { return true; }
+                    };
+                }
+            } catch (e) { funnel = null; }
+            const drawn = all.filter((t: any) => itemless.indexOf(t) < 0
+                && (!search || !!(search.results.get(String(t.id)) || { ok: true }).ok)
+                && (!funnel || funnel(t)));
+            const swapTabs = drawn.length !== all.length;
+            const typed = panel._filterText;
+            if (swapTabs) ZT._tabs = drawn;
+            if (search) panel._filterText = "";
             try { orig(opts); }
-            finally { if (itemless.length) ZT._tabs = all; }
+            finally {
+                if (swapTabs) ZT._tabs = all;
+                if (search) panel._filterText = typed;
+            }
             try {
                 const lp0 = Zotero.Weavero && Zotero.Weavero.plugin;
-                if (itemless.length && lp0 && lp0._wvTabsMenuItemlessRows) lp0._wvTabsMenuItemlessRows(panel, itemless);
+                if (itemless.length && lp0 && lp0._wvTabsMenuItemlessRows) lp0._wvTabsMenuItemlessRows(panel, itemless, search);
+                if (search && lp0 && lp0._wvTmDecorateRows) lp0._wvTmDecorateRows(panel, search);
             } catch (e) {}
             try { if (self._getEnableTabsLibraryFilter()) self._groupTabsMenuByLibrary(panel); }
             catch (e) {
                 Zotero.debug("[Weavero] tabs-menu library sort err: " + e);
             }
+            // The tab bar and the funnel's marks, whatever the grouping drew: it
+            // returns before its end when the funnel leaves no tab, and in a
+            // window with one library and no Library tab (Zotero 11).
+            try { if (lpS && lpS._wvTabsFunnelApply) lpS._wvTabsFunnelApply(win, panel); }
+            catch (e) { Zotero.debug("[Weavero] tab bar filter err: " + (e as Error).message); }
             // "Tab Groups" footer (focus / reopen saved groups) — resolve the
             // LIVE plugin so reloads pick up new code without re-patching.
             try {
@@ -384,9 +894,18 @@ class _TabsMixin {
                 if (lp && lp._wvTabsMenuWrapCurrentSession) lp._wvTabsMenuWrapCurrentSession(panel);
                 if (lp && lp._wvTabSessionsMenuSection) lp._wvTabSessionsMenuSection(panel);
                 if (lp && lp._wvSavedWindowsMenuSection) lp._wvSavedWindowsMenuSection(panel);
+                // Recently Closed, right above Saved Windows (recently-closed.ts).
+                if (lp && lp._wvRecentlyClosedMenuSection) lp._wvRecentlyClosedMenuSection(panel);
                 // Filter EVERY window's rows now that all sections exist (the
                 // per-branch filter only saw the current window's native rows).
                 if (lp && lp._wvApplyTabsMenuRowFilters) lp._wvApplyTabsMenuRowFilters(panel);
+                // The bulk move's row (W2's, issue #78): last, once every row
+                // is drawn, labelled and filtered (interface of 23:15).
+                // W2 bulk move, archived 2026-12-12; hook kept for a restart.
+                try {
+                    const lst = panel._tabsList || panel.querySelector("#zotero-tabs-menu-list");
+                    if (lp && lst) lp._wvTabsMenuMoveFilteredRow?.(lst);
+                } catch (e) {}
                 if (lp && lp._wvWireTabsMenuRowDnD) lp._wvWireTabsMenuRowDnD(panel);
                 if (lp && lp._wvEnsureTabsMenuTooltip) lp._wvEnsureTabsMenuTooltip(panel);
                 // Defer the height-fit until after the popup is positioned.
@@ -413,6 +932,29 @@ class _TabsMixin {
         } catch (e) {}
     }
 
+    /** Give the List all Tabs panel its native refreshList back: the wrapper
+     *  is an own property over Zotero's prototype method, so `delete` (never a
+     *  saved copy assigned back). Only a panel Weavero stamped is peeled -- a
+     *  boolean-era build's stamp and its `_wvOrigRefreshList` included. */
+    _wvTabsMenuRefreshPeel(panel) {
+        // A build before 1.4.0 gave the native back as `refreshList.bind(panel)`
+        // assigned to the panel, stamp removed: that own "bound refreshList" is
+        // an earlier Weavero's too, and goes the same way.
+        let leftover = false;
+        try {
+            const own = Object.getOwnPropertyDescriptor(panel, "refreshList");
+            leftover = !!(own && typeof own.value === "function" && own.value.name === "bound refreshList");
+        } catch (e) {}
+        if (!panel || (!panel._wvLibrarySortInstalled && !leftover)) return;
+        try {
+            if (Object.prototype.hasOwnProperty.call(panel, "refreshList")) delete panel.refreshList;
+        } catch (e) {}
+        // The search's index and its hide listener (issue #78, plan §1.4 K1).
+        this._wvTmPanelDrop(panel);
+        try { delete panel._wvOrigRefreshList; } catch (e) {}
+        try { delete panel._wvLibrarySortInstalled; } catch (e) {}
+    }
+
     _teardownTabsMenuLibrarySort(win) {
         if (!win) return;
         const doc = win.document;
@@ -424,6 +966,8 @@ class _TabsMixin {
             const tabBarStyle = doc
                 && doc.getElementById("wv-tab-bar-filter-style");
             if (tabBarStyle) tabBarStyle.remove();
+            delete win._wvTabBarHiddenIDs;
+            TABS_FUNNEL_SIG = null;   // the next list drawn writes every window's bar again
         } catch (e) {}
         // Tear down the structural wiring (observer, pins) and the
         // group-library tints + tooltip — both global to the window, both
@@ -478,13 +1022,7 @@ class _TabsMixin {
         } catch (e) {}
         const panel = doc && doc.getElementById("zotero-tabs-menu-panel");
         if (!panel || !panel._wvLibrarySortInstalled) return;
-        try {
-            if (panel._wvOrigRefreshList) {
-                panel.refreshList = panel._wvOrigRefreshList;
-                delete panel._wvOrigRefreshList;
-            }
-        } catch (e) {}
-        delete panel._wvLibrarySortInstalled;
+        this._wvTabsMenuRefreshPeel(panel);
         // Strip any existing headers and re-run the upstream refresh
         // so the panel returns to its native flat layout immediately
         // — otherwise our injected headers and reordered rows linger
@@ -495,6 +1033,9 @@ class _TabsMixin {
             if (list) {
                 for (const h of list.querySelectorAll(
                     ".wv-tabs-menu-library-header, .wv-tgmenu-header, .wv-tgmenu-row")) h.remove();
+                // The other windows' tabs (_wvTabsMenuTabRow): in a closed menu they stayed, wired to the Weavero that is
+                // gone (safe140, 2026-12-22). Zotero's own rows have a tab's id.
+                for (const r of list.querySelectorAll(".row[data-wv-library], .row[data-wv-home], .row[data-wv-itemless]")) if (!r.hasAttribute("data-tab-id")) r.remove();
             }
             panel.classList.remove("wv-tabs-menu-grouped");
             panel.classList.remove("wv-tabs-menu-wide");
@@ -533,7 +1074,12 @@ class _TabsMixin {
             ".wv-tabs-menu-library-header")) h.remove();
 
         const allRows = [...tabsList.querySelectorAll(".row[data-tab-id]")];
-        if (!allRows.length) return;
+        // With a library choice on, the headers are drawn even when Zotero's
+        // pass drew no tab (a search leaving the Library tab out, every library
+        // excluded): their ticks undo the choice (round-2 review S4, 2026-12-12;
+        // guard tabs-menu-funnel-focus.spec.js).
+        const lfAny = !!(this._tabsMenuLibraryFilter && this._tabsMenuLibraryFilter.size);
+        if (!allRows.length && !lfAny) return;
 
         // Decorate every row with the optional annotation count
         // before any grouping/visibility logic runs. The decoration
@@ -557,7 +1103,7 @@ class _TabsMixin {
 
         // If "Sort by Library" is off, the user wants the upstream
         // flat list. Apply only the file-type filter (per-row) and
-        // leave sorting / headers alone. Tab-bar mirror still runs.
+        // leave sorting / headers alone.
         if (this._tabsMenuGroupByLibrary === false) {
             panel.classList.remove("wv-tabs-menu-grouped");
             // Per-row: file-type filter AND the funnel's library filter (each row is
@@ -597,18 +1143,6 @@ class _TabsMixin {
                 if (passesFt && passesLib) row.classList.remove("wv-tabs-menu-row-hidden");
                 else row.classList.add("wv-tabs-menu-row-hidden");
             }
-            // Tab-bar mirror keeps file-type only (a library filter on the popup
-            // list shouldn't hide tabs from the live bar).
-            this._applyTabBarFilter(win, () => null, () => true);
-            try { this._refreshFileTypeFilterButtonState(panel); }
-            catch (e) {}
-            const ft = this._tabsMenuFileTypeFilter;
-            const anyActive = !!(ft && (ft.include.size > 0 || ft.exclude.size > 0))
-                || !!(lf && lf.size > 0);
-            const menuBtn = doc.getElementById("zotero-tb-tabs-menu");
-            if (menuBtn) {
-                menuBtn.classList.toggle("wv-tabs-menu-filter-active", anyActive);
-            }
             return;
         }
 
@@ -642,6 +1176,31 @@ class _TabsMixin {
                 orderedLibs.push(libID);
             }
             groupByLib.get(libID).push(row);
+        }
+        // A library keeps its header and tick when the funnel leaves all its
+        // tabs out of Zotero's list (plan H1): the one with a choice on, so the
+        // tick undoes it, and, while any library is included, every library of
+        // the window's open tabs, so a second one can be included from its tick
+        // (re-review 2026-12-12 and round 2 S1; guard
+        // tabs-menu-funnel-focus.spec.js). Its library read without loading
+        // the item (getLibraryAndKeyFromID).
+        const lfNow: Map<number, string> | undefined = this._tabsMenuLibraryFilter;
+        const lfInc = !!lfNow && [...lfNow.values()].includes("include");
+        if (lfNow && lfNow.size) {
+            for (const t of Zotero_Tabs._tabs) {
+                if (!t || wvIsLibraryTabID(String(t.id))) continue;
+                const iid = t.data && t.data.itemID;
+                if (iid == null) continue;
+                let lid: number | null = null;
+                try {
+                    const lk = Zotero.Items.getLibraryAndKeyFromID(iid);
+                    lid = lk ? Number(lk.libraryID) : null;
+                }
+                catch (e) {}
+                if (lid == null || (!lfInc && !lfNow.has(lid)) || groupByLib.has(lid)) continue;
+                groupByLib.set(lid, []);
+                orderedLibs.push(lid);
+            }
         }
 
         // Skip rendering of headers when there's nothing to group:
@@ -692,8 +1251,9 @@ class _TabsMixin {
 
         // Skip headers entirely if there's only one library group
         // AND no Library tab — the existing render is already
-        // correct, no value in adding a single redundant header.
-        if (ordered.length === 1 && !libraryPaneRow) {
+        // correct, no value in adding a single redundant header. Unless a
+        // library choice is on: its tick is the way back (round 2 S4).
+        if (ordered.length === 1 && !libraryPaneRow && !lfAny) {
             panel.classList.remove("wv-tabs-menu-grouped");
             return;
         }
@@ -722,14 +1282,24 @@ class _TabsMixin {
             return true;
         };
 
-        // Wipe and re-attach in the desired order.
+        // Wipe and re-attach in the desired order. Zotero's empty row ("No
+        // tabs": its pass drew no tab, and its field's aria-activedescendant
+        // names it; tabsMenuPanel.js refreshList) goes back FIRST, before the
+        // headers a library choice keeps, where Zotero draws it: after the
+        // last header it read as that library's own empty group (round-3
+        // check R1 and round-4 K1, 2026-12-12; guard
+        // tabs-menu-funnel-focus.spec.js).
+        const emptyRow = tabsList.querySelector("#zotero-tabs-menu-row-empty");
         tabsList.replaceChildren();
         if (libraryPaneRow) tabsList.appendChild(libraryPaneRow);
+        if (emptyRow) tabsList.appendChild(emptyRow);
         const tickTip = wvStr("weavero-tabs-library-tick");
         for (const grp of ordered) {
             const header = doc.createElement("div");
             header.className = "wv-tabs-menu-library-header";
             header.setAttribute("role", "presentation");
+            // Its library, for the search's "k of n" (_wvTmScopes).
+            header.setAttribute("data-wv-lib", String(grp.id));
 
             // Themed library icon (same CSS class chain Zotero uses
             // in the collection tree — `.icon.icon-css.icon-library`
@@ -762,6 +1332,9 @@ class _TabsMixin {
             tick.type = "button";
             tick.className = "wv-tabs-menu-library-tick";
             const cur = filterState.get(grp.id);
+            // Kept by _wvTmScopes, rows or none, while its choice is on or
+            // any library is included (the group added above).
+            if (cur || anyIncluded) header.setAttribute("data-wv-lib-kept", "true");
             if (cur === "include") tick.dataset.selected = "true";
             else if (cur === "exclude") tick.dataset.excluded = "true";
             tick.title = tickTip;
@@ -777,13 +1350,11 @@ class _TabsMixin {
                     if (prev === "include") filterState.delete(grp.id);
                     else filterState.set(grp.id, "include");
                 }
-                // Re-run grouping so the visibility update lands
-                // immediately. Re-using `panel.refreshList` would
-                // also work but rebuilds rows from scratch — going
-                // directly through this preserves the selection /
-                // focus state of existing row nodes. Must regroup
-                // BOTH library + tab-group sections (see helper).
-                this._wvRegroupTabsMenu(panel);
+                // Zotero's pass again: the funnel's choices decide which
+                // native tabs it draws (plan H1), so a regroup of the
+                // rows already there could not bring back a tab a looser
+                // choice now passes (review 2026-12-12, blocker).
+                this._wvTabsMenuFunnelChanged(panel);
             });
             header.appendChild(tick);
 
@@ -793,8 +1364,10 @@ class _TabsMixin {
             // filter — hide rows whose library is excluded (or not
             // in the include set when any include exists), AND any
             // row whose tab fails the active file-type filter.
-            // Headers always stay so the user can flip their tickbox
-            // state at will.
+            // The headers of the libraries Zotero's pass drew, of the
+            // libraries with a choice on, and (while one is included) of
+            // every library of the window's open tabs stay, so their ticks
+            // can flip the state at will.
             const libShows = isLibVisible(grp.id);
             for (const row of groupByLib.get(grp.id)) {
                 const fileTypeOk = this._tabPassesFileTypeFilter(
@@ -805,35 +1378,120 @@ class _TabsMixin {
                 tabsList.appendChild(row);
             }
         }
+    }
 
-        // Mirror the filter on the main window's tab bar: tabs in
-        // hidden libraries should disappear from the top strip too,
-        // not just the popup. The strip is React-rendered, so we
-        // can't toggle classes on the tab nodes (next render would
-        // wipe them); instead inject a stylesheet keyed by the
-        // hidden tabs' data-id and update its content when the
-        // filter changes.
-        this._applyTabBarFilter(win, libraryForTab, isLibVisible);
-
-        // Refresh the file-type filter button's "active" state so
-        // its accent / clear-control reflect the latest selections.
-        try { this._refreshFileTypeFilterButtonState(panel); } catch (e) {}
-
-        // Tag the tabs-menu toolbar button when any filter is set
-        // (library OR file-type) so the user gets a visible cue that
-        // the popup list is narrowed. The class flows through CSS to
-        // a coloured tint / dot. The button is a standard XUL
-        // toolbarbutton so classList.add survives across React
-        // re-renders (it's not React-managed).
-        const ft = this._tabsMenuFileTypeFilter;
-        const ftActive = ft
-            && (ft.include.size > 0 || ft.exclude.size > 0);
-        const anyFiltered = filterState.size > 0 || ftActive;
-        const menuBtn = doc.getElementById("zotero-tb-tabs-menu");
-        if (menuBtn) {
-            menuBtn.classList.toggle("wv-tabs-menu-filter-active",
-                anyFiltered);
+    /** What a funnel choice changes outside the list, after every draw of it:
+     *  the window's tab bar (while "Also Filter the Tab Bar" is ticked, issue
+     *  #78 Q9), the funnel button's dot, and the List all Tabs button's mark (a
+     *  standard toolbarbutton, not React's: the class stays). Never from inside
+     *  the grouping: its early returns left the bar on the previous choice, so
+     *  a Clear under a typed search kept tabs hidden (review 2026-12-18; guard
+     *  tabs-bar-filter-follows.spec.js). The choices are every window's: when
+     *  they changed since the last draw, each main window's bar and marks
+     *  follow at once -- a Clear in one window (a reader window's list too)
+     *  left another's tabs hidden until its own list was opened. The tags are
+     *  read from the list just drawn, never from a closed one. */
+    _wvTabsFunnelApply(win, panel) {
+        if ((this as unknown as { _wvDestroyed?: boolean })._wvDestroyed || !win || !panel) return;
+        const draw = (w: typeof win, p: Element | null) => {
+            this._applyTabBarFilter(w, panel);
+            try { this._refreshFileTypeFilterButtonState(p); } catch (e) {}
+            const menuBtn = w.document.getElementById("zotero-tb-tabs-menu");
+            if (menuBtn) menuBtn.classList.toggle("wv-tabs-menu-filter-active", this._wvTabsFilterAnyActive());
+        };
+        draw(win, panel);
+        const sig = this._wvTabsFunnelSig();
+        if (sig === TABS_FUNNEL_SIG) return;
+        TABS_FUNNEL_SIG = sig;
+        for (const w of wvMainWins()) {
+            if (w === win) continue;
+            try { draw(w, w.document.getElementById("zotero-tabs-menu-panel")); }
+            catch (e) { Zotero.debug("[Weavero] tab bar filter err: " + (e as Error).message); }
         }
+    }
+
+    /** The funnel's choices and its tab bar box, as one text to compare. */
+    _wvTabsFunnelSig(): string {
+        const set = (s?: { include: Set<string>; exclude: Set<string> }) => (s ? [[...s.include].sort(), [...s.exclude].sort()] : [[], []]);
+        const lf: Map<number, string> | undefined = this._tabsMenuLibraryFilter;
+        return JSON.stringify([this._wvTabsFilterTabBarOn(), set(this._tabsMenuFileTypeFilter), lf ? [...lf].sort((a, b) => a[0] - b[0]) : [], set(this._tabsMenuTagFilter)]);
+    }
+
+    /** Every choice of the funnel off. */
+    _wvTabsFunnelClear() {
+        for (const s of [this._tabsMenuFileTypeFilter, this._tabsMenuTagFilter]) {
+            if (!s) continue;
+            s.include.clear();
+            s.exclude.clear();
+        }
+        if (this._tabsMenuLibraryFilter) this._tabsMenuLibraryFilter.clear();
+    }
+
+    /** A funnel choice changed while the List all Tabs panel is open (the
+     *  funnel popup: file types, libraries, tags, Clear; a library header's
+     *  tick): run Zotero's pass again through the panel's `refreshList`, as the
+     *  gear does. Since plan H1 the funnel decides which native tabs Zotero
+     *  draws at all (the refreshList wrapper's `drawn`), so a regroup of the
+     *  rows already there left a tab a looser choice passes out of the list --
+     *  after a Clear the window still listed only the tabs the old choice
+     *  kept, with no filter mark -- and a tighter choice only hid rows by
+     *  class, which Zotero's arrow keys still reached (review 2026-12-12,
+     *  blocker; guard tabs-menu-funnel-drawn.spec.js). A panel without the
+     *  wrapper (none today) keeps the regroup. */
+    _wvTabsMenuFunnelChanged(panel) {
+        if (!panel) return;
+        if (typeof panel.refreshList === "function") {
+            // Zotero's pass ends in _selectRow -> resetFocus(), which puts the
+            // focus in its search field (tabsMenuPanel.js refreshList /
+            // _selectRow / resetFocus): after a chip toggled by Space or Enter,
+            // or Enter in the tag field, the arrows then moved the tab selection
+            // and Enter switched tabs. The funnel's focus is kept across the
+            // redraw, the element itself or its redrawn twin (re-review
+            // 2026-12-12; guard tabs-menu-funnel-focus.spec.js). The popup's
+            // redraw has already put a control toggled from the keyboard back
+            // under the focus (data-wv-fkey, _wvTabsFilterPopupToggle), every
+            // kind of control (round 2 S3).
+            const doc = panel.ownerDocument;
+            const had = doc && (doc.activeElement as HTMLElement | null);
+            const popup = had && typeof had.closest === "function" ? had.closest("#wv-tabs-menu-filetype-popup") : null;
+            const fkey = popup && had ? had.getAttribute("data-wv-fkey") : null;
+            const tag = popup && had && had.dataset ? had.dataset.tag : undefined;
+            const wasField = !!(popup && had && had.closest(".wv-tabs-tag-field"));
+            try { panel.refreshList(); }
+            catch (e) {
+                Zotero.debug("[Weavero] tabs-menu funnel refresh err: " + (e as Error).message);
+                this._wvRegroupTabsMenu(panel);
+            }
+            let back: HTMLElement | null = null;
+            if (popup && popup.isConnected && had) {
+                back = had.isConnected ? had : null;
+                if (!back && fkey) back = [...popup.querySelectorAll<HTMLElement>("[data-wv-fkey]")].find((b) => b.getAttribute("data-wv-fkey") === fkey) || null;
+                if (!back && tag != null) back = [...popup.querySelectorAll<HTMLElement>(".wv-tabs-tag-chip")].find((b) => b.dataset.tag === tag) || null;
+                if (!back && wasField) back = popup.querySelector<HTMLElement>(".wv-tabs-tag-field input");
+                if (back && doc.activeElement !== back) {
+                    // Zotero's field, losing the focus, takes it back on the next
+                    // tick (_handleFilterBlur): the guard stops that one blur.
+                    this._wvTabsTagFieldGuard(panel);
+                    back.focus();
+                }
+            }
+            if (!back) {
+                // Nothing of the funnel to keep (a mouse click, a header tick, the
+                // popup closed by its Clear): the focus is Zotero's field's. When
+                // Zotero's pass drew no row, refreshList returns before
+                // resetFocus(), and the control that held the focus was removed by
+                // the redraw: nothing would hold it (round 2 S2, 2026-12-12).
+                const ae = doc.activeElement as Element | null;
+                const lost = !ae || ae === panel || !panel.contains(ae);
+                const field = panel._filterInput as HTMLElement | undefined;
+                if (lost && panel.state === "open" && field && typeof field.focus === "function") {
+                    try { field.focus(); }
+                    catch (e) {}
+                }
+            }
+            return;
+        }
+        this._wvRegroupTabsMenu(panel);
     }
 
     /** Re-apply BOTH passes the open tabs-menu needs: the per-library grouping
@@ -843,8 +1501,10 @@ class _TabsMixin {
      *  footer vanish on the first filter toggle and never come back (even on
      *  unfilter). Mirrors the refreshList wrapper's post-orig() sequence. */
     _wvRegroupTabsMenu(panel) {
+        if (panel) panel._wvTmGen = (panel._wvTmGen || 0) + 1;
         try { this._groupTabsMenuByLibrary(panel); }
         catch (e) { Zotero.debug("[Weavero] tabs-menu library sort err: " + e); }
+        try { this._wvTabsFunnelApply(winOf(panel), panel); } catch (e) {}
         try {
             const lp = Zotero.Weavero && Zotero.Weavero.plugin;
             if (lp && lp._wvTabSessionCurrentHeader) lp._wvTabSessionCurrentHeader(panel);
@@ -857,6 +1517,7 @@ class _TabsMixin {
             // saved-windows section, so a refresh through here dropped parked
             // windows from the popup until the next full rebuild (2026-07-27).
             if (lp && lp._wvSavedWindowsMenuSection) lp._wvSavedWindowsMenuSection(panel);
+            if (lp && lp._wvRecentlyClosedMenuSection) lp._wvRecentlyClosedMenuSection(panel);
             if (lp && lp._wvApplyTabsMenuRowFilters) lp._wvApplyTabsMenuRowFilters(panel);
             if (lp && lp._wvWireTabsMenuRowDnD) lp._wvWireTabsMenuRowDnD(panel);
                 if (lp && lp._wvEnsureTabsMenuTooltip) lp._wvEnsureTabsMenuTooltip(panel);
@@ -890,8 +1551,9 @@ class _TabsMixin {
             };
             // Native current-window rows have `data-tab-id`; the other-window /
             // session rows built by _wvTabsMenuTabRow carry `data-wv-library` +
-            // `data-wv-itemtype` but no current-window tab id.
-            const rows = [...tabsList.querySelectorAll(".row[data-tab-id], .row[data-wv-library]")] as any[];
+            // `data-wv-itemtype` but no current-window tab id; a window's
+            // library row there carries `data-wv-home`, its Researchers tab `data-wv-itemless`.
+            const rows = [...tabsList.querySelectorAll(".row[data-tab-id], .row[data-wv-library], .row[data-wv-home], .row[data-wv-itemless]")] as any[];
             // The PANEL's window's tabs: the bare `Zotero_Tabs` global does not
             // exist in the plugin sandbox, so this threw (swallowed) on every
             // native row, which was then never stamped and always passed the
@@ -899,13 +1561,31 @@ class _TabsMixin {
             // the grouping pass had just hidden (survey 2026-10-06).
             const pw: any = winOf(panel);
             const ZT: any = pw && pw.Zotero_Tabs;
+            // One map, not a search of the tabs per row (plan §15, measure 8).
+            const byId = new Map<string, WvTmTabLike>();
+            try { for (const t of (ZT && Array.isArray(ZT._tabs) ? ZT._tabs : [])) byId.set(String(t.id), t); } catch (e) {}
+            // The typed text (issue #78 A, plan H4): Zotero's pass has already
+            // matched the current window's rows; every row Weavero draws (other
+            // windows, sessions, saved windows and groups) is matched here, on
+            // its title as drawn and its item's data. The reader window's list
+            // (plan H6) has no pass of Zotero's: every row is matched here.
+            const typed = this._wvTmTypedText(panel);
+            const zoteroMatched = typeof panel._filterText === "string";
+            // The tag chips (issue #78 C) read the rows' items through the same index.
+            const tagOn = wvTtActive(this._tabsMenuTagFilter);
+            const index: WvTmIndex | null = (typed || tagOn) ? this._wvTmPanelIndex(panel) : null;
+            const q: WvTmQuery | null = typed ? this._wvTmZoteroWhole(panel, wvTmParse(typed), index ? index.folds : undefined) : null;
             for (const row of rows) {
+                const native = row.hasAttribute("data-tab-id");
                 // Stamp native current-window rows so the per-row checks work
                 // uniformly (other-window rows are already stamped at build time).
-                if (!(row.getAttribute && row.getAttribute("data-wv-itemtype"))) {
+                // The flat list's pass (_groupTabsMenuByLibrary) gives them the type but not
+                // the id, which the tags read: without it every one was hidden.
+                if (native && !(row.getAttribute("data-wv-itemtype") && row.getAttribute("data-wv-itemid"))) {
                     try {
-                        const tab = ZT && ZT._tabs.find((t: any) => t.id === row.dataset.tabId);
+                        const tab = byId.get(String(row.dataset.tabId));
                         const iid = tab && tab.data && tab.data.itemID;
+                        if (iid && !row.getAttribute("data-wv-itemid")) row.setAttribute("data-wv-itemid", String(iid));
                         const it: any = iid && Zotero.Items.get(iid);
                         if (it) {
                             if (it.libraryID != null && !row.getAttribute("data-wv-library")) row.setAttribute("data-wv-library", String(it.libraryID));
@@ -913,17 +1593,274 @@ class _TabsMixin {
                         }
                     } catch (e) {}
                 }
-                const passesFt = this._rowPassesFileTypeFilter(row.getAttribute("data-wv-itemtype"));
+                const passesFt = row.hasAttribute("data-wv-home") || this._rowPassesFileTypeFilter(row.getAttribute("data-wv-itemtype"));
                 const libRaw = row.getAttribute && row.getAttribute("data-wv-library");
                 const passesLib = (libRaw == null) ? true : libVisible(Number(libRaw));
-                if (passesFt && passesLib) row.classList.remove("wv-tabs-menu-row-hidden");
+                const passesTag = !tagOn || this._rowPassesTagFilter(row, index);
+                let passesQ = true;
+                if (q && index && !(native && zoteroMatched)) passesQ = this._wvTmMatchRow(panel, row, q, index);
+                if (passesFt && passesLib && passesTag && passesQ) row.classList.remove("wv-tabs-menu-row-hidden");
                 else row.classList.add("wv-tabs-menu-row-hidden");
             }
-            // NB: window scopes and the Tab Groups section are deliberately left
-            // visible even when all their rows are filtered out — the headers let
-            // the user see the full window/group structure and toggle the filter
-            // back off without exiting the panel (same rule as the per-row hide).
+            if (index) this._wvTmLoadPending(panel, index);
+            // After every row is filtered, before the scopes count them.
+            this._wvTmDropEmptyRow(panel, tabsList);
+            // Scopes (plan H8, H9; Q1, Q2 and the funnel-only rule, option 1
+            // each): under ANY filter a collapsed scope holding a match is drawn
+            // open, its count reads "k of n", and a scope left with no match is
+            // hidden. This retires the rule that kept every scope visible.
+            this._wvTmScopes(tabsList, panel, q !== null || !!this._wvTabsFilterAnyActive(), byId);
         } catch (e) { Zotero.debug("[Weavero] _wvApplyTabsMenuRowFilters err: " + e); }
+    }
+
+    /** The records pass (plan §15 measure 4): under a filter, the stored
+     *  sessions' bodies are drawn at idle, after the live rows, a few per slice
+     *  (requestIdleCallback in the panel's window, else a 0-ms timer). Every
+     *  rebuild of the list moves `panel._wvTmGen` (the wrapper,
+     *  _wvRegroupTabsMenu, _wvTmPanelDrop): a stale pass stops at its next
+     *  slice, as it does once the panel is closed or the plugin gone. When the
+     *  pass ends the filter pass runs again over the whole list (match, labels,
+     *  scopes, counts), then the bulk move's row and the height fit. */
+    _wvTmRecordsPass(panel, pending: Array<{ box: HTMLElement; sess: unknown }>) {
+        try {
+            const w = winOf(panel);
+            if (!w || !pending.length) return;
+            // A list drawn before its panel opens (the reader list: rendered, then
+            // openPopup) would stop the pass at its first slice and leave every
+            // stored session hidden as pending: start it at the panel's
+            // popupshown instead, unless the list was rebuilt meanwhile (review
+            // 2026-12-12; guard tabs-records-pass-open.spec.js).
+            if (panel.state === "closed") {
+                const g0 = panel._wvTmGen || 0;
+                const lp0 = wvLivePlugin();
+                if (!lp0) return;
+                wvListen(panel, "lazy:tm-records-shown", "popupshown", (ev: Event) => {
+                    if (ev.target !== panel) return;
+                    wvUnlisten(panel, "lazy:tm-records-shown");
+                    const lp = wvLivePlugin();
+                    if (lp && (panel._wvTmGen || 0) === g0) lp._wvTmRecordsPass(panel, pending);
+                }, false, lp0._wvWireTag());
+                return;
+            }
+            const gen = () => (panel.state === "open" || panel.state === "showing") && wvLivePlugin() ? (panel._wvTmGen || 0) : -1;
+            wvTmRunPass({
+                items: pending,
+                chunk: WV_TM_RECORDS_CHUNK,
+                gen,
+                schedule: (fn: () => void) => {
+                    if (typeof w.requestIdleCallback === "function") w.requestIdleCallback(fn, { timeout: WV_TM_IDLE_TIMEOUT_MS });
+                    else w.setTimeout(fn, 0);
+                },
+                each: ({ box, sess }) => {
+                    if (!box.isConnected || box.getAttribute("data-wv-records") !== "pending") return;
+                    const lp = wvLivePlugin();
+                    if (!lp) return;
+                    const doc = box.ownerDocument;
+                    const body = doc.createElement("div");
+                    body.className = "wv-sess-body";
+                    lp._wvTabSessionRenderTabRows(doc, body, sess, panel);
+                    box.appendChild(body);
+                    box.removeAttribute("data-wv-records");
+                },
+                done: (finished: boolean) => {
+                    if (!finished) return;
+                    const lp = wvLivePlugin();
+                    if (!lp || (panel.state !== "open" && panel.state !== "showing")) return;
+                    try {
+                        lp._wvApplyTabsMenuRowFilters(panel);
+                        const lst = panel._tabsList || panel.querySelector("#zotero-tabs-menu-list") || panel.querySelector("#wv-wtl-list");
+                        // W2 bulk move, archived 2026-12-12; hook kept for a restart.
+                        if (lst) lp._wvTabsMenuMoveFilteredRow?.(lst);
+                        if (lp._wvWireTabsMenuRowDnD) lp._wvWireTabsMenuRowDnD(panel);
+                        if (lp._wvTabsMenuFitListHeight) lp._wvTabsMenuFitListHeight(panel);
+                    }
+                    catch (e) { Zotero.debug("[Weavero] tabs records pass end err: " + (e as Error).message); }
+                },
+            });
+        }
+        catch (e) { Zotero.debug("[Weavero] tabs records pass err: " + (e as Error).message); }
+    }
+
+    /** One row Weavero drew, matched against the typed text (plan H4, H5): its
+     *  title as drawn and its item's data (`data-wv-itemid`); a library row on
+     *  its title alone (Q7). An item not loaded yet is kept and marked
+     *  `data-wv-hay="pending"` (F4); its library's load refreshes the list. */
+    _wvTmMatchRow(panel, row, q: WvTmQuery, index: WvTmIndex): boolean {
+        try {
+            const name = row.querySelector(":scope > .title");
+            const lab = name && name.querySelector(":scope > label");
+            const title = lab ? String(lab.textContent || "") : "";
+            const iid = Number(row.getAttribute("data-wv-itemid"));
+            const fields = (row.hasAttribute("data-wv-home") || !(iid > 0)) ? undefined : index.get(iid);
+            const res = wvTmMatch(title, fields, q, index.folds);
+            if (res.unknown) row.setAttribute("data-wv-hay", "pending");
+            else row.removeAttribute("data-wv-hay");
+            if (res.ok && name) this._wvTmLabelRow(panel, name, title, res, index.folds);
+            return res.ok;
+        }
+        catch (e) {
+            Zotero.debug("[Weavero] tabs search row err: " + (e as Error).message);
+            return true;
+        }
+    }
+
+    /** The scopes of a filtered list (plan H8, H9). Under any filter: a window,
+     *  saved window, saved group, live group or session that holds a shown row
+     *  is drawn open for the filter only (the stored collapse state is never
+     *  written; it closes again when the filter is cleared, since every filter
+     *  change rebuilds the list), its count reads "k of n", and one with no
+     *  shown row is hidden. n: the rows the scope draws (a session's records
+     *  that can be drawn, deleted ones dropped: Q21), the current window's
+     *  tabs from Zotero's list (its pass drew only the matching ones). The
+     *  current window stays while nothing matches anywhere: it holds
+     *  Zotero's empty row. */
+    _wvTmScopes(list, _panel, filterOn: boolean, byId: Map<string, WvTmTabLike>) {
+        if (!filterOn || !list) return;
+        try {
+            // Zotero's "No tabs" row (`#zotero-tabs-menu-row-empty`, class `row`)
+            // is no match: counted as one, the current window read "1 of N" and
+            // was never hidden while matches stood elsewhere (review 2026-12-12;
+            // guard tabs-menu-scope-search.spec.js).
+            const shown = (r: Element) => r.id !== "zotero-tabs-menu-row-empty"
+                && !r.classList.contains("wv-tabs-menu-row-hidden") && !(r as HTMLElement).hidden;
+            const counted = (r: Element) => r.id !== "zotero-tabs-menu-row-empty" && !r.hasAttribute("data-wv-home")
+                && !(r.hasAttribute("data-tab-id") && wvIsLibraryTabID(String(r.getAttribute("data-tab-id"))));
+            const setCount = (hdr: Element | null, k: number, n: number) => {
+                const c = hdr && hdr.querySelector(":scope > .wv-tabs-menu-library-count, :scope > .wv-tgrow-count, :scope > .wv-sessmenu-count");
+                if (c) c.textContent = wvStr("weavero-tabs-count-filtered", { shown: k, total: n });
+            };
+            const open = (scope: Element, twisty: Element | null) => {
+                scope.setAttribute("data-wv-filter-open", "true");
+                if (twisty) twisty.textContent = "▾";
+            };
+            // The current window's totals (Zotero drew only its matching rows):
+            // its tabs, and per library the bucket _groupTabsMenuByLibrary uses.
+            const libOf = (t: WvTmTabLike) => {
+                const iid = t && t.data && t.data.itemID;
+                if (iid == null) return "__unknown__";
+                try {
+                    const it = Zotero.Items.get(iid);
+                    return it ? String(it.libraryID) : "__unknown__";
+                }
+                catch (e) { return "__unknown__"; }
+            };
+            const curTotal = new Map<string, number>();
+            let curAll = 0;
+            for (const t of byId.values()) {
+                if (wvIsLibraryTabID(String(t.id))) continue;
+                curAll++;
+                const l = libOf(t);
+                curTotal.set(l, (curTotal.get(l) || 0) + 1);
+            }
+            // Library sub-headers: the rows after each, up to the next header.
+            for (const hdr of list.querySelectorAll(".wv-tabs-menu-library-header:not(.wv-curwin-header)")) {
+                if (hdr.parentElement && hdr.parentElement.firstElementChild === hdr && hdr.parentElement.classList.contains("wv-winscope")) continue;
+                const rows: Element[] = [];
+                for (let s = hdr.nextElementSibling; s && !s.classList.contains("wv-tabs-menu-library-header"); s = s.nextElementSibling) {
+                    if (s.classList.contains("row") && counted(s)) rows.push(s);
+                }
+                const k = rows.filter(shown).length;
+                const inCurrent = !!hdr.closest(".wv-winscope-current");
+                const n = inCurrent && hdr.hasAttribute("data-wv-lib") ? (curTotal.get(String(hdr.getAttribute("data-wv-lib"))) || rows.length) : rows.length;
+                setCount(hdr, k, n);
+                // A kept library header stays (its tick undoes or adds the
+                // choice; re-review 2026-12-12, round 2 S1/S4).
+                hdr.classList.toggle("wv-tabs-menu-scope-hidden", k === 0 && !hdr.hasAttribute("data-wv-lib-kept"));
+            }
+            // Live groups (tab-groups.ts _wvTabsMenuNestGroupRows): the members follow their header.
+            for (const hdr of list.querySelectorAll(".wv-tgrow-header")) {
+                const members: Element[] = [];
+                for (let s = hdr.nextElementSibling; s && s.classList.contains("wv-tgrow-member"); s = s.nextElementSibling) members.push(s);
+                const k = members.filter(shown).length;
+                // In the current window Zotero drew only the matching tabs, so the
+                // members alone read "k of k": n is the group's open tabs in this
+                // window, in the members' library section (review 2026-12-12;
+                // guard tabs-menu-scope-twisty.spec.js). Other lists draw every row.
+                let n = members.length;
+                const t0 = members.length ? byId.get(String(members[0].getAttribute("data-tab-id"))) : undefined;
+                const gid = (hdr as HTMLElement & { _wvGroupId?: string })._wvGroupId;
+                if (t0 && gid) {
+                    const lib0 = libOf(t0);
+                    let total = 0;
+                    for (const t of byId.values()) {
+                        if ((t as { _wvGroupExcluded?: boolean })._wvGroupExcluded) continue;
+                        if (this._wvTabGroupStamp(t) === gid && libOf(t) === lib0) total++;
+                    }
+                    if (total >= members.length) n = total;
+                }
+                setCount(hdr, k, n);
+                hdr.classList.toggle("wv-tabs-menu-scope-hidden", k === 0);
+                if (k && members.some((m) => m.classList.contains("wv-tgrow-hidden"))) {
+                    for (const m of members) m.classList.remove("wv-tgrow-hidden");
+                    open(hdr, hdr.querySelector(".wv-tgrow-twisty"));
+                }
+            }
+            // Window scopes (live, saved, a session's windows, saved groups), innermost first.
+            const scopes = [...list.querySelectorAll(".wv-winscope")].reverse();
+            let anyShown = false;
+            let current: Element | null = null;
+            // "Search Saved Windows and Groups" unticked (MJT 2026-12-12 03:14 /
+            // 03:15): under a filter the saved windows and the saved tab groups
+            // (both scopes carry .wv-savedwin-scope) go whole -- rows, boxes and
+            // their two section headers -- so nothing reads them as matches.
+            // Independent of "Search All Sessions" (decision (a), 03:12).
+            const searchSaved = this._wvTabsSearchSavedOn();
+            if (!searchSaved) {
+                for (const h of list.querySelectorAll(".wv-savedwin-sechdr, .wv-tgmenu-header")) h.classList.add("wv-tabs-menu-scope-hidden");
+            }
+            for (const scope of scopes) {
+                if (!searchSaved && scope.classList.contains("wv-savedwin-scope")) {
+                    scope.classList.add("wv-tabs-menu-scope-hidden");
+                    for (const r of scope.querySelectorAll(".row")) r.classList.add("wv-tabs-menu-row-hidden");
+                    continue;
+                }
+                const own = [...scope.querySelectorAll(".row")].filter((r) => r.closest(".wv-winscope") === scope);
+                const rows = own.filter(counted);
+                const k = rows.filter(shown).length;
+                const isCurrent = scope.classList.contains("wv-winscope-current");
+                const hdr = scope.firstElementChild && scope.firstElementChild.classList.contains("wv-tabs-menu-library-header") ? scope.firstElementChild : null;
+                setCount(hdr, k, isCurrent && byId.size ? curAll : rows.length);
+                if (isCurrent) current = scope;
+                // Its library row, kept by its title (Q7), keeps the scope too; the count leaves it out.
+                if (!own.some(shown)) {
+                    if (!isCurrent) scope.classList.add("wv-tabs-menu-scope-hidden");
+                    continue;
+                }
+                if (!scope.closest(".wv-sessmenu-scope")) anyShown = true;
+                if (scope.classList.contains("wv-win-collapsed")) {
+                    scope.classList.remove("wv-win-collapsed");
+                    open(scope, hdr && hdr.querySelector(":scope > .wv-win-twisty"));
+                }
+            }
+            // Stored sessions (plan H7): their bodies are drawn for the filter
+            // (_wvTabSessionsMenuSection); one with no shown row is hidden.
+            const allSessions = this._wvTabsSearchAllSessionsOn();
+            for (const box of list.querySelectorAll(".wv-sessmenu-scope")) {
+                // "Search All Sessions" unticked: the filter covers the current
+                // session only, so a stored session goes whole -- its rows too,
+                // even one the user opened by its twisty, so that nothing reads
+                // them as matches (the counts, the bulk move's shown rows).
+                if (!allSessions) {
+                    box.classList.add("wv-tabs-menu-scope-hidden");
+                    for (const r of box.querySelectorAll(".row")) r.classList.add("wv-tabs-menu-row-hidden");
+                    continue;
+                }
+                // Its records not drawn yet (the idle pass): hidden until they are, then matched.
+                if (box.getAttribute("data-wv-records") === "pending") {
+                    box.classList.add("wv-tabs-menu-scope-hidden");
+                    continue;
+                }
+                const all = [...box.querySelectorAll(".row")];
+                const rows = all.filter(counted);
+                setCount(box.querySelector(":scope > .wv-sessmenu-row"), rows.filter(shown).length, rows.length);
+                const any = all.some(shown);
+                box.classList.toggle("wv-tabs-menu-scope-hidden", !any);
+                if (any) anyShown = true;
+            }
+            if (current && anyShown && ![...current.querySelectorAll(".row")].some(shown)
+                && !current.querySelector("[data-wv-lib-kept]")) current.classList.add("wv-tabs-menu-scope-hidden");
+        }
+        catch (e) { Zotero.debug("[Weavero] tabs search scopes err: " + (e as Error).message); }
     }
 
     // ---- Popup row drag-and-drop (move a tab to a group / another window) ----
@@ -1245,7 +2182,6 @@ class _TabsMixin {
             const showGhostAt = (scope: any, beforeRow: any, info: any) => {
                 try {
                     let ghost: any = list.querySelector(".wv-tabsmenu-ghost");
-                    const reused = !!ghost;
                     if (!ghost) {
                         if (info.isGroup) {
                             // Mirror the inline group header so the preview chip/name
@@ -1653,11 +2589,23 @@ class _TabsMixin {
                 for (const t of Z._tabs) {
                     if (!t || wvIsLibraryTabID(t.id) || t.type === "library") continue;
                     const base = t.type.replace(/-(unloaded|reloaded|loading)$/, "");
-                    if (base !== "reader" && base !== "note") continue;
-                    const item = t.data && Zotero.Items.get(t.data.itemID);
+                    if (base !== "reader" && base !== "note") {
+                        // A tab with no item (Researchers): listed in its own window
+                        // (_wvTabsMenuItemlessRows), left out here until G-20261220-9. No
+                        // drag identity: such a tab stays in its window.
+                        // Guard: test/tabs-menu-other-window-itemless.spec.js.
+                        if (t.data && t.data.itemID != null) continue;
+                        const iw = w, iZ = Z, iid = t.id;
+                        tabs.push({
+                            item: null, itemless: true, title: t.title || "", iconType: (t.data && t.data.icon) || "document",
+                            onClick: () => { try { iw.focus(); iZ.select(iid); } catch (e) {} },
+                        });
+                        continue;
+                    }
+                    const item = wvTabsMenuItemOf(t.data && t.data.itemID);
                     if (!item) continue;
                     const tabId = t.id, tw = w, tZ = Z;
-                    const r = liveStamp(item, t.title) as any;
+                    const r = (item === "unloaded" ? wvTabsMenuUnloadedRow(t.data.itemID, t.title) : liveStamp(item, t.title)) as any;
                     // Drag-source identity (popup row → move/group). Window objects
                     // can't be data attrs, so they ride on the section/row object.
                     r.win = w; r.tabId = t.id; r.itemID = t.data && t.data.itemID; r.isReader = false;
@@ -1670,7 +2618,7 @@ class _TabsMixin {
                 try {
                     const lt = Z._tabs.find((t: any) => t && (wvIsLibraryTabID(t.id) || t.type === "library"));
                     if (lt) {
-                        const tw = w, tZ = Z;
+                        const tw = w;
                         libraryTab = {
                             title: lt.title || Zotero.getString("pane.collections.library"),
                             iconFullClass: ((this._wvAnchorLibIconClass(w) || "icon icon-css icon-library") + " tab-icon").replace(/\s+/g, " ").trim(),
@@ -1697,13 +2645,13 @@ class _TabsMixin {
                 const tabs: any[] = [];
                 if (st && Array.isArray(st.tabs)) {
                     for (const t of st.tabs) {
-                        const item = t.itemID != null && Zotero.Items.get(t.itemID);
+                        const item = wvTabsMenuItemOf(t.itemID);
                         if (!item) continue;
                         const tabId = t.id, rw = w;
                         // Use the reader tab's OWN header title (citation-style, e.g.
                         // "Azam et al. - 2026 - …") so the popup matches the tab header
                         // and the main-window rows — not the parent doc title.
-                        const r = liveStamp(item, t.title) as any;
+                        const r = (item === "unloaded" ? wvTabsMenuUnloadedRow(t.itemID, t.title) : liveStamp(item, t.title)) as any;
                         r.win = w; r.tabId = t.id; r.itemID = t.itemID; r.isReader = true;
                         r.selected = (w === curWin && t.id === activeId);
                         r.onClick = () => {
@@ -1720,10 +2668,10 @@ class _TabsMixin {
                     for (const rd of readers) {
                         if (!rd || rd._window !== w) continue;
                         const iid = rd.itemID || (rd._item && rd._item.id);
-                        const item = iid && Zotero.Items.get(iid);
+                        const item = wvTabsMenuItemOf(iid);
                         if (!item) continue;
                         const rw = w;
-                        const r = liveStamp(item, null) as any;
+                        const r = (item === "unloaded" ? wvTabsMenuUnloadedRow(iid, "") : liveStamp(item, null)) as any;
                         r.onClick = () => { try { rw.focus(); } catch (e) {} };
                         tabs.push(r);
                     }
@@ -1774,7 +2722,15 @@ class _TabsMixin {
                 win.requestAnimationFrame(() => this._wvTabsMenuFitListHeight(panel, (attempt || 0) + 1));
                 return;
             }
-            const avail = Math.max(200, Math.floor(win.innerHeight - top - 18));
+            let avail = Math.max(200, Math.floor(win.innerHeight - top - 18));
+            // Near the screen's edge Zotero limits the panel's own height
+            // (tabsMenuPanel.js _handleShowing, an inline max-height): what goes
+            // past it is clipped.
+            const limit = parseFloat(panel.style && panel.style.maxHeight);
+            if (limit > 0) avail = Math.max(100, Math.min(avail, Math.floor(panel.getBoundingClientRect().top + limit - top - 18)));
+            // The rows' scroll: without its height the list is as tall as its
+            // content, which puts the scroll back to 0.
+            const at = list.scrollTop;
             // Reset the height first so scrollHeight reflects the ACTUAL content.
             // A previously-set (larger) height makes scrollHeight report that height
             // when the content no longer overflows, so the list would never shrink
@@ -1797,13 +2753,16 @@ class _TabsMixin {
                 }
             } catch (e) {}
             const content = list.scrollHeight;
-            const h = Math.min(content, avail);
+            // Never shorter than the funnel's or the gear's popup open over the
+            // rows: the panel clips it (_wvTabsMenuPopNeed).
+            const h = Math.max(Math.min(content, avail), this._wvTabsMenuPopNeed(panel, top, avail));
             // The list is a XUL vbox — CSS max-height is ignored, but an explicit
             // height is honoured. Set it so the list caps to the on-screen space and
             // its (non-shrinking) children overflow → it scrolls. Use min(content,…)
             // so a short list doesn't leave empty space below.
             list.style.setProperty("height", h + "px", "important");
             list.style.setProperty("overflow-y", "auto", "important");
+            if (at && list.scrollTop !== at) list.scrollTop = at;
             // Sections are appended ASYNCHRONOUSLY after the first fit (other
             // windows, groups nesting, sessions), growing the content past the
             // measured snapshot — the list then scrolled inside a stale short
@@ -1837,6 +2796,62 @@ class _TabsMixin {
                 (list as any)._wvFitObs = obs;
             }
         } catch (e) { Zotero.debug("[Weavero] _wvTabsMenuFitListHeight err: " + e); }
+    }
+
+    /** How tall the list must be, from its top, for the popup open in its
+     *  panel to be whole (0 with none). The funnel's and the gear's popups
+     *  lie INSIDE the panel, which clips them: with a tag chosen few rows
+     *  stayed, the menu got short, and the tags -- the chosen one, the way to
+     *  take it off -- were cut away (MJT 2026-12-22 22:28). A popup taller
+     *  than the room scrolls inside. Guard: test/tabs-menu-popup-fit.spec.js. */
+    _wvTabsMenuPopNeed(panel: HTMLElement, top: number, avail: number): number {
+        let need = 0;
+        for (const pop of panel.querySelectorAll<HTMLElement>("#wv-tabs-menu-filetype-popup, #wv-tabs-menu-settings-popup, #wv-wtl-filetype-popup, #wv-wtl-settings-popup")) {
+            const room = Math.floor(top + avail - pop.getBoundingClientRect().top);
+            const edges = pop.offsetHeight - pop.clientHeight;
+            const cs = winOf(pop)?.getComputedStyle(pop);
+            const pad = cs ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) : 0;
+            const at = pop.scrollTop;
+            // scrollHeight: the content's own height, whatever the limit now on.
+            if (pop.scrollHeight + edges > room) {
+                pop.style.maxHeight = Math.max(60, room - edges - pad) + "px";
+                // `scroll`, not `auto`: the bar's width is then part of the popup's.
+                pop.style.overflow = "hidden scroll";
+            }
+            else {
+                pop.style.removeProperty("max-height");
+                pop.style.removeProperty("overflow");
+            }
+            if (at && pop.scrollTop !== at) pop.scrollTop = at;
+            need = Math.max(need, Math.ceil(pop.getBoundingClientRect().bottom - top));
+        }
+        return Math.min(need, avail);
+    }
+
+    /** Fit the menu to a popup just opened in it, and again each time the
+     *  popup's size changes (more tags, the tag field) or it goes, by whatever
+     *  way: a ResizeObserver hears both. It holds the nodes only, never the
+     *  instance (_wvTabsMenuFitListHeight's note). */
+    _wvTabsMenuPopWatch(popup: HTMLElement, host: Element, anchor: Element) {
+        const panel = host.closest("#zotero-tabs-menu-panel, #wv-window-tablist-panel") as (Element & { state?: string }) | null;
+        const win = winOf(popup) as (Window & typeof globalThis) | null;
+        if (!panel || !win) return;
+        const fit = () => {
+            try {
+                if (panel.state !== "open" && panel.state !== "showing") return;
+                const lp = Zotero.Weavero && Zotero.Weavero.plugin;
+                if (lp && lp._wvTabsMenuFitListHeight) lp._wvTabsMenuFitListHeight(panel);
+            }
+            catch (e) { Zotero.debug("[Weavero] tabs menu, popup fit err: " + (e as Error).message); }
+        };
+        fit();
+        // The panel around it would close on its Escape (lib/popup-keys.ts); off again below, whatever closes the popup.
+        wvPopupEscape(win, popup, anchor, String(this._wvWireTag()));
+        const ro = new win.ResizeObserver(() => {
+            if (!popup.isConnected) { ro.disconnect(); wvPopupEscapeOff(win, popup); }
+            fit();
+        });
+        ro.observe(popup);
     }
 
     /** The tabs list's re-fit observer off (_wvTabsMenuFitListHeight). */
@@ -1966,7 +2981,7 @@ class _TabsMixin {
         // tooltip must refresh with the new session-scoped name.
         try {
             if ((win as any)._wvWT) {
-                this._wvUpdateWindowBadgeDot(win, !!(this as any)._getTabsAndWindowsMaster(), true);
+                this._wvUpdateWindowBadgeDot(win, !!(this as any)._wvPref("windowIdentity"), true);
             }
         } catch (e) {}
         // Saved with the window's own state (the window store / sessions
@@ -2211,7 +3226,7 @@ class _TabsMixin {
 
             // Name — current effective name, never empty; ↺ = default.
             const defName = this._wvWindowDefaultName(targetWin);
-            const nameLabel = wvHtmlEl(doc, "div", "wv-tg-label", wvStr("weavero-window-editor-name"), body);
+            wvHtmlEl(doc, "div", "wv-tg-label", wvStr("weavero-window-editor-name"), body);
             const nameRow = wvHtmlEl(doc, "div", "wv-tg-row");
             const input: any = wvHtmlEl(doc, "input");
             input.className = "wv-tg-name-input";
@@ -2276,7 +3291,7 @@ class _TabsMixin {
             }
 
             const mkSep = () => {
-                const s = wvHtmlEl(doc, "div", "wv-tg-sep", undefined, body);
+                wvHtmlEl(doc, "div", "wv-tg-sep", undefined, body);
             };
             const mkItem = (label: string, fn: (p: any) => void) => {
                 const row = wvHtmlEl(doc, "div", "wv-tg-menuitem", label);
@@ -2792,7 +3807,7 @@ class _TabsMixin {
      *  CUSTOM name are affected in any mode. */
     _getWindowTitleNameMode(): string {
         try {
-            if (!(this as any)._getTabsAndWindowsMaster()) return "off";
+            if (!(this as any)._wvPref("windowIdentity")) return "off";
             const v = String(Zotero.Prefs.get("weavero.windowTitleNameMode") || "off");
             return (v === "prefix" || v === "replace") ? v : "off";
         } catch (e) { return "off"; }
@@ -3881,7 +4896,7 @@ class _TabsMixin {
 
     /** A window-section header (label + count), styled like the library headers.
      *  Shared by the all-windows list AND the expanded-session view. */
-    _wvTabsMenuWindowHeader(doc: any, label: string, count: number, marker: string, iconType?: string, anchorIconClass?: string, collapseKey?: string, panel?: any, winRef?: any) {
+    _wvTabsMenuWindowHeader(doc: any, label: string, count: number, marker: string, iconType?: string, _anchorIconClass?: string, collapseKey?: string, panel?: any, winRef?: any) {
         const header = doc.createElement("div");
         header.className = "wv-tabs-menu-library-header " + (marker || "");
         header.setAttribute("role", "presentation");
@@ -3936,7 +4951,7 @@ class _TabsMixin {
         if (iconType === "anchor") {
             const svg = wvSvgEl(doc, "svg", { viewBox: WV_ANCHOR_VIEWBOX, class: "wv-anchor-mark" });
             // Shared solid Material anchor (see WV_ANCHOR_PATH); colour from CSS.
-            const path = wvSvgEl(doc, "path", { fill: "currentColor", d: WV_ANCHOR_PATH }, svg);
+            wvSvgEl(doc, "path", { fill: "currentColor", d: WV_ANCHOR_PATH }, svg);
             header.appendChild(svg);
         }
         const cnt = doc.createElement("span");
@@ -3960,8 +4975,14 @@ class _TabsMixin {
                 e.stopPropagation();
                 const p: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
                 if (!p) return;
-                p._wvTabsMenuToggleWindowCollapse(collapseKey);
-                const collapsed = p._wvTabsMenuIsWindowCollapsed(collapseKey);
+                // A window the filter drew open (_wvTmScopes: stored collapsed,
+                // `data-wv-filter-open`) folds on screen only: the stored state is
+                // collapsed already, and writing it the other way moved nothing on
+                // screen (review 2026-12-12; guard tabs-menu-scope-twisty.spec.js).
+                const scope0 = header.closest(".wv-winscope");
+                const screenOnly = !!(scope0 && scope0.getAttribute("data-wv-filter-open") === "true");
+                if (!screenOnly) p._wvTabsMenuToggleWindowCollapse(collapseKey);
+                const collapsed = screenOnly ? !scope0.classList.contains("wv-win-collapsed") : p._wvTabsMenuIsWindowCollapsed(collapseKey);
                 // Toggle the collapse class on the window wrapper IN PLACE (the CSS
                 // `.wv-winscope.wv-win-collapsed > :not(:first-child)` hides the rows)
                 // rather than a full panel.refreshList() rebuild — a rebuild recreates
@@ -4041,6 +5062,17 @@ class _TabsMixin {
         try { if (tb.item && tb.item.getItemTypeIconName) row.setAttribute("data-wv-itemtype", tb.item.getItemTypeIconName(true)); } catch (e) {}
         // The row's item, for the tab tooltip's item-type icon (_populateTabTooltip).
         try { if (tb.item && tb.item.id != null) row.setAttribute("data-wv-itemid", String(tb.item.id)); } catch (e) {}
+        // A tab whose library is not loaded yet (wvTabsMenuUnloadedRow): the
+        // record's library and item id, so it is filtered as a row of its library.
+        if (!tb.item && tb.unloaded) {
+            row.setAttribute("data-wv-unloaded", "true");
+            if (tb.libraryID != null) row.setAttribute("data-wv-library", String(tb.libraryID));
+            if (tb.itemID != null) row.setAttribute("data-wv-itemid", String(tb.itemID));
+        }
+        // A window's library (home) row: the search reads its title alone (Q7).
+        if (!tb.item && !tb.unloaded && tb.iconFullClass) row.setAttribute("data-wv-home", "true");
+        // A tab with no item (Researchers): the filters and the keys find it by this (safe140, 2026-12-22).
+        if (tb.itemless) row.setAttribute("data-wv-itemless", "true");
         // Full title as a tooltip so an ellipsised row reveals its full name on
         // hover — same as the tab header.
         try { if (tb.title) row.setAttribute("title", tb.title); } catch (e) {}
@@ -4063,7 +5095,8 @@ class _TabsMixin {
             span.className = tb.iconFullClass;   // a library-tab row (no item) — its own icon
         } else {
             span.className = "icon icon-css tab-icon icon-item-type";
-            try { span.setAttribute("data-item-type", tb.item.getItemTypeIconName(true)); } catch (e) {}
+            // Not loaded: the document icon, as Weavero's itemless rows.
+            try { span.setAttribute("data-item-type", tb.item ? tb.item.getItemTypeIconName(true) : (tb.iconType || "document")); } catch (e) {}
         }
         title.appendChild(span);
         // Group-library badge when Sort-by-Library is off (no library headers to
@@ -4114,8 +5147,8 @@ class _TabsMixin {
             if (!n) return null;
             const badge = wvHtmlEl(doc, "span", "wv-tabs-menu-anncount");
             badge.title = wvStr("weavero-tabs-annotation-count", { count: n });
-            const ic = wvHtmlEl(doc, "span", "wv-tabs-menu-anncount-icon", undefined, badge);
-            const lbl = wvHtmlEl(doc, "span", "wv-tabs-menu-anncount-label", String(n), badge);
+            wvHtmlEl(doc, "span", "wv-tabs-menu-anncount-icon", undefined, badge);
+            wvHtmlEl(doc, "span", "wv-tabs-menu-anncount-label", String(n), badge);
             return badge;
         } catch (e) { return null; }
     }
@@ -4156,7 +5189,10 @@ class _TabsMixin {
             if (sortByLib) {
                 const byLib = new Map<any, any[]>();
                 for (const tb of sec.tabs) {
-                    const lid = (tb.item && tb.item.libraryID != null) ? tb.item.libraryID : 0;
+                    // A tab with no item is in no library: under the window's Library row.
+                    if (tb.itemless) { addRow(winWrap, tb); continue; }
+                    // A not-loaded tab files under its record's library (F4), not "Unnamed library".
+                    const lid = (tb.item && tb.item.libraryID != null) ? tb.item.libraryID : (tb.libraryID != null ? tb.libraryID : 0);
                     if (!byLib.has(lid)) byLib.set(lid, []);
                     byLib.get(lid)!.push(tb);
                 }
@@ -4275,13 +5311,96 @@ class _TabsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvTabsMenuWrapCurrentSession err: " + e); }
     }
 
-    /** Build (or update) a stylesheet that hides tabs in the main
-     *  window's tab bar for libraries that the popup filter has
-     *  excluded. Persists across React re-renders since it's CSS,
-     *  not a DOM attribute. Library tabs (`wvIsLibraryTabID`: Zotero
-     *  9/10's fixed one, any of Zotero 11's) are never hidden — a
-     *  library tab switches between libraries in the first place. */
-    _applyTabBarFilter(win, libraryForTab, isLibVisible) {
+    /** Is "Also Filter the Tab Bar" ticked (issue #78 Q9: the List all Tabs
+     *  gear's checkbox, `weavero.tabsMenuFilterTabBar`, unticked by default,
+     *  MJT 2026-12-11 20:42 "Stays closer to Zotero native")? */
+    _wvTabsFilterTabBarOn(): boolean {
+        if (this._tabsMenuFilterTabBar === undefined) {
+            const v = Zotero.Prefs.get("weavero.tabsMenuFilterTabBar");
+            this._tabsMenuFilterTabBar = (typeof v === "boolean") ? v : false;
+        }
+        return this._tabsMenuFilterTabBar === true;
+    }
+
+    /** Is "Search All Sessions" ticked (issue #78, MJT 2026-12-11 22:36, ticked
+     *  by default 22:38: the gear's checkbox, `weavero.tabsMenuSearchAllSessions`)?
+     *  Ticked, the typed search and the funnel's choices cover every stored
+     *  session (plan H7, Q2 option 1); unticked, the current session only --
+     *  its live windows and tabs, the saved windows and groups (they are not
+     *  sessions: a plan choice). */
+    _wvTabsSearchAllSessionsOn(): boolean {
+        if (this._tabsMenuSearchAllSessions === undefined) {
+            const v = Zotero.Prefs.get("weavero.tabsMenuSearchAllSessions");
+            this._tabsMenuSearchAllSessions = (typeof v === "boolean") ? v : true;
+        }
+        return this._tabsMenuSearchAllSessions !== false;
+    }
+
+    /** Is "Search Saved Windows and Groups" ticked (issue #78, MJT 2026-12-12
+     *  03:14 "Add an option to include or exclude the saved saved tabs", 03:15
+     *  "One box for both": the gear's checkbox, `weavero.tabsMenuSearchSaved`,
+     *  ticked by default)? Unticked, under a filter the saved windows and the
+     *  saved tab groups are neither drawn nor matched (_wvTmScopes); with no
+     *  filter the list is unchanged. */
+    _wvTabsSearchSavedOn(): boolean {
+        if (this._tabsMenuSearchSaved === undefined) {
+            const v = Zotero.Prefs.get("weavero.tabsMenuSearchSaved");
+            this._tabsMenuSearchSaved = (typeof v === "boolean") ? v : true;
+        }
+        return this._tabsMenuSearchSaved !== false;
+    }
+
+    /** Does a live tab pass the funnel's choices -- file type, library, tags?
+     *  The list's own row rules, so Zotero's drawn list leaves out exactly the
+     *  tabs whose rows the list hides (the tab bar adds the old file-type rule
+     *  on top, `_applyTabBarFilter`): a library tab always
+     *  passes; a tab without a kind (no item, an item not loaded) passes the
+     *  file type and the library, as its row does; a tab without an item
+     *  carries no tag (Q17); an item the index has not read yet is kept (F4).
+     *  `index`: the panel's, needed only while a tag is chosen. */
+    _wvTabsFunnelPassesTab(tab: WvTmTabLike, index: WvTmIndex | null): boolean {
+        if (!tab || wvIsLibraryTabID(String(tab.id))) return true;
+        const itemID = Number(tab.data && tab.data.itemID);
+        let libID: number | null = null;
+        let kind: string | null = null;
+        if (itemID > 0) {
+            try {
+                const item = Zotero.Items.get(itemID);
+                if (item) {
+                    libID = item.libraryID;
+                    kind = (item as unknown as { getItemTypeIconName(noLinkMode: boolean): string }).getItemTypeIconName(true);
+                }
+            }
+            catch (e) {}
+        }
+        if (libID != null && !this._wvTabsLibVisible(libID)) return false;
+        if (!this._rowPassesFileTypeFilter(kind)) return false;
+        const tf: WvTtFilter | undefined = this._tabsMenuTagFilter;
+        if (wvTtActive(tf)) {
+            if (!(itemID > 0)) return wvTtPasses(null, tf);
+            if (index) {
+                const fields = index.get(itemID);
+                return wvTtPasses(fields ? new Set(wvTmTagNames(fields)) : undefined, tf);
+            }
+        }
+        return true;
+    }
+
+    /** Build (or update) a stylesheet that hides from the main window's tab
+     *  bar the tabs the funnel's choices leave out -- file type, library and
+     *  tags, in the flat and the grouped list alike (issue #78 Q9 option 4,
+     *  MJT 2026-12-11 20:37) -- only while "Also Filter the Tab Bar" is
+     *  ticked; unticked, the funnel filters the list only, as Zotero's, and
+     *  the sheet goes. The typed search never touches the bar. Persists
+     *  across React re-renders since it's CSS, not a DOM attribute. Library
+     *  tabs (`wvIsLibraryTabID`: Zotero 9/10's fixed one, any of Zotero 11's)
+     *  are never hidden -- a library tab switches between libraries in the
+     *  first place. Under a file-type choice the bar keeps its old rule: a
+     *  tab without a kind -- the Researchers tab, an item not loaded -- is
+     *  hidden (`_tabPassesFileTypeFilter`; MJT 2026-12-12 03:13, "Hide them
+     *  (old rule)"), while the list keeps its row. Under the tags alone an
+     *  item not read yet is kept (F4). */
+    _applyTabBarFilter(win, panel?: Element | null) {
         if (!win) return;
         const doc = win.document;
         if (!doc) return;
@@ -4289,14 +5408,17 @@ class _TabsMixin {
         if (!Zotero_Tabs || !Array.isArray(Zotero_Tabs._tabs)) return;
 
         const hiddenIds = [];
-        for (const tab of Zotero_Tabs._tabs) {
-            if (!tab || wvIsLibraryTabID(tab.id)) continue;
-            let libID = libraryForTab(tab.id);
-            if (libID == null) libID = "__unknown__";
-            const passesLib = isLibVisible(libID);
-            const passesFt = this._tabPassesFileTypeFilter(win, tab.id);
-            if (!passesLib || !passesFt) hiddenIds.push(tab.id);
+        if (this._wvTabsFilterTabBarOn() && this._wvTabsFilterAnyActive()) {
+            const index: WvTmIndex | null = wvTtActive(this._tabsMenuTagFilter) ? (panel ? this._wvTmPanelIndex(panel) : this._wvTmLooseIndex()) : null;
+            for (const tab of Zotero_Tabs._tabs) {
+                if (!tab || wvIsLibraryTabID(tab.id)) continue;
+                if (!this._wvTabsFunnelPassesTab(tab, index) || !this._tabPassesFileTypeFilter(win, tab.id)) hiddenIds.push(tab.id);
+            }
         }
+
+        // What the tabs selected together never hold (tab-groups.ts _wvTabSelSync).
+        win._wvTabBarHiddenIDs = new Set(hiddenIds);
+        if (hiddenIds.length) this._wvTabMultiSelSync(win);
 
         let style = doc.getElementById("wv-tab-bar-filter-style");
         if (!hiddenIds.length) {
@@ -4315,7 +5437,23 @@ class _TabsMixin {
             .map(id => `#tab-bar-container .tab[data-id="${
                 win.CSS && win.CSS.escape ? win.CSS.escape(id) : id}"]`)
             .join(",\n");
-        style.textContent = sel + " { display: none !important; }";
+        const css = sel + " { display: none !important; }";
+        if (style.textContent !== css) style.textContent = css;
+    }
+
+    /** The bar's filter after the bar itself changed: a tab opened while the funnel hides others
+     *  takes the choices too, at once -- the sheet names the hidden tabs, and until 2026-12-22 it was
+     *  written at a draw of the List all Tabs list only, so a new tab stayed in the bar until then
+     *  (guard tabs-bar-filter-follows.spec.js). From the tab bar's observer, before the paint; the
+     *  sheet stands in the head, outside what it observes. Nothing to do with no choice on and no
+     *  sheet. An open list keeps its own index; a closed one gets none (_wvTmPanelIndex goes with
+     *  its hiding). */
+    _wvTabBarFilterFollow(win) {
+        const doc = win && win.document;
+        if (!doc) return;
+        if (!(this._wvTabsFilterTabBarOn() && this._wvTabsFilterAnyActive()) && !doc.getElementById("wv-tab-bar-filter-style")) return;
+        const panel = doc.getElementById("zotero-tabs-menu-panel");
+        this._applyTabBarFilter(win, panel && panel.state === "open" ? panel : null);
     }
 
     /** Apply a light tint to tabs whose item lives in a group library
@@ -4446,6 +5584,7 @@ class _TabsMixin {
             try { if (this._getEnableGroupLibraryGlyph()) this._decorateTabBar(win); } catch (e) {}
             try { this._applyPinnedTabs(win); } catch (e) {}
             try { this._applyTabGroups(win); } catch (e) {}
+            try { this._wvTabBarFilterFollow(win); } catch (e) {}
             // A split's two tabs drawn as a pair (tab-split.ts); its attribute is
             // outside the filter below, so the marking never re-fires this.
             try { (this as any)._wvTabSplitMarkStrip(win); } catch (e) {}
@@ -4591,9 +5730,10 @@ class _TabsMixin {
     _tabPinKey(tab) {
         if (!tab || !tab.data || !tab.data.itemID) return null;
         try {
-            const it = Zotero.Items.get(tab.data.itemID);
-            if (!it) return null;
-            return { libraryID: it.libraryID, itemKey: it.key };
+            // Its key is known before its library is loaded, when Items.get throws: a
+            // group's member would leave the group (review 2026-12-23).
+            const it = wvTabItemRef(tab.data.itemID);
+            return it ? { libraryID: it.libraryID, itemKey: it.key } : null;
         } catch (e) { return null; }
     }
 
@@ -5663,6 +6803,9 @@ class _TabsMixin {
             // If S arrives grafted (a torn-off standalone window moving back to a
             // tab), restore its tab-aware prototype methods.
             try { this._wvUngraftWindowGlue(S); } catch (e) {}
+            // The title method of a reader window's strip (reader.ts _wvWTOwnTitle) names the
+            // window left behind; in a main window its class's own is back.
+            try { if (targetWin.Zotero_Tabs) { delete S._setTitleValue; delete S._wvOwnTitle; } } catch (e) {}
 
             // CLASS ADOPTION (2026-07-17): a re-homed ReaderWindow living in a
             // main tab is invisible to every `instanceof ReaderTab` filter in
@@ -6649,8 +7792,8 @@ class _TabsMixin {
                             if (!ghost) {
                                 ghost = wvHtmlEl(doc, "div");
                                 ghost.className = "tab wv-merge-ghost";
-                                const iconEl = wvHtmlEl(doc, "span", "icon icon-css tab-icon icon-item-type", undefined, ghost);
-                                const nameEl = wvHtmlEl(doc, "div", "tab-name", undefined, ghost);
+                                wvHtmlEl(doc, "span", "icon icon-css tab-icon icon-item-type", undefined, ghost);
+                                wvHtmlEl(doc, "div", "tab-name", undefined, ghost);
                             }
                             // Refresh icon + title each pass — info is set
                             // once at dragstart, but we keep it cheap and
@@ -6800,7 +7943,7 @@ class _TabsMixin {
                                 for (let i = 0; i < 5; i++) {
                                     target.style.setProperty("--wv-unpin-w", Math.round(W) + "px");
                                     hold();
-                                    const _reflow = target.offsetWidth;
+                                    wvTouch(target.offsetWidth);
                                     const now = avg();
                                     if (Math.abs(now - W) <= 1) break;
                                     W = (W + now) / 2;
@@ -7915,7 +9058,7 @@ class _TabsMixin {
         try {
             if (this._pinTabMenuID && (Zotero as any).MenuManager
                 && typeof (Zotero as any).MenuManager.unregisterMenu === "function") {
-                (Zotero as any).MenuManager.unregisterMenu(this._pinTabMenuID);
+                wvMMUnregister((Zotero as any).MenuManager, this._pinTabMenuID);
             }
         } catch (e) {}
         this._pinTabMenuID = null;
@@ -7953,7 +9096,7 @@ class _TabsMixin {
                 const doi = top.getField("DOI");
                 const clean = doi && (Zotero.Utilities as any).cleanDOI
                     ? (Zotero.Utilities as any).cleanDOI(doi) : null;
-                if (clean) url = "https://doi.org/" + clean;
+                if (clean) url = wvDoiUrl(clean);
             }
             if (!url && att && att.getField) {
                 const own = String(att.getField("url") || "").trim();
@@ -8143,7 +9286,7 @@ class _TabsMixin {
         try {
             if (this._moveTabsMenuID && (Zotero as any).MenuManager
                 && typeof (Zotero as any).MenuManager.unregisterMenu === "function") {
-                (Zotero as any).MenuManager.unregisterMenu(this._moveTabsMenuID);
+                wvMMUnregister((Zotero as any).MenuManager, this._moveTabsMenuID);
             }
         } catch (e) {}
         this._moveTabsMenuID = null;
@@ -8561,7 +9704,7 @@ class _TabsMixin {
         try {
             if (this._devNewWindowMenuID && (Zotero as any).MenuManager
                 && typeof (Zotero as any).MenuManager.unregisterMenu === "function") {
-                (Zotero as any).MenuManager.unregisterMenu(this._devNewWindowMenuID);
+                wvMMUnregister((Zotero as any).MenuManager, this._devNewWindowMenuID);
             }
         } catch (e) {}
         this._devNewWindowMenuID = null;
@@ -8607,7 +9750,7 @@ class _TabsMixin {
         try {
             if (this._reopenClosedMenuID && (Zotero as any).MenuManager
                 && typeof (Zotero as any).MenuManager.unregisterMenu === "function") {
-                (Zotero as any).MenuManager.unregisterMenu(this._reopenClosedMenuID);
+                wvMMUnregister((Zotero as any).MenuManager, this._reopenClosedMenuID);
             }
         } catch (e) {}
         this._reopenClosedMenuID = null;
@@ -8934,7 +10077,7 @@ class _TabsMixin {
             // so a caller opening a tab into this window can wait it out.
             try { win._wvDevInitDone = true; } catch (e) {}
             // The session tracking held its captures until now (_wvDevWindowsPending).
-            try { (this as unknown as { _wvTabSessionTrackingUpdate(): void })._wvTabSessionTrackingUpdate(); } catch (e) {}
+            try { (this as any)._wvTabSessionTrackingUpdate(); } catch (e) {}
         };
         const settle = () => {
             if (done) return;
@@ -9233,11 +10376,11 @@ class _TabsMixin {
             // The positional anchor is captured by _wvWindowStoreCaptureAnchor
             // even when it carries _wvManagedWindow (a promoted eldest main)
             // — skip it here so it isn't double-captured as main-dev.
-            const anchor: any = (Zotero.getMainWindows() || [])[0] || null;
+            const anchor: any = (Zotero.getMainWindows() || []).find((x: any) => !wvWindowPutAway(x)) || null;
             const en = Services.wm.getEnumerator("navigator:browser");
             while (en.hasMoreElements()) {
                 const w: any = en.getNext();
-                if (!w || !w._wvManagedWindow || w === anchor) continue;
+                if (!w || !w._wvManagedWindow || w === anchor || wvWindowPutAway(w)) continue;
                 let tabs = null;
                 try {
                     const Z = w.Zotero_Tabs;
@@ -9284,6 +10427,8 @@ class _TabsMixin {
         try {
             const fw: any = Services.wm.getMostRecentWindow(null);
             if (!fw) return null;
+            // A reader window a session switch is closing: the next start reopened its document (2026-12-23, a real kill).
+            if (wvWindowPutAway(fw)) return { kind: "anchor" };
             const type = wvWinType(fw);
             if (type === "zotero:reader") {
                 const st = fw._wvWT;
@@ -9316,7 +10461,7 @@ class _TabsMixin {
             // eldest main still carries _wvManagedWindow, and the old
             // untagged-based capture would write NO anchor entry at all
             // (aligned 2026-07-15).
-            const w: any = (Zotero.getMainWindows() || [])[0];
+            const w: any = (Zotero.getMainWindows() || []).find((x: any) => !wvWindowPutAway(x));
             if (!w || !w.Zotero_Tabs) return null;
             const Z = w.Zotero_Tabs;
             const tabs = this._wvApplyDeferredSelectionToState(w, Z.getState());
@@ -9420,7 +10565,9 @@ class _TabsMixin {
 
     /** Load saved-windows.json once (cached promise); corrupt → backed up
      *  and started clean; unreadable → kept, store read-only this session
-     *  (lib/store.ts) — same contract as tab-sessions.json. */
+     *  (lib/store.ts) — same contract as tab-sessions.json. Readable, but
+     *  with no list of windows in it: copied aside before a write replaces it
+     *  (read-only when it cannot be), as the bookmarks and the outlines. */
     _wvSavedWindowsInit() {
         const p: any = this as any;
         if (p._wvSavedWinInitPromise) return p._wvSavedWinInitPromise;
@@ -9428,8 +10575,12 @@ class _TabsMixin {
             const r = await wvStoreRead(this._wvSavedWindowsPath());
             const doc = r.doc;
             if (r.status === "io-error") p._wvSavedWinReadOnly = true;
-            p._wvSavedWinDoc = (r.status === "ok" && doc && Array.isArray(doc.windows))
-                ? { version: 1, windows: doc.windows } : { version: 1, windows: [] };
+            const usable = r.status === "ok" && !!doc && Array.isArray(doc.windows);
+            const odd = r.status === "ok" && !usable && await p._bmSetAside(this._wvSavedWindowsPath());
+            if (r.status === "ok" && !usable && !odd) p._wvSavedWinReadOnly = true;
+            p._wvSavedWinDoc = { version: 1, windows: usable ? doc.windows : [] };
+            // Its copy is made: write the usable form, or each start would make another copy.
+            if (odd) this._wvSavedWindowsPersist(true);
             return p._wvSavedWinDoc;
         })();
         return p._wvSavedWinInitPromise;
@@ -9440,12 +10591,46 @@ class _TabsMixin {
         return (p._wvSavedWinDoc && p._wvSavedWinDoc.windows) || [];
     }
 
-    _wvSavedWindowsPersist() {
+    /** `silent`: not the user's own change, a failure is not said. */
+    _wvSavedWindowsPersist(silent?: boolean) {
         const p: any = this as any;
         if (!p._wvSavedWinDoc) return Promise.resolve();
-        if (p._wvSavedWinReadOnly) { Zotero.debug("[Weavero] saved-windows persist skipped: store is read-only (unreadable at load)"); return Promise.resolve(); }
-        p._wvSavedWinWriteChain = wvStoreWrite(this._wvSavedWindowsPath(), p._wvSavedWinDoc);
+        if (p._wvSavedWinReadOnly) {
+            Zotero.debug("[Weavero] saved-windows persist skipped: store is read-only (unreadable at load)");
+            if (!silent) wvUnsavedNotice(this, "swin", "weavero-unsaved-read", "weavero-savedwin-header");
+            return Promise.resolve();
+        }
+        p._wvSavedWinWriteChain = wvUnsavedAfter(this, "swin", "weavero-savedwin-header", !!silent,
+            wvStoreWrite(this._wvSavedWindowsPath(), p._wvSavedWinDoc, { report: true }));
         return p._wvSavedWinWriteChain;
+    }
+
+    /** `entry`, the record of `win`, put in the store's list and written; true once it is on disk.
+     *  Only then may the window close: closed whatever became of the write, it and its tabs were
+     *  gone at the next start (stores review of 2026-12-23). Refused: the record is taken back
+     *  and the window says why, each time. Asked again while the write runs (a refused one is
+     *  tried for 1.4 s), or while the window closes: one record. After a close that did not
+     *  happen (sessions.ts _wvWindowPutAwayClose) the new record takes the first one's place, and
+     *  the name the user gave it, while the window holds the same documents. With others in it,
+     *  the first is a set of its own and stays (review j6-rest 4, 2026-12-23).
+     *  Guard: test/window-save-close-kept.spec.js. */
+    async _wvWindowRecordKept(win: { closed: boolean; _wvRecordKept?: boolean; _wvRecordLast?: object }, entry: object, o: WvWindowRecordStore): Promise<boolean> {
+        if (win._wvRecordKept) return false;
+        win._wvRecordKept = true;
+        type Rec = { name?: string; named?: boolean; tabs?: Array<{ itemKey?: string; libraryID?: number; itemID?: number; data?: { itemID?: number } }> };
+        const docs = (e: Rec) => (e.tabs || []).map((t) => String(t.itemKey ? t.libraryID + "/" + t.itemKey : t.itemID || (t.data && t.data.itemID) || "")).filter(Boolean).sort().join();
+        const last: Rec | undefined = win._wvRecordLast, before = last && docs(last) === docs(entry) ? last : undefined;
+        const was = before ? o.list().indexOf(before) : -1;
+        if (before && was >= 0 && before.named) Object.assign(entry, { name: before.name, named: true });
+        if (was >= 0) o.list()[was] = entry; else o.list().push(entry);
+        const why = await o.write();
+        if (!why) { win._wvRecordLast = entry; return true; }
+        const l = o.list(), at = l.indexOf(entry);
+        if (at >= 0) { if (before && was >= 0) l[at] = before; else l.splice(at, 1); }
+        delete win._wvRecordKept;
+        o.undone();   // another write may have carried the record meanwhile: the file follows the memory
+        wvUnsavedRefused(this, o.store, o.titleID, why === "read" ? why : "undone", win.closed ? null : win);
+        return false;
     }
 
     /** Capture + park + close. Guards: the last main window can't close
@@ -9507,17 +10692,20 @@ class _TabsMixin {
                 savedAt: Date.now(),
             };
             const p: any = this as any;
-            p._wvSavedWinDoc.windows.push(entry);
-            this._wvSavedWindowsPersist();
+            const kept = await this._wvWindowRecordKept(win, entry, {
+                store: "swin", titleID: "weavero-savedwin-header", list: () => p._wvSavedWinDoc.windows,
+                write: () => wvStoreSave(this._wvSavedWindowsPath(), p._wvSavedWinDoc, !!p._wvSavedWinReadOnly),
+                undone: () => { this._wvSavedWindowsPersist(true); },
+            });
+            if (!kept) return;
+            wvUnsavedOver(this, "swin");
             // Mark this close as an EXPLICIT park so the closed-in-series
             // buffer skips it: without the flag, a Save-and-Close shortly
             // before quitting matched the quit-teardown heuristic and the
             // quit flush merged the window back into the restore store --
             // it then reopened at boot as a live DUPLICATE of its own
             // parked entry (reported 2026-07-27).
-            try { (win as any)._wvSavedParkClose = true; } catch (e) {}
-            if (wvNativeWindows()) await (this as any)._wvCloseQuietly([win]);
-            else { try { win.close(); } catch (e) {} }
+            await (this as any)._wvWindowPutAwayClose(win, { hidden: false });
             // Show the result immediately — an open List-all-tabs panel
             // otherwise sits stale and the save looks like a no-op (user
             // report 2026-07-16). Deferred a beat so the closed window
@@ -9569,21 +10757,13 @@ class _TabsMixin {
                 return;
             }
             if (entry.kind === "main") {
-                const s = this._wvSpawnMainWindowStart({ tabs: entry.tabs, geom: entry.geom, wvMainState: entry.wvMainState, wvWinId: null });
+                // The spawn call stays in each spawn site, never in a helper:
+                // spawn-main-window.spec.js reads every site's own source for it
+                // (a helper hid it, 2026-12-20, red on Zotero 10).
+                const s = this._wvSpawnMainWindowStart(this._wvSavedMainState(entry));
                 if (!s) return;
                 forget();
-                if (entry.glyph == null && !entry.named) return;
-                const newMain: any = await this._wvSpawnMainWindowWait(s, { wait: "managed", timeoutMs: 12000 });
-                if (newMain && entry.glyph != null && this._wvAnchorLook(newMain) !== "anchor") {
-                    this._wvStampGlyphIdx(newMain, entry.glyph);   // skip on colour collision
-                    await sleep(600);
-                    try { (this as any)._wvCarryGlyphRefresh(newMain, false); } catch (e) {}
-                }
-                // A user-chosen name (Rename Saved Window…) carries onto the
-                // reopened window as its custom title.
-                if (newMain && entry.named && entry.name) {
-                    try { (this as any)._wvWindowSetCustomTitle(newMain, entry.name); } catch (e) {}
-                }
+                await this._wvSavedMainDress(s, entry);
                 return;
             }
             // Reader window: seed with the first reader tab.
@@ -9632,6 +10812,31 @@ class _TabsMixin {
             }
             try { newWin.focus(); } catch (e) {}
         } catch (e) { Zotero.debug("[Weavero] _wvSavedWindowReopen err: " + e); }
+    }
+
+    /** The spawn state of a Zotero 10 managed main window from a saved-window
+     *  entry (Saved Windows, Recently Closed), for _wvSpawnMainWindowStart. */
+    _wvSavedMainState(entry: WvSavedMainEntry): { tabs: unknown; geom: unknown; wvMainState: unknown; wvWinId: null } {
+        return { tabs: entry.tabs, geom: entry.geom, wvMainState: entry.wvMainState, wvWinId: null };
+    }
+
+    /** A saved-window entry's main window, once its spawn `s` is under way
+     *  (_wvSpawnMainWindowStart, called by the spawn site itself): its colour and
+     *  a user-chosen name. */
+    async _wvSavedMainDress(s: NonNullable<ReturnType<_TabsMixin["_wvSpawnMainWindowStart"]>>, entry: WvSavedMainEntry): Promise<void> {
+        const sleep = (ms: number) => (Zotero as unknown as { Promise: { delay(ms: number): Promise<void> } }).Promise.delay(ms);
+        if (entry.glyph == null && !entry.named) return;
+        const newMain: any = await this._wvSpawnMainWindowWait(s, { wait: "managed", timeoutMs: 12000 });
+        if (newMain && entry.glyph != null && this._wvAnchorLook(newMain) !== "anchor") {
+            this._wvStampGlyphIdx(newMain, entry.glyph);   // skip on colour collision
+            await sleep(600);
+            try { (this as any)._wvCarryGlyphRefresh(newMain, false); } catch (e) {}
+        }
+        // A user-chosen name (Rename Saved Window…) carries onto the
+        // reopened window as its custom title.
+        if (newMain && entry.named && entry.name) {
+            try { (this as any)._wvWindowSetCustomTitle(newMain, entry.name); } catch (e) {}
+        }
     }
 
     async _wvSavedWindowDelete(id: any) {
@@ -9720,19 +10925,19 @@ class _TabsMixin {
                 entry = { kind: "main", tabs, geom, ...((this as any)._wvTabSessionCaptureMainState(win) || {}), ...(this as any)._wvTabSessionLibraryFields(win) };
             }
             sess.windows = Array.isArray(sess.windows) ? sess.windows : [];
-            sess.windows.push(entry);
+            const modified = sess.modified;
             sess.modified = Date.now();
-            await (this as any)._wvTabSessionPersist();
-            if (wvNativeWindows()) await (this as any)._wvCloseQuietly([win]);
-            else {
-                // A put-away, not a close (as Save and Close): the window lives on in
-                // its new session, so neither Reopen Closed Window nor the
-                // closed-in-series buffer, which a quit soon after folded back
-                // into the open windows (reader.ts unload, window-wiring.ts;
-                // found by the Move to Session plan's critic, 2026-12-06).
-                try { win._wvSavedParkClose = true; win._wvNoClosedPush = true; } catch (e) {}
-                try { win.close(); } catch (e) {}
-            }
+            const p: any = this;
+            const kept = await this._wvWindowRecordKept(win, entry, {
+                store: "sessions", titleID: "weavero-backups-store-sessions", list: () => sess.windows,
+                write: async () => (p._wvTabSessionReadOnly ? "read" : (await p._wvTabSessionPersistReport()) ? "" : "write"),
+                undone: () => { sess.modified = modified; p._wvTabSessionPersist(true); },
+            });
+            if (!kept) return;
+            // The target deleted while the write ran: its delete wrote the store after it, without the window.
+            if (!(p._wvTabSessionList() || []).includes(sess)) { delete win._wvRecordKept; return; }
+            // The window lives on in its new session.
+            await p._wvWindowPutAwayClose(win, { hidden: true });
             this._wvTabsMenuRefreshOpenPanel();
         } catch (e) { Zotero.debug("[Weavero] _wvMoveWindowToSession err: " + e); }
     }
@@ -9785,14 +10990,15 @@ class _TabsMixin {
                     if (isMainRec && r.type === "library") continue;
                     const iid = isMainRec ? (r && r.data && r.data.itemID) : r.itemID;
                     if (iid == null) continue;
-                    const item = Zotero.Items.get(iid);
+                    const item = wvTabsMenuItemOf(iid);
                     if (!item) continue;
+                    const unloaded = item === "unloaded";
                     const isNote = isMainRec ? String(r.type || "").indexOf("note") === 0 : !!r.isNote;
                     const rec = r;
                     const entryId = e.id;
                     tabs.push({
-                        item,
-                        title: r.title || (item as any).getDisplayTitle(),
+                        ...(unloaded ? wvTabsMenuUnloadedRow(iid, r.title) : { item }),
+                        title: r.title || (unloaded ? "" : (item as any).getDisplayTitle()),
                         // Additive single-document open, like the session tab
                         // rows — the saved window itself stays parked.
                         onClick: () => {
@@ -10044,7 +11250,7 @@ class _TabsMixin {
                 for (const e of this._wvSavedWindowsList()) {
                     if (!("sessionId" in e)) { (e as any).sessionId = activeId; migrated = true; }
                 }
-                if (migrated) this._wvSavedWindowsPersist();
+                if (migrated) this._wvSavedWindowsPersist(true);
             } catch (e) {}
             const body = list.querySelector(".wv-cursess-scope > .wv-sess-body");
             const container = body || list;
@@ -10297,10 +11503,10 @@ class _TabsMixin {
      *  asked for (the startup's own limit, index.ts): one that never comes must not
      *  hold the sessions for good. */
     _wvDevWindowsPending(): boolean {
-        const p = this as unknown as { _wvDevSpawnAt?: number; _wvPendingDevWindow?: boolean; _wvDevSpawnQueue?: unknown[] };
+        const p: any = this;
         if (!p._wvDevSpawnAt || Date.now() - p._wvDevSpawnAt > 35000) return false;
         if (p._wvPendingDevWindow || (p._wvDevSpawnQueue && p._wvDevSpawnQueue.length)) return true;
-        return ((Zotero.getMainWindows() || []) as Array<Window & { _wvManagedWindow?: boolean; _wvDevInitDone?: boolean }>).some((w) => w && !w.closed && w._wvManagedWindow && !w._wvDevInitDone);
+        return (Zotero.getMainWindows() || []).some((w: any) => w && !w.closed && w._wvManagedWindow && !w._wvDevInitDone);
     }
 
     /** Take a queued spawn state back (no-op when it was adopted already). */
@@ -10422,14 +11628,28 @@ class _TabsMixin {
         return this._wvBootSessionPromise;
     }
 
+    /** Whether the plugin started with Zotero (APP_STARTUP = 1; undefined: an
+     *  old bootstrap shim), not at an update, a reload, an install or an enable:
+     *  the windows and their tabs are being put back only then. */
+    _wvAtZoteroStart(): boolean {
+        const why = (this as unknown as { _wvStartupReason?: number })._wvStartupReason;
+        return why === undefined || why === 1;
+    }
+
     /** Enforce the anchor's selection from the store's quit capture (the
      *  truth frozen at quit-REQUEST, before teardown churn poisons
      *  session.json's per-tab flags). Called EARLY — right after the boot
      *  store loads — to kill the visible flash of the wrong tab Zotero's
      *  native restore selects, and again from the reconcile as a backstop
-     *  (the captured tab may only exist after the repair re-adds it). */
+     *  (the captured tab may only exist after the repair re-adds it).
+     *  At Zotero's start only: at an update of the plugin nothing was
+     *  restored, the selected tab is the user's, and the reconcile that ends
+     *  the guard never runs -- for 15 s every tab selected by code went back
+     *  to the one windows.json named (the library, for a user just come to the
+     *  Researchers tab: the file read was older; tabreload141, 2026-12-23). */
     _wvEnforceAnchorSelectionFromStore(tag: string) {
         try {
+            if (!this._wvAtZoteroStart()) return;
             // A user gesture disarms ALL enforcement permanently (guard ticks
             // AND the reconcile backstop) -- see _wvBootSelectionGuardStart.
             if ((this as any)._wvBootUserActed) return;
@@ -10477,6 +11697,8 @@ class _TabsMixin {
      *  reader tab back to the library (reported 2026-08-05). */
     _wvBootSelectionGuardStart() {
         try {
+            // At an update, a reload, an enable: nothing to guard (see above).
+            if (!this._wvAtZoteroStart()) return;
             if ((this as any)._wvBootSelGuardOn) return;
             (this as any)._wvBootSelGuardOn = true;
             const w0: any = Zotero.getMainWindow();
@@ -11016,7 +12238,7 @@ class _TabsMixin {
                         self._wvWireRestoreTracing(w);
                         // The Group Libraries fold's class layer, before the
                         // pane builds its trees (group-fold.ts).
-                        try { (self as any)._wvGfWrapWindowClass(w); } catch (e) {}
+                        if (!self._wvG5Held) try { (self as any)._wvGfWrapWindowClass(w); } catch (e) {}
                     }
                     return !!(w && w.Zotero_Tabs);
                 } catch (e) { return false; }
@@ -11027,10 +12249,11 @@ class _TabsMixin {
             // listener stayed there for the session -- one more per plugin
             // instance (reload audit, wiring slice 3). destroy() now drops it.
             const tag = (self as any)._wvWireTag();
+            // These read the switches: not while the Settings migration waits
+            // (index.ts init), which runs them after it (_wvG5SweepWindows).
+            const bySwitches = (w: Window) => { if (!self._wvG5Held) self._wvEarlyWindowSwitches(w); };
             const wireWhenReady = (w: any) => {
-                try { self._wvEarlyHideTitleBar(w); } catch (e) {}
-                try { self._wvAdvSearchWindowOpening(w); } catch (e) {}
-                try { self._wvWinStateOpened(w); } catch (e) {}
+                bySwitches(w);
                 if (tryWire(w)) return;
                 // Loaded already (and not the initial about:blank a new window
                 // arrives holding on FF153): nothing left to wait for.
@@ -11040,9 +12263,7 @@ class _TabsMixin {
                 } catch (e) {}
                 const onDCL = () => {
                     wvUnlisten(w, "earlyRestore:DOMContentLoaded");
-                    try { self._wvEarlyHideTitleBar(w); } catch (e) {}
-                    try { self._wvAdvSearchWindowOpening(w); } catch (e) {}
-                    try { self._wvWinStateOpened(w); } catch (e) {}
+                    bySwitches(w);
                     try {
                         if (String(w.location && w.location.href).indexOf("zoteroPane.xhtml") !== -1) tryWire(w);
                     } catch (e) {}
@@ -11060,6 +12281,28 @@ class _TabsMixin {
             Services.wm.addListener(listener);
             this._wvEarlyRestoreListener = listener;
         } catch (e) { Zotero.debug("[Weavero] _wvWireEarlyRestoreTracing err: " + e); }
+    }
+
+    /** The part of the early window hooks that reads the switches. */
+    _wvEarlyWindowSwitches(w: Window) {
+        try { this._wvEarlyHideTitleBar(w); } catch (e) {}
+        try { this._wvAdvSearchWindowOpening(w); } catch (e) {}
+        try { this._wvWinStateOpened(w); } catch (e) {}
+    }
+
+    /** After the Settings migration: what the early window hooks left out while it waited,
+     *  on every open window (index.ts _wvG5Release). */
+    _wvG5SweepWindows() {
+        try {
+            const en = Services.wm.getEnumerator(null);
+            while (en.hasMoreElements()) {
+                const w = en.getNext() as unknown as Window & { Zotero_Tabs?: object };
+                this._wvEarlyWindowSwitches(w);
+                try {
+                    if (w.Zotero_Tabs && w.location.href.includes("zoteroPane.xhtml")) this._wvGfWrapWindowClass(w);
+                } catch (e) {}
+            }
+        } catch (e) { Zotero.debug("[Weavero] _wvG5SweepWindows err: " + (e instanceof Error ? e.message : String(e as string))); }
     }
 
     _wvUnwireEarlyRestoreTracing() {
@@ -11530,11 +12773,9 @@ class _TabsMixin {
             // accident (survey 2026-10-06; same APP_STARTUP=1 convention as
             // the session repair; undefined = old bootstrap shim). The open
             // peel (_wvOpenPatchPeel) drops the wrapper with the other layers.
-            const rsn = (this as any)._wvStartupReason;
-            if (rsn !== undefined && rsn !== 1) return;
+            if (!this._wvAtZoteroStart()) return;
             this._wvReaderOpenQueue = [];
             this._wvReaderOpenHold = true;
-            const self = this;
             const orig = R.open;
             R.open = function (itemID: any, _location: any, opts: any) {
                 try {
@@ -12353,13 +13594,15 @@ class _TabsMixin {
      *  teardown-triggered save can clobber the result. */
     _wvWindowStoreQuitFlush() {
         try {
-            if (wvNativeWindows()) { (this as any)._wvWinStateSaveAll(); return; }
+            // First: a quit that did not announce itself comes here only (not File > Quit), and on
+            // Zotero 11 the windows that closed were then recorded as the session's (2026-12-23).
             (this as any)._wvQuitting = true;
             // Namespace flag too: unload closures wired before a plugin reload
             // hold the OLD instance, whose field this observer can't reach.
             // `Zotero.Weavero` is rebuilt on every plugin startup, so the flag
             // can't leak into the next session.
             try { if ((Zotero as any).Weavero) (Zotero as any).Weavero._quitting = true; } catch (e) {}
+            if (wvNativeWindows()) { (this as any)._wvWinStateSaveAll(); return; }
             try { if (this._wvWindowStoreSaveTimer) { const w = Zotero.getMainWindow(); (w ? w.clearTimeout.bind(w) : clearTimeout)(this._wvWindowStoreSaveTimer); this._wvWindowStoreSaveTimer = null; } } catch (e) {}
             const anchorEntry = this._wvWindowStoreCaptureAnchor();
             const live = [
@@ -12379,12 +13622,14 @@ class _TabsMixin {
             const liveSets = live.map((en: any) => new Set(ids(en)));
             const now = Date.now();
             const unparkIds: string[] = [];
+            const comeBack: number[][] = [];
             for (const rec of (this._wvClosedInSeries || [])) {
                 if (now - rec.t > 20000) continue;             // not part of this quit
                 const recIds = ids(rec.entry);
                 const represented = liveSets.some((s: any) => recIds.some((i: any) => s.has(i)));
                 if (represented) continue;
                 live.push(rec.entry);
+                comeBack.push(recIds);
                 for (const gid of (rec.parkedGroupIds || [])) unparkIds.push(gid);
                 this._wvTrace && this._wvTrace("quit-flush: merged closed-in-series " + rec.entry.kind);
             }
@@ -12418,6 +13663,12 @@ class _TabsMixin {
                         this._wvTrace && this._wvTrace("quit-flush: kept unrestored " + en.kind + " entry for item " + head);
                     }
                 }
+                // And those a session switch has asked for: not in the boot store.
+                for (const head of pending) {
+                    if (liveHeads.has(head) || !Zotero.Items.exists(head)) continue;
+                    live.push({ kind: "reader", nativeItemID: head, ...map[head] });
+                    liveHeads.add(head);
+                }
                 for (const q of ((this as any)._wvDevSpawnQueue || [])) {
                     if (!q || q.kind !== "main-dev" || !Array.isArray(q.tabs) || !q.tabs.length) continue;
                     const qIds = new Set(ids(q));
@@ -12442,6 +13693,7 @@ class _TabsMixin {
                 } catch (e) {}
             }
             this._wvWindowStoreWrite(this._wvWindowStoreBuildDoc(live));
+            this._wvRcQuitDrop(comeBack);
             this._wvPinAnchorLastViewed();
             this._wvWindowStoreFrozen = true;
             // Namespace copy (stale-closure-proof) of the frozen flag; nothing
@@ -12473,7 +13725,8 @@ class _TabsMixin {
                         if (self._wvQuitResetTimer) { try { ((w && w.clearTimeout) ? w.clearTimeout.bind(w) : clearTimeout)(self._wvQuitResetTimer); } catch (e) {} }
                         self._wvQuitResetTimer = setT(() => {
                             // No grant arrived → the quit was vetoed; resume normal life.
-                            if (!self._wvWindowStoreFrozen) {
+                            // (`shuttingDown`: granted, and slow. Zotero 11 freezes no store.)
+                            if (!self._wvWindowStoreFrozen && !Services.startup.shuttingDown) {
                                 (self as any)._wvQuitting = false;
                                 try { if ((Zotero as any).Weavero) (Zotero as any).Weavero._quitting = false; } catch (e) {}
                                 self._wvTrace && self._wvTrace("quit vetoed — _wvQuitting reset");
@@ -12514,6 +13767,9 @@ class _TabsMixin {
             const stack: any[] = ((this as any)._wvClosedStack = (this as any)._wvClosedStack || []);
             entry.seq = ((this as any)._wvClosedSeq = ((this as any)._wvClosedSeq || 0) + 1);
             stack.push(entry);
+            // The same object goes into Recently Closed (kept on disk): reopened from
+            // either place, it leaves the other (recently-closed.ts).
+            wvRcOnStackPush(this, entry);
             while (stack.length > 25) { const ev = stack.shift(); this._wvClosedEvict(ev); }
         } catch (e) {}
     }
@@ -12543,6 +13799,7 @@ class _TabsMixin {
      *  window later doesn't DUPLICATE the now-open group. Strip the group's tabs
      *  from each closed-window entry; drop an entry that held only this group. */
     _wvClosedForgetGroup(groupID: any) {
+        try { this._wvRcForgetGroup(groupID); } catch (e) {}   // the windows kept on disk
         try {
             const stack: any[] = (this as any)._wvClosedStack;
             if (!Array.isArray(stack) || !groupID) return;
@@ -12611,27 +13868,84 @@ class _TabsMixin {
             while (stack.length) { const t = stack[stack.length - 1]; if (this._wvClosedEntryLive(t)) { top = t; break; } this._wvClosedEvict(stack.pop()); }
             if (!top) return false;
             stack.pop();
+            const busy = this._wvReopenBusy();
+            busy.add(top);
+            // The key is taken at once; the entry goes for good only when something came (Recently Closed
+            // keeps it until then), else it is back where it was.
+            void this._wvClosedReopenEntry(top, win).catch(() => false).then((ok: boolean) => {
+                busy.delete(top);
+                if (ok) wvRcOnStackTaken(this, top);
+                else this._wvClosedPutBack(top);
+            });
+            return true;
+        } catch (e) { Zotero.debug("[Weavero] _wvClosedReopenLast err: " + e); return false; }
+    }
+
+    /** Payloads (closed-stack entries, Zotero states, saved windows) being reopened now: asked again
+     *  meanwhile, they would open twice. */
+    _wvReopenBusy(): Set<unknown> {
+        const p = this as { _wvReopenBusySet?: Set<unknown> };
+        return p._wvReopenBusySet || (p._wvReopenBusySet = new Set<unknown>());
+    }
+
+    /** An entry taken off the stack whose window did not come: back at its place (`seq`). */
+    _wvClosedPutBack(entry: WvClosedStackEntry) {
+        const p = this as { _wvClosedStack?: WvClosedStackEntry[] };
+        const stack = p._wvClosedStack || (p._wvClosedStack = []);
+        if (stack.includes(entry)) return;
+        const i = stack.findIndex((e) => (e.seq || 0) > (entry.seq || 0));
+        stack.splice(i < 0 ? stack.length : i, 0, entry);
+    }
+
+    /** Reopen one closed-stack entry (reader window / group), already taken off
+     *  the stack: Ctrl+Shift+T's newest, or one picked in Recently Closed. True
+     *  once its window is there (a group: one of its tabs). */
+    async _wvClosedReopenEntry(top: WvClosedStackEntry | null, win: unknown): Promise<boolean> {
+        try {
+            if (!top) return false;
             if (top.kind === "readerWindow") {
-                const entries = (top.tabs || []).filter((t: any) => { try { return Zotero.Items.exists(t.itemID); } catch (e) { return false; } });
+                const entries = (top.tabs || []).filter((t) => { try { return Zotero.Items.exists(Number(t.itemID)); } catch (e) { return false; } });
                 if (!entries.length) return false;
                 // Un-park the groups this window's close had saved — reopening the
                 // window RESTORES them into it and removes them from the saved list
                 // (Firefox consumes the saved group on reopen). The grouping itself
-                // is restored from each entry's `grp` by _wvOpenItemsInNewReaderWindow.
+                // is restored from each entry's `grp`. Held as "reopening" meanwhile:
+                // with no tab yet, a group is otherwise deleted as empty.
+                type G = { id: string; saved?: boolean };
+                const setSaved = (ids: string[], on: boolean): string[] => {
+                    const groups = this._tabGroupsGet() as G[];
+                    const done: string[] = [];
+                    for (const g of groups) {
+                        if (!ids.includes(g.id) || !!g.saved === on) continue;
+                        if (on) g.saved = true; else delete g.saved;
+                        done.push(g.id);
+                    }
+                    if (done.length) this._tabGroupsSet(groups);
+                    return done;
+                };
+                const reopening = this._wvReopeningGroups() as Set<string>;
+                const parked = setSaved(top.groupIds || [], false);
+                for (const id of parked) reopening.add(id);
+                let came: unknown = null;
                 try {
-                    const groups = (this as any)._tabGroupsGet();
-                    let dirty = false;
-                    for (const gid of (top.groupIds || [])) { const g = groups.find((x: any) => x.id === gid); if (g && (g as any).saved) { delete (g as any).saved; dirty = true; } }
-                    if (dirty) (this as any)._tabGroupsSet(groups);
-                } catch (e) {}
-                try { (this as any)._wvOpenItemsInNewReaderWindow(entries); } catch (e) {}
-                return true;
+                    // Zotero 11 has no reader windows: one closed on Zotero 10 opens as a window of tabs.
+                    came = wvNativeWindows()
+                        ? await this._wvOpenStoredWindow({ kind: "reader-orphan", activeIndex: 0,
+                            tabs: entries.map((t) => ({ itemID: t.itemID, grp: t.grp || null })),
+                            wvMainState: top.name ? { title: top.name } : {} })
+                        : await this._wvOpenItemsInNewReaderWindow(entries);
+                }
+                finally {
+                    for (const id of parked) reopening.delete(id);
+                    if (!came) setSaved(parked.filter((id) => this._wvTabGroupOpenCount(id) === 0), true);
+                }
+                return !!came;
             }
             if (top.kind === "group") {
                 let gid = top.groupID;
                 // If the group was DELETED (not just parked), recreate its def from
                 // the captured snapshot so it can be reopened.
-                let g = (this as any)._tabGroupsGet().find((x: any) => x.id === gid);
+                const g = (this._tabGroupsGet() as Array<{ id: string }>).find((x) => x.id === gid);
                 if (!g) {
                     try {
                         const ng = (this as any)._tabGroupCreate(top.name || "", top.color || "blue");
@@ -12640,11 +13954,16 @@ class _TabsMixin {
                     } catch (e) { return false; }
                 }
                 const target = (this._wvTabGroupIsReaderWin && this._wvTabGroupIsReaderWin(win)) ? win : Zotero.getMainWindow();
-                try { (this as any)._wvTabGroupOpenInWindow(target, gid); } catch (e) {}
-                return true;
+                await this._wvTabGroupOpenInWindow(target, gid);
+                if (this._wvTabGroupOpenCount(gid) > 0) return true;
+                // Nothing came (a library that does not load, a window closed meanwhile): the entry
+                // stays, and a group made for it goes again -- it had no tab, no chip and no row
+                // (review 2026-12-23, j4-tabs 3). Guard: test/saved-group-unloaded.spec.js.
+                if (!g) this._tabGroupsSet((this._tabGroupsGet() as Array<{ id: string }>).filter((x) => x.id !== gid));
+                return false;
             }
             return false;
-        } catch (e) { Zotero.debug("[Weavero] _wvClosedReopenLast err: " + e); return false; }
+        } catch (e) { Zotero.debug("[Weavero] _wvClosedReopenEntry err: " + (e instanceof Error ? e.message : "?")); return false; }
     }
 
     /** Ctrl/Cmd+Shift+T → reopen last closed. Weavero entries take priority; an
@@ -13225,18 +14544,16 @@ class _TabsMixin {
                 tip.id = TIP_ID;
                 (doc.querySelector("popupset") || doc.documentElement).appendChild(tip);
             }
-            let timer: any = null, isOpen = false, sx = 0, sy = 0;
+            let timer: any = null;
             const hide = () => {
                 try {
                     if (timer) { win.clearTimeout(timer); timer = null; }
                     const t = doc.getElementById(TIP_ID);
                     if (t && typeof t.hidePopup === "function") t.hidePopup();
-                    isOpen = false;
                 } catch (e) {}
             };
-            el.addEventListener("mouseenter", (e: any) => {
+            el.addEventListener("mouseenter", (_e: any) => {
                 try {
-                    sx = e.screenX; sy = e.screenY;
                     if (timer) win.clearTimeout(timer);
                     timer = win.setTimeout(() => {
                         try {
@@ -13245,7 +14562,6 @@ class _TabsMixin {
                             const t = doc.getElementById(TIP_ID);
                             if (t && typeof t.openPopup === "function") {
                                 t.setAttribute("label", label);
-                                isOpen = true;
                                 // Anchor to the mark element (like native tab
                                 // tooltips anchor to the tab) — the cursor-
                                 // offset variant landed too far down.
@@ -13254,9 +14570,6 @@ class _TabsMixin {
                         } catch (e2) {}
                     }, 500);
                 } catch (e2) {}
-            });
-            el.addEventListener("mousemove", (e: any) => {
-                if (!isOpen) { sx = e.screenX; sy = e.screenY; }
             });
             el.addEventListener("mouseleave", hide);
             el.addEventListener("mousedown", hide);
@@ -14020,7 +15333,7 @@ class _TabsMixin {
         if (prevGearPopup) prevGearPopup.remove();
         let prevClear = panel.querySelector("#wv-tabs-menu-clear-btn");
         if (prevClear) prevClear.remove();
-        const btn = wvHtmlEl(doc, "button");
+        const btn: WvTmBtn = wvHtmlEl(doc, "button");
         btn.id = "wv-tabs-menu-filetype-btn";
         btn.type = "button";
         btn.title = wvStr("weavero-tabs-filetype-button");
@@ -14053,11 +15366,20 @@ class _TabsMixin {
         const chevSvg = wvSvgEl(doc, "svg", { width: 8, height: 8, viewBox: "0 0 8 8", fill: "currentColor" }, chev);
         wvSvgEl(doc, "path", { d: "M1 2.5h6L4 6z" }, chevSvg);
         btn.appendChild(chev);
+        // Before Gecko's default action focuses the button (Windows, Linux):
+        // did the open popup hold the focus? Its close puts it back in
+        // Zotero's field (_wvTabsFilterPopupToggle, round-4 K2).
+        btn.addEventListener("mousedown", () => {
+            const pop = panel.querySelector("#wv-tabs-menu-filetype-popup") as (HTMLElement & { _wvPressHeld?: boolean }) | null;
+            if (pop) pop._wvPressHeld = pop.contains(doc.activeElement);
+        });
         btn.addEventListener("click", (e) => {
             e.stopPropagation();
             e.preventDefault();
+            btn._wvKbOpen = e.detail === 0;
             this._toggleTabsMenuFileTypePopup(win, panel, btn);
         });
+        this._wvTabsMenuBtnKeys(btn, panel, "#wv-tabs-menu-filetype-popup");
         // Insert AFTER the input so the visual order is
         // [gear] [search field] [funnel].
         input.insertAdjacentElement("afterend", btn);
@@ -14066,7 +15388,7 @@ class _TabsMixin {
         // hosts display-only toggles like "Sort by Library" and
         // "Show Annotations Count" (no filter semantics, hence
         // separate from the funnel).
-        const gear = wvHtmlEl(doc, "button");
+        const gear: WvTmBtn = wvHtmlEl(doc, "button");
         gear.id = "wv-tabs-menu-settings-btn";
         gear.type = "button";
         gear.title = wvStr("weavero-tabs-settings-button");
@@ -14082,8 +15404,10 @@ class _TabsMixin {
         gear.addEventListener("click", (e) => {
             e.stopPropagation();
             e.preventDefault();
+            gear._wvKbOpen = e.detail === 0;
             this._toggleTabsMenuSettingsPopup(win, panel, gear);
         });
+        this._wvTabsMenuBtnKeys(gear, panel, "#wv-tabs-menu-settings-popup");
         // Insert BEFORE the input so the visual order is
         // [gear] [search field] [funnel].
         input.insertAdjacentElement("beforebegin", gear);
@@ -14123,8 +15447,26 @@ class _TabsMixin {
         });
         input.insertAdjacentElement("afterend", clearBtn);
         syncClear();
+        // Tab goes from the field to the buttons beside it, and stays there.
+        this._wvTabsTagFieldGuard(panel);
 
         this._refreshFileTypeFilterButtonState(panel);
+    }
+
+    /** The keys of the gear or the funnel: Enter and Space open its popup (`sel`), Escape closes it. The panel's own
+     *  keydown (tabsMenuPanel.js _handleKeydown) took Enter for the selected tab and closed the list (keyrev141). */
+    _wvTabsMenuBtnKeys(b: HTMLElement, panel: Element, sel: string) {
+        b.setAttribute("aria-haspopup", "dialog");
+        b.setAttribute("aria-expanded", "false");
+        b.addEventListener("keydown", (e: KeyboardEvent) => {
+            if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+            else if (e.key === "Escape" && panel.querySelector(sel)) {
+                e.preventDefault();
+                e.stopPropagation();
+                b.click();
+                b.focus();
+            }
+        });
     }
 
     /** The tabs-menu FILE-TYPE popup, one builder for the main window's tabs
@@ -14143,28 +15485,100 @@ class _TabsMixin {
         if (!this._tabsMenuFileTypeFilter) this._tabsMenuFileTypeFilter = { include: new Set(), exclude: new Set() };
         if (!this._tabsMenuLibraryFilter) this._tabsMenuLibraryFilter = new Map();
 
+        // A close by a press (elsewhere in the panel, or on the funnel's own
+        // button) with the focus inside the popup (the blur guard kept it from
+        // Zotero's field): the removal would leave it nowhere, so Zotero's
+        // field takes it back, as after Escape the anchor does (round-3 check
+        // R2, round-4 K2, 2026-12-12; guard tabs-menu-funnel-focus.spec.js).
+        // A press on the button moves the focus there BEFORE its click on
+        // Windows and Linux (macOS buttons take none), so that close reads
+        // what the button's mousedown saw (`_wvPressHeld`).
+        const closeFocusBack = (p: HTMLElement, pressHeld: boolean) => {
+            const held = pressHeld || p.contains(doc.activeElement);
+            p.remove();
+            anchor.setAttribute("aria-expanded", "false");
+            wvDismissOff(cfg.holder, cfg.key);
+            if (!held) return;
+            const zp = host && typeof host.closest === "function" ? host.closest("#zotero-tabs-menu-panel") : null;
+            const field = zp && zp._filterInput;
+            if (field && typeof field.focus === "function") {
+                try { field.focus(); }
+                catch (e) {}
+            }
+        };
+
         const existing = host.querySelector("#" + cfg.id);
         if (existing) {
-            existing.remove();
-            wvDismissOff(cfg.holder, cfg.key);
+            closeFocusBack(existing, existing._wvPressHeld === true);
             return;
         }
 
         const popup: any = wvHtmlEl(doc, "div");
         popup.id = cfg.id;
+        popup.setAttribute("role", "dialog");
+        popup.setAttribute("aria-label", anchor.title || "");
+        // The keyboard inside the funnel (plan §3, K1): the popup lives INSIDE
+        // the list's panel, whose keydown (Zotero's tabsMenuPanel.js
+        // _handleKeydown; the reader list's own) takes the arrows, Home / End
+        // and Enter for the tab selection -- Enter would switch tab and close
+        // the panel. No key typed here reaches it. The arrows move between the
+        // tag chips (up from the first: the field); Escape closes this popup
+        // (the field takes it first while it holds text).
+        popup.addEventListener("keydown", (e: KeyboardEvent) => {
+            try {
+                e.stopPropagation();
+                if (wvAltPress(e)) return;
+                const t = e.target as HTMLElement | null;
+                if (e.key === "Escape") {
+                    e.preventDefault();
+                    wvDismissOff(cfg.holder, cfg.key);
+                    popup.remove();
+                    anchor.setAttribute("aria-expanded", "false");
+                    try { anchor.focus(); } catch (er) {}
+                    return;
+                }
+                if (!t || !t.classList || !t.classList.contains("wv-tabs-tag-chip")) return;
+                const dir = (e.key === "ArrowRight" || e.key === "ArrowDown") ? 1 : (e.key === "ArrowLeft" || e.key === "ArrowUp") ? -1 : 0;
+                if (!dir) return;
+                e.preventDefault();
+                const all = [...popup.querySelectorAll(".wv-tabs-tag-chip")] as HTMLElement[];
+                const i = all.indexOf(t) + dir;
+                if (i >= 0 && i < all.length) all[i].focus();
+                else if (i < 0) {
+                    const field = popup.querySelector(".wv-tabs-tag-field input") as HTMLElement | null;
+                    if (field) field.focus();
+                }
+            }
+            catch (er) {}
+        });
+        // Space / Enter on a button is a click with detail 0: such a toggle
+        // keeps the keyboard on its control across the redraw (renderButtons'
+        // data-wv-fkey); a mouse click leaves the focus to Zotero's field, as
+        // before the funnel redrew Zotero's list (round 2 S2/S3, 2026-12-12).
+        popup.addEventListener("click", (e: MouseEvent) => {
+            try { popup._wvKbAct = e.detail === 0; }
+            catch (er) {}
+        }, true);
 
         // Clear every tab filter in one shot -- the file-type include /
         // exclude sets and the per-library states -- a true reset, matching
         // the items-tree filter's "Clear" semantics.
         const clearAll = () => {
-            this._tabsMenuFileTypeFilter.include.clear();
-            this._tabsMenuFileTypeFilter.exclude.clear();
-            this._tabsMenuLibraryFilter.clear();
+            this._wvTabsFunnelClear();
             renderButtons();
             cfg.refresh();
         };
 
         const renderButtons = () => {
+            // The control a keyboard toggle came from, found again by its key
+            // once redrawn (the tag chips and the tag field keep theirs in
+            // _wvTabsTagBlock).
+            const was = doc.activeElement as HTMLElement | null;
+            const wasKey = popup._wvKbAct && was && popup.contains(was) ? was.getAttribute("data-wv-fkey") : null;
+            popup._wvKbAct = false;
+            // Its scroll too (a popup taller than its room, the tags' own box).
+            const tagsNow = popup.querySelector(".wv-tabs-menu-tag-row");
+            const popAt = popup.scrollTop, tagsAt = tagsNow ? tagsNow.scrollTop : 0;
             while (popup.firstChild) popup.removeChild(popup.firstChild);
 
             // Top bar -- same layout as the items-tree filter popup:
@@ -14173,6 +15587,7 @@ class _TabsMixin {
             wvHtmlEl(doc, "span", "wv-filter-top-hint", wvStr("weavero-tabs-filter-hint"), topBar);
             const clearTextBtn: any = wvHtmlEl(doc, "button", "wv-filter-clear-btn", wvStr("weavero-tabs-filter-clear-all"), topBar);
             clearTextBtn.type = "button";
+            clearTextBtn.setAttribute("data-wv-fkey", "clear");
             clearTextBtn.title = wvStr("weavero-tabs-filter-clear-all", null, "title");
             clearTextBtn.setAttribute("aria-label", wvStr("weavero-tabs-filter-clear-all", null, "aria-label"));
             clearTextBtn.addEventListener("click", (e: any) => { try { e.stopPropagation(); } catch (er) {} clearAll(); });
@@ -14186,11 +15601,11 @@ class _TabsMixin {
                 // Nothing is left to interact with: the popup goes.
                 wvDismissOff(cfg.holder, cfg.key);
                 popup.remove();
+                anchor.setAttribute("aria-expanded", "false");
             });
             // Both controls hidden while nothing filters anything.
             const ft = this._tabsMenuFileTypeFilter, lf = this._tabsMenuLibraryFilter;
-            const anyActive = (ft.include.size > 0 || ft.exclude.size > 0) || lf.size > 0;
-            if (!anyActive) {
+            if (!this._wvTabsFilterAnyActive()) {
                 clearTextBtn.style.visibility = "hidden";
                 clearBtn.style.visibility = "hidden";
             }
@@ -14213,9 +15628,11 @@ class _TabsMixin {
             const makeOpt = (val: any, label: string, opts: any) => {
                 const b: any = wvHtmlEl(doc, "button", "wv-filter-opt wv-filter-opt-icon");
                 b.type = "button";
+                b.setAttribute("data-wv-fkey", "ft:" + String(val));
                 b.title = wvStr("weavero-tabs-filetype-option", { type: label });
                 if (inc.has(val)) b.dataset.selected = "true";
                 if (exc.has(val)) b.dataset.excluded = "true";
+                b.setAttribute("aria-pressed", inc.has(val) ? "true" : exc.has(val) ? "mixed" : "false");
                 let ic: any;
                 if (opts && opts.itemType) {
                     // Zotero's `.icon-item-type[data-item-type=...]` CSS ships
@@ -14242,19 +15659,18 @@ class _TabsMixin {
             // The file-type tiles + Note in their own row, under the top bar.
             const ftRow: any = wvHtmlEl(doc, "div", "wv-tabs-menu-filetype-row", undefined, popup);
             for (const def of this._ATTACHMENT_FILE_TYPES) {
-                // `def.value` already matches Zotero's camelCase `data-item-type`.
-                // Except the Linked File pseudo-kind: Zotero's item-type CSS
-                // has no rule for it and drew the generic document icon --
-                // the same as Other File -- while the library filter's tile
-                // shows the page with the link badge from its `icon`
-                // (2026-10-23, one icon per concept across filter popups).
-                // `accentColor` routes it through the context-fill <img>
-                // path; the text colour is the library tile's.
-                if (def.value === "attachmentLinkedFile" && def.icon) {
-                    ftRow.appendChild(makeOpt(def.value, def.label, { iconSrc: def.icon, accentColor: "currentColor" }));
-                    continue;
-                }
-                ftRow.appendChild(makeOpt(def.value, def.label, { itemType: def.value }));
+                // Every tile is Zotero's item-type artwork, drawn by its own
+                // `.icon-item-type[data-item-type]` rules (light / dark files).
+                // `def.value` already matches Zotero's camelCase type, except
+                // the Linked File pseudo-kind, whose `def.itemType` names
+                // Zotero's linked-file icon (`attachmentLink`, the page with
+                // the chain badge; with `def.value` it drew the generic
+                // document, Other File's, 2026-10-23). The library filter's
+                // monochrome copy (`def.icon`) drawn here in currentColor
+                // painted full white beside the neighbours' 60 % white in
+                // dark (MJT 2026-12-11, "Why so bright?").
+                // Guard: test/tabs-menu-popups.spec.js.
+                ftRow.appendChild(makeOpt(def.value, def.label, { itemType: def.itemType || def.value }));
             }
             // A separator, then the Note tile: notes are a different kind of
             // attachment-level row, grouped apart; `"note"` matches
@@ -14271,6 +15687,21 @@ class _TabsMixin {
                     const v = r.getAttribute("data-wv-library");
                     if (v != null) libIds.add(Number(v));
                 }
+                // The funnel leaves a library's tabs out of Zotero's list (plan
+                // H1): its chip comes from the window's open tabs and from the
+                // choices on, or excluding a library removed its own chip
+                // (re-review 2026-12-12; guard tabs-menu-funnel-focus.spec.js).
+                try {
+                    const zt = (winOf(host) as (Window & { Zotero_Tabs?: { _tabs?: Array<{ id: string; data?: { itemID?: number } }> } }) | null);
+                    for (const t of (zt && zt.Zotero_Tabs && zt.Zotero_Tabs._tabs) || []) {
+                        const iid = t && t.data && t.data.itemID;
+                        if (iid == null || wvIsLibraryTabID(String(t.id))) continue;
+                        const lk = Zotero.Items.getLibraryAndKeyFromID(iid);
+                        if (lk) libIds.add(Number(lk.libraryID));
+                    }
+                }
+                catch (e) {}
+                for (const id of lf.keys()) libIds.add(Number(id));
                 if (libIds.size >= 2) {
                     const libToggle = (libID: number, alt: boolean) => {
                         const cur = lf.get(libID);
@@ -14284,13 +15715,16 @@ class _TabsMixin {
                     const libs = ([...libIds].map((id) => { try { return Zotero.Libraries.get(id); } catch (e) { return null; } }).filter(Boolean)) as any[];
                     libs.sort((a, b) => (a.libraryType === "user" ? -1 : b.libraryType === "user" ? 1 : String(a.name || "").localeCompare(String(b.name || ""))));
                     for (const lib of libs) {
-                        const chip: any = wvHtmlEl(doc, "button", "wv-filter-opt");
+                        const chip: any = wvHtmlEl(doc, "button", "wv-filter-opt wv-tabs-menu-lib-chip");
                         chip.type = "button";
+                        chip.setAttribute("data-wv-fkey", "lib:" + String(lib.libraryID));
+                        chip.setAttribute("data-wv-lib", String(lib.libraryID));
                         chip.style.cssText = "display:flex;align-items:center;gap:6px;justify-content:flex-start;width:100%;padding:3px 6px;";
                         chip.title = wvStr("weavero-tabs-library-chip", { name: String(lib.name || "") });
                         const cur = lf.get(lib.libraryID);
                         if (cur === "include") chip.dataset.selected = "true";
                         if (cur === "exclude") chip.dataset.excluded = "true";
+                        chip.setAttribute("aria-pressed", cur === "include" ? "true" : cur === "exclude" ? "mixed" : "false");
                         const icon: any = wvHtmlEl(doc, "span", "icon icon-css " + (lib.libraryType === "group" ? "icon-library-group" : lib.libraryType === "feed" ? "icon-feed" : "icon-library"), undefined, chip);
                         icon.style.cssText = "width:16px;height:16px;flex:0 0 16px;";
                         const nm: any = wvHtmlEl(doc, "span", undefined, lib.name, chip);
@@ -14301,14 +15735,43 @@ class _TabsMixin {
                     popup.appendChild(libRow);
                 }
             } catch (e) { Zotero.debug("[Weavero] tabs-menu library chips err: " + e); }
+
+            // Tag chips (issue #78 C): one per tag the open tabs carry.
+            try { this._wvTabsTagBlock(doc, popup, host, () => { renderButtons(); cfg.refresh(); }); }
+            catch (e) { Zotero.debug("[Weavero] tabs-menu tag chips err: " + (e as Error).message); }
+
+            if (popAt) popup.scrollTop = popAt;
+            if (tagsAt) {
+                const tagsNew = popup.querySelector(".wv-tabs-menu-tag-row");
+                if (tagsNew) tagsNew.scrollTop = tagsAt;
+            }
+
+            // The keyboard back on the control it toggled (or, when that one
+            // is hidden now -- Clear with nothing left to clear -- on the first
+            // control), unless the tag block already placed it.
+            if (wasKey && !popup.contains(doc.activeElement)) {
+                const pop = popup as HTMLElement;
+                const same = [...pop.querySelectorAll<HTMLElement>("[data-wv-fkey]")]
+                    .find((b) => b.getAttribute("data-wv-fkey") === wasKey && b.style.visibility !== "hidden");
+                const to = same || pop.querySelector<HTMLElement>(".wv-filter-opt");
+                if (to) {
+                    try { to.focus(); }
+                    catch (e) {}
+                }
+            }
         };
         renderButtons();
         host.appendChild(popup);
+        this._wvTabsMenuPopWatch(popup, host, anchor);
 
         // Outside-click closer -- the anchor and the popup stay open; anything
         // else dismisses.
         cfg.holder[cfg.key] = wvOutsideClick({ panel: popup, keep: [anchor], owner: this,
-            onOutside: () => { popup.remove(); wvDismissOff(cfg.holder, cfg.key); } });
+            onOutside: () => closeFocusBack(popup, false) });
+        anchor.setAttribute("aria-expanded", "true");
+        // Opened from the keyboard: its first tile has the focus (the popup is the panel's last child, far from the button; the
+        // very first button, Clear, is hidden while nothing filters).
+        if (anchor._wvKbOpen) { const b = popup.querySelector(".wv-filter-opt"); if (b) { this._wvTabsTagFieldGuard(host); b.focus(); } }
     }
 
     /** The tabs-menu SETTINGS popup (the gear), one builder for both
@@ -14316,26 +15779,58 @@ class _TabsMixin {
      *  persisted to its pref (`_tabsMenuGroupByLibrary` ->
      *  `weavero.tabsMenuGroupByLibrary`) and re-rendering the surface
      *  through `cfg.refresh()`. */
-    _wvTabsSettingsPopupToggle(win: any, host: any, anchor: any, cfg: { id: string; refresh: () => void; holder: any; key: string }) {
+    _wvTabsSettingsPopupToggle(win: any, host: any, anchor: any, cfg: { id: string; refresh: () => void; holder: any; key: string; rows?: Array<[string, string, boolean]> }) {
         const doc = win.document;
         const self: any = this;
+        // The rows: [field, message, default]. Both surfaces show the display
+        // toggles; the main panel adds its own (issue #78 N3: the existing
+        // rows first, then the new ones).
+        const rows: Array<[string, string, boolean]> = [
+            ["_tabsMenuGroupByLibrary", "weavero-tabs-settings-sort-by-library", false],   // "Tabs": the Sessions header has its own sort (MJT 2026-09-29)
+            ["_tabsMenuShowAnnotationCount", "weavero-tabs-settings-annotation-count", false],
+            // Both lists draw the stored sessions: both gears carry it.
+            ["_tabsMenuSearchAllSessions", "weavero-tabs-settings-search-all-sessions", true],
+            // Both lists draw the saved windows and groups too (MJT 03:15).
+            ["_tabsMenuSearchSaved", "weavero-tabs-settings-search-saved", true],
+            ...(cfg.rows || []),
+        ];
         // Lazily from the prefs: the in-memory fields reset on a fresh instance.
-        for (const key of ["_tabsMenuGroupByLibrary", "_tabsMenuShowAnnotationCount"]) {
+        for (const [key, , def] of rows) {
             if (self[key] === undefined) {
                 const v = Zotero.Prefs.get("weavero." + key.replace(/^_/, ""));
-                self[key] = (typeof v === "boolean") ? v : false;
+                self[key] = (typeof v === "boolean") ? v : def;
             }
         }
 
         const existing = host.querySelector("#" + cfg.id);
-        if (existing) {
-            existing.remove();
+        // The popup gone, the focus it had goes to `to`, else to Zotero's field, as the funnel's.
+        const shut = (p: HTMLElement, to?: HTMLElement | null) => {
+            const held = p.contains(doc.activeElement);
+            p.remove();
+            anchor.setAttribute("aria-expanded", "false");
             wvDismissOff(cfg.holder, cfg.key);
-            return;
-        }
+            if (!held && !to) return;
+            const zp = host.closest("#zotero-tabs-menu-panel");
+            const el = to || (zp && zp._filterInput);
+            try { if (el) el.focus(); } catch (e) {}
+        };
+        if (existing) { shut(existing); return; }
 
         const popup: any = wvHtmlEl(doc, "div");
         popup.id = cfg.id;
+
+        popup.setAttribute("role", "dialog");
+        popup.setAttribute("aria-label", anchor.title || "");
+        // Its keys stay in it, as the funnel's: the panel's own took Escape and closed the list with it (keyrev141).
+        let byKey = false;
+        popup.addEventListener("keydown", (e: KeyboardEvent) => {
+            e.stopPropagation();
+            byKey = e.key === " ";
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            shut(popup, anchor);
+        });
+        popup.addEventListener("mousedown", () => { byKey = false; }, true);
 
         const makeRow = (key: string, labelText: string) => {
             const row: any = wvHtmlEl(doc, "label", "wv-tabs-menu-settings-row");
@@ -14346,17 +15841,21 @@ class _TabsMixin {
                 self[key] = cb.checked;
                 try { Zotero.Prefs.set("weavero." + key.replace(/^_/, ""), cb.checked); } catch (e) {}
                 cfg.refresh();
+                // Zotero's pass ends with the focus in its field (resetFocus): a choice made from the keyboard keeps it.
+                if (byKey && cb.isConnected) { this._wvTabsTagFieldGuard(host); cb.focus(); }
             });
             wvHtmlEl(doc, "span", "wv-tabs-menu-settings-label", labelText, row);
             return row;
         };
 
-        popup.appendChild(makeRow("_tabsMenuGroupByLibrary", wvStr("weavero-tabs-settings-sort-by-library")));   // "Tabs": the Sessions header has its own sort (MJT 2026-09-29)
-        popup.appendChild(makeRow("_tabsMenuShowAnnotationCount", wvStr("weavero-tabs-settings-annotation-count")));
+        for (const [key, msg] of rows) popup.appendChild(makeRow(key, wvStr(msg)));
         host.appendChild(popup);
+        this._wvTabsMenuPopWatch(popup, host, anchor);
 
         cfg.holder[cfg.key] = wvOutsideClick({ panel: popup, keep: [anchor], owner: this,
-            onOutside: () => { popup.remove(); wvDismissOff(cfg.holder, cfg.key); } });
+            onOutside: () => shut(popup) });
+        anchor.setAttribute("aria-expanded", "true");
+        if (anchor._wvKbOpen) { this._wvTabsTagFieldGuard(host); popup.querySelector("input").focus(); }
     }
 
     /** The main window's tabs-menu file-type popup, under the funnel button:
@@ -14365,9 +15864,13 @@ class _TabsMixin {
         this._wvTabsFilterPopupToggle(win, panel, anchor, {
             id: "wv-tabs-menu-filetype-popup",
             libraryRoot: () => panel,
-            refresh: () => { this._refreshFileTypeFilterButtonState(panel); this._wvRegroupTabsMenu(panel); },
+            refresh: () => { this._refreshFileTypeFilterButtonState(panel); this._wvTabsMenuFunnelChanged(panel); },
             holder: this, key: "_wvFileTypeOutsideClose",
         });
+        // The keyboard may move into the funnel from Zotero's field at once
+        // (Tab), with or without a tag field: the field's blur would take the
+        // focus back on the next tick (round 2 N1, 2026-12-12).
+        if (panel && panel.querySelector("#wv-tabs-menu-filetype-popup")) this._wvTabsTagFieldGuard(panel);
     }
 
     /** The main window's tabs-menu settings popup (the gear): the shared
@@ -14376,19 +15879,32 @@ class _TabsMixin {
     _toggleTabsMenuSettingsPopup(win, panel, anchor) {
         this._wvTabsSettingsPopupToggle(win, panel, anchor, {
             id: "wv-tabs-menu-settings-popup",
-            refresh: () => { try { panel.refreshList(); } catch (e) { Zotero.debug("[Weavero] settings refresh err: " + e); } },
+            refresh: () => { try { panel.refreshList(); } catch (e) { Zotero.debug("[Weavero] settings refresh err: " + (e as Error).message); } },
             holder: this, key: "_wvSettingsOutsideClose",
+            // Main window only: the reader window's strip is Weavero's own and
+            // its funnel never hid strip tabs (issue #78 Q9: "the settings
+            // opened from the gear button with the list all tabs popup").
+            rows: [["_tabsMenuFilterTabBar", "weavero-tabs-settings-filter-tab-bar", false]],
         });
+    }
+
+    /** Whether any choice of the tabs funnel filters anything: the file type
+     *  or the library (the tags join them, issue #78 C). The ONE test behind
+     *  every funnel dot, the toolbar button's mark and the popup's clear bar:
+     *  the main funnel's dot read the file type alone while the reader's and
+     *  the toolbar button's read both, so a library-only choice lit two of
+     *  them (issue #78 plan commit 5). */
+    _wvTabsFilterAnyActive(): boolean {
+        const f = this._tabsMenuFileTypeFilter;
+        const lf = this._tabsMenuLibraryFilter;
+        return !!((f && (f.include.size > 0 || f.exclude.size > 0)) || (lf && lf.size > 0) || wvTtActive(this._tabsMenuTagFilter));
     }
 
     _refreshFileTypeFilterButtonState(panel) {
         if (!panel) return;
         const btn = panel.querySelector("#wv-tabs-menu-filetype-btn");
         if (!btn) return;
-        const f = this._tabsMenuFileTypeFilter;
-        const active = !!(f
-            && (f.include.size > 0 || f.exclude.size > 0));
-        btn.classList.toggle("wv-active", active);
+        btn.classList.toggle("wv-active", this._wvTabsFilterAnyActive());
     }
 
     /** Predicate: does the tab pass the current file-type filter?
@@ -14435,6 +15951,302 @@ class _TabsMixin {
         return true;
     }
 
+    /** Does a row pass the tag chips (issue #78 C)? Its item's tag names, its
+     *  own and its parent's (automatic ones as the tag selector shows them,
+     *  Q16), through the panel's index; a row without an item -- a library's
+     *  home row, the Researchers tab, an itemless row -- carries no tag (Q17
+     *  option 2); an item not loaded yet is kept (F4). */
+    _rowPassesTagFilter(row: Element, index: WvTmIndex | null): boolean {
+        const f: WvTtFilter | undefined = this._tabsMenuTagFilter;
+        if (!wvTtActive(f)) return true;
+        const iid = Number(row.getAttribute("data-wv-itemid"));
+        if (row.hasAttribute("data-wv-home") || !(iid > 0) || !index) return wvTtPasses(null, f);
+        const fields = index.get(iid);
+        return wvTtPasses(fields ? new Set(wvTmTagNames(fields)) : undefined, f);
+    }
+
+    /** Is a library shown by the funnel's library choice? (The row pass keeps
+     *  its own copy of this rule, read once per pass.) */
+    _wvTabsLibVisible(libID: number): boolean {
+        const lf: Map<number, string> | undefined = this._tabsMenuLibraryFilter;
+        if (!lf || lf.size === 0) return true;
+        const v = lf.get(libID);
+        if (v === "exclude") return false;
+        if ([...lf.values()].includes("include")) return v === "include";
+        return true;
+    }
+
+    /** The open tabs of every window as the tag chips see them (plan §3, K1):
+     *  each main window's Zotero_Tabs and each Weavero reader window's tabs,
+     *  their items' tag names through the panel's index. Never the list's
+     *  rows: a session's rows exist only when drawn, saved windows' would
+     *  count, and the search removes rows. Items not loaded give no chip. */
+    _wvTabsTagTabs(index: WvTmIndex): Array<WvTtTab & { kind: string | null }> {
+        const out: Array<WvTtTab & { kind: string | null }> = [];
+        const add = (itemID: unknown) => {
+            const iid = Number(itemID);
+            if (!(iid > 0)) return;
+            const got = wvTabsMenuItemOf(iid);
+            if (!got || got === "unloaded") return;
+            const fields = index.get(iid);
+            if (!fields) return;
+            let kind: string | null = null;
+            try {
+                // zotero-types declares no argument; Zotero 7+ takes `noLinkMode`.
+                const it = got as unknown as { getItemTypeIconName(noLinkMode: boolean): string };
+                kind = it.getItemTypeIconName(true) || null;
+            }
+            catch (e) {}
+            out.push({ libraryID: got.libraryID, names: wvTmTagNames(fields).slice(), kind });
+        };
+        try {
+            for (const w of Zotero.getMainWindows()) {
+                const ZT = (w as unknown as { Zotero_Tabs?: { _tabs?: WvTmTabLike[] } }).Zotero_Tabs;
+                for (const t of (ZT && Array.isArray(ZT._tabs) ? ZT._tabs : [])) {
+                    if (!t || wvIsLibraryTabID(String(t.id)) || t.type === "library") continue;
+                    add(t.data && t.data.itemID);
+                }
+            }
+        }
+        catch (e) { Zotero.debug("[Weavero] tag chips, main windows err: " + (e as Error).message); }
+        try {
+            const en = Services.wm.getEnumerator("zotero:reader");
+            while (en.hasMoreElements()) {
+                const w = en.getNext() as unknown as { _wvWT?: { tabs?: Array<{ itemID?: unknown }> } };
+                for (const t of (w && w._wvWT && Array.isArray(w._wvWT.tabs) ? w._wvWT.tabs : [])) add(t && t.itemID);
+            }
+        }
+        catch (e) { Zotero.debug("[Weavero] tag chips, reader windows err: " + (e as Error).message); }
+        return out;
+    }
+
+    /** The tag block of the tabs funnel (issue #78 C, plan §3): one chip per
+     *  tag NAME the open tabs of every window carry, from one tag on (Q11), in
+     *  Zotero's order (coloured by position, then emoji, then the collation;
+     *  Zotero.Tags.compareTagsOrder takes one library, so the rule is applied
+     *  across them, lib/tabs-tags.ts) with a break after the coloured ones; a
+     *  muted count of open tabs (Q10); click includes, Alt+click excludes (Q8,
+     *  the tiles' tristate); a picked tag keeps its chip at 0; a chip whose
+     *  tabs the other choices all hide is faded. */
+    _wvTabsTagBlock(doc: Document, popup: HTMLElement, host: Element, changed: () => void) {
+        if (!this._tabsMenuTagFilter) this._tabsMenuTagFilter = { include: new Set<string>(), exclude: new Set<string>() };
+        const f: WvTtFilter = this._tabsMenuTagFilter;
+        const panel = host.closest("#zotero-tabs-menu-panel, #wv-window-tablist-panel") || host;
+        const index: WvTmIndex = this._wvTmPanelIndex(panel);
+        const tabs = this._wvTabsTagTabs(index);
+        const live = new Set<string>();
+        for (const t of tabs) {
+            if (!this._rowPassesFileTypeFilter(t.kind) || !this._wvTabsLibVisible(t.libraryID)) continue;
+            for (const n of t.names) live.add(n);
+        }
+        const userLib = Zotero.Libraries.userLibraryID;
+        const libName = (id: number) => {
+            try {
+                const l = Zotero.Libraries.get(id);
+                return l ? String(l.name || "") : "";
+            }
+            catch (e) { return ""; }
+        };
+        const others = [...new Set(tabs.map((t) => t.libraryID))].filter((id) => id !== userLib)
+            .sort((a, b) => libName(a).localeCompare(libName(b)));
+        const rank = new Map<number, number>([[userLib, 0]]);
+        others.forEach((id, i) => rank.set(id, i + 1));
+        const Z = Zotero as unknown as {
+            Tags: { getColor(libraryID: number, name: string): { color: string; position: number } | false };
+            Utilities: { Internal: { containsEmoji?(s: string): boolean } };
+            getLocaleCollation?(): { compareString(mode: number, a: string, b: string): number };
+        };
+        const chips = wvTtCollect({
+            tabs,
+            colorOf: (lib, name) => {
+                try {
+                    const c = Z.Tags.getColor(lib, name);
+                    return c ? { color: String(c.color), position: Number(c.position) } : null;
+                }
+                catch (e) { return null; }
+            },
+            libRank: (id) => (rank.has(id) ? rank.get(id) as number : rank.size),
+            userLibraryID: userLib,
+            emoji: (n) => {
+                try { return !!(Z.Utilities.Internal.containsEmoji && Z.Utilities.Internal.containsEmoji(n)); }
+                catch (e) { return false; }
+            },
+            picked: [...f.include, ...f.exclude],
+        });
+        if (!chips.length) return;
+        let coll: { compareString(mode: number, a: string, b: string): number } | null = null;
+        try { coll = Z.getLocaleCollation ? Z.getLocaleCollation() : null; } catch (e) {}
+        const cmp = (a: string, b: string) => (coll ? coll.compareString(1, a, b) : a.localeCompare(b));
+        chips.sort((a, b) => wvTtCompare(a, b, cmp));
+        // What outlives a redraw of the popup (every choice redraws it): the
+        // typed text, and where the keyboard was.
+        const st = popup as HTMLElement & { _wvTtQuery?: string; _wvTtRefocus?: boolean; _wvTtFocusTag?: string };
+        const toggle = (name: string, alt: boolean, kb: boolean) => {
+            if (alt) {
+                if (f.exclude.has(name)) f.exclude.delete(name);
+                else { f.include.delete(name); f.exclude.add(name); }
+            }
+            else {
+                if (f.include.has(name)) f.include.delete(name);
+                else { f.exclude.delete(name); f.include.add(name); }
+            }
+            st._wvTtFocusTag = kb ? name : undefined;
+            changed();
+        };
+        const picked = new Set<string>([...f.include, ...f.exclude]);
+        const initials = (n: string) => String(this._wvSignificantInitials(n) || "");
+        const block = wvHtmlEl(doc, "div", "wv-tabs-menu-tag-block");
+        let input: HTMLInputElement | null = null;
+        if (chips.length >= WV_TT_FIELD_FROM) {
+            // From 11 tags a field (Q11), the items filter's own (lib/style.ts
+            // wvFilterSearchWrapRules); Zotero's words for the tag selector's.
+            const wrap = wvHtmlEl(doc, "div", "wv-filter-search-wrap wv-tabs-tag-field", undefined, block);
+            input = wvHtmlEl(doc, "input", "wv-filter-search-input", undefined, wrap) as HTMLInputElement;
+            input.type = "text";
+            input.placeholder = wvStr("weavero-tabs-tag-field", null, "placeholder");
+            input.setAttribute("aria-label", input.placeholder);
+            input.value = st._wvTtQuery || "";
+        }
+        const row: HTMLElement = wvHtmlEl(doc, "div", "wv-tabs-menu-tag-row", undefined, block);
+        let shownNow: WvTtChip[] = chips;
+        const drawChips = () => {
+            row.replaceChildren();
+            const query = st._wvTtQuery || "";
+            const shown = wvTtShown(chips, query, picked, initials);
+            shownNow = shown.chips;
+            let prevColored = false;
+            for (const c of shown.chips) {
+                // The break after the coloured tags, in Zotero's order only.
+                if (!query.trim() && prevColored && c.position === null) wvHtmlEl(doc, "div", "wv-tabs-tag-sep", undefined, row);
+                prevColored = c.position !== null;
+                const colorLibs = c.colors.map((x) => x.libraryIDs.map(libName).join(", ")).join(" / ");
+                row.appendChild(this._wvTabsTagChip(doc, c, f, !live.has(c.name), colorLibs, (alt, kb) => toggle(c.name, alt, kb)));
+            }
+            if (shown.more) wvHtmlEl(doc, "span", "wv-tabs-tag-more", wvStr("weavero-filter-suggest-more", { count: shown.more }), row);
+        };
+        drawChips();
+        if (input) {
+            const field = input;
+            field.addEventListener("input", () => {
+                st._wvTtQuery = field.value;
+                drawChips();
+            });
+            field.addEventListener("keydown", (e: KeyboardEvent) => {
+                if (e.key === "Escape" && field.value) {
+                    // The text first, then (a second Escape) the popup.
+                    e.preventDefault();
+                    e.stopPropagation();
+                    field.value = "";
+                    st._wvTtQuery = "";
+                    drawChips();
+                }
+                else if (e.key === "Enter") {
+                    // The first ranked tag that is not picked yet.
+                    e.preventDefault();
+                    const first = shownNow.find((c) => !picked.has(c.name));
+                    if (!first) return;
+                    st._wvTtQuery = "";
+                    st._wvTtRefocus = true;
+                    toggle(first.name, e.altKey, false);
+                }
+                else if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    const b = row.querySelector<HTMLElement>(".wv-tabs-tag-chip");
+                    if (b) b.focus();
+                }
+            });
+            this._wvTabsTagFieldGuard(host);
+        }
+        popup.appendChild(block);
+        if (input && st._wvTtRefocus) {
+            st._wvTtRefocus = false;
+            input.focus();
+        }
+        else if (st._wvTtFocusTag) {
+            const want = st._wvTtFocusTag;
+            st._wvTtFocusTag = undefined;
+            const b = [...row.querySelectorAll<HTMLElement>(".wv-tabs-tag-chip")].find((x) => x.dataset.tag === want);
+            if (b) b.focus();
+        }
+    }
+
+    /** Keep the tag field's focus inside Zotero's List all Tabs panel (plan §3,
+     *  K1; U15 checked in the mirror, tabsMenuPanel.js 2026-12-12): Zotero's own
+     *  field, on its blur, takes the focus back on the next tick unless a row's
+     *  `.title` / `.close` holds it (`_handleFilterBlur` -> `resetFocus`). A
+     *  capture `blur` on the panel stops that one blur when the focus goes to
+     *  the tag field or another control of the funnel popup (installed when
+     *  the funnel opens), before Zotero's handler on its field. A move it
+     *  swallows that then loses its target (a mouse click whose button the
+     *  redraw removes) is caught by _wvTabsMenuFunnelChanged, which gives the
+     *  focus back to Zotero's field (round 2 S2). Per panel, through
+     *  wvListen (a `lazy:` key: replaced by another instance, removed at
+     *  destroy); it acts only on that one move, so it stays between openings. */
+    _wvTabsTagFieldGuard(host: Element) {
+        const panel = host.closest("#zotero-tabs-menu-panel") as (Element & { _filterInput?: Element; _wvPressed?: boolean }) | null;
+        if (!panel) return;
+        // The gear, its popup and the funnel keep the focus Tab brings them; one a press brings goes back to the field, as
+        // ever: the user goes on typing there.
+        const BTNS = "#wv-tabs-menu-filetype-btn, #wv-tabs-menu-clear-btn, #wv-tabs-menu-settings-btn, #wv-tabs-menu-settings-popup";
+        wvListen(panel, "lazy:tabsMenu:btnPress", "mousedown", () => {
+            panel._wvPressed = true;
+            wvTimeout(() => { panel._wvPressed = false; }, 0);
+        }, true, this._wvWireTag());
+        wvListen(panel, "lazy:tabsMenu:tagFieldBlur", "blur", (ev: FocusEvent) => {
+            try {
+                const to = ev.relatedTarget as Element | null;
+                // The tag field, or any control of the funnel popup (a chip
+                // refocused after Zotero's redraw, _wvTabsMenuFunnelChanged).
+                if (ev.target === panel._filterInput && to && typeof to.closest === "function"
+                    && (to.closest(".wv-tabs-tag-field, #wv-tabs-menu-filetype-popup") || (!panel._wvPressed && to.closest(BTNS)))) ev.stopPropagation();
+            }
+            catch (e) {}
+        }, true, this._wvWireTag());
+    }
+
+    /** One tag chip (plan §3): the funnel's own tile (wv-filter-opt) with the
+     *  name and a muted count; coloured as Zotero's tag selector colours a tag
+     *  (lib/style.ts wvFilterTagRules: the dot, the selected fill); when its
+     *  libraries colour it differently, one circle per colour with a "/"
+     *  between and a tooltip line naming the libraries in that order (Q18; the
+     *  selected fill takes the first colour). */
+    _wvTabsTagChip(doc: Document, c: WvTtChip, f: WvTtFilter, faded: boolean, colorLibs: string, toggle: (alt: boolean, kb: boolean) => void): HTMLElement {
+        const b = wvHtmlEl(doc, "button", "wv-filter-opt wv-tabs-tag-chip") as HTMLButtonElement;
+        b.type = "button";
+        b.dataset.tag = c.name;
+        const inc = f.include.has(c.name), exc = f.exclude.has(c.name);
+        if (inc) b.dataset.selected = "true";
+        if (exc) b.dataset.excluded = "true";
+        b.setAttribute("aria-pressed", inc ? "true" : exc ? "mixed" : "false");
+        if (faded) b.classList.add("wv-tabs-tag-faded");
+        if (c.emoji) b.classList.add("wv-filter-tag-emoji");
+        const paints = c.colors.map((x) => wvTagPaint(x.color)).filter((x): x is string => !!x);
+        if (paints.length) {
+            b.classList.add("wv-filter-tag-colored");
+            b.style.setProperty("--wv-tag-color", paints[0]);
+        }
+        if (paints.length > 1 && !c.emoji) {
+            b.classList.add("wv-tabs-tag-multi");
+            const dots = wvHtmlEl(doc, "span", "wv-tabs-tag-dots", undefined, b);
+            paints.forEach((paint, i) => {
+                if (i) wvHtmlEl(doc, "span", "wv-tabs-tag-slash", "/", dots);
+                const d = wvHtmlEl(doc, "span", "wv-tabs-tag-dot", undefined, dots);
+                d.style.setProperty("--wv-dot-color", paint);
+            });
+        }
+        wvHtmlEl(doc, "span", "wv-tabs-tag-name", c.name, b);
+        wvHtmlEl(doc, "span", "wv-tabs-tag-count", String(c.count), b);
+        let tip = wvStr("weavero-tabs-tag-chip", { tag: c.name, count: c.count });
+        if (paints.length > 1) tip += "\n" + wvStr("weavero-tabs-tag-chip-colors", { libraries: colorLibs });
+        b.title = tip;
+        b.addEventListener("click", (e: MouseEvent) => {
+            try { e.stopPropagation(); } catch (er) {}
+            // detail 0: Enter or Space on the chip; the redraw focuses it again.
+            toggle(e.altKey, e.detail === 0);
+        });
+        return b;
+    }
+
     /** Append an annotation-count badge to a tabs-menu row, using
      *  the same `annotation-12.svg + count` layout the item-pane
      *  attachment row uses (`elements/attachmentRow.js` +
@@ -14473,7 +16285,7 @@ class _TabsMixin {
             // SVG-namespaced children in Gecko's chrome context.
             const span = wvHtmlEl(doc, "span", "wv-tabs-menu-pin-icon");
             const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", width: "12", height: "12", fill: "currentColor" });
-            const path = wvSvgEl(doc, "path", { d: "M9.5 0v4l2 2v2H8.7L8 14.5 7.3 8H4.5V6l2-2V0h3z" }, svg);
+            wvSvgEl(doc, "path", { d: "M9.5 0v4l2 2v2H8.7L8 14.5 7.3 8H4.5V6l2-2V0h3z" }, svg);
             span.appendChild(svg);
             // Insert just BEFORE the row's close (×) button so the close
             // stays at the row's right edge on hover — Firefox-style:
@@ -14510,8 +16322,8 @@ class _TabsMixin {
             badge.title = wvStr("weavero-tabs-annotation-count", { count: n });
             // Icon: same `annotation-12.svg` the item-pane uses,
             // tinted via context-fill / currentColor.
-            const ic = wvHtmlEl(doc, "span", "wv-tabs-menu-anncount-icon", undefined, badge);
-            const lbl = wvHtmlEl(doc, "span", "wv-tabs-menu-anncount-label", String(n), badge);
+            wvHtmlEl(doc, "span", "wv-tabs-menu-anncount-icon", undefined, badge);
+            wvHtmlEl(doc, "span", "wv-tabs-menu-anncount-label", String(n), badge);
 
             // Insert just before the row's close button so it sits
             // at the right end of the row, not interrupting the title.

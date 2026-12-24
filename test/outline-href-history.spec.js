@@ -37,7 +37,7 @@ describe("Weavero — outline: an EPUB href jump records a Back point", function
             _wvDomClearHighlight: () => {},
             _getEnableOutlineTextHighlight: () => false,
             _wvReaderPushHistoryPoint: (pv) => { pushed.push(pv); },
-            _wvDomQuarterPlace: (pv, anchor) => { placed.push(anchor.href); return { wvRange: true }; },
+            _wvDomQuarterPlace: (_pv, anchor) => { placed.push(anchor.href); return { wvRange: true }; },
         }, () => {
             wv._wvOutlineNavigate(reader, doc, { href: "chapter1.xhtml#s2", title: "Section 2" }, null);
         });

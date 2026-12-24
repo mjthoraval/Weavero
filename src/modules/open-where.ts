@@ -87,11 +87,15 @@ class _OpenWhereMixin {
     _wvOpenHostWin(from?: any): any {
         try {
             if (from && from.document && from.Zotero_Tabs) return from;
+            // A researcher's Publications window (people-popwin.ts): its main window, the one its profile tab is in.
+            const popMain = (w0: unknown): Window | null => { const m = w0 ? (w0 as { _wvPpPopFor?: (Window & { Zotero_Tabs?: unknown }) | null })._wvPpPopFor : null; return m && !m.closed && m.Zotero_Tabs ? m : null; };
+            if (popMain(from)) return popMain(from);
             let w: any = from && from.nodeType ? winOf(from) : null;
             if (w) {
                 try { const top = w.browsingContext && w.browsingContext.topChromeWindow; if (top) w = top; } catch (e) {}
             }
             if (w && w.Zotero_Tabs) return w;
+            if (popMain(w)) return popMain(w);
         } catch (e) {}
         return null;
     }

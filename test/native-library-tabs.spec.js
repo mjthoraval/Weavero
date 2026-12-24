@@ -17,6 +17,15 @@ describe("Weavero — the filter in every library tab (zotero#6035)", () => {
         if (!realNative) this.skip();
         this.timeout(60000);
         win = Zotero.getMainWindows()[0];
+        // The windows this spec opens show what the main window shows: start from My Library,
+        // whatever an earlier spec left selected (an empty view, e.g. Duplicate Items, left
+        // filterOn no row to filter -- 3 reds after hidden-collections-tabs, 2026-12-11).
+        await win.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
+        // A new main window opens on the lastViewedFolder pref, not on window [0]'s row, and
+        // selectLibrary above returns early without rewriting it when My Library is already
+        // selected there (collectionTree.jsx selectWait): an earlier spec's own window can
+        // have left it on Duplicate Items (review 2026-12-12, native-library-tabs.spec.js:104).
+        Zotero.Prefs.set("lastViewedFolder", "L" + Zotero.Libraries.userLibraryID);
         items = [];
         for (let i = 0; i < 4; i++) {
             const it = new Zotero.Item("book");
@@ -32,6 +41,12 @@ describe("Weavero — the filter in every library tab (zotero#6035)", () => {
         const w = await wvT.openMainWindow();
         const T = w.Zotero_Tabs;
         await wvT.waitFor(() => w.ZoteroPane.itemsView && bar(w), 15000);
+        // The guard on before()'s start from My Library: the window opened here shows it.
+        const shown = await wvT.waitFor(() => {
+            const sel = w.ZoteroPane.collectionsView && w.ZoteroPane.getCollectionTreeRows();
+            return sel && sel.length ? sel[0].id : null;
+        }, 10000);
+        assert.strictEqual(shown, "L" + Zotero.Libraries.userLibraryID, "the opened window shows My Library");
         const first = T.selectedID;
         await w.ZoteroPane.newLibraryTab();
         const second = await wvT.waitFor(() => T._tabs.find(t => t.id !== first && t.type.startsWith("library")), 10000);

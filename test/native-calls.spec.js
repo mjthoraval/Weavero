@@ -95,7 +95,8 @@ describe("Weavero — no native code", function () {
 
     it("js-ctypes appears nowhere in the shipped files", () => {
         for (const f of Object.keys(texts)) {
-            const lines = texts[f].split("\n").filter(l => /ctypes/.test(l)).map(l => l.trim().slice(0, 160));
+            // The word alone: a style class such as wv-pp-sctypes (the item types of a scope) holds the letters.
+            const lines = texts[f].split("\n").filter(l => /(?<![A-Za-z0-9_$])ctypes(?![A-Za-z0-9_$])/.test(l)).map(l => l.trim().slice(0, 160));
             assert.deepEqual(lines, [], f + " names js-ctypes");
         }
     });

@@ -15,7 +15,7 @@
 // Guards: test/window-transfer.spec.js, and the real update (an older Zotero's
 // profile started on the new build) in the z6035 live check.
 
-import { wvIsLibraryTabID, wvLibraryViews, wvMainWins, wvLibraryViewHooks, wvNativeWindows, wvPaneOpenSettingNames, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvTransferItemIDs, wvWinType, WV_WINDOW_STATE_PREF } from "../lib/windows";
+import { wvIsLibraryTabID, wvLibraryViews, wvMainWins, wvLibraryViewHooks, wvNativeWindows, wvPaneOpenSettingNames, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvTransferItemIDs, wvWindowLeaving, wvWinType, WV_WINDOW_STATE_PREF } from "../lib/windows";
 import { wvSleep } from "../lib/timers";
 import { wvUnwrap, wvWrap } from "../lib/wrap";
 
@@ -435,11 +435,14 @@ class _WindowStateMixin {
     /** Open what `doc` (windows.json) holds as Zotero's own windows: the first
      *  window's tabs in the window that is there, each other window in the one
      *  Zotero reopened for it or through Zotero's own restore. Returns
-     *  `{ added, opened }`. `opts.open`: see _wvWindowsFill. */
-    async _wvWindowsTransfer(doc: any, opts?: { focus?: boolean; open?: boolean }) {
+     *  `{ added, opened }`. `opts.open`: see _wvWindowsFill. `opts.into`: the
+     *  window that takes the first one's tabs (default: the oldest). A window on
+     *  its way out takes none, and what is open in it is not open. */
+    async _wvWindowsTransfer(doc: any, opts?: { focus?: boolean; open?: boolean; into?: Window | null }) {
         const p: any = this;
-        const wins = wvMainWins();
-        const first: any = wins[0];
+        const all = wvMainWins().filter((w) => !wvWindowLeaving(w));
+        const first: any = (opts && opts.into) || all[0];
+        const wins = [first, ...all.filter((w) => w !== first)];
         if (!first || !first.Zotero_Tabs) return { added: 0, opened: [] };
         this._wvWindowSettingsOwn(first);
         const others = wins.slice(1).filter((w: any) => w.Zotero_Tabs && w.Zotero_Tabs._tabs.some((t: any) => wvIsLibraryTabID(t.id)));

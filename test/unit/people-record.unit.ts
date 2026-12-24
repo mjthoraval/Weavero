@@ -7,44 +7,44 @@ import { expect } from "chai";
 import {
     wvPpFold, wvPpNormId, wvPpSame, wvPpSameRef, wvPpNameMatch, wvPpSplitName, wvPpFormKey, wvPpContactCheck, wvPpContactNorm,
     wvPpEventLink, wvPpEventNorm, wvPpEventsSorted, wvPpNewRecord, wvPpNormalizeRecord, wvPpMerge, wvPpAct, wvPpEdit, wvPpShown,
-    wvPpIds, wvPpRecordIs, wvPpToday,
+    wvPpFiguresDate, wvPpIds, wvPpRecordIs, wvPpToday, wvPpWorksDate,
 } from "../../src/lib/people-record";
 import type { WvPpRecord, WvPpLine, WvPpEvent } from "../../src/lib/people-record";
 
 const NOW = new Date("2026-11-29T10:00:00Z");
-const fresh = (): WvPpRecord => wvPpNewRecord("p1", "Thoraval", "Marie-Jean", NOW);
+const fresh = (): WvPpRecord => wvPpNewRecord("p1", "Thoranel", "Mette-Jane", NOW);
 const L = (fact: string, value: string, source: WvPpLine["source"], extra: Partial<WvPpLine> = {}): WvPpLine => ({ fact, value, source, status: "suggested", ...extra });
 const statuses = (r: WvPpRecord, fact: string) => r.lines.filter((l) => l.fact === fact).map((l) => [l.value, l.source, l.status, !!l.isNew]);
 
 describe("lib/people-record -- names and ids", () => {
     const split: Array<[string, { last: string; first: string }]> = [
-        ["Marie-Jean Thoraval", { last: "Thoraval", first: "Marie-Jean" }],
-        ["Thoraval, Marie-Jean", { last: "Thoraval", first: "Marie-Jean" }],
-        ["Stéphane Le Dizès", { last: "Le Dizès", first: "Stéphane" }],
+        ["Mette-Jane Thoranel", { last: "Thoranel", first: "Mette-Jane" }],
+        ["Thoranel, Mette-Jane", { last: "Thoranel", first: "Mette-Jane" }],
+        ["Stévane Le Dizèrn", { last: "Le Dizèrn", first: "Stévane" }],
         ["Johannes  van der Waals", { last: "van der Waals", first: "Johannes" }],
-        ["Pierre-Gilles de Gennes", { last: "de Gennes", first: "Pierre-Gilles" }],
+        ["Pierre-Gilles de Gessard", { last: "de Gessard", first: "Pierre-Gilles" }],
         ["Rayleigh", { last: "Rayleigh", first: "" }],
         ["", { last: "", first: "" }],
     ];
     for (const [s, want] of split) it("wvPpSplitName(" + JSON.stringify(s) + ")", () => expect(wvPpSplitName(s)).to.deep.equal(want));
 
     it("a form of a name is one key in either written order", () => {
-        expect(wvPpFormKey("Sauret, A")).to.equal(wvPpFormKey("A Sauret"));
-        expect(wvPpFormKey("A. SAURET")).to.equal(wvPpFormKey("Sauret, A."));
+        expect(wvPpFormKey("Saubrel, A")).to.equal(wvPpFormKey("A Saubrel"));
+        expect(wvPpFormKey("A. SAUBREL")).to.equal(wvPpFormKey("Saubrel, A."));
         expect(wvPpFormKey("")).to.equal("");
     });
 
     const match: Array<[string, string, string, string, "exact" | "initials" | null]> = [
-        ["Thoraval", "Marie-Jean", "THORAVAL", "Marie Jean", "exact"],
-        ["Sauret", "Alban", "Sauret", "A.", "initials"],
-        ["Sauret", "A. B.", "Sauret", "Alban", "initials"],
+        ["Thoranel", "Mette-Jane", "THORANEL", "Mette Jane", "exact"],
+        ["Saubrel", "Aldwin", "Saubrel", "A.", "initials"],
+        ["Saubrel", "A. B.", "Saubrel", "Aldwin", "initials"],
         // Full first names on both sides must agree.
-        ["Sauret", "Alban", "Sauret", "Albert", null],
-        ["Sauret", "Alban", "Sauret", "B.", null],
-        ["Sauret", "Alban", "Sauret", "", null],
-        ["Sauret", "", "Sauret", "", "exact"],
-        ["Sauret", "Alban", "Saurer", "Alban", null],
-        ["", "Alban", "", "Alban", null],
+        ["Saubrel", "Aldwin", "Saubrel", "Albert", null],
+        ["Saubrel", "Aldwin", "Saubrel", "B.", null],
+        ["Saubrel", "Aldwin", "Saubrel", "", null],
+        ["Saubrel", "", "Saubrel", "", "exact"],
+        ["Saubrel", "Aldwin", "Saurer", "Aldwin", null],
+        ["", "Aldwin", "", "Aldwin", null],
     ];
     for (const [al, af, bl, bf, want] of match) {
         it("wvPpNameMatch " + al + ", " + af + " / " + bl + ", " + bf + " = " + want, () => {
@@ -56,7 +56,7 @@ describe("lib/people-record -- names and ids", () => {
     const ids: Array<[string, string, string]> = [
         ["orcid", "https://orcid.org/0000-0002-1234-567x", "0000-0002-1234-567X"],
         ["orcid", "0000-0002-1234", ""],
-        ["openalex", "https://openalex.org/a5023888391", "A5023888391"],
+        ["openalex", "https://openalex.org/a9900007101", "A9900007101"],
         ["idref", "https://www.idref.fr/03123456X", "03123456X"],
         ["idref", "1234567890", ""],
         ["wikidata", "http://www.wikidata.org/entity/q42", "Q42"],
@@ -70,30 +70,30 @@ describe("lib/people-record -- names and ids", () => {
     it("wvPpSame: ids case aside, web without scheme or slash, names as forms, the rest folded", () => {
         expect(wvPpSame("orcid", "0000-0002-1234-567x", "0000-0002-1234-567X")).to.equal(true);
         expect(wvPpSame("web", "https://www.x.org/a/", "http://WWW.X.ORG/a")).to.equal(true);
-        expect(wvPpSame("name.other", "Sauret, A", "A. Sauret")).to.equal(true);
+        expect(wvPpSame("name.other", "Saubrel, A", "A. Saubrel")).to.equal(true);
         expect(wvPpSame("institution", "École polytechnique", "ecole  POLYTECHNIQUE.")).to.equal(true);
-        expect(wvPpSame("institution", "LadHyX", "LMS")).to.equal(false);
+        expect(wvPpSame("institution", "MarFlo", "LMS")).to.equal(false);
     });
     it("wvPpSameRef: an id both name decides, else the names", () => {
         expect(wvPpSameRef("A", { orcid: "0000-0001-0000-0001" }, "B", { orcid: "0000-0001-0000-0001" })).to.equal(true);
         expect(wvPpSameRef("Same Name", { orcid: "0000-0001-0000-0001" }, "Same Name", { orcid: "0000-0001-0000-0002" })).to.equal(false);
-        expect(wvPpSameRef("Lohse, D.", { orcid: "0000-0001-0000-0001" }, "lohse d", { wikidata: "Q1" })).to.equal(true);
+        expect(wvPpSameRef("Lostrel, D.", { orcid: "0000-0001-0000-0001" }, "lostrel d", { wikidata: "Q1" })).to.equal(true);
         expect(wvPpSameRef("", undefined, "", undefined)).to.equal(false);
     });
-    it("wvPpFold", () => expect(wvPpFold("  Le Dizès, S.-J. ")).to.equal("le dizes s j"));
+    it("wvPpFold", () => expect(wvPpFold("  Le Dizèrn, S.-J. ")).to.equal("le dizern s j"));
 });
 
 describe("lib/people-record -- contacts and events", () => {
     const checks: Array<[string, string, string]> = [
         ["email", "a@b.fr", ""], ["email", "a@b", "email"], ["email", "a b@c.fr", "email"],
         ["phone", "+33 (0)1 69-33.52/00", ""], ["phone", "12", "phone"], ["phone", "call me", "phone"],
-        ["web", "www.ladhyx.polytechnique.fr", ""], ["web", "ftp://x.org", "web"],
+        ["web", "www.marflo.example", ""], ["web", "ftp://x.org", "web"],
         ["address", "1 rue X", ""], ["address", "  ", "empty"], ["fax", "1", "kind"],
     ];
     for (const [k, v, want] of checks) it("wvPpContactCheck(" + k + ", " + JSON.stringify(v) + ") = " + JSON.stringify(want), () => expect(wvPpContactCheck(k, v)).to.equal(want));
 
     it("a contact as stored: an address's lines trimmed, a site given its https://, a default label; none when refused", () => {
-        expect(wvPpContactNorm({ id: "c1", kind: "address", value: " LadHyX \r\n\r\n Palaiseau ", label: "" })).to.deep.equal({ id: "c1", kind: "address", label: "other", value: "LadHyX\nPalaiseau" });
+        expect(wvPpContactNorm({ id: "c1", kind: "address", value: " MarFlo \r\n\r\n Palaiseau ", label: "" })).to.deep.equal({ id: "c1", kind: "address", label: "other", value: "MarFlo\nPalaiseau" });
         expect(wvPpContactNorm({ id: "c2", kind: "web", value: "www.x.fr/a", label: "work" })).to.deep.equal({ id: "c2", kind: "web", label: "work", value: "https://www.x.fr/a" });
         expect(wvPpContactNorm({ kind: "email", value: "nope" })).to.equal(null);
         expect(wvPpContactNorm(null)).to.equal(null);
@@ -110,7 +110,7 @@ describe("lib/people-record -- contacts and events", () => {
     for (const [d, ok] of dates) it("an event dated " + JSON.stringify(d) + (ok ? " is kept" : " is not one"), () => expect(!!wvPpEventNorm({ id: "e", date: d, what: "Seminar" })).to.equal(ok));
     it("an event needs what it was; a bad link is dropped, not the event", () => {
         expect(wvPpEventNorm({ date: "2026", what: "  " })).to.equal(null);
-        expect(wvPpEventNorm({ id: "e1", date: "2026-11", what: "Seminar", where: " LadHyX ", link: "javascript:x" })).to.deep.equal({ id: "e1", date: "2026-11", what: "Seminar", where: "LadHyX" });
+        expect(wvPpEventNorm({ id: "e1", date: "2026-11", what: "Seminar", where: " MarFlo ", link: "javascript:x" })).to.deep.equal({ id: "e1", date: "2026-11", what: "Seminar", where: "MarFlo" });
     });
     it("events newest first; a month after its days, a year after its months; one date by what", () => {
         const ev = (date: string, what: string): WvPpEvent => ({ id: date + what, date, what });
@@ -121,25 +121,25 @@ describe("lib/people-record -- contacts and events", () => {
 
 describe("lib/people-record -- reading a stored record", () => {
     it("a new record is whole", () => {
-        expect(fresh()).to.deep.equal({ id: "p1", last: "Thoraval", first: "Marie-Jean", variants: [], lines: [], followed: false, check: true, notes: "",
+        expect(fresh()).to.deep.equal({ id: "p1", last: "Thoranel", first: "Mette-Jane", variants: [], lines: [], followed: false, check: true, notes: "",
             created: NOW.toISOString(), modified: NOW.toISOString() });
     });
     it("not a record: no id", () => {
         for (const r of [null, {}, { id: 3 }, { id: "" }]) expect(wvPpNormalizeRecord(r)).to.equal(null);
     });
     it("bad lines go; a missing status is its source's; legacy variants become OpenAlex's name forms, not the name itself nor twice", () => {
-        const r = wvPpNormalizeRecord({ id: "p9", last: "Sauret", first: "Alban", variants: ["A. Sauret", "Alban Sauret", "Sauret, A.", 3],
+        const r = wvPpNormalizeRecord({ id: "p9", last: "Saubrel", first: "Aldwin", variants: ["A. Saubrel", "Aldwin Saubrel", "Saubrel, A.", 3],
             lines: [{ fact: "orcid", value: "0000-0002-1234-5678", source: "orcid" }, { fact: "nope", value: "x", source: "me" }, { fact: "orcid", value: "", source: "me" },
-                { fact: "position", value: "Prof", source: "elsewhere" }, { fact: "link.advisor", value: "Lohse", source: "thesesfr", ref: { orcid: "orcid.org/0000-0001-0000-0001", idref: "bad" } }],
+                { fact: "position", value: "Prof", source: "elsewhere" }, { fact: "link.advisor", value: "Lostrel", source: "thesesfr", ref: { orcid: "orcid.org/0000-0001-0000-0001", idref: "bad" } }],
             tags: [" a  b ", "a b", 4], scholar: "short" }) as WvPpRecord;
         expect(r.lines.map((l) => [l.fact, l.value, l.source, l.status])).to.deep.equal([
             ["orcid", "0000-0002-1234-5678", "orcid", "confirmed"],
-            ["link.advisor", "Lohse", "thesesfr", "confirmed"],
-            ["name.other", "A. Sauret", "openalex", "suggested"],
+            ["link.advisor", "Lostrel", "thesesfr", "confirmed"],
+            ["name.other", "A. Saubrel", "openalex", "suggested"],
         ]);
         expect(r.lines[1].ref).to.deep.equal({ orcid: "0000-0001-0000-0001" });
         expect(r.tags).to.deep.equal(["a b"]);
-        expect(r.scholar).to.equal(undefined);
+        expect(r).to.not.have.property("scholar");
         expect(r.variants).to.deep.equal([]);
     });
 });
@@ -147,15 +147,15 @@ describe("lib/people-record -- reading a stored record", () => {
 describe("lib/people-record -- the rules: merge, keep, reject, edit", () => {
     it("a fetch's values come in with their source's status; who shows: confirmed before suggested", () => {
         const r = fresh();
-        expect(wvPpMerge(r, [L("institution", "LadHyX", "openalex"), L("institution", "LadHyX", "orcid")], "2026-11-01")).to.equal(2);
-        expect(statuses(r, "institution")).to.deep.equal([["LadHyX", "openalex", "suggested", false], ["LadHyX", "orcid", "confirmed", false]]);
+        expect(wvPpMerge(r, [L("institution", "MarFlo", "scholar"), L("institution", "MarFlo", "orcid")], "2026-11-01")).to.equal(2);
+        expect(statuses(r, "institution")).to.deep.equal([["MarFlo", "scholar", "suggested", false], ["MarFlo", "orcid", "confirmed", false]]);
         const s = wvPpShown(r, "institution");
-        expect(s.map((x) => [x.value, x.why, x.source, x.sources, x.conflict])).to.deep.equal([["LadHyX", "confirmed", "orcid", ["openalex", "orcid"], false]]);
+        expect(s.map((x) => [x.value, x.why, x.source, x.sources, x.conflict])).to.deep.equal([["MarFlo", "confirmed", "orcid", ["scholar", "orcid"], false]]);
     });
 
     it("values that come in together are never new to each other; a later different value is new, and a conflict", () => {
         const r = fresh();
-        wvPpMerge(r, [L("institution", "LadHyX", "orcid"), L("institution", "LMS", "openalex")], "2026-11-01");
+        wvPpMerge(r, [L("institution", "MarFlo", "orcid"), L("institution", "LMS", "scholar")], "2026-11-01");
         expect(r.lines.some((l) => l.isNew)).to.equal(false);
         expect(wvPpShown(r, "institution")[0].conflict).to.equal(true);
         wvPpMerge(r, [L("institution", "IRPHE", "wikidata")], "2026-11-02");
@@ -204,11 +204,34 @@ describe("lib/people-record -- the rules: merge, keep, reject, edit", () => {
         expect(statuses(r, "web")).to.deep.equal([["https://a.org", "me", "rejected", false], ["https://b.org", "me", "chosen", false]]);
         expect(wvPpShown(r, "web").map((x) => x.value)).to.deep.equal(["https://b.org"]);
     });
+    // pplrev141c (2026-12-23): the years a source gives came back beside the value the user had taken them off.
+    it("the years the user takes off a value stay off: not another source's, after a look-up and a restart too", () => {
+        const L = (source: "orcid" | "wikidata") => ({ fact: "position", value: "Reader", source, status: "confirmed" as const, years: "2018\u2013" });
+        for (const mine of [false, true]) {
+            const r = wvPpNewRecord("p1", "Testa", "Ann"), of = (x = r) => { const s = wvPpShown(x, "position")[0]; return [s.value, s.years]; };
+            r.lines.push(L("orcid"));
+            if (mine) wvPpEdit(r, "position", "Reader", "2026-12-23", { years: "2019\u2013", replace: "Reader" });
+            expect(of()).to.deep.equal(["Reader", mine ? "2019\u2013" : "2018\u2013"]);
+            wvPpEdit(r, "position", "Reader", "2026-12-23", { years: "", replace: "Reader" });
+            expect(of()).to.deep.equal(["Reader", undefined]);
+            wvPpMerge(r, [L("orcid"), L("wikidata")], "2026-12-24");
+            expect(of()).to.deep.equal(["Reader", undefined]);
+            expect(of(wvPpNormalizeRecord(JSON.parse(JSON.stringify(r)))!)).to.deep.equal(["Reader", undefined]);
+            wvPpEdit(r, "position", "Reader", "2026-12-24", { years: "2020\u2013", replace: "Reader" });
+            expect(of()).to.deep.equal(["Reader", "2020\u2013"]);
+            expect(r.lines.some((l) => l.noYears)).to.equal(false);
+        }
+        const r = wvPpNewRecord("p2", "Testa", "Ann");
+        r.lines.push({ ...L("orcid"), years: undefined });
+        wvPpEdit(r, "position", "Reader", "2026-12-23", { years: "", replace: "Reader" });
+        wvPpMerge(r, [L("orcid")], "2026-12-24");
+        expect(wvPpShown(r, "position")[0].years, "none were there to take off: a source's are welcome").to.equal("2018\u2013");
+    });
 
     it("name forms add up: never new, never a conflict", () => {
         const r = fresh();
-        wvPpMerge(r, [L("name.other", "M.-J. Thoraval", "orcid")], "2026-11-01");
-        wvPpMerge(r, [L("name.other", "Marie Jean Thoraval", "openalex")], "2026-11-02");
+        wvPpMerge(r, [L("name.other", "M.-J. Thoranel", "orcid")], "2026-11-01");
+        wvPpMerge(r, [L("name.other", "Mette Jane Thoranel", "wikidata")], "2026-11-02");
         expect(r.lines.some((l) => l.isNew)).to.equal(false);
         expect(wvPpShown(r, "name.other").length).to.equal(2);
     });
@@ -224,6 +247,15 @@ describe("lib/people-record -- the rules: merge, keep, reject, edit", () => {
         expect(wvPpRecordIs(r, undefined)).to.equal(false);
     });
 
+    it("a list a Refresh could not read again bears the day it was read; OpenAlex's own figures the Refresh's", () => {
+        const kept = { date: "2026-12-22", worksDate: "2026-12-01" };
+        expect(wvPpWorksDate(kept)).to.equal("2026-12-01");
+        expect(wvPpWorksDate({ date: "2026-12-22" })).to.equal("2026-12-22");
+        expect(wvPpWorksDate(null)).to.equal("");
+        expect(wvPpFiguresDate(kept, { from: "works" })).to.equal("2026-12-01");
+        expect(wvPpFiguresDate(kept, null)).to.equal("2026-12-01");
+        expect(wvPpFiguresDate(kept, { from: "openalex" })).to.equal("2026-12-22");
+    });
     it("wvPpToday is the local date", () => {
         expect(wvPpToday(new Date(2026, 0, 5, 23, 59))).to.equal("2026-01-05");
     });

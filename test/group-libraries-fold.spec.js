@@ -455,17 +455,33 @@ describe("Weavero — the Group Libraries line folds", function () {
         assert.strictEqual(wv._wvCollGuideSkipPx(cv, iG), 0, "a group row's guide is drawn (its parent has an arrow)");
     });
 
-    it("Extras off: every group shows, no twisty; back on: folded again", async function () {
+    // Since the G5 Settings (MJT 2026-12-09): the fold has no switch: the old Extras section
+    // switch, which took it until then, is no longer read.
+    it("the old Extras switch off leaves the fold", async function () {
         this.timeout(60000);
         await fold();
-        await wvT.withPref("weavero.enableVisualExtras", false, async () => {
-            assert.isTrue(await wvT.waitFor(() => unfolded(cv), 10000) || false, "every group shows");
-            await wvT.sleep(200);
-            assert.isNotOk(twisty(cv), "no twisty");
-            assert.isFalse(headEl(cv).hasAttribute("aria-expanded"), "no aria-expanded");
-            assert.isTrue(st(cv).collapsed, "the tree's state kept");
-        });
-        assert.isTrue(await wvT.waitFor(() => folded(cv), 10000) || false, "folded again");
+        // No reload of the tree either way (setg5, 10 Dec): the saved-search folders still watched the
+        // switch and reloaded every pane tree 30 ms after each change, a reload still running under the
+        // next test's own (its watch on the selection left behind, every setg5 gate).
+        wvT.method("_wvSfReload");
+        let reloads = 0;
+        const had = Object.prototype.hasOwnProperty.call(wv, "_wvSfReload");
+        const own = had ? wv._wvSfReload : undefined;
+        const orig = wv._wvSfReload;
+        wv._wvSfReload = function (...args) { reloads++; return orig.apply(this, args); };
+        try {
+            await wvT.withPref("weavero.enableVisualExtras", false, async () => {
+                await wvT.sleep(500); // fixed-wait: the pref observer's reload, had it reacted
+                assert.isTrue(folded(cv), "still folded");
+                assert.isOk(twisty(cv), "the twisty stays");
+            });
+            await wvT.sleep(500); // fixed-wait: the reload after the switch went back, had it reacted
+        }
+        finally {
+            if (had) wv._wvSfReload = own; else delete wv._wvSfReload;
+        }
+        assert.strictEqual(reloads, 0, "no reload of the tree for the old switch");
+        assert.isTrue(await wvT.waitFor(() => folded(cv), 10000) || false, "folded");
     });
 
     it("a row selected while the fold's reload runs is the one kept, not the selection the reload started from", async function () {

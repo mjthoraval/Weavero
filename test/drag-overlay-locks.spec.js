@@ -52,7 +52,7 @@ describe("Weavero — drag overlays: a second show restores the first drag's loc
 
     it("the watchdog's tick chain is not hosted on a window", () => {
         const src = String(wv._wvArmDragOverlayWatchdog);
-        assert.notInclude(src, "w0.setTimeout", "no window-bound timer");
+        assert.notMatch(src, wvT.code("w0.setTimeout"), "no window-bound timer");
     });
 
     // 2026-10-15: "Zotero froze while reordering pinned tabs" (three times).

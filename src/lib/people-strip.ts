@@ -8,22 +8,21 @@
 // or initials, in any order; every typed word used; a word of 3 letters or more
 // typed at all, and the start of a last-name word only from 3 letters ("li"
 // alone names nobody, "wei li" names Wei Li); never a first name alone. Folded
-// as Zotero 11 folds a quick
-// search (utilities_internal.js normalizeForSearch: NFKD, marks dropped, lower
-// case, then ø œ æ ł đ ð þ ß ı mapped) -- Weavero's own wvPpFold leaves ø, ł
-// and ß as they are, so "Sorensen" missed "Sørensen" (survey B3) --, then
-// anything but a letter or a digit as a space. Zotero 10 has no
-// normalizeForSearch; the fold is written out here for both.
+// as Zotero folds a quick
+// search (utilities_internal.js normalizeForSearch, in Zotero 10.0.0 and later:
+// NFKD, marks dropped, lower case, then ø œ æ ł đ ð þ ß ı mapped) -- Weavero's
+// own wvPpFold leaves ø, ł and ß as they are, so "Sorensen" missed "Sørensen"
+// (survey B3) --, then anything but a letter or a digit as a space. The one
+// copy of the fold is lib/fold.ts (issue #78 plan, commit 2), shared with the
+// tab searches.
 
-/** Zotero 11's map for the letters NFKD leaves alone (utilities_internal.js _searchNormalizeMap). */
-const FOLD_MAP: Record<string, string> = { "ø": "o", "œ": "oe", "æ": "ae", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ß": "ss", "ı": "i" };
+import { wvFoldForSearch } from "./fold";
+import { wvHanName } from "./people-han";
 
 /** A text folded for matching names: Zotero's search fold, then words split
  *  on anything but letters and digits. */
 export function wvPsFold(s: string): string {
-    return String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
-        .replace(/[øœæłđðþßı]/g, (c) => FOLD_MAP[c] || c)
-        .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    return wvFoldForSearch(String(s || "")).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 /** The words of a quick search that can name a person: the free text, and the
@@ -65,12 +64,20 @@ export interface WvPsHit {
 
 /** The minimum letters of a word that names a last name. */
 export const WV_PS_MIN = 3;
+/** The same in Chinese characters, of a whole name: many have two. */
+const WV_PS_HAN_MIN = 2;
 
 /** Whether the words name this form of a name, and how. */
 function matchForm(words: string[], last: string, first: string): "exact" | "likely" | null {
     const L = wvPsFold(last).split(" ").filter(Boolean);
     const F = wvPsFold(first).split(" ").filter(Boolean);
     if (!L.length) return null;
+    // In Chinese characters: the whole name, with a space or not, or its beginning from two characters on.
+    const han = wvHanName(last + first);
+    if (han) {
+        const w = wvHanName(words.join(""));
+        return w === han ? "exact" : w.length >= WV_PS_HAN_MIN && han.startsWith(w) ? "likely" : null;
+    }
     const usedL = new Set<number>(), usedF = new Set<number>();
     let likely = false, lastHit = false;
     for (let i = 0; i < words.length; i++) {
@@ -101,7 +108,7 @@ function matchForm(words: string[], last: string, first: string): "exact" | "lik
  *  `max` people are named that way (a half-typed "tho" flashes nobody). */
 export function wvPsMatch(words: string[], people: WvPsPerson[], max = 3): WvPsHit[] {
     const ws = (words || []).filter(Boolean);
-    if (!ws.length || !ws.some((w) => w.length >= WV_PS_MIN)) return [];
+    if (!ws.some((w) => w.length >= WV_PS_MIN) && wvHanName(ws.join("")).length < WV_PS_HAN_MIN) return [];
     const exact: WvPsHit[] = [], likely: WvPsHit[] = [];
     for (const p of people || []) {
         let best: "exact" | "likely" | null = null;

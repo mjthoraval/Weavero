@@ -172,7 +172,7 @@ describe("Weavero — the document layer (doc layer Phase 1)", function () {
     function countComputes() {
         const calls = [];
         const proto = Object.getPrototypeOf(wv);
-        stub("_wvDlCompute", /** @this {any} */ function (packPath, input) { calls.push({ want: input.want.slice() }); return proto._wvDlCompute.apply(this, arguments); });
+        stub("_wvDlCompute", /** @this {any} */ function (_packPath, input) { calls.push({ want: input.want.slice() }); return proto._wvDlCompute.apply(this, arguments); });
         return calls;
     }
     /** The direct computation, on this thread: what the outline was before the layer. */

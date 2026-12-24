@@ -19,8 +19,14 @@
  *  prefs.js and the grid in prefs.html. */
 import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvRemoteFileHost, wvRemoteFileTarget } from "../lib/links";
 import { wvTimeout } from "../lib/timers";
+import { wvInPane } from "../lib/reader-pane-at";
 import { wvCloneFor } from "../lib/xray";
 import { wvL10n, wvStr } from "../lib/l10n";
+import { wvListen } from "../lib/listen";
+import { wvLivePlugin } from "../lib/live";
+import { wvIsHiddenOrCollapsed } from "../lib/dom";
+import { WV_COPY_TIP_MAX, wvCopyTipHead, wvCopyTipSelectHead, wvCslFormatted, wvCopyTipJoin } from "../lib/copy-tip";
+import type { WvCopyTipHead } from "../lib/copy-tip";
 import { wvIsRunnableFile, wvHasNoExtension, wvIsProgramHeader } from "../lib/open-guard";
 import { wvTabSessionErrText } from "../lib/tab-session";
 
@@ -108,26 +114,51 @@ export interface WvCopyAsEntry {
     l10n?: (p: any, items: any[]) => { id: string; args?: any };
     visible: (p: any, items: any[]) => boolean;
     run?: (p: any, items: any[]) => void;
+    /** Its tooltip: the text `run` copies (`_wvCopyAsTip`); none for the export formats. */
+    tip?: (p: WvCopyTipHost, items: unknown[]) => string | null;
 }
+type WvCopyTipHost = { _wvCopyAsTip(kind: string, items: unknown[], opts?: object): string | null };
 
 export const WV_COPY_AS: WvCopyAsEntry[] = [
-    { key: "citation", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-citation" }), visible: (p, c) => c.length > 0, run: (p, c) => p._copyCitationOrBibliography(c, true) },
-    { key: "bibliography", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-bibliography" }), visible: (p, c) => c.length > 0, run: (p, c) => p._copyCitationOrBibliography(c, false) },
+    { key: "citation", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-citation" }), visible: (_p, c) => c.length > 0, run: (p, c) => p._copyCitationOrBibliography(c, true), tip: (p, c) => p._wvCopyAsTip("citation", c) },
+    { key: "bibliography", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-bibliography" }), visible: (_p, c) => c.length > 0, run: (p, c) => p._copyCitationOrBibliography(c, false), tip: (p, c) => p._wvCopyAsTip("bibliography", c) },
     // Zotero does not auto-generate citation keys: shown only when one exists.
-    { key: "citationKey", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-citation-key" }), visible: (p, c) => p._anyHasCitationKey(c), run: (p, c) => p._copyCitationKeys(c) },
-    { key: "sep1", sep: true, visible: (p, items) => items.length > 0 },
+    { key: "citationKey", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-citation-key" }), visible: (p, c) => p._anyHasCitationKey(c), run: (p, c) => p._copyCitationKeys(c), tip: (p, c) => p._wvCopyAsTip("citationKey", c) },
+    { key: "sep1", sep: true, visible: (_p, items) => items.length > 0 },
     // ONE link selecting the whole set (`.../items?itemKey=K1,K2` for several).
-    { key: "selectLink", l10n: () => ({ id: "weavero-menu-copy-as-select-link", args: { collection: "no" } }), visible: (p, items) => items.some((it: any) => !!p._buildSelectLink(it)), run: (p, items) => p._copyCombinedSelectLink(items, {}) },
-    { key: "openLink", l10n: (p, items) => ({ id: "weavero-menu-copy-as-open-link", args: { target: p._wvOpenLinkTarget(items) } }), visible: (p, items) => items.some((it: any) => !!p._buildOpenLink(it)), run: (p, items) => p._copyItemLinks(items, "open") },
-    { key: "onlineLink", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-online-link" }), visible: (p, c) => p._anyHasWebURL(c), run: (p, c) => p._copyOnlineLibraryLinks(c) },
+    { key: "selectLink", l10n: () => ({ id: "weavero-menu-copy-as-select-link", args: { collection: "no" } }), visible: (p, items) => items.some((it: any) => !!p._buildSelectLink(it)), run: (p, items) => p._copyCombinedSelectLink(items, {}), tip: (p, items) => p._wvCopyAsTip("selectLink", items, {}) },
+    { key: "openLink", l10n: (p, items) => ({ id: "weavero-menu-copy-as-open-link", args: { target: p._wvOpenLinkTarget(items) } }), visible: (p, items) => items.some((it: any) => !!p._buildOpenLink(it)), run: (p, items) => p._copyItemLinks(items, "open"), tip: (p, items) => p._wvCopyAsTip("openLink", items) },
+    { key: "onlineLink", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-online-link" }), visible: (p, c) => p._anyHasWebURL(c), run: (p, c) => p._copyOnlineLibraryLinks(c), tip: (p, c) => p._wvCopyAsTip("onlineLink", c) },
     { key: "sepBbt", sep: true, visible: (p) => p._isBetterBibTeXActive() },
     { key: "bibtex", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-bbt-bibtex" }), visible: (p, c) => p._isBetterBibTeXActive() && c.length > 0, run: (p, c) => p._copyExportToClipboard(c, BBT_BIBTEX_TRANSLATOR_ID) },
     { key: "biblatex", cite: true, l10n: () => ({ id: "weavero-menu-copy-as-bbt-biblatex" }), visible: (p, c) => p._isBetterBibTeXActive() && c.length > 0, run: (p, c) => p._copyExportToClipboard(c, BBT_BIBLATEX_TRANSLATOR_ID) },
 ];
 
+/** What the Copy As tooltip calls of Zotero's citation engine: the calls of its own copy
+ *  (fileInterface.js copyItemsToClipboard). */
+interface WvCslEngine {
+    updateItems(ids: number[]): void;
+    previewCitationCluster(citation: { citationItems: { id: number }[]; properties: object }, pre: unknown[], post: unknown[], format: string): string;
+    free?: () => unknown;
+}
+interface WvCiteZotero {
+    Styles: { get(styleID: string): { getCiteProc(locale: string | undefined, format: string, opts: { cache: boolean }): WvCslEngine } | false | null | undefined };
+    Cite: { makeFormattedBibliographyOrCitationList(engine: WvCslEngine, items: unknown[], format: string): string };
+}
+
+/** Copy As tooltips: per popup, its entries and how each computes its tooltip (registered as
+ *  the menu is built); per entry, the tooltip computed for this opening (`_wvCopyTipRow`). */
+const copyTipRows = new WeakMap<Element, Map<Element, () => string | null>>();
+const copyTipText = new WeakMap<Element, string>();
+
 /** `this` inside urlMethods: the assembled WeaveroPlugin (index.ts mixes these onto its prototype), typed
  *  like the class-based bundles (`[k: string]: any`) until the plugin gets a real type. */
 type WvUrlThis = { [k: string]: any };
+
+/** What _wvClickPage reads of a reader: its panes and the page each is at. */
+interface WvClickReader {
+    _internalReader?: { _secondaryView?: unknown; _state?: { primaryViewStats?: { pageIndex?: number }; secondaryViewStats?: { pageIndex?: number } } };
+}
 
 export const urlMethods = {
     /** Source string for the alternation between the always-on schemes
@@ -199,14 +230,13 @@ export const urlMethods = {
     },
 
     /** Whether a link of `scheme` opens without the confirmation prompt: the
-     *  user asked for that (Open without confirmation, under Links and Relations)
-     *  for a scheme they enabled -- and never a scheme in WV_ALWAYS_ASK_SCHEMES,
-     *  whatever is ticked: a file link always gets the prompt. */
+     *  user asked for that (Open without confirmation, in the shared link
+     *  settings) for a scheme they enabled -- and never a scheme in
+     *  WV_ALWAYS_ASK_SCHEMES, whatever is ticked: a file link always gets the prompt. */
     _wvSkipConfirmFor(scheme: string): boolean {
         try {
             const s = String(scheme || "").toLowerCase();
             if (!s || WV_ALWAYS_ASK_SCHEMES.includes(s)) return false;
-            if (!(this as any)._getEnableLinksAndRelations()) return false;
             if (!Zotero.Prefs.get("weavero.enableAppLinksSkipConfirm")) return false;
             return this._wvAppSchemeEnabled(s);
         } catch (e) { return false; }
@@ -331,10 +361,8 @@ export const urlMethods = {
     _copyCombinedSelectLink(items, opts?) {
         const arr = (Array.isArray(items) ? items : [items]).filter((i) => i && i.key);
         if (!arr.length) return 0;
-        const collScope = opts && opts.collScope;
-        const combined = this._buildCombinedSelectLink(arr, collScope);
-        const text = combined
-            || arr.map((i) => this._buildSelectLink(i, collScope)).filter(Boolean).join("\n");
+        const combined = this._buildCombinedSelectLink(arr, opts && opts.collScope);
+        const text = this._wvCombinedSelectText(arr, opts);
         if (!text) return 0;
         try {
             Zotero.Utilities.Internal.copyTextToClipboard(text);
@@ -343,6 +371,16 @@ export const urlMethods = {
             return 0;
         }
         return combined ? 1 : arr.length;
+    },
+
+    /** The text `_copyCombinedSelectLink` copies (its Copy As tooltip shows it): the one link,
+     *  else one select link per line. "" when there is none. */
+    _wvCombinedSelectText(items, opts?): string {
+        const arr = (Array.isArray(items) ? items : [items]).filter((i) => i && i.key);
+        if (!arr.length) return "";
+        const collScope = opts && opts.collScope;
+        return this._buildCombinedSelectLink(arr, collScope)
+            || arr.map((i) => this._buildSelectLink(i, collScope)).filter(Boolean).join("\n");
     },
 
     /** True when `att` is a stored (not linked-URL) file attachment —
@@ -851,11 +889,6 @@ export const urlMethods = {
     _wvClickPointToPdf(reader: any, event: any): any {
         try {
             const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
-            const win = pv && pv._iframeWindow;
-            const app = win && (win.PDFViewerApplication
-                || (win.wrappedJSObject && win.wrappedJSObject.PDFViewerApplication));
-            if (!app || !app.pdfViewer) return null;
             // COORDINATE SOURCE: the reader's view context menu carries the
             // click as `x` / `y` (see createViewContextMenu in the reader's
             // context-menu.js -- `x: params.x, y: params.y`), NOT clientX /
@@ -867,6 +900,12 @@ export const urlMethods = {
             let cx = pick(event && event.clientX, event && event.x, p0.clientX, p0.x);
             let cy = pick(event && event.clientY, event && event.y, p0.clientY, p0.y);
             if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+            // The pane under the point: a split reader has two.
+            const pv = ir && (wvInPane(ir._secondaryView, cx, cy) ? ir._secondaryView : ir._primaryView || ir._lastView);
+            const win = pv && pv._iframeWindow;
+            const app = win && (win.PDFViewerApplication
+                || (win.wrappedJSObject && win.wrappedJSObject.PDFViewerApplication));
+            if (!app || !app.pdfViewer) return null;
             // COORDINATE SPACES: the menu's x/y are in the READER's space,
             // while page rects come from the nested pdf.js iframe. Comparing
             // them directly shifted every point by the iframe's offset, so
@@ -895,6 +934,19 @@ export const urlMethods = {
                 if (!pt) return null;
                 return { pageIndex: i, x: pt[0], y: pt[1] };
             }
+        } catch (e) {}
+        return null;
+    },
+
+    /** The page a right-click is on (0-based), when the reader names no word under it: the page under the point, else --
+     *  beside the pages -- the one the clicked pane of the reader is at. Null when neither is known. */
+    _wvClickPage(reader: WvClickReader, event: { params?: { x?: number; y?: number } }): number | null {
+        try {
+            const pt = this._wvClickPointToPdf(reader, event);
+            if (pt) return pt.pageIndex;
+            const ir = reader && reader._internalReader, st = ir && ir._state, p = (event && event.params) || {};
+            const stats = st && (wvInPane(ir._secondaryView, p.x, p.y) ? st.secondaryViewStats : st.primaryViewStats);
+            if (stats && typeof stats.pageIndex === "number" && stats.pageIndex >= 0) return stats.pageIndex;
         } catch (e) {}
         return null;
     },
@@ -940,16 +992,6 @@ export const urlMethods = {
                 return;
             }
             if (rendered) {
-                // RE-SCROLL, then place. The quarter-rule scroll in
-                // _wvHighlightAfterOpen runs before the page has rendered, and
-                // on a freshly-opened document the reader's own `page=`
-                // navigation lands afterwards and scrolls to the PAGE TOP,
-                // overriding it -- measured: the pin sat 1016px down a 962px
-                // viewport, i.e. just past the fold (2026-08-01). Redoing it
-                // here, with layout final, is what actually decides the landing.
-                let top = rects[0];
-                for (const rr of rects) if (rr && rr[3] > top[3]) top = rr;
-                try { this._wvOutlineScrollToRect(pv, pageIndex, top); } catch (e) {}
                 // HOLD it. The default marker self-fades 2.2s after placement,
                 // but a link opens a document that is still settling -- the
                 // reader's own navigation lands after ours -- so the fade can
@@ -1128,22 +1170,26 @@ export const urlMethods = {
                 // The QUARTER rule -- the same landing every outline and
                 // bookmark navigation uses, rather than the reader's centring
                 // (asked 2026-07-31).
-                this._wvOutlineScrollToRect(pv, pageIndex, top);
-                if (kind === "pin") {
-                    // A point gets the PIN MARKER -- highlighting a zero-area
-                    // rect paints nothing at all.
-                    this._wvLinkRing("highlightAfterOpen: PIN page=" + pageIndex + " afterTries=" + n);
-                    // DEFER past the scroll. The marker is appended into the
-                    // page's layer, and the scroll we just issued makes pdf.js
-                    // re-render that page -- dropping a pin added in the same
-                    // tick (observed: the PIN branch ran, no element survived).
-                    // `_wvOutlineNavPageTop` defers its page marker by 260ms for
-                    // the same reason.
-                    this._wvPlacePinWhenRendered(reader, pv, pageIndex, rects, 0);
-                    return;
-                }
-                const gen = this._wvHlNext(pv);
-                this._wvOutlineHighlightInPlace(pv, pageIndex, rects, gen, 0);
+                // Through the one landing (reader-panels.ts _wvReaderLand): the last word
+                // over the reader's own `page=` navigation or saved place, which come later
+                // on a document just opened.
+                this._wvReaderLand(reader, { pageIndex, rect: top }, () => {
+                    if (kind === "pin") {
+                        // A point gets the PIN MARKER -- highlighting a zero-area
+                        // rect paints nothing at all.
+                        this._wvLinkRing("highlightAfterOpen: PIN page=" + pageIndex + " afterTries=" + n);
+                        // DEFER past the scroll. The marker is appended into the
+                        // page's layer, and the scroll we just issued makes pdf.js
+                        // re-render that page -- dropping a pin added in the same
+                        // tick (observed: the PIN branch ran, no element survived).
+                        // `_wvOutlineNavPageTop` defers its page marker by 260ms for
+                        // the same reason.
+                        this._wvPlacePinWhenRendered(reader, pv, pageIndex, rects, 0);
+                        return;
+                    }
+                    const gen = this._wvHlNext(pv);
+                    this._wvOutlineHighlightInPlace(pv, pageIndex, rects, gen, 0);
+                }, { view: pv }).catch((e: Error) => this._wvLinkRing("highlightAfterOpen: landing threw " + e.message));
                 return;
             }
         } catch (e) {}
@@ -1347,6 +1393,19 @@ export const urlMethods = {
      *  kind="open"   → only items that have an open link contribute.
      *  Returns the number of links copied (0 = nothing copied). */
     _copyItemLinks(items, kind, opts?) {
+        const links = this._wvItemLinks(items, kind, opts);
+        if (!links.length) return 0;
+        try {
+            Zotero.Utilities.Internal.copyTextToClipboard(links.join("\n"));
+        } catch (e) {
+            Zotero.debug("[Weavero] _copyItemLinks err: " + e);
+            return 0;
+        }
+        return links.length;
+    },
+
+    /** The links `_copyItemLinks` copies, one per line (its Copy As tooltip shows them). */
+    _wvItemLinks(items, kind, opts?): string[] {
         const arr = (Array.isArray(items) ? items : [items]).filter(Boolean);
         const collScope = opts && opts.collScope;
         const links: string[] = [];
@@ -1356,14 +1415,7 @@ export const urlMethods = {
                 : this._buildSelectLink(it, collScope);
             if (link) links.push(link);
         }
-        if (!links.length) return 0;
-        try {
-            Zotero.Utilities.Internal.copyTextToClipboard(links.join("\n"));
-        } catch (e) {
-            Zotero.debug("[Weavero] _copyItemLinks err: " + e);
-            return 0;
-        }
-        return links.length;
+        return links;
     },
 
     // ---- "Copy As" submenu: citation / bibliography / export / web link ----
@@ -1411,6 +1463,139 @@ export const urlMethods = {
             Zotero.debug("[Weavero] _copyCitationOrBibliography err: " + e);
             return false;
         }
+    },
+
+    /** The two versions Zotero's copy puts on the clipboard for `items` -- built with the calls
+     *  of `Zotero_File_Interface.copyItemsToClipboard` (fileInterface.js, 11.0-beta.13 841-890;
+     *  10.0.8 the same, plus `free()`), for the Copy As tooltip. null when there is no style. */
+    _wvCiteOutputs(items, asCitations: boolean): { text: string; html: string } | null {
+        const arr = (Array.isArray(items) ? items : [items]).filter(Boolean);
+        if (!arr.length) return null;
+        const { style, locale } = this._wvCiteStyleAndLocale();
+        if (!style) return null;
+        const Z = Zotero as unknown as WvCiteZotero;
+        const st = Z.Styles.get(style);
+        if (!st) return null;
+        const eng = st.getCiteProc(locale || undefined, "html", { cache: true });
+        try {
+            if (asCitations) {
+                eng.updateItems(arr.map((it) => it.id));
+                const citation = { citationItems: arr.map((it) => ({ id: it.id })), properties: {} };
+                const html = eng.previewCitationCluster(citation, [], [], "html");
+                return { html, text: eng.previewCitationCluster(citation, [], [], "text") };
+            }
+            const html = Z.Cite.makeFormattedBibliographyOrCitationList(eng, arr, "html");
+            return { html, text: Z.Cite.makeFormattedBibliographyOrCitationList(eng, arr, "text") };
+        }
+        finally {
+            // As each version's copy: Zotero 10 frees the engine (citeproc-js: `free = () => 0`,
+            // style.js; a citeproc-rs engine is never cached), 11's engines have no `free`.
+            if (typeof eng.free === "function") { try { eng.free(); } catch (e) {} }
+        }
+    },
+
+    /** The Copy As tooltip of `kind` for `items` (MJT 2026-12-19, option A of the copy-as
+     *  report): the text the entry copies, built by the copy's own builder -- its first
+     *  WV_COPY_TIP_MAX lines, or for a citation or a bibliography its first WV_COPY_TIP_MAX
+     *  items (a bibliography of 50 takes ~150 ms) -- then "and N more", then, when the rich
+     *  version differs from the plain one, the line on formatting. null: no tooltip. `opts`:
+     *  the copy's own (`collScope`). */
+    _wvCopyAsTip(kind: string, items, opts?): string | null {
+        try {
+            const arr = (Array.isArray(items) ? items : [items]).filter(Boolean);
+            if (!arr.length) return null;
+            const more = (n: number): string | null => (n > 0 ? wvStr("weavero-menu-copy-as-tip-more", { count: n }, null) : null);
+            if (kind === "citation" || kind === "bibliography") {
+                const out = this._wvCiteOutputs(arr.slice(0, WV_COPY_TIP_MAX), kind === "citation");
+                if (!out) return null;
+                // A bibliography always differs (its hanging indent, its COinS span).
+                const fmt = kind === "bibliography" || wvCslFormatted(out.html)
+                    ? wvStr("weavero-menu-copy-as-tip-formatted", null, null) : null;
+                return wvCopyTipJoin(out.text, more(arr.length - WV_COPY_TIP_MAX), fmt) || null;
+            }
+            let h: WvCopyTipHead | null = null;
+            if (kind === "citationKey") h = wvCopyTipHead(this._wvCitationKeys(arr).join("\n"));
+            else if (kind === "selectLink") h = wvCopyTipSelectHead(this._wvCombinedSelectText(arr, opts));
+            else if (kind === "selectLinks") h = wvCopyTipHead(this._wvItemLinks(arr, "select", opts).join("\n"));
+            else if (kind === "openLink") h = wvCopyTipHead(this._wvItemLinks(arr, "open").join("\n"));
+            else if (kind === "onlineLink") h = wvCopyTipHead(this._wvOnlineLinks(arr).join("\n"));
+            if (!h) return null;
+            return wvCopyTipJoin(h.head, more(h.rest), null) || null;
+        }
+        catch (e) {
+            Zotero.debug("[Weavero] copy-as tip " + kind + " err: " + (e instanceof Error ? e.message : "?"));
+            return null;
+        }
+    },
+
+    /** Forget the Copy As entries registered on `pop` (a menu rebuilt from scratch). */
+    _wvCopyTipReset(pop) {
+        if (pop) copyTipRows.delete(pop);
+    },
+
+    /** Give `el`, an entry of the Copy As popup `pop`, the tooltip `tip()` returns -- computed
+     *  once per opening, just after `pop` is shown, so the menu opens as fast as before; `null`
+     *  takes the entry out. Called when the entry is built or, MenuManager, in its onShowing. */
+    _wvCopyTipRow(pop, el, tip: (() => string | null) | null) {
+        try {
+            if (!pop || !el) return;
+            let rows = copyTipRows.get(pop);
+            if (!rows) { rows = new Map(); copyTipRows.set(pop, rows); }
+            copyTipText.delete(el);
+            el.removeAttribute("tooltiptext");
+            if (!tip) { rows.delete(el); return; }
+            rows.set(el, tip);
+            const tag = this._wvWireTag();
+            // popupshown bubbles from a submenu: only this popup's own (src-ts.md).
+            wvListen(pop, "lazy:wv-copytip-shown", "popupshown", (ev: Event) => {
+                if (ev.target !== pop) return;
+                wvTimeout(() => {
+                    const lp = wvLivePlugin();
+                    if (lp && pop.state === "open") lp._wvCopyTipsFill(pop);
+                }, 0);
+            }, false, tag);
+            // A Fluent pass after the fill (a re-translation of the entry) removes the
+            // tooltiptext its message lacks: the entry highlighted -- before Gecko's 500 ms
+            // tooltip delay -- gets the computed text back, never recomputed.
+            wvListen(pop, "lazy:wv-copytip-active", "DOMMenuItemActive", (ev: Event) => {
+                const t = ev.target as Element | null;
+                const s = t && copyTipText.get(t);
+                if (t && s && t.getAttribute("tooltiptext") !== s) t.setAttribute("tooltiptext", s);
+            }, false, tag);
+        }
+        catch (e) { Zotero.debug("[Weavero] copy-as tip row err: " + (e instanceof Error ? e.message : "?")); }
+    },
+
+    /** Compute and write the tooltips of the Copy As popup `pop`'s entries (shown ones only). */
+    async _wvCopyTipsFill(pop): Promise<number> {
+        const rows = copyTipRows.get(pop);
+        if (!rows || !rows.size) return 0;
+        const els = [...rows.keys()].filter((el) => el.parentNode === pop && !wvIsHiddenOrCollapsed(el));
+        const tips: [Element, string, () => string | null][] = [];
+        for (const el of els) {
+            const fn = rows.get(el)!;
+            let t: string | null = null;
+            try { t = fn(); } catch (e) {}
+            if (t) tips.push([el, t, fn]);
+        }
+        // Fluent removes, at each pass over an entry, a tooltiptext its message lacks: let the
+        // pass this opening started (wvL10n, MenuManager's l10nID) finish first.
+        try {
+            const l10n = pop.ownerDocument && pop.ownerDocument.l10n;
+            const named = els.filter((el) => el.hasAttribute("data-l10n-id"));
+            if (l10n && named.length && typeof l10n.translateElements === "function") await l10n.translateElements(named);
+        }
+        catch (e) {}
+        if (this._wvDestroyed) return 0;
+        let n = 0;
+        for (const [el, t, fn] of tips) {
+            // Registered again meanwhile (the menu reopened): that opening fills it.
+            if (copyTipRows.get(pop) !== rows || rows.get(el) !== fn) continue;
+            copyTipText.set(el, t);
+            if (el.getAttribute("tooltiptext") !== t) el.setAttribute("tooltiptext", t);
+            n++;
+        }
+        return n;
     },
 
     /** Copy `items` in an export format (e.g. a Better BibTeX translator) to the
@@ -1475,6 +1660,7 @@ export const urlMethods = {
         try {
             const items = targetItems();
             const cites = self._wvCiteItemsOf(items);
+            self._wvCopyTipReset(sub);
             for (const en of WV_COPY_AS) {
                 const set = en.cite ? cites : items;
                 if (!en.visible(self, set)) continue;
@@ -1483,6 +1669,14 @@ export const urlMethods = {
                 const l = en.l10n!(self, set);
                 wvL10n(mi, l.id, l.args);
                 mi.setAttribute("data-wv-key", en.key);
+                // The tooltip: what the command would copy now (it re-reads the targets too).
+                if (en.tip) {
+                    self._wvCopyTipRow(sub, mi, () => {
+                        const lp = wvLivePlugin();
+                        const now = targetItems();
+                        return lp ? en.tip!(lp, en.cite ? lp._wvCiteItemsOf(now) : now) : null;
+                    });
+                }
                 mi.addEventListener("command", (e: any) => {
                     try { e.stopPropagation(); } catch (er) {}
                     try {
@@ -1518,13 +1712,20 @@ export const urlMethods = {
             return {
                 menuType: "menuitem",
                 onShowing: (_ev: any, ctx: any) => {
+                    const el = ctx && ctx.menuElem;
+                    const pop = el && el.parentNode;
                     try {
                         const set = setOf(en, ctx);
-                        if (!en.visible(self, set)) { ctx.setVisible(false); return; }
+                        if (!en.visible(self, set)) { ctx.setVisible(false); self._wvCopyTipRow(pop, el, null); return; }
                         ctx.setVisible(true);
                         const l = en.l10n!(self, set);
-                        wvL10n(ctx.menuElem, l.id, l.args);
-                    } catch (e) { try { ctx.setVisible(false); } catch (e2) {} }
+                        wvL10n(el, l.id, l.args);
+                        // MenuManager keeps the element between openings: registered again each time.
+                        self._wvCopyTipRow(pop, el, en.tip ? () => {
+                            const lp = wvLivePlugin();
+                            return lp ? en.tip!(lp, setOf(en, ctx)) : null;
+                        } : null);
+                    } catch (e) { try { ctx.setVisible(false); self._wvCopyTipRow(pop, el, null); } catch (e2) {} }
                 },
                 onCommand: (_ev: any, ctx: any) => {
                     try { const set = setOf(en, ctx); if (set.length) en.run!(self, set); }
@@ -1572,12 +1773,17 @@ export const urlMethods = {
 
     /** Copy the web-library URL(s) for `items`, one per line. */
     _copyOnlineLibraryLinks(items) {
-        const arr = (Array.isArray(items) ? items : [items]).filter(Boolean);
-        const urls = arr.map((it) => this._buildItemWebURL(it)).filter(Boolean);
+        const urls = this._wvOnlineLinks(items);
         if (!urls.length) return 0;
         try { Zotero.Utilities.Internal.copyTextToClipboard(urls.join("\n")); }
         catch (e) { Zotero.debug("[Weavero] _copyOnlineLibraryLinks err: " + e); return 0; }
         return urls.length;
+    },
+
+    /** The web-library URLs `_copyOnlineLibraryLinks` copies, one per line. */
+    _wvOnlineLinks(items): string[] {
+        const arr = (Array.isArray(items) ? items : [items]).filter(Boolean);
+        return arr.map((it) => this._buildItemWebURL(it)).filter(Boolean);
     },
 
     /** Read an item's citation key — the NATIVE Zotero `citationKey` field
@@ -1602,12 +1808,17 @@ export const urlMethods = {
     /** Copy the citation key(s) for `items`, one per line, skipping items with
      *  no key. Returns the number copied. */
     _copyCitationKeys(items) {
-        const arr = (Array.isArray(items) ? items : [items]).filter(Boolean);
-        const keys = arr.map((it) => this._itemCitationKey(it)).filter(Boolean);
+        const keys = this._wvCitationKeys(items);
         if (!keys.length) return 0;
         try { Zotero.Utilities.Internal.copyTextToClipboard(keys.join("\n")); }
         catch (e) { Zotero.debug("[Weavero] _copyCitationKeys err: " + e); return 0; }
         return keys.length;
+    },
+
+    /** The keys `_copyCitationKeys` copies, one per line. */
+    _wvCitationKeys(items): string[] {
+        const arr = (Array.isArray(items) ? items : [items]).filter(Boolean);
+        return arr.map((it) => this._itemCitationKey(it)).filter(Boolean);
     },
 
     /** Launch a URL the way Zotero would — with a fast no-prompt path
@@ -1718,12 +1929,10 @@ export const urlMethods = {
     // ─────────────────────────────────────────────────────────────────────────
 
     /** Whether file:// links to another computer may open: the setting, under
-     *  the switches the file scheme itself needs (Links and Relations, App links,
-     *  file://). */
+     *  the switches the file scheme itself needs (App links, file://). */
     _wvRemoteFileLinksOn(): boolean {
         try {
             if (!Zotero.Prefs.get("weavero.remoteFileLinks")) return false;
-            if (!(this as any)._getEnableLinksAndRelations()) return false;
             return this._wvAppSchemeEnabled("file");
         } catch (e) { return false; }
     },
@@ -1875,11 +2084,10 @@ export const urlMethods = {
         } catch (e) { return null; }
     },
 
-    /** Whether a local file link may open at all: Links and Relations, App
-     *  links and the file scheme -- what makes it a link in the first place. */
+    /** Whether a local file link may open at all: App links and the file
+     *  scheme -- what makes it a link in the first place. */
     _wvLocalFileLinksOn(): boolean {
         try {
-            if (!(this as any)._getEnableLinksAndRelations()) return false;
             return this._wvAppSchemeEnabled("file");
         } catch (e) { return false; }
     },

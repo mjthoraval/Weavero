@@ -708,8 +708,8 @@ describe("Weavero — clickable column counts open a popup of what was counted",
     it("a related or backlink row opens in a new window with Shift+click, in a background tab with a middle click, and the popup closes", async function () {
         const anchor = doc.documentElement;
         const calls = [];
-        wv._wvOpenTarget = async (w, target, where) => { calls.push(where + ":" + (target && target.item && target.item.id)); return true; };   // own properties over the shared methods
-        wv._wvBlOpenSource = (srcItem, src, opts) => { calls.push("bl:" + (srcItem && srcItem.id) + ":" + (opts && opts.where)); };
+        wv._wvOpenTarget = async (_w, target, where) => { calls.push(where + ":" + (target && target.item && target.item.id)); return true; };   // own properties over the shared methods
+        wv._wvBlOpenSource = (srcItem, _src, opts) => { calls.push("bl:" + (srcItem && srcItem.id) + ":" + (opts && opts.where)); };
         try {
             for (const ev of [new win.MouseEvent("click", { bubbles: true, shiftKey: true }), new win.MouseEvent("auxclick", { bubbles: true, button: 1 })]) {
                 closePanel();

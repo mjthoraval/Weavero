@@ -17,7 +17,8 @@ describe("Weavero — Extracted identical to Zotero's is shown as Zotero (outlin
     const ZO = "Zotero: Zotero’s own extracted outline, unchanged";
     const ZO_SAME = "Zotero: Zotero’s own extracted outline, unchanged — Weavero’s extraction is identical for this PDF";
     const HEAD_SWITCH = "The outline’s source (click to switch):";
-    const HEAD = "The outline’s source:";
+    const HEAD_MENU = "The outline’s source (click for its menu):";
+    const EXPORT = "Right-click to export a PDF with this outline.";   // issue #71
 
     const stub = (map) => { for (const k of Object.keys(map)) { if (!(k in saved)) saved[k] = Object.prototype.hasOwnProperty.call(wv, k) ? { v: wv[k] } : null; wv[k] = map[k]; } };
     const unstub = () => { for (const k of Object.keys(saved)) { if (saved[k] === null) delete wv[k]; else wv[k] = saved[k].v; delete saved[k]; } };
@@ -59,7 +60,7 @@ describe("Weavero — Extracted identical to Zotero's is shown as Zotero (outlin
         stub({ _wvReaderAtt: () => null, _wvReaderReachableDocs: () => ({ docs: [], wins: [] }) });
         try {
             wv._wvOutlineShowSourceMenu(reader, d, a, sources, current);
-            const rows = [...d.querySelectorAll(".wv-ctx-item")].map(r => r.getAttribute("title"));
+            const rows = [...d.querySelectorAll(".wv-ctx-item[title]")].map(r => r.getAttribute("title"));   // the sources; Export PDF… has none
             wv._wvCloseReaderBmContextMenu(d);
             return rows;
         }
@@ -86,8 +87,8 @@ describe("Weavero — Extracted identical to Zotero's is shown as Zotero (outlin
         const c = chipOf(reader);
         assert.equal(c.label, "Zotero");
         assert.isTrue(c.chip.classList.contains("wv-outline-src-zotero"), "the grey dot's class");
-        assert.isFalse(c.chip.classList.contains("wv-outline-src-switchable"), "one source: no switch");
-        assert.deepEqual(c.lines, [HEAD, "✓ " + ZO_SAME]);
+        assert.isTrue(c.chip.classList.contains("wv-outline-src-switchable"), "one source: a list, for the export (issue #71)");
+        assert.deepEqual(c.lines, [HEAD_MENU, "✓ " + ZO_SAME, EXPORT]);
     });
 
     it("one changed title: Extracted (amber), Zotero's one click away, as before", async function () {
@@ -100,7 +101,7 @@ describe("Weavero — Extracted identical to Zotero's is shown as Zotero (outlin
         const c = chipOf(reader);
         assert.equal(c.label, "Extracted");
         assert.isTrue(c.chip.classList.contains("wv-outline-src-extracted"));
-        assert.deepEqual(c.lines, [HEAD_SWITCH, "✓ " + EX, ZO]);
+        assert.deepEqual(c.lines, [HEAD_SWITCH, "✓ " + EX, ZO, EXPORT]);
         assert.deepEqual(menuTitles(reader, ["extracted", "zotero"], "extracted"), [EX, ZO]);
     });
 

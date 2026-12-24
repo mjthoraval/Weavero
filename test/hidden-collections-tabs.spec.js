@@ -13,6 +13,8 @@
 
 describe("Weavero — hidden collections in every library tab (Zotero 11)", () => {
     let wv, lib, H, K;
+    /** @type {{ w: any, id: string | null }[]} */
+    let shown = [];
     const LIB = () => Zotero.Libraries.userLibraryID;
 
     before(async function () {
@@ -22,7 +24,17 @@ describe("Weavero — hidden collections in every library tab (Zotero 11)", () =
         if (!wv || !lib) wvT.absent("!wv");
         if (typeof wv._wvHidApply !== "function") wvT.absent("wv._wvHidApply");
         if (!wvT.nativeWindows() || !lib.wvLibraryViewHooks()) this.skip(); // version: library tabs and onLibraryViewLoad are 11.0-beta.7's
-        const mk = async (name) => { const c = new Zotero.Collection(); c.name = name; await c.saveTx(); return c; };
+        // The run's main windows are left on what they showed (after()). Without skipSelect the
+        // ACTIVE main window selected the new collection (collectionTree.js: only the active
+        // window selects a new row), and erasing it made Zotero re-select by row INDEX -- the
+        // main window ended on "Duplicate Items", 0 rows, and the windows native-library-tabs
+        // opens next showed it too: 3 reds there after any spec that made the main window active
+        // (backlinks, bm-layout-tree; bisect d6bi*, 2026-12-11).
+        shown = Zotero.getMainWindows().map((/** @type {any} */ w) => {
+            try { const r = w.ZoteroPane.collectionsView.selectedTreeRow; return { w, id: r ? r.id : null }; }
+            catch (e) { return { w, id: null }; }
+        });
+        const mk = async (name) => { const c = new Zotero.Collection(); c.name = name; await c.saveTx({ skipSelect: true }); return c; };
         H = await mk("wv-hidtab-H");
         K = await mk("wv-hidtab-K");
     });
@@ -30,6 +42,15 @@ describe("Weavero — hidden collections in every library tab (Zotero 11)", () =
     after(async function () {
         this.timeout(20000);
         for (const o of [H, K]) { try { if (o) await o.eraseTx(); } catch (e) {} }
+        // Each main window back on the row it showed before (My Library when that row is gone).
+        for (const { w, id } of shown) {
+            if (!w || w.closed) continue;
+            try {
+                const cv = w.ZoteroPane.collectionsView;
+                if (id && cv.getRowIndexByID(id) !== false) await cv.selectByID(id);
+                else await cv.selectLibrary(LIB());
+            } catch (e) {}
+        }
     });
 
     async function closeWin(w) {

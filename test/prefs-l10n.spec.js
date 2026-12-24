@@ -67,11 +67,16 @@ describe("Weavero — Settings pane strings come from weavero.ftl", () => {
     it("every control and heading of the pane is localized", () => {
         parse();
         const bare = [];
+        // A service of Data Sources (netset141) is a name, the same in every language, written by the script from
+        // lib/net-sources.ts: its button, the tick that button names, and the head and text of its popup.
+        const service = (el) => !!el && el.localName === "button" && el.classList.contains("wv-src-name") && !!el.getAttribute("data-wv-src");
+        const ofService = (el) => service(el) || service(ms.querySelector("#" + (el.getAttribute("aria-labelledby") || "none")))
+            || ["wv-src-pop-name", "wv-src-pop-about"].includes(el.id);
         for (const el of ms.querySelectorAll("checkbox, radio, menuitem")) {
-            if (!el.hasAttribute("data-l10n-id")) bare.push(el.localName + " " + (el.getAttribute("preference") || el.getAttribute("value") || ""));
+            if (!el.hasAttribute("data-l10n-id") && !ofService(el)) bare.push(el.localName + " " + (el.getAttribute("preference") || el.getAttribute("value") || ""));
         }
         for (const el of ms.querySelectorAll("h2, h3, p, summary, button")) {
-            if (!el.hasAttribute("data-l10n-id") && !el.querySelector("[data-l10n-id]")) bare.push(el.localName + " " + el.textContent.trim().slice(0, 40));
+            if (!el.hasAttribute("data-l10n-id") && !el.querySelector("[data-l10n-id]") && !ofService(el)) bare.push(el.localName + " " + el.textContent.trim().slice(0, 40));
         }
         assert.isAbove(paneIds().length, 200, "the pane's strings carry l10n ids");
         assert.deepEqual(bare, []);

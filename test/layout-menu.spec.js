@@ -70,7 +70,21 @@ describe("Weavero — View → Layout follows the tab (zotero#2814)", function (
         await sleep(300);
         await wvT.erase(att);
         for (const k of PREFS) Zotero.Prefs.set("weavero." + k, saved[k] === undefined ? !OFF.has(k) : !!saved[k]);
-        try { wv._wvWireLayoutMenu(win); } catch (e) {}
+        // The window goes back to the wiring table, never left wired by hand: the direct
+        // _wvWireLayoutMenu calls above build the View > Layout items outside the table, so
+        // no owner record (lib/wire-owner.ts) names their listeners, and the table's records
+        // still name the items the last test removed. window-unwire.spec.js, later in the
+        // same run, then read the entry's round trip as "+4 listeners" (gate dev31g,
+        // 2026-12-20: red on Zotero 11 and 10 whenever the two specs shared a part).
+        // Unwired and wired again through the table, as an open window has it; the
+        // direct call stays the fallback for a build without the table's entry points.
+        try {
+            if (typeof wv._wvUnwireMainEntry === "function" && typeof wv._wvWireMainEntry === "function") {
+                wv._wvUnwireMainEntry(win, "layout-menu");
+                if (typeof wv._wvGateOpen !== "function" || wv._wvGateOpen("layout-menu")) wv._wvWireMainEntry(win, "layout-menu");
+            }
+            else wv._wvWireLayoutMenu(win);
+        } catch (e) {}
     });
 
     it("library tab: Zotero's three items, none of ours", async function () {
@@ -295,5 +309,21 @@ describe("Weavero — View → Layout follows the tab (zotero#2814)", function (
         wv._wvWireLayoutMenu(win);
         assert.lengthOf(ours(), 4, "four, once");
         assert.lengthOf(Zotero.Weavero.lib.wvListenKeys(popup).filter(k => k.key.startsWith("layoutMenu:")), 2, "popupshowing + popuphidden, once");
+    });
+
+    // The hand-back the after hook makes (gate dev31g, 2026-12-20): wired by hand above, the
+    // items' listeners had no owner record, and window-unwire.spec.js's round trip later in the
+    // run counted them as added. Through the table, every item's listener is the entry's own.
+    it("handed back to the wiring table, the entry's records name each of its items", function () {
+        for (const m of ["_wvUnwireMainEntry", "_wvWireMainEntry", "_wvMainWireOwned"]) {
+            if (typeof wv[m] !== "function") this.skip();
+        }
+        wv._wvUnwireMainEntry(win, "layout-menu");
+        assert.lengthOf(ours(), 0, "the table's undo removes our items");
+        wv._wvWireMainEntry(win, "layout-menu");
+        const owned = new Set(wv._wvMainWireOwned(win, "layout-menu").filter(r => r.kind === "listen").map(r => r.target));
+        assert.lengthOf(ours(), 4, "four, once");
+        assert.deepEqual(ours().filter(it => !owned.has(it)).map(it => it.id), [], "every item's command listener recorded as the entry's");
+        assert.isTrue(owned.has(popup), "and the popup's");
     });
 });

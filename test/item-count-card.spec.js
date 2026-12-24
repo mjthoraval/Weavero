@@ -77,12 +77,19 @@ describe("Weavero — the detailed item count follows its option", function () {
         });
     });
 
-    it("the Sort and Filters master too: off, the card goes; on, it comes back", async function () {
+    // The G5 Settings (2026-12-09): the card answers to its own switch alone; the
+    // Sort and Filters section switch is no longer read (the migration writes
+    // itemCountBreakdown off where that section was off: settings-g5-migrate.spec.js).
+    it("the old Sort and Filters switch no longer takes it: off, the card stays; its own switch still does", async function () {
         await wvT.withPref(PREF, true, async () => {
             await wvT.withPref(MASTER, true, async () => {
                 await nothingSelected();
-                assert.isTrue(await flip(MASTER, false, "message", false), "master off: the card is gone");
-                assert.isTrue(await flip(MASTER, true, "message", true), "master on: the card is back");
+                Zotero.Prefs.set(MASTER, false);
+                await wvT.sleep(500); // fixed-wait: a removal that must NOT come; the redraw runs within a tick
+                assert.isOk(card("message"), "the old section switch off: the card stays");
+                assert.isTrue(wv._wvCountBreakdownEnabled(), "the old section switch off: still enabled");
+                assert.isTrue(await flip(PREF, false, "message", false), "its own switch off: the card is gone");
+                assert.isTrue(await flip(PREF, true, "message", true), "its own switch on: the card is back");
             });
         });
     });

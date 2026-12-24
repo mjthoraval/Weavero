@@ -1237,7 +1237,6 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         const rw = await wvT.waitFor(() => rwins().find((w) => !before.has(w)) || null, 20000, 100);
         assert.isOk(rw, "a reader window opened");
         const rframes = (n) => new Promise((res) => { let i = 0; const f = () => (++i >= n ? res(null) : rw.requestAnimationFrame(f)); rw.requestAnimationFrame(f); });
-        const rclick = (el) => el.dispatchEvent(new rw.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
         try {
             const rdoc = rw.document;
             const det = await wvT.waitFor(() => {

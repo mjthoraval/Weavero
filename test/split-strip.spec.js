@@ -228,7 +228,7 @@ describe("Weavero — split view in the tab strip", function () {
     const menuCommand = (label) => async (items) => {
         const mi = items.find(x => x.getAttribute("label") === label);
         assert.ok(mi, "the entry " + label + ": " + items.map(x => x.getAttribute("label")).join(" | "));
-        mi.dispatchEvent(new win.Event("command"));
+        await wvT.chooseEntry(mi);
     };
 
     it("16. MJT's case: a pinned My Library selected and a note after the pins split into [My Library | note], whichever tab the split is made from; it lands just before the note, nothing else moves; the active tab stays active", async function () {

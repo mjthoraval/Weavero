@@ -91,7 +91,7 @@ describe("Weavero — backups across a real plugin start", function () {
             await sleep(100);
         }
         assert.strictEqual(onDisk.readerBookmarks["1:WVTESTBK"].local[0].type, "page", "the new version migrated the store at its start");
-        const up = (await p._wvBkList()).filter((e) => e.reason === "update");
+        const up = (await p._wvBkList()).filter((e) => /^(update|before-\d+-\d+)$/.test(e.reason));
         assert.strictEqual(up.length, 1, "one update backup");
         assert.deepInclude(up[0], { valid: true, fromVersion: "0.0.0-wvtest", toVersion: p._version });
         const copy = JSON.parse(await IOUtils.readUTF8(PathUtils.join(up[0].dir, "data", "bookmarks.json")));

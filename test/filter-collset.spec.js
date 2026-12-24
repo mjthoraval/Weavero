@@ -108,7 +108,6 @@ describe("Weavero — intersection of the selected collections", () => {
 
     it("counts the intersection before any click, next to the button", () => {
         Zotero.Prefs.set("recursiveCollections", false);
-        wv._wvCollSetCountMemo = null;
         assert.deepEqual(wv._wvCollSetCounts([A.id, B.id]), { all: 1, union: 3 }, "iAB in both; iA, iB1 in A only");
         Zotero.Prefs.set("recursiveCollections", true);
         assert.deepEqual(wv._wvCollSetCounts([A.id, B.id]), { all: 2, union: 3 }, "iB1 counts for B via B1");

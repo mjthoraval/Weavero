@@ -42,6 +42,7 @@ import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvMainWins, wvLibraryViews } from "../lib/windows";
 import { wvStorePath, wvStoreRead } from "../lib/store";
 import { WvUnsaved, wvStoreSave, wvUnsavedText } from "../lib/unsaved";
+import { wvNoticeClose } from "../lib/notice";
 import { wvStr } from "../lib/l10n";
 import { wvMenuItem } from "../lib/menu";
 import { wvWireOwnerRun } from "../lib/wire-owner";
@@ -203,6 +204,34 @@ export function wvNdLibraryIDOf(lk: string): number {
     return 0;
 }
 
+/** A lookup of a library's stored keys, each key looked up once: the live item's id, null
+ *  (in the trash) or "wait" (no such item here). */
+function wvNdKeyResolver(libraryID: number): (key: string, depth: number) => Promise<number | null | "wait"> {
+    const cache = new Map<string, number | null | "wait">();
+    let libURI = "";
+    try { libURI = Zotero.URI.getLibraryURI(libraryID); } catch (e) {}
+    const resolveKey = async (key: string, depth: number): Promise<number | null | "wait"> => {
+        if (cache.has(key)) return cache.get(key)!;
+        let res: number | null | "wait" = "wait";
+        let id: number | false = false;
+        try { id = Zotero.Items.getIDFromLibraryAndKey(libraryID, key); } catch (e) {}
+        let item: WvNdItem | false = false;
+        if (id) { try { item = await Zotero.Items.getAsync(id); } catch (e) {} }
+        if (item && !item.deleted) res = item.id;
+        else if (libURI && depth < 8) {
+            // Merged away: the master's dc:replaces names this key's URI.
+            let masters: WvNdItem[] = [];
+            try { masters = await Zotero.Relations.getByPredicateAndObject("item", Zotero.Relations.replacedItemPredicate, libURI + "/items/" + key); } catch (e) {}
+            const m = masters.find((x) => x && x.libraryID === libraryID);
+            if (m) res = m.deleted ? await resolveKey(m.key, depth + 1) : m.id;
+            else res = item ? null : "wait";   // in the trash: skipped; absent: waits
+        }
+        cache.set(key, res);
+        return res;
+    };
+    return resolveKey;
+}
+
 function setsOf(forest: WvNdForest): number[][] {
     const byRoot = new Map<number, number[]>();
     for (const o of forest.findAll(false) as WvNdForestObj[]) {
@@ -334,7 +363,7 @@ class _NonDupMixin {
     async _wvNdSave(this: WvNdHost): Promise<WvUnsaved> {
         if (!STORE) return "";
         const why = await wvStoreSave(wvStorePath(FILE), STORE, READ_ONLY);
-        if (!why && UNSAVED_BOX) { try { UNSAVED_BOX.remove(); } catch (e) {} UNSAVED_BOX = null; }
+        if (!why && UNSAVED_BOX) { try { wvNoticeClose(UNSAVED_BOX); } catch (e) {} UNSAVED_BOX = null; }
         return why;
     }
 
@@ -358,29 +387,8 @@ class _NonDupMixin {
 
     /** The stored pairs of a library as live item ids (plan section 5). */
     async _wvNdResolve(this: WvNdHost, libraryID: number, pairs: readonly WvNdPair[]): Promise<WvNdResolved> {
-        const cache = new Map<string, number | null | "wait">();
         const out: WvNdResolved = { pairs: [], waiting: 0, void: 0 };
-        let libURI = "";
-        try { libURI = Zotero.URI.getLibraryURI(libraryID); } catch (e) {}
-        const resolveKey = async (key: string, depth: number): Promise<number | null | "wait"> => {
-            if (cache.has(key)) return cache.get(key)!;
-            let res: number | null | "wait" = "wait";
-            let id: number | false = false;
-            try { id = Zotero.Items.getIDFromLibraryAndKey(libraryID, key); } catch (e) {}
-            let item: WvNdItem | false = false;
-            if (id) { try { item = await Zotero.Items.getAsync(id); } catch (e) {} }
-            if (item && !item.deleted) res = item.id;
-            else if (libURI && depth < 8) {
-                // Merged away: the master's dc:replaces names this key's URI.
-                let masters: WvNdItem[] = [];
-                try { masters = await Zotero.Relations.getByPredicateAndObject("item", Zotero.Relations.replacedItemPredicate, libURI + "/items/" + key); } catch (e) {}
-                const m = masters.find((x) => x && x.libraryID === libraryID);
-                if (m) res = m.deleted ? await resolveKey(m.key, depth + 1) : m.id;
-                else res = item ? null : "wait";   // in the trash: skipped; absent: waits
-            }
-            cache.set(key, res);
-            return res;
-        };
+        const resolveKey = wvNdKeyResolver(libraryID);
         const seen = new Set<string>();
         for (const p of pairs) {
             const x = await resolveKey(p.a, 0), y = await resolveKey(p.b, 0);
@@ -654,9 +662,12 @@ class _NonDupMixin {
         if (!lib) return 0;
         const ids = new Set(regs.map((it) => it.id));
         const gone: Array<[string, string]> = [];
+        // One lookup per item: one per pair took two database queries for each side of every
+        // stored pair whose item is not here (finding 8, 2026-12-23).
+        const idOf = wvNdKeyResolver(libraryID);
         for (const p of lib.pairs) {
-            const r = await this._wvNdResolve(libraryID, [p]);
-            if (r.pairs.length && ids.has(r.pairs[0][0]) && ids.has(r.pairs[0][1])) gone.push([p.a, p.b]);
+            const x = await idOf(p.a, 0), y = await idOf(p.b, 0);
+            if (typeof x === "number" && typeof y === "number" && x !== y && ids.has(x) && ids.has(y)) gone.push([p.a, p.b]);
         }
         if (!gone.length) return 0;
         wvNdRemovePairs(store, lk, gone);

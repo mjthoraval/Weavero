@@ -127,7 +127,7 @@ describe("Weavero — clearing a filter that opened thousands of parents collaps
         bind();
         try { iv.collapseAllRows(); } catch (e) {}
         await sleep(300);
-        const parents = made.filter((id, i) => i % 2 === 0).slice(0, K);
+        const parents = made.filter((_id, i) => i % 2 === 0).slice(0, K);
         const idx = parents.map(id => rp._rowMap[id]).filter(i => typeof i === "number");
         assert.strictEqual(idx.length, K, "the parents are rows");
         rp.expandRows(idx);

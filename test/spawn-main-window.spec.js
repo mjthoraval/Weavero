@@ -119,7 +119,7 @@ describe("Weavero — new main window: one spawn sequence", () => {
         assert.deepEqual(wv._wvNewWindowTabState([]), [{ type: "library", title: "My Library", data: { icon: "library" }, selected: false }]);
         const calls = [];
         const saved = { c: wv._tabGroupCreate, n: wv._wvTabGroupNextColor, a: wv._wvTabGroupAddTab };
-        wv._tabGroupCreate = () => ({ id: "gNew" }); wv._wvTabGroupNextColor = () => "blue"; wv._wvTabGroupAddTab = (w, id, g) => calls.push(id + ":" + g);
+        wv._tabGroupCreate = () => ({ id: "gNew" }); wv._wvTabGroupNextColor = () => "blue"; wv._wvTabGroupAddTab = (_w, id, g) => calls.push(id + ":" + g);
         try {
             const fake = { Zotero_Tabs: { _tabs: [{ id: "zotero-pane" }, { id: "t1", data: { itemID: 5 } }, { id: "t2", data: { itemID: 6 } }, { id: "t3", data: { itemID: 7 } }] } };
             wv._wvGroupItemTabsIn(fake, [5, 7]);

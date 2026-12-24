@@ -11,6 +11,26 @@ const A = 1, B = 2, C = 3, D = 4;
 const marks = (...ps: Array<[number, number]>) => new Set(ps.map(([x, y]) => wvNdIdPair(x, y)));
 
 describe("lib/nondup — pairs and the store", () => {
+    // Review r3 (2026-12-23), finding 8: each pair added was compared with every stored one
+    // (5,050 pairs: about 1.4 s, the interface frozen; 20,100: about 20 s). FAILS before the fix.
+    it("200 items marked at once, and that store read at start, stay quick; a pair added twice still counts once", function () {
+        this.timeout(120000);
+        const keys = Array.from({ length: 201 }, (_, i) => "K" + String(i).padStart(7, "0"));
+        const s = wvNdEmptyStore();
+        const t0 = performance.now();
+        expect(wvNdMark(s, "u", keys, "2026-01-02")).to.have.length(20100);
+        const back = wvNdParseStore(JSON.parse(JSON.stringify(s)))!;
+        expect(performance.now() - t0).to.be.below(3000);
+        expect(wvNdCount(back)).to.equal(20100);
+        expect(wvNdMark(back, "u", keys, "2026-01-01")).to.have.length(0);
+        expect(back.libraries.u.pairs[0].t).to.equal("2026-01-01", "the earlier date is kept");
+        // After a removal, and after a change of the list by hand, a pair is found all the same.
+        wvNdUnmark(back, "u", [keys[0], keys[1]]);
+        expect(wvNdMark(back, "u", [keys[0], keys[1]], "2026-01-03")).to.have.length(1);
+        back.libraries.u.pairs.push({ a: "ZZZZ1111", b: "ZZZZ2222" });
+        expect(wvNdMark(back, "u", ["ZZZZ1111", "ZZZZ2222"], "2026-01-03")).to.have.length(0);
+    });
+
     it("a pair is sorted; same key twice or a bad key is no pair", () => {
         expect(wvNdPair("ZZZZ2222", "AAAA1111")).to.deep.equal({ a: "AAAA1111", b: "ZZZZ2222" });
         expect(wvNdPair("AAAA1111", "AAAA1111")).to.equal(null);

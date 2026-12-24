@@ -127,7 +127,7 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
         for (const m of PROMPTS) {
             promptsHad.push([m, Object.prototype.hasOwnProperty.call(wv, m), wv[m]]);
             wv[m] = m === "_bmPromptName"
-                ? (w, title, initial) => { prompted.push({ m, title, initial }); return promptAnswer; }
+                ? (_w, title, initial) => { prompted.push({ m, title, initial }); return promptAnswer; }
                 : async () => { prompted.push({ m }); };
         }
     });
@@ -663,6 +663,18 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
         const pop = await wvT.waitFor(() => doc.getElementById("wv-bookmarks-chip-popup"), 4000, 50);
         assert.ok(pop, "the chip popup");
         assert.equal(pop.getAttribute("data-wv-surface"), "pane", "the pane's");
+        // Beside the pane, level with the funnel, as the collections funnel's panel (MJT 2026-12-16 22:04,
+        // "so that it does not overlap with the pane itself"; coll-funnel.spec.js): the test after this one.
+        await wvT.waitFor(() => pop.state === "open", 4000, 50);
+        {
+            const part = (pop.shadowRoot && pop.shadowRoot.querySelector("[part~='content']")) || pop;
+            const pr = part.getBoundingClientRect(), fr = funnel().getBoundingClientRect();
+            const at = "popup " + [pr.left, pr.top, pr.right, pr.bottom].map(v => v.toFixed(1)) + " funnel " + [fr.left, fr.top, fr.right, fr.bottom].map(v => v.toFixed(1));
+            try { Zotero.debug("[wv-test] bm-pane chip popup placement: " + at); } catch (e) {}
+            try { if (typeof globalThis.debug === "function") globalThis.debug("[wv-test] bm-pane chip popup placement: " + at); } catch (e) {}
+            assert.isAtLeast(pr.left, doc.getElementById("zotero-collections-pane").getBoundingClientRect().right, "none of it over the pane: " + at);
+            assert.isAtMost(Math.abs(pr.top - fr.top), 1.5, "its top on the funnel's top: " + at);
+        }
         assert.isTrue(funnel().classList.contains("wv-active"), "the funnel marked");
         // A chip no bookmark carries: nothing left.
         wv._bmChipBagOf(wv._wvBmpFs(win)).tags.add("wvbmp-no-such-tag");
@@ -715,6 +727,76 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
         if (!doc.getElementById("wv-bookmarks-popup")) wv._openBookmarksPopup(tb);
         await settle(() => { const p = doc.getElementById("wv-bookmarks-popup"); return p && p.state === "open" && dropdownInner() && magnifier(dropdownInner()); }, "the dropdown open, its tools drawn");
     };
+
+    // MJT 2026-12-16 22:04, "I actually like the reader format, on the right ... so that it does not overlap
+    // with the pane itself". FAILS on 1.4.0-dev.23: on the funnel's end edge, over the pane's last px, and
+    // never under the funnel. The dropdown's own popup stays beside the dropdown.
+    it("the chip popup opens beside the pane: none of it over the pane, 6 px past its edge, its top on the funnel's; mirrored right to left; under the funnel without room; the dropdown's beside the dropdown", async function () {
+        const R = (r) => [r.left, r.top, r.right, r.bottom].map(v => +v.toFixed(1));
+        const real = (el) => R(win.Element.prototype.getBoundingClientRect.call(el));
+        const root = doc.documentElement, paneEl = doc.getElementById("zotero-collections-pane");
+        assert.ok(paneEl && paneEl.contains(funnelBtn()), "fixture: the funnel is in the collections pane's column");
+        /** Open with a click on `fun`, or from the keyboard; measured on the visible part; closed again. */
+        const placed = async (fun, kind, label, beside) => {
+            click(fun);
+            const pop = await wvT.waitFor(() => { const p = doc.getElementById("wv-bookmarks-chip-popup"); return p && p.state === "open" ? p : null; }, 4000, 50);
+            assert.ok(pop, label + ": the chip popup open");
+            assert.equal(pop.getAttribute("data-wv-surface"), kind, label + ": its surface");
+            const part = (pop.shadowRoot && pop.shadowRoot.querySelector("[part~='content']")) || pop;
+            const g = { label, part: real(part), fun: real(fun), side: real(beside), inner: win.innerWidth,
+                winX: win.mozInnerScreenX - win.screen.left, dir: win.getComputedStyle(fun).direction };
+            const line = "[wv-test] bm chip popup placement: " + JSON.stringify(g);
+            try { Zotero.debug(line); } catch (e) {}
+            try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (e) {}
+            wv._bmCloseLibChipPopup(win);
+            return g;
+        };
+        const besidePane = (g) => {
+            const j = JSON.stringify(g);
+            const over = Math.max(0, Math.min(g.part[2], g.side[2]) - Math.max(g.part[0], g.side[0]));
+            assert.strictEqual(over, 0, "nothing of it over the pane: " + j);
+            assert.approximately(g.dir === "rtl" ? g.side[0] - g.part[2] : g.part[0] - g.side[2], 6, 1, "6 px between the pane and the popup: " + j);
+            assert.approximately(g.part[1], g.fun[1], 1.5, "its top on the funnel's top: " + j);
+        };
+        toolsReset();
+        try {
+            besidePane(await placed(funnelBtn(), "pane", "pane", paneEl));
+
+            // No room: the pane reports an end edge 100 px from the window's end (as coll-funnel.spec.js's case).
+            const pr = paneEl.getBoundingClientRect();
+            paneEl.getBoundingClientRect = () => new win.DOMRect(pr.left, pr.top, win.innerWidth - 100 - pr.left, pr.height);
+            let g;
+            try { g = await placed(funnelBtn(), "pane", "pane, no room", paneEl); } finally { delete paneEl.getBoundingClientRect; }
+            assert.approximately(g.part[1], g.fun[3], 1.5, "no room: its top on the funnel's bottom: " + JSON.stringify(g));
+            // End-aligned, or slid back onto the screen by Gecko when the funnel is too near its start.
+            if (g.fun[2] + g.winX >= g.part[2] - g.part[0]) assert.approximately(g.part[2], g.fun[2], 1.5, "no room: its end edge on the funnel's: " + JSON.stringify(g));
+            else assert.isAtMost(Math.abs(g.part[0] + g.winX), 8, "no room: slid to the screen's start: " + JSON.stringify(g));
+
+            root.style.direction = "rtl";
+            await frame();
+            g = await placed(funnelBtn(), "pane", "pane, right to left", paneEl);
+            assert.strictEqual(g.dir, "rtl", "fixture: laid out right to left: " + JSON.stringify(g));
+            besidePane(g);
+            root.style.removeProperty("direction");
+            await frame();
+
+            // The dropdown: beside its whole panel, level with its funnel (unchanged).
+            await openDropdown();
+            click(magnifier(dropdownInner()));
+            await settle(() => dropdownInner().querySelector(".wv-bm-search-input") && funnelBtn(dropdownInner()), "the dropdown's search row, its funnel");
+            await frame();
+            g = await placed(funnelBtn(dropdownInner()), "popup", "dropdown", dropdownInner());
+            assert.isAtLeast(g.part[0], g.side[2] - 1, "the dropdown's: none of it over the list: " + JSON.stringify(g));
+            assert.approximately(g.part[1], g.fun[1], 8, "the dropdown's: level with its funnel: " + JSON.stringify(g));
+        }
+        finally {
+            root.style.removeProperty("direction");
+            try { delete paneEl.getBoundingClientRect; } catch (e) {}
+            try { wv._bmCloseLibChipPopup(win); } catch (e) {}
+            hideDropdown();
+            toolsReset();
+        }
+    });
 
     it("tool icons at native size: Zotero's 20-px magnifier at 20 px, the funnel at 16 px with an 8-px arrow in a 28-px box, the dot on the icon's corner", async function () {
         // macOS only: skipped in 1.3.0, entry M6 of the maintainer's macOS list for 1.3.1 (the funnel's box 28x25 on

@@ -73,14 +73,14 @@ describe("Weavero — tab-group operations: one implementation per pair over the
             _wvTabGroupApplyEverywhere: () => calls.push("apply"),
             _wvTabGroupHomeWin: () => null,
             _pinnedTabsHas: () => false,
-            _wvShowTabGroupEditor: (w, gid, chip) => calls.push("editor:" + gid + ":" + chip.id),
+            _wvShowTabGroupEditor: (_w, gid, chip) => calls.push("editor:" + gid + ":" + chip.id),
             _wvWTRenderStrip: () => calls.push("render"),
             _wvWTPersistSaveDebounced: () => calls.push("persist"),
             _wvWTMultiSelClear: () => calls.push("clearSel"),
-            _wvWTCloseTab: (w, id) => calls.push("closeDeck:" + id),
-            _wvTabGroupDeckPlaceNearGroup: (w, itemID, gid) => calls.push("placeDeck:" + gid),
-            _wvTabGroupSendTabToWin: (w, id, home, gid) => calls.push("send:" + id + ":" + gid),
-            _wvTabGroupSendDeckTabToWin: (w, tab, home, gid) => calls.push("sendDeck:" + tab.id + ":" + gid),
+            _wvWTCloseTab: (_w, id) => calls.push("closeDeck:" + id),
+            _wvTabGroupDeckPlaceNearGroup: (_w, _itemID, gid) => calls.push("placeDeck:" + gid),
+            _wvTabGroupSendTabToWin: (_w, id, _home, gid) => calls.push("send:" + id + ":" + gid),
+            _wvTabGroupSendDeckTabToWin: (_w, tab, _home, gid) => calls.push("sendDeck:" + tab.id + ":" + gid),
         };
         return { stubs, calls, groups: () => groups };
     }

@@ -68,7 +68,9 @@ import { wvStr } from "../lib/l10n";
 import { wvStoreRead, wvStoreWrite, wvStorePath, wvStoreDir, wvStoreChain, wvStoreSettled, wvStoreGate } from "../lib/store";
 import { wvBkClassify, wvBkSkipDir } from "../lib/backup";
 import { WV_DL_DIR } from "./doc-layer";
+import { WV_RO_DIR } from "./refs-online";
 import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
+import { wvViewerBrowserAway } from "../lib/windows";
 import { wvPrErrText } from "../lib/prefs-reset";
 import {
     WvSbCand, WvSbEstimate, WvSbTally, WvSbWhy, wvSbQueue, wvSbMemoKey, wvSbMemoPrune, wvSbEstimate, wvSbEta, wvSbPages,
@@ -124,7 +126,9 @@ const SB_TMP = ".wv.tmp";
  *  the network), win-icons/ nor feeds/scores.json ("cache" too, not built from the
  *  library's documents). The document layer's folder (doc-layer.ts) is one: built
  *  from the packs alone, and orphaned by their removal anyway (its stamps). */
-const SB_CLEAN_STORES: ReadonlyArray<{ rel: string; dir: boolean; cb?: boolean }> = [{ rel: "cited-by", dir: true, cb: true }, { rel: SB_FILE, dir: false }, { rel: WV_DL_DIR, dir: true }];
+const SB_CLEAN_STORES: ReadonlyArray<{ rel: string; dir: boolean; cb?: boolean }> = [{ rel: "cited-by", dir: true, cb: true }, { rel: SB_FILE, dir: false }, { rel: WV_DL_DIR, dir: true },
+    // Reference lists got from Crossref, kept as Citing Papers' answers are under cited-by/ (refsonline141).
+    { rel: WV_RO_DIR, dir: true }];
 /** Files looked at or removed between two yields to the main thread. */
 const SB_CLEAN_BATCH = 64;
 /** A measure this fresh is the answer (Settings opened again: no new walk of every
@@ -141,6 +145,9 @@ const SB_CLEAN_REPORT_MS = 10 * 60000;
 const SB_STATS_FRESH_MS = 60000;
 /** The Details window lists at most this many PDFs per list, then "and N more". */
 const SB_DET_LIST_MAX = 200;
+/** The guide page whose `#dialog-*` sections hold the longer wording of the build and
+ *  removal questions (their "Learn more" button). */
+const WV_SB_GUIDE = "https://mjthoraval.github.io/Weavero/features/references";
 
 /** Settings' and the Details window's counts: the tally of every PDF, and what building
  *  the ones left would take. */
@@ -150,7 +157,7 @@ interface WvSbRow { key: string; id: string; args: Record<string, unknown> }
 /** An element of the Details window (lib/dom.ts wvHtmlEl's, or found by id). */
 type WvSbNode = ReturnType<typeof wvHtmlEl>;
 /** What the Details window reads of its document. */
-interface WvSbDoc { title: string; documentElement: WvSbNode; getElementById(id: string): WvSbNode }
+interface WvSbDoc { title: string; documentElement: WvSbNode; getElementById(id: string): WvSbNode; addEventListener(type: string, f: (e: Event) => void, capture: boolean): void }
 /** An event the Details window listens to. */
 interface WvSbEvent { target?: unknown; key?: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean; shiftKey?: boolean }
 /** What the Details window uses of a chrome window: its own (basicViewer) and the one
@@ -180,7 +187,7 @@ interface WvSbPack { id: number; lib: number; key: string; path: string }
  *  read it (the failure memo), "cancelled" left for later (Weavero's worker ended
  *  with it in hand), "error" built but not written (tried again at the next run),
  *  "timeout" not built within SB_TUNE.limit (skipped until its file changes). */
-type WvSbOutcome = boolean | "cancelled" | "error" | "timeout";
+type WvSbOutcome = boolean | "cancelled" | "error" | "timeout" | "gone";
 /** The settings the run follows, its masters included. */
 const SB_PREFS = [WV_SB_PREF, WV_SB_PAUSE_PREF, "enableReferences", "enableRelations", "enableLinksAndRelations"];
 
@@ -327,7 +334,7 @@ class _SdtBuildMixin {
     }
 
     /** The warning's title, text and button, from the costs `est`. */
-    _wvSbWarningText(est: WvSbEstimate): { title: string; body: string; ok: string } {
+    _wvSbWarningText(est: WvSbEstimate): { title: string; body: string; ok: string; guide: string } {
         const time = this._wvSbDurText(est.secLo, est.secHi);
         const disk = this._wvSbSizeText(est.diskLo, est.diskHi);
         const body = [
@@ -337,14 +344,22 @@ class _SdtBuildMixin {
             "• " + wvStr("weavero-sdt-build-warn-sync"),
             "• " + wvStr("weavero-sdt-build-warn-cache"),
         ].join("\n\n");
-        return { title: wvStr("weavero-sdt-build-warn-title"), body, ok: wvStr("weavero-sdt-build-warn-ok") };
+        return { title: wvStr("weavero-sdt-build-warn-title"), body, ok: wvStr("weavero-sdt-build-warn-ok"), guide: WV_SB_GUIDE + "#dialog-sdt-build" };
     }
 
-    /** The warning itself: Zotero's own confirm dialog, Cancel the default. */
-    async _wvSbPrompt(win: any, text: { title: string; body: string; ok: string }): Promise<boolean> {
+    /** The warning itself: Zotero's own confirm dialog, Cancel the default. With a
+     *  `guide`, a third button opens the longer explanation in the online guide (as
+     *  Zotero's data-directory prompts do) and answers Cancel. */
+    async _wvSbPrompt(win: any, text: { title: string; body: string; ok: string; guide?: string }): Promise<boolean> {
         const ps = Services.prompt;
-        const flags = ps.BUTTON_POS_0 * ps.BUTTON_TITLE_IS_STRING + ps.BUTTON_POS_1 * ps.BUTTON_TITLE_CANCEL + ps.BUTTON_POS_1_DEFAULT;
-        return ps.confirmEx(win || null, text.title, text.body, flags, text.ok, null, null, null, {}) === 0;
+        let flags = ps.BUTTON_POS_0 * ps.BUTTON_TITLE_IS_STRING + ps.BUTTON_POS_1 * ps.BUTTON_TITLE_CANCEL + ps.BUTTON_POS_1_DEFAULT;
+        if (text.guide) flags += ps.BUTTON_POS_2 * ps.BUTTON_TITLE_IS_STRING;
+        const i = ps.confirmEx(win || null, text.title, text.body, flags, text.ok, null, text.guide ? wvStr("weavero-dialog-learn-more") : null, null, {});
+        if (i === 2 && text.guide) {
+            try { Zotero.launchURL(text.guide); } catch (e) {}
+            return false;
+        }
+        return i === 0;
     }
 
     /** Settings' checkbox turned on: count this library, show the costs, and turn
@@ -442,13 +457,14 @@ class _SdtBuildMixin {
      *  anywhere, not only in Zotero: Gecko's nsIUserIdleService (on Windows
      *  GetLastInputInfo; the least of that and Gecko's own last input,
      *  widget/nsUserIdleService.cpp), the service Zotero's own full-text content
-     *  processor waits on (fulltext.js). Infinity where it cannot be told. */
+     *  processor waits on (fulltext.js). 0 where it cannot be told: a user who may be
+     *  there is not away. */
     _wvSbIdleMs(): number {
         try {
             const svc: any = Components.classes["@mozilla.org/widget/useridleservice;1"].getService(Components.interfaces.nsIUserIdleService);
             const v = Number(svc.idleTime);
-            return Number.isFinite(v) && v >= 0 ? v : Infinity;
-        } catch (e) { return Infinity; }
+            return Number.isFinite(v) && v >= 0 ? v : 0;
+        } catch (e) { return 0; }
     }
 
     /** Why the run waits now ("" = it may build the next PDF). */
@@ -592,6 +608,10 @@ class _SdtBuildMixin {
         if (!w) return null;
         let item: any = null;
         try { item = await Zotero.Items.getAsync(id); } catch (e) {}
+        // Pause, Stop or quit during that read: no job was registered yet, so the
+        // ended worker's empty answer read as "could not build" and a good PDF went
+        // into the failure memo (review 2026-12-23).
+        if (P._wvDestroyed || P._wvSbW !== w) return "cancelled";
         if (!item || typeof item.isAttachment !== "function" || !item.isAttachment()) return false;
         let path = "";
         try { path = PathUtils.join(Zotero.Attachments.getStorageDirectory(item).path, SB_CACHE); } catch (e) { return false; }
@@ -615,6 +635,16 @@ class _SdtBuildMixin {
             return "timeout";
         }
         if (!r || !r.buf || !(r.buf.byteLength > 0)) return false;
+        // Deleted for good meanwhile: Zotero removed its storage folder (item.js
+        // _eraseData), and the write below would make it again with the PDF's text in
+        // it, which Remove Built Data (it lists from the database) never finds
+        // (review 2026-12-23). The folder goes before the item does, inside the
+        // deletion's transaction: that one is waited for.
+        const gone = async (): Promise<boolean> => {
+            try { await Zotero.DB.waitForTransaction(); return !(await Zotero.Items.getAsync(id)); }
+            catch (e) { return false; }
+        };
+        if (await gone()) return "gone";
         try {
             // Zotero wrote it meanwhile (a reader opened that PDF): its file stays. A
             // write of both at once is harmless: the same PDF's pack, each through its
@@ -622,6 +652,12 @@ class _SdtBuildMixin {
             if (await IOUtils.exists(path)) return true;
             await IOUtils.makeDirectory(PathUtils.parent(path), { ignoreExisting: true, createAncestors: true });
             await IOUtils.write(path, new Uint8Array(r.buf), { tmpPath: path + SB_TMP });
+            // Deleted during the write: the pack goes, and its folder when empty.
+            if (await gone()) {
+                await IOUtils.remove(path, { ignoreAbsent: true });
+                try { await IOUtils.remove(PathUtils.parent(path) as string, { ignoreAbsent: true }); } catch (e) {}
+                return "gone";
+            }
             // The pack's bytes for its document layer, computed next (_wvSbRun).
             P._wvSbPackBytes = { id, buf: r.buf };
             return true;
@@ -756,6 +792,7 @@ class _SdtBuildMixin {
                         try { await this._wvDlAfterBuild(q.id, pb && pb.id === q.id ? pb.buf : null); } catch (e) {}
                         if (P._wvDestroyed) return;
                     }
+                    else if (ok === "gone") Zotero.debug("[Weavero] structure data: " + wvSbMemoKey(q) + " deleted while it was built: nothing kept");
                     else if (ok === "error") Zotero.debug("[Weavero] structure data: " + wvSbMemoKey(q) + " built but not written (tried again at the next run)");
                     else if (ok === "timeout") {
                         if (!kept()) return;
@@ -1001,7 +1038,7 @@ class _SdtBuildMixin {
                 "chrome,dialog=no,resizable,centerscreen,width=600,height=560", arg);
             if (!w) return null;
             P._wvSbDetWin = w;
-            // basicViewer's own load handler runs first; the unload hook goes in only
+            // Ours runs before basicViewer's own load handler; the unload hook goes in only
             // then (registered at once, it hears the initial about:blank's unload).
             w.addEventListener("load", () => {
                 try { this._wvSbDetailsBuild(w, from); } catch (e) { Zotero.debug("[Weavero] structure data: details build err: " + wvPrErrText(e)); }
@@ -1028,7 +1065,7 @@ class _SdtBuildMixin {
         try { doc.documentElement.removeAttribute("persist"); } catch (e) {}
         try { doc.documentElement.style.minWidth = "420px"; doc.documentElement.style.minHeight = "320px"; } catch (e) {}
         try { const tb = doc.getElementById("navigator-toolbox"); if (tb) tb.style.display = "none"; } catch (e) {}
-        try { const br = doc.getElementById("browser"); if (br) br.remove(); } catch (e) {}
+        wvViewerBrowserAway(w);
         const W = 600, H = 560;
         const fit = () => {
             try {
@@ -1049,7 +1086,7 @@ class _SdtBuildMixin {
         // preferences.css); the lists scroll, the rest stays.
         const css = [
             "#main-window { background: var(--material-background, #fff); color: var(--fill-primary); }",
-            ".wv-sbd { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px 14px; flex: 1 1 0px; min-height: 0; box-sizing: border-box; font: message-box; font-size: 13px; overflow-y: auto; }",
+            ".wv-sbd { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px 14px; flex: 1 1 0px; min-height: 0; box-sizing: border-box; font: message-box; font-size: 13px; overflow-y: auto; scrollbar-color: var(--color-scrollbar) var(--color-scrollbar-background); }",
             ".wv-sbd h2 { font-size: 14px; font-weight: 600; margin: 12px 0 4px; }",
             ".wv-sbd h2:first-child { margin-top: 0; }",
             ".wv-sbd p { margin: 0 0 2px; user-select: text; }",
@@ -1061,7 +1098,11 @@ class _SdtBuildMixin {
             ".wv-sbd-btns[hidden] { display: none; }",
             ".wv-sbd ul { list-style: none; margin: 0; padding: 0; }",
             ".wv-sbd li { margin: 0 0 3px; user-select: text; }",
-            ".wv-sbd-item { color: var(--accent-blue, LinkText); cursor: pointer; }",
+            // LinkText, as Zotero's own links (scss/components/_textLink.scss): it turns light
+            // in the dark theme, where --accent-blue stays #4072e5, hard to read on the dark
+            // background (MJT 2026-12-20 16:42, "This blue on dark black background is
+            // difficult to read").
+            ".wv-sbd-item { color: LinkText; cursor: pointer; }",
             ".wv-sbd-item:hover { text-decoration: underline; }",
             ".wv-sbd-why { color: var(--fill-secondary); }",
         ].join("\n");
@@ -1475,14 +1516,14 @@ class _SdtBuildMixin {
     }
 
     /** The confirmation's title, text and button, from the measure `m`. */
-    _wvSbCleanText(m: WvSbMeasure): { title: string; body: string; ok: string } {
+    _wvSbCleanText(m: WvSbMeasure): { title: string; body: string; ok: string; guide: string } {
         const body = [
             wvStr("weavero-sdt-clean-warn-intro", { size: this._wvSbCleanSize(m.bytes), count: m.packs }),
             "• " + wvStr("weavero-sdt-clean-warn-back"),
             "• " + wvStr("weavero-sdt-clean-warn-off"),
             "• " + wvStr("weavero-sdt-clean-warn-kept"),
         ].join("\n\n");
-        return { title: wvStr("weavero-sdt-clean-warn-title"), body, ok: wvStr("weavero-sdt-clean-warn-ok") };
+        return { title: wvStr("weavero-sdt-clean-warn-title"), body, ok: wvStr("weavero-sdt-clean-warn-ok"), guide: WV_SB_GUIDE + "#dialog-sdt-clean" };
     }
 
     /** Settings' button: the measure (the one just made, else a new one), the

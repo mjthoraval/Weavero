@@ -42,6 +42,9 @@ interface WvPrHost {
     _wvPrBusy?: boolean;
     _wvBkDateText(ms: number): string;
     _wvBkRestartNow(): void;
+    _wvSettingsG5Pending?(): boolean;
+    _wvSettingsG5Migrate?(): Promise<unknown>;
+    _wvSettingsG5Rearm?(saved: Record<string, unknown>): boolean;
 }
 
 export interface WvPrResetReport {
@@ -130,14 +133,25 @@ function prClear(key: string): boolean {
     }
 }
 
+/** The guide section with the longer wording of the reset and restore questions. */
+const WV_PR_GUIDE = "https://mjthoraval.github.io/Weavero/features/settings-and-backups";
+
 class _PrefsResetMixin {
     // ---- the dialogs (methods, so the spec can answer them) ------------------------
 
-    /** Zotero's confirm dialog, Cancel the default (sdt-build.ts _wvSbPrompt). */
-    _wvPrConfirm(win, title: string, body: string, ok: string): boolean {
+    /** Zotero's confirm dialog, Cancel the default (sdt-build.ts _wvSbPrompt). With a
+     *  `guide`, a third button opens the longer explanation in the online guide and
+     *  answers Cancel. */
+    _wvPrConfirm(win, title: string, body: string, ok: string, guide?: string): boolean {
         const ps = Services.prompt;
-        const flags = ps.BUTTON_POS_0 * ps.BUTTON_TITLE_IS_STRING + ps.BUTTON_POS_1 * ps.BUTTON_TITLE_CANCEL + ps.BUTTON_POS_1_DEFAULT;
-        return ps.confirmEx(win || null, title, body, flags, ok, null, null, null, { value: false }) === 0;
+        let flags = ps.BUTTON_POS_0 * ps.BUTTON_TITLE_IS_STRING + ps.BUTTON_POS_1 * ps.BUTTON_TITLE_CANCEL + ps.BUTTON_POS_1_DEFAULT;
+        if (guide) flags += ps.BUTTON_POS_2 * ps.BUTTON_TITLE_IS_STRING;
+        const i = ps.confirmEx(win || null, title, body, flags, ok, null, guide ? wvStr("weavero-dialog-learn-more", null, null) : null, null, { value: false });
+        if (i === 2 && guide) {
+            try { Zotero.launchURL(guide); } catch (e) {}
+            return false;
+        }
+        return i === 0;
     }
 
     /** What was done, with Restart Zotero Now / Later (Later the default): true for a restart. */
@@ -156,7 +170,7 @@ class _PrefsResetMixin {
     _wvPrDir(): string { return prDir(); }
 
     /** A free path for a new copy, `kind` "reset" or "restore". */
-    async _wvPrFreePath(kind: "reset" | "restore", at: Date): Promise<string> {
+    async _wvPrFreePath(kind: "reset" | "restore" | "g5-settings", at: Date): Promise<string> {
         for (let n = 1; n < 100; n++) {
             const p = PathUtils.join(prDir(), wvPrFileName(kind, at, n));
             let there = false;
@@ -168,7 +182,7 @@ class _PrefsResetMixin {
 
     /** Write the copy of `prefs` to `path` and read it back: true only when the
      *  file holds exactly those prefs. */
-    async _wvPrSave(path: string, prefs: Record<string, WvPrValue>, kind: "before-reset" | "before-restore", reset: string[]): Promise<boolean> {
+    async _wvPrSave(path: string, prefs: Record<string, WvPrValue>, kind: "before-reset" | "before-restore" | "before-g5-settings", reset: string[]): Promise<boolean> {
         const host = this as unknown as WvPrHost;
         const doc = wvPrDoc(prefs, { kind, at: new Date(), version: String(host._version || ""), reset });
         try {
@@ -237,6 +251,15 @@ class _PrefsResetMixin {
                 else rep.failed.push(k);
             }
             rep.ok = !rep.failed.length;
+            // A copy from before the G5 Settings (1.3.x, or the migration's own
+            // "before-g5-settings" copy) carries no G5 mark: the migration runs again on
+            // what it put back, so its sections that were off turn their features off,
+            // as at the first start (settings-migrate.ts; master 2026-12-09 18:38).
+            try {
+                if (host._wvSettingsG5Rearm) host._wvSettingsG5Rearm(saved);
+                if (host._wvSettingsG5Pending && host._wvSettingsG5Pending() && host._wvSettingsG5Migrate) await host._wvSettingsG5Migrate();
+            }
+            catch (e) { Zotero.debug("[Weavero] settings restore: G5 migration err: " + wvPrErrText(e)); }
             Zotero.debug("[Weavero] settings restored from " + file + ": " + rep.set + " set, " + rep.cleared + " cleared, " + rep.failed.length + " failed");
             return rep;
         }
@@ -259,7 +282,7 @@ class _PrefsResetMixin {
             "• " + wvStr("weavero-prefs-reset-warn-saved", { path }, null),
             "• " + wvStr("weavero-prefs-reset-warn-restart", null, null),
         ].join("\n\n");
-        if (!this._wvPrConfirm(win, wvStr("weavero-prefs-reset-warn-title", null, null), body, wvStr("weavero-prefs-reset-warn-ok", null, null))) return null;
+        if (!this._wvPrConfirm(win, wvStr("weavero-prefs-reset-warn-title", null, null), body, wvStr("weavero-prefs-reset-warn-ok", null, null), WV_PR_GUIDE + "#dialog-reset")) return null;
         if (host._wvDestroyed) return null;
         const rep = await this._wvPrResetRun(path);
         if (rep.problem === "write") {
@@ -320,7 +343,7 @@ class _PrefsResetMixin {
             "• " + wvStr("weavero-prefs-restore-warn-kept", null, null),
             "• " + wvStr("weavero-prefs-restore-warn-saved", { path }, null),
         ].join("\n\n");
-        if (!this._wvPrConfirm(win, wvStr("weavero-prefs-restore-warn-title", null, null), body, wvStr("weavero-prefs-restore-warn-ok", null, null))) return null;
+        if (!this._wvPrConfirm(win, wvStr("weavero-prefs-restore-warn-title", null, null), body, wvStr("weavero-prefs-restore-warn-ok", null, null), WV_PR_GUIDE + "#dialog-reset")) return null;
         if (host._wvDestroyed) return null;
         const rep = await this._wvPrRestoreRun(copy.prefs, file, path);
         if (rep.problem === "write") {

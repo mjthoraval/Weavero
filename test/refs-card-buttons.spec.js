@@ -1,4 +1,4 @@
-/* global describe, it, before, after, afterEach, assert, Zotero, wvT, PathUtils, IOUtils, Components, Services */
+/* global describe, it, before, beforeEach, after, afterEach, assert, Zotero, wvT, PathUtils, IOUtils, Components, Services */
 // The reference card's new button line (DEC-55, Weavero 1.3.8; MJT 2026-12-17):
 //   - 13:24 "move the in In My Library to the same line as the opening buttons, left aligned, so
 //     that it is more clear that it is a button opening something": the card has no library line
@@ -40,7 +40,7 @@ describe("Weavero — references: the card's button line, the library button and
     const made = [];
     let group, groupLong, sameA, sameB;
     let citing, withPdf, withPdfPdf, threeU, threeG, threeL, onlyG, twoG1, twoG2, fullL, fullG, noFile, nothing, linkOnly, sameG1, sameG2;
-    let several, sPdf, sEpub, sSnap, sCsv;
+    let several, sOwn, sPdf, sEpub, sSnap, sCsv;
     let calls = [];
     let orig = /** @type {any} */ ({});
     const ACTS = ["tab", "split", "window", "online", "viewer"];
@@ -156,7 +156,7 @@ describe("Weavero — references: the card's button line, the library button and
         }
         return last;
     }
-    async function highlight(m, el) {
+    async function highlight(_m, el) {
         for (let i = 0; i < 20 && !el.hasAttribute("_moz-menuactive"); i++) { pointer(el, ["mousemove"]); await wvT.sleep(50); }
         assert.ok(el.hasAttribute("_moz-menuactive"), "fixture: " + actOf(el) + " highlighted");
     }
@@ -202,6 +202,10 @@ describe("Weavero — references: the card's button line, the library button and
         await /** @type {any} */ (Zotero.Attachments).linkFromURL({ url: "https://example.org/wv-card-linked", parentItemID: linkOnly.id, title: "Data page" });
         // Every kind of file under one item that also has a page: a PDF, an EPUB, a snapshot, a table.
         several = await article({ title: "WV-TEST several files", date: "2009", url: "https://example.org/wv-card-several" });
+        // The card's own file (Zotero's best: the oldest PDF), then a second PDF.
+        sOwn = await pdfOf(several);
+        sOwn.setField("dateAdded", "2020-01-01 10:00:00");
+        await sOwn.saveTx();
         sPdf = await pdfOf(several);
         sEpub = await fileOf(several, "Book edition.epub", "application/epub+zip");
         sSnap = await fileOf(several, "Publisher page.html", "text/html");
@@ -213,10 +217,36 @@ describe("Weavero — references: the card's button line, the library button and
         sameG2 = await article({ title: "WV-TEST same-named groups", date: "2007", DOI: "10.5555/wv.card.same" }, sameB.libraryID);
     });
 
+    // 1.3.11's macOS CI (2026-12-23): a window another spec left open or active takes the keys and closes the menu.
+    /** The open windows, front one marked. */
+    function windowsNow() {
+        const href = (w) => { try { return w === win ? "the main window" : String(w.location.href); } catch (e) { return "?"; } };
+        const out = [], active = /** @type {any} */ (Services.focus.activeWindow), en = Services.wm.getEnumerator(null);
+        while (en.hasMoreElements()) {
+            const w = /** @type {any} */ (en.getNext());
+            out.push(href(w) + (w.closed ? " (closed)" : "") + (w.document && w.document.hidden ? " (hidden)" : ""));
+        }
+        return "active window: " + (active ? href(active) : "none") + "; open: " + out.join(", ");
+    }
+    // Every failure of a case says it, whichever assertion failed.
+    beforeEach(function () {
+        const t = /** @type {any} */ (this.currentTest), fn = t && t.fn;
+        if (!fn || fn._wvNamesWindows) return;
+        const atStart = windowsNow();
+        t.fn = async function () {
+            try { return await fn.call(this); }
+            catch (/** @type {any} */ e) {
+                if (e && /Error/.test(String(e.name))) { try { e.message += " [" + windowsNow() + "; at the start, " + atStart + "]"; } catch (x) {} }
+                throw e;
+            }
+        };
+        t.fn._wvNamesWindows = true;
+    });
+
     afterEach(function () {
         zp.loadURI = orig.loadURI;
         Zotero.launchFile = orig.launchFile;
-        for (const k of ["_wvRefsShowInLibrary", "_wvMayLaunchExternal"]) delete wv[k];
+        for (const k of ["_wvRefsShowInLibrary", "_wvMayLaunchExternal", "_wvAttachmentIconURL"]) delete wv[k];
     });
 
     after(async function () {
@@ -466,6 +496,169 @@ describe("Weavero — references: the card's button line, the library button and
         await closeMenu(m);
     });
 
+    // N3 (small140, 2026-12-22): a button that opens nothing says so, in Weavero's own notice, once; what is said
+    // elsewhere already (a program refused, a failed download) is not said twice.
+    it("View Online and External Viewer that open nothing say it, in Weavero's notice, once", async function () {
+        const note = () => doc.getElementById("wv-refs-fail");
+        const drop = () => { const n = note(); if (n) n.remove(); };
+        const words = () => plain(note() && note().textContent);
+        const run = async (act, id) => { drop(); return wv._wvRefsAct(ctxOf(true), act, [id], "none"); };
+        const R = Zotero.Sync.Runner, down = R.downloadFile, alerted = R.alert;
+        const says = (id, name) => plain(L().wvStr(id, { name }));
+        const sync = Services.prefs.getBoolPref("extensions.zotero.sync.storage.enabled");
+        try {
+            // The page: the system refuses it.
+            zp.loadURI = () => { throw new Error("WV-TEST no browser"); };
+            assert.isFalse(await run("online", withPdf.id));
+            assert.ok(note(), "View Online: a notice");
+            assert.ok(note().classList.contains("wv-notice"), "Weavero's own (lib/notice.ts)");
+            assert.include(words(), says("weavero-misc-link-local-file-failed", "https://example.org/wv-card-oguz"), "which page");
+            // The file: the system cannot launch it.
+            wv._wvMayLaunchExternal = async () => true;
+            Zotero.launchFile = () => { throw new Error("WV-TEST no application"); };
+            assert.isFalse(await run("viewer", withPdf.id));
+            assert.ok(note(), "External Viewer, no application: a notice");
+            assert.include(words(), says("weavero-misc-link-local-file-failed", withPdfPdf.attachmentFilename), "which file");
+            // A program refused: said by the check itself, not again here.
+            wv._wvMayLaunchExternal = async () => false;
+            assert.isFalse(await run("viewer", withPdf.id));
+            assert.isNull(note(), "refused: said once, by the check");
+            // The file is gone from the disk, its library without file syncing: nothing to download.
+            Zotero.Prefs.set("sync.storage.enabled", false);
+            const lost = await article({ title: "WV-TEST lost file", date: "2010" });
+            const lostPdf = await pdfOf(lost);
+            await IOUtils.remove(String(await lostPdf.getFilePathAsync()));
+            wv._wvMayLaunchExternal = async () => true;
+            for (const [id, what] of [[lost.id, "the card's button"], [lostPdf.id, "the row's button"]]) {
+                assert.isFalse(await run("viewer", id));
+                assert.ok(note(), "no file, " + what + ": a notice");
+                assert.include(words(), says("weavero-misc-link-local-file-missing", lostPdf.attachmentFilename), what + ": which file");
+            }
+            assert.equal(doc.querySelectorAll("#wv-refs-fail").length, 1, "one notice");
+            // A download that failed: Zotero's alert said it.
+            Zotero.Prefs.set("sync.storage.enabled", true);
+            let alerts = 0;
+            R.downloadFile = async () => { throw new Error("WV-TEST offline"); };
+            R.alert = () => { alerts++; };
+            assert.isFalse(await run("viewer", lostPdf.id));
+            assert.equal(alerts, 1, "Zotero's alert");
+            assert.isNull(note(), "not said again");
+            // One that works leaves none.
+            Zotero.launchFile = () => {};
+            assert.isTrue(await run("viewer", withPdf.id));
+            assert.isNull(note(), "opened: nothing to say");
+        }
+        finally { R.downloadFile = down; R.alert = alerted; Zotero.Prefs.set("sync.storage.enabled", sync); drop(); }
+    });
+
+    // small141 (2026-12-23): New Tab, Split View and New Window ended without a word when the file was gone or
+    // nothing opened; so did the Citing Papers rows' buttons, a file's own row and Show in Library.
+    describe("an open that opens nothing says it, in Weavero's notice, once", function () {
+        const note = () => doc.getElementById("wv-refs-fail");
+        const drop = () => { const n = note(); if (n) n.remove(); };
+        const words = () => plain(note() && note().textContent);
+        const says = (id, name) => plain(L().wvStr(id, { name }));
+        const MISSING = "weavero-misc-link-local-file-missing", FAILED = "weavero-misc-link-local-file-failed";
+        const OPENS = ["tab", "split", "window"];
+        const R = () => Zotero.Sync.Runner;
+        let lost, lostPdf, down, alerted, sync, readerOpen;
+        const own = ["_wvAskOpenExternal", "_wvRunsAsProgram", "_wvShowLinkRefused", "_buildSelectLink"];
+
+        before(async function () {
+            for (const m of [...own, "_wvCbAct", "_wvCbOpenAt", "_wvRefsOpenChild"]) wvT.method(m);
+            lost = await article({ title: "WV-TEST lost paper", date: "2010" });
+            lostPdf = await pdfOf(lost);
+            await IOUtils.remove(String(await lostPdf.getFilePathAsync()));
+        });
+        beforeEach(function () {
+            down = R().downloadFile; alerted = R().alert;
+            sync = Services.prefs.getBoolPref("extensions.zotero.sync.storage.enabled");
+            readerOpen = Zotero.Reader.open;
+            Zotero.Prefs.set("sync.storage.enabled", false);   // nothing to download
+            drop();
+        });
+        afterEach(function () {
+            R().downloadFile = down; R().alert = alerted;
+            if (Zotero.Reader.open !== readerOpen) Zotero.Reader.open = readerOpen;
+            Zotero.Prefs.set("sync.storage.enabled", sync);
+            for (const k of own) delete wv[k];
+            drop();
+        });
+        /** `run` opened nothing and said `text`, once. */
+        const silentNoMore = async (run, text, what) => {
+            drop();
+            assert.isFalse(await run(), what + ": nothing opened");
+            assert.ok(note(), what + ": a notice");
+            assert.include(words(), text, what + ": its words");
+            assert.equal(doc.querySelectorAll("#wv-refs-fail").length, 1, what + ": one notice");
+        };
+
+        it("the file gone from the disk: New Tab, Split View and New Window, from the card's button and the row's; the file named", async function () {
+            for (const act of OPENS) for (const [id, from] of [[lost.id, "the card"], [lostPdf.id, "the row"]]) {
+                await silentNoMore(() => wv._wvRefsAct(ctxOf(true), act, [id], "none"), says(MISSING, lostPdf.attachmentFilename), act + ", " + from);
+            }
+        });
+        it("the Citing Papers rows' buttons and their click, and a click on the file's own row, say the same", async function () {
+            for (const act of OPENS) await silentNoMore(() => wv._wvCbAct(ctxOf(true), act, lost.id, lostPdf.id), says(MISSING, lostPdf.attachmentFilename), "Citing Papers, " + act);
+            await silentNoMore(() => wv._wvCbOpenAt(ctxOf(true), lostPdf.id, citing.id), says(MISSING, lostPdf.attachmentFilename), "Citing Papers, the row's click");
+            await silentNoMore(() => wv._wvRefsOpenChild(ctxOf(true), lostPdf.id, "none"), says(MISSING, lostPdf.attachmentFilename), "the file's row");
+        });
+        it("a file's own row in a library whose items are not loaded yet: loaded first, never rejected without a word nor called gone", async function () {
+            const I = /** @type {any} */ (Zotero.Items), had = Object.prototype.hasOwnProperty.call(I, "get"), get0 = I.get;
+            let loaded = false, loads = 0;
+            I.get = function (...a) {
+                if (!loaded && a[0] === lostPdf.id) throw new Error("WV-TEST items of the library not loaded");
+                return get0.apply(this, a);
+            };
+            wv._wvRefsLibLoad = async () => { loads++; loaded = true; };
+            try { await silentNoMore(() => wv._wvRefsOpenChild(ctxOf(true), lostPdf.id, "none"), says(MISSING, lostPdf.attachmentFilename), "the file's row, not loaded"); }
+            finally { if (had) I.get = get0; else delete I.get; delete wv._wvRefsLibLoad; }
+            assert.equal(loads, 1, "its library loaded");
+        });
+        it("the file is there and nothing opens: said too", async function () {
+            Zotero.Reader.open = async () => { throw new Error("WV-TEST no reader"); };
+            for (const act of OPENS) {
+                await silentNoMore(() => wv._wvRefsAct(ctxOf(true), act, [withPdf.id], "none"), says(FAILED, withPdfPdf.attachmentFilename), act);
+                await silentNoMore(() => wv._wvCbAct(ctxOf(true), act, withPdf.id, withPdfPdf.id), says(FAILED, withPdfPdf.attachmentFilename), "Citing Papers, " + act);
+            }
+        });
+        it("Show in Library that cannot show the item; an item that is gone", async function () {
+            wv._buildSelectLink = () => null;
+            await silentNoMore(() => wv._wvRefsAct(ctxOf(true), "library", [withPdf.id], "none"), says(FAILED, withPdf.getDisplayTitle()), "Show in Library");
+            delete wv._buildSelectLink;
+            const gone = await article({ title: "WV-TEST erased", date: "2011" });
+            const id = gone.id;
+            await gone.eraseTx();
+            made.splice(made.indexOf(gone), 1);
+            for (const act of ["library", ...OPENS, "online", "viewer"]) await silentNoMore(() => wv._wvRefsAct(ctxOf(true), act, [id], "none"), plain(L().wvStr("weavero-misc-item-gone", null, null)), "erased, " + act);
+            await silentNoMore(() => wv._wvCbAct(ctxOf(true), "tab", id, 0), plain(L().wvStr("weavero-misc-item-gone", null, null)), "erased, Citing Papers");
+        });
+        it("never twice, never for the user's own Cancel: a download that failed (Zotero's alert), a program refused (its own notice), \"Open in another application?\" cancelled", async function () {
+            Zotero.Prefs.set("sync.storage.enabled", true);
+            let alerts = 0, refused = 0;
+            R().downloadFile = async () => { throw new Error("WV-TEST offline"); };
+            R().alert = () => { alerts++; };
+            for (const act of OPENS) {
+                drop(); alerts = 0;
+                assert.isFalse(await wv._wvRefsAct(ctxOf(true), act, [lost.id], "none"));
+                assert.equal(alerts, 1, act + ": Zotero's alert");
+                assert.isNull(note(), act + ": not said again");
+            }
+            // The download that brings nothing, with no error: said.
+            R().downloadFile = async () => false;
+            await silentNoMore(() => wv._wvRefsAct(ctxOf(true), "tab", [lost.id], "none"), says(MISSING, lostPdf.attachmentFilename), "a download that brought nothing");
+            drop();
+            wv._wvAskOpenExternal = () => false;
+            assert.isFalse(await wv._wvRefsAct(ctxOf(true), "tab", [sCsv.id], "none"));
+            assert.isNull(note(), "cancelled: nothing to say");
+            wv._wvRunsAsProgram = async () => true;
+            wv._wvShowLinkRefused = () => { refused++; };
+            assert.isFalse(await wv._wvRefsAct(ctxOf(true), "tab", [sCsv.id], "none"));
+            assert.equal(refused, 1, "refused: its own notice");
+            assert.isNull(note(), "and only that one");
+        });
+    });
+
     // The attachment rows (MJT 2026-12-19 06:55).
     const ROW = ["tab", "split", "window", "viewer"];
     it("an attachment's row has the buttons that apply to a file: New Tab, Split View, New Window, External Viewer in this order for a PDF or EPUB, no External Viewer for a snapshot, none for another file; never View Online", async function () {
@@ -506,6 +699,28 @@ describe("Weavero — references: the card's button line, the library button and
         finally { await closeMenu(m); }
     });
 
+    // MJT 2026-12-22 (small140): the card's buttons open that very file, a few lines above.
+    it("the row of the card's own file has no buttons: the card's open that file; the row stays, a click on it opens the file", async function () {
+        const best = await several.getBestAttachment();
+        assert.equal(best && best.id, sOwn.id, "fixture: the card's file");
+        const m = await openMenu([several]);
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvRefsOpenChild"), orig0 = wv._wvRefsOpenChild, got = [];
+        try {
+            assert.includeMembers(acts(m), ["tab", "split", "window", "viewer"], "the card has them");
+            assert.deepEqual(attBtns(m, sOwn).map(actOf), [], "its row: none");
+            assert.deepEqual(attBtns(m, sPdf).map(actOf), ROW, "the other PDF's row keeps them");
+            const e = attEntry(m, sOwn), o = attEntry(m, sPdf);
+            assert.approximately(e.getBoundingClientRect().height, o.getBoundingClientRect().height, 0.5, "as tall as the others");
+            assert.approximately(e.getBoundingClientRect().left, o.getBoundingClientRect().left, 0.5, "aligned with them");
+            wv._wvRefsOpenChild = async (_r, id) => { got.push(id); return true; };
+            e.doCommand();
+            // A menu entry's command runs a moment later, not inside doCommand().
+            assert.ok(await wvT.waitFor(() => got.length || null, 3000, 20), "it did something");
+            assert.deepEqual(got, [sOwn.id], "a click opens it");
+        }
+        finally { if (own) wv._wvRefsOpenChild = orig0; else delete wv._wvRefsOpenChild; await closeMenu(m); }
+    });
+
     it("each tick of the card's buttons takes the button off the attachment rows too, the others stay; all off: plain rows a click still opens", async function () {
         for (const a of ACTS) {
             await wvT.withPref("weavero." + PREF[a], false, async () => {
@@ -534,12 +749,14 @@ describe("Weavero — references: the card's button line, the library button and
         wv._wvMayLaunchExternal = async (att) => { got.push(["check", att.id]); return true; };
         for (const it of [sPdf, sEpub]) {
             const m = await openMenu([several]);
-            const b = attBtns(m, it).find(x => actOf(x) === "viewer");
-            assert.ok(b, "the row's External Viewer");
-            b.doCommand();
-            assert.ok(await wvT.waitFor(() => got.length >= 2 || null, 3000, 20), "it did something");
-            assert.deepEqual(got.splice(0), [["check", it.id], ["launchFile", String(await it.getFilePathAsync())]], "that file, checked, then launched");
-            await closeMenu(m);
+            try {
+                const b = attBtns(m, it).find(x => actOf(x) === "viewer");
+                assert.ok(b, "the row's External Viewer");
+                b.doCommand();
+                assert.ok(await wvT.waitFor(() => got.length >= 2 || null, 3000, 20), "it did something");
+                assert.deepEqual(got.splice(0), [["check", it.id], ["launchFile", String(await it.getFilePathAsync())]], "that file, checked, then launched");
+            }
+            finally { await closeMenu(m); }
         }
         // A refused one is not launched.
         wv._wvMayLaunchExternal = async (att) => { got.push(["check", att.id]); return false; };
@@ -550,28 +767,53 @@ describe("Weavero — references: the card's button line, the library button and
         // Gecko's popup manager runs itself (Right / Tab / Left are Weavero's window listener): the main window
         // must be the active one, and a failure says what the window held. The 1.3.8 CI's Windows release job
         // failed "Enter runs it" three times in a new shard order (run 50490825867); the same order passed on
-        // Linux and on a Windows Zotero 10 here, the main window active (2026-12-19).
+        // Linux and on a Windows Zotero 10 here, the main window active (2026-12-19). The 1.3.9 CI's (run
+        // 50534257945, job 155927438965) failed the same way, 3 of 3: the main window was active before the
+        // menu opened, reader.xhtml was at Enter -- the spec before it in that shard opens and closes a reader
+        // window (reader-window-pane-ui.spec.js). So the main window is made active again WITH THE MENU UP, as
+        // refs.spec.js does before its keys, and once more just before Enter; a menu the change of window
+        // closed is opened again and the keys walked again, at most three times, each loss named in the
+        // failure (entertest, 2026-12-19).
         const activeName = () => { try { const a = /** @type {Window} */ (/** @type {unknown} */ (Services.focus.activeWindow)); return a === win ? "the main window" : (a ? String(a.location.href) : "none"); } catch (e) { return "?"; } };
-        win.focus();
-        assert.ok(await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50), "fixture: the main window is the active window, the keys' target; active: " + activeName());
-        const m = await openMenu([several]);
+        /** The main window active again: focus() until it is (coll-funnel.spec.js); false after 3 s. */
+        const mainActive = async () => !!(await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100));
+        const lost = [];
+        let m = null, line = [], activeAtEnter = "";
         try {
-            const entry = attEntry(m, sEpub), line = [entry, ...attBtns(m, sEpub)];
-            await highlight(m, entry);
-            for (let i = 1; i < line.length; i++) {
-                key(i % 2 ? "ArrowRight" : "Tab");
-                assert.ok(await wvT.waitFor(() => line[i].hasAttribute("_moz-menuactive") || null, 2000, 30), (i % 2 ? "Right" : "Tab") + " to " + actOf(line[i]));
+            for (let attempt = 1; ; attempt++) {
+                assert.ok(await mainActive(), "fixture: the main window is the active window, the keys' target; active: " + activeName());
+                m = await openMenu([several]);
+                let ready = await mainActive() && m.state === "open";
+                if (ready) {
+                    const entry = attEntry(m, sEpub);
+                    line = [entry, ...attBtns(m, sEpub)];
+                    await highlight(m, entry);
+                    for (let i = 1; i < line.length; i++) {
+                        key(i % 2 ? "ArrowRight" : "Tab");
+                        assert.ok(await wvT.waitFor(() => line[i].hasAttribute("_moz-menuactive") || null, 2000, 30), (i % 2 ? "Right" : "Tab") + " to " + actOf(line[i]) + "; active: " + activeName());
+                    }
+                    assert.equal(actOf(line[4]), "viewer", "the last one");
+                    key("ArrowLeft");
+                    assert.ok(await wvT.waitFor(() => line[3].hasAttribute("_moz-menuactive") || null, 2000, 30), "Left: back to New Window; active: " + activeName());
+                    key("ArrowRight");
+                    assert.ok(await wvT.waitFor(() => line[4].hasAttribute("_moz-menuactive") || null, 2000, 30), "Right: External Viewer again; active: " + activeName());
+                    activeAtEnter = activeName();
+                    ready = await mainActive() && m.state === "open" && line[4].hasAttribute("_moz-menuactive");
+                }
+                if (ready) break;
+                lost.push({ attempt, active: activeName(), activeBefore: activeAtEnter, menu: m.state });
+                Zotero.debug("[wv-test] refs-card-buttons: the keys' menu lost the main window, again: " + JSON.stringify(lost[lost.length - 1]));
+                assert.isBelow(attempt, 3, "the main window stays the active one for the keys: " + JSON.stringify(lost));
+                await closeMenu(m);
             }
-            assert.equal(actOf(line[4]), "viewer", "the last one");
-            key("ArrowLeft");
-            assert.ok(await wvT.waitFor(() => line[3].hasAttribute("_moz-menuactive") || null, 2000, 30), "Left: back to New Window");
-            key("ArrowRight");
-            assert.ok(await wvT.waitFor(() => line[4].hasAttribute("_moz-menuactive") || null, 2000, 30), "Right: External Viewer again");
             const enterSeen = [];
             const onKey = (e) => { if (e.key === "Enter") enterSeen.push(e.type + (e.defaultPrevented ? " (prevented)" : "")); };
             win.addEventListener("keydown", onKey, true);
             win.addEventListener("keypress", onKey, true);
             let ran;
+            // What the window held at the key itself: a later "active" alone cannot tell a window that came
+            // forward before Enter from one that came forward because of it.
+            const atKey = { active: activeName(), menu: m.state, viewerHighlighted: line[4].hasAttribute("_moz-menuactive") };
             try {
                 key("Enter");
                 ran = await wvT.waitFor(() => got.length >= 2 || null, 3000, 20);
@@ -594,10 +836,65 @@ describe("Weavero — references: the card's button line, the library button and
                 }
                 return out;
             };
-            assert.ok(ran, "Enter runs it: " + JSON.stringify({ active: activeName(), menu: m.state, viewerHighlighted: line[4].hasAttribute("_moz-menuactive"), enterAtWindow: enterSeen, open: openPops(), got }));
+            assert.ok(ran, "Enter runs it: " + JSON.stringify({ active: activeName(), menu: m.state, viewerHighlighted: line[4].hasAttribute("_moz-menuactive"), enterAtWindow: enterSeen, open: openPops(), got, atKey, lost }));
             assert.deepEqual(got.splice(0), [["check", sEpub.id], ["launchFile", String(await sEpub.getFilePathAsync())]], "the EPUB");
         }
         finally { const p = doc.getElementById("wv-refs-menu"); if (p) await closeMenu(p); }
+    });
+
+    // The retry of an arrow key's move outlived the next key: Left, then Right 20 to 45 ms later, and the
+    // highlight went back and forth for 0.6 s; Enter opened a new window instead of External Viewer (2026-12-23).
+    it("Left, then Right a moment later: the highlight stays on the button Right reached, and Enter runs that one", async function () {
+        const own = wv._wvRefsAct, ran = [];
+        const hot = (line) => line.map((x, i) => x.hasAttribute("_moz-menuactive") ? i : "").join("");
+        try {
+            wv._wvRefsAct = async (_r, act) => { ran.push(act); return true; };
+            for (const d of [20, 30, 40]) {
+                await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 50);
+                const m = await openMenu([several]);
+                try {
+                    const line = [attEntry(m, sEpub), ...attBtns(m, sEpub)];
+                    assert.equal(actOf(line[4]), "viewer", "fixture: the last one");
+                    await highlight(m, line[4]);
+                    await wvT.sleep(150);   // fixed-wait: the fixture's own moves are over
+                    key("ArrowLeft");
+                    const t0 = win.performance.now();
+                    while (win.performance.now() - t0 < d) await new Promise(r => win.setTimeout(r, 1));
+                    key("ArrowRight");
+                    assert.ok(await wvT.waitFor(() => line[4].hasAttribute("_moz-menuactive") || null, 2000, 5), d + " ms: External Viewer highlighted");
+                    const seen = [];
+                    const mo = new win.MutationObserver(() => { const h = hot(line); if (h && h !== "4") seen.push(h); });
+                    for (const x of line) mo.observe(x, { attributes: true, attributeFilter: ["_moz-menuactive"] });
+                    await wvT.sleep(800);   // fixed-wait: past the twelve retries of 50 ms
+                    mo.disconnect();
+                    assert.deepEqual(seen, [], d + " ms: the highlight never went back");
+                    ran.length = 0;
+                    key("Enter");
+                    await wvT.waitFor(() => ran.length || null, 3000, 20);
+                    assert.deepEqual(ran, ["viewer"], d + " ms: Enter");
+                }
+                finally { await closeMenu(m); }
+            }
+        }
+        finally { wv._wvRefsAct = own; }
+    });
+
+    // rc.11 review, minor 1 (2026-12-19): the row's icon lookup had no catch of its own, and a throw
+    // there dropped the whole row -- the entry a click opens with it.
+    it("an attachment whose icon cannot be read keeps its row: its entry, its buttons, External Viewer under the page icon", async function () {
+        const own = wv._wvAttachmentIconURL;
+        wv._wvAttachmentIconURL = function (att) {
+            if (att && att.id === sEpub.id) throw new Error("WV-TEST no icon");
+            return own.call(this, att);
+        };
+        const m = await openMenu([several]);
+        try {
+            assert.ok(attEntry(m, sEpub), "the EPUB's entry stays");
+            assert.deepEqual(attBtns(m, sEpub).map(actOf), ROW, "with its row's buttons");
+            assert.equal(attBtns(m, sEpub)[3].getAttribute("image"), "chrome://zotero/skin/16/universal/page.svg", "External Viewer under the page icon");
+            assert.deepEqual(attBtns(m, sPdf).map(actOf), ROW, "the PDF's row as before");
+        }
+        finally { await closeMenu(m); }
     });
 
     it("the keys: Right and Tab walk the line, Left and Shift+Tab back; Enter opens \"+2 ▾\", Escape closes it; Space and Right open it too", async function () {
@@ -632,6 +929,25 @@ describe("Weavero — references: the card's button line, the library button and
             key("Escape");
             assert.ok(await wvT.waitFor(() => sub.state === "closed" || null, 3000, 20));
             assert.equal(await settled(m), "libraries", "back on +2");
+            // Its menu open, the arrows are that menu's: Left closes it, Right does nothing; until then both walked
+            // along the line behind it (small140, 2026-12-22).
+            for (const b of [moreBtn(m), rowOf(m).querySelector(':scope > menu[data-wv-refs-act="copy-as"]')]) {
+                const of = b.querySelector(":scope > menupopup"), name = actOf(b);
+                await highlight(m, b);
+                key("Enter");
+                assert.ok(await wvT.waitFor(() => of.state === "open" || null, 3000, 20), name + ": open");
+                if (b === moreBtn(m)) {
+                    key("ArrowRight");
+                    assert.equal(await settled(m), name, name + ": Right in its menu does not walk on");
+                    assert.equal(of.state, "open", name + ": and leaves it open");
+                }
+                key("ArrowLeft");
+                assert.ok(await wvT.waitFor(() => of.state === "closed" || null, 3000, 20), name + ": Left closes its menu");
+                assert.equal(m.state, "open", name + ": the card's menu stays");
+                assert.equal(await settled(m), name, name + ": the highlight back on its button");
+            }
+            key("ArrowLeft");
+            assert.equal(await settled(m), "online", "then Left walks the line again");
         }
         finally { await closeMenu(m); }
         // Every button of a full line, by Right and by Tab.
@@ -746,7 +1062,7 @@ describe("Weavero — references: the card's button line, the library button and
                 assert.deepEqual(got, { button: "Show in " + me + TIP, list: [row(me, true), row("wv-card-group", false), row(LONG, false)] }, theme + ": the paper in My Library");
             }
             // The paper in a group with a long name, its copy last: marked, the mark whole beside the cut name.
-            const inGroup = await read([threeU, threeG, threeL], ctxFor(onlyG.id), "in a group", (m, entries) => {
+            const inGroup = await read([threeU, threeG, threeL], ctxFor(onlyG.id), "in a group", (_m, entries) => {
                 const w = Array.from(entries[0].querySelectorAll(".menu-accel")).find(x => x.getBoundingClientRect().width > 0);
                 assert.ok(w && w.getBoundingClientRect().right <= entries[0].getBoundingClientRect().right + 0.5, "the mark inside the entry");
             });
@@ -765,26 +1081,61 @@ describe("Weavero — references: the card's button line, the library button and
         }
     });
 
-    it("a long library name, \"+1 ▾\", every open button and Copy As in each language: one line, inside the card", async function () {
+    // N1 (small140, 2026-12-22): on a full line the name had to give way inside a 420-px card ("Drop…"). The card
+    // now grows with its line, the reference's text and the abstract filling it; they never widen it themselves.
+    it("a long library name, \"+1 ▾\", every open button and Copy As in each language: one line, inside the card, the name to its full 190 px, the card's text as wide as the menu", async function () {
+        const widths = {};
         const m = await openMenu([fullL, fullG]);
         try {
             const row = rowOf(m), kids = Array.from(row.children), copyAs = kids[kids.length - 1];
             assert.deepEqual(acts(m), ["library", "libraries"].concat(ACTS, ["copy-as"]), "fixture: the fullest line");
-            const card = m.querySelector(".wv-refs-card").getBoundingClientRect();
             for (const words of COPY_AS) {
                 copyAs.setAttribute("label", words);
-                await wvT.sleep(50);   // fixed-wait: the line laid out again
+                await wvT.sleep(150);   // fixed-wait: the line laid out again, the menu sized to it
+                const cardEl = m.querySelector(".wv-refs-card"), card = cardEl.getBoundingClientRect(), menu = m.getBoundingClientRect();
                 const r = kids.map(k => k.getBoundingClientRect());
+                widths[words] = [Math.round(menu.width), Math.round(card.width), Math.round(r[0].width), Math.round(labelEl(kids[0]).getBoundingClientRect().width)];
+                Zotero.debug("[wv-small140] N1 " + words + ": menu, card, library button, its name = " + JSON.stringify(widths[words]));
                 for (let i = 0; i < r.length; i++) {
                     assert.approximately(r[i].top + r[i].height / 2, r[0].top + r[0].height / 2, 1, words + ": " + actOf(kids[i]) + " on the line");
                     if (i) assert.isAtLeast(r[i].left - r[i - 1].right, 1.5, words + ": " + actOf(kids[i]) + " clear of the button before it");
                 }
                 assert.approximately(r[1].left - r[0].right, 4, 0.5, words + ": 4 px before +1");
                 assert.isAtMost(r[r.length - 1].right, card.right + 1, words + ": inside the card");
-                assert.isAbove(r[0].width, 60, words + ": the library's name still has room");
+                assert.isAtLeast(r[0].width, 189, words + ": the library's name at its full width -- menu, card, button, name: " + JSON.stringify(widths));
+                assert.isAtLeast(card.width, 420, words + ": the card never narrower than 420 px");
+                assert.isAtMost(card.width, 560, words + ": nor much wider than its line");
+                assert.isAtMost(menu.width - card.width, 16, words + ": the card fills the menu");
+                const text = m.querySelector(".wv-refs-card-ref").getBoundingClientRect();
+                assert.approximately(text.width, card.width - 18, 1, words + ": the reference as wide as the card");
             }
         }
         finally { await closeMenu(m); }
+        // A short line: 420 px, however long the title and the abstract.
+        const m2 = await openMenu([nothing]);
+        try { assert.approximately(m2.querySelector(".wv-refs-card").getBoundingClientRect().width, 420, 0.5, "a short line keeps 420 px"); }
+        finally { await closeMenu(m2); }
+    });
+
+    it("\"More\" on a card wider than 420 px: there when the abstract is cut, and only then, at every length (N1: the double that decides it has the card's own width)", async function () {
+        const word = "contact ", wrong = [], seen = new Set();
+        for (let n = 30; n <= 90; n += 4) {
+            fullL.setField("abstractNote", word.repeat(n).trim());
+            await fullL.saveTx({ skipSelect: true });
+            const m = await openMenu([fullL, fullG]);
+            try {
+                const abs = m.querySelector(".wv-refs-card-abs"), more = m.querySelector(".wv-refs-card-more");
+                assert.ok(abs && more, "fixture: an abstract and its More");
+                const cut = abs.scrollHeight > abs.clientHeight + 1;
+                seen.add(cut);
+                if (cut === more.hidden) wrong.push(n + " words: cut " + cut + ", More " + !more.hidden);
+            }
+            finally { await closeMenu(m); }
+        }
+        fullL.setField("abstractNote", "");
+        await fullL.saveTx({ skipSelect: true });
+        assert.equal(seen.size, 2, "fixture: some cut, some whole");
+        assert.deepEqual(wrong, []);
     });
 
     it("light and dark: the library button's frame and words in Zotero's colours of the theme", async function () {
@@ -900,7 +1251,9 @@ describe("Weavero — references: the card's button line, the library button and
         }
     });
 
-    it("the card keeps its library line where it is drawn elsewhere: the Researchers tab's card (_wvRefsCardOf)", async function () {
+    // Every surface now asks for the card without it (noLib) and adds its button line (cardbtn140; the
+    // Researchers hover card: people-pane.spec.js); the default stays for any other caller.
+    it("the card keeps its library line when asked without noLib (_wvRefsCardOf's default)", async function () {
         wvT.method("_wvRefsCardOf");
         const card = wv._wvRefsCardOf(doc, [threeU, threeG]);
         assert.ok(card && card.querySelector(".wv-refs-card-lib"), "the library line stays there");
@@ -913,7 +1266,7 @@ describe("Weavero — references: the card's button line, the library button and
         const rootURI = await wvT.rootURI();
         const html = await (await fetch(rootURI + "prefs.html")).text();
         assert.include(html, "referencesCardTab", "the pane holds the ticks");
-        assert.match(html, /<vbox id="wv-refs-card-buttons-block" class="wv-block wv-subblock" data-gated-by="enableLinksAndRelations enableRelations enableReferences" data-wv-no-grey="true" data-wv-in="links relations">\s*<vbox class="wv-dep">\s*<html:div class="wv-show-row">\s*<html:span class="wv-show-label" data-l10n-id="weavero-pref-relations-references-card-buttons"\/>/,
+        assert.match(html, /<vbox id="wv-refs-card-buttons-block" class="wv-block wv-subblock" data-gated-by="enableReferences" data-wv-no-grey="true" data-wv-in="g5-literature g11-references">\s*<vbox class="wv-dep">\s*<html:div class="wv-show-row">\s*<html:span class="wv-show-label" data-l10n-id="weavero-pref-relations-references-card-buttons"\/>/,
             "its own search block, folded and searched with References, never greyed (data-wv-no-grey), one row");
         // Its words name both cards.
         assert.match(L().wvStr("weavero-pref-relations-references-card-buttons-desc", null, null), /Feeds/, "the description names the Feeds card too");

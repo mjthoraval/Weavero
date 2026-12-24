@@ -929,7 +929,7 @@ describe("Weavero — split view: inside each side", function () {
         ZT.select(L.id); await sleep(700);
         assert.strictEqual(libW(L2.id, "zotero-item-pane"), 380, "fixture: the normal width shared");
         const winSizes = JSON.stringify(win._wvPaneSizes || null);
-        const s = await split(L.id, L2.id, "left");
+        await split(L.id, L2.id, "left");
         try {
             // Each side resized its own way.
             setLibW(L.id, "zotero-item-pane", 450); setLibW(L.id, "zotero-collections-pane", 300);

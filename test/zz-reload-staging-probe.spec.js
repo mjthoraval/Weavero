@@ -15,10 +15,13 @@
 // Until loadfx they came ~140-150 ms later, one by one: _wvTbPinSync returned while the new instance had not read
 // the bookmark store yet (a race with init's fire-and-forget read). Three reloads, because the old code lost
 // that race only on some of them (Z10 1/1, Z11 1/2, 2026-12-07).
+// NOT JUDGED: a reload whose start waited out its 1.5 s for the store (index.ts bmReady; initTimes says so). The bar
+// then comes without its pins on purpose. 2026-12-23, 168 reloads on a busy machine: late in 7, each of them such a
+// one, as often before and after that day's change of the start-up order. Another reload is made in its place.
 
 describe("Weavero — a reload draws the left bar's pins with the bar (staging probe)", function () {
     this.timeout(300000);
-    const RUNS = 3;
+    const RUNS = 3, MOST = 9, STORE_WAIT = 1500;
     let addon = null;
 
     before(async function () {
@@ -27,6 +30,10 @@ describe("Weavero — a reload draws the left bar's pins with the bar (staging p
         addon = await AddonManager.getAddonByID("weavero@mjthoraval");
         if (!addon) wvT.absent("the Weavero add-on in AddonManager");
     });
+
+    /** How long the start waited for the bookmark store: from its read (before phase 6) to the end of the wait. */
+    const waited = (r) => (r.initTimes || []).filter((x) => /^phase (6 main windows|8 pref pane|5b bookmark store)/.test(x[0])).reduce((n, x) => n + x[1], 0);
+    const judged = (r) => waited(r) < STORE_WAIT - 100;
 
     /** One reload, recorded. */
     async function measure() {
@@ -115,7 +122,7 @@ describe("Weavero — a reload draws the left bar's pins with the bar (staging p
         if (out && Services.appinfo.OS === "WINNT") out = out.replace(/\//g, "\\");   // IOUtils refuses a forward-slash Windows path
         const runs = [];
         try {
-            for (let k = 0; k < RUNS; k++) {
+            for (let k = 0; k < MOST && runs.filter(judged).length < RUNS; k++) {
                 runs.push(await measure());
                 assert.strictEqual(/** @type {any} */ (Zotero)._weaveroReady, true, "reload " + (k + 1) + ": the plugin is back");
             }
@@ -124,7 +131,9 @@ describe("Weavero — a reload draws the left bar's pins with the bar (staging p
             if (out) { try { await IOUtils.writeUTF8(out, JSON.stringify({ runs }, null, 1)); } catch (e) {} }
         }
         const isPin = (d) => /^[+-]#wv-lt-pin-/.test(d);
-        const verdicts = runs.map((r, k) => {
+        for (const r of runs) assert.isTrue((r.initTimes || []).some((x) => x[0].startsWith("phase 5b bookmark store")), "the start says how long it waited for the store");
+        assert.isAbove(runs.filter(judged).length, 0, "a reload whose store was read in time (waits: " + runs.map(waited).join(", ") + " ms)");
+        const verdicts = runs.filter(judged).map((r, k) => {
             const bar = r.events.find(e => e[2] === "+#wv-lt-bar");
             const late = bar ? r.events.filter(e => isPin(e[2]) && e[0] > bar[0]).map(e => e[0] + " " + e[2]) : null;
             return { k: k + 1, tBar: bar ? bar[0] : null, pinsAtEnd: r.end.filter(x => x.startsWith("#wv-lt-pin-")).length, late };

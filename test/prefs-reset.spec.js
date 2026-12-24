@@ -48,7 +48,7 @@ describe("Weavero — Reset All Settings to Default, and Restore Settings from a
     /** Weavero's DATA files (lib/backup.ts "data"), each with its SHA-256. */
     async function dataSnapshot() {
         const out = {};
-        for (const f of await walk(wvDir(), "", ["backups", "cited-by", "people-cache", "win-icons", "doc-layer", "restart-test", "pre-test"])) {
+        for (const f of await walk(wvDir(), "", ["backups", "cited-by", "people-cache", "win-icons", "doc-layer", "refs-online", "restart-test", "pre-test"])) {
             if (L.wvBkClassify(f.rel) !== "data") continue;
             out[f.rel] = await L.wvBkSha256(await IOUtils.read(f.path));
         }
@@ -168,6 +168,37 @@ describe("Weavero — Reset All Settings to Default, and Restore Settings from a
         assert.strictEqual(doc.kind, "before-restore");
         assert.strictEqual(doc.prefs.wvSpecLater, "y", "the replaced settings are in the new copy");
         assert.deepEqual(await dataSnapshot(), dataBefore, "Weavero's data files unchanged");
+    });
+
+    it("the user's keys for online services are in none of the copies, and a reset keeps them", async () => {
+        // Made-up keys, under the names the fields write and under the first ones of the 1.4.0 test builds.
+        const FAKE = "wvFAKEkey0000";
+        const was = Object.fromEntries([L.WV_OA_KEY_PREF, L.WV_S2_KEY_PREF].map((n) => [n, Zotero.Prefs.get(n)]));
+        const first = ["openalexApiKey", "semanticScholarApiKey"];
+        try {
+            for (const n of Object.keys(was)) Zotero.Prefs.set(n, FAKE);
+            for (const k of first) set(k, FAKE);
+            set("enableFilters", false);
+            const reset = await wv._wvPrResetRun();
+            made.push(reset.path);
+            assert.isTrue(reset.ok, JSON.stringify(reset));
+            for (const n of Object.keys(was)) assert.strictEqual(Zotero.Prefs.get(n), FAKE, "kept by the reset: " + n);
+            const copy = await wv._wvPrReadCopy(reset.path);
+            const restored = await wv._wvPrRestoreRun(copy.prefs, reset.path);
+            made.push(restored.path);
+            assert.isTrue(restored.ok, JSON.stringify(restored));
+            for (const n of Object.keys(was)) assert.strictEqual(Zotero.Prefs.get(n), FAKE, "kept by the restore: " + n);
+            const g5 = await wv._wvPrFreePath("g5-settings", new Date());
+            made.push(g5);
+            assert.isTrue(await wv._wvPrSave(g5, L.wvPrUserPrefs(), "before-g5-settings", []), "the copy written and read back");
+            const held = [];
+            for (const p of [reset.path, restored.path, g5]) if ((await IOUtils.readUTF8(p)).includes(FAKE)) held.push(PathUtils.filename(p).replace(/-\d.*/, ""));
+            assert.deepEqual(held, [], "copies that hold a key");
+        }
+        finally {
+            for (const n of Object.keys(was)) Zotero.Prefs.set(n, was[n] || "");
+            for (const k of first) if (userSet(k)) Services.prefs.getBranch(BR).clearUserPref(k);
+        }
     });
 
     it("a copy that cannot be written stops the reset: nothing is cleared", async () => {

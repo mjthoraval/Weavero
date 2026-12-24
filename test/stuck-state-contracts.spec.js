@@ -18,16 +18,21 @@ describe("Weavero — stuck-state and tab-loss contracts", () => {
         const s = wvT.src("_wvArmFinalApply");
         // The hold is the window's episode's own since 2026-11-11 (`st.hold`;
         // `_wvFAHold` before).
-        assert.isAtLeast(count(s.toLowerCase(), "hold = false"), 2, "the done branch AND the backstop clear the hold");
+        assert.isAtLeast((s.match(/hold\d* = false/gi) || []).length, 2, "the done branch AND the backstop clear the hold");
     });
 
     it("a saved window is forgotten only once a window exists for it", () => {
-        const s = wvT.src("_wvSavedWindowReopen");
-        const forgetDef = s.indexOf("forget = ");
-        const firstCall = s.indexOf("forget()");
-        assert.isAbove(forgetDef, -1);
-        assert.isAbove(firstCall, s.indexOf("openMainWindow"), "the main entry goes after the window was asked for");
-        assert.isBelow(s.indexOf("holds only notes"), s.lastIndexOf("forget()"), "a notes-only reader entry stays parked");
+        // The BUILT source, read as an order of steps: O a window is asked for,
+        // G a guard leaves when there is none, F the entry is forgotten, N the
+        // notes-only alert. `forget\d*`: esbuild calls the local `forget2` once
+        // a module has a top-level `forget` (people-gscheck.ts, 2026-12-22).
+        const steps = [...wvT.src("_wvSavedWindowReopen").matchAll(
+            /(_wvOpenStoredWindow\(|_wvSpawnMainWindowStart\(|Reader\.open\()|(if \(!\w+\))|(\bforget\d*\(\))|reopen-notes-only/g)]
+            .map(m => m[1] ? "O" : m[2] ? "G" : m[3] ? "F" : "N").join("");
+        assert.equal(count(steps, "O"), 3, "native window, managed main window, reader window: " + steps);
+        assert.equal(count(steps, "F"), 3, "each way forgets its entry once: " + steps);
+        assert.equal(count(steps, "OGF"), 3, "only after the window was asked for and is there: " + steps);
+        assert.include(steps, "NO", "a notes-only reader entry stays parked: " + steps);
     });
 
     it("moving tabs to a new main window keeps the source tabs when the window never settles", () => {
@@ -43,20 +48,20 @@ describe("Weavero — stuck-state and tab-loss contracts", () => {
         // since issue #91 (2026-12-17).
         assert.include(s, "_wvMoveTabIntoReaderGroup(", "new-group and group branches go through the helper");
         const h = wvT.src("_wvMoveTabIntoReaderGroup");
-        const guard = h.indexOf("if (newId == null");
+        const guard = h.search(wvT.code("if (newId == null"));
         assert.isAbove(guard, -1, "the helper's guard");
         assert.isBelow(guard, h.indexOf("_wvWTCloseTab("), "the guard comes before any close");
-        assert.include(s, "if (newRId == null", "loose-move branch");
+        assert.match(s, wvT.code("if (newRId == null"), "loose-move branch");
     });
 
     it("the no-reload swap restores the window on every non-success exit", () => {
         const s = wvT.src("_wvWTSwapInReader");
-        assert.isAtLeast(count(s, "abort("), 3, "bail paths go through one abort()");
+        assert.isAtLeast((s.match(wvT.code("abort(", "g")) || []).length, 3, "bail paths go through one abort()");
     });
 
     it("a single-tab main→reader drop awaits the close notify before renaming the moved reader", () => {
         const s = wvT.src("_wvWTHandleMainTabDrop");
-        assert.include(s, "_wvCloseMainTabAndAwait(owner, dragTabId)");
+        assert.match(s, wvT.code("_wvCloseMainTabAndAwait(owner, dragTabId)"));
     });
 
     it("window conversions close the source only when the target can take the tabs", () => {

@@ -9,7 +9,7 @@
 // the library, cosine through an inverted index that skips the commonest terms.
 // The same rules on both sides, so the two scores read alike.
 
-import { wvRefCleanDOI } from "./ref-match";
+import { wvRefCleanDOI, wvRefCompact } from "./ref-match";
 import { CB_PARTICLES } from "./ref-citedby";
 
 /** The weights, ONE table (MJT 2026-11-22: "Consolidate later based on the
@@ -26,6 +26,18 @@ export const WV_FD_WEIGHTS = {
     author: 10,
     followed: 40,
     followedExtra: 10,
+    /** A person whose citations the user watches (a citation alert) counts as a
+     *  followed one: who watches someone finds them important (MJT 2026-12-19
+     *  22:10, "ca compte de partout"). One person once, and the people of the two
+     *  lists as one group: the first of either kind `followed` (or `cited`),
+     *  each other one `followedExtra`. */
+    cited: 40,
+    /** The feed paper IS a paper the user watches (its DOI, or its title when
+     *  one side has no DOI: wvFdWatchedIs). Once, however many lines name it. */
+    watched: 40,
+    /** x the cosine to the closest watched paper the libraries hold (as textOwn:
+     *  a watched paper is one the user finds important, as their own). */
+    textWatched: 60,
     alert: 25,
     alertExtra: 5,
     /** x log(1 + n) / log(1 + the most read journal's n). */
@@ -306,18 +318,18 @@ export function wvFdNeighbours(c: WvFdCorpus, vec: WvFdVec, k: number, skip?: Se
 // ---- names ----------------------------------------------------------------------
 
 /** A person's name as it is compared: the surname's letters (particles and
- *  hyphens kept together, "hernandezsanchez", "vanderwaals"), the initials of
- *  the given names ("mj") and the given names' parts ("marie", "jean"; an
+ *  hyphens kept together, "belmandezsarchez", "vanderwaals"), the initials of
+ *  the given names ("mj") and the given names' parts ("mette", "jane"; an
  *  initial is a one-letter part). */
 export interface WvFdName { last: string; inits: string; given?: string[] }
 
-// Letters of every script (feeds-6: "Иванов, Пётр" and 孙鹏楠 parsed to null).
+// Letters of every script (feeds-6: "Иванов, Пётр" and 孙鹏宁 parsed to null).
 const letters = (s: string) => wvFdFold(s).replace(/[^\p{L}\p{M}]+/gu, "");
-/** The given names' parts: "Peng-Nan (孙鹏楠)" -> peng, nan; "T.-C." -> t, c. */
+/** The given names' parts: "Peng-Ning (孙鹏宁)" -> peng, ning; "T.-C." -> t, c. */
 const givenParts = (given: string) => wvFdFold(String(given || "").replace(/\([^)]*\)/g, " ")).match(/[\p{L}\p{M}]+/gu) || [];
 const initialsOf = (given: string) => givenParts(given).map((w) => (/^./u.exec(w) || [""])[0]).join("");
 /** A name written in CJK characters only: family name first, no initials to
- *  compare ("孙鹏楠", "孙 鹏楠", "孙, 鹏楠", or a creator { 孙, 鹏楠 }): the whole
+ *  compare ("孙鹏宁", "孙 鹏宁", "孙, 鹏宁", or a creator { 孙, 鹏宁 }): the whole
  *  name is the key. */
 const cjkName = (s: string): WvFdName | null => {
     const l = letters(s);
@@ -325,11 +337,11 @@ const cjkName = (s: string): WvFdName | null => {
 };
 const hasFull = (n: WvFdName) => !!(n.given && n.given.some((p) => p.length > 1));
 
-/** Two written-out given names of one person: the same letters ("Tianyu",
- *  "Tian-Yu"), or the same parts where both are written out, an initial
+/** Two written-out given names of one person: the same letters ("Tianying",
+ *  "Tian-Ying"), or the same parts where both are written out, an initial
  *  agreeing with a part, and nothing more on the longer side than initials
- *  ("Detlef" and "Detlef J."; never "Tian" and "Tian-Yu", "Kai" and
- *  "Kai-Jun": score fix 2). */
+ *  ("Dorvin" and "Dorvin J."; never "Tian" and "Tian-Ying", "Kai" and
+ *  "Kai-Jian": score fix 2). */
 function sameGiven(a: string[], b: string[]): boolean {
     if (a.join("") === b.join("")) return true;
     const [s, l] = a.length <= b.length ? [a, b] : [b, a];
@@ -375,10 +387,10 @@ export function wvFdCreatorName(c: { lastName?: string; firstName?: string; name
 }
 
 /** A given name's trailing lower-case particles moved to the surname:
- *  ("Devaraj van der", "Meer") -> ("Devaraj", "van der Meer"). Zotero's feed
+ *  ("Devrin van der", "Meld") -> ("Devrin", "van der Meld"). Zotero's feed
  *  reader splits a name without a comma at its LAST space (feedReader.js
- *  cleanAuthor), so a feed's "Devaraj van der Meer" arrives as first name
- *  "Devaraj van der", last name "Meer" (feeds-7, review 2026-12-02). The
+ *  cleanAuthor), so a feed's "Devrin van der Meld" arrives as first name
+ *  "Devrin van der", last name "Meld" (feeds-7, review 2026-12-02). The
  *  particles are References' list (ref-citedby.ts CB_PARTICLES), of two
  *  letters or more: a lower-case one-letter word is more likely an initial. */
 function particlesToSurname(given: string, last: string): [string, string] {
@@ -417,7 +429,7 @@ export function wvFdNameVariants(n: WvFdName | null): WvFdName[] {
  *  are written out (`sameGiven`), else initials that agree as far as both go
  *  ("M." and "M.-J."; none on either side is no objection). Matching on
  *  surname and initials alone took "Gao, Tian" and "Gao, Tong" for "Gao,
- *  Tian-Yu" (MJT 2026-11-22). */
+ *  Tian-Ying" (MJT 2026-11-22). */
 export function wvFdNameMatches(a: WvFdName | null, b: WvFdName | null): boolean {
     if (!a || !b) return false;
     if (a.last === b.last) return sameHolder(a, b);
@@ -501,11 +513,18 @@ function seqHas(seq: string[], p: string[]): boolean {
     return false;
 }
 
-/** Does `text` satisfy the alert? An alert with nothing to find matches nothing. */
-export function wvFdAlertMatches(a: WvFdAlert, text: any): boolean {
-    if (!a || (!a.words.length && !a.phrases.length)) return false;
+/** A text split for the alerts, once for all of them: splitting is nearly all the work of a match
+ *  (10 alerts on 2,331 abstracts: 8.9 s, rev-feeds 3, 2026-12-23). */
+export interface WvFdAlertText { seq: string[]; set: Set<string> }
+export function wvFdAlertText(text: string): WvFdAlertText {
     const seq = stemWords(text);
-    const set = new Set(seq);
+    return { seq, set: new Set(seq) };
+}
+
+/** Does `text` (or a text already split) satisfy the alert? An alert with nothing to find matches nothing. */
+export function wvFdAlertMatches(a: WvFdAlert, text: string | WvFdAlertText): boolean {
+    if (!a || (!a.words.length && !a.phrases.length)) return false;
+    const { seq, set } = typeof text === "object" ? text : wvFdAlertText(text);
     // A one-character CJK word is inside a text's bigrams, not one of them.
     const cjk1 = (w: string) => isCjk(w) && Array.from(w).length === 1;
     const has = (w: string) => set.has(w) || (cjk1(w) && seq.some((t) => t.includes(w)));
@@ -513,6 +532,87 @@ export function wvFdAlertMatches(a: WvFdAlert, text: any): boolean {
     if ((a.notPhrases || []).some((p) => seqHas(seq, p))) return false;
     if (!a.words.every(has)) return false;
     return a.phrases.every((p) => seqHas(seq, p));
+}
+
+/** An alert as the user types it (the live line under the alert box, DEC-48 Q8): `quote` when a
+ *  quotation mark is not closed, `nothing` when only exclusions are left (it would match
+ *  nothing), `empty` for an empty box; else the parsed alert. */
+export interface WvFdAlertCheck { ok: boolean; alert: WvFdAlert | null; why: "" | "empty" | "quote" | "nothing" }
+
+export function wvFdAlertCheck(q: string): WvFdAlertCheck {
+    const t = String(q || "").trim();
+    if (!t) return { ok: false, alert: null, why: "empty" };
+    if ((t.match(/"/g) || []).length % 2) return { ok: false, alert: null, why: "quote" };
+    const alert = wvFdAlertParse(t);
+    if (!alert.words.length && !alert.phrases.length) return { ok: false, alert: null, why: "nothing" };
+    return { ok: true, alert, why: "" };
+}
+
+// ---- Watch for Citations on an item (DEC-48 Q12) ----------------------------------
+
+const wsNorm = (s: string) => String(s || "").replace(/\s+/g, " ").trim();
+/** A DOI as written in a watched line: a doi.org address or a "doi:" prefix taken off, lower case. */
+const doiTok = (s: string) => s.toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "").replace(/^doi:/, "");
+
+/** The watched-papers line an item adds: its DOI then its title, as the list's own lines are written. */
+export function wvFdWatchedLine(doi: string, title: string): string {
+    return [wsNorm(doi), wsNorm(title)].filter(Boolean).join(" ");
+}
+
+/** Where the item is in the watched papers: the first line holding its DOI as a whole word (any case), or
+ *  reading as its title (alone, or after a DOI, when the item has none: a line of another DOI is another paper,
+ *  a preprint and its article); -1 when none. */
+export function wvFdWatchedAt(lines: string[], doi: string, title: string): number {
+    const d = doiTok(wsNorm(doi));
+    const t = wsNorm(title).toLowerCase();
+    for (let i = 0; i < lines.length; i++) {
+        const l = wsNorm(lines[i]).toLowerCase();
+        if (!l) continue;
+        const toks = l.split(" ");
+        if (d && toks.some((x) => doiTok(x) === d)) return i;
+        if (t && (l === t || (!d && toks[0].startsWith("10.") && toks.slice(1).join(" ") === t))) return i;
+    }
+    return -1;
+}
+
+/** A watched line's DOI (cleaned) and its title compacted as the libraries' titles are
+ *  (ref-match.ts wvRefCompact: the key of FdIndex.byTitle), "" for none. */
+export function wvFdWatchedKeys(line: string): { doi: string; title: string } {
+    const w = watchedParts(line);
+    return { doi: w.doi, title: wvRefCompact(w.label) };
+}
+
+/** A title this long (compacted) at least is one paper's (feeds.ts TITLE_MIN): a short one
+ *  ("Editorial", "Reply") names many. */
+export const WV_FD_TITLE_MIN = 20;
+
+/** The watched line a paper IS, or null: the same DOI; else, when one side has no DOI, the same
+ *  title (compacted, WV_FD_TITLE_MIN long at least). Two DOIs that differ are two papers, as for
+ *  the library's own copies (wvFdOwnCopies, feeds-11): a watched preprint with a DOI of its own is
+ *  not its journal version. The first line that is it: two lines of one paper count once. */
+export function wvFdWatchedIs(lines: string[], doi: string, title: string): string | null {
+    const d = wvRefCleanDOI(doi || "");
+    const t = wvRefCompact(title || "");
+    for (const line of lines) {
+        const k = wvFdWatchedKeys(line);
+        if (d && k.doi) { if (d === k.doi) return line; continue; }
+        if (t.length >= WV_FD_TITLE_MIN && k.title === t) return line;
+    }
+    return null;
+}
+
+/** The watched lines, a line that is the same paper as an earlier one left out (wvFdWatchedIs;
+ *  the first line kept, a title the later one adds to a DOI-only line taken along). */
+export function wvFdWatchedUnique(lines: string[]): string[] {
+    const out: string[] = [];
+    for (const line of lines) {
+        const k = watchedParts(line);
+        const same = wvFdWatchedIs(out, k.doi, k.label);
+        if (same === null) { out.push(line); continue; }
+        const s = watchedParts(same);
+        if (s.doi && !s.label && k.label) out[out.indexOf(same)] = wvFdWatchedLine(s.doi, k.label);
+    }
+    return out;
 }
 
 // ---- the library's own copies of a feed paper ------------------------------------
@@ -641,6 +741,13 @@ export interface WvFdSignals {
     /** n: their papers in the library; k: the different people the name fits. */
     authors?: Array<{ name: string; n: number; k?: number }>;
     followed?: string[];
+    /** The citation-alert persons among the authors who are not followed (wvFdCitedIn). */
+    cited?: string[];
+    /** The watched line this feed paper is (wvFdWatchedIs), or none. */
+    watched?: string | null;
+    /** The closest watched paper of the libraries (id) and its closeness; never one of
+     *  the feed paper's own copies, nor the watched paper it is. */
+    watchedNear?: { s: number; id: number } | null;
     alerts?: string[];
     journal?: { name: string; n: number; share: number } | null;
     radar?: WvFdRadar | null;
@@ -648,7 +755,9 @@ export interface WvFdSignals {
 
 /** A reason, kept as data (the section words it in the UI's language):
  *  k = "radar" (t: the feed's own words), "own" (id: the paper), "lib" (n),
- *  "author" (names), "followed" (names), "alert" (q), "journal" (name, n). */
+ *  "author" (names), "followed" (names), "cited" (names: citation alerts), "watched" (q: the
+ *  watched line the paper is), "watchedNear" (id: the watched paper, s), "alert" (q),
+ *  "journal" (name, n). */
 export interface WvFdReason { k: string; w: number; t?: string; id?: number; n?: number; s?: number; names?: string[]; q?: string[]; name?: string }
 
 /** How close the closest library paper is, in words (score fix 4): the cosine
@@ -672,6 +781,16 @@ export function wvFdScore(sig: WvFdSignals, W = WV_FD_WEIGHTS): { score: number;
     if (au.length) rs.push({ k: "author", w: au.reduce((a, x) => a + W.author * Math.min(1, Math.log2(1 + x.n) / 3) / Math.max(1, x.k || 1), 0), names: au.map((x) => x.name) });
     const fo = sig.followed || [];
     if (fo.length) rs.push({ k: "followed", w: W.followed + W.followedExtra * (fo.length - 1), names: fo.slice() });
+    // The citation-alert people join the followed ones as one group: never a second
+    // full weight for a second list (the caller has taken out who is followed).
+    const ci = sig.cited || [];
+    if (ci.length) rs.push({ k: "cited", w: fo.length ? W.followedExtra * ci.length : W.cited + W.followedExtra * (ci.length - 1), names: ci.slice() });
+    if (sig.watched) rs.push({ k: "watched", w: W.watched, q: [sig.watched] });
+    // One library paper gives one closeness: the user's own paper that is also watched
+    // counts as their own, never twice.
+    const wn = sig.watchedNear;
+    const ownOn = !!(sig.own && sig.own.s >= WV_FD_MIN_COSINE);
+    if (wn && wn.s >= WV_FD_MIN_COSINE && !(ownOn && sig.own && sig.own.id === wn.id)) rs.push({ k: "watchedNear", w: W.textWatched * wn.s, id: wn.id, s: wn.s });
     const al = sig.alerts || [];
     if (al.length) rs.push({ k: "alert", w: W.alert + W.alertExtra * (al.length - 1), q: al.slice() });
     if (sig.journal && sig.journal.share > 0) rs.push({ k: "journal", w: W.journal * sig.journal.share, name: sig.journal.name, n: sig.journal.n });
@@ -775,13 +894,15 @@ export function wvFdExportDoc(s: WvFdLists, now: Date, prev?: any): any {
     const old = wvFdIsAlertsDoc(prev) ? prev : null;
     const prevList = (key: string): any[] => (old && Array.isArray(old[key]) ? old[key] : []).filter((e: any) => e && typeof e === "object");
     const same = (a: any, b: any) => wvFdFold(a).trim() === wvFdFold(b).trim() && !!String(a || "").trim();
-    const merge = (key: string, items: string[], find: (e: any, item: string) => boolean, make: (item: string) => any): any[] => {
+    const merge = (key: string, items: string[], find: (e: any, item: string) => boolean, make: (item: string) => any, keepName = false): any[] => {
         const pl = prevList(key);
         const used = new Set<any>();
         const out = items.map((item) => {
             const e = pl.find((x) => !used.has(x) && find(x, item));
             if (e) used.add(e);
-            return Object.assign({}, e || {}, make(item), { enabled: true });
+            const out1 = Object.assign({}, e || {}, make(item), { enabled: true });
+            if (keepName && e && e.name) out1.name = e.name;
+            return out1;
         });
         for (const x of pl) if (!used.has(x) && x.enabled === false) out.push(x);
         return out;
@@ -791,7 +912,25 @@ export function wvFdExportDoc(s: WvFdLists, now: Date, prev?: any): any {
         const a = wvFdNameParse(n), b = wvFdNameParse(e.name);
         return !!(a && b && a.inits && b.inits && wvFdNameMatches(a, b));
     };
-    const person = (key: string, names: string[]) => merge(key, names, personIs, (n) => ({ name: n }));
+    // One person once in a list, one paper once (counts140): two spellings of one person, or a
+    // DOI line and a DOI + title line of one paper, are one entry -- the first, as the ranking
+    // counts them (wvFdCitedIn, wvFdWatchedUnique).
+    const onePerson = (names: string[]) => {
+        const out: string[] = [];
+        for (const n of names) {
+            const a = wvFdNameParse(n);
+            const isN = (o: string) => {
+                if (same(o, n)) return true;
+                const b = wvFdNameParse(o);
+                return !!(a && b && a.inits && b.inits && wvFdNameMatches(a, b));
+            };
+            if (!out.some(isN)) out.push(n);
+        }
+        return out;
+    };
+    // A person keeps the alerts file's name for them ("Q. Zed" stays when Weavero lists "Zed, Q."): the ids
+    // it resolved belong to that spelling. One old entry, one person (rev-feeds 9, 2026-12-23).
+    const person = (key: string, names: string[]) => merge(key, onePerson(names), personIs, (n) => ({ name: n }), true);
     const surnames: string[] = [];
     for (const n of s.myNames) {
         const t = String(n).trim();
@@ -799,17 +938,13 @@ export function wvFdExportDoc(s: WvFdLists, now: Date, prev?: any): any {
         if (sur && surnames.indexOf(sur) < 0) surnames.push(sur);
     }
     const followed = person("followed_authors", s.followed);
-    // A followed person keeps the alerts file's name for them ("Q. Zed" stays when
-    // Weavero lists "Zed, Q."): the ids it resolved belong to that spelling.
-    for (const e of followed) { const p = prevList("followed_authors").find((x) => x.name && personIs(x, e.name)); if (p && p.name) e.name = p.name; }
     const cited = person("cited_people", s.citedPersons);
-    for (const e of cited) { const p = prevList("cited_people").find((x) => x.name && personIs(x, e.name)); if (p && p.name) e.name = p.name; }
     return Object.assign({}, old || {}, {
         format: old ? old.format : WV_FD_ALERTS_FORMAT,
         updated: now.toISOString().slice(0, 10),
         followed_authors: followed,
         cited_people: cited,
-        watched_works: merge("watched_works", s.watched, (e, line) => {
+        watched_works: merge("watched_works", wvFdWatchedUnique(s.watched), (e, line) => {
             const w = watchedParts(line);
             return w.doi ? wvRefCleanDOI(e.doi) === w.doi : same(e.label, w.label);
         }, (line) => {

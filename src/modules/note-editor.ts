@@ -18,15 +18,19 @@
 import type { EditorView } from "prosemirror-view";
 import { URL_SCHEMES } from "./url";
 import { wvWhenWindowLoaded, wvHtmlEl } from "../lib/dom";
-import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
+import { wvOutsideClick } from "../lib/dismiss";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvMainWins } from "../lib/windows";
 import { wvCloneFor } from "../lib/xray";
 import { wvLinkVars } from "../lib/links";
 import { wvLinkSpot, wvLinkSpotAt, wvLinkTr, type WvLinkSpot } from "../lib/note-link-edit";
-import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvL10n, wvStr } from "../lib/l10n";
 import { wvTabSessionErrText } from "../lib/tab-session";
+import { wvSleep } from "../lib/timers";
+
+/** The Edit Link panel's width: 380 px, less where the note's pane is narrower. */
+const PANEL_W = "min(380px, 100% - 16px)";
 
 class _NoteEditorMixin {
     [k: string]: any;
@@ -357,6 +361,15 @@ class _NoteEditorMixin {
             const attempt = (): string => {
                 try {
                     const wj = (iwin as any).wrappedJSObject;
+                    // No note shown in the page yet -- on Zotero 11 the iframe even
+                    // holds an empty page (about:blank) until its first note: the
+                    // bundle would find no view, and its 370 KB ran for nothing, some
+                    // 24 ms on the main thread WHILE Zotero loads the note page, which
+                    // came that much later (2026-12-22: 197 ms against 172, medians of
+                    // 10, 11.0-beta.10). The bundle itself says "no-view" without this
+                    // object; said here, the wait below goes on the same.
+                    // Guard: test/note-inject-blank.spec.js.
+                    if (!wj || !wj._currentEditorInstance) return "no-view";
                     // Always push the current pref-gated URL_REGEX source + the
                     // master enable flag before (re)installing so the editor
                     // honours the live "Show:" toggles and the "Editor" toggle,
@@ -367,6 +380,8 @@ class _NoteEditorMixin {
                             wj.__wvLinkifyEnabled = !!this._getEnableNotes();
                         }
                     } catch (e) {}
+                    // The addresses this note keeps as plain text (plain-addrs.ts).
+                    try { this._wvPaPush(iframe); } catch (e) {}
                     try { this._wvNnSetFlags(iframe); } catch (e) {}
                     // Re-eval the bundle when the page carries an OLDER inject
                     // script (plugin was updated while the editor stayed open)
@@ -414,10 +429,25 @@ class _NoteEditorMixin {
                     const idoc: any = iframe.contentDocument;
                     const wj: any = iframe.contentWindow && iframe.contentWindow.wrappedJSObject;
                     const tag = wj && typeof wj.__wvFoldViewTag === "function" ? String(wj.__wvFoldViewTag() || "") : "";
-                    if (!idoc || !tag || idoc._wvNnCodeLanded === tag) return;
-                    idoc._wvNnCodeLanded = tag;
+                    // The instance is part of the mark: the page outlives a reload of
+                    // Weavero, and the mark of the instance before held this draw
+                    // back, which left the new one a single draw (notepanel141).
+                    const mark = tag + "|" + this._wvWireTag();
+                    if (!idoc || !tag || idoc._wvNnCodeLanded === mark) return;
+                    idoc._wvNnCodeLanded = mark;
                     const ne = iframe.closest("note-editor");
-                    if (ne) (this as any)._wvNnSync(ne, iframe, "init");
+                    // After the store is read, as the wiring's own draw: whether the
+                    // outline starts open is kept there.
+                    if (ne) {
+                        this._wvNvLoad().catch(() => {}).then(() => {
+                            if (iframe.contentDocument === idoc) this._wvNnSync(ne, iframe, "init");
+                        });
+                    }
+                    // The view is there before the page's toolbar (React draws it in
+                    // a task of its own), which holds the outline's button: drawn
+                    // again once it comes, or the button stayed away until the next
+                    // edit (2026-12-23). An editor without a toolbar: 10 s, then no more.
+                    if (ne && !idoc.querySelector(".toolbar .start")) this._wvNnToolbarLate(ne, iframe, idoc).catch(() => {});
                 } catch (_) {}
             };
             const first = attempt();
@@ -469,6 +499,15 @@ class _NoteEditorMixin {
             } finally { try { (iframe as any)._wvLinkifyPolling = false; } catch (_) {} }
         } catch (e) {
             this._dbg("[Weavero] _wvInstallNoteLinkify err: " + e);
+        }
+    }
+
+    /** Draw the outline and its button again when the page's toolbar comes. */
+    async _wvNnToolbarLate(ne: Element, iframe: HTMLIFrameElement, idoc: Document): Promise<void> {
+        for (let i = 0; i < 100; i++) {
+            await wvSleep(100);
+            if (this._wvDestroyed || !ne.isConnected || iframe.contentDocument !== idoc) return;
+            if (idoc.querySelector(".toolbar .start")) { this._wvNnSync(ne, iframe, "init"); return; }
         }
     }
 
@@ -555,6 +594,7 @@ class _NoteEditorMixin {
                     const wj = iwin && (iwin as any).wrappedJSObject;
                     if (!wj) continue;
                     try { wj.__wvLinkifyRegexSrc = src; wj.__wvLinkifyEnabled = enabled; } catch (e) {}
+                    try { this._wvPaPush(fr); } catch (e) {}
                     try { this._wvNnSetFlags(fr); } catch (e) {}
                     try { if (typeof wj.__wvRedecorateNotes === "function") wj.__wvRedecorateNotes(); } catch (e) {}
                 }
@@ -1009,12 +1049,18 @@ class _NoteEditorMixin {
             }
         };
         try {
-            // PERSISTENT load listener (not {once}) — every reload of the
+            // PERSISTENT listener (not {once}) — every reload of the
             // editor iframe (initial real load, note switch, DOM re-mount)
             // gets a fresh wire-up; wireUp itself is idempotent per document.
+            // DOMContentLoaded, as Zotero's own noteEditor.js: the iframe is
+            // type="content", and the element never gets such a page's `load`.
+            // With `load`, the real page had no stylesheet until some later
+            // sweep, while the wait in _wvInstallNoteLinkify had already put
+            // the fold arrows in it (huge chevrons, G-20261220-6; seen
+            // 2026-12-22). Guard: test/note-inject-blank.spec.js.
             // Keyed: a reload's instance replaces the previous one's listener
             // (it used to stay, bailing on _wvDestroyed, for the session).
-            wvListen(iframe, "noteEditor:load", "load", wireUp, false, (this as any)._wvWireTag());
+            wvListen(iframe, "noteEditor:load", "DOMContentLoaded", wireUp, false, (this as any)._wvWireTag());
             if (iframe.contentDocument && iframe.contentDocument.readyState === "complete") {
                 wireUp();
             }
@@ -1179,33 +1225,36 @@ class _NoteEditorMixin {
 
     /** Write what the panel holds: the link's address over `spot`, and its
      *  text when the passage is plain text (`newText` null: left as it is).
-     *  An empty field is a cancel.
+     *  An empty field is a cancel. False: not written (the note changed under
+     *  the panel, or its editor is gone), so the panel stays, with what was typed.
      *
      *  The editor's prosemirror-* runs in the iframe's (content) realm, this
      *  in chrome: `MarkType.create(attrs)` reads `attrs.href`, undefined on a
      *  bare chrome object, hence the clone; an array of marks handed over
      *  would be refused, hence `addMark` with one mark. */
-    _applyNoteLinkPanel(idoc: Document, spot: WvLinkSpot, newText: string | null, newUrl: string) {
+    _applyNoteLinkPanel(idoc: Document, spot: WvLinkSpot, newText: string | null, newUrl: string): boolean {
         const url = (newUrl || "").trim();
-        if (!url || newText === "") return;
+        if (!url || newText === "") return true;
         // The editor of NOW: a synced change of the note gives a new view.
         const ctx = this._getNoteEditorLinkPlugin(idoc);
-        if (!ctx) return;
+        if (!ctx) return false;
         try {
             const view: EditorView = ctx.view;
             const now = wvLinkSpot(view.state.doc, spot.from, spot.to);
             if (now.text !== spot.text || now.plain !== spot.plain) {
                 Zotero.debug("[Weavero] note link not written: the note changed under the panel");
-                return;
+                return false;
             }
             // A new text alone keeps the link as it is, its title included.
             const mark = spot.mark && spot.mark.attrs.href === url ? spot.mark
                 : view.state.schema.marks.link.create(wvCloneFor({ href: url, title: null }, idoc.defaultView));
             const tr = wvLinkTr(view.state, spot, newText, mark);
             if (tr.docChanged) view.dispatch(tr);
-            view.focus();
+            try { view.focus(); } catch (e) {}   // written all the same
+            return true;
         } catch (e) {
             Zotero.debug("[Weavero] note link err: " + e);
+            return false;
         }
     }
 
@@ -1215,7 +1264,7 @@ class _NoteEditorMixin {
      *  to determine the context (cursor in existing link vs new
      *  link from selection), cancels the editor's popup, and opens
      *  Weavero's two-field Edit Link panel. */
-    _takeOverEditorLinkPopup(idoc, popupEl) {
+    _takeOverEditorLinkPopup(idoc, _popupEl) {
         const ctx = this._getNoteEditorLinkPlugin(idoc);
         if (!ctx) return;
         const pluginPopup = ctx.link && ctx.link.popup;
@@ -1300,7 +1349,10 @@ class _NoteEditorMixin {
                 + ".wv-link-edit-overlay{"
                 +   "position:absolute;z-index:100000;"
                 +   "background:#ffffff;color:#000;"
-                +   "padding:14px 16px 12px;min-width:380px;"
+                +   "padding:14px 16px 12px;"
+                // Never wider than the note's pane (320 px at its
+                // narrowest): Apply was out of sight there.
+                +   "width:" + PANEL_W + ";"
                 +   "border:1px solid rgba(0,0,0,0.20);"
                 +   "border-radius:6px;"
                 +   "box-shadow:0 4px 16px rgba(0,0,0,0.18);"
@@ -1316,7 +1368,7 @@ class _NoteEditorMixin {
                 +   "color:#4a9eff;"
                 + "}"
                 + ".wv-link-edit-overlay .row input{"
-                +   "flex:1;padding:5px 8px;"
+                +   "flex:1;min-width:0;padding:5px 8px;"
                 +   "background:#fff;color:inherit;"
                 +   "border:1px solid rgba(0,0,0,0.30);"
                 +   "border-radius:4px;font:inherit;outline:none;"
@@ -1329,8 +1381,12 @@ class _NoteEditorMixin {
                 +   "background:#f0f0f0;color:#595959;"
                 +   "border-color:rgba(0,0,0,0.12);cursor:default;"
                 + "}"
+                // Why Apply wrote nothing. `width:0;min-width:100%`: it wraps, and never widens the panel.
+                + ".wv-link-edit-overlay .why{"
+                +   "width:0;min-width:100%;margin-bottom:10px;overflow-wrap:anywhere;overflow-y:auto;"
+                + "}"
                 + ".wv-link-edit-overlay .buttons{"
-                +   "display:flex;justify-content:flex-end;"
+                +   "display:flex;flex-wrap:wrap;justify-content:flex-end;"
                 +   "gap:8px;margin-top:6px;"
                 + "}"
                 + ".wv-link-edit-overlay button{"
@@ -1422,7 +1478,7 @@ class _NoteEditorMixin {
         const host = relativeContainer
             || idoc.body
             || idoc.documentElement;
-        let top = 0, left = 0;
+        let top = 0, left = 0, linkH = 0;
         try {
             let linkRect = null;
             if (anchor) {
@@ -1440,6 +1496,7 @@ class _NoteEditorMixin {
                 }
             }
             if (linkRect) {
+                linkH = linkRect.bottom - linkRect.top;
                 if (relativeContainer) {
                     const cr = relativeContainer.getBoundingClientRect();
                     top  = linkRect.bottom - cr.top;
@@ -1454,7 +1511,9 @@ class _NoteEditorMixin {
             }
         } catch(e) {}
         overlay.style.top  = (top + 4) + "px";
-        overlay.style.left = left + "px";
+        // At the link, or as far left of it as the whole panel needs; in CSS,
+        // so that it holds while the pane is resized.
+        overlay.style.left = "clamp(8px, " + left + "px, calc(100% - " + PANEL_W + " - 8px))";
 
         try {
             host.appendChild(overlay);
@@ -1462,6 +1521,24 @@ class _NoteEditorMixin {
             Zotero.debug("[Weavero] link-edit overlay append err: " + e);
             return;
         }
+        // No room under the link for all of it: over the link, or, where there
+        // is none either, at the bottom of what is in sight. A link that is itself
+        // out of sight (Ctrl+K after a scroll): the nearest place in sight. (Scrolling
+        // the note is not enough: a short one has nowhere to go.)
+        try {
+            const core = idoc.querySelector(".editor-core");
+            if (core) {
+                const c = core.getBoundingClientRect(), o = overlay.getBoundingClientRect();
+                const low = c.top + core.clientHeight - 8 - o.height;
+                let y = o.top;
+                if (y > low) {
+                    const over = o.top - 4 - linkH - 4 - o.height;
+                    y = over >= c.top + 8 ? Math.min(over, low) : low;
+                }
+                y = Math.max(y, c.top + 8);
+                if (y !== o.top) overlay.style.top = (top + 4 + y - o.top) + "px";
+            }
+        } catch(e) {}
 
         let done = false;
         let off: (() => void) | null = null;
@@ -1514,8 +1591,22 @@ class _NoteEditorMixin {
             e.preventDefault();
             const t = spot.plain ? textRow.input.value : null;
             const u = urlRow.input.value;
-            close();
-            this._applyNoteLinkPanel(idoc, spot, t, u);
+            if (this._applyNoteLinkPanel(idoc, spot, t, u)) { close(); return; }
+            // Closed on a refusal, the panel took the typed address with it and said
+            // nothing (review 2026-12-23). Guard: test/note-link-panel.spec.js.
+            let why: HTMLElement | null = overlay.querySelector(".why");
+            if (!why) {
+                why = wvHtmlEl(idoc, "div", "why", wvStr("weavero-note-link-edit-not-written"));
+                why.setAttribute("role", "alert");
+                overlay.insertBefore(why, btns);
+            }
+            // A low page has no room for all of it: the reason scrolls (two lines at least),
+            // the buttons stay in sight.
+            const core = idoc.querySelector(".editor-core");
+            why.style.maxHeight = "";
+            const over = core ? overlay.offsetHeight + 16 - core.clientHeight : 0;
+            if (over > 0) why.style.maxHeight = Math.max(36, why.offsetHeight - over) + "px";
+            try { overlay.scrollIntoView({ block: "nearest" }); urlRow.input.focus(); urlRow.input.select(); } catch (err) {}
         });
 
         const keyHandler = (e) => {
@@ -1552,9 +1643,14 @@ class _NoteEditorMixin {
             return;
         }
         if (!this._positionCursorInLink(ctx.view, anchor)) return;
+        // Read before the removal: the anchor leaves the page with its mark.
+        const text = String(anchor.textContent || "");
         try {
             ctx.link.removeURL();
             this._dbg("[Weavero] unlink: removeURL dispatched");
+            // An address unlinked stays plain (issue #90, plain-addrs.ts).
+            const item = this._wvPaItemOfDoc(idoc);
+            if (item) this._wvPaOnUnlink(item, text);
         } catch (e) {
             Zotero.debug("[Weavero] unlink removeURL err: " + e);
         }
@@ -1826,8 +1922,6 @@ class _NoteEditorMixin {
             try {
                 if (!w || !w.document) return;
                 if (!this._getEnableNotes()) return;
-                const before = (this._noteEditorObservers
-                    ? 0 /* WeakMap has no .size */ : 0);
                 let count = 0;
                 for (const ne of w.document.querySelectorAll("note-editor")) {
                     this._setupNoteEditorObserver(ne);

@@ -98,6 +98,36 @@ describe("Weavero — maximize across monitors", function () {
         assert.isNull(lib.wvSpanByRect(c, [0, 0, 1920, 1040]), "one monitor is not a span");
     });
 
+    // ---- a refusal -----------------------------------------------------------
+
+    // Review 2026-12-23: a window closed during the placing read as a platform that refuses it, and
+    // the entries were gone from every window until a restart. Stand-in windows: nothing moves.
+    it("a window closed while it is being spread does not turn the entries off; a window the platform leaves in place does", async function () {
+        const stubs = ["_wvMaxSpanDevRect", "_wvMaxSpanInnerDev", "_wvMaxSpanSetDev", "_wvMaxSpanMark", "_wvMaxSpanSyncButtons", "_wvMaxSpanSaveState"];
+        const hadRefused = Object.prototype.hasOwnProperty.call(wv, "_wvMaxSpanRefused"), refused = wv._wvMaxSpanRefused;
+        const span = combos(MJT)[0];
+        const fake = () => ({ closed: false, windowState: 3, STATE_MAXIMIZED: 1, STATE_MINIMIZED: 2, STATE_NORMAL: 3, devicePixelRatio: 1 });
+        /** @type {(w: any) => void} */
+        let onPlace = () => {};
+        wv._wvMaxSpanDevRect = () => [100, 100, 800, 600];
+        wv._wvMaxSpanInnerDev = () => [100, 100, 800, 600];
+        wv._wvMaxSpanSetDev = (w) => onPlace(w);
+        for (const m of stubs.slice(3)) wv[m] = () => {};
+        try {
+            wv._wvMaxSpanRefused = false;
+            onPlace = (w) => { w.closed = true; };
+            assert.isFalse(await wv._wvMaxSpanApply(fake(), span), "not spanned");
+            assert.isFalse(wv._wvMaxSpanRefused, "closed: the entries stay for the other windows");
+            onPlace = () => {};
+            assert.isFalse(await wv._wvMaxSpanApply(fake(), span), "not spanned");
+            assert.isTrue(wv._wvMaxSpanRefused, "left in place by the platform: the entries go");
+        }
+        finally {
+            for (const m of stubs) delete wv[m];
+            if (hadRefused) wv._wvMaxSpanRefused = refused; else delete wv._wvMaxSpanRefused;
+        }
+    });
+
     // ---- the menu ------------------------------------------------------------
 
     const popupOf = () => win.document.getElementById("wv-maxspan-popup");

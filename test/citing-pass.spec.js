@@ -15,7 +15,7 @@
 
 describe("Weavero — Citing my work: the diff at the end of Cited by's pass", function () {
     this.timeout(180000);
-    let wv, lib, win, you, M, C1, C2, ixSaved, passedSaved, rixSaved, ix, realPass;
+    let wv, lib, you, M, C1, C2, ixSaved, passedSaved, rixSaved, ix, realPass;
     const made = [];
     const storePath = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people.json");
     const citingDir = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "citing");
@@ -35,7 +35,6 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
         wv = wvT.plugin();
         lib = wvT.lib();
         for (const m of ["_wvCitingAfterPass", "_wvCitingStoreRead", "_wvCbPass"]) wvT.method(m);
-        win = Zotero.getMainWindow();
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         try { await IOUtils.remove(citingDir(), { recursive: true, ignoreAbsent: true }); } catch (e) {}
         wv._wvPeopleDB = null;

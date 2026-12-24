@@ -35,6 +35,11 @@
 //                             the user's choices, links, notes (people.ts)
 //     nondup.json             pairs marked "Not Duplicates" in Duplicate Items,
 //                             by library + item key (nondup.ts)
+//     relations.json          typed relations (Part of / Contains), chosen,
+//                             confirmed or rejected, by library + item key
+//                             (relations.ts, lib/rel-store.ts)
+//     plain-addresses.json    addresses kept as plain text in notes, by
+//                             library + note key (plain-addrs.ts)
 //     anything not below      a store this table does not know yet
 //   session -- copied (a hand recovery can use it), never written back: it
 //   describes the windows open at that time, and Zotero restores its own
@@ -45,8 +50,12 @@
 //     hidden-collections.json the window-keyed legacy hidden collections
 //                             (pane.ts, migrated once)
 //     people-tabs.json        the People tab of each window (people.ts)
+//     recently-closed.json    the windows and groups closed last, their
+//                             documents by this computer's item numbers
+//                             (recently-closed.ts)
 //   cache -- never copied: Weavero builds it again
-//     cited-by/               the Cited by index, tens of MB (cited-by.ts)
+//     cited-by/               the Cited by index, tens of MB, and online/, OpenAlex's
+//                             answers kept 30 days (cited-by.ts)
 //     people-cache/           People's raw source records and publication
 //                             lists, fetched again by a Refresh (people.ts)
 //     feeds/scores.json       feed relevance scores (feeds.ts)
@@ -65,6 +74,8 @@
 //     restart-test/, pre-test/, live-report.json, filter-matrix-report.json,
 //     bench-profile.json      test and bench tooling output
 //     reader-tab-windows.json the pre-0.14 reader-window store, unread
+//     bookmarks.json.groupid-<time>.bak   the bookmarks as read before their
+//                             groups were keyed anew (bookmarks.ts)
 //     *.tmp, *.corrupt-*, *.migrated   an atomic write in flight, a corrupt
 //                             file set aside (lib/store.ts), a migrated file
 //
@@ -102,6 +113,8 @@ const DIRS: Record<string, WvBkClass> = {
     "backups": "transient",
     "cited-by": "cache",
     "doc-layer": "cache",
+    // Reference lists got from Crossref (modules/refs-online.ts).
+    "refs-online": "cache",
     "win-icons": "cache",
     "people-cache": "cache",
     "restart-test": "transient",
@@ -116,6 +129,7 @@ const FILES: Record<string, WvBkClass> = {
     "colstore.json": "session",
     "hidden-collections.json": "session",
     "people-tabs.json": "session",
+    "recently-closed.json": "session",
     "feeds/scores.json": "cache",
     "sdt-build.json": "cache",
     // An extract of the Academic Family Tree, put in place by hand as a
@@ -146,6 +160,8 @@ export function wvBkClassify(rel: string): WvBkClass {
     if (r.includes("/") && Object.prototype.hasOwnProperty.call(DIRS, top)) return DIRS[top];
     if (Object.prototype.hasOwnProperty.call(FILES, r)) return FILES[r];
     const base = r.slice(r.lastIndexOf("/") + 1);
+    // bookmarks.ts _bmGroupKeysLoad's copies: bookmarks.json itself is in every backup.
+    if (/^bookmarks\.json\.groupid-\d+\.bak$/i.test(base)) return "transient";
     if (/\.tmp$/i.test(base) || /\.corrupt-/i.test(base) || /\.migrated$/i.test(base)) return "transient";
     if (/^trace-.*\.json$/i.test(base)) return "transient";
     // lib/trace-file.ts's persistent traces, `<name>.json` + `<name>.prev.json`
@@ -207,19 +223,43 @@ export function wvBkKeepDaily(v: any): number {
     return Math.max(WV_BK_KEEP_DAILY_MIN, Math.min(WV_BK_KEEP_DAILY_MAX, n));
 }
 
+/** The reason of the copy made before an update. "update", except for the FIRST one made at the change to a higher main
+ *  version: "before-1-4" from 1.3 to 1.4, when `reasons` (the backups' own) has none yet. Later copies from 1.3 hold
+ *  what 1.4 and 1.3 have both written since. 1.3.x keeps the last five of each reason and takes any (upgrev141c): under
+ *  its own, neither version's retention ever counts it with others. */
+export function wvBkUpdateReason(from: string | null | undefined, to: string, reasons: readonly string[]): string {
+    const main = (v: unknown) => { const m = /^(\d+)\.(\d+)(?=\.)/.exec(typeof v === "string" ? v : ""); return m ? [+m[1], +m[2]] : null; };
+    const a = main(from), b = main(to);
+    if (!a || !b || b[0] < a[0] || (b[0] === a[0] && b[1] <= a[1])) return "update";
+    const own = "before-" + b[0] + "-" + b[1];
+    return reasons.includes(own) ? "update" : own;
+}
+
+/** `reason` is an update copy's (wvBkUpdateReason). */
+export function wvBkIsUpdate(reason: unknown): boolean {
+    return reason === "update" || (typeof reason === "string" && /^before-\d+-\d+$/.test(reason));
+}
+
 /** The backups to remove: per reason, all but the newest `keepDaily` daily
  *  ones and the newest WV_BK_KEEP_OTHER of every other reason. `keep` names
- *  one that stays whatever its rank (the backup just written). */
-export function wvBkRetention(entries: Array<{ name: string; reason: string; created: number }>, keepDaily: number, keep?: string): string[] {
-    const by: Record<string, Array<{ name: string; created: number }>> = {};
+ *  one that stays whatever its rank (the backup just written). Beside the update
+ *  ones, the newest from each main version (its data before the update: "1.3" of
+ *  1.3.10): after six betas of 1.4.0 no copy from 1.3.x was left to go back with. */
+export function wvBkRetention(entries: Array<{ name: string; reason: string; created: number; fromVersion?: string | null }>, keepDaily: number, keep?: string): string[] {
+    const by: Record<string, Array<{ name: string; created: number; fromVersion?: string | null }>> = {};
     for (const e of entries || []) (by[e.reason] = by[e.reason] || []).push(e);
     const out: string[] = [];
     for (const reason of Object.keys(by)) {
         const k = reason === "daily" ? wvBkKeepDaily(keepDaily) : WV_BK_KEEP_OTHER;
         const list = by[reason].slice().sort((a, b) => (b.created - a.created) || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
         let kept = 0;
+        const mains = new Set<string>();
         for (const e of list) {
+            const main = reason === "update" ? (/^\d+\.\d+(?=\.)/.exec(e.fromVersion || "") || [""])[0] : "";
+            const newest = !!main && !mains.has(main);
+            if (newest) mains.add(main);
             if (e.name === keep || kept < k) { kept++; continue; }
+            if (newest) continue;
             out.push(e.name);
         }
     }
@@ -228,17 +268,22 @@ export function wvBkRetention(entries: Array<{ name: string; reason: string; cre
 
 // ---- settings -----------------------------------------------------------
 
+/** The user's OpenAlex and Semantic Scholar keys under their first names, in Weavero's branch (they live beside it now,
+ *  lib/openalex.ts WV_OA_KEY_PREF): secrets, in no file Weavero writes -- a backup, an export, a copy of the settings
+ *  (lib/prefs-reset.ts wvPrDoc) -- and never put back from one. A reset keeps them. */
+export const WV_BK_KEY_PREFS: readonly string[] = ["openalexApiKey", "semanticScholarApiKey"];
+
 /** Prefs that are this installation's state, not a choice: never in a
  *  backup, never restored -- a migration's done-marker (restored unset, the
  *  migration would run again), the window-id counter (only grows; windows.json
  *  is not restored), the Zotero 11 window-transfer stamp (keyed to
  *  windows.json's time), and the "_" ones (the Settings pane's folds, a
- *  reopen request). */
+ *  reopen request). Also WV_BK_KEY_PREFS, and what was said of the keys. */
 export function wvBkPrefExcluded(key: string): boolean {
     const k = String(key || "");
     if (!k || k.startsWith("_")) return true;
     if (/Migrated$/.test(k)) return true;
-    return k === "nextWindowId" || k === "windowsTransferred" || k === "defaultChildLegacyPending";
+    return k === "nextWindowId" || k === "windowsTransferred" || k === "defaultChildLegacyPending" || k === "keyChecks" || WV_BK_KEY_PREFS.includes(k);
 }
 
 // ---- records and diffs ------------------------------------------------------

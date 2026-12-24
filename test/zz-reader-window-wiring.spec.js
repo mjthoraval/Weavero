@@ -24,6 +24,9 @@
 // windows with a native reader, so once destroy() removed the old
 // instance's listeners a reloaded deck window lost Ctrl+T, Ctrl+Shift+T,
 // Ctrl+N, its window controls and its close-time cleanup.
+// `wv-pane-stub-style` on every reader page (1.4.0-togglestub.1, pane-stub.ts:
+// the band behind the parked context-pane toggle; edited by hand from the
+// Zotero 10 run's received object on tournesol, tsl2, 2026-12-15).
 // `_wvGlyphLazy` beside `_wvTitleGlyphIdx` (1.0.1-dev.4): where the window's
 // colour came from, the pool or a choice (tabs.ts _wvGlyphRestore).
 // `wv-tbo-more` / `wv-tbo-style` on every reader page (2026-11-12): the
@@ -33,6 +36,9 @@
 // `_wvRefsRm` (the citation popup's wiring, refs.ts _wvRefsWireReader), and
 // `wv-refs-sec` / `wv-refs-sec-style` in a reader or deck window's item pane
 // (its References section), on branch refs (1.1.1-refs.5, 2026-11-19).
+// `_wvOwnTitle` on a window's first reader once it had its strip (reader.ts
+// _wvWTOwnTitle: the window is named after the tab shown; 2026-12-22, from the
+// Zotero 10.0.11 run's received object).
 // `wv-panelock-style` and the section header menus' / side-navigation entries
 // (`wv-panelock-hmi-*`, `wv-panelock-mi-*`) in a reader or deck window's item
 // pane: the sections locked at the bottom (pane-lock.ts, 1.2.1-panelock.2;
@@ -395,9 +401,10 @@ const WIRING2_EXPECTED = {
             "customtitlebar=true", "drawtitle=null",
         ],
         reader: [
-            "_wvRefsMO:object", "_wvRefsRm:boolean",
+            "_wvOwnTitle:boolean", "_wvRefsMO:object", "_wvRefsRm:boolean",
         ],
         "page.ids": [
+            "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts): every reader page
             "wv-reader-iframe-nodrag", "wv-reader-panels-style", "wv-refs-style", "wv-tbo-more", "wv-tbo-style",
         ],
         "page.classes": [
@@ -527,9 +534,10 @@ const WIRING2_EXPECTED = {
             "customtitlebar=true", "drawtitle=null",
         ],
         reader: [
-            "_wvNativeOutlineMO:null", "_wvRefsMO:object", "_wvRefsRm:boolean",
+            "_wvNativeOutlineMO:null", "_wvOwnTitle:boolean", "_wvRefsMO:object", "_wvRefsRm:boolean",
         ],
         "page.ids": [
+            "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts): every reader page
             "wv-reader-iframe-nodrag", "wv-reader-panels-style", "wv-refs-style", "wv-tbo-more", "wv-tbo-style",
         ],
         "page.classes": [
@@ -649,9 +657,10 @@ const WIRING2_EXPECTED = {
             "customtitlebar=null", "drawtitle=null",
         ],
         reader: [
-            "_wvNativeOutlineMO:null", "_wvRefsMO:object", "_wvRefsRm:boolean",
+            "_wvNativeOutlineMO:null", "_wvOwnTitle:boolean", "_wvRefsMO:object", "_wvRefsRm:boolean",
         ],
         "page.ids": [
+            "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts): every reader page
             "wv-reader-panels-style", "wv-refs-style", "wv-tbo-more", "wv-tbo-style",
         ],
         "page.classes": [
@@ -708,6 +717,7 @@ const WIRING2_EXPECTED = {
             "_wvRefsMO:object", "_wvRefsRm:boolean",
         ],
         "page.ids": [
+            "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts): every reader page
             "wv-reader-panels-style", "wv-refs-style", "wv-tbo-more", "wv-tbo-style",
         ],
         "page.classes": [
@@ -769,6 +779,7 @@ const WIRING2_EXPECTED = {
             "_wvNativeOutlineMO:null", "_wvRefsMO:object", "_wvRefsRm:boolean",
         ],
         "page.ids": [
+            "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts): every reader page
             "wv-reader-panels-style", "wv-refs-style", "wv-tbo-more", "wv-tbo-style",
         ],
         "page.classes": [
@@ -825,6 +836,7 @@ const WIRING2_EXPECTED = {
             "_wvNativeOutlineMO:null", "_wvRefsMO:object", "_wvRefsRm:boolean",
         ],
         "page.ids": [
+            "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts): every reader page
             "wv-reader-panels-style", "wv-refs-style", "wv-tbo-more", "wv-tbo-style",
         ],
         "page.classes": [
@@ -890,9 +902,10 @@ const WIRING2_EXPECTED = {
             "customtitlebar=true", "drawtitle=null",
         ],
         reader: [
-            "_wvNativeOutlineMO:null", "_wvRefsMO:object", "_wvRefsRm:boolean",
+            "_wvNativeOutlineMO:null", "_wvOwnTitle:boolean", "_wvRefsMO:object", "_wvRefsRm:boolean",
         ],
         "page.ids": [
+            "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts): every reader page
             "wv-reader-iframe-nodrag", "wv-reader-panels-style", "wv-refs-style", "wv-tbo-more", "wv-tbo-style",
         ],
         "page.classes": [
@@ -974,9 +987,10 @@ const WIRING2_EXPECTED = {
             "customtitlebar=true", "drawtitle=null",
         ],
         reader: [
-            "_wvNativeOutlineMO:null", "_wvRefsMO:object", "_wvRefsRm:boolean",
+            "_wvNativeOutlineMO:null", "_wvOwnTitle:boolean", "_wvRefsMO:object", "_wvRefsRm:boolean",
         ],
         "page.ids": [
+            "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts): every reader page
             "wv-reader-iframe-nodrag", "wv-reader-panels-style", "wv-refs-style", "wv-tbo-more", "wv-tbo-style",
         ],
         "page.classes": [

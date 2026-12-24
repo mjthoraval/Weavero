@@ -89,8 +89,11 @@ describe("Weavero — UI-state recovery invariants", function () {
             acted: p._wvBootUserActed,
             reconciled: p._wvAnchorReconciled,
             guardOn: p._wvBootSelGuardOn,
+            reason: p._wvStartupReason,
         };
         try {
+            // The guard is there at Zotero's own start only (test/zz-update-selection.spec.js).
+            p._wvStartupReason = 1;
             // Quit capture says: library tab selected.
             p._wvBootWindowStoreDoc = { windows: [{
                 kind: "main-anchor",
@@ -123,6 +126,7 @@ describe("Weavero — UI-state recovery invariants", function () {
             p._wvBootUserActed = saved.acted;
             p._wvAnchorReconciled = saved.reconciled;
             p._wvBootSelGuardOn = saved.guardOn;
+            p._wvStartupReason = saved.reason;
         }
     });
 });

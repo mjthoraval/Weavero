@@ -7,7 +7,7 @@ import { wvSetBoolAttr } from "../lib/dom";
 import { wvSvgEl } from "../lib/svg";
 import { wvCloneFor } from "../lib/xray";
 import { wvLinkGlyphEl, WV_LINK_MENU_ICON } from "../lib/link-glyph";
-import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvL10n, wvStr, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import { wvMenuImage } from "../lib/menu";
 
 // Module: annotation comment text + URL detection + icon
@@ -317,7 +317,7 @@ class _AnnotationMixin {
      *  item pane's "Related" section add button, so the two match exactly. */
     _makePlusSvg(doc) {
         const svg = wvSvgEl(doc, "svg", { class: "wv-plus-svg", viewBox: "0 0 16 16", "aria-hidden": "true" });
-        const p = wvSvgEl(doc, "path", { fill: "currentColor", d: "M14 8H9V3H8V8H3V9H8V14H9V9H14V8Z" }, svg);
+        wvSvgEl(doc, "path", { fill: "currentColor", d: "M14 8H9V3H8V8H3V9H8V14H9V9H14V8Z" }, svg);
         return svg;
     }
 
@@ -894,6 +894,14 @@ class _AnnotationMixin {
                         .catch((e) => Zotero.debug("[Weavero] remove-related err: " + e));
                 } catch (e) {}
             }, { iconURL: ICON_LINK });
+        }
+
+        // Typed relations (relations.ts): Confirm / Reject a guessed type, Set Type,
+        // Remove Type -- only on a row of an item pane's Related section, which
+        // passes the section's item as opts.trOwn.
+        if (opts.trOwn) {
+            try { (this as unknown as { _wvTrRowMenu(p: Element, own: unknown, rel: unknown): void })._wvTrRowMenu(popup, opts.trOwn, item); }
+            catch (e) { Zotero.debug("[Weavero] relations row menu err: " + (e instanceof Error ? e.message : "?")); }
         }
 
         popupset.appendChild(popup);

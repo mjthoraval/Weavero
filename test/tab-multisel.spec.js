@@ -119,16 +119,27 @@ describe("Weavero — tab multi-select: one behaviour for the main window and th
         assert.strictEqual(w._wvSelWTabIDs.size, 2, "a press off any tab changes nothing");
     });
 
+    // tabsel141: the real bar, clicks and commands: tabsel-filter-hidden.spec.js.
+    it("main window: a tab the bar's filter hides leaves the selection; a hidden pin whose mirror is in the bar stays", () => {
+        const { tabs, w } = mainRig();
+        Object.assign(w, { CSS: win.CSS, _wvTabBarHiddenIDs: new Set(["t2", "t4"]) });
+        wv._wvTabMultiSelMouseDown(w, ev(tabs.t3, { shiftKey: true }));
+        assert.deepEqual([...w._wvSelTabIDs].sort(), ["t1", "t3"], "t2 is between the two ends, hidden");
+        wv._wvTabMultiSelMouseDown(w, ev(tabs.t4, { ctrlKey: true }));
+        assert.deepEqual([...w._wvSelTabIDs].sort(), ["t1", "t3", "t4"], "the pin is seen by its mirror");
+        assert.deepEqual(marked(tabs), ["t1", "t3", "t4"]);
+    });
+
     it("the ten surface methods are wrappers and the shared ones know no surface", () => {
         for (const m of ["_wvTabMultiSelMouseDown", "_wvTabMultiSelClick", "_wvTabMultiSelSync", "_wvTabMultiSelClear", "_wvTabMultiSelTargets"]) {
             const s = String(wv[m]);
             assert.include(s, "WV_TABSEL_MAIN", m + " delegates to the main model");
-            assert.notInclude(s, "sel.", m + " holds no logic");
+            assert.notMatch(s, wvT.code("sel."), m + " holds no logic");
         }
         for (const m of ["_wvWTMultiSelMouseDown", "_wvWTMultiSelClick", "_wvWTMultiSelSync", "_wvWTMultiSelClear", "_wvWTMultiSelTargets"]) {
             const s = String(wv[m]);
             assert.include(s, "WV_TABSEL_READER", m + " delegates to the reader model");
-            assert.notInclude(s, "sel.", m + " holds no logic");
+            assert.notMatch(s, wvT.code("sel."), m + " holds no logic");
         }
         for (const m of ["_wvTabSelMouseDown", "_wvTabSelClick", "_wvTabSelSync", "_wvTabSelClear", "_wvTabSelTargets"]) {
             const s = String(wv[m]);

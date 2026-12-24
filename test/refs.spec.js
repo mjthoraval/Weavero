@@ -29,6 +29,62 @@
 // `.citation-popup .reference-row`, `Zotero.SDT.getPack()` (lib/sdt.ts) ->
 // `materialize()`.
 
+
+/** The tops of `textEl`'s own text lines (text inside `skip` not counted), sorted, one per line. */
+function wvLineTops(textEl, skip) {
+    const tops = [];
+    const walker = textEl.ownerDocument.createTreeWalker(textEl, 4);
+    let n;
+    while ((n = walker.nextNode())) {
+        if (skip && skip.contains(n)) continue;
+        const rg = textEl.ownerDocument.createRange();
+        rg.selectNodeContents(n);
+        for (const r of rg.getClientRects()) if (r.width > 0.5 && !tops.some(t => Math.abs(t - r.top) < 3)) tops.push(r.top);
+    }
+    return tops.sort((a, b) => a - b);
+}
+/** Does a line of `textEl`'s own text run under `box` (cardbtn140, MJT 2026-12-20 20:12: a list
+ *  row's inline buttons "never cover text")? Text inside `box` itself is not counted. */
+function wvTextUnder(textEl, box) {
+    const br = box.getBoundingClientRect();
+    const walker = textEl.ownerDocument.createTreeWalker(textEl, 4);
+    let n;
+    while ((n = walker.nextNode())) {
+        if (box.contains(n)) continue;
+        const rg = textEl.ownerDocument.createRange();
+        rg.selectNodeContents(n);
+        for (const r of rg.getClientRects()) {
+            if (r.width > 0.5 && r.right > br.left + 0.5 && r.left < br.right - 0.5 && r.bottom > br.top + 0.5 && r.top < br.bottom - 0.5) return true;
+        }
+    }
+    return false;
+}
+/** Every client rect of `textEl`'s own text (text inside `skip` not counted), rounded to half a
+ *  pixel: the same list means the same line breaks, word for word. */
+function wvTextRects(textEl, skip) {
+    const out = [];
+    const walker = textEl.ownerDocument.createTreeWalker(textEl, 4);
+    let n;
+    while ((n = walker.nextNode())) {
+        if (skip && skip.contains(n)) continue;
+        const rg = textEl.ownerDocument.createRange();
+        rg.selectNodeContents(n);
+        for (const r of rg.getClientRects()) if (r.width > 0.5) out.push([r.left, r.top, r.right, r.bottom].map(v => Math.round(v * 2) / 2).join(","));
+    }
+    return out;
+}
+/** `textEl`'s text rects and height with `box` there, then with `box` gone (display none): buttons
+ *  that take no room leave both the same (MJT 2026-12-20 22:29, "The buttons should appear on top
+ *  of the text, not reserve space for them"). */
+function wvTextWithWithout(textEl, box) {
+    const measure = () => ({ rects: wvTextRects(textEl, box), h: Math.round(textEl.getBoundingClientRect().height * 2) / 2 });
+    const was = box.style.display;
+    const a = measure();
+    box.style.display = "none";
+    try { return [a, measure()]; }
+    finally { box.style.display = was; }
+}
+
 describe("Weavero — references in your library: the citation popup", function () {
     this.timeout(240000);
     const Cu = Components.utils;
@@ -405,7 +461,7 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.equal(kindOf(rowFor(2)), "web", "[3]: not in the library");
         assert.deepEqual(shapes(rowFor(2)), [["circle", "none", "1.5"]], "[3]: one hollow ring");
         assert.equal(colour(rowFor(2)), "rgb(170, 170, 170)", "[3]: Zotero's grey");
-        assert.equal(markOf(rowFor(2)).getAttribute("title"), "Not in your libraries.", "the ring's status, no click line: it does not act here");
+        assert.equal(markOf(rowFor(2)).getAttribute("title"), "Not found in your libraries.", "the ring's status, no click line: it does not act here");
         // The mark says where the reference is; the row's buttons act (MJT 2026-11-20).
         assert.deepEqual([0, 1, 2].map(k => markOf(rowFor(k)).getAttribute("data-wv-refs-act")), [null, null, null], "no act on a popup row's mark");
         assert.deepEqual([0, 1, 2].map(k => markOf(rowFor(k)).getAttribute("role")), [null, null, null], "not a button");
@@ -484,10 +540,27 @@ describe("Weavero — references in your library: the citation popup", function 
         try {
             const cs1 = view.getComputedStyle(ctl);
             assert.deepEqual([cs1.display, cs1.opacity, cs1.pointerEvents], ["flex", "1", "auto"], "the buttons on hover");
-            assert.equal(view.getComputedStyle(ctl).position, "absolute", "over the row's end");
-            assert.approximately(row.querySelector(":scope > .wv-refs-rowtext").getBoundingClientRect().width, textW, 0.5, "the text does not move for them");
+            // OVER the end of the first line, taking no room (MJT 2026-12-20 22:29, "The buttons should
+            // appear on top of the text, not reserve space for them"; until then floated, b2d0789a2f):
+            // Zotero's text keeps the same lines, word for word, with them and without them.
+            const rt = row.querySelector(":scope > .wv-refs-rowtext");
+            assert.equal(view.getComputedStyle(ctl).position, "absolute", "over the text, no room of their own");
+            assert.equal(view.getComputedStyle(ctl).cssFloat, "none", "not floated any more");
+            assert.approximately(rt.getBoundingClientRect().width, textW, 0.5, "the text does not move for them");
+            const [withB, withoutB] = wvTextWithWithout(rt, ctl);
+            assert.isAtLeast(withB.rects.length, 1, "fixture: the row has text");
+            assert.deepEqual(withB, withoutB, "the same line breaks and height with the buttons and without them");
+            // On a cover, so the words under them do not show through: the row's tint over the
+            // popup's own background (the reader's popup mixin, --material-toolbar), and a fade.
+            const ccs = view.getComputedStyle(ctl);
+            assert.include(ccs.backgroundImage, "linear-gradient", "the row's tint on the cover");
+            assert.notEqual(ccs.backgroundColor, "rgba(0, 0, 0, 0)", "an opaque cover: " + ccs.backgroundColor);
+            const fade = view.getComputedStyle(ctl, "::before");
+            assert.equal(fade.position, "absolute", "the fade at their start");
+            assert.include(String(fade.maskImage), "linear-gradient", "the fade: a gradient mask");
             const c = ctl.getBoundingClientRect(), r = row.getBoundingClientRect();
             assert.ok(c.right <= r.right + 0.5 && c.right > r.right - 10, "at the row's end (" + c.right + " in " + r.right + ")");
+            assert.ok(c.top >= r.top - 0.5 && c.top < r.top + 8, "on the first line (" + c.top + " in " + r.top + ")");
         }
         finally { InspectorUtils.removePseudoClassLock(row, ":hover"); }
     });
@@ -618,7 +691,7 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.isNull(wv._wvRefsDocRows(reader), "none in the task that asks: matched in steps");
             const rows = await wvT.waitFor(() => wv._wvRefsDocRows(reader), 8000, 20);
             assert.ok(rows && rows.rows.length === 150, "then the 150 rows");
-            assert.deepEqual(rows.rows.map(r => r.hit ? r.hit.ids.join(",") : "-"), long.map((e, k) => want[k % now.length]), "the same answers as in one task");
+            assert.deepEqual(rows.rows.map(r => r.hit ? r.hit.ids.join(",") : "-"), long.map((_e, k) => want[k % now.length]), "the same answers as in one task");
         }
         finally {
             wv._wvRefsEntriesNow.set(id, now);
@@ -902,7 +975,14 @@ describe("Weavero — references in your library: the citation popup", function 
         // read-aloud-annotation-popup.js MenuButton) -- saying it opens a menu; reached by keyboard.
         const chev = b.querySelector(":scope > svg.wv-refs-btn-chev");
         assert.ok(chev, "the ▾ beside the icon");
-        assert.equal(chev.previousElementSibling && chev.previousElementSibling.localName, "img", "after the icon");
+        // Its words between the icon and the ▾, "Copy As ▾", as the card's button (MJT 2026-12-11 22:20:
+        // "Put Copy As text in the button, as my first choice, to make it consistent. I will see later if
+        // it fits well or if it takes too much space"; until then the icon and the ▾ alone).
+        const words = b.querySelector(":scope > .wv-refs-btn-words");
+        assert.ok(words, "its words on the button");
+        assert.equal(words.textContent, "Copy As", "they read Copy As");
+        assert.equal(words.previousElementSibling && words.previousElementSibling.localName, "img", "after the icon");
+        assert.strictEqual(chev.previousElementSibling, words, "the ▾ after the words");
         assert.include(String(chev.querySelector("path") && chev.querySelector("path").getAttribute("d")), "M0 2.70711L4 6.70711L8 2.70711", "Zotero's chevron-8 drawing");
         const iwin = b.ownerDocument.defaultView;
         assert.equal(Math.round(chev.getBoundingClientRect().width), 8, "8 px");
@@ -912,6 +992,44 @@ describe("Weavero — references in your library: the citation popup", function 
         // Reached by the reader's own keys (its FocusManager: Tab to the row, Down / Right to the
         // button): an item of a group is tabindex -1 there (focus-manager.js tabToItem).
         assert.equal(b.getAttribute("tabindex"), "-1", "a FocusManager item");
+        // The room it takes (MJT judges it, 22:20: nothing shrunk or hidden to fit): the popup's list is
+        // the reader's fixed 400 px (reader _view-popup.scss .citation-popup .inner), its narrowest; the
+        // row's buttons over the row's end on hover, measured with every shipped locale's words -- the
+        // words whole and on one line, the figures in this test's title for the report.
+        {
+            const iw = b.ownerDocument.defaultView;
+            const rootURI = await wvT.rootURI();
+            const all = { "en-US": "Copy As" };
+            for (const loc of ["fr-FR", "de", "es-ES", "zh-CN", "it-IT"]) {
+                const ftl = await (await fetch(rootURI + "locale/" + loc + "/weavero.ftl")).text();
+                const mm = ftl.match(/^weavero-menu-copy-as =\s*\n\s*\.label = (.+)$/m);
+                assert.ok(mm, loc + ": weavero-menu-copy-as in its weavero.ftl");
+                all[loc] = mm[1].trim();
+            }
+            const row = rowFor(3), ctl = ctlOf(row);
+            const inner = row.closest(".inner");
+            const ctx = b.ownerDocument.createElement("canvas").getContext("2d");
+            const figures = [];
+            InspectorUtils.addPseudoClassLock(row, ":hover");
+            try {
+                for (const [loc, w] of Object.entries(all)) {
+                    words.textContent = w;
+                    const wr = words.getBoundingClientRect(), br = b.getBoundingClientRect(), cr = ctl.getBoundingClientRect(), rr = row.getBoundingClientRect();
+                    const fs = parseFloat(iw.getComputedStyle(words).fontSize);
+                    ctx.font = iw.getComputedStyle(words).font;
+                    const need = ctx.measureText(w).width;
+                    assert.isAtLeast(wr.width + 1, need, loc + ": '" + w + "' whole (" + wr.width + " / " + need + " px)");
+                    assert.isBelow(wr.height, 2 * fs, loc + ": on one line (" + wr.height + " px at " + fs + " px)");
+                    figures.push(loc + " '" + w + "': button " + Math.round(br.width) + " px, buttons " + Math.round(cr.width) + " px over a " + Math.round(rr.width) + "-px row (" + Math.round(100 * cr.width / rr.width) + " %), list " + Math.round(inner ? inner.getBoundingClientRect().width : 0) + " px" + (cr.left < rr.left - 0.5 ? ", PAST the row's start by " + Math.round(rr.left - cr.left) + " px" : ""));
+                }
+            }
+            finally {
+                words.textContent = "Copy As";
+                InspectorUtils.removePseudoClassLock(row, ":hover");
+            }
+            this.test.title += " -- [wv-test] popup row copyas widths: " + figures.join("; ");
+            Zotero.debug("[wv-test] popup row copyas widths: " + figures.join("; "));
+        }
         const menuNow = () => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" && m.querySelector("menuitem") ? m : null; };
         const btn = press(rowFor(3), "copy");
         const menu = await wvT.waitFor(menuNow, 5000, 50);
@@ -919,6 +1037,9 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.equal(menu.getAttribute("data-wv-refs-copyas"), "true", "the copies themselves, no submenu to go through");
         assert.notOk(menu.querySelector(".wv-refs-card"), "no card");
         assert.isAtLeast(menu.querySelectorAll(":scope > menuitem").length, 3, "Citation, Bibliography, the links...");
+        // No heading: the button says it (MJT 2026-12-11 22:20; the "Copy As" caption of 06:17 is gone).
+        assert.lengthOf(menu.querySelectorAll("menucaption"), 0, "no caption: the button reads Copy As");
+        assert.equal(menu.firstElementChild && menu.firstElementChild.localName, "menuitem", "an entry first");
         assert.ok(state(), "the popup stays while the menu is open");
         assert.equal(b.getAttribute("aria-expanded"), "true", "open");
         // A second press on the button closes its menu, and opens nothing again (design §3.6).
@@ -943,22 +1064,88 @@ describe("Weavero — references in your library: the citation popup", function 
         await wvT.sleep(300); // fixed-wait: a menu Down opened would be up within this
         assert.isNull(menuNow(), "Down opens nothing: it is the FocusManager's step");
         assert.ok(btn);
-        // Show in Library: each library's name in the card shows the copy there, one click.
+        // Show in Library: the card's button line (cardbtn140, MJT 2026-12-20 20:11, the same row
+        // as the reference menu's card): its library button shows the citing paper's library's copy
+        // (refsLibModel: My Library's here), one click; "+1 ▾" holds the other library, as on the
+        // menu's card (DEC-55).
         const c = await hoverCardOf(rowFor(3));
         assert.ok(c, "[4]'s card");
-        const names = Array.from(c.querySelectorAll(".wv-refs-card-lib .wv-refs-card-libname[role='button']"));
-        assert.deepEqual(names.map(n => n.getAttribute("data-wv-refs-copy")), [String(a4g.id), String(a4u.id)], "each library's name, its copy");
-        assert.match(String(names[1].getAttribute("title")), /^Show in /, "says what a click does");
+        assert.notOk(c.querySelector(".wv-refs-card-lib"), "no library line: the button line instead");
+        const line = c.querySelector(":scope > .wv-refs-ctl[data-wv-refs-line]");
+        assert.ok(line, "the card's button line");
+        const lb = line.querySelector('.wv-refs-btn[data-wv-refs-act="library"]');
+        assert.equal(lb.getAttribute("data-wv-refs-copy"), String(a4u.id), "the library button: the citing paper's library's copy");
+        assert.match(String(lb.getAttribute("title")), /^Show in /, "says what a click does");
+        assert.ok(line.querySelector('.wv-refs-btn[data-wv-refs-act="libraries"]'), "+1 ▾ for the other library");
+        // The fullest line in the hover card's width (review of 90026ca0b, item 6): the library button
+        // and "+1", all five open buttons, Copy As in each language's words -- one line, nothing past
+        // the card, the library button never under its icon's width (it gives way first).
+        {
+            const copyB = line.querySelector('.wv-refs-btn[data-wv-refs-act="copy"]');
+            const words = copyB.querySelector(".wv-refs-btn-words");
+            const was = words.textContent;
+            const proto = line.querySelector('.wv-refs-btn:not(.wv-refs-btn-lib):not([data-wv-refs-act="copy"])');
+            const added = [];
+            for (const a of ["tab", "split", "window", "online", "viewer"]) {
+                if (line.querySelector('.wv-refs-btn[data-wv-refs-act="' + a + '"]')) continue;
+                let b;
+                if (proto) b = proto.cloneNode(true);
+                else { b = line.ownerDocument.createElement("span"); b.className = "wv-refs-btn"; const s = line.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", "16"); s.setAttribute("height", "16"); b.appendChild(s); }
+                b.setAttribute("data-wv-refs-act", a);
+                line.insertBefore(b, copyB);
+                added.push(b);
+            }
+            try {
+                for (const w of ["Kopieren als", "Copy As", "Copiar como", "Copier comme", "Copia come", "复制为"]) {
+                    words.textContent = w;
+                    const kids = Array.from(line.children);
+                    // The card's frame (.wv-refs-hcard): the line hangs 2 px past the card's own box on
+                    // each side by design (margin 4px -2px 0, in the frame's padding: refs.ts CARD line CSS).
+                    const L = line.getBoundingClientRect(), C = c.parentElement.getBoundingClientRect();
+                    const R = kids.map(k => k.getBoundingClientRect());
+                    const say = w + ": " + JSON.stringify({ card: [Math.round(C.left), Math.round(C.right)], line: [Math.round(L.left), Math.round(L.right)], kids: kids.map((k, i) => [k.getAttribute("data-wv-refs-act"), Math.round(R[i].left), Math.round(R[i].width)]) });
+                    assert.isAtMost(line.scrollWidth, line.clientWidth + 0.5, "nothing past the line's end: " + say);
+                    for (let i = 0; i < R.length; i++) {
+                        assert.approximately(R[i].top + R[i].height / 2, R[0].top + R[0].height / 2, 1, "one line: " + say);
+                        assert.isTrue(R[i].left >= C.left + 0.5 && R[i].right <= C.right - 0.5, "inside the card's frame: " + say);
+                        if (i) assert.isAtLeast(R[i].left - R[i - 1].right, 1.5, "clear of the button before it: " + say);
+                    }
+                    const libIc = lb.querySelector("img, svg");
+                    assert.isAtLeast(R[0].width, (libIc ? libIc.getBoundingClientRect().width : 16) + 8, "the library button keeps its icon whole: " + say);
+                }
+            }
+            finally { words.textContent = was; for (const b of added) b.remove(); }
+        }
         const shown = [];
         const sil = wv._wvRefsShowInLibrary;
         wv._wvRefsShowInLibrary = async (it) => { shown.push(it.id); return true; };
         try {
-            names[1].dispatchEvent(new (names[1].ownerDocument.defaultView).MouseEvent("click", Cu.cloneInto({ bubbles: true, cancelable: true, button: 0 }, names[1].ownerDocument.defaultView)));
+            lb.dispatchEvent(new (lb.ownerDocument.defaultView).PointerEvent("pointerdown", Cu.cloneInto({ bubbles: true, cancelable: true, button: 0 }, lb.ownerDocument.defaultView)));
             assert.ok(await wvT.waitFor(() => shown.length, 3000, 20), "shown");
             assert.deepEqual(shown, [a4u.id], "My Library's copy, in My Library");
             assert.ok(await wvT.waitFor(() => !state(), 3000, 20), "the popup closed, as a button's act closes it");
+            // "+1 ▾" reaches the other library's copy, as each library's name on the old card line
+            // did: its menu lists both libraries, and the group's entry shows the group's copy.
+            await openPopup();
+            const c2 = await hoverCardOf(rowFor(3));
+            assert.ok(c2, "[4]'s card again");
+            const more = c2.querySelector(':scope > .wv-refs-ctl[data-wv-refs-line] .wv-refs-btn[data-wv-refs-act="libraries"]');
+            assert.ok(more, "+1 ▾");
+            more.dispatchEvent(new (more.ownerDocument.defaultView).PointerEvent("pointerdown", Cu.cloneInto({ bubbles: true, cancelable: true, button: 0 }, more.ownerDocument.defaultView)));
+            const lm = await wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 50);
+            assert.ok(lm, "+1's menu");
+            const libItems = Array.from(lm.querySelectorAll('menuitem[data-wv-refs-act="library"]'));
+            assert.sameMembers(libItems.map(n => n.getAttribute("data-wv-refs-copy")), [String(a4g.id), String(a4u.id)], "both libraries, each with its copy");
+            libItems.find(n => n.getAttribute("data-wv-refs-copy") === String(a4g.id)).doCommand();
+            assert.ok(await wvT.waitFor(() => shown.length === 2, 3000, 20), "shown from the menu");
+            assert.deepEqual(shown, [a4u.id, a4g.id], "then the group's copy, from +1 ▾");
+            assert.ok(await wvT.waitFor(() => !state(), 3000, 20), "the popup closed");
         }
-        finally { wv._wvRefsShowInLibrary = sil; }
+        finally {
+            wv._wvRefsShowInLibrary = sil;
+            const m = win.document.getElementById("wv-refs-menu");
+            if (m && m.state === "open") m.hidePopup();
+        }
     });
 
     // DEC-23 (MJT 2026-12-07): the card must not close while the Copy As menu is open -- as Zotero's
@@ -1129,7 +1316,7 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.equal(first, ctlOf(rows[0]).querySelector(".wv-refs-btn"), "Tab in again: the first button");
         assert.equal(first && first.getAttribute("data-wv-refs-act"), "tab", "fixture: row 1's first button is New Tab");
         const acts = [];
-        wv._wvRefsAct = async (r, act, ids) => { acts.push([act, ids.slice()]); return true; };
+        wv._wvRefsAct = async (_r, act, ids) => { acts.push([act, ids.slice()]); return true; };
         try {
             assert.isTrue(key("Enter").defaultPrevented, "Enter taken");
             assert.ok(await wvT.waitFor(() => acts.length, 3000, 20), "Enter runs it");
@@ -1180,8 +1367,8 @@ describe("Weavero — references in your library: the citation popup", function 
             // automatically adjusted in that case?").
             await openPopup();
             const ML = userLibName();
-            assert.equal(plain(rowMark(rowFor(1)).getAttribute("title")), "In your library (" + ML + "), with an EPUB.");
-            assert.equal(plain(bibMarkOf(1).getAttribute("title")), "In your library (" + ML + "), with an EPUB.\nClick for its details and where to open it.");
+            assert.equal(plain(rowMark(rowFor(1)).getAttribute("title")), "In your libraries (" + ML + "), with an EPUB.");
+            assert.equal(plain(bibMarkOf(1).getAttribute("title")), "In your libraries (" + ML + "), with an EPUB.\nClick for its details and where to open it.");
         }
         finally { await wvT.erase(ep); }
         assert.ok(await until(async () => { await openPopup(); return kindOf(rowFor(1)) === "nopdf"; }, 10000, 600), "[2] without it: the blue dot again");
@@ -1203,6 +1390,27 @@ describe("Weavero — references in your library: the citation popup", function 
         const bt = parseFloat(pv._iframeWindow.getComputedStyle(pageView.div).borderTopWidth) || 0;
         return { left: pr.left + bl + Math.min(r[0], r[2]), top: pr.top + bt + Math.min(r[1], r[3]), bottom: pr.top + bt + Math.max(r[1], r[3]), heightPt: Math.abs(b[4] - b[2]) };
     }
+    // Red before the fix (G-20261220-10): the card opened at the mark's own bottom, over the reference's other lines.
+    it("B2: a mark's menu opens under its reference, not over its lines", async function () {
+        const marks = await wvT.waitFor(() => { const m = bibMarks(); return m.length ? m : null; }, 20000, 100);
+        assert.isOk(marks, "fixture: marks on the page");
+        const w = reader._window, pop = w.document.createXULElement("menupopup");
+        const calls = [];
+        pop.openPopupAtScreen = (...a) => { calls.push(a); };
+        try {
+            for (const m of marks) {
+                calls.length = 0;
+                wv._wvRefsMenuOpen(w.document, pop, m);
+                assert.lengthOf(calls, 1, "opened once");
+                const box = await entryBox(Number(m.getAttribute("data-wv-refs-entry")));
+                const y = calls[0][1] - pv._iframeWindow.mozInnerScreenY;
+                assert.isAtLeast(y, box.bottom - 1, "entry " + m.getAttribute("data-wv-refs-entry") + ": under its last line");
+                assert.isAtMost(y, Math.max(box.bottom, m.getBoundingClientRect().bottom) + 40, "and close to it");
+            }
+        }
+        finally { pop.remove(); }
+    });
+
     /** The middle of entry i's first-line letters on screen (client px): its baseline + 0.33 x
      *  its type size, from the page's own text (pdf.js). */
     async function lettersMiddle(i) {
@@ -1276,7 +1484,7 @@ describe("Weavero — references in your library: the citation popup", function 
         // with no title, until then: "no native tooltip on the ring", "Click to look it up online").
         const xs = marks.map(m => { const q = m.getBoundingClientRect(); return Math.round(((q.left + q.right) / 2) * 10) / 10; });
         assert.isAtMost(Math.max(...xs) - Math.min(...xs), 0.5, "every dot in one column: " + xs.join(" "));
-        assert.equal(plain(marks[2].getAttribute("title")), "Not in your libraries.\nClick to see where it is cited.", "[3]: what a click does");
+        assert.equal(plain(marks[2].getAttribute("title")), "Not found in your libraries.\nClick to see where it is cited.", "[3]: what a click does");
         await marksBesideEntries("at the reader's zoom");
     });
 
@@ -1301,11 +1509,43 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.approximately(e[1], 702 + 0.33 * 9.5, 1e-9, "the full-size text's line, not the superscript");
     });
 
+    // MJT 2026-12-12 05:28, Agapov et al. 2014 (ACS Nano 8, 860), p. 866, the right column's
+    // last entry, [18] "del Cerro, D. A.; Marín, Á. G.; Römer, ...": its dot sat 3.43 px over
+    // its line while [1]-[17] were centred within 0.18 px. The "Á" is an A plus an acute drawn
+    // as a glyph of its own, a pdf.js item at full size whose baseline is 1.815 points over the
+    // line's (84.817 -> 86.632): the highest baseline in the box was the accent's. Items as
+    // pdf.js gives them on that page ([x, baseline, size, end], PDF points).
+    it("B2: a mark's centre: an accent drawn on its own over the first line does not lift it", function () {
+        wvT.method("_wvRefsMarkAnchor");
+        const S = 7.721;
+        const text = [
+            [301.606, 94.285, S, 319.434], [321.448, 94.285, S, 351.490],   // [17]'s last line, "faces. Langmuir"
+            [301.605, 84.817, S, 372.744],                                   // "del Cerro, D. A.; Marín,"
+            [375.080, 86.632, S, 378.940],                                   // the acute over the "Á" (U+0013 in its font)
+            [374.683, 84.817, S, 485.139],                                   // "A. G.; Römer, G. R. B. E.; Pathiraj, B.;"
+            [301.606, 75.860, S, 485.170], [301.606, 66.903, S, 420.296],   // its next lines
+        ];
+        const want = 84.817 + 0.33 * S;
+        // One box per line (Zotero's usual), and one box over the whole entry.
+        for (const box0 of [[6, 301.605, 82.9, 485.139, 91.0], [6, 301.605, 55.9, 485.170, 91.6]]) {
+            const a = wv._wvRefsMarkAnchor(box0, false, text);
+            assert.approximately(a[1], want, 1e-6, "the line's letters' middle, not the accent's (box " + box0.join(",") + ")");
+            const l = wv._wvRefsMarkLine(box0, text);
+            assert.approximately(l.base, 84.817, 1e-9, "the line's baseline");
+            assert.approximately(l.x0, 301.605, 1e-9, "where the line starts");
+            assert.approximately(l.x1, 485.139, 1e-9, "where the line ends");
+        }
+        // A line that is only a short raised piece still counts as a line: a box holding one
+        // item reads it.
+        const only = wv._wvRefsMarkAnchor([6, 375, 84, 380, 90], false, [[375.080, 86.632, S, 378.940]]);
+        assert.approximately(only[1], 86.632 + 0.33 * S, 1e-9, "a lone item is its own line");
+    });
+
     // MJT 2026-11-29, a 1959 JASA paper's two-column footnotes: "The circles are crowded" --
     // each box set its own x (a first line indented after its number, a box over the
     // continuation lines, a box starting after a superscript: three x's in one column), and the
     // right column's dots, 8 points left of it in an 8-point gutter, sat on the left column's
-    // line ends. He chose the "column-aware lane" (refs.ts refsMarkLanes). Made-up pages in PDF
+    // line ends. He chose the "column-aware lane" (lib/ref-mark-lanes.ts wvRefMarkLanes). Made-up pages in PDF
     // points, the JASA page's geometry.
     it("B2: lanes -- one column of marks per printed column, a narrow gutter's dots centred and fitted, no two marks on one spot", function () {
         wvT.method("_wvRefsMarkLanes");
@@ -1514,19 +1754,19 @@ describe("Weavero — references in your library: the citation popup", function 
     // MJT 2026-11-24, "The circles first appeared at a position, then shifted up. Why?": a mark
     // was drawn where its entry's box in the structure data put it, then moved onto its first
     // line's letters once pdf.js had read the page's text. Now it stays hidden (visibility) until
-    // the text has placed it (refs.ts _wvRefsMarksDrawIn). A fresh copy of the fixture (its pages'
+    // the page has placed it (refs.ts _wvRefsMarksPage). A fresh copy of the fixture (its pages'
     // text not read yet) is opened with a layer around _wvRefsMarksDrawIn that records, for that
     // copy's views, each mark's place at the first moment it is visible: right after the draw
     // (what it left on screen), then at every change in the marks' layer.
     /** Open a fresh copy of the fixture, `wrap(orig, reader, view, ...rest)` standing for
      *  _wvRefsMarksDrawIn on its views; `fn(reader)`; then close and erase it. */
-    async function withFreshCopy(name, wrap, fn) {
+    async function withFreshCopy(name, wrap, fn, pdf) {
         const parent = await article({ title: "WV-TEST references fixture, " + name, date: "2026", _first: "Tester" });
         let att = null, r = null;
         const own = Object.prototype.hasOwnProperty.call(wv, "_wvRefsMarksDrawIn");
         const orig = wv._wvRefsMarksDrawIn;
         try {
-            att = await importFile("wv-refs-" + name, fixturePDF(), { parentItemID: parent.id });
+            att = await importFile("wv-refs-" + name, pdf || fixturePDF(), { parentItemID: parent.id });
             const attID = att.id;
             wv._wvRefsMarksDrawIn = function (rd, v, ...rest) {
                 if (!rd || rd.itemID !== attID) return orig.call(this, rd, v, ...rest);
@@ -1552,10 +1792,14 @@ describe("Weavero — references in your library: the citation popup", function 
         const W = v._iframeWindow;
         const layer = W.document.querySelector(".pdfViewer > .wv-refs-marks");
         if (!layer || layer === seen.layer) return;
-        Object.assign(seen, { layer, first: new Map(), drawn: performance.now() });
+        Object.assign(seen, { layer, first: new Map(), drawn: performance.now(), log: seen.log || [] });
+        const was = new Map();
         const record = () => {
             for (const m of layer.querySelectorAll(".wv-refs-bibmark")) {
                 const k = m.getAttribute("data-wv-refs-entry");
+                // `seen.log`, over every layer of the view: each change of what is seen of a mark.
+                const now = W.getComputedStyle(m).visibility === "visible" ? m.style.left + " | " + m.style.top : "hidden";
+                if (was.get(m) !== now) { was.set(m, now); seen.log.push([k, now, Math.round(performance.now() - seen.drawn)]); }
                 if (!seen.first.has(k) && W.getComputedStyle(m).visibility === "visible") seen.first.set(k, Object.assign(markPlace(m), { ms: performance.now() - seen.drawn }));
             }
         };
@@ -1591,12 +1835,119 @@ describe("Weavero — references in your library: the citation popup", function 
         });
     });
 
+    // MJT 2026-12-22, a scan's first load: "I see the circles first appear at one position and then
+    // shortly after, move to their final position. Can you avoid this jumping and flickering?" Until
+    // 1.4.0-dev.104 every mark was shown 400 ms after the draw, wherever it stood; the page's text or
+    // its picture, later on a long scan and always on a page scrolled to, then moved it.
+    /** What was seen of the marks (watchMarks' log): each one shown once, at one place, `n` of them. */
+    function shownOnce(seen, n) {
+        const by = new Map();
+        for (const [k, at, ms] of seen.log) { if (!by.has(k)) by.set(k, []); by.get(k).push([at, ms]); }
+        assert.equal(by.size, n, "the marks seen");
+        for (const [k, l] of by) {
+            const from = l.findIndex(([at]) => at !== "hidden");
+            assert.isAtLeast(from, 0, "mark " + k + " is shown");
+            assert.lengthOf(l.slice(from), 1, "mark " + k + " shown once, at one place: " + JSON.stringify(l));
+        }
+    }
+    it("B2: a mark shows once: the page's text late (1.2 s), it waits and then stays", async function () {
+        const seen = { layer: null };
+        await withFreshCopy("late-text", /** @this {any} */ function (orig, rd, v, ...rest) {
+            const W = v._iframeWindow;
+            let pd = null;
+            try { pd = Cu.waiveXrays(W.PDFViewerApplication).pdfDocument; } catch (e) {}
+            const get = pd && pd.getPage;
+            if (pd) pd.getPage = Cu.exportFunction((n) => new W.Promise(Cu.exportFunction((ok) => { setTimeout(() => ok(get.call(pd, n)), 1200); }, W)), W);
+            let out;
+            try { out = orig.call(this, rd, v, ...rest); }
+            finally { if (pd) delete pd.getPage; }
+            try { watchMarks(seen, v); } catch (e) {}
+            return out;
+        }, async () => {
+            assert.ok(await wvT.waitFor(() => seen.layer && seen.layer.getAttribute("data-wv-refs-text") === "1", 30000, 50), "the page's text read");
+            await wvT.sleep(800);   // fixed-wait: a late move would show
+            shownOnce(seen, 4);
+            assert.isAtLeast(Math.min(...Array.from(seen.first.values(), (f) => f.ms)), 1000, "fixture: the text came late");
+        });
+    });
+
+    it("B2: a mark shows once: a scan's picture late (1.2 s), it waits and then stays on the print", async function () {
+        const seen = { layer: null }, own = Object.prototype.hasOwnProperty.call(wv, "_wvRefsMarkInk"), ink = wv._wvRefsMarkInk;
+        let t0 = 0;
+        /** @this {any} */
+        wv._wvRefsMarkInk = function (...a) { return t0 && performance.now() - t0 > 1200 ? ink.apply(this, a) : null; };
+        try {
+            await withFreshCopy("late-picture", /** @this {any} */ function (orig, rd, v, ...rest) {
+                t0 = t0 || performance.now();
+                const out = orig.call(this, rd, v, ...rest);
+                try { watchMarks(seen, v); } catch (e) {}
+                return out;
+            }, async () => {
+                assert.ok(await wvT.waitFor(() => { const b = seen.layer && seen.layer.querySelector(".wv-refs-marks-page"); return b && b.getAttribute("data-wv-refs-ink") === "1"; }, 30000, 50), "the page's picture read");
+                await wvT.sleep(800);   // fixed-wait: a late move would show
+                shownOnce(seen, SCAN_ENTRIES.length);
+            }, scanPDF());
+        }
+        finally { if (own) wv._wvRefsMarkInk = ink; else delete wv._wvRefsMarkInk; }
+    });
+
+    it("B2: a mark shows once: the list replaced, the marks unchanged keep element and place, only the others are drawn", async function () {
+        const seen = { layer: null };
+        let args = null;
+        await withFreshCopy("list-replaced", /** @this {any} */ function (orig, rd, v, marks, ...rest) {
+            args = [rd, v, marks, ...rest];
+            const out = orig.call(this, rd, v, marks, ...rest);
+            try { watchMarks(seen, v); } catch (e) {}
+            return out;
+        }, async () => {
+            const all = () => Array.from(seen.layer.ownerDocument.querySelectorAll(".wv-refs-marks .wv-refs-bibmark"));
+            const visible = (m) => m.ownerDocument.defaultView.getComputedStyle(m).visibility === "visible";
+            assert.ok(await wvT.waitFor(() => seen.layer && all().length === 4 && all().every(visible), 30000, 50), "the four marks, shown");
+            await wvT.sleep(300);   // fixed-wait: the page's own redraws, if any, are over
+            const old = all(), at = old.map((m) => [m.style.left, m.style.top]);
+            // The same list read another way: the second entry's box a line lower, the third's bounds
+            // 3 points off (the same first line), the last entry not there, the first one's answer changed.
+            const [rd, v, marks, ...rest] = args;
+            const moved = (r, dx, dy) => Object.assign({}, r, { entry: Object.assign({}, r.entry, { rects: [r.entry.rects[0].map((n, k) => (k === 0 ? n : k % 2 ? n + dx : n + dy))].concat(r.entry.rects.slice(1)) }) });
+            const list = [Object.assign({}, marks[0], { hit: marks[0].hit ? null : marks[1].hit }), moved(marks[1], 0, -14), moved(marks[2], -1.5, 1)];
+            wv._wvRefsMarksDrawIn(rd, v, list, ...rest);
+            const now = all();
+            assert.lengthOf(now, 3, "the new list's marks");
+            assert.isTrue(now[0] === old[0] && now[2] === old[2], "the first and the third keep their element");
+            assert.isTrue(visible(now[0]) && visible(now[2]), "and are not hidden meanwhile");
+            assert.notEqual(now[0].getAttribute("data-wv-refs-ids"), marks[0].hit ? marks[0].hit.ids.join(",") : "", "the first shows its new answer");
+            assert.isFalse(old[3].isConnected, "the entry gone: its mark too");
+            assert.ok(await wvT.waitFor(() => all().every(visible), 15000, 50), "the second shown");
+            await wvT.sleep(800);   // fixed-wait: a late move would show
+            const end = all().map((m) => [m.style.left, m.style.top]);
+            assert.deepEqual([end[0], end[2]], [at[0], at[2]], "their place too");
+            assert.notDeepEqual(end[1], at[1], "the second where its entry is now");
+            // A click on a kept mark acts for the reader that drew last, not for the one that made the mark.
+            const other = Object.create(rd, { tabID: { value: "wv-test-other", writable: true } });
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvRefsMenu"), menu = wv._wvRefsMenu, got = [];
+            wv._wvRefsMenu = (r) => { got.push(r === other ? "other" : r === rd ? "first" : "?"); };
+            const click = (m) => { const W = v._iframeWindow; m.dispatchEvent(new W.MouseEvent("click", Cu.cloneInto({ bubbles: true, cancelable: true, button: 0 }, W))); };
+            try {
+                assert.notEqual(all()[1].getAttribute("data-wv-refs-kind"), "web", "fixture: a mark with a menu");
+                wv._wvRefsMarksDrawIn(other, v, list, ...rest);
+                click(all()[1]);
+                wv._wvRefsMarksDrawIn(rd, v, list.slice(0, 2), ...rest);
+                click(all()[1]);
+            }
+            finally { if (own) wv._wvRefsMenu = menu; else delete wv._wvRefsMenu; }
+            assert.deepEqual(got, ["other", "first"]);
+        });
+    });
+
     // ... and a page whose text never comes keeps no mark hidden: its marks show where the
-    // entry's box puts them after a short time-out (MARK_TEXT_WAIT_MS, 400 ms). pdf.js's getPage
-    // answers nothing to the draw's own read of the page.
-    it("B2: a page whose text never comes shows its marks after a short time-out, where the box puts them -- none lost", async function () {
+    // entry's box puts them after a time-out (refs.ts MARK_WAIT_MAX_MS, 10 s; shortened here).
+    // pdf.js's getPage answers nothing to the draw's own read of the page.
+    it("B2: a page whose text never comes shows its marks after the time-out, where the box puts them -- none lost", async function () {
+        const waitMs = typeof wv._wvRefsMarkWaitMs === "function" ? wv._wvRefsMarkWaitMs : wvT.absent("_wvRefsMarkWaitMs");
+        assert.isAtLeast(waitMs.call(wv), 5000, "a slow page keeps the time to draw");
+        wv._wvRefsMarkWaitMs = () => 1000;
         const seen = { layer: null, first: new Map(), drawn: 0, atDraw: new Map() };
-        await withFreshCopy("no-text", /** @this {any} */ function (orig, rd, v, ...rest) {
+        try { await withFreshCopy("no-text", /** @this {any} */ function (orig, rd, v, ...rest) {
             const W = v._iframeWindow;
             let pd = null;
             try { pd = Cu.waiveXrays(W.PDFViewerApplication).pdfDocument; } catch (e) {}
@@ -1618,10 +1969,11 @@ describe("Weavero — references in your library: the citation popup", function 
                 "the fresh copy's four marks, all shown (" + (seen.first ? seen.first.size : 0) + ")");
             assert.notOk(seen.layer.getAttribute("data-wv-refs-text"), "fixture: the page's text never came");
             for (const [k, f] of seen.first) {
-                assert.isAtLeast(f.ms, 300, "mark " + k + " hidden until the time-out (" + Math.round(f.ms) + " ms)");
+                assert.isAtLeast(f.ms, 900, "mark " + k + " hidden until the time-out (" + Math.round(f.ms) + " ms)");
                 assert.deepEqual([f.left, f.top], seen.atDraw.get(k), "mark " + k + " shown where the entry's box put it");
             }
-        });
+        }); }
+        finally { delete wv._wvRefsMarkWaitMs; }
     });
 
     it("B2: the marks follow a zoom", async function () {
@@ -1721,8 +2073,11 @@ describe("Weavero — references in your library: the citation popup", function 
     const menuKindOf = (el) => el.classList.contains("wv-refs-card") ? "card" : el.localName === "menugroup" ? (el.classList.contains("wv-refs-btn-row") ? "btns" : el.classList.contains("wv-refs-cites-col") ? "col" : "row")
         : el.localName === "menuseparator" ? "-" : el.localName === "menucaption" ? "cap:" + el.getAttribute("label") : el.localName + ":" + (actOf(el) || "?");
     const shapeOf = (menu) => Array.from(menu.children).flatMap(el => el.localName === "menugroup" && el.classList.contains("wv-refs-top")
-        ? Array.from(el.children).flatMap(h => h.classList.contains("wv-refs-top-main") ? Array.from(h.children).map(menuKindOf) : [menuKindOf(h)])
-        : [menuKindOf(el)]);
+        ? Array.from(el.children).flatMap(h => h.classList.contains("wv-refs-top-main") ? Array.from(h.children).flatMap(kindsOf) : kindsOf(h))
+        : kindsOf(el));
+    /** An element's kinds: the card holds its button row since cardbtn140 (MJT 2026-12-20 20:08,
+     *  right under the reference), read as "btns" right after "card". */
+    const kindsOf = (el) => el.classList.contains("wv-refs-card") && el.querySelector(":scope > menugroup.wv-refs-btn-row") ? ["card", "btns"] : [menuKindOf(el)];
     /** Entry k's places as the column of its card names them ("p. 1", "p. 1 (2)" ...). */
     const placeLabels = (k) => {
         const row = wv._wvRefsDocRows(reader).rows.find(r => r.i === k);
@@ -1796,10 +2151,15 @@ describe("Weavero — references in your library: the citation popup", function 
                 assert.ok(String(b.getAttribute("tooltiptext") || "").trim(), label + ": " + actOf(b) + "'s words in its tooltip");
                 continue;
             }
-            // Copy As reads "Copy As ▾" (DEC-50; refs-card-buttons.spec.js and the Copy As tests hold it).
-            for (const sel of actOf(b) === "copy-as" ? [".menu-accel"] : [".menu-text", ".menu-accel"]) {
+            // Icon-only buttons, except Copy As, which reads "Copy As ▾" since DEC-50 (MJT 2026-12-11 22:10,
+            // "(wildcard) The button reads 'Copy As ▾'; no heading in the menu"; refs-menu-children.spec.js).
+            if (actOf(b) === "copy-as") {
+                const shown = Array.from(b.querySelectorAll(":scope > :is(.menu-text, .menu-highlightable-text)")).filter(t => win.getComputedStyle(t).display !== "none" && t.getBoundingClientRect().width > 0);
+                assert.lengthOf(shown, 1, label + ": Copy As shows its words, once");
+            }
+            for (const sel of (actOf(b) === "copy-as" ? [".menu-accel"] : [".menu-text", ".menu-accel"])) {
                 const t = b.querySelector(":scope > " + sel);
-                if (t) assert.equal(win.getComputedStyle(t).display, "none", label + ": " + actOf(b) + " shows no words");
+                if (t) assert.equal(win.getComputedStyle(t).display, "none", label + ": " + actOf(b) + " shows no " + (sel === ".menu-text" ? "words" : "accelerator"));
             }
             const ic = b.querySelector(":scope > .menu-icon");
             assert.ok(ic && Math.abs(ic.getBoundingClientRect().width - 16) < 0.5, label + ": " + actOf(b) + " shows its 16-px icon");
@@ -1810,7 +2170,16 @@ describe("Weavero — references in your library: the citation popup", function 
             if (rtl) assert.ok(R[i].right <= R[i - 1].left + 0.5, label + ": side by side, right to left");
             else assert.ok(R[i].left >= R[i - 1].right - 0.5, label + ": side by side");
         }
-        if (card) assert.ok(R[0].top >= card.getBoundingClientRect().bottom - 0.5, label + ": under the card");
+        // In the card, right under the reference's lines and above its abstract (cardbtn140, MJT
+        // 2026-12-20 20:08: "just below the reference information").
+        if (card) {
+            const ref = card.querySelector(":scope > .wv-refs-card-ref"), abs = card.querySelector(":scope > .wv-refs-card-abs");
+            const rowEl = menu.querySelector("menugroup.wv-refs-btn-row");
+            assert.strictEqual(rowEl.parentNode, card, label + ": the row in the card");
+            assert.strictEqual(rowEl.previousElementSibling, ref, label + ": right after the reference's lines");
+            assert.ok(R[0].top >= ref.getBoundingClientRect().bottom - 0.5, label + ": under the reference");
+            if (abs) assert.ok(row.bottom <= abs.getBoundingClientRect().top + 0.5, label + ": above the abstract");
+        }
         const last = R[R.length - 1];
         const gap = rtl ? last.left - row.left : row.right - last.right;
         assert.isAtMost(gap, 8, label + ": the last button at the row's end side (" + gap + " px from it)");
@@ -1828,7 +2197,9 @@ describe("Weavero — references in your library: the citation popup", function 
         // item's attachments and notes).
         // Where the paper cites [1] (backrefs, MJT 2026-12-02; refs-cites.spec.js), as a column
         // beside the card (plan row AC): the fixture's "[1]" and "[1, 2, 3, 4]", both on page 1.
-        assert.deepEqual(shapeOf(menu), ["card", "btns", "col", "-", "cap:Attachments", "row", "menuitem:child"], "the card and its buttons, the column of places beside them, then the PDF's and the picture's rows under their caption");
+        // DEC-43 Q2 revised (MJT 2026-12-20 12:14, "Right-click menus only"): no "Report a Problem with
+        // This Reference…" in the card a click on a mark opens (refs-report.spec.js has the right-clicks').
+        assert.deepEqual(shapeOf(menu), ["card", "btns", "col", "-", "cap:Attachments", "row", "menuitem:child"], "the card and its buttons, the column of places beside them, then the PDF's and the picture's rows under their caption; no report entry");
         const places = Array.from(menu.querySelectorAll("menugroup.wv-refs-cites-col > menuitem[data-wv-refs-act='cited-at']")).map(i => i.getAttribute("label"));
         assert.deepEqual(places, placeLabels(0), "[1]'s places, one line each");
         assert.equal(places[0], "p. 1", "[1] cited on page 1");
@@ -2045,7 +2416,7 @@ describe("Weavero — references in your library: the citation popup", function 
     async function withActsRecorded(fn) {
         const calls = [];
         const act0 = wv._wvRefsAct, show0 = wv._wvRefsShowInLibrary;
-        wv._wvRefsAct = async (rd, act, ids) => { calls.push([act, ids[0]]); return true; };
+        wv._wvRefsAct = async (_rd, act, ids) => { calls.push([act, ids[0]]); return true; };
         wv._wvRefsShowInLibrary = async (it) => { calls.push(["library", it.id]); return true; };
         try { await fn(calls); }
         finally { wv._wvRefsAct = act0; wv._wvRefsShowInLibrary = show0; }
@@ -2070,7 +2441,7 @@ describe("Weavero — references in your library: the citation popup", function 
                     assert.deepEqual(activeIn(menu), [actOf(c)], theme + ": " + actOf(c) + " alone");
                     const bgs = btns.map(x => win.getComputedStyle(x).backgroundColor);
                     assert.notEqual(bgs[btns.indexOf(c)], "rgba(0, 0, 0, 0)", theme + ": its highlight drawn");
-                    assert.deepEqual(bgs.filter((b, i) => i !== btns.indexOf(c)), btns.slice(1).map(() => "rgba(0, 0, 0, 0)"), theme + ": the other buttons plain");
+                    assert.deepEqual(bgs.filter((_b, i) => i !== btns.indexOf(c)), btns.slice(1).map(() => "rgba(0, 0, 0, 0)"), theme + ": the other buttons plain");
                 }
                 rowGeometry(menu, theme);
                 menu.hidePopup();
@@ -2233,7 +2604,8 @@ describe("Weavero — references in your library: the citation popup", function 
 
     it("the edge cases: no PDF -- Show in Library and Copy As, as on the popup; no split view -- New Tab, New Window, Copy As", async function () {
         let menu = await openMarkMenu(1);
-        assert.deepEqual(shapeOf(menu), ["card", "btns", "col"], "[2] without a file: the card and its buttons, the column of where the paper cites it beside them (\"[2]\", page 1)");
+        // No report entry in a mark's card (DEC-43 Q2 revised, MJT 2026-12-20 12:14: right-click menus only).
+        assert.deepEqual(shapeOf(menu), ["card", "btns", "col"], "[2] without a file: the card and its buttons, the column of where the paper cites it beside them (\"[2]\", page 1); no report entry");
         const b = btnsOf(menu);
         assert.deepEqual(b.map(actOf), ["library", "copy-as"], "Show in Library and Copy As");
         assert.match(String(b[0].getAttribute("image")), /collection-tree\/16\/(light|dark)\/library\.svg$/, "Show in Library wears the library's icon");
@@ -2329,11 +2701,21 @@ describe("Weavero — references in your library: the citation popup", function 
         // the chips' (MJT 2026-11-20, "only need to say 20 References").
         assert.deepEqual(JSON.parse(cs.dataset.l10nArgs), { state: "counted", total: 4 });
         assert.ok(await wvT.waitFor(() => (cs.getAttribute("label") || "") === "4 References", 5000, 100), "the header says it: " + cs.getAttribute("label"));
-        assert.deepEqual(Array.from(rows[0].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act")), ["tab", "split", "window", "more"]);
-        assert.deepEqual(Array.from(rows[1].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act")), ["library", "more"]);
+        assert.deepEqual(Array.from(rows[0].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act")), ["tab", "split", "window"]);
+        assert.deepEqual(Array.from(rows[1].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act")), ["library"]);
         const libPath = rows[1].querySelector('.wv-refs-btn[data-wv-refs-act="library"] svg path');
         assert.equal(libPath && String(libPath.getAttribute("fill")).toLowerCase(), "#4072e5", "Show in Library: My Library's icon");
-        assert.deepEqual(Array.from(rows[2].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act")), ["web"], "not in your library: the globe alone");
+        // Not in your library: the globe; its card, places and Add to are the dot's menu (cardbtn140,
+        // MJT 2026-12-20 20:13: "No cited on option when the reference is not in the library?").
+        // CHANGED ON PURPOSE (refmulti140 cut 4, MJT 2026-12-20 23:05 "Where is the button to add to my
+        // library?"): Add first, a DOI or not -- one without is looked up on Crossref when pressed.
+        assert.deepEqual(Array.from(rows[2].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act")), ["add", "web"], "not in your library: Add, the globe");
+        // No ⋯: the dot opens the reference's menu, a button for the keys too (MJT 2026-12-20 22:33,
+        // "the ⋯ goes, a click on the dot opens the reference menu, as on the paper").
+        for (const r of rows) {
+            const m = r.querySelector(".wv-refs-mark");
+            assert.deepEqual([m.getAttribute("role"), m.getAttribute("tabindex"), m.getAttribute("aria-haspopup")], ["button", "-1", "menu"], "the dot is a menu button, not a Tab stop (one per list)");
+        }
     });
 
     // MJT 2026-11-20: "The filters should follow the Weavero filters design: use icons (blue
@@ -2364,10 +2746,38 @@ describe("Weavero — references in your library: the citation popup", function 
         click(chip("web"), true);
         assert.ok(await wvT.waitFor(() => secRows().length === 4 || null, 3000, 50), "Alt+click again: all 4");
         assert.ok(secEl().querySelector("collapsible-section").open, "a chip's press does not fold the section");
-        // The row's buttons float over its end: no column of their own (MJT 2026-11-20,
-        // "It is still a lot of empty space wasted").
-        const btns = secRows()[0].querySelector(".wv-refs-sec-btns");
-        assert.equal(win.getComputedStyle(btns).position, "absolute", "the buttons take no width from the text");
+        // The row's buttons: no column of their own (MJT 2026-11-20, "It is still a lot of empty
+        // space wasted") and no room of their own either -- OVER the end of the text's first line
+        // (MJT 2026-12-20 22:29, "The buttons should appear on top of the text, not reserve space for
+        // them"; until then floated in the text, b2d0789a2f): the text keeps the same lines, word for
+        // word, with them and without them, and a cover under them hides the words they sit on.
+        const row0 = secRows()[0];
+        const btns = row0.querySelector(".wv-refs-sec-btns");
+        const tx0 = row0.querySelector(".wv-refs-sec-text");
+        assert.strictEqual(btns.parentNode, row0, "the row's, after the text: not in the text's box");
+        assert.equal(win.getComputedStyle(btns).position, "absolute", "over the text, no room of their own");
+        const h0 = row0.getBoundingClientRect().height;
+        const tops = wvLineTops(tx0, btns);
+        assert.isAtLeast(tops.length, 2, "fixture: the entry runs over two lines");
+        row0.setAttribute("data-wv-refs-sel", "");
+        try {
+            assert.equal(win.getComputedStyle(btns).visibility, "visible", "fixture: shown");
+            const [withB, withoutB] = wvTextWithWithout(tx0, btns);
+            assert.deepEqual(withB, withoutB, "the same line breaks and height with the buttons and without them");
+            assert.approximately(row0.getBoundingClientRect().height, h0, 0.5, "the row keeps its height when they show");
+            // One line high, at the row's end, on the first line: the second line stays whole.
+            const bR = btns.getBoundingClientRect(), rR = row0.getBoundingClientRect();
+            assert.isAtMost(bR.bottom, tops[1] + 0.5, "no taller than the first line (" + bR.bottom + " / line 2 at " + tops[1] + ")");
+            assert.ok(bR.right <= rR.right + 0.5 && bR.right > rR.right - 10, "at the row's end (" + bR.right + " in " + rR.right + ")");
+            assert.isTrue(wvTextUnder(tx0, btns), "fixture: the first line runs under them");
+            // The cover: the selected row's tint over the pane's own background (item-details,
+            // --material-sidepane), opaque, with a fade at its start.
+            const bcs = win.getComputedStyle(btns);
+            assert.include(bcs.backgroundImage, "linear-gradient", "the row's tint on the cover");
+            assert.notEqual(bcs.backgroundColor, "rgba(0, 0, 0, 0)", "an opaque cover: " + bcs.backgroundColor);
+            assert.include(String(win.getComputedStyle(btns, "::before").maskImage), "linear-gradient", "the fade at their start");
+        }
+        finally { row0.removeAttribute("data-wv-refs-sel"); }
         // The entry clicked: its first line a quarter down the view (or as far as the end
         // of the document lets it go).
         const viewer = pv._iframeWindow.PDFViewerApplication.pdfViewer;
@@ -2417,6 +2827,29 @@ describe("Weavero — references in your library: the citation popup", function 
         finally {
             if (chip("pdf") && chip("pdf").dataset.selected) click(chip("pdf"));
             await wvT.waitFor(() => secRows().length === 4 || null, 3000, 50);
+        }
+    });
+
+    // Study r3-keyboard, finding 7 (2026-12-23), with real keys.
+    it("C: a mark chip keeps the focus when pressed from the keyboard, says what it counts, and says when it is excluded", async function () {
+        await showSection();
+        const chip = (k) => secEl().querySelector('.wv-refs-chips .wv-scope-count[data-kind="' + k + '"]');
+        const n = secRows().length;
+        try {
+            assert.strictEqual(chip("pdf").getAttribute("aria-label"), chip("pdf").title.split("\n")[0], "its name, not only the number");
+            chip("pdf").focus();
+            wvT.realKey(win, " ");
+            assert.ok(await wvT.waitFor(() => chip("pdf").dataset.selected || null, 3000, 50), "on");
+            assert.strictEqual(win.document.activeElement, chip("pdf"), "the focus stays on it");
+            wvT.realKey(win, " ", { alt: true });
+            assert.ok(await wvT.waitFor(() => chip("pdf").dataset.excluded || null, 3000, 50), "excluded");
+            assert.strictEqual(chip("pdf").getAttribute("aria-pressed"), "mixed");
+            assert.strictEqual(win.document.activeElement, chip("pdf"), "and still");
+        }
+        finally {
+            const c = chip("pdf");
+            if (c.dataset.excluded || c.dataset.selected) c.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, altKey: !!c.dataset.excluded }));
+            await wvT.waitFor(() => secRows().length === n || null, 3000, 50);
         }
     });
 
@@ -2473,14 +2906,17 @@ describe("Weavero — references in your library: the citation popup", function 
                 const w = m.ownerDocument.defaultView;
                 assert.equal(w.getComputedStyle(ring).stroke, w.getComputedStyle(m).color, where + ": the ring in the mark's own colour");
                 const tip = String(m.getAttribute("title"));
-                assert.match(tip, /^In your library .*\nSeveral items in your libraries could be this reference/, where + ": " + tip);
+                assert.match(tip, /^In your libraries .*\nSeveral items in your libraries could be this reference/, where + ": " + tip);
                 const lines = tip.split("\n");
                 assert.include(lines[2], "Drop impact on a heated plate in a vacuum chamber", where + ": the one shown first");
                 assert.include(lines[2], "2016");
                 assert.include(lines[2], "Journal Article");
                 assert.include(lines[3], "Bubble entrapment beneath falling droplets of viscous oil");
                 assert.include(lines[3], "2019");
-                assert.equal(lines.length, 4, where + ": the status, the line, two works -- the mark does not act");
+                // The popup row's mark does not act (MJT 2026-11-20): no click line. The References row's dot
+                // opens the reference's menu (MJT 2026-12-20 22:33): the margin mark's click line last.
+                if (where === "popup row") assert.equal(lines.length, 4, where + ": the status, the line, two works -- the mark does not act");
+                else assert.match(lines[lines.length - 1], /[Cc]lick/, where + ": the click's line last, as the margin mark's: " + tip);
             }
             assert.notOk(marks[1].hasAttribute("data-wv-refs-uncertain"), "the plain mark beside it");
             assert.notOk(marks[1].querySelector("circle[stroke-dasharray]"));
@@ -2625,6 +3061,207 @@ describe("Weavero — references in your library: the citation popup", function 
         finally { wv._wvRefsWireReader(reader); }
     });
 
+    // ---- citeclick140: a click on a citation shows ONLY its entry ----------------------------
+    // MJT 2026-12-20 21:26: "A click on this reference higlights 2 references in the list of
+    // references at the end of the paper. Why?" -- Zotero's click goes to its reference's ONE box
+    // (pdf-view.js _handlePointerUp -> navigate -> _highlightPosition), and in Josserand &
+    // Thoroddsen 2016 that box for "Bartolo et al. 2006b" covers the next entry's first line too.
+    // 21:28, "Weavero takes the click (Recommended)": Weavero's jump to the entry it matched.
+    // The fixture's real citation [1, 2, 3, 4] with its first reference's box made as tall
+    // (entry [1]'s two lines and [2]'s first), clicked with pointer events through Zotero's own
+    // handler. Guard of refs.ts _wvRefsCiteClick / _wvRefsEntryAt / _wvRefsShowEntry's Back point.
+    const unionOf = (rs) => [Math.min(...rs.map(r => Math.min(r[1], r[3]))), Math.min(...rs.map(r => Math.min(r[2], r[4]))),
+        Math.max(...rs.map(r => Math.max(r[1], r[3]))), Math.max(...rs.map(r => Math.max(r[2], r[4])))];
+    /** Entry [1]'s two lines and [2]'s first: the tall box, as Zotero's in MJT's PDF. */
+    async function tallFixture() {
+        const entries = await wv._wvRefsEntries(citingAtt.id);
+        const e0 = entries[0], e1 = entries[1];
+        const p = e0.rects[0][0];
+        assert.isTrue(e0.rects.every(r => r[0] === p) && e1.rects.every(r => r[0] === p), "fixture: entries [1] and [2] on one page");
+        // Entry [2]'s first line (9-pt text): the top 9 points of its box.
+        const b1 = unionOf(e1.rects);
+        const e1top = [p, b1[0], b1[3] - 9, b1[2], b1[3]];
+        const tall = unionOf([...e0.rects, e1top]);
+        assert.isAbove(tall[1], unionOf(e1.rects)[1], "fixture: the tall box ends inside entry [2] (" + JSON.stringify(tall) + ")");
+        citeOverlay = (await findOverlay()) || citeOverlay;
+        return { entries, e0, e1, e1top, p, tall, ov: citeOverlay, ref: citeOverlay.references[0] };
+    }
+    /** A press and a release in the middle of overlay `ov`, as a mouse click: pointer events
+     *  at its point, on the element there, through the reader's own handlers. */
+    function clickOverlay(ov, mods) {
+        const iw = pv._iframeWindow;
+        const viewer = iw.PDFViewerApplication.pdfViewer;
+        const r = ov.position.rects[0];
+        const page = Cu.waiveXrays(viewer)._pages[ov.position.pageIndex];
+        const a = page.viewport.convertToViewportPoint(r[0], r[1]), b = page.viewport.convertToViewportPoint(r[2], r[3]);
+        const pr = page.div.getBoundingClientRect();
+        const x = pr.left + (a[0] + b[0]) / 2, y = pr.top + (a[1] + b[1]) / 2;
+        const target = iw.document.elementFromPoint(x, y);
+        assert.ok(target, "fixture: something under the citation at " + Math.round(x) + ", " + Math.round(y));
+        // A mouse's sequence: the PDF view starts a mouse press on `mousedown` (its
+        // pointerdown returns for pointerType "mouse", pdf-view.js _handlePointerDown) and ends
+        // it on `pointerup`. A press an earlier case left without its release keeps the view's
+        // `_pointerDownTriggered`, and the view then ignores the next press, keeping that press's
+        // stale position (measured 2026-12-20: page 2 at x 0, so no click on the citation): cleared.
+        try { Cu.waiveXrays(pv)._pointerDownTriggered = false; } catch (e) {}
+        const PE = iw.PointerEvent || iw.MouseEvent;
+        const init = (buttons, pointer) => Cu.cloneInto(Object.assign({ bubbles: true, cancelable: true, composed: true, button: 0, buttons, detail: 1,
+            clientX: x, clientY: y }, pointer ? { pointerType: "mouse", isPrimary: true, pointerId: 1 } : {}, mods || {}), iw);
+        target.dispatchEvent(new PE("pointerdown", init(1, true)));
+        target.dispatchEvent(new iw.MouseEvent("mousedown", init(1, false)));
+        target.dispatchEvent(new PE("pointerup", init(0, true)));
+        target.dispatchEvent(new iw.MouseEvent("mouseup", init(0, false)));
+        target.dispatchEvent(new iw.MouseEvent("click", init(0, false)));
+    }
+    /** Page 1 at the top, long enough for the reader to note it as where the view is. */
+    async function atPageOne() {
+        const iw = pv._iframeWindow;
+        const viewer = iw.PDFViewerApplication.pdfViewer;
+        const cont = iw.document.getElementById("viewerContainer");
+        viewer.currentPageNumber = 1;
+        await wvT.waitFor(() => viewer.currentPageNumber === 1, 3000, 50);
+        cont.scrollTop = 0;
+        await wvT.sleep(500);   // fixed-wait: pdf.js reports the scroll, the reader saves the place (debounced)
+        return cont.scrollTop;
+    }
+
+    it("citeclick: Zotero's box covering two entries is matched to the one whose text it is; the Ctrl/Shift target is that entry's boxes", async function () {
+        await showSection();
+        const { e0, p, tall, ov, ref } = await tallFixture();
+        const was = ref.position;
+        try {
+            ref.position = Cu.cloneInto({ pageIndex: p, rects: [tall] }, pv._iframeWindow);
+            const m = wv._wvRefsCiteEntry(reader, ref);
+            assert.ok(m, "matched although the box is inside no entry");
+            assert.equal(m.text, e0.text, "to entry [1], whose text the reference is -- not [2], which the box also covers");
+            // Weavero's Ctrl/Shift/middle click on the citation (reader.ts _wvLinkClickTarget):
+            // the other pane gets the entry's own boxes, not the tall one.
+            const t = wv._wvLinkClickTarget(pv, ov, reader);
+            assert.equal(Number(t.position.pageIndex), p, "the entry's page");
+            assert.equal(t.position.rects.length, e0.rects.length, "a box per box of the entry");
+            assert.deepEqual(Array.from(t.position.rects, r => Array.from(r, Number)), e0.rects.map(r => [r[1], r[2], r[3], r[4]]), "the entry's own boxes");
+            // An unrelated text in the same tall box: no entry (Zotero's own click then).
+            const tw = ref.text;
+            ref.text = "Zimmermann, Q. 1899 Nothing alike in this list at all, whatever it says.";
+            try { assert.isNull(wv._wvRefsCiteEntry(reader, ref), "a box crossing entries whose text is none of theirs: no match"); }
+            finally { if (tw === undefined) delete ref.text; else ref.text = tw; }
+        }
+        finally { ref.position = was; }
+    });
+
+    it("citeclick: a plain click on a matched citation shows only its entry, a quarter down, no Zotero mark of the tall box; Back returns to the citation", async function () {
+        await showSection();
+        const iw = pv._iframeWindow;
+        const doc = iw.document;
+        const W = Cu.waiveXrays(pv);
+        const viewer = iw.PDFViewerApplication.pdfViewer;
+        const cont = doc.getElementById("viewerContainer");
+        const { e0, e1top, p, tall, ov, ref } = await tallFixture();
+        const was = ref.position;
+        const hadOwn = Object.prototype.hasOwnProperty.call(W, "navigate");
+        const nav0 = W.navigate;
+        try {
+            ref.position = Cu.cloneInto({ pageIndex: p, rects: [tall] }, iw);
+            W._highlightedPosition = null;
+            const top0 = await atPageOne();
+            clickOverlay(ov);
+            const layer = await wvT.waitFor(() => doc.querySelector(".pdfViewer > .wv-refs-entryhl"), 3000, 50);
+            assert.ok(layer, "Weavero's entry mark (not taken: " + (wv._wvRefsCiteClickWhy || "-") + ")");
+            assert.notOk(W._highlightedPosition, "Zotero's own mark (its tall box over two entries): none");
+            assert.equal(Object.prototype.hasOwnProperty.call(W, "navigate"), hadOwn, "the view's navigate given back (own property as before)");
+            assert.strictEqual(W.navigate, nav0, "the view's navigate given back");
+            const boxes = Array.from(layer.querySelectorAll(".wv-refs-entryhl-box"));
+            assert.equal(boxes.length, e0.rects.length, "a box per box of entry [1]: " + JSON.stringify(e0.rects));
+            // None of them on entry [2]'s first line (which Zotero's box covered).
+            const page = Cu.waiveXrays(viewer)._pages[p];
+            const pr = page.div.getBoundingClientRect();
+            const q1 = page.viewport.convertToViewportPoint(e1top[1], e1top[2]), q2 = page.viewport.convertToViewportPoint(e1top[3], e1top[4]);
+            const l2 = { top: pr.top + Math.min(q1[1], q2[1]), bottom: pr.top + Math.max(q1[1], q2[1]) };
+            for (const bx of boxes) {
+                const br = bx.getBoundingClientRect();
+                assert.isAtMost(Math.min(br.bottom, l2.bottom) - Math.max(br.top, l2.top), 0.5, "no box on entry [2]'s line (" + br.top + "-" + br.bottom + " / " + l2.top + "-" + l2.bottom + ")");
+            }
+            // Landed as every Weavero jump: the entry's first line a quarter down (or the end).
+            const b = e0.rects.reduce((t, r) => (Math.max(r[2], r[4]) > Math.max(t[2], t[4]) ? r : t), e0.rects[0]);
+            const pt = page.viewport.convertToViewportPoint(b[1], Math.max(b[2], b[4]));
+            const quarter = cont.clientHeight / 4;
+            let y = NaN, atEnd = false;
+            const landed = () => {
+                y = page.div.getBoundingClientRect().top - cont.getBoundingClientRect().top + pt[1];
+                atEnd = cont.scrollTop >= cont.scrollHeight - cont.clientHeight - 2;
+                return Math.abs(y - quarter) <= 14 || (atEnd && y >= quarter - 14);
+            };
+            await wvT.waitFor(landed, 3000, 50);
+            assert.ok(landed(), "entry [1]'s first line at " + Math.round(y) + " px, a quarter is " + Math.round(quarter) + " px" + (atEnd ? " (the document's end)" : ""));
+            assert.isAbove(Math.abs(cont.scrollTop - top0), 50, "fixture: the view moved (" + top0 + " -> " + cont.scrollTop + ")");
+            // Back, as Zotero's own click allows: to where the view was, at the citation.
+            await wvT.sleep(600);   // fixed-wait: the reader saves the jump's place once the scroll has settled (100 ms debounce)
+            assert.isTrue(!!(W._history && W._history.canNavigateBack), "a Back point");
+            W.navigateBack();
+            assert.ok(await wvT.waitFor(() => Math.abs(cont.scrollTop - top0) <= 20, 3000, 50), "Back: the view at the citation again (" + cont.scrollTop + " / " + top0 + ")");
+        }
+        finally {
+            ref.position = was;
+            try { wv._wvRefsEntryMarkClear(doc); } catch (e) {}
+        }
+    });
+
+    it("citeclick: no match -- Zotero's own click (its navigate and mark); a modified or middle click is not Weavero's plain-click take", async function () {
+        await showSection();
+        const iw = pv._iframeWindow;
+        const doc = iw.document;
+        const W = Cu.waiveXrays(pv);
+        const { p, tall, ov, ref } = await tallFixture();
+        const was = ref.position, tw = ref.text;
+        try {
+            ref.position = Cu.cloneInto({ pageIndex: p, rects: [tall] }, iw);
+            ref.text = "Zimmermann, Q. 1899 Nothing alike in this list at all, whatever it says.";
+            W._highlightedPosition = null;
+            await atPageOne();
+            clickOverlay(ov);
+            assert.ok(await wvT.waitFor(() => !!W._highlightedPosition, 3000, 50), "Zotero navigated and marked its box");
+            assert.equal(Number(W._highlightedPosition.rects[0][3]), tall[3], "its own (tall) box");
+            assert.notOk(doc.querySelector(".wv-refs-entryhl"), "nothing of Weavero's");
+            // The take is the plain left click's only.
+            for (const m of [{ altKey: true }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { button: 1 }]) {
+                const e = Object.assign({ button: 0, clientX: 0, clientY: 0 }, m);
+                assert.isFalse(wv._wvRefsCiteClick(reader, pv, iw, e), "not taken: " + JSON.stringify(m));
+            }
+        }
+        finally {
+            ref.position = was;
+            if (tw === undefined) delete ref.text; else ref.text = tw;
+            W._highlightedPosition = null;
+            try { if (typeof W._render === "function") W._render(); } catch (e) {}
+        }
+    });
+
+    // refsorder141: the pane keeps one record per PDF; made while the PDF's own row was selected, it named the PDF.
+    it("C (library): the menu's Go to the Reference in … names the paper, whichever row was selected first: the PDF's own or the paper's", async function () {
+        ZT.select("zotero-pane");
+        const libSec = () => { const d = Array.from(win.document.querySelectorAll("item-details")).find(x => (x.tabType === "library" || x.closest("#zotero-item-pane")) && x.getBoundingClientRect().width > 0); return d ? d.querySelector('item-pane-custom-section[data-pane$="weavero-references"]') : null; };
+        const rows = () => { const x = libSec(); return x && !x.hidden ? Array.from(x.querySelectorAll(".wv-refs-sec-row")) : []; };
+        const named = async (/** @type {Zotero.Item} */ it) => {
+            await win.ZoteroPane.selectItem(it.id);
+            assert.ok(await wvT.waitFor(() => win.ZoteroPane.getSelectedItems(true)[0] === it.id && rows().length === 4, 15000, 100), "the four references, " + it.itemType + " selected (" + rows().length + ")");
+            rows()[3].querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+            const menu = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+            assert.ok(menu, "the row's dot menu");
+            const go = menu.querySelector(':scope > menuitem[data-wv-refs-act="goto"]');
+            const label = go ? go.getAttribute("label") : null;
+            menu.hidePopup();
+            await wvT.waitFor(() => !menu.isConnected || menu.state === "closed", 5000, 20);
+            return label;
+        };
+        const title = String(citing.getDisplayTitle()).slice(0, 20);
+        assert.notInclude(String(citingAtt.getDisplayTitle()), title, "fixture: the PDF's own title is another one");
+        // As at Zotero's start: no record yet.
+        wv._wvRefsLibCtxs = null;
+        assert.include(await named(citingAtt), title, "the PDF's row selected: its paper");
+        assert.include(await named(citing), title, "then the paper's");
+        assert.include(await named(citingAtt), title, "and the PDF's again");
+    });
+
     // MJT 2026-11-19: "Also in the library's item pane". Only for an item whose PDF already has
     // Zotero's structure cache, read from that cache alone: nothing generated, nothing written.
     it("C (library): the library's item pane shows the section for an item whose PDF has a structure cache, hidden for one without; nothing written", async function () {
@@ -2643,7 +3280,7 @@ describe("Weavero — references in your library: the citation popup", function 
             "the citing paper: its four references (section " + !!libSec() + ", hidden " + (libSec() && libSec().hidden) + ", rows " + libRows().length + ")");
         assert.deepEqual(libRows().map(r => { const m = r.querySelector(".wv-refs-mark"); return m ? m.getAttribute("data-wv-refs-kind") : null; }), ["pdf", "nopdf", "web", "pdf"], "the same marks as in the reader");
         // Split from the library too, beside the library tab (citations.6, MJT 2026-11-21 "OK").
-        assert.deepEqual(Array.from(libRows()[0].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act")), ["tab", "split", "window", "more"], "Tab, Split, Window, ⋯ -- as beside a PDF");
+        assert.deepEqual(Array.from(libRows()[0].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act")), ["tab", "split", "window"], "Tab, Split, Window -- as beside a PDF; no ⋯, the dot opens the menu (MJT 2026-12-20 22:33)");
         // An item whose PDF has no cache, one without a PDF: no section, and still no cache made.
         for (const it of [fresh, a2]) {
             await win.ZoteroPane.selectItem(it.id);
@@ -2654,10 +3291,27 @@ describe("Weavero — references in your library: the citation popup", function 
         const after = await IOUtils.stat(cachePath);
         assert.equal(after.lastModified, before.lastModified, "the citing PDF's cache file untouched");
         assert.equal(after.size, before.size);
-        // A click on a row opens the PDF at the entry (its tab, here already open) and marks it.
+        // A click on a row selects it, as a row of the items list, and opens nothing (MJT 2026-12-20
+        // ~16:59, "Click selects"); its dot's menu's "Go to the Reference in …" opens the PDF at the entry
+        // (its tab, here already open) and marks it -- the click's action until then. The menu the ⋯
+        // opened is the dot's (MJT 2026-12-20 22:33, "the ⋯ goes, a click on the dot opens the
+        // reference menu, as on the paper").
         await win.ZoteroPane.selectItem(citing.id);
         assert.ok(await wvT.waitFor(() => libRows().length === 4, 10000, 100), "the rows again");
-        libRows()[3].querySelector(".wv-refs-sec-text").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+        libRows()[3].querySelector(".wv-refs-sec-text").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+        assert.equal(libRows()[3].getAttribute("data-wv-refs-sel"), "true", "the click selects the row");
+        libRows()[3].querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+        const menu = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+        assert.ok(menu, "the row's dot menu");
+        assert.equal(libRows()[3].getAttribute("data-wv-refs-sel"), "true", "the dot's click leaves the selection as it was");
+        // The menu's opening came after the click's turn (and the old click's open, an await away):
+        // the library tab still selected -- the click opened nothing.
+        assert.equal(ZT.selectedID, "zotero-pane", "the click opened nothing: the library tab stays");
+        const go = menu.querySelector(':scope > menuitem[data-wv-refs-act="goto"]');
+        assert.ok(go, "its Go to the Reference in …");
+        assert.include(go.getAttribute("label"), String(citing.getDisplayTitle()).slice(0, 20), "naming the citing paper");
+        go.doCommand();
+        try { menu.hidePopup(); } catch (e) {}
         assert.ok(await wvT.waitFor(() => ZT.selectedID === reader.tabID, 10000, 100), "the citing paper's tab selected");
         assert.ok(await wvT.waitFor(() => pv._iframeWindow.document.querySelector(".wv-refs-entryhl"), 10000, 100), "the entry marked in it");
     });
@@ -2716,6 +3370,53 @@ describe("Weavero — references in your library: the citation popup", function 
         }
     });
 
+    // refrev141 (review of the reading code 2026-12-23, finding 5): a large sync's re-read, still
+    // reading when the next change's re-read ended, put its older record back.
+    it("two re-reads that overlap: the item's newer record stays; a read that fails is made again with the next change", async function () {
+        const ix = await wv._wvRefsIndexEnsure();
+        await wv._wvRefsFlush();
+        const title = ix.items.get(citing.id).title;
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvRefsRead");
+        const orig = wv._wvRefsRead;
+        let release = null, n = 0;
+        const gate = new Promise((r) => { release = r; });
+        wv._wvRefsRead = async function (...args) {
+            const first = ++n === 1;
+            const recs = await orig.apply(this, args);
+            if (!first) return recs;
+            // Read before the edit, slow to end.
+            await gate;
+            return new Map(Array.from(recs, ([k, r]) => [k, Object.assign({}, r, { title: "WV-TEST the title before the edit" })]));
+        };
+        try {
+            wv._wvRefsPending = new Set([citing.id]);
+            const a = wv._wvRefsFlush();
+            assert.ok(await wvT.waitFor(() => n === 1, 3000, 10), "the first re-read under way");
+            wv._wvRefsPending.add(citing.id);
+            let ended = false;
+            const b = wv._wvRefsFlush().then(() => { ended = true; });
+            await wvT.waitFor(() => ended, 500, 10); // the second may end first: it did (never now)
+            release();
+            await Promise.all([a, b]);
+            assert.equal(n, 2, "both read");
+            assert.equal(ix.items.get(citing.id).title, title, "the newer record");
+            wv._wvRefsRead = async () => { throw new Error("spec: the database is busy"); };
+            wv._wvRefsPending = new Set([citing.id]);
+            let err = null;
+            try { await wv._wvRefsFlush(); } catch (e) { err = e; }
+            assert.ok(err, "the failure is told");
+            assert.isTrue(wv._wvRefsPending.has(citing.id), "the item is still to read");
+            if (own) wv._wvRefsRead = orig; else delete wv._wvRefsRead;
+            await wv._wvRefsFlush();
+            assert.equal(wv._wvRefsPending.size, 0, "read by the next one");
+            assert.equal(ix.items.get(citing.id).title, title);
+        }
+        finally {
+            release();
+            if (own) wv._wvRefsRead = orig; else delete wv._wvRefsRead;
+        }
+    });
+
     // citations.6 (MJT 2026-11-21, "OK"): Split from the LIBRARY's References rows -- the cited
     // PDF beside the library tab through the split view's shared "beside" open (Ctrl+Enter in the
     // items list's): the library on one side, the PDF on the other; the next row's Split puts its
@@ -2738,14 +3439,15 @@ describe("Weavero — references in your library: the citation popup", function 
         wv._wvRefsSecRefreshFor(null);
         assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 4 && acts(libRows()[0]).includes("split"), 15000, 100), "the citing paper's four references, drawn with the split view on");
         try {
-            assert.deepEqual(libRows().map(acts), [["tab", "split", "window", "more"], ["library", "more"], ["web"], ["tab", "split", "window", "more"]], "Split on the rows with a PDF");
+            // [3]: Add and the globe (cut 4, MJT 2026-12-20 23:05: an Add for every reference you do not have).
+            assert.deepEqual(libRows().map(acts), [["tab", "split", "window"], ["library"], ["add", "web"], ["tab", "split", "window"]], "Split on the rows with a PDF");
             await wvT.withPref("weavero.enableSplitView", false, async () => {
                 wv._wvRefsSecRefreshFor(null);
-                assert.ok(await wvT.waitFor(() => libRows().length === 4 && acts(libRows()[0]).join() === "tab,window,more", 5000, 50), "split view off: no Split (" + acts(libRows()[0]).join() + ")");
-                // Nor in the ⋯ menu.
-                libRows()[0].querySelector('.wv-refs-btn[data-wv-refs-act="more"]').dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+                assert.ok(await wvT.waitFor(() => libRows().length === 4 && acts(libRows()[0]).join() === "tab,window", 5000, 50), "split view off: no Split (" + acts(libRows()[0]).join() + ")");
+                // Nor in the dot's menu (the ⋯'s until 2026-12-20 22:33).
+                libRows()[0].querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
                 const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
-                assert.ok(m, "the ⋯ menu");
+                assert.ok(m, "the dot's menu");
                 assert.notOk(m.querySelector('[data-wv-refs-act="split"]'), "no Open PDF in Split View there");
                 assert.deepEqual(btnsOf(m).map(actOf), ["library", "tab", "window", "viewer", "copy-as"], "the buttons without Split View");
                 m.hidePopup();
@@ -2757,10 +3459,10 @@ describe("Weavero — references in your library: the citation popup", function 
             });
             wv._wvRefsSecRefreshFor(null);
             assert.ok(await wvT.waitFor(() => libRows().length === 4 && acts(libRows()[0]).includes("split"), 5000, 50), "on again: Split back");
-            libRows()[0].querySelector('.wv-refs-btn[data-wv-refs-act="more"]').dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            libRows()[0].querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
             const m2 = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
-            assert.ok(m2 && m2.querySelector('[data-wv-refs-act="split"]'), "the ⋯ menu offers Open PDF in Split View");
-            assert.deepEqual(btnsOf(m2).map(actOf), ["library", "tab", "split", "window", "viewer", "copy-as"], "the library pane's ⋯: the buttons");
+            assert.ok(m2 && m2.querySelector('[data-wv-refs-act="split"]'), "the dot's menu offers Open PDF in Split View");
+            assert.deepEqual(btnsOf(m2).map(actOf), ["library", "tab", "split", "window", "viewer", "copy-as"], "the library pane's dot menu: the buttons");
             m2.hidePopup();
             assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 5000, 20), "the second ⋯ menu closed (state " + (win.document.getElementById("wv-refs-menu") || {}).state + ")");
             pressAt(0);
@@ -2937,7 +3639,7 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.equal(plain(popMark(2).getAttribute("title")), "Only in wv-refs-group, without a PDF.");
             badgeBeside(popMark(2), "the popup");
             for (const k of [0, 1, 3]) assert.isNull(badgeOf(popMark(k)), "[" + (k + 1) + "] has a copy in My Library, the citing paper's: no badge");
-            assert.equal(plain(popMark(0).getAttribute("title")), "In your library (" + userLibName() + "), with a PDF.", "the popup dot's status line");
+            assert.equal(plain(popMark(0).getAttribute("title")), "In your libraries (" + userLibName() + "), with a PDF.", "the popup dot's status line");
             // The reference list's marks.
             assert.ok(await wvT.waitFor(() => bibMarks().length === 4 && bibMarkOf(2) && bibMarkOf(2).getAttribute("data-wv-refs-kind") === "nopdf", 8000, 100), "four marks beside the list, [3] a blue dot now (" + bibMarks().length + ")");
             assert.equal(badgeOf(bibMarkOf(2)), "group");
@@ -2963,7 +3665,8 @@ describe("Weavero — references in your library: the citation popup", function 
             await showSection();
             assert.ok(await wvT.waitFor(() => secMarkOf(2) && secMarkOf(2).getAttribute("data-wv-refs-kind") === "nopdf", 8000, 100), "the section's [3] marked");
             assert.equal(badgeOf(secMarkOf(2)), "group");
-            assert.equal(plain(secMarkOf(2).getAttribute("title")), "Only in wv-refs-group, without a PDF.");
+            // The row's dot opens the reference's menu (MJT 2026-12-20 22:33): the margin mark's words, its click line too.
+            assert.equal(plain(secMarkOf(2).getAttribute("title")), "Only in wv-refs-group, without a PDF.\nClick for its details.");
             badgeBeside(secMarkOf(2), "the References row");
             for (const k of [0, 1, 3]) assert.isNull(badgeOf(secMarkOf(k)), "section row " + k + ": no badge");
         }
@@ -2995,21 +3698,21 @@ describe("Weavero — references in your library: the citation popup", function 
                 assert.equal(plain(popMark(1).getAttribute("title")), "Only in \u201c" + ML + "\u201d and \u201cwv-refs-group-b\u201d, without a PDF.", "several names each in quotes");
                 assert.equal(plain(popMark(2).getAttribute("title")), "Only in wv-refs-group-b, without a PDF.");
                 assert.isNull(badgeOf(popMark(3)), "[4] has a copy in the citing paper's group: no badge");
-                assert.equal(plain(popMark(3).getAttribute("title")), "In your library (wv-refs-group), with a PDF.");
+                assert.equal(plain(popMark(3).getAttribute("title")), "In your libraries (wv-refs-group), with a PDF.");
                 // The card: on the row's hover now (several references in this popup).
                 const hc = await hoverCardOf(rowFor(1));
                 assert.ok(hc, "[2]'s card on its row's hover");
-                const libLine = hc.querySelector(".wv-refs-card-lib");
-                const libText = libLine ? plain(libLine.textContent) : null;
-                const cw = hc.ownerDocument.defaultView;
-                const libNames = libLine ? Array.from(libLine.querySelectorAll(":scope > .wv-refs-card-libname")).map(n => [plain(n.textContent), (n.querySelector(":scope > .wv-refs-libbadge") || { getAttribute: () => null }).getAttribute("data-wv-lib"), cw.getComputedStyle(n).whiteSpace]) : null;
-                const libCopies = libLine ? Array.from(libLine.querySelectorAll(":scope > .wv-refs-card-libname")).map(n => n.getAttribute("data-wv-refs-copy")) : null;
+                // The card's button line in place of its library line (cardbtn140, MJT 2026-12-20
+                // 20:11): its library button names the first library and shows its copy, "+1 ▾" the
+                // other library holding one (MJT 2026-11-20: "Only in My Library is wrong, because it
+                // is also in another group library"), as on the menu's card (DEC-55).
+                assert.notOk(hc.querySelector(".wv-refs-card-lib"), "no library line: the button line instead");
+                const hline = hc.querySelector(":scope > .wv-refs-ctl[data-wv-refs-line]");
+                const hlb = hline && hline.querySelector('.wv-refs-btn[data-wv-refs-act="library"]');
+                const hmore = hline && hline.querySelector('.wv-refs-btn[data-wv-refs-act="libraries"]');
+                const hl = hlb ? [plain(hlb.textContent), hlb.getAttribute("data-wv-refs-copy"), hmore ? plain(hmore.textContent) : null] : null;
                 await hoverLeave(rowFor(1));
-                // Two libraries hold [2]: each name in the card shows its own copy (MJT 2026-11-20).
-                assert.deepEqual(libCopies, [String(a2.id), String(a2b.id)], "My Library's copy first, then the second group's");
-                assert.equal(libText, "Only in " + ML + " and wv-refs-group-b", "the card names every library holding a copy");
-                // Each name after its own library icon, never broken across lines.
-                assert.deepEqual(libNames, [[ML, "user", "nowrap"], ["wv-refs-group-b", "group", "nowrap"]], "one icon per library name");
+                assert.deepEqual(hl, [ML, String(a2.id), "+1"], "My Library's copy first, then +1 for the second group's");
                 // The reference list's marks.
                 assert.ok(await wvT.waitFor(() => bibMarks().length === 4, 10000, 100), "four marks beside its list (" + bibMarks().length + ")");
                 assert.deepEqual([0, 1, 2, 3].map(k => badgeOf(bibMarkOf(k))), ["user", "user", "group", null]);
@@ -3025,7 +3728,7 @@ describe("Weavero — references in your library: the citation popup", function 
                 await showSection();
                 assert.ok(await wvT.waitFor(() => secRows().length === 4 && secMarkOf(2) && secMarkOf(2).getAttribute("data-wv-refs-kind") === "nopdf", 10000, 100), "its section's rows");
                 assert.deepEqual([0, 1, 2, 3].map(k => badgeOf(secMarkOf(k))), ["user", "user", "group", null]);
-                assert.equal(plain(secMarkOf(2).getAttribute("title")), "Only in wv-refs-group-b, without a PDF.");
+                assert.equal(plain(secMarkOf(2).getAttribute("title")), "Only in wv-refs-group-b, without a PDF.\nClick for its details.", "the dot acts: the margin mark's words");
             });
         }
         finally {
@@ -3158,9 +3861,9 @@ describe("Weavero — references in your library: the citation popup", function 
             // One tooltip for the globe on a row and the grey ring in the PDF, which do the
             // same (MJT: "I don't see why the message and icon should be different").
             const ring = (text) => plain(wv._wvRefsWebTip(reader, { text, rects: [] }));
-            assert.equal(ring(base + "doi:10.5555/wv.refs.written"), "Not in your libraries.\nClick to open in your browser: https://doi.org/10.5555/wv.refs.written");
-            assert.equal(ring(base + "https://example.org/foster.html"), "Not in your libraries.\nClick to open in your browser: https://example.org/foster.html");
-            assert.equal(ring(base), "Not in your libraries.\nClick to look it up online (Crossref, else a Google Scholar search).");
+            assert.equal(ring(base + "doi:10.5555/wv.refs.written"), "Not found in your libraries.\nClick to open in your browser: https://doi.org/10.5555/wv.refs.written");
+            assert.equal(ring(base + "https://example.org/foster.html"), "Not found in your libraries.\nClick to open in your browser: https://example.org/foster.html");
+            assert.equal(ring(base), "Not found in your libraries.\nClick to look it up online (Crossref, else a Google Scholar search).");
             assert.equal(ring(base + "https://doi.org/10.5555/wv.refs.citing"), ring(base), "never the citing paper's own DOI");
             assert.equal(net.calls.length, 1, "no request for a tooltip");
         });
@@ -3180,15 +3883,17 @@ describe("Weavero — references in your library: the citation popup", function 
             const items = Array.from(m.querySelectorAll("menuitem"));
             // Where the paper cites [3] (backrefs, MJT 2026-12-02; refs-cites.spec.js), in the card's
             // column, then Open in Browser under the line.
-            const acts = items.map(i => i.getAttribute("data-wv-refs-act"));
-            assert.isAbove(acts.length, 1, "places and Open in Browser: " + acts.join(" "));
-            assert.deepEqual(acts, acts.slice(0, -1).map(() => "cited-at").concat(["web"]), "the places, then Open in Browser last");
-            assert.deepEqual(Array.from(m.children).map(c => c.localName), ["menugroup", "menuseparator", "menuitem"], "the card's row, the line, Open in Browser");
+            const acts = items.map(i => i.getAttribute("data-wv-refs-act") || (i.getAttribute("data-wv-am") ? "am:" + i.getAttribute("data-wv-am") : null));
+            assert.isAbove(acts.length, 3, "places, Add, Open in Browser and the report entry: " + acts.join(" "));
+            // DEC-43 (MJT 2026-12-15): the report entry after Open in Browser, after a line. CHANGED ON PURPOSE
+            // (refmulti140 cut 4, MJT 2026-12-20 23:05): [3] writes no DOI, and Add comes first under the line.
+            assert.deepEqual(acts, acts.slice(0, -3).map(() => "cited-at").concat(["am:add", "web", "report"]), "the places, then Add, Open in Browser, then the report entry last");
+            assert.deepEqual(Array.from(m.children).map(c => c.localName), ["menugroup", "menuseparator", "menuitem", "menuitem", "menuseparator", "menuitem"], "the card's row, the line, Add, Open in Browser, the line, the report entry");
             assert.ok(m.querySelector(':scope > menugroup.wv-refs-top > menugroup.wv-refs-top-main > .wv-refs-card[data-wv-refs-web="true"]'), "the grey ring's card");
             const col = m.querySelector(":scope > menugroup.wv-refs-top > menugroup.wv-refs-cites-col");
             assert.ok(col, "its column of places");
-            assert.equal(col.querySelectorAll("menuitem[data-wv-refs-act='cited-at']").length, acts.length - 1, "every place in the column");
-            const web = items[items.length - 1];
+            assert.equal(col.querySelectorAll("menuitem[data-wv-refs-act='cited-at']").length, acts.length - 3, "every place in the column");
+            const web = items[items.length - 2];
             assert.equal(web.getAttribute("label"), "Open in Browser");
             assert.equal(net.calls.length, 0, "nothing asked before Open in Browser is chosen");
             await wvT.waitFor(() => m.state === "open", 3000, 20);
@@ -3209,11 +3914,13 @@ describe("Weavero — references in your library: the citation popup", function 
 
     // MJT 2026-11-20: "I would remove the popup from the circles, in the citation popup and
     // in the item pane ... In contrast, in the PDF file itself ... everything is collapsed
-    // into the click on the circle". A popup row's and a References row's mark do not act;
-    // the row's buttons do (the PDF margin's marks: "a click on a dot ... the ring").
-    it("a popup row's and a References row's mark do not act: no menu, nothing opened online; a References row's mark shows its entry as the row does", async function () {
-        const menuNow = () => wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.querySelector("menuitem") ? m : null; }, 5000, 50);
-        const actsIn = (m) => Array.from(m.querySelectorAll(":scope > menuitem")).map(i => i.getAttribute("data-wv-refs-act")).filter(Boolean);
+    // into the click on the circle". CHANGED ON PURPOSE (MJT 2026-12-20 22:29/22:33, cut 3):
+    // the item pane's References row lost its ⋯, and a click on its dot opens the reference's
+    // menu -- the ⋯ menu with its card for one you have, the grey ring's card for one you do
+    // not have -- and no longer shows the entry as the row does. A popup row's mark still does not act
+    // (the master 22:48: the 11-20 rule stands for the citation popup).
+    it("a popup row's mark does not act; a References row's dot opens the reference's menu, its ring the grey ring's card -- nothing opened online, the entry not shown", async function () {
+        const menuNow = () => wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" && m.querySelector("menuitem") ? m : null; }, 5000, 50);
         const closeIt = async (m) => { m.hidePopup(); await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50); };
         // The popup: [1]'s dot.
         await openPopup();
@@ -3223,25 +3930,27 @@ describe("Weavero — references in your library: the citation popup", function 
         const noMenu = async (label) => { await wvT.sleep(400); assert.notOk(win.document.getElementById("wv-refs-menu"), label); };
         pressEl(rowMark(rowFor(0)));
         await noMenu("the popup's dot: no menu");
-        void menuNow; void actsIn; void closeIt;
         // The References row: [1]'s dot, then [3]'s ring.
         await showSection();
         const secMark = (k) => secRows().find(x => x.getAttribute("data-wv-refs-entry") === String(k)).querySelector(".wv-refs-mark");
         const shown = [];
         const se = wv._wvRefsShowEntry;
-        wv._wvRefsShowEntry = (rd, entry) => { shown.push(entry && entry.text); };
+        wv._wvRefsShowEntry = (_rd, entry) => { shown.push(entry && entry.text); };
         try {
             secMark(0).dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
-            await noMenu("the row's dot: no menu");
-            assert.equal(shown.length, 1, "a click on the dot is the row's: its entry in the PDF");
+            const m0 = await menuNow();
+            assert.ok(m0 && m0.querySelector('.wv-refs-card[data-wv-refs-card="' + a1.id + '"]'), "the row's dot: [1]'s menu, its card");
+            await closeIt(m0);
             await withNet(() => CONFIDENT, async (net) => {
                 secMark(2).dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
-                await noMenu("the row's ring: no menu");
+                const m2 = await menuNow();
+                assert.ok(m2 && m2.querySelector('.wv-refs-card[data-wv-refs-web="true"]'), "the row's ring: the grey ring's card");
+                await closeIt(m2);
                 assert.deepEqual(net.opened, [], "the row's ring: nothing opened online");
             });
+            assert.deepEqual(shown, [], "a click on the dot opens the menu, it does not show the entry");
         }
         finally { wv._wvRefsShowEntry = se; }
-        assert.equal(secMark(0).getAttribute("data-wv-refs-act"), null, "no act on a References row's mark");
         // And the popup's ring.
         await openPopup();
         await withNet(() => CONFIDENT, async (net) => {
@@ -3258,12 +3967,12 @@ describe("Weavero — references in your library: the citation popup", function 
     it("the grey ring's tip in the PDF: its title, two lines -- where it is cited, or details -- no link, no URL tip", async function () {
         const ring = await wvT.waitFor(() => bibMarks().find(x => x.getAttribute("data-wv-refs-entry") === "2") || null, 10000, 100);
         assert.ok(ring, "the ring beside [3]");
-        assert.equal(plain(ring.getAttribute("title")), "Not in your libraries.\nClick to see where it is cited.", "[3] is cited on page 1: its places");
+        assert.equal(plain(ring.getAttribute("title")), "Not found in your libraries.\nClick to see where it is cited.", "[3] is cited on page 1: its places");
         assert.notInclude(ring.getAttribute("title"), "http", "no link in it");
         const noPlace = plain(wv._wvRefsMarkTip(reader, null, { text: "[9] Nobody, A. 1999 Nowhere.", rects: [] }));
-        assert.equal(noPlace, "Not in your libraries.\nClick for details.", "no place known: details");
+        assert.equal(noPlace, "Not found in your libraries.\nClick for details.", "no place known: details");
         // A popup row's or a References row's ring (statusOnly): where the reference is, the same first line.
-        assert.equal(plain(wv._wvRefsMarkTip(reader, null, { text: "[9] Nobody, A. 1999 Nowhere.", rects: [] }, undefined, true)), "Not in your libraries.");
+        assert.equal(plain(wv._wvRefsMarkTip(reader, null, { text: "[9] Nobody, A. 1999 Nowhere.", rects: [] }, undefined, true)), "Not found in your libraries.");
         // The dwell ended over the ring: no URL tip (the title shows; two tooltips otherwise).
         const iw = pv._iframeWindow;
         const r = ring.getBoundingClientRect();
@@ -3301,20 +4010,51 @@ describe("Weavero — references in your library: the citation popup", function 
             const num = card.querySelector(".wv-refs-card-num");
             assert.equal(num && num.textContent, "[3]", "the entry's number");
             assert.match(card.querySelector(".wv-refs-card-webref").textContent, /^\[3\] Foster, R\. 2021 Thin films on soft substrates/, "the reference as printed");
-            assert.equal(card.querySelector(".wv-refs-card-lib").textContent, "Not in your libraries");
+            assert.equal(card.querySelector(".wv-refs-card-lib").textContent, "Not found in your libraries");
             assert.notOk(m.querySelector(".wv-refs-btn-row, menucaption, [data-wv-refs-act='child'], [data-wv-refs-act='copy-as']"), "no buttons, no attachments, no Copy As");
             const col = m.querySelector(":scope > menugroup.wv-refs-top > menugroup.wv-refs-cites-col");
             assert.ok(col && col.querySelector("menuitem[data-wv-refs-act='cited-at']"), "the column of places beside it");
             const kids = Array.from(m.children).map(c => c.localName);
-            assert.deepEqual(kids, ["menugroup", "menuseparator", "menuitem"], "the card's row, the line, Open in Browser");
-            const web = m.lastElementChild;
+            // DEC-43 Q2 revised (MJT 2026-12-20 12:14, "Right-click menus only"): the ring's click opens
+            // the card, no report entry; the row's right-click has it (the case "Open in Browser: the
+            // right-click menu of a section row").
+            // CHANGED ON PURPOSE (refmulti140 cut 4, MJT 2026-12-20 23:05 "Where is the button to add to my
+            // library?", his screenshot: this card's shape, Open in Browser alone): [3] writes no DOI, and its
+            // card gets "Add to “My Library”" first, with the target's icon, before Open in Browser -- the
+            // DOI is looked up on Crossref only when it is chosen.
+            assert.deepEqual(kids, ["menugroup", "menuseparator", "menuitem", "menuitem"], "the card's row, the line, Add, Open in Browser; no report entry");
+            const am = m.querySelector(":scope > menuitem#wv-am-entry");
+            assert.ok(am && am === m.children[2], "Add first under the line");
+            assert.equal(am.getAttribute("data-wv-am"), "add");
+            assert.include(am.getAttribute("label"), /** @type {any} */ (Zotero.Libraries.userLibrary).name, "it names the target: " + am.getAttribute("label"));
+            assert.ok(am.getAttribute("image"), "the target's icon with Zotero's +");
+            assert.equal(m.lastElementChild.getAttribute("data-wv-refs-act"), "web", "Open in Browser last");
+            const web = m.querySelector(':scope > menuitem[data-wv-refs-act="web"]');
             assert.equal(web.getAttribute("data-wv-refs-act"), "web");
             assert.equal(web.getAttribute("label"), "Open in Browser");
             assert.equal(web.getAttribute("acceltext"), "searches Crossref, then Google Scholar", "[3] writes no link: the lookup, at its end");
             assert.ok(await wvT.waitFor(() => m.state === "open", 3000, 20), "on screen (" + m.state + ")");
             const accel = web.querySelector(".menu-accel");
             assert.ok(accel && win.getComputedStyle(accel).display !== "none", "where it leads, shown");
-            assert.equal(net.calls.length + net.opened.length, 0, "nothing online before Open in Browser is chosen");
+            assert.equal(net.calls.length + net.opened.length, 0, "nothing online before Open in Browser or Add is chosen");
+            // The card's shape for the hand-over (MJT's 23:05 screenshot was this card), only with WV_TEST_OUT:
+            // refmulti-shots/card-nodoi-z<major>.json -- each line's words and where its entries sit.
+            try {
+                if (Services.env.exists("WV_TEST_OUT")) {
+                    const dir = PathUtils.join(Services.env.get("WV_TEST_OUT"), "refmulti-shots");
+                    await IOUtils.makeDirectory(dir, { ignoreExisting: true });
+                    const box = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+                    const lines = Array.from(m.children).map((c) => ({
+                        kind: c.localName,
+                        label: c.getAttribute("label") || (c.localName === "menugroup" ? String(c.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160) : ""),
+                        accel: c.getAttribute("acceltext") || "",
+                        image: c.getAttribute("image") ? "yes" : "",
+                        box: box(c),
+                    }));
+                    const major = String(Zotero.version).split(".")[0];
+                    await IOUtils.writeUTF8(PathUtils.join(dir, "card-nodoi-z" + major + ".json"), JSON.stringify({ menu: box(m), lines }, null, 1));
+                }
+            } catch (e) { /* the pictures are not the test */ }
             // A second click on the ring closes it, and opens nothing.
             click();
             assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 20), "a second click on the ring closes");
@@ -3358,7 +4098,7 @@ describe("Weavero — references in your library: the citation popup", function 
             click();
             m2 = await openNow();
             assert.ok(m2, "then the next click opens it");
-            m2.lastElementChild.doCommand();
+            m2.querySelector(':scope > menuitem[data-wv-refs-act="web"]').doCommand();
             assert.ok(await wvT.waitFor(() => net.opened.length, 5000, 20), "the entry opened");
             assert.deepEqual(net.opened, ["https://doi.org/" + FOSTER_DOI]);
             assert.equal(net.calls.length, 1, "one request, after the choice");
@@ -3382,8 +4122,11 @@ describe("Weavero — references in your library: the citation popup", function 
                 const web = m.querySelector(':scope > menuitem[data-wv-refs-act="web"]');
                 assert.equal(web.getAttribute("acceltext"), "doi.org/10.5555/wv.harvey", "its own link, without https://");
                 assert.equal(web.getAttribute("tooltiptext"), "https://doi.org/10.5555/wv.harvey");
-                // Its one entry, Open in Browser (Down reaching it by real keys: cite-preview.spec.js).
-                assert.deepEqual(Array.from(m.querySelectorAll("menuitem")).map(i => i.getAttribute("data-wv-refs-act")), ["web"]);
+                // Its entries: Open in Browser (Down reaching it by real keys: cite-preview.spec.js); the
+                // card has no report entry (DEC-43 Q2 revised 2026-12-20: right-click menus only). Since
+                // add-missing (MJT 2026-12-20 17:07 "Add it now for the beta"), a reference with a DOI also
+                // gets "Add to …" (add-missing.ts, `data-wv-am="add"`), before Open in Browser.
+                assert.deepEqual(Array.from(m.querySelectorAll("menuitem")).map(i => i.getAttribute("data-wv-refs-act") || (i.getAttribute("data-wv-am") ? "am:" + i.getAttribute("data-wv-am") : null)), ["am:add", "web"]);
                 assert.equal(net.calls.length + net.opened.length, 0, "nothing online");
                 m.hidePopup();
                 await wvT.waitFor(() => !doc.getElementById("wv-refs-menu"), 3000, 20);
@@ -3504,7 +4247,7 @@ describe("Weavero — references in your library: the citation popup", function 
         const ZP = win.ZoteroPane, va = ZP.viewAttachment;
         // The click asks before the system's viewer opens the file (security
         // review 2026-11-22, open-guard.spec.js): answered Open here.
-        wv._wvAskOpenExternal = (w, name) => { asked.push(name); return true; };
+        wv._wvAskOpenExternal = (_w, name) => { asked.push(name); return true; };
         try {
             // Its room kept from the start: the menu opens once, at its final size
             // (MJT 2026-11-24, "the menu opens in two steps with a flicker";
@@ -3573,9 +4316,17 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.ok(await until(async () => { await openPopup(); return kindOf(rowFor(2)) === "nopdf"; }, 10000, 600), "[3] in the group now");
             const c2 = await hoverCardOf(rowFor(2));
             assert.ok(c2, "its card on the row's hover");
-            const lib = c2.querySelector(".wv-refs-card-lib");
-            assert.equal(plain(lib.textContent), "Only in wv-refs-group");
-            assert.equal(lib.querySelector(".wv-refs-libbadge").getAttribute("data-wv-lib"), "group", "the group's badge");
+            // The card's library line gave way to its button line, right under the reference
+            // (cardbtn140, MJT 2026-12-20 20:11: "Also the opening buttons in this situation"): its
+            // library button names the group, "Only in wv-refs-group" to a screen reader.
+            assert.notOk(c2.querySelector(".wv-refs-card-lib"), "no library line: the button line instead");
+            const line = c2.querySelector(":scope > .wv-refs-ctl[data-wv-refs-line]");
+            assert.ok(line, "the button line in the card");
+            assert.isTrue(line.previousElementSibling.classList.contains("wv-refs-card-ref"), "right under the reference");
+            const lib = line.querySelector('[data-wv-refs-act="library"]');
+            assert.equal(plain(lib.textContent), "wv-refs-group", "the library button names the group");
+            assert.equal(lib.getAttribute("aria-label"), "Only in wv-refs-group", "and says so whole");
+            assert.equal(lib.getAttribute("data-wv-refs-lib"), String(group.libraryID), "the group's copy");
             await hoverLeave(rowFor(2));
         }
         finally { await wvT.erase(a3g); }
@@ -3852,7 +4603,7 @@ describe("Weavero — references in your library: the citation popup", function 
         const N = Zotero.Notifier;
         const reg = N.registerObserver;
         let types = null;
-        N.registerObserver = function (o, t) { if (arguments[2] === "weavero-refs") types = t; return reg.apply(this, /** @type {any} */ (arguments)); };
+        N.registerObserver = function (_o, t) { if (arguments[2] === "weavero-refs") types = t; return reg.apply(this, /** @type {any} */ (arguments)); };
         const ver = g._wvRefsObsVer;
         try { g._wvRefsObsVer = "a-previous-instance"; wv._wvRefsWireNotifier(); }
         finally { N.registerObserver = reg; if (g._wvRefsObsVer === "a-previous-instance") g._wvRefsObsVer = ver; }

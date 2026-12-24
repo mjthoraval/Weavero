@@ -191,6 +191,9 @@ function tipRender(win: any, cell: any, x: number, y: number) {
     } catch (e) {}
 }
 
+/** Per window: the number whose popup waits for a library to load. */
+const opening = new WeakMap<Window, string>();
+
 class _CountPopupsMixin {
     /** The items whose OWN entries a number counts: the item alone for an
      *  open row; for a collapsed one the same walk the columns' roll-ups
@@ -494,6 +497,25 @@ class _CountPopupsMixin {
             existing._wvCountClosedKey = null;
             return;
         }
+        // A list of items in a library not loaded yet (a group not opened since
+        // the start): the popup opens once it is.
+        if (kind === "backlinks" || kind === "links") {
+            const load: Promise<void> | null = self._wvBlLoadFor(item, kind, scope);
+            if (load !== null) {
+                // The last number clicked meanwhile opens, once: a second wait
+                // took the popup the first had opened for a closing click.
+                if (opening.get(win) === key) return;
+                opening.set(win, key);
+                load.then(() => {
+                    if (opening.get(win) !== key) return;
+                    opening.delete(win);
+                    if (!self._wvDestroyed && !win.closed) this._wvOpenCountPopup(kind, itemID, { ...opts, win, fromClick: false });
+                })
+                    .catch((e) => Zotero.debug("[Weavero] count popup open err: " + e));
+                return;
+            }
+        }
+        opening.delete(win);
         const { total, groups } = this._wvCountEntries(kind, item, scope);
         const panel: any = self._getOrCreatePanel(doc);
         while (panel.firstChild) panel.removeChild(panel.firstChild);

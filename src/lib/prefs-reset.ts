@@ -30,7 +30,7 @@
 // a restore applies only the keys a reset clears. A backup's own settings.json is
 // accepted by a restore as well (no `types`: the value's JSON type decides).
 
-import { WV_BK_SETTINGS_FORMAT, WV_BK_SCHEMA, wvBkPrefExcluded, wvBkStable } from "./backup";
+import { WV_BK_KEY_PREFS, WV_BK_SETTINGS_FORMAT, WV_BK_SCHEMA, wvBkPrefExcluded, wvBkStable } from "./backup";
 
 export const WV_PR_BRANCH = "extensions.zotero.weavero.";
 
@@ -52,9 +52,17 @@ export const WV_PR_KEEP_STATE: Record<string, string> = {
     "groupLibrariesCollapsed": "the group libraries' fold in the collections tree",
     "paneLock.heights": "the locked item-pane sections' heights",
     "people.pane": "the Researchers tab's pane widths and folds",
+    "people.sideW": "the Researchers tab's left pane width",
     "people.columns": "the Researchers table's columns (widths, order, sort)",
+    "people.pubsWindow": "the Publications window's size and place",
+    "people.noteWindow": "a researcher's note window's size and place",
     "appLinkHandlersSkipped": "the app-link handlers Weavero changed, so only those are given back",
     "defaultChildLegacyChoice": "the answer to the PikaPei import question",
+    // lib/settings-g5.ts WV_G5_MARK_PREF: never changed by a reset or a restore; a restore
+    // reads it in the copy to know whether the migration runs on the copy's settings.
+    "settingsG5": "the mark of settings in the G5 shape (the migration ran on them)",
+    "settingsG5Own": "the mark that the notes and Added By switches answer for themselves (lib/settings-g5.ts)",
+    "settingsG5SectionsOff": "the sections that migration found off (a record)",
 };
 
 export type WvPrKeep = "state" | "record";
@@ -105,7 +113,7 @@ export function wvPrErrText(e: unknown): string {
 
 /** The saved copy's file name, local time: `prefs-before-reset-20261203-101500.json`;
  *  `n` > 1 for a second copy within the same second. */
-export function wvPrFileName(kind: "reset" | "restore", d: Date, n?: number): string {
+export function wvPrFileName(kind: "reset" | "restore" | "g5-settings", d: Date, n?: number): string {
     const stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
     return "prefs-before-" + kind + "-" + stamp + (n && n > 1 ? "-" + n : "") + ".json";
 }
@@ -122,8 +130,8 @@ export interface WvPrDoc {
     reset: string[];
 }
 
-/** The saved copy of `prefs` (the user-set values, by key). */
-export function wvPrDoc(prefs: Record<string, unknown>, meta: { kind: "before-reset" | "before-restore"; at: Date; version: string; reset?: string[] }): WvPrDoc {
+/** The saved copy of `prefs` (the user-set values, by key), without the user's keys for online services. */
+export function wvPrDoc(prefs: Record<string, unknown>, meta: { kind: "before-reset" | "before-restore" | "before-g5-settings"; at: Date; version: string; reset?: string[] }): WvPrDoc {
     const out: WvPrDoc = {
         format: WV_BK_SETTINGS_FORMAT,
         schema: WV_BK_SCHEMA,
@@ -138,7 +146,7 @@ export function wvPrDoc(prefs: Record<string, unknown>, meta: { kind: "before-re
     for (const k of Object.keys(prefs || {}).sort()) {
         const v = prefs[k];
         const t = wvPrTypeOf(v);
-        if (!t || !wvPrValidKey(k)) continue;
+        if (!t || !wvPrValidKey(k) || WV_BK_KEY_PREFS.includes(k)) continue;
         out.prefs[k] = v as boolean | number | string;
         out.types[k] = t;
     }

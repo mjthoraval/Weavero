@@ -26,6 +26,7 @@
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
+import { wvNetRequest } from "../lib/net-gate";
 import { WvUpdChoice, WvUpdEntry, wvUpdChoose, wvUpdCompare, wvUpdEntries, wvUpdIssueUrl, wvUpdKind } from "../lib/update-channel";
 
 type WvPrefValue = boolean | number | string;
@@ -61,6 +62,7 @@ interface WvAddonInstall {
     state: number;
     addon?: { id: string } | null;
     install(): Promise<unknown>;
+    addListener(l: Record<string, () => void>): void;
 }
 interface WvAddonManager {
     getAddonByID(id: string): Promise<WvAddon | null>;
@@ -113,6 +115,8 @@ export interface WvUpdStatus {
     lastResult: "" | "ok" | "failed";
     /** the last check's choice; null before the first check of this session */
     choice: WvUpdChoice | null;
+    /** the version whose install failed last, "" when none did */
+    installFailed: string;
 }
 
 class _UpdatesMixin {
@@ -125,6 +129,10 @@ class _UpdatesMixin {
     declare _wvUpdRunning: Promise<WvUpdStatus> | null;
     declare _wvUpdChoice: WvUpdChoice | null;
     declare _wvUpdOffered: Set<string> | undefined;
+    /** The version whose install failed last (Settings says it), and the end of the install under way:
+     *  true = installed, false = failed. */
+    declare _wvUpdInstallFailed: string | null | undefined;
+    declare _wvUpdInstallEnd: Promise<boolean> | undefined;
     /** The specs' stand-in for Services.prompt: a property set on Services.prompt from the runner's scope is
      *  not seen from the plugin's (each scope has its own reflection of the service), so the real modal opened
      *  and held both runners (marjane, betaoptp1, 2026-12-09). */
@@ -204,7 +212,7 @@ class _UpdatesMixin {
         return {
             installed, kind: wvUpdKind(installed), beta: !!pref("updates.beta", false), checking: P._wvUpdRunning != null,
             lastCheck: isFinite(last) ? last : 0, lastResult: res === "ok" || res === "failed" ? res : "",
-            choice: P._wvUpdChoice || null,
+            choice: P._wvUpdChoice || null, installFailed: P._wvUpdInstallFailed || "",
         };
     }
 
@@ -214,7 +222,7 @@ class _UpdatesMixin {
             const path = Services.io.newURI(url).QueryInterface(Components.interfaces.nsIFileURL).file.path;
             return JSON.parse(await IOUtils.readUTF8(path));
         }
-        const xhr = await Zotero.HTTP.request("GET", url, { responseType: "json", noCache: true, timeout: FETCH_TIMEOUT_MS });
+        const xhr = await wvNetRequest("GET", url, { responseType: "json", noCache: true, timeout: FETCH_TIMEOUT_MS }, "update");
         if (!xhr.response || typeof xhr.response !== "object") throw new Error("not JSON");
         return xhr.response;
     }
@@ -230,26 +238,43 @@ class _UpdatesMixin {
 
     /** Install an entry over the running Weavero, as Zotero's updater does: the XPI from its update_link, checked
      *  against its hash. Restartless: the AddonManager shuts this instance down (ADDON_UPGRADE) and starts the new
-     *  one, which shows the "updated" notice. An install of the same version already under way is reused. */
+     *  one, which shows the "updated" notice. An install of the same version already under way is reused.
+     *  true = started; how it ended is `_wvUpdInstallEnd`, and a failure stays in `_wvUpdInstallFailed`: until
+     *  2026-12-23 it was only logged, and Settings said "Installing..." for good. Guard:
+     *  test/updates-beta.spec.js "an install that fails says so". */
     async _wvUpdInstall(entry: WvUpdEntry): Promise<boolean> {
         const AM = addonManager();
+        const ends = (end: Promise<boolean>) => {
+            this._wvUpdInstallEnd = end.then((ok) => { if (!ok) this._wvUpdInstallFailed = entry.version; return ok; });
+        };
+        this._wvUpdInstallFailed = null;
         try {
             const installs = await AM.getAllInstalls();
             const busy = installs.find((i) => i && i.version === entry.version
                 && (i.addon ? i.addon.id === ADDON_ID : true)
                 && i.state !== AM.STATE_CANCELLED && i.state !== AM.STATE_DOWNLOAD_FAILED && i.state !== AM.STATE_INSTALL_FAILED);
-            if (busy) return true;
+            if (busy) {
+                ends(new Promise((resolve) => {
+                    const no = () => resolve(false);
+                    busy.addListener({ onInstallEnded: () => resolve(true), onDownloadFailed: no, onDownloadCancelled: no, onInstallFailed: no, onInstallCancelled: no });
+                }));
+                return true;
+            }
             const install = await AM.getInstallForURL(entry.update_link, {
                 hash: entry.update_hash || undefined, name: "Weavero", version: entry.version,
                 telemetryInfo: { source: "plugin" },
             });
             Zotero.debug("[Weavero] updates: installing " + entry.version + " over " + this._wvUpdInstalled());
             // Not awaited past the start: the install ends by shutting this instance down.
-            install.install().catch((e: unknown) => Zotero.debug("[Weavero] updates: install of " + entry.version + " failed: " + errText(e)));
+            ends(install.install().then(() => true, (e: unknown) => {
+                Zotero.debug("[Weavero] updates: install of " + entry.version + " failed: " + errText(e));
+                return false;
+            }));
             return true;
         }
         catch (e) {
             Zotero.debug("[Weavero] updates: install err: " + errText(e));
+            ends(Promise.resolve(false));
             return false;
         }
     }

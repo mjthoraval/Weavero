@@ -17,7 +17,7 @@
 // (docs/real-input-testing.md, "Open state").
 describe("Weavero — references: a button whose document is open says so, and goes there", function () {
     this.timeout(180000);
-    let wv, win, doc, ZT, paper, pdf, citing;
+    let wv, win, doc, ZT, paper, pdf, pdf2, citing;
     const made = [], dirs = [], built = [];
 
     const libCtx = () => ({ wvLib: true, itemID: 0, _window: win, tabID: null, type: "pdf" });
@@ -96,6 +96,11 @@ describe("Weavero — references: a button whose document is open says so, and g
         win = Zotero.getMainWindow(); doc = win.document; ZT = win.Zotero_Tabs;
         paper = await article("WV-TEST open state: the cited paper");
         pdf = await pdfOf(paper, "Schurig 2006.pdf");
+        // The card's file is Zotero's best, the older PDF; its row has no buttons (small140, 2026-12-22): a
+        // second PDF, whose row has them.
+        pdf.setField("dateAdded", "2020-01-01 10:00:00");
+        await pdf.saveTx();
+        pdf2 = await pdfOf(paper, "Schurig 2006 supplement.pdf");
         citing = await article("WV-TEST open state: a paper citing it");
     });
 
@@ -103,7 +108,7 @@ describe("Weavero — references: a button whose document is open says so, and g
         const m = doc.getElementById("wv-refs-menu");
         if (m) await closeMenu(m);
         for (const h of built) h.remove();
-        try { await closeTab(pdf); } catch (e) {}
+        try { await closeTab(pdf); await closeTab(pdf2); } catch (e) {}
         try { ZT.select(libTab().id); } catch (e) {}
         for (const it of made) { try { await wvT.erase(it); } catch (e) {} }
         for (const d of dirs) { try { await IOUtils.remove(d, { recursive: true }); } catch (e) {} }
@@ -113,11 +118,11 @@ describe("Weavero — references: a button whose document is open says so, and g
         await closeTab(pdf);
         const m = await openMenu(paper);
         try {
-            for (const b of Array.from(m.querySelectorAll(":scope > menugroup.wv-refs-btn-row > menuitem"))) {
+            for (const b of Array.from(m.querySelectorAll(":scope > .wv-refs-card > menugroup.wv-refs-btn-row > menuitem"))) {
                 assert.isFalse(b.hasAttribute("data-wv-open"), b.getAttribute("data-wv-refs-act") + ": not marked");
             }
             const rowTab = m.querySelector('menugroup.wv-refs-att-row > menuitem.wv-refs-att-btn[data-wv-refs-act="tab"]');
-            assert.ok(rowTab, "the PDF's row has its Tab button");
+            assert.ok(rowTab, "the second PDF's row has its Tab button");
             assert.equal(win.getComputedStyle(rowTab).visibility, "hidden", "a row's buttons wait for the pointer");
         }
         finally { await closeMenu(m); }
@@ -155,8 +160,8 @@ describe("Weavero — references: a button whose document is open says so, and g
     /** A reference button's own words (weavero.ftl weavero-refs-act-<act>, its title). */
     const ownWords = (act) => wvT.lib().wvStr("weavero-refs-act-" + act, null, "title");
 
-    it("the reference menu, the document open in a tab here: Tab marked with the tab's name, Window not; the PDF row's Tab shown without the pointer", async function () {
-        const t = await openTab(pdf);
+    it("the reference menu, the document open in a tab here: Tab marked with the tab's name, Window not; another PDF's row, open too: its Tab shown without the pointer", async function () {
+        const t = await openTab(pdf), t2 = await openTab(pdf2);
         ZT.select(libTab().id);
         const hold = holdFileCheck();
         let m = null;
@@ -165,11 +170,12 @@ describe("Weavero — references: a button whose document is open says so, and g
             const tab = btnOf(m, "menugroup.wv-refs-btn-row > menuitem", "tab");
             const rowTab = m.querySelector('menugroup.wv-refs-att-row > menuitem.wv-refs-att-btn[data-wv-refs-act="tab"]');
             assert.ok(tab, "Tab in the button row");
-            assert.ok(rowTab, "the PDF row's Tab");
+            assert.ok(rowTab, "the second PDF row's Tab");
+            assert.equal(rowTab.getAttribute("data-wv-refs-child"), String(pdf2.id), "fixture: that row's");
             const check = (when) => {
                 for (const [name, b] of [["the card's Tab", tab], ["the row's Tab", rowTab]]) {
                     assert.equal(b.getAttribute("data-wv-open"), "here", name + " marked, " + when);
-                    assert.include(String(b.getAttribute("tooltiptext")), t.title.slice(0, 20), name + ": its tooltip names the tab, " + when);
+                    assert.include(String(b.getAttribute("tooltiptext")), (b === tab ? t : t2).title.slice(0, 20), name + ": its tooltip names the tab, " + when);
                     assert.equal(b.getAttribute("aria-label"), b.getAttribute("tooltiptext"), name + ": the same words for its accessible name, " + when);
                 }
             };
@@ -199,6 +205,7 @@ describe("Weavero — references: a button whose document is open says so, and g
         finally {
             hold.restore();
             if (m) await closeMenu(m);
+            await closeTab(pdf2);
         }
     });
 
@@ -369,8 +376,10 @@ describe("Weavero — references: a button whose document is open says so, and g
         const [secRow, plainRow] = Array.from(secList.querySelectorAll(".wv-refs-sec-row"));
         const cbRow = cbList.querySelector(".wv-cb-row");
         assert.ok(secRow && plainRow && cbRow, "fixture: two References rows and a Cited by row");
-        const shown = (el) => !!el && win.getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
-        const look = (el) => el ? win.getComputedStyle(el).display + " " + JSON.stringify(el.getBoundingClientRect().toJSON()) : "none";
+        // They lie over the text and take no room (MJT 2026-12-20 22:29), so nothing moves under the
+        // pointer (MJT 20:13, "avoid layout jump").
+        const shown = (el) => !!el && win.getComputedStyle(el).display !== "none" && win.getComputedStyle(el).visibility === "visible" && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
+        const look = (el) => el ? win.getComputedStyle(el).display + "/" + win.getComputedStyle(el).visibility + " " + JSON.stringify(el.getBoundingClientRect().toJSON()) : "none";
         const atRest = (row, btnsSel, actAttr, name) => {
             assert.isFalse(row.matches(":hover") || row.matches(":focus-within"), "fixture: " + name + " not under the pointer, no focus inside");
             const btns = row.querySelector(btnsSel);
@@ -378,9 +387,18 @@ describe("Weavero — references: a button whose document is open says so, and g
             assert.equal(marked && marked.getAttribute("data-wv-open"), "here", "fixture: " + name + "'s Tab marked");
             assert.notEqual(win.getComputedStyle(btns).display, "none", name + ": its buttons' box shown at rest");
             assert.isTrue(shown(marked), name + ": the marked Tab drawn at rest (" + look(marked) + ")");
+            // Its ring whole: all four edges inside the row (cardbtn140 review, 2026-12-20 20:48), over the
+            // text's first line since MJT 2026-12-20 22:29 ("The buttons should appear on top of the text,
+            // not reserve space for them"), on a cover of its own so the words under it do not show.
+            {
+                const m = marked.getBoundingClientRect(), t = row.getBoundingClientRect();
+                assert.isTrue(m.top >= t.top - 0.5 && m.bottom <= t.bottom + 0.5 && m.left >= t.left - 0.5 && m.right <= t.right + 0.5,
+                    name + ": the ring inside the row (" + JSON.stringify(m.toJSON()) + " in " + JSON.stringify(t.toJSON()) + ")");
+                assert.include(win.getComputedStyle(marked).backgroundImage, "linear-gradient", name + ": the marked button on a cover at rest");
+            }
             const others = Array.from(btns.querySelectorAll(".wv-refs-btn")).filter(b => b !== marked);
             assert.isAbove(others.length, 0, "fixture: " + name + " has other buttons");
-            for (const b of others) assert.equal(win.getComputedStyle(b).display, "none", name + ": " + b.getAttribute(actAttr) + " waits for the pointer");
+            for (const b of others) assert.equal(win.getComputedStyle(b).visibility, "hidden", name + ": " + b.getAttribute(actAttr) + " waits for the pointer");
             // The ring: a 1-px inset box-shadow (--fill-tertiary), drawn in either theme.
             const ring = win.getComputedStyle(marked).boxShadow;
             assert.match(ring, /inset/, name + ": the mark's ring is inset: " + ring);
@@ -388,12 +406,29 @@ describe("Weavero — references: a button whose document is open says so, and g
         };
         atRest(secRow, ".wv-refs-sec-btns", "data-wv-refs-act", "the References row");
         atRest(cbRow, ".wv-cb-btns", "data-wv-cb-act", "the Cited by row");
-        assert.equal(win.getComputedStyle(plainRow.querySelector(".wv-refs-sec-btns")).display, "none", "a row with no open document: no button at rest");
+        assert.isFalse(Array.from(plainRow.querySelectorAll(".wv-refs-sec-btns .wv-refs-btn")).some(shown), "a row with no open document: no button at rest");
+        // ...and not laid out either: 100 rows of buttons nobody sees made a page of Citing Papers
+        // slower (citespeed141, 2026-12-23). Laid out as soon as the row is selected, the row's size and
+        // its text the same.
+        {
+            const box = plainRow.querySelector(".wv-refs-sec-btns"), tx = plainRow.querySelector(".wv-refs-sec-text");
+            const size = () => [plainRow, tx].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((x) => x.toFixed(2)).join(","); });
+            assert.isAbove(box.children.length, 0, "fixture: the row has buttons");
+            assert.equal(win.getComputedStyle(box).display, "none", "a row with no open document: its buttons not laid out at rest");
+            const rest = size();
+            plainRow.setAttribute("data-wv-refs-sel", "");
+            try {
+                assert.isTrue(Array.from(box.children).every(shown), "selected: every button drawn");
+                assert.deepEqual(size(), rest, "nothing moves when they come");
+            }
+            finally { plainRow.removeAttribute("data-wv-refs-sel"); }
+        }
         // The document closed: no mark, so no button at rest in either row.
         await closeTab(pdf);
         const off = await wvT.waitFor(() => (!secRow.querySelector(".wv-refs-btn[data-wv-open]") && !cbRow.querySelector(".wv-refs-btn[data-wv-open]")) || null, 3000, 20);
         assert.ok(off, "fixture: both unmarked after the close");
-        assert.equal(win.getComputedStyle(secRow.querySelector(".wv-refs-sec-btns")).display, "none", "the References row: no button at rest once the document is closed");
-        assert.equal(win.getComputedStyle(cbRow.querySelector(".wv-cb-btns")).display, "none", "the Cited by row: no button at rest once the document is closed");
+        assert.isFalse(Array.from(secRow.querySelectorAll(".wv-refs-sec-btns .wv-refs-btn")).some(shown), "the References row: no button at rest once the document is closed");
+        assert.isFalse(Array.from(cbRow.querySelectorAll(".wv-cb-btns .wv-refs-btn")).some(shown), "the Cited by row: no button at rest once the document is closed");
+        for (const row of [secRow, cbRow]) assert.equal(win.getComputedStyle(row.querySelector(".wv-refs-sec-btns")).display, "none", "nor laid out");
     });
 });

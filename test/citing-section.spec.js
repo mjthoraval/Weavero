@@ -123,6 +123,22 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
                 assert.isOk(s.querySelector("[data-wv-ct-empty='off']"));
             });
         });
+        // safe140, second reading: the file is never written over then, and Mark as Seen did nothing without a word.
+        it("its file a newer Weavero's: the section says that nothing can be marked, until it can be read", async function () {
+            const p = wv._wvCitingStorePath(you.id), line = (s) => s.querySelector(":scope > [data-wv-ct-held][role='status']");
+            await IOUtils.makeDirectory(PathUtils.parent(p), { ignoreExisting: true, createAncestors: true });
+            await IOUtils.writeUTF8(p, JSON.stringify({ v: 2, later: true }));
+            wv._wvCitingMem = null;
+            try {
+                const s = await redraw();
+                assert.isOk(line(s), "said");
+                assert.strictEqual(line(s).getAttribute("data-wv-ct-held"), "newer");
+                assert.include(line(s).textContent, "newer Weavero");
+                assert.isTrue(line(s).getClientRects().length > 0, "to be seen");
+            }
+            finally { await IOUtils.remove(p, { ignoreAbsent: true }); wv._wvCitingMem = null; }
+            assert.isNull(line(await redraw()), "gone with the reason");
+        });
         it("the library still being read (no full Cited by pass yet): no diff, the section says so", async function () {
             wv._wvCbPassedGen = 0;
             try {
@@ -160,6 +176,32 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
             assert.deepEqual(fresh, [keyOf(cits[0]), keyOf(cits[1]), keyOf(cits[2])].sort());
         });
 
+        // safe140 (review140 3.6, 2026-12-22): Zotero.Items.get throws for an item of a group library Zotero has not loaded yet;
+        // those rows were left out without a word.
+        it("citing papers in a library not loaded yet: loaded first, then every row", async function () {
+            const get = Zotero.Items.get, mine = new Set(cits.map((it) => it.id));
+            const failed = wv._wvPpWorksLoadFailed;
+            let loaded = false, loads = 0;
+            /** @type {any} */ (Zotero.Items).get = (id) => {
+                if (typeof id === "number" && mine.has(id) && !loaded) throw new Error("Item " + id + " not yet loaded");
+                return get.call(Zotero.Items, id);
+            };
+            try {
+                wv._wvPpWorksLoadFailed = null;
+                wv._wvPpLibItemsLoaded = () => loaded;
+                wv._wvPpLibItemsLoad = async () => { loads++; loaded = true; };
+                const r = await wv._wvCitingRows(you);
+                assert.strictEqual(r.length, 65, "every citing paper");
+                assert.strictEqual(loads, 1, "one load of the library");
+            }
+            finally {
+                Zotero.Items.get = get;
+                delete wv._wvPpLibItemsLoaded;
+                delete wv._wvPpLibItemsLoad;
+                wv._wvPpWorksLoadFailed = failed;
+            }
+        });
+
         it("rows newest first under month heads, new ones bold, the count in the title", async function () {
             const s = await redraw();
             assert.strictEqual(s.getAttribute("data-wv-ct-state"), "rows");
@@ -174,6 +216,39 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
             const t = s.querySelector("[data-wv-ct-count]");
             assert.strictEqual(t.getAttribute("data-wv-ct-count"), "65");
             assert.strictEqual(t.getAttribute("data-wv-ct-new"), "3");
+        });
+
+        it("a title is plain text, as in References: a click opens nothing; a double-click opens the paper, Ctrl+click and a middle click its PDF as before", async function () {
+            await redraw();
+            const r = rows()[3], t = r.querySelector(".wv-ct-title"), it = cits[4];   // cits[3], 200 days old, is not among them
+            const st = win.getComputedStyle(t), of = win.getComputedStyle(t.parentElement);
+            assert.equal(st.color, of.color, "the ink of the row");
+            assert.equal(st.textDecorationLine, "none");
+            assert.equal(st.cursor, "default");
+            assert.isFalse(t.hasAttribute("role"), "no link");
+            const view = win.ZoteroPane.viewItems, viewed = [], opened = [];
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvOpenTarget"), target = wv._wvOpenTarget;
+            win.ZoteroPane.viewItems = async (its) => { viewed.push(...its.map((i) => i.id)); };
+            wv._wvOpenTarget = async (_w, _what, where) => { opened.push(where); return true; };
+            const mac = !!Zotero.isMac;
+            const fire = (type, init) => t.dispatchEvent(new win.MouseEvent(type, Object.assign({ bubbles: true, cancelable: true, button: 0, detail: 1 }, init)));
+            const accel = mac ? { metaKey: true } : { ctrlKey: true };
+            try {
+                fire("click");
+                assert.deepEqual([viewed, opened], [[], []], "a click opens nothing");
+                fire("click", { detail: 2 });
+                fire("dblclick", { detail: 2 });
+                assert.deepEqual([viewed, opened], [[it.id], []], "a double-click on the title opens the paper, once");
+                fire("click", accel);
+                fire("dblclick", Object.assign({ detail: 2 }, accel));
+                fire("click", { shiftKey: true });
+                fire("auxclick", { button: 1 });
+                assert.deepEqual([viewed, opened], [[it.id], ["beside", "window", "background"]]);
+            }
+            finally {
+                win.ZoteroPane.viewItems = view;
+                if (own) wv._wvOpenTarget = target; else delete wv._wvOpenTarget;
+            }
         });
 
         it("60 rows, then \"5 more\"", async function () {
@@ -198,13 +273,12 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
             const k = keyOf(cits[1]);
             const btn = q("[data-wv-ct-row='" + k + "'] [data-wv-ct-seen]");
             assert.isOk(btn);
-            assert.strictEqual(btn.getAttribute("aria-pressed"), "false");
             btn.click();
             await until(async () => (await wv._wvCitingStoreRead(you.id)).citers[k].seen === true);
             assert.strictEqual((await wv._wvCitingStoreRead(you.id)).citers[k].seen, true);
-            await wvT.waitFor(() => { const r = q("[data-wv-ct-row='" + k + "']"); return r && !r.classList.contains("wv-ct-new"); }, 5000);
+            assert.isOk(await wvT.waitFor(() => { const r = q("[data-wv-ct-row='" + k + "']"); return r && !r.classList.contains("wv-ct-new"); }, 5000), "seen: the row no longer looks new");
             q("[data-wv-ct-row='" + k + "'] [data-wv-ct-seen]").click();
-            await wvT.waitFor(() => { const r = q("[data-wv-ct-row='" + k + "']"); return r && r.classList.contains("wv-ct-new"); }, 5000);
+            assert.isOk(await wvT.waitFor(() => { const r = q("[data-wv-ct-row='" + k + "']"); return r && r.classList.contains("wv-ct-new"); }, 5000), "unseen: the row looks new again");
             assert.strictEqual((await wv._wvCitingStoreRead(you.id)).citers[k].seen, false);
         });
 
@@ -214,6 +288,7 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
             f.click();
             const pop = await wvT.waitFor(() => win.document.getElementById("wv-ct-filter-popup"), 5000);
             assert.isOk(pop, "Weavero's filter popup");
+            assert.notEqual(win.getComputedStyle(pop).scrollbarColor, "auto", "its scrollbar follows the theme (popup-scrollbars.spec.js)");
             const tile = (k, v) => pop.querySelector("[data-wv-ct-fkey='" + k + "'][data-wv-ct-fval='" + v + "']");
             tile("new", "1").click();
             await wvT.waitFor(() => rows().length === 3, 5000);
@@ -226,7 +301,12 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
             assert.isNotOk(q("[data-wv-ct-row='" + keyOf(cits[3]) + "']"), "Alt+click on Self hides self-citations");
             tile("self", "1").dispatchEvent(new win.MouseEvent("click", { bubbles: true, altKey: true }));
             // Type: theses only, then Mark All as Seen: the two theses seen, the article C1 stays new.
+            // A type is the items filter's icon tile (funicon140): the name in its tooltip, beside the icon while it is on.
+            const thesis = String(Zotero.ItemTypes.getLocalizedString("thesis"));
+            assert.strictEqual(tile("type", "thesis").textContent, "", "off: the icon alone");
+            assert.strictEqual(tile("type", "thesis").getAttribute("aria-label").replace(/[\u2068\u2069]/g, ""), thesis + " (2)");
             tile("type", "thesis").click();
+            assert.strictEqual(tile("type", "thesis").textContent, thesis, "on: its name, no chips say it here");
             await wvT.waitFor(() => rows().length === 2, 5000);
             assert.deepEqual(rows().map((r) => r.getAttribute("data-wv-ct-row")).sort(), [keyOf(cits[0]), keyOf(cits[2])].sort());
             await wv._wvCitingMarkAllSeen(win);
@@ -250,7 +330,86 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
             assert.isOk(await wvT.waitFor(() => q("[data-wv-ct-empty='nomatch']"), 5000));
             s.value = "";
             s.dispatchEvent(new win.Event("input", { bubbles: true }));
-            await wvT.waitFor(() => rows().length >= 60, 5000);
+            assert.isOk(await wvT.waitFor(() => rows().length >= 60, 5000), "the search cleared: the list back");
+        });
+
+        // keyrev141 (r3-keyboard 3 and 6), real keys (people-srcfilter.spec.js says why).
+        it("from the keyboard: the funnel's popup has the focus and Escape closes it; the check mark, Enter and Show More keep the focus in the list", async function () {
+            await redraw();
+            win.focus();
+            const popup = () => win.document.getElementById("wv-ct-filter-popup"), act = () => win.document.activeElement;
+            const inside = () => !!popup() && (act() === popup() || popup().contains(act()));
+            const f = q("[data-wv-ct-funnel]");
+            f.focus();
+            wvT.realKey(win, "Enter");
+            assert.isTrue(inside(), "the focus in the popup");
+            popup().querySelector("[data-wv-ct-fkey='self']").focus();
+            wvT.realKey(win, "Enter");
+            await wvT.waitFor(() => rows().length === 1, 5000);
+            popup().querySelector(".wv-filter-clear-btn").focus();
+            wvT.realKey(win, "Enter");
+            await wvT.waitFor(() => rows().length === 60, 5000);
+            assert.isTrue(inside(), "Clear is gone, the focus still in the popup");
+            wvT.realKey(win, "Escape");
+            assert.isNull(popup());
+            assert.strictEqual(act(), f);
+            // The check mark: the same row's, its state said once, by its name.
+            const k = keyOf(cits[5]), row = () => q("[data-wv-ct-row='" + k + "']"), check = () => row().querySelector("[data-wv-ct-seen]");
+            await wv._wvCitingMarkSeen([k], false);
+            assert.isOk(await wvT.waitFor(() => row() && row().classList.contains("wv-ct-new"), 5000), "new again");
+            const was = check().getAttribute("aria-label");
+            assert.isFalse(check().hasAttribute("aria-pressed"), "its name is what a press does: no pressed state besides");
+            check().focus();
+            wvT.realKey(win, " ");
+            assert.isOk(await wvT.waitFor(() => row() && !row().classList.contains("wv-ct-new"), 5000), "seen");
+            assert.strictEqual(act(), check(), "the focus on the same row's check mark");
+            assert.notStrictEqual(check().getAttribute("aria-label"), was);
+            // By Tab too, from a seen paper's row to its check mark.
+            row().focus();
+            wvT.realKey(win, "Tab");
+            assert.strictEqual(act(), check(), "Tab goes from the row to its check mark");
+            // Enter on a new paper opens it and marks it seen: the row keeps the focus.
+            await wv._wvCitingMarkSeen([k], false);
+            await wvT.waitFor(() => row() && row().classList.contains("wv-ct-new"), 5000);
+            const view = win.ZoteroPane.viewItems, viewed = [];
+            win.ZoteroPane.viewItems = async (its) => { viewed.push(...its.map((i) => i.id)); };
+            try {
+                row().focus();
+                wvT.realKey(win, "Enter");
+                assert.isOk(await wvT.waitFor(() => row() && !row().classList.contains("wv-ct-new"), 5000), "seen");
+            }
+            finally { win.ZoteroPane.viewItems = view; }
+            assert.deepEqual(viewed, [cits[5].id]);
+            assert.strictEqual(act(), row(), "the focus on the row");
+            // Show More: on the first of the rows it adds.
+            const n = rows().length;
+            q("[data-wv-ct-more]").focus();
+            wvT.realKey(win, "Enter");
+            await wvT.waitFor(() => rows().length > n, 5000);
+            assert.strictEqual(act(), rows()[n], "on the first new row");
+        });
+
+        // The whole tab is drawn again 2 s after any item is saved (people.ts _wvPeopleLibWire), the section a moment
+        // later: the keyboard's place in it was lost, the arrows and Enter went nowhere (2026-12-23, seen now and then
+        // in the case above once an earlier spec had the library index read). The Publications had their own guard.
+        it("the whole tab drawn again keeps the keyboard's place: a row, its check mark, the search, the funnel", async function () {
+            await redraw();
+            win.focus();
+            const k = keyOf(cits[6]), act = () => win.document.activeElement;
+            const places = {
+                row: () => q("[data-wv-ct-row='" + k + "']"),
+                "check mark": () => q("[data-wv-ct-row='" + k + "'] [data-wv-ct-seen]"),
+                search: () => q("[data-wv-ct-search]"),
+                funnel: () => q("[data-wv-ct-funnel]"),
+            };
+            for (const [what, el] of Object.entries(places)) {
+                const old = el();
+                old.focus();
+                assert.isTrue(act() === old, "fixture: the focus on the " + what);
+                wv._wvPeopleTabRender(win);
+                assert.isOk(await wvT.waitFor(() => el() && el() !== old && rows().length > 0, 15000, 20), "fixture: the section drawn again");
+                assert.isTrue(act() === el(), "the focus on the same " + what + ", not on " + (act() ? act().localName + "." + act().className : "nothing"));
+            }
         });
 
         it("File -> Citing My Work: the tab on You, at the section", async function () {

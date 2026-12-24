@@ -36,13 +36,13 @@ describe("Weavero — session bookmarks", function () {
         wv._wvPromptOverride = {
             BUTTON_POS_0: ps.BUTTON_POS_0, BUTTON_POS_1: ps.BUTTON_POS_1, BUTTON_TITLE_IS_STRING: ps.BUTTON_TITLE_IS_STRING,
             BUTTON_TITLE_CANCEL: ps.BUTTON_TITLE_CANCEL, BUTTON_POS_1_DEFAULT: ps.BUTTON_POS_1_DEFAULT,
-            confirmEx(w, title, text, flags, b0, b1, b2, check, state) {
+            confirmEx(w, title, text, _flags, b0, _b1, _b2, check, state) {
                 prompts.push({ w, title, text, b0, check });
                 if (tick) state.value = true;
                 if (during) during();
                 return answer;
             },
-            alert(w, title, text) { alerts.push(text); },
+            alert(_w, _title, text) { alerts.push(text); },
         };
     }
     const str = (id, args) => wvT.lib().wvStr(id, args);

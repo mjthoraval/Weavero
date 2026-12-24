@@ -46,7 +46,7 @@ import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvLinkGlyphEl, wvRefMarkGlyphEl } from "../lib/link-glyph";
 import { WV_SCOPE_CELLS, wvScopeDefaults, wvScopeDefaultNamedCells } from "../lib/pane-scope-defaults";
 import { wvBlBodyRefreshIn } from "./backlinks";
-import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvL10n, wvStr } from "../lib/l10n";
 
 declare const Zotero: any;
 

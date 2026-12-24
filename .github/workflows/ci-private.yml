@@ -1,0 +1,25 @@
+name: CI (private repo)
+
+# Runs only in the PRIVATE CI repo mjthoraval/weavero-ci (MJT 2026-12-06,
+# "Yes, set it up"): every dev branch pushed there -- never main or devline,
+# which a pre-push hook also refuses -- gets the suite on the Ubuntu rows of
+# test.yml. On the public repo the job is skipped (its `if`), so this file
+# changes nothing there.
+
+on:
+  push:
+    # dependabot/**: the private repo's own Dependabot branches (its
+    # dependabot.yml comes with the tree) would each start a paid run.
+    branches-ignore: [main, devline, "dependabot/**"]
+    paths-ignore: ["docs/**", "**/*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.repository == 'mjthoraval/weavero-ci'
+    uses: ./.github/workflows/test.yml
+    with:
+      linux_only: true

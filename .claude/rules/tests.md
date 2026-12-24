@@ -16,8 +16,12 @@ paths:
   "a hook or a stray rejection"). Find it by diffing the printed titles
   against the spec's `it(` titles, or with a temporary per-test `afterEach`
   that appends `this.currentTest.state + title` to a file
-  (`IOUtils.writeUTF8(PathUtils.join("D:\\tmp", …), …, { mode:
-  "appendOrCreate" })` — a forward-slash path writes nothing).
+  (`IOUtils.writeUTF8(PathUtils.join(PathUtils.tempDir, …), …, { mode:
+  "appendOrCreate" })` — on Windows a forward-slash path writes nothing).
+- EXTRA RECORDS (stress timings, the l10n-fit audit, the ssf findings) go
+  to the folder named by `WV_TEST_OUT`, else the system temp folder (or
+  nowhere, for the stress timings). Never hard-code a folder of one
+  machine in a spec.
 - SKIP DISCIPLINE (survey 2026-10-06 §6, step 5): a missing plugin, method
   or constant is a FAILURE — `wvT.absent("plugin.x")` (or `wvT.method`,
   `wvT.src`), never `this.skip()`: 141 guards used to skip exactly when the
@@ -39,7 +43,9 @@ paths:
   flake to fix, never a green to forget. A hook is never retried.
 - A LOADED MACHINE (MJT 2026-11-30; test/000-helpers.spec.js, "a loaded
   machine"): a heartbeat measures how late the runner's Zotero is (its
-  stalls, "lag"), and every budget counts healthy time only -- Mocha's
+  stalls, "lag"), and how long one database transaction is held beyond 0.5 s
+  (a busy disk: the main thread is free, but what reads the database waits),
+  and every budget counts healthy time only -- Mocha's
   timeouts (its timer and its end check, for tests and hooks), `wvT.waitFor`
   and `wvT.sleep` get the lag added, at most 4 x the budget; a loop of your
   own (an async predicate) takes `wvT.budget(ms).over()`, never Date.now().
@@ -63,21 +69,31 @@ paths:
   `WV_TEST_PAUSE_FLAG=<file>`: the run waits between spec files while that
   file exists and is fresh (the maintainer's gate raises it when he is at
   the machine).
+- SOURCE CONTRACTS read the BUILT code, where esbuild numbers a local (`rows2`) once any module has the same
+  top-level name: match a piece that names one with `wvT.code("f(reader)")`, never `include(src, "f(reader)")`.
 - SHARED HELPERS: `wvT` (test/000-helpers.spec.js, a global of the runner
   page; typed in test/wvT.d.ts) — plugin/lib/win, sleep/waitFor, withPref
   (restores a user value, clears a defaulted pref, never writes a default
   as a user value), minimalPDFBytes/createTestPDFItem, createTestSnapshotItem,
   createTestEPUBItem (temp files removed at the end of the run),
+  picture (a window's box as drawn, a refused one asked again: never call drawSnapshot
+  yourself where the picture decides a test), errorText,
   openReaderTab / domViewOf (the Xray-waived DOM view once its document
   holds a text) / closeReaderTab, createItem/erase, purgeDeadReaders.
   Prefer them to a per-file copy; a targeted run always stages the 000-
   files. `wvT.waitFor(fn)` stops at the first TRUTHY value `fn` returns
-  (000-helpers.spec.js), and a promise is truthy: a predicate that returns
-  a promise ends the wait at once, with no retry, and the caller's `await`
-  then yields the promise's RESULT (undefined when it resolves to nothing)
-  -- return a boolean (`!!w._ready`), then await the promise separately
-  (2026-10-16: a ready-promise resolving to undefined read as "never
-  started" for three runs). A chrome-side position/selector handed to a DOM view must be
+  (000-helpers.spec.js), and a promise is truthy: a predicate that returned
+  a promise ended the wait at once, with no retry, and the caller's `await`
+  then yielded the promise's RESULT (2026-10-16: a ready-promise resolving
+  to undefined read as "never started" for three runs; 2026-12-20: two
+  `async` predicates reading a store file, nondup and recently-closed,
+  each one read taken at once). `wvT.waitFor` now THROWS when `fn` returns
+  a thenable. Return a boolean (`!!w._ready`) and await the promise
+  separately; poll an async check (IOUtils, Zotero.DB, an async method)
+  with a loop of your own: `const b = wvT.budget(ms); let ok = await
+  check(); while (!ok && !b.over()) { await wvT.sleep(50); ok = await
+  check(); }`. The per-file `waitFor` copies of some specs call `fn()`
+  unawaited too, without that guard: never hand them an async predicate. A chrome-side position/selector handed to a DOM view must be
   `Cu.cloneInto(obj, pv._iframeWindow)` first or `toDisplayedRange`
   returns null (test/dom-view-fixture.spec.js runs the real views). The
   same for an EVENT built with a content window's constructor: its init
@@ -97,10 +113,23 @@ paths:
   settle it before the seeding, move `_wvCbEpoch` so any other diff under
   way writes nothing, and clear what one wrote -- under load a stray diff
   took a baseline from the seeded index after a test had cleared the pass
-  (Z11, 22 s of lag, 2026-12-06).
+  (Z11, 22 s of lag, 2026-12-06). Hold the FLUSH off too while a seeded
+  index is in memory: `_wvCbFlush` writes the dirty shards from the index in
+  memory at flush time and marks them clean, so a flush timer armed earlier in
+  the file (20 s) that fires meanwhile writes the made-up records over the real
+  shards on disk, and a later reload from disk misses real records
+  (cited-by.spec.js `seed()` / `unseed()`, 2026-12-22: "destroy gives
+  everything back" red, [8] vs [8, 9], on Zotero 10 and 11).
 - The library filter panel re-renders its sections after it opens: a spec
   that captured a section's input/list right away holds a DETACHED render.
   Re-query the live section at every step (test/filter-search-mode.spec.js).
+- A filter spec clears `_wvRecentlyAddedItemIDs` BEFORE its first apply:
+  items just created pass every filter, so the first test ran on an
+  unfiltered list and went red on its own fixture. The fixture asserts the
+  items it means to hide are hidden (2026-12-18).
+- A new spec file is listed in its feature's `specs` in `src/features.ts`:
+  `check:features` only notes a spec no feature claims, it never fails
+  (2026-12-18).
 - Popup contracts are locked by `test/popups.spec.js` — run after touching
   popup code. `test/compat.spec.js` asserts the ownerGlobal/documentGlobal
   bundle invariants.
@@ -132,7 +161,13 @@ paths:
   (off the top, in view), never a distance taken from the scroll asked
   for: the pane may clamp it or re-lay itself out (pin-anchor.spec.js
   asked 200 px back; Tags settled 103 px down on both 1.0.0-beta.1 CI
-  runners, red twice, 2026-11-03).
+  runners, red twice, 2026-11-03). A wait for what an item-pane section
+  draws in its ASYNC render (a custom section's onAsyncRender, the
+  Abstract's feed browser) brings that section into view at each poll
+  until it is there: Zotero runs that part only for a section in view
+  (itemDetails.js render, _handleIntersection), and a render landing after
+  one scroll puts the pane back -- feeds-graphical.spec.js `drawnInView()`
+  (6 reds in 10 runs on Z11 with a single scroll, 2026-12-22).
 - A RECORDED characterization (an EXPECTED literal from a WV_*_RECORD run)
   is recorded on the maintainer's machine -- Windows, French locale, dark
   theme -- and compared in the release CI on Linux, English, light. Record
@@ -183,7 +218,10 @@ paths:
   late paint (hidden-collections.spec.js, 2026-11-20).
 - A change that leaves something new on a main window (a `_wv*` expando,
   a wrap on ZoteroPane / Zotero_Tabs / the views, a keyed listener)
-  re-records `test/window-wiring.spec.js` in the same commit, and the
+  re-records `test/window-wiring.spec.js` in the same commit (on the
+  reader page too -- a `wv-` stylesheet, a mark: also
+  `test/zz-reader-window-wiring.spec.js`, `WV_WIRING2_RECORD`, same
+  rules; 2026-12-15, two follow-up test commits), and the
   re-record is then checked by a run WITHOUT `WV_WIRING_RECORD`: with it
   set the test writes the file and passes without comparing. Its value is
   a FILE PATH (`WV_WIRING_RECORD=/d/tmp/wiring.json`) that receives the
@@ -194,7 +232,7 @@ paths:
   (dev.21, dev.38) went in unrecorded and the full suite stayed red until
   2026-10-17. Per-window state that must not show up there (or keep a
   closed window alive) goes in a module-level WeakMap keyed by window.
-- A spec that opens a reader on Zotero 9/10 with two main windows takes the
+- A spec that opens a reader on Zotero 10 with two main windows takes the
   window the reader OPENED in (`reader._window`) -- the one in front, which a
   `focus()` in the fixture does not always make the one it meant
   (move-tab-context-pane.spec.js, "tab is undefined", 2026-11-20); to test a

@@ -21,7 +21,7 @@ describe("Weavero — Outline tab menu: Expand All / Collapse All", () => {
         const calls = [];
         wv._wvReaderAtt = () => ({ libraryID: 1, itemKey: "PDF1" });
         wv._wvOutlineParentKeys = () => ({ expandedSet: new Set(expanded), parentKeys: parentKeys.slice() });
-        wv._wvOutlineSetAllExpanded = (reader, idoc, expand) => { calls.push(expand); };
+        wv._wvOutlineSetAllExpanded = (_reader, _idoc, expand) => { calls.push(expand); };
         try {
             const reader = { _type: "pdf" };
             wv._wvOutlineShowTabMenu(reader, d, d.body);
@@ -57,7 +57,7 @@ describe("Weavero — Outline tab menu: Expand All / Collapse All", () => {
         // The row's handler calls the plugin at click time: stub while clicking.
         const origSet = wv._wvOutlineSetAllExpanded;
         const calls = [];
-        wv._wvOutlineSetAllExpanded = (reader, idoc, expand) => { calls.push(expand); };
+        wv._wvOutlineSetAllExpanded = (_reader, _idoc, expand) => { calls.push(expand); };
         try {
             m.expand.el.click();
             assert.deepEqual(calls, [true], "Expand All -> expand");

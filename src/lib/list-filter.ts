@@ -34,6 +34,9 @@ export interface WvLfRow {
     cites: number;
     /** Its place in the list as the section gives it. */
     order: number;
+    /** Of rows with the same key, the lower first whatever the direction, before anything else decides
+     *  (Citing Papers: the papers you have, 0, before those you do not, 1). Absent: 0. */
+    tie?: number;
     /** Its title, folded; "" when none (sorted last). */
     title: string;
     /** Its first author's name, folded; "" when none (sorted last). */
@@ -282,12 +285,13 @@ function cmpOf(spec: WvLfOrderSpec): (a: WvLfRow, b: WvLfRow) => number {
     const num = (x: number, y: number) => (x === y ? 0 : !x ? 1 : !y ? -1 : up ? x - y : y - x);
     const ascKnown = (x: number, y: number) => (x === y ? 0 : !x ? 1 : !y ? -1 : x - y);
     const descKnown = (x: number, y: number) => (x === y ? 0 : !x ? 1 : !y ? -1 : y - x);
+    const tie = (a: WvLfRow, b: WvLfRow) => (a.tie || 0) - (b.tie || 0);
     switch (spec.field) {
-        case "year": return (a, b) => num(a.year, b.year) || a.order - b.order;
-        case "cited": return (a, b) => (up ? a.cites - b.cites : b.cites - a.cites) || descKnown(a.year, b.year) || a.order - b.order;
-        case "title": return (a, b) => str(a.title, b.title) || a.order - b.order;
-        case "author": return (a, b) => str(a.first, b.first) || ascKnown(a.year, b.year) || a.order - b.order;
-        case "added": return (a, b) => num(a.added, b.added) || a.order - b.order;
+        case "year": return (a, b) => num(a.year, b.year) || tie(a, b) || a.order - b.order;
+        case "cited": return (a, b) => (up ? a.cites - b.cites : b.cites - a.cites) || tie(a, b) || descKnown(a.year, b.year) || a.order - b.order;
+        case "title": return (a, b) => str(a.title, b.title) || tie(a, b) || a.order - b.order;
+        case "author": return (a, b) => str(a.first, b.first) || tie(a, b) || ascKnown(a.year, b.year) || a.order - b.order;
+        case "added": return (a, b) => num(a.added, b.added) || tie(a, b) || a.order - b.order;
         default: return up ? (a, b) => a.order - b.order : (a, b) => b.order - a.order;
     }
 }
@@ -368,4 +372,11 @@ export function wvLfMarks(text: string, words: string[]): Array<[number, number]
         else out.push([sp[0], sp[1]]);
     }
     return out;
+}
+
+/** Does a row that `sources` give pass the filter by source (modules/list-source.ts)? One of the chosen ones gives it,
+ *  and none of the hidden ones: hiding a source hides every row it counts, also one that another source gives. */
+export function wvLfSourcePass(sel: { inc: string[]; exc: string[] } | null | undefined, sources: readonly string[]): boolean {
+    if (!sel) return true;
+    return (!sel.inc.length || sources.some((k) => sel.inc.includes(k))) && !sources.some((k) => sel.exc.includes(k));
 }

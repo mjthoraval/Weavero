@@ -143,7 +143,12 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     const actOf = (el) => el.getAttribute("data-wv-refs-act");
     /** The menu's children as kinds: the card, its button row, separators, captions by their
      *  words, entries by their act; a document's row with its buttons (MJT 2026-12-03) "row:child". */
-    const shapeOf = (m) => Array.from(m.children).map(el => el.classList.contains("wv-refs-card") ? "card" : el.localName === "menugroup" ? (el.classList.contains("wv-refs-btn-row") ? "btns" : el.classList.contains("wv-refs-att-row") ? "row:child" : "row")
+    //  The card's button row is the card's own child since cardbtn140 (MJT 2026-12-20 20:08, right
+    //  under the reference): read as "btns" right after "card" when the card holds it; where in the
+    //  card it sits is held by refs.spec.js's rowGeometry ("the row in the card, right after the
+    //  reference"), refs-cards.spec.js's "one reference: its card in the popup" case and the menus'
+    //  asserts in cited-by.spec.js and feeds.spec.js ("the row right under the reference").
+    const shapeOf = (m) => Array.from(m.children).flatMap(el => el.classList.contains("wv-refs-card") ? (el.querySelector(":scope > menugroup.wv-refs-btn-row") ? ["card", "btns"] : ["card"]) : [el]).map(el => typeof el === "string" ? el : el.localName === "menugroup" ? (el.classList.contains("wv-refs-btn-row") ? "btns" : el.classList.contains("wv-refs-att-row") ? "row:child" : "row")
         : el.localName === "menuseparator" ? "-" : el.localName === "menucaption" ? "cap:" + el.getAttribute("label") : el.localName + ":" + (actOf(el) || "?"));
     /** A popup's rows, by their entry: the row's own, or the first of a document's row. */
     const rowsIn = (popup) => Array.from(popup.querySelectorAll(':scope > [data-wv-refs-act="child"], :scope > menugroup.wv-refs-att-row > [data-wv-refs-act="child"]'));
@@ -152,7 +157,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     const shown = (el) => win.getComputedStyle(el).visibility === "visible";
     const rowIds = (popup) => rowsIn(popup).map(r => Number(r.getAttribute("data-wv-refs-child")));
     const rowOf = (m, it) => m.querySelector('[data-wv-refs-act="child"][data-wv-refs-child="' + it.id + '"]');
-    const btnActs = (m) => Array.from(m.querySelectorAll(":scope > menugroup.wv-refs-btn-row > *")).map(actOf);
+    const btnActs = (m) => Array.from(m.querySelectorAll(":scope > .wv-refs-card > menugroup.wv-refs-btn-row > *")).map(actOf);
     /** The icon file the items list draws for `it` (item.js getItemTypeIconName; the stored
      *  other file is drawn as `document`, _item-tree.scss $-itemTypesMap). */
     const iconFileOf = (it) => {
@@ -178,7 +183,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     async function iconsDrawn(m, label) {
         // Zotero 10 (Firefox 140) draws an entry's `image` as a xul:image, never lazy: nothing to check.
         if (!lazyMenuIcons()) return;
-        const imgs = () => Array.from(m.querySelectorAll(":scope > menugroup > * > img.menu-icon, :scope > :is(menu, menuitem):not([hidden]) > img.menu-icon"))
+        const imgs = () => Array.from(m.querySelectorAll(":scope > menugroup > * > img.menu-icon, :scope > .wv-refs-card > menugroup > * > img.menu-icon, :scope > :is(menu, menuitem):not([hidden]) > img.menu-icon"))
             .filter(i => i.hasAttribute("srcset"));
         assert.isAbove(imgs().length, 0, label + ": icons to check");
         // The clipping that leaves a lazy icon unloaded does not happen in the headless Linux
@@ -200,10 +205,10 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         calls = []; asked = []; refused = []; answer = false;
         zp.viewAttachment = async (id) => { calls.push(["viewAttachment", id]); };
         zp.openNote = async (id, opts) => { calls.push(["openNote", id, JSON.parse(JSON.stringify(opts === undefined ? null : opts))]); };
-        wv._wvAskOpenExternal = (w, name) => { asked.push(name); return answer; };
+        wv._wvAskOpenExternal = (_w, name) => { asked.push(name); return answer; };
         wv._wvShowLinkRefused = (msg) => { refused.push(String(msg)); };
         wv._launchURL = (url) => { calls.push(["launchURL", url]); };
-        wv._wvRefsAct = async (rd, act, ids) => { calls.push([act, ids[0]]); return true; };
+        wv._wvRefsAct = async (_rd, act, ids) => { calls.push([act, ids[0]]); return true; };
     }
 
     before(async function () {
@@ -361,11 +366,15 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             assert.isNull(card.querySelector(".wv-refs-card-ga"), "no picture: no box for one");
             const kids = Array.from(card.children).filter(k => win.getComputedStyle(k).display !== "none");
             const cs = win.getComputedStyle(card);
-            const inner = kids.reduce((s, k) => s + k.getBoundingClientRect().height, 0) + (kids.length - 1) * (parseFloat(cs.rowGap) || 0)
+            // Each part's own margins counted: the button row, in the card since cardbtn140, keeps 4 px
+            // above it (refs.ts CARD_CSS).
+            const vm = (k) => { const ks = win.getComputedStyle(k); return parseFloat(ks.marginTop) + parseFloat(ks.marginBottom); };
+            const inner = kids.reduce((s, k) => s + k.getBoundingClientRect().height + vm(k), 0) + (kids.length - 1) * (parseFloat(cs.rowGap) || 0)
                 + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
             assert.approximately(card.getBoundingClientRect().height, inner, 1.5, "the card is as tall as what it shows (" + kids.map(k => k.className + " " + Math.round(k.getBoundingClientRect().height)).join(", ") + ")");
-            const row = m.querySelector(":scope > menugroup.wv-refs-btn-row");
-            assert.approximately(row.getBoundingClientRect().top, card.getBoundingClientRect().bottom, 1, "the buttons right under the card");
+            const row = m.querySelector(":scope > .wv-refs-card > menugroup.wv-refs-btn-row");
+            const refEl = card.querySelector(":scope > .wv-refs-card-ref");
+            assert.approximately(row.getBoundingClientRect().top, refEl.getBoundingClientRect().bottom + parseFloat(win.getComputedStyle(row).marginTop), 1, "the buttons right under the reference (cardbtn140)");
             assert.isAtMost(row.getBoundingClientRect().height, 32, "the button row one button high (" + row.getBoundingClientRect().height + ")");
         }
         finally { await closeMenu(m); }
@@ -430,15 +439,15 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         assert.equal(linkOff && linkOff.section[0], name(dPdf.id), "fixture: a link default with the setting off stays behind Zotero's best");
     });
 
-    it("each row opens its attachment as before: the best PDF's row offers the reader's buttons, the link opens through the launcher", async function () {
+    it("each row opens its attachment as before: the best PDF's row a click (the card has its buttons), the link through the launcher", async function () {
         install();
         let m = await openMenu(trio);
         try {
-            const entries = rowBtns(rowOf(m, trioPdf));
-            assert.deepEqual(entries.map(actOf), ["tab", "split", "window", "viewer"]);
-            entries[0].doCommand();
+            // The PDF the card's buttons open: no buttons of its own (small140, 2026-12-22), a click opens it.
+            assert.deepEqual(rowBtns(rowOf(m, trioPdf)), []);
+            rowOf(m, trioPdf).doCommand();
             assert.ok(await wvT.waitFor(() => calls.length, 3000, 20));
-            assert.deepEqual(calls.splice(0), [["tab", trioPdf.id]], "New Tab opens the PDF");
+            assert.deepEqual(calls.splice(0), [["viewAttachment", trioPdf.id]], "the PDF's row opens the PDF");
         }
         finally { await closeMenu(m); }
         m = await openMenu(trio);
@@ -473,7 +482,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         await closeMenu(m);
     });
 
-    it("several documents: the grid opens the best PDF; every document is a row a click opens, with the card's New Tab / Split View / New Window buttons at its end, the best first; the link a row", async function () {
+    it("several documents: the grid opens the best PDF; every document is a row a click opens, with the card's New Tab / Split View / New Window buttons at its end but on the card's own file, the best first; the link a row", async function () {
         const best = await multi.getBestAttachment();
         assert.equal(best && best.id, mPdfA.id, "fixture: Zotero's best is the older PDF");
         install();
@@ -514,8 +523,11 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                 const r = rowOf(m2, it);
                 assert.equal(r.localName, "menuitem", label + ": the row is an entry");
                 const btns = rowBtns(r);
+                // The card's own file: its buttons are the card's (small140, 2026-12-22).
+                if (it === mPdfA) assert.deepEqual(btns, [], label + ": no buttons, the card opens it");
+                else {
                 assert.deepEqual(btns.map(actOf), ["tab", "split", "window"].concat(it === mSnap ? [] : ["viewer"]), label + ": New Tab, Split View, New Window, and External Viewer on a PDF or EPUB");
-                const top = Array.from(m2.querySelectorAll(":scope > menugroup.wv-refs-btn-row > menuitem"));
+                const top = Array.from(m2.querySelectorAll(":scope > .wv-refs-card > menugroup.wv-refs-btn-row > menuitem"));
                 for (const b of btns) {
                     const same = top.find(t => actOf(t) === actOf(b));
                     // External Viewer wears the icon of the file it opens: here the row's own.
@@ -541,6 +553,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                 btns[2].doCommand();
                 assert.ok(await wvT.waitFor(() => calls.length, 3000, 20));
                 assert.deepEqual(calls.splice(0), [["window", it.id]], label + ": New Window opens that document");
+                }
             }
             finally { await closeMenu(m2); }
             const m3 = await openMenu(multi);
@@ -596,11 +609,12 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             const m = await openMenu(multi);
             try {
                 const off = (b) => b.hasAttribute("disabled");
-                const top = Array.from(m.querySelectorAll(":scope > menugroup.wv-refs-btn-row > menuitem"));
+                const top = Array.from(m.querySelectorAll(":scope > .wv-refs-card > menugroup.wv-refs-btn-row > menuitem"));
                 assert.deepEqual(top.filter(off).map(actOf), ["tab", "split"], "fixture: the card's New Tab and Split View greyed");
                 // The file's disk check (fileExists) answers on a later turn: wait it out.
                 await wvT.sleep(300); // fixed-wait: refsMarkMissing's async fileExists, which enabled the buttons again
-                for (const it of [mPdfA, mPdfB]) {
+                assert.deepEqual(rowBtns(rowOf(m, mPdfA)), [], "the card's own file: no buttons");
+                for (const it of [mPdfB]) {
                     const label = it.getField("title");
                     const btns = rowBtns(rowOf(m, it));
                     assert.deepEqual(btns.map(actOf), ["tab", "split", "window", "viewer"], label + ": the row's buttons");
@@ -630,11 +644,12 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             };
             const now = () => settled(m);
             const rows = rowsIn(m);
-            const docRows = rows.filter(r => r.parentElement.classList.contains("wv-refs-att-row"));
+            // The documents' rows with buttons: not the card's own file's, the first one (small140, 2026-12-22).
+            const docRows = rows.filter(r => r.parentElement.classList.contains("wv-refs-att-row") && rowBtns(r).length);
             assert.isAtLeast(docRows.length, 2, "fixture: two documents' rows");
             // Down: the card's buttons, then the first row -- never a row's hidden buttons.
             const seen = [];
-            for (let i = 0; i < 4 + docRows.length; i++) { key("ArrowDown"); seen.push(await now()); }
+            for (let i = 0; i < btnActs(m).length + 2; i++) { key("ArrowDown"); seen.push(await now()); }
             const topActs = btnActs(m);
             const want = [...topActs, ...rows.map(r => r.getAttribute("label"))].slice(0, seen.length);
             assert.deepEqual(seen, want, "Down: the card's buttons, then the rows, one by one");
@@ -768,6 +783,51 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         }
     });
 
+    // da40a1783: a document's row (its entry and its buttons) is a menugroup without the rows' own act; the rows shown
+    // stopped at the first one.
+    it("past eight rows with a PDF among the hidden ones: \"Show N More\" shows them all", async function () {
+        const item = await article("WV-TEST eleven files, three of them PDFs");
+        for (let i = 10; i <= 17; i++) await fileAtt(item, "Table S" + i + ".csv", "text/csv");
+        await pdfAtt(item, "Main text.pdf", "2020-01-01 10:00:00");
+        const late = await pdfAtt(item, "Table S16b.pdf", "2021-01-01 10:00:00");
+        const last = await pdfAtt(item, "Table S18.pdf", "2022-01-01 10:00:00");
+        install();
+        const m = await openMenu(item);
+        try {
+            const all = rowIds(m);
+            assert.sameMembers(all, item.getAttachments(), "fixture: every file has its row");
+            // A PDF's entry stands in its row's group, and the group is what is hidden: read by what is drawn.
+            const drawn = () => rowsIn(m).filter(r => r.getClientRects().length).map(r => Number(r.getAttribute("data-wv-refs-child")));
+            assert.deepEqual(drawn(), all.slice(0, 7), "seven shown, a document's row past them hidden too");
+            const at = all.indexOf(late.id);
+            assert.isTrue(at >= 7 && at < all.length - 1, "fixture: a PDF among the hidden rows, not the last (row " + (at + 1) + " of " + all.length + ")");
+            assert.equal(all[all.length - 1], last.id, "fixture: a PDF the last of them");
+            const more = moreOf(m, "attachments");
+            assert.equal(more.getAttribute("label"), "Show " + (all.length - 7) + " More", "it counts the hidden ones, the PDF included");
+            // Up from the entry under the hidden rows (the first one where none is, as Up wraps): Show N More, not the
+            // last hidden row's.
+            const stops = Array.from(m.querySelectorAll("menuitem, menu")).filter(e => e.closest("menupopup") === m && e.getClientRects().length && !e.classList.contains("wv-refs-att-btn"));
+            const under = stops[(stops.indexOf(more) + 1) % stops.length];
+            pointer(under, ["mousemove"]);
+            await wvT.waitFor(() => under.hasAttribute("_moz-menuactive") || null, 3000, 20);
+            const t = Components.classes["@mozilla.org/text-input-processor;1"].createInstance(Components.interfaces.nsITextInputProcessor);
+            const key = (k, code) => { assert.isTrue(t.beginInputTransactionForTests(win), "text input processor"); const ev = new win.KeyboardEvent("", { key: k, code: k, keyCode: code }); t.keydown(ev); t.keyup(ev); };
+            const active = () => Array.from(m.querySelectorAll("menuitem[_moz-menuactive], menu[_moz-menuactive]"));
+            key("ArrowUp", win.KeyboardEvent.DOM_VK_UP);
+            assert.isOk(await wvT.waitFor(() => more.hasAttribute("_moz-menuactive") || null, 3000, 20), "Up from " + under.getAttribute("label") + ": Show N More (" + active().map(e => e.getAttribute("label")).join() + ")");
+            pointer(more, ["mousemove", "mousedown", "mouseup", "click"]);
+            await wvT.waitFor(() => drawn().length === all.length || null, 3000, 20);
+            assert.deepEqual(drawn(), all, "every row shown, in Zotero's order");
+            assert.equal(m.state, "open", "the menu still open");
+            assert.isFalse(more.getClientRects().length > 0, "the entry gone");
+            // From the entry that is gone, Down goes to the first row it showed.
+            key("ArrowDown", win.KeyboardEvent.DOM_VK_DOWN);
+            const next = rowsIn(m)[7];
+            assert.isOk(await wvT.waitFor(() => next.hasAttribute("_moz-menuactive") || null, 3000, 20), "Down: the first row shown (" + active().map(e => e.getAttribute("label")).join() + ")");
+        }
+        finally { await closeMenu(m); }
+    });
+
     // Review 2026-12-02: the window's capture `command` listener of a menu with Show N More went
     // only at that menu's popuphidden, and only while no other menu had taken its place; a menu
     // replaced while up (its builder removes it) hears that late or never, and the listener stayed
@@ -810,7 +870,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         t.keyup(ev);
     }
     /** What the menu highlights: an entry by its act (a row by its name), a caption as "caption". */
-    const activeIn = (m) => Array.from(m.querySelectorAll(":scope > [_moz-menuactive], :scope > menugroup > [_moz-menuactive]"))
+    const activeIn = (m) => Array.from(m.querySelectorAll(":scope > [_moz-menuactive], :scope > menugroup > [_moz-menuactive], :scope > .wv-refs-card > menugroup > [_moz-menuactive]"))
         .map(el => el.localName === "menucaption" ? "caption" : actOf(el) === "child" ? el.getAttribute("label") : actOf(el) || el.localName);
     /** The highlight once it stops moving. */
     async function settled(m) {
@@ -877,15 +937,43 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         finally { await closeMenu(m); }
     });
 
-    it("the captions read in light and dark: the entries' own colour, bold, their words whole, at the rows' start", async function () {
+    // ONE heading look for the menu's captions (MJT 2026-12-11 21:49, on the Copy As caption: "Copy As should
+    // get a distinct look so that it is not confused with the options to choose below"; design Principle 1,
+    // state U1 of work/mockups/copyas-caption-2026-12-11, kept for Attachments / Notes when the Copy As
+    // captions went, 22:10 / 22:20): Zotero's section heads (_collapsibleSection.scss .head) --
+    // --fill-secondary, semibold, the entries' size, never faded. Until then the captions took the entries'
+    // own colour (this test asserted it), and a bold line in that colour read as one more entry.
+    it("the captions read in light and dark: Zotero's muted heading (--fill-secondary, semibold, not faded), their words whole, at the rows' start", async function () {
         const P = Services.prefs, PREF = "ui.systemUsesDarkTheme";
         const had = P.prefHasUserValue(PREF) ? P.getIntPref(PREF) : null;
+        // What --fill-secondary resolves to in this window and theme, read on a probe of the same document.
+        const fillSecondary = () => {
+            const probe = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
+            probe.style.color = "var(--fill-secondary)";
+            doc.documentElement.appendChild(probe);
+            try { return win.getComputedStyle(probe).color; }
+            finally { probe.remove(); }
+        };
+        const looksMuted = (c, theme, want, entry) => {
+            const label = c.getAttribute("label");
+            const cs = win.getComputedStyle(c);
+            const es = win.getComputedStyle(entry);
+            const t = c.querySelector(".menu-text");
+            assert.notEqual(want, es.color, theme + ": fixture: --fill-secondary differs from the entries' colour (" + want + ")");
+            assert.equal(cs.color, want, theme + ": " + label + " in --fill-secondary (" + cs.color + ")");
+            assert.equal(win.getComputedStyle(t).color, want, theme + ": " + label + "'s words drawn in it too");
+            assert.equal(cs.opacity, "1", theme + ": " + label + " not faded");
+            assert.isAtLeast(Number(cs.fontWeight), 600, theme + ": " + label + " semibold (" + cs.fontWeight + ")");
+            assert.equal(cs.fontSize, es.fontSize, theme + ": " + label + " at the entries' size");
+            return t;
+        };
         try {
             for (const dark of [0, 1]) {
                 P.setIntPref(PREF, dark);
                 await wvT.sleep(300);
                 const theme = dark ? "dark" : "light";
                 assert.equal(win.matchMedia("(prefers-color-scheme: dark)").matches, !!dark, theme + ": the theme is on");
+                const want = fillSecondary();
                 const m = await openMenu(five);
                 try {
                     const caps = Array.from(m.querySelectorAll(":scope > menucaption"));
@@ -897,11 +985,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                     const rowIcon = rowsIn(m)[0].querySelector(".menu-icon");
                     for (const c of caps) {
                         const label = c.getAttribute("label");
-                        const cs = win.getComputedStyle(c);
-                        assert.equal(cs.color, win.getComputedStyle(entry).color, theme + ": " + label + " in the entries' colour, not greyed (" + cs.color + ")");
-                        assert.equal(cs.opacity, "1", theme + ": " + label + " not faded");
-                        assert.isAtLeast(Number(cs.fontWeight), 600, theme + ": " + label + " bold (" + cs.fontWeight + ")");
-                        const t = c.querySelector(".menu-text");
+                        const t = looksMuted(c, theme, want, entry);
                         const tr = t.getBoundingClientRect();
                         ctx.font = win.getComputedStyle(t).font;
                         assert.isAbove(tr.height, 0, theme + ": " + label + " drawn");
@@ -936,7 +1020,10 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                 assert.ok(isOff(c), act + ": disabled (the PDF is gone)");
                 assert.equal(c.getAttribute("tooltiptext"), "File Not Found", act + ": the same words");
             }
-            assert.deepEqual(rowBtns(rowOf(m, gonePdf)).map(b => [actOf(b), isOff(b)]), ["tab", "split", "window", "viewer"].map(a => [a, true]), "the gone PDF's own row: every button disabled");
+            // Greyed by refsMarkMissing after its own async fileExists, which the waits above (on
+            // other rows) do not cover: wait for this row too (rc.11 review, minor 3, 2026-12-19).
+            assert.ok(await wvT.waitFor(() => isOff(rowOf(m, gonePdf)), 3000, 20), "the gone PDF's own row: greyed");
+            assert.deepEqual(rowBtns(rowOf(m, gonePdf)), [], "with no buttons: the card's are greyed above");
             // Show in Library is the button line's library button now (DEC-55, 2026-12-17).
             const show = m.querySelector('menugroup.wv-refs-btn-row > menuitem[data-wv-refs-act="library"][data-wv-refs-lib]');
             assert.ok(show, "Show in Library stays: the library button, a click from the copy");
@@ -1084,7 +1171,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             assert.include(subs.map(nameOf), "copy-as", "Copy As's submenu among the menu's: " + subs.map(nameOf).join(" | "));
             assert.isNull(m.querySelector('menu[data-wv-refs-act="child"]'), "no document's row is a submenu");
             for (const sub of subs) assert.isTrue(nn(sub), "the submenu of " + nameOf(sub) + ": nonnative");
-            const ca = m.querySelector(':scope > menugroup > menu[data-wv-refs-act="copy-as"]');
+            const ca = m.querySelector(':scope > .wv-refs-card > menugroup > menu[data-wv-refs-act="copy-as"]');
             ca.open = true;
             const caPop = ca.querySelector(":scope > menupopup");
             assert.ok(await wvT.waitFor(() => caPop.state === "open", 3000, 20), "Copy As opens (" + caPop.state + ")");
@@ -1125,5 +1212,227 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             assert.isTrue(nn(m), "Copy As alone: nonnative");
         }
         finally { if (m) await closeMenu(m); }
+    });
+
+    // MJT 2026-12-11 06:08 (via the master), on a reference card's Copy As: "It is not clear what the Copy As menu
+    // is doing, as it is only an icon. It should get a top line Copy As" -- and the button's own "Copy As" tooltip
+    // came up over the menu's first entry. The "Copy As" caption that answered it (06:17) went at 22:10 (DEC-50,
+    // state W1 of work/mockups/copyas-caption-2026-12-11): "(wildcard) The button reads 'Copy As ▾'; no heading
+    // in the menu" -- for the card's button -- and at 22:20 for the citation popup rows' too: "Put Copy As text in
+    // the button, as my first choice, to make it consistent. I will see later if it fits well or if it takes too
+    // much space". So both buttons carry the words and neither menu has a caption: Citation first. The button's
+    // tooltip is set aside while its menu is open (design §4.6), back once it closes. The rows' button's words
+    // and their room: refs.spec.js "a popup row's Copy As".
+    it("Copy As says what it is: the card's button reads 'Copy As ▾', the words whole for every locale; neither the card's nor a row's Copy As menu has a caption; the button's tooltip off while its menu is open", async function () {
+        const want = wvT.lib().wvStr("weavero-menu-copy-as", null, "label");
+        const shape = (p) => {
+            const kids = Array.from(p.children);
+            return { first: kids[0] && kids[0].localName, caption: kids[0] && kids[0].getAttribute("label"), next: kids[1] && kids[1].localName,
+                keys: kids.filter(k => k.localName === "menuitem").map(k => k.getAttribute("data-wv-key")) };
+        };
+        const check = (p, where) => {
+            const s = shape(p);
+            assert.lengthOf(p.querySelectorAll("menucaption"), 0, where + ": no caption (its button says it): " + JSON.stringify(s));
+            assert.strictEqual(s.first, "menuitem", where + ": an entry first: " + JSON.stringify(s));
+            assert.strictEqual(s.keys[0], "citation", where + ": Citation the first entry: " + JSON.stringify(s));
+            return s;
+        };
+        const ctx = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
+        // The label the toolkit shows (menu.css hides one of the two by itself).
+        const shownText = (ca) => Array.from(ca.querySelectorAll(":scope > :is(.menu-text, .menu-highlightable-text)")).find(t => win.getComputedStyle(t).display !== "none" && t.getBoundingClientRect().width > 0) || null;
+        // Every locale's words, read from the shipped files (the card is 420 px wide whatever the locale).
+        const rootURI = await wvT.rootURI();
+        const words = { "en-US": want };
+        for (const loc of ["fr-FR", "de", "es-ES", "zh-CN", "it-IT"]) {
+            const ftl = await (await fetch(rootURI + "locale/" + loc + "/weavero.ftl")).text();
+            const mm = ftl.match(/^weavero-menu-copy-as =\s*\n\s*\.label = (.+)$/m);
+            assert.ok(mm, loc + ": weavero-menu-copy-as in its weavero.ftl");
+            words[loc] = mm[1].trim();
+        }
+        // The card's button row: its Copy As, a menu button with its words and a tooltip.
+        const m = await openMenu(multi);
+        try {
+            const ca = m.querySelector(':scope > .wv-refs-card > menugroup > menu[data-wv-refs-act="copy-as"], :scope menugroup.wv-refs-btn-row > menu[data-wv-refs-act="copy-as"]');
+            assert.ok(ca, "fixture: the card's Copy As");
+            assert.strictEqual(ca.getAttribute("label"), want, "its words");
+            const row = ca.parentNode;
+            const btns = Array.from(row.children).filter(b => /^(menu|menuitem)$/.test(b.localName));
+            const card = m.querySelector(".wv-refs-card");
+            assert.ok(card, "fixture: the card");
+            // Icon, 4 px, the words, 4 px, the chevron (W1), the words whole and in one line, the row on one
+            // line inside the card -- for every locale's words, the longest included (design §3.2).
+            const figures = [];
+            const had = ca.getAttribute("label");
+            try {
+                for (const [loc, w] of Object.entries(words)) {
+                    ca.setAttribute("label", w);
+                    await wvT.waitFor(() => { const t = shownText(ca); return !!(t && (t.getAttribute("value") || t.textContent) === w); }, 2000, 20);
+                    const t = shownText(ca);
+                    assert.ok(t, loc + ": the words shown on the button");
+                    const icon = ca.querySelector(":scope > .menu-icon");
+                    const tr = t.getBoundingClientRect(), ir = icon.getBoundingClientRect(), br = ca.getBoundingClientRect();
+                    const rr = row.getBoundingClientRect(), cr = card.getBoundingClientRect();
+                    ctx.font = win.getComputedStyle(t).font;
+                    const need = ctx.measureText(w).width;
+                    assert.isAtLeast(tr.width + 1, need, loc + ": '" + w + "' whole (" + tr.width + " / " + need + " px)");
+                    const fs = parseFloat(win.getComputedStyle(t).fontSize);
+                    assert.isBelow(tr.height, 2 * fs, loc + ": on one line (" + tr.height + " px at " + fs + " px)");
+                    assert.approximately(tr.left - ir.right, 4, 1, loc + ": 4 px from the icon to the words");
+                    const after = win.getComputedStyle(ca, "::after");
+                    assert.include(after.backgroundImage, "chevron-8.svg", loc + ": the ▾ still drawn");
+                    const tops = btns.map(b => Math.round(b.getBoundingClientRect().top));
+                    assert.isAtMost(Math.max(...tops) - Math.min(...tops), 1, loc + ": the buttons on one line: " + tops.join(","));
+                    assert.isAtLeast(rr.left + 0.5, cr.left, loc + ": the row inside the card (start)");
+                    assert.isAtLeast(btns[0].getBoundingClientRect().left + 0.5, rr.left, loc + ": no button pushed out (start)");
+                    assert.isAtMost(br.right, rr.right + 0.5, loc + ": Copy As inside the row (end)");
+                    figures.push(loc + " '" + w + "': button " + Math.round(br.width) + " px, words " + Math.round(tr.width) + " px, row " + Math.round(btns[btns.length - 1].getBoundingClientRect().right - btns[0].getBoundingClientRect().left) + " / " + Math.round(cr.width) + " px card");
+                }
+            }
+            finally {
+                ca.setAttribute("label", had);
+            }
+            // The run's log prints a passed test's title: the figures go there (the report's width numbers).
+            this.test.title += " -- [wv-test] copyas widths: " + figures.join("; ");
+            Zotero.debug("[wv-test] copyas widths: " + figures.join("; "));
+            const tip = ca.getAttribute("tooltiptext");
+            assert.strictEqual(tip, want, "its tooltip names it while closed");
+            const caPop = ca.querySelector(":scope > menupopup");
+            ca.open = true;
+            assert.ok(await wvT.waitFor(() => caPop.state === "open", 3000, 20), "Copy As opens (" + caPop.state + ")");
+            check(caPop, "the card's Copy As");
+            assert.isFalse(ca.hasAttribute("tooltiptext"), "no tooltip over its own open menu: " + ca.getAttribute("tooltiptext"));
+            caPop.hidePopup();
+            assert.ok(await wvT.waitFor(() => caPop.state === "closed" || null, 3000, 20), "Copy As closed");
+            assert.strictEqual(ca.getAttribute("tooltiptext"), tip, "the tooltip back once it closed");
+        }
+        finally { await closeMenu(m); }
+        // A reference row's button: the menu of its own (_wvRefsCopyAsMenu); its tooltip a `title`.
+        const anchor = doc.getElementById("tab-bar-container") || doc.documentElement;
+        const hadTitle = anchor.getAttribute("title");
+        anchor.setAttribute("title", want);
+        try {
+            wv._wvRefsCopyAsMenu(readerCtx(), [cj.id], anchor);
+            const m2 = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+            try {
+                assert.ok(m2, "the row's Copy As on screen");
+                check(m2, "a row's Copy As");
+                assert.isFalse(anchor.hasAttribute("title"), "no tooltip over its own open menu: " + anchor.getAttribute("title"));
+            }
+            finally { if (m2) await closeMenu(m2); }
+            assert.strictEqual(anchor.getAttribute("title"), want, "the button's tooltip back once its menu closed");
+        }
+        finally {
+            if (hadTitle === null) anchor.removeAttribute("title");
+            else anchor.setAttribute("title", hadTitle);
+        }
+    });
+
+    // A wheel outside closes the menu and goes on to what is under the pointer (MJT 2026-12-06: "When the
+    // reference card is opened, I cannot scroll the tabs when moving the mouse there"). While a menupopup is open,
+    // Gecko's widget layer eats every wheel outside it before any DOM event exists (Windows nsWindow.cpp
+    // DealWithPopups, GTK nsWindow::CheckForRollup: nsXULPopupManager::ShouldConsumeOnMouseWheelEvent is true for
+    // all but an arrow panel); the menu's one switch is `rolluponmousewheel="true"`, read on the TOP open menu
+    // (ShouldRollupOnMouseWheelEvent). The wheel itself cannot be run here: the runner's synthesized native wheel
+    // (sendNativeMouseScrollEvent) is judged against the real cursor's position (GetMessagePos), and the headless
+    // Linux runner has no popup widget at all. So the attribute is checked on the menu and on every submenu, from
+    // each opener; the real wheel is the hand check in docs/real-input-testing.md.
+    it("a wheel outside closes the menu: the menu and every submenu in it carry rolluponmousewheel, from a mark, a right-click and a row's Copy As", async function () {
+        const rw = (p) => !!p && p.getAttribute("rolluponmousewheel") === "true";
+        const nameOf = (p) => { const o = p.parentNode; return (o && o.getAttribute && (o.getAttribute("data-wv-refs-act") || o.getAttribute("label"))) || "?"; };
+        let m = await openMenu(multi);
+        try {
+            assert.isTrue(rw(m), "the menu: rolluponmousewheel (" + m.getAttribute("rolluponmousewheel") + ")");
+            const subs = Array.from(m.querySelectorAll("menupopup"));
+            assert.isAbove(subs.length, 0, "the menu has a submenu (Copy As)");
+            for (const sub of subs) assert.isTrue(rw(sub), "the submenu of " + nameOf(sub) + ": rolluponmousewheel");
+            const ca = m.querySelector(':scope > .wv-refs-card > menugroup > menu[data-wv-refs-act="copy-as"]');
+            ca.open = true;
+            const caPop = ca.querySelector(":scope > menupopup");
+            assert.ok(await wvT.waitFor(() => caPop.state === "open", 3000, 20), "Copy As opens (" + caPop.state + ")");
+            assert.isTrue(rw(caPop), "Copy As, open (the top menu Gecko asks): rolluponmousewheel");
+        }
+        finally { await closeMenu(m); }
+        // A right-click: the window's kept menu, at a screen point.
+        m = null;
+        try {
+            wv._wvRefsMenu(libCtx(), [cj.id], "none", doc.documentElement, { at: [Math.round(win.mozInnerScreenX + 200), Math.round(win.mozInnerScreenY + 200)] });
+            m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+            assert.ok(m, "the menu on screen");
+            assert.isTrue(rw(m), "the right-click's menu: rolluponmousewheel");
+        }
+        finally { if (m) await closeMenu(m); }
+        // A popup row's Copy As: a menu of its own.
+        wv._wvRefsCopyAsMenu(readerCtx(), [cj.id], doc.getElementById("tab-bar-container") || doc.documentElement);
+        m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+        try {
+            assert.ok(m, "Copy As on screen");
+            assert.isTrue(rw(m), "Copy As alone: rolluponmousewheel");
+        }
+        finally { if (m) await closeMenu(m); }
+    });
+    // MJT 2026-12-20 17:01, "The strange alignments looks weird" (a reference not in the libraries, its
+    // card and Cited on column, then Open in Browser): on Windows the row's hover began ~10 px in and
+    // ended ~50 px before the menu's end, under the column. The toolkit caps every entry at
+    // --menuitem-max-width (42em, toolkit/themes/shared/menu.css): 504 px at Windows' 12-px menu font,
+    // less than the card and its column; Linux's larger font hid it. Here the cap is brought under the
+    // menu's width, as on Windows: every plain row under the card spans the menu, the same inset at
+    // both ends, Zotero's own entries' inset, its words ending inside it.
+    it("the rows under a card span the menu, the same inset at both ends, as Zotero's own entries -- even under the toolkit's width cap (Windows)", async function () {
+        const R = (el) => el.getBoundingClientRect();
+        const at = () => [Math.round(win.mozInnerScreenX + 200), Math.round(win.mozInnerScreenY + 200)];
+        // Zotero's own entry's inset, in a plain menu of the same window.
+        const zp2 = doc.createXULElement("menupopup");
+        const zmi = doc.createXULElement("menuitem");
+        zmi.setAttribute("label", "A long entry that sets this plain menu's width, as wide as a card");
+        zp2.appendChild(zmi);
+        (doc.querySelector("popupset") || doc.documentElement).appendChild(zp2);
+        let zInset;
+        try {
+            zp2.openPopupAtScreen(at()[0], at()[1], false);
+            assert.ok(await wvT.waitFor(() => zp2.state === "open" || null, 5000, 20), "the plain menu opens");
+            zInset = R(zmi).left - R(zp2).left;
+            assert.closeTo(R(zp2).right - R(zmi).right, zInset, 1, "Zotero's entry: the same inset at both ends");
+        }
+        finally { try { zp2.hidePopup(); } catch (e) {} zp2.remove(); }
+        const cites = [{ page: 9, label: "10", rects: [[9, 100, 500, 120, 510]], pre: "as shown by ", cite: "[46]", post: " for drops." }];
+        const entry = { text: "46 M. Awad and R. Khanna, Efficient Learning Machines (Apress, Berkeley, 2015).", rects: [], label: "46", cites };
+        const menus = [
+            { what: "not in the libraries (MJT's case)", open: () => wv._wvRefsWebMenu(readerCtx(), entry, doc.documentElement, at(), true) },
+            { what: "a work you have, with its attachment and note", open: () => wv._wvRefsMenu(readerCtx(), [cj.id], "none", doc.documentElement, { at: at(), entry, report: "references" }) },
+        ];
+        for (const { what, open } of menus) {
+            const old = doc.getElementById("wv-refs-menu");
+            if (old) await closeMenu(old);
+            open();
+            const m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+            assert.ok(m, what + ": the menu on screen");
+            try {
+                // Windows' cap: under the menu's width (420-px card + its column).
+                // (getBoundingClientRect lays the menu out again: no wait.)
+                m.style.setProperty("--menuitem-max-width", "30em");
+                const pop = R(m), col = m.querySelector(".wv-refs-cites-col");
+                assert.ok(col, what + ": fixture: the Cited on column");
+                assert.isAbove(pop.width, win.getComputedStyle(m.querySelector(":scope > menuitem")).fontSize.replace("px", "") * 30, what + ": fixture: the cap is under the menu's width");
+                const rows = Array.from(m.querySelectorAll(":scope > :is(menuitem, menu)")).filter((x) => !/^(child|more)$/.test(x.getAttribute("data-wv-refs-act") || ""));
+                assert.isAbove(rows.length, 0, what + ": plain rows");
+                for (const row of rows) {
+                    const r = R(row), name = what + ", " + (row.getAttribute("data-wv-refs-act") || row.getAttribute("label"));
+                    const left = r.left - pop.left, right = pop.right - r.right;
+                    assert.closeTo(right, left, 1, name + ": the same inset at both ends (" + left + " / " + right + ")");
+                    assert.closeTo(left, zInset, 1, name + ": Zotero's own entries' inset");
+                    assert.isAbove(r.right, R(col).left + 1, name + ": it runs under the column, to the menu's end");
+                    for (const part of Array.from(row.querySelectorAll(".menu-accel-container, .menu-text, .menu-highlightable-text"))) {
+                        if (!R(part).width) continue;
+                        assert.isAtMost(R(part).right, r.right - parseFloat(win.getComputedStyle(row).paddingRight) + 1, name + ": its words end at its padding (" + part.className + ")");
+                    }
+                }
+                // The cited item's rows keep their own inset, 5 px more at each end, also to the end.
+                for (const row of Array.from(m.querySelectorAll(':scope > :is(menuitem[data-wv-refs-act="child"], menugroup.wv-refs-att-row)'))) {
+                    const r = R(row);
+                    assert.closeTo(pop.right - r.right, r.left - pop.left, 1, what + ", a child row: the same inset at both ends");
+                }
+            }
+            finally { m.style.removeProperty("--menuitem-max-width"); await closeMenu(m); }
+        }
     });
 });

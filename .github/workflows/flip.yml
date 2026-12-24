@@ -8,8 +8,11 @@ name: Switch on
 # for a release, update.json) for the XPI that is on the release -- its own
 # sha512, not a rebuild's -- and replaces them on the rolling `release` tag.
 # update-beta.json keeps the newest beta above the release plus the release
-# (ci/flip-lib.mjs). To stop a bad release spreading, run it on the previous
-# good tag; a bad beta, on the previous good beta, or with drop_beta.
+# (ci/flip-lib.mjs). Both files also keep the last release for an older Zotero
+# that the newest no longer runs on (2026-12-23). To stop a bad release
+# spreading, run it on the previous good tag; a bad beta, on the previous good
+# beta, or with drop_beta. On a tag of that older line, newer_release says
+# whether the newer release stays (a patch) or goes (it is the bad one).
 #
 # Two jobs (2026-11-22): `manifests` runs the repository's script with a
 # read-only token and hands the two files on; `replace` holds the write
@@ -31,6 +34,12 @@ on:
         type: boolean
         required: false
         default: false
+      newer_release:
+        description: "Only for a tag of an older line, when a newer release needs a newer Zotero (e.g. v1.3.12 after 1.4.0): keep = a patch for the older Zotero; remove = stop offering the newer release. Empty: such a run refuses."
+        type: choice
+        options: ["", "keep", "remove"]
+        required: false
+        default: ""
 
 # Nothing unless a job asks for it.
 permissions: {}
@@ -92,16 +101,23 @@ jobs:
           unzip -p "$RUNNER_TEMP/flip/weavero.xpi" manifest.json > "$RUNNER_TEMP/flip/manifest.json"
 
       # The beta channel (2026-12-09): update-beta.json keeps the newest beta
-      # AND the release, so the script needs the file as it is now. None yet
-      # (the first flip) is not an error.
-      - name: Download the current update-beta.json
+      # AND the release, and both files the last release for an older Zotero
+      # (2026-12-23), so the script needs them as they are now. None yet (the
+      # first flip) is not an error; a failed download is, or it would drop them.
+      - name: Download the current manifests
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/flip/current"
-          gh release download release --repo "$GITHUB_REPOSITORY" --pattern update-beta.json --dir "$RUNNER_TEMP/flip/current" \
-            || echo "no update-beta.json on the release tag yet"
+          assets=$(gh release view release --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for f in update-beta.json update.json; do
+            if grep -qxF "$f" <<< "$assets"; then
+              gh release download release --repo "$GITHUB_REPOSITORY" --pattern "$f" --dir "$RUNNER_TEMP/flip/current"
+            else
+              echo "no $f on the release tag yet"
+            fi
+          done
 
       - name: Write the manifests for it
         shell: bash
@@ -109,7 +125,8 @@ jobs:
           TAG: ${{ github.event.inputs.tag }}
           MAX_VERSION: ${{ github.event.inputs.max_version }}
           DROP_BETA: ${{ github.event.inputs.drop_beta }}
-        run: node ci/flip-manifest.mjs "$RUNNER_TEMP/flip/weavero.xpi" "$RUNNER_TEMP/flip/manifest.json" "$TAG" "$RUNNER_TEMP/flip/out" "$RUNNER_TEMP/flip/current/update-beta.json"
+          NEWER_RELEASE: ${{ github.event.inputs.newer_release }}
+        run: node ci/flip-manifest.mjs "$RUNNER_TEMP/flip/weavero.xpi" "$RUNNER_TEMP/flip/manifest.json" "$TAG" "$RUNNER_TEMP/flip/out" "$RUNNER_TEMP/flip/current/update-beta.json" "$RUNNER_TEMP/flip/current/update.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -43,8 +43,12 @@ describe("Weavero — the filter in a feed view offers only what a feed item can
     const iv = () => win.ZoteroPane.itemsView;
     async function showRow(id) {
         const cv = win.ZoteroPane.collectionsView;
-        assert.ok(await wvT.waitFor(() => cv.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id + " present");
+        // Select FIRST, then check (MJT 2026-12-06, feedsel): a row the current left-pane tab hides is not in the
+        // tree until the select switches the tab to the one that shows it; the retry covers a row a refresh is still adding.
         await cv.selectByID(id);
+        for (let k = 0; k < 150 && !(cv.selectedTreeRow && cv.selectedTreeRow.id === id); k++) { await wvT.sleep(100); await cv.selectByID(id); }   // fixed-wait: a row a refresh is still adding, bounded at 15 s
+        assert.ok(await wvT.waitFor(() => cv.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id + " present");
+        assert.ok(await wvT.waitFor(() => cv.selectedTreeRow && cv.selectedTreeRow.id === id, 15000, 50), "collection-tree row " + id + " selected");
         await iv().waitForLoad();
         await wvT.waitFor(() => iv().collectionTreeRows && iv().collectionTreeRows[0] && iv().collectionTreeRows[0].id === id, 10000, 50);
     }

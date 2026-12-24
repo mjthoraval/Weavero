@@ -61,6 +61,45 @@ export async function wvSdtOpen(bytes: any): Promise<any> {
     return S.mod.openStructuredDocumentTextPack(source, { inflate: (b: any) => S.pako.inflateRaw(b) });
 }
 
+/** A pack reader as wvSdtMaterializeSteps reads it (the bundled module's
+ *  StructuredDocumentTextPackReader). */
+export interface WvSdtPackSteps {
+    header?: { schemaVersion?: unknown } | null;
+    index?: { chunkBlockStarts?: unknown } | null;
+    getMetadata?(): Promise<unknown>;
+    getCatalog?(): Promise<unknown>;
+    getBlocks?(start: number, end: number): Promise<unknown[]>;
+    materialize(): Promise<unknown>;
+}
+
+/** A pack reader's `materialize()` in steps: the same structure (metadata, catalog, every
+ *  top-level block in order), read one compressed chunk at a time through the reader's own
+ *  `getBlocks`, with `pause()` awaited each time `stepMs` have passed. `materialize()` inflates
+ *  and parses every chunk in ONE task: on a book that is one long block of the main thread
+ *  (review of tworefs, 2026-12-17, finding 1). Null once `gone()` answers true at a pause.
+ *  A reader without the chunk index or getBlocks (another pack module): its materialize(). */
+export async function wvSdtMaterializeSteps(rd: WvSdtPackSteps, pause: () => Promise<unknown>, gone: () => boolean, stepMs = 8, now: () => number = () => Date.now()): Promise<unknown> {
+    const starts: unknown = rd && rd.index && rd.index.chunkBlockStarts;
+    if (!Array.isArray(starts) || typeof rd.getBlocks !== "function" || typeof rd.getCatalog !== "function" || typeof rd.getMetadata !== "function") return rd.materialize();
+    const st = starts as number[];
+    const metadata = await rd.getMetadata();
+    const catalog = await rd.getCatalog();
+    const content: unknown[] = [];
+    let t0 = now();
+    for (let c = 0; c + 1 < st.length; c++) {
+        if (st[c + 1] > st[c]) {
+            const blocks = await rd.getBlocks(st[c], st[c + 1] - 1);
+            for (const b of blocks) content.push(b);
+        }
+        if (now() - t0 >= stepMs) {
+            await pause();
+            if (gone()) return null;
+            t0 = now();
+        }
+    }
+    return { schemaVersion: rd.header && rd.header.schemaVersion, metadata, catalog, content };
+}
+
 /** Whether a pack's format is the one this Zotero reads: the pack version and
  *  the schema's major version (sdt.js _validateBytes). */
 export async function wvSdtVersionOk(rd: any): Promise<boolean> {

@@ -35,8 +35,8 @@ describe("Weavero — a minimized window's geometry is never its iconic size", (
 
     it("the saved-window reopen never moves to a null position or resizes to an iconic size (source contract)", () => {
         const s = wvT.src("_wvSavedWindowReopen");
-        assert.include(s, "g.x != null");
-        assert.include(s, "g.w > 200 && g.h > 150");
+        assert.match(s, wvT.code("g.x != null"));
+        assert.match(s, wvT.code("g.w > 200 && g.h > 150"));
     });
 });
 

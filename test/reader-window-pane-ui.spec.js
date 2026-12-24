@@ -74,5 +74,8 @@ describe("Weavero — a reader window's item pane follows Zotero's Font Size and
             for (let i = 0; i < 50 && w && !w.closed; i++) await sleep(100);
             wvT.purgeDeadReaders();
         }
+        // Left open, it takes the next spec's keys (refs-card-buttons.spec.js, 1.3.9's and 1.3.11's CI).
+        assert.isTrue(w.closed, "the reader window closed");
+        assert.lengthOf(windowsOf("zotero:reader").filter((x) => !before.has(x)), 0, "no reader window left");
     });
 });

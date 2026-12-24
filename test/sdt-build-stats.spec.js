@@ -131,7 +131,8 @@ describe("Weavero — Settings type sizes, and the structure-data build's counts
                 const plain = descs.find(e => e.classList.contains("wv-desc") && !e.classList.contains("wv-bk-warn"));
                 assert.equal(cs(plain).color, cs(zdesc).color, "the colour of Zotero's descriptions");
             }
-            const tops = [...pane.querySelectorAll(".wv-tophead h2")];
+            // A G5 group's title is its aggregate checkbox's label (2026-12-09); Updates and Backups keep an h2.
+            const tops = [...pane.querySelectorAll(".wv-tophead h2, .wv-tophead .wv-g5-agg .checkbox-label")];
             assert.isAbove(tops.length, 3);
             for (const h of tops) assert.deepEqual([cs(h).fontSize, cs(h).fontWeight], ["14px", "600"], "a section title: " + h.textContent);
             const subs = [...pane.querySelectorAll("h2, h3")].filter(h => !h.closest(".wv-tophead"));
@@ -187,7 +188,7 @@ describe("Weavero — Settings type sizes, and the structure-data build's counts
             const doc = pw.document;
             const stats = doc.getElementById("wv-sdt-stats");
             assert.ok(await wvT.waitFor(() => !stats.hidden, 10000, 50), "the counts shown");
-            assert.equal(stats.closest("#wv-sdt-build-block").getAttribute("data-wv-in"), "links relations", "still under Relations and Linked Items");
+            assert.equal(stats.closest("#wv-sdt-build-block").getAttribute("data-wv-in"), "g5-literature g11-sdtdata", "under Structure Data (G5: Literature, setg5.11)");
             const shown = () => [...stats.querySelectorAll("p[id^='wv-sdt-st-']")].filter(p => !(/** @type {HTMLElement} */ (p)).hidden).map(p => p.id.replace("wv-sdt-st-", ""));
             assert.ok(await wvT.waitFor(() => shown().join() === "pdfs,built,failed,other,disk", 5000, 50), "on: the lines (" + shown() + ")");
             const status = doc.getElementById("wv-sdt-build-status");
@@ -195,7 +196,9 @@ describe("Weavero — Settings type sizes, and the structure-data build's counts
             assert.equal(doc.getElementById("wv-sdt-st-failed").getAttribute("data-l10n-args"), JSON.stringify({ n: 1 }));
             const details = doc.getElementById("wv-sdt-build-details");
             assert.ok(details && !doc.getElementById("wv-sdt-build-btns").hidden, "Details… beside Pause and Stop");
-            assert.isFalse(doc.getElementById("wv-sdt-build-pause").hidden || doc.getElementById("wv-sdt-build-stop").hidden, "on: Pause and Stop shown");
+            // Up to date, not paused: no run to pause or stop, so no Pause, no Stop (MJT 2026-12-20 16:42,
+            // "Is it currently being built?"); the option's box turns it off.
+            assert.ok(await wvT.waitFor(() => doc.getElementById("wv-sdt-build-pause").hidden && doc.getElementById("wv-sdt-build-stop").hidden, 3000, 50), "up to date: no Pause, no Stop");
             details.click();
             dw = await wvT.waitFor(() => { const w = wv._wvSbDetWin; return w && !w.closed && w._wvSbDetReady ? w : null; }, 15000, 50);
             assert.ok(dw, "the Details window");
@@ -220,7 +223,7 @@ describe("Weavero — Settings type sizes, and the structure-data build's counts
             assert.ok(await wvT.waitFor(() => !wv._wvSbDetWin, 5000, 50), "and the plugin let it go");
             // Off: the cost lines; Details… stays, Pause and Stop go (MJT 2026-12-04, sdtui Q4).
             const btnHidden = (id) => (/** @type {HTMLElement} */ (doc.getElementById(id))).hidden;
-            doc.getElementById("wv-sdt-build-stop").click();
+            doc.getElementById("wv-sdt-build").click();
             assert.ok(await wvT.waitFor(() => shown().join() === "pdfs,missing" && btnHidden("wv-sdt-build-pause"), 5000, 50),
                 "off: the PDFs without structure data (nothing left to build: no estimate) (" + shown() + ")");
             assert.isFalse(doc.getElementById("wv-sdt-build-btns").hidden, "off: the button row stays");

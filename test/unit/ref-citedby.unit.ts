@@ -13,7 +13,7 @@ import { expect } from "chai";
 import {
     wvCbIndexNew, wvCbPut, wvCbDrop, wvCbCiters, wvCbEntryOf, wvCbShardOf, wvCbShardDoc, wvCbShardLoad, wvCbFilterOf, wvCbFilterHas,
     wvCbFilterEncode, wvCbFilterDecode, wvCbFilterOfEntries, wvCbItemKeys, wvCbMayCite, wvCbEntryKeys, wvCbTextEntries, wvCbChunks, WvCbTokenSink,
-    wvCbWorksSteps, wvCbWorks, WV_STEP_MS, wvStepClock,
+    wvCbWorksSteps, wvCbWorks, WV_STEP_MS, wvStepClock, wvCbUnsure,
 } from "../../src/lib/ref-citedby";
 import type { WvCbWorkItem } from "../../src/lib/ref-citedby";
 import type { WvCbRec } from "../../src/lib/ref-citedby";
@@ -59,6 +59,19 @@ describe("lib/ref-citedby -- the reverse index", () => {
         expect([back.gen, wvCbCiters(back, 1017)]).to.deep.equal([4, [17]]);
         expect(wvCbShardLoad(wvCbIndexNew(), doc, 2)).to.equal(0);
         expect(wvCbShardLoad(wvCbIndexNew(), { v: 3, recs: { x: rec([]), 5: { s: 1, c: [] }, 6: rec([[0, 1]]) } }, 3)).to.equal(1);
+    });
+    it("a match is uncertain when every entry that cites the item fits several works; the flag and the choices it was made with survive the disk", () => {
+        const ix = wvCbIndexNew();
+        // Entry 0 fits several works (7 shown, 8 its copy); 1 surely cites 9; 2 and 3 cite 5, only 2 unsure.
+        wvCbPut(ix, 1, { ...rec([[0, 7, 8], [1, 9], [2, 5], [3, 5]]), u: [0, 2], k: "h>7" });
+        wvCbPut(ix, 17, rec([[0, 7]]));
+        const answers = (i: typeof ix) => [7, 8, 9, 5, 0, 4].map((id) => wvCbUnsure(i, 1, id)).concat(wvCbUnsure(i, 17, 7), wvCbUnsure(i, 99, 7));
+        const want = [true, true, false, false, false, false, false, false];
+        expect(answers(ix), "an entry's index is no item id (0)").to.deep.equal(want);
+        const back = wvCbIndexNew();
+        wvCbShardLoad(back, JSON.parse(JSON.stringify(wvCbShardDoc(ix, 1, 16, 3))), 3);
+        expect(answers(back)).to.deep.equal(want);
+        expect([back.recs.get(1)!.k, back.recs.get(17)!.k, back.recs.get(17)!.u]).to.deep.equal(["h>7", undefined, undefined]);
     });
 });
 

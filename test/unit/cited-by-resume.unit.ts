@@ -63,6 +63,8 @@ function mkPlugin(rix: any, paced?: boolean): any {
         _wvRefsIndexEnsure: async () => { p._wvRefsIx = rix; return rix; }, _wvRefsIx: rix, _wvRefsLibRecheck() {},
         _wvCbCandidates: async () => cands, _wvCbSdtUsable: () => null, _wvCbSecRefreshAll() {},
         _wvCbSchedule() {}, _wvCbScheduleTargeted() {},
+        // No reference of these papers has an item the user chose (modules/ref-choices.ts).
+        _wvRcOf: () => null, _wvRcSigOf: () => "",
     });
     if (!paced) p._wvCbPace = async () => {};
     G.Zotero.Weavero = { plugin: p };
@@ -127,7 +129,7 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
             DataDirectory: { dir: "D" }, debug: () => {}, File: { getContentsAsync: async (p: string) => files.get(p) },
             getMainWindow: () => null, Items: { get: () => false }, Libraries: { userLibraryID: 1 },
             Notifier: { registerObserver: () => "x", unregisterObserver() {} },
-            Attachments: { getStorageDirectoryByLibraryAndKey: (l: number, k: string) => ({ path: "S/" + k }) },
+            Attachments: { getStorageDirectoryByLibraryAndKey: (_l: number, k: string) => ({ path: "S/" + k }) },
             Prefs: { get: () => true, registerObserver: () => "y" },
         };
         G.Components = {}; G.Services = {};

@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, Services */
+/* global describe, it, before, after, afterEach, assert, Zotero, Services, Components */
 
 // The bookmarks' library surfaces act on THEIR OWN window (bookmarks-layouts plan, section C, "Shared defects to
 // fix FIRST", 2026-12-05; design skill 3.4: "a control acts on its own window, never on Zotero.getMainWindow() or
@@ -80,6 +80,63 @@ describe("Weavero — the bookmarks' library surfaces act on their own window", 
             finally { wv._bmHidePopup(B); }
         }
         finally { Zotero.getMainWindow = gmw; }
+    });
+
+    // r3-bookmarks 7 (2026-12-23): one record for the whole plugin held the open dropdown's listeners, so the second
+    // window's dropdown took the first one's place in it.
+    describe("(a2) each window's dropdown has its own Escape and outside press", () => {
+        /** Escape in window `w`: was it taken? */
+        const escape = (w) => !w.document.documentElement.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        const isOpen = (w) => !!w.document.getElementById(POPUP);
+        const open = (w) => { wv._openBookmarksPopup(w.document.getElementById(BTN)); assert.isTrue(isOpen(w), "open"); };
+
+        afterEach(() => { for (const w of [A, B]) if (isOpen(w)) wv._bmHidePopup(w); });
+
+        it("closing window A's dropdown leaves window B's closing on Escape, and A's Escape free", () => {
+            assert.deepEqual([escape(A), escape(B)], [false, false], "fixture: nobody takes Escape");
+            open(A); open(B);
+            wv._bmHidePopup(A);
+            assert.isTrue(isOpen(B), "B's stays open");
+            assert.isFalse(escape(A), "A's dropdown is closed: Escape is not taken there");
+            assert.isTrue(escape(B), "B's takes Escape");
+            assert.isFalse(isOpen(B), "and closes");
+            assert.isFalse(escape(B));
+        });
+
+        it("Weavero turned off with the dropdown open takes its key listener away", () => {
+            open(A);
+            // What destroy() runs, then its strip of Weavero's nodes.
+            for (const off of Array.from(wv._wvDismissOffs || [])) off();
+            A.document.getElementById(POPUP).remove();
+            assert.isFalse(escape(A), "Escape is free");
+        });
+
+        // Found by zz-reload-listeners.spec.js (2026-12-23): taken off on popuphidden only, which does not come for a
+        // panel that is taken out of the document.
+        it("a window resize fits the open dropdown; nothing listens for it once the dropdown is gone, however it went", async () => {
+            const els = Components.classes["@mozilla.org/eventlistenerservice;1"].getService(Components.interfaces.nsIEventListenerService);
+            const scope = Components.utils.getGlobalForObject(wv._wvWireTag);
+            const resizes = () => els.getListenerInfoFor(A).filter((l) => {
+                try { return l.type === "resize" && Components.utils.getGlobalForObject(l.listenerObject) === scope; } catch (e) { return false; }
+            }).length;
+            const n = resizes();
+            open(A);
+            assert.strictEqual(resizes(), n + 1, "fixture: listens while open");
+            const inner = A.document.getElementById(POPUP).firstElementChild;
+            assert.ok(await wvT.waitFor(() => !!inner.style.maxHeight, 5000), "fitted at its opening");
+            inner.style.maxHeight = "";
+            A.dispatchEvent(new A.Event("resize"));
+            assert.match(inner.style.maxHeight, /^\d/, "fitted again");
+            wv._bmHidePopup(A);
+            assert.strictEqual(resizes(), n, "closed");
+            open(A);
+            wv._bmHidePopup(A);
+            assert.strictEqual(resizes(), n, "closed at once");
+            open(A);
+            for (const off of Array.from(wv._wvDismissOffs || [])) off();
+            A.document.getElementById(POPUP).remove();
+            assert.strictEqual(resizes(), n, "Weavero turned off with the dropdown open");
+        });
     });
 
     // (b) bookmarks.ts _setupBookmarksToolbarButton looked up doc.getElementById("zotero-collections-toolbar"):

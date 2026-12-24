@@ -385,3 +385,43 @@ export function wvCpPlace(size: { w: number; h: number }, avoid: WvCpBox[], focu
     }
     return best;
 }
+
+/** A gutter is white over the whole band, and at least this wide (points): a loose line's word
+ *  gaps are not at the same place on nine lines. */
+const INK_GUTTER = 8;
+/** A narrower column (points) is none: a table's cell, a list's label. */
+const INK_MIN_COL = 110;
+
+/** What to show of a band of a page known only by its pixels (no text of the page: the library's
+ *  picture, modules/cite-preview.ts _wvCpLibPicture): the column of the citation `t`, whole
+ *  lines. `ink[y * W + x]` is 1 on a dark pixel; `t` and the result are pixels of the band,
+ *  `perPt` its pixels per point. */
+export function wvCpInkCrop(ink: ArrayLike<number>, W: number, H: number, t: WvCpBox, perPt: number): WvCpBox {
+    const lim = (v: number, hi: number) => Math.max(0, Math.min(hi, Math.round(v)));
+    const cols = new Uint8Array(W);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (ink[y * W + x]) cols[x] = 1;
+    const gutter = INK_GUTTER * perPt, side = 4 * perPt;
+    /** The column's edge from `x` outwards: where the first white strip as wide as a gutter begins. */
+    const edge = (x: number, step: 1 | -1): number => {
+        let last = x;
+        for (let i = x; i >= 0 && i < W; i += step) {
+            if (cols[i]) last = i;
+            else if (Math.abs(i - last) >= gutter) break;
+        }
+        return last;
+    };
+    let L = edge(lim(t[0], W - 1), -1), R = edge(lim(t[2], W - 1), 1);
+    if (R - L < INK_MIN_COL * perPt) {
+        for (let x = 0; x < W; x++) if (cols[x]) { L = Math.min(L, x); break; }
+        for (let x = W - 1; x >= 0; x--) if (cols[x]) { R = Math.max(R, x); break; }
+    }
+    const row = (y: number) => { for (let x = L; x <= R; x++) if (ink[y * W + x]) return true; return false; };
+    // A line cut by the band's edge goes: in to the first white row.
+    let top = 0, bottom = H;
+    const t1 = lim(t[1], H), t2 = lim(t[3], H);
+    while (top < t1 && row(top)) top++;
+    while (bottom > t2 && row(bottom - 1)) bottom--;
+    if (top >= t1) top = 0;
+    if (bottom <= t2) bottom = H;
+    return [lim(Math.min(L, t[0]) - side, W), top, lim(Math.max(R, t[2]) + side, W), bottom];
+}

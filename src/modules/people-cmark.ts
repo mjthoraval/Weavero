@@ -67,7 +67,12 @@ class _PeopleCmarkMixin {
                 // Zotero defines its elements lazily: wire once it is.
                 try {
                     CE.whenDefined("info-box").then(() => {
-                        try { const lp = live(); if (lp && !lp._wvDestroyed && !win.closed) lp._wvPpCmarkWire(win); } catch (e) {}
+                        try {
+                            const lp = live();
+                            // Switched off meanwhile (DEC-42, the entry's gate): nothing to wire.
+                            if (lp && typeof lp._wvGateOpen === "function" && !lp._wvGateOpen("people-cmark")) return;
+                            if (lp && !lp._wvDestroyed && !win.closed) lp._wvPpCmarkWire(win);
+                        } catch (e) {}
                     }, () => {});
                 } catch (e) {}
                 return;
@@ -159,19 +164,23 @@ class _PeopleCmarkMixin {
         }
     }
 
-    /** destroy(): the layer, the sheet, the clicks and every mark, in every main window. */
+    /** One main window: the layer, the sheet, the clicks and every mark (the wiring
+     *  table's unwire for "people-cmark", DEC-42; destroy() for every window). */
+    _wvPpCmarkUnwire(w: Window) {
+        try {
+            const cls: any = w && w.customElements && w.customElements.get("info-box");
+            if (cls && cls.prototype) wvUnwrap(cls.prototype, "render", LAYER);
+            const doc = w.document;
+            wvUnlisten(doc, KEY_DOWN);
+            wvUnlisten(doc, KEY_CLICK);
+            for (const m of Array.from(doc.querySelectorAll("info-box ." + MARK)) as any[]) m.remove();
+            wvRemoveStyle(doc, STYLE_ID);
+        } catch (e) {}
+    }
+
+    /** destroy(): every main window. */
     _wvPpCmarkDestroy() {
-        for (const w of wvMainWins() as any[]) {
-            try {
-                const cls: any = w && w.customElements && w.customElements.get("info-box");
-                if (cls && cls.prototype) wvUnwrap(cls.prototype, "render", LAYER);
-                const doc = w.document;
-                wvUnlisten(doc, KEY_DOWN);
-                wvUnlisten(doc, KEY_CLICK);
-                for (const m of Array.from(doc.querySelectorAll("info-box ." + MARK)) as any[]) m.remove();
-                wvRemoveStyle(doc, STYLE_ID);
-            } catch (e) {}
-        }
+        for (const w of wvMainWins() as any[]) this._wvPpCmarkUnwire(w);
     }
 }
 

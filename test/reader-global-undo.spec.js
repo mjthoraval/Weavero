@@ -21,7 +21,7 @@ describe("Weavero — the reader's undo goes through Zotero's global history (zo
     const fire = (type, target) => { const ev = new win.Event(type, { bubbles: true }); target.dispatchEvent(ev); return ev; };
     const wait = ms => new Promise(r => win.setTimeout(r, ms));
     let choice = { undo: null, redo: null };
-    const choiceStub = (r, dir) => choice[dir];
+    const choiceStub = (_r, dir) => choice[dir];
     // Zotero's entries for the reader's points: what setProviderSteps would hold.
     let zUndo = [], zRedo = [];
     const mirrors = () => {
@@ -94,7 +94,7 @@ describe("Weavero — the reader's undo goes through Zotero's global history (zo
     });
 
     it("a reader step runs as Zotero's undo / redo, never the reader's directly: the two histories stay in step", async () => {
-        wv._wvTabUndoChoice = (r, dir) => ({ kind: "reader", label: "Add Annotation", at: 1 });
+        wv._wvTabUndoChoice = (_r, _dir) => ({ kind: "reader", label: "Add Annotation", at: 1 });
         assert.strictEqual(await wv._wvTabUndoRedo(reader, null, "undo"), "Add Annotation");
         assert.deepEqual(calls, ["UH.undo"], "Zotero's undo, not ir.undo");
         mirrors();
@@ -145,7 +145,7 @@ describe("Weavero — the reader's undo goes through Zotero's global history (zo
         wv._wvEditUndoRoute = () => ({ reader, idoc });
         wv._wvTabUndoChoice = choiceStub;
         const ran = [];
-        wv._wvTabUndoRedo = async (r, d, dir) => { ran.push(dir); return "x"; };
+        wv._wvTabUndoRedo = async (_r, _d, dir) => { ran.push(dir); return "x"; };
         const mac = !!Zotero.isMac;
         const key = (k, shift) => {
             const ev = { key: k, ctrlKey: !mac || k === "y", metaKey: mac && k !== "y", shiftKey: !!shift, altKey: false, repeat: false,

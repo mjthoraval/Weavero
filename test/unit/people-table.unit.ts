@@ -28,9 +28,18 @@ describe("modules/people-table -- wvPpColsParse()", () => {
         expect(wvPpColsParse(JSON.stringify(OLD))).to.deep.equal(OLD);
         expect(wvPpColsParse(OLD)).to.deep.equal(OLD);
     });
-    it("its order holds once the new columns join: My Library and Group Libraries before Papers, the advisor after the PhD year", () => {
+    it("its order holds once the new columns join: My Library and Group Libraries after the total, the advisor after the PhD year", () => {
         const o = wvPpColsOrder(wvPpColsParse(JSON.stringify(OLD)));
-        expect(Object.keys(o).sort((x, y) => o[x] - o[y])).to.deep.equal(["phd", "advisor", "name", "disagree", "institution", "country", "papersMine", "papersGroups", "papers", "tags"]);
+        expect(Object.keys(o).sort((x, y) => o[x] - o[y])).to.deep.equal(["phd", "advisor", "name", "disagree", "institution", "country", "papers", "papersMine", "papersGroups", "tags"]);
+    });
+    it("the default order of before 2026-12-22, stored by a width dragged: the total first now; the same order chosen since: kept", () => {
+        const was = ["name", "disagree", "institution", "country", "papersMine", "papersGroups", "papers", "phd", "advisor", "tags"];
+        const old: Record<string, { ordinal: number; width?: number; led?: boolean }> = Object.fromEntries(was.map((k, i) => [k, { ordinal: i }]));
+        old.papers.width = 120;
+        const orderOf = (json: unknown) => { const o = wvPpColsOrder(wvPpColsParse(JSON.stringify(json))); return Object.keys(o).sort((x, y) => o[x] - o[y]); };
+        expect(orderOf(old)).to.deep.equal(["name", "disagree", "institution", "country", "papers", "papersMine", "papersGroups", "phd", "advisor", "tags"]);
+        old.papers.led = true;
+        expect(orderOf(old)).to.deep.equal(was);
     });
     it("the new columns' own choices are kept; what is not a column, or not valid, is dropped", () => {
         const json = JSON.stringify({

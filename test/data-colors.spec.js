@@ -64,6 +64,48 @@ describe("Weavero — colours from a library's data are colours only", function 
         finally { el.remove(); }
     });
 
+    // Issue #78 commit 6: the tag chips take Zotero's tag colours, as its tag
+    // selector (scss/components/_tagSelector.scss `.colored.selected:not(.emoji)`,
+    // scss/abstracts/_variables.scss $tagColorsLookup): orange's token differs
+    // from its raw hex, and a selected coloured chip is filled with it.
+    it("a coloured tag chip takes Zotero's tag token, and a selected one is filled with it (main window sheet)", async () => {
+        const lib = wvT.lib();
+        assert.isOk(lib && typeof lib.wvTagPaint === "function", "the helper is published for the suite");
+        const doc = wvT.win().document;
+        const win = doc.defaultView;
+        const mk = (cls) => {
+            const el = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+            el.className = cls;
+            el.textContent = "WV-TEST";
+            el.style.position = "fixed";
+            el.style.left = "-1000px";
+            doc.documentElement.appendChild(el);
+            return el;
+        };
+        // What Zotero's own token and background resolve to in this window.
+        const probe = mk("");
+        const chip = mk("wv-filter-opt wv-filter-tag-colored");
+        try {
+            probe.style.color = "var(--tag-orange-opaque)";
+            const token = win.getComputedStyle(probe).color;
+            probe.style.color = "var(--color-background)";
+            const bg = win.getComputedStyle(probe).color;
+            probe.style.color = "#ff8c19";
+            const raw = win.getComputedStyle(probe).color;
+            assert.notStrictEqual(token, raw, "Zotero's orange token differs from the raw hex (else the check proves nothing): " + token);
+            chip.style.setProperty("--wv-tag-color", lib.wvTagPaint("#ff8c19"));
+            assert.strictEqual(win.getComputedStyle(chip, "::before").backgroundColor, token, "the dot is Zotero's token");
+            chip.setAttribute("data-selected", "true");
+            const cs = win.getComputedStyle(chip);
+            assert.strictEqual(cs.backgroundColor, token, "a selected coloured chip is filled with its colour");
+            assert.strictEqual(cs.color, bg, "its text in --color-background");
+            assert.strictEqual(win.getComputedStyle(chip, "::before").borderTopColor, bg, "the dot's ring in --color-background");
+            chip.classList.add("wv-filter-tag-emoji");
+            assert.notStrictEqual(win.getComputedStyle(chip).backgroundColor, token, "an emoji tag keeps the tile's selection (Zotero: :not(.emoji))");
+        }
+        finally { probe.remove(); chip.remove(); }
+    });
+
     it("a bookmark row's annotation icon gets the colour as a fill, never a style string", async () => {
         wvT.method("_bmRenderItemRow");
         const win = wvT.win();
@@ -93,7 +135,7 @@ describe("Weavero — colours from a library's data are colours only", function 
         for (const name of Object.keys(sinks)) {
             const src = wvT.src(name);
             assert.match(src, /wvDataColor|wvSetIconFill/, sinks[name] + ": the colour is checked");
-            assert.notMatch(src, /\.style\.background\s*=\s*(info|t)\.color/, sinks[name] + ": no background shorthand");
+            assert.notMatch(src, /\.style\.background\s*=\s*(info|t)\d*\.color/, sinks[name] + ": no background shorthand");
             assert.notMatch(src, /fill:"\s*\+/, sinks[name] + ": no fill concatenated into a style string");
         }
     });

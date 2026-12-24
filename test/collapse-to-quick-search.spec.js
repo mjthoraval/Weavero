@@ -71,7 +71,7 @@ describe("Weavero — Advanced Search to Quick Search mapping", () => {
     it("refuses a search the quick search cannot express", () => {
         // A condition with no quick-search spelling.
         const creator = /** @type {any} */ (new Zotero.Search());
-        creator.addCondition("creator", "contains", "thoraval");
+        creator.addCondition("creator", "contains", "thoranel");
         expect(wv._wvQuickSearchFromAdvanced(creator)).to.equal(null);
 
         // Seeded shape plus one foreign condition.

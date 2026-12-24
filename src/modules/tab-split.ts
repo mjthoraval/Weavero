@@ -44,15 +44,17 @@
 import { wvHtmlEl, wvBoolAttrOn, wvSetBoolAttr, winOf } from "../lib/dom";
 import { wvListen, wvListener, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
+import { wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvFoldForSearch } from "../lib/fold";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvUIRoot, wvUIRootsPrune } from "../lib/ui-roots";
 import { wvInjectStyle, wvRemoveStyle, wvViewIdSel } from "../lib/style";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvIsLibraryTabID, wvIsFixedLibraryTab, wvMainWins, wvFirstMovableIndex, wvZoteroPinsTabs, wvZoteroPinsLibraryTabs } from "../lib/windows";
-import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvL10n, wvStr } from "../lib/l10n";
 // A tab locked on one side (tab-split-dock.ts): the rules of its mark in the strip.
 import { WV_TAB_DOCK_CSS } from "./tab-split-dock";
-import { wvMMRegister, wvMenuImage } from "../lib/menu";
+import { wvMMRegister, wvMenuImage, wvMMUnregister } from "../lib/menu";
 import { WV_SPLIT_ICON, WV_SPLIT_SEPARATE_ICON, WV_SPLIT_REVERSE_ICON } from "../lib/split-glyph";
 import { refsActIconURI } from "./refs";
 
@@ -458,7 +460,6 @@ class _TabSplitMixin {
     /** Split view is on (Tabs and Windows master + its own setting). */
     _wvTabSplitOn(): boolean {
         try {
-            if (Zotero.Prefs.get("weavero.enableTabsAndWindows") === false) return false;
             return Zotero.Prefs.get(ENABLE_PREF) !== false;
         } catch (e) { return true; }
     }
@@ -1095,6 +1096,8 @@ class _TabSplitMixin {
             // The paper open beside a citing paper, marked in it (refs.ts
             // _wvRefsBesideApply): after this pass, off its task.
             try { win.setTimeout(() => { const lp: any = live(); if (lp && typeof lp._wvRefsBesideSyncWin === "function") lp._wvRefsBesideSyncWin(win); }, 0); } catch (e) {}
+            // The Researchers tab may be on screen now, beside the selected tab (people-libcount.ts).
+            try { win.setTimeout(() => { const lp = live() as unknown as { _wvPeopleShownAgain?(w: Window): void } | null; if (lp && typeof lp._wvPeopleShownAgain === "function") lp._wvPeopleShownAgain(win as Window); }, 0); } catch (e) {}
         }
     }
 
@@ -2005,7 +2008,7 @@ class _TabSplitMixin {
      *  when Zotero saves the view: harmless, Zotero applies its layout after every
      *  restore of them (libraryView.js adoptSharedState, zoteroPane.js makeVisible) --
      *  and the split's own records leave it out (_wvTabSplitLibRead). */
-    _wvTabSplitLibLayout(win: any, card: any, on: boolean, global: boolean) {
+    _wvTabSplitLibLayout(_win: any, card: any, on: boolean, global: boolean) {
         try {
             const view = card.querySelector("library-view");
             if (!view || typeof view.applyLayout !== "function") return;
@@ -3490,10 +3493,12 @@ class _TabSplitMixin {
         try { myLibrary = String(Zotero.getString("pane.collections.library") || ""); } catch (e) {}
         const render = () => {
             list.textContent = "";
-            const q = String(input.value || "").toLowerCase();
+            // Case- and accent-blind as Zotero's tabs menu (lib/fold.ts,
+            // zotero f56e4691; tabfold 2026-12-12).
+            const q = wvFoldForSearch(String(input.value || ""));
             for (const t of tabs) {
                 const title = String(t.title || (wvIsLibraryTabID(t.id) ? myLibrary : ""));
-                if (q && title.toLowerCase().indexOf(q) < 0) continue;
+                if (q && !wvFoldForSearch(title).includes(q)) continue;
                 const row = H("div", "wv-tsplit-row", list);
                 row.setAttribute("tabindex", "0");
                 row.setAttribute("data-tab-id", t.id);
@@ -3913,8 +3918,18 @@ class _TabSplitMixin {
             };
             place();
             // Zotero fills its Open entries asynchronously (locateMenu.js updateMenuItem).
-            win.setTimeout(place, 0);
-            win.setTimeout(place, 60);
+            // Again only into a menu still open, by a plugin still running: these are
+            // window timers, they outlive the popuphidden clean-up and a disable's
+            // sweep, and put the entry back for good -- its weavero.ftl id then broke
+            // the item menu's next build once the file was unlinked (GUI exploration
+            // B-01, 2026-12-13; open-where.ts's `again` has the same check).
+            // Guard: test/zzz-disable-item-menu.spec.js.
+            const again = () => {
+                try { if (live() && (menu.state === "showing" || menu.state === "open")) place(); }
+                catch (e) {}
+            };
+            win.setTimeout(again, 0);
+            win.setTimeout(again, 60);
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitItemsMenu err: " + e); }
     }
 
@@ -4138,7 +4153,7 @@ class _TabSplitMixin {
     _wvTabSplitUnregisterMenus() {
         try {
             const MM: any = (Zotero as any).MenuManager;
-            if ((this as any)._wvTabSplitMenuID && MM && typeof MM.unregisterMenu === "function") MM.unregisterMenu((this as any)._wvTabSplitMenuID);
+            if ((this as any)._wvTabSplitMenuID && MM && typeof MM.unregisterMenu === "function") wvMMUnregister(MM, (this as any)._wvTabSplitMenuID);
         } catch (e) {}
         (this as any)._wvTabSplitMenuID = null;
     }
@@ -4183,16 +4198,17 @@ class _TabSplitMixin {
      *  has one: a record carries its window's fingerprint, and one taken when the
      *  split was made no longer matches a window that gained many tabs since. Not
      *  while quitting: windows close then, and the record of the restart is the
-     *  one already written. */
+     *  one already written. On the sandbox clock, as _wvTabDockPersistSoon: the
+     *  first window's own took the save with it when that window closed, and the
+     *  number left was then cancelled on another window (study 2026-12-23,
+     *  finding 7). Guard: test/split-persist-clock.spec.js. */
     _wvTabSplitPersistSoon() {
         try {
             const P: any = this;
             if (P._wvQuitting || P._wvDestroyed) return;
             if (!wvMainWins().some((w: any) => Array.isArray(w._wvTSplits) && w._wvTSplits.length)) return;
-            const host: any = wvMainWins()[0];
-            if (!host) return;
-            if (P._wvTSplitPersistTimer) { try { host.clearTimeout(P._wvTSplitPersistTimer); } catch (e) {} }
-            P._wvTSplitPersistTimer = host.setTimeout(() => {
+            wvClearTimeout(P._wvTSplitPersistTimer);
+            P._wvTSplitPersistTimer = wvTimeout(() => {
                 P._wvTSplitPersistTimer = null;
                 const lp = live();
                 if (lp && !lp._wvDestroyed && !lp._wvQuitting) lp._wvTabSplitPersist();

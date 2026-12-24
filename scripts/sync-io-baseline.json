@@ -1,0 +1,42 @@
+{
+  "_about": "Sync main-thread I/O calls per file and rule in src/, held by scripts/check-sync-io.mjs (prebuild). Lower with --update; raise only with --update --allow-raise \"<reason>\" in its own build: commit, never by hand.",
+  "files": {
+    "src/bootstrap.js": {
+      "loadSubScript": 1
+    },
+    "src/modules/backups.ts": {
+      "File.getContents": 3
+    },
+    "src/modules/note-editor.ts": {
+      "loadSubScript": 1
+    },
+    "src/modules/pane.ts": {
+      "loadSubScript": 1
+    },
+    "src/modules/people-notewin.ts": {
+      "loadSubScript": 1
+    },
+    "src/modules/people-popwin.ts": {
+      "loadSubScript": 1
+    },
+    "src/modules/reader.ts": {
+      "loadSubScript": 1
+    }
+  },
+  "raises": [
+    {
+      "date": "2026-12-22",
+      "reason": "people-popwin.ts: Zotero 11's own search-textbox (elements/searchTextbox.js) defined in the Publications window, a basic viewer that does not load customElements.js. Sync because the list creates the field and sets its value and listeners in the same turn; Zotero's customElements.js loads the same file the same way. Once per window opened, only where the element is missing (Zotero 11).",
+      "rises": [
+        "src/modules/people-popwin.ts loadSubScript: 0 -> 1"
+      ]
+    },
+    {
+      "date": "2026-12-22",
+      "reason": "people-notewin.ts: Zotero's own customElements.js, a script of omni.ja loaded into the note's window as each of Zotero's windows loads it, once at its opening",
+      "rises": [
+        "src/modules/people-notewin.ts loadSubScript: 0 -> 1"
+      ]
+    }
+  ]
+}

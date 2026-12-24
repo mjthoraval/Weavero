@@ -52,7 +52,7 @@ describe("Weavero — the left pane's row 1 as a toolbar (layout D): section jum
         const ok = await wvT.waitFor(() => { try { return pred() || null; } catch (e) { return null; } }, ms, 50);
         assert.ok(ok, what);
     };
-    /** Where the tree's scroll is, and where row `id` would put it at the top (clamped to the list's end). */
+    /** Where the tree's scroll is, and where row `id` would put it at the top . */
     const scrollOf = (id) => {
         const jw = cv.tree._jsWindow;
         const i = idx(id);
@@ -62,7 +62,8 @@ describe("Weavero — the left pane's row 1 as a toolbar (layout D): section jum
         // past it (separators are shorter rows), the scroll box's integer end 8.3 px (ct8b, ct8c).
         const [oi, off] = jw._rowOffsets[jw._rowOffsets.length - 1];
         const max = Math.max(0, off + (jw._getItemCount() - oi) * jw.itemHeight - jw.getWindowHeight());
-        return { now: jw.scrollOffset, want: Math.min(pos, max), max };
+        // Since jump-room.ts (MJT 2026-12-22 15:24) the row reaches the top although the list ends before.
+        return { now: jw.scrollOffset, want: pos, max };
     };
     /** A command on a jump, as a click makes it (alt: Alt+click). Chrome-dispatched, so the listener hears it. */
     const command = (b, alt) => {
@@ -201,7 +202,7 @@ describe("Weavero — the left pane's row 1 as a toolbar (layout D): section jum
         await openAll();
     });
 
-    it("a plain click: the head row at the top (or the list's end), opened if folded, a row of its section selected, nothing folded", async () => {
+    it("a plain click: the head row at the top, opened if folded, a row of its section selected, nothing folded", async () => {
         await toMyLibrary();
         await openAll();
         // The Feeds row folded by hand first: the jump opens it.
@@ -389,5 +390,40 @@ describe("Weavero — the left pane's row 1 as a toolbar (layout D): section jum
             }
         }
         finally { cp.style.width = widthWas; }
+    });
+
+    // Red before the fix (G-20261220-7): a 188.5-px rule counted three jumps whatever was shown, so without a feed the
+    // Researchers button was missing at Zotero's default 200-px pane, with room for it.
+    it("at the narrowest pane with one jump gone: Researchers shown, inside row 1; the jump back: hidden again", async () => {
+        const pp = () => lbar().querySelector(":scope > toolbarbutton[id^='wv-pp-tb-button']");
+        await settle(() => pp(), "fixture: the Researchers button on row 1");
+        const cp = colPane(), widthWas = cp.style.width, minW = parseFloat(win.getComputedStyle(cp).minWidth);
+        const map = cv._rowMap, f1 = map.F1;
+        try {
+            cp.style.width = minW + "px";
+            await frame();
+            assert.isFalse(shown(pp()), "fixture: three jumps, no room for Researchers");
+            // The tree without its Feeds head row, as in a profile with no feed.
+            delete map.F1;
+            wv._wvLjRowsChanged(cv);
+            await frame();
+            assert.isFalse(shown(jump("feeds")), "fixture: the Feeds jump gone");
+            assert.isTrue(shown(pp()), "two jumps: Researchers shown at " + Math.round(R(cp).width) + " px");
+            assert.isAtMost(R(pp()).right, R(lbar()).right + 0.5, "inside row 1");
+            for (const el of [jump("lib"), jump("groups"), lbar().querySelector(":scope > .wv-bm-tb-button")]) {
+                assert.isTrue(shown(el), (el && (el.id || el.className)) + " shown");
+                assert.isAtLeast(R(el).width, 27.5, (el && (el.id || el.className)) + " at its full width");
+            }
+            map.F1 = f1;
+            wv._wvLjRowsChanged(cv);
+            await frame();
+            assert.isTrue(shown(jump("feeds")), "the Feeds jump back");
+            assert.isFalse(shown(pp()), "Researchers yields again");
+        }
+        finally {
+            map.F1 = f1;
+            try { wv._wvLjRowsChanged(cv); } catch (e) {}
+            cp.style.width = widthWas;
+        }
     });
 });

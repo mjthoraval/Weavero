@@ -37,7 +37,7 @@ describe("Weavero — Researchers: tags", function () {
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         wv._wvPeopleDB = null;
         await wv._wvPeopleLoad();
-        for (const [last, first, tags] of [["Ahlers", "Guenter", ["convection", "Göttingen"]], ["Bourouiba", "Lydia", ["convection"]], ["Clanet", "Christophe", null]]) {
+        for (const [last, first, tags] of [["Ahlbrun", "Gunvar", ["convection", "Göttingen"]], ["Bourouval", "Lysia", ["convection"]], ["Clarnet", "Cristan", null]]) {
             const r = await wv._wvPeopleCreate(last, first);
             r.check = false;
             if (tags) r.tags = tags;
@@ -49,11 +49,14 @@ describe("Weavero — Researchers: tags", function () {
         it.addTag("Turbulence-ItemTag");
         await it.saveTx();
         made.push(it);
+        // The items' tags are kept 60 s (ITEM_TAGS_TTL, people-tags.ts): a list an earlier spec had read lacks this one.
+        await wv._wvPpItemTagsLoading;
+        wv._wvPpItemTags = null;
         wv._wvPeopleTabOpen(win, {});
         const v = wv._wvPeopleViewOf(win);
         v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = "";
         wv._wvPeopleTabRender(win);
-        assert.isOk(await wvT.waitFor(() => (rowOf(R.Ahlers.id) && rowOf(R.Clanet.id) ? true : null), 8000, 40), "the table");
+        assert.isOk(await wvT.waitFor(() => (rowOf(R.Ahlbrun.id) && rowOf(R.Clarnet.id) ? true : null), 8000, 40), "the table");
     });
 
     after(async function () {
@@ -94,10 +97,10 @@ describe("Weavero — Researchers: tags", function () {
         assert.strictEqual(sel, q(".wv-pp-side").lastElementChild, "at its bottom");
         assert.deepEqual(tagNames(), ["convection", "Göttingen"]);
         press(tagEl("convection"));
-        assert.isOk(await wvT.waitFor(() => (sameSet(ids(), [R.Ahlers.id, R.Bourouiba.id]) ? true : null), 4000, 30), "convection: " + ids());
+        assert.isOk(await wvT.waitFor(() => (sameSet(ids(), [R.Ahlbrun.id, R.Bourouval.id]) ? true : null), 4000, 30), "convection: " + ids());
         assert.strictEqual(tagEl("convection").getAttribute("aria-checked"), "true");
         press(tagEl("Göttingen"));
-        assert.isOk(await wvT.waitFor(() => (sameSet(ids(), [R.Ahlers.id]) ? true : null), 4000, 30), "both: AND");
+        assert.isOk(await wvT.waitFor(() => (sameSet(ids(), [R.Ahlbrun.id]) ? true : null), 4000, 30), "both: AND");
         q(".wv-pp-tagsel [data-wv-pp-act='tagsel-actions']").click();
         const pop = await wvT.waitFor(() => doc.getElementById("wv-pp-tagsel-menu"), 4000, 30);
         pop.querySelector("[data-wv-pp-tagsel='deselect']").doCommand();
@@ -116,7 +119,7 @@ describe("Weavero — Researchers: tags", function () {
         const v = wv._wvPeopleViewOf(win);
         v.q = "gottingen";
         wv._wvPeopleTabRender(win);
-        assert.isOk(await wvT.waitFor(() => (sameSet(ids(), [R.Ahlers.id]) ? true : null), 4000, 30), "searched by a tag");
+        assert.isOk(await wvT.waitFor(() => (sameSet(ids(), [R.Ahlbrun.id]) ? true : null), 4000, 30), "searched by a tag");
         v.q = "";
         wv._wvPeopleTabRender(win);
     });
@@ -126,32 +129,32 @@ describe("Weavero — Researchers: tags", function () {
         await wv._wvPeopleTagColorSet(win, "convection", "#ff6666", 0);
         assert.isOk(await wvT.waitFor(() => (JSON.stringify(tagNames()) === JSON.stringify(["convection", "Göttingen"]) && tagEl("convection").classList.contains("colored") ? true : null), 4000, 30), "the coloured first, by position: " + tagNames());
         assert.strictEqual(tagEl("convection").getAttribute("data-color"), "#ff6666");
-        assert.deepEqual(Array.from(rowOf(R.Ahlers.id).querySelectorAll(".wv-pp-tdot")).map((d) => d.getAttribute("data-color")), ["#ff6666", "#2ea8e5"], "position order");
-        assert.lengthOf(rowOf(R.Clanet.id).querySelectorAll(".wv-pp-tdot"), 0);
-        // One row selected (the right pane's), key 1: Bourouiba has convection -> off.
+        assert.deepEqual(Array.from(rowOf(R.Ahlbrun.id).querySelectorAll(".wv-pp-tdot")).map((d) => d.getAttribute("data-color")), ["#ff6666", "#2ea8e5"], "position order");
+        assert.lengthOf(rowOf(R.Clarnet.id).querySelectorAll(".wv-pp-tdot"), 0);
+        // One row selected (the right pane's), key 1: Bourouval has convection -> off.
         const tree = wv._wvPeopleTableOf(win);
-        tree.selection.select(ids().indexOf(R.Bourouiba.id));
+        tree.selection.select(ids().indexOf(R.Bourouval.id));
         key("1");
-        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Bourouiba.id).length === 0 ? true : null), 4000, 30), "off: " + tagsOf(R.Bourouiba.id));
+        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Bourouval.id).length === 0 ? true : null), 4000, 30), "off: " + tagsOf(R.Bourouval.id));
         key("1");
-        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Bourouiba.id).includes("convection") ? true : null), 4000, 30), "on again");
-        // Two checked (Ahlers has Göttingen, Clanet not), key 2: on for both.
-        wv._wvPeopleViewOf(win).checked = new Set([R.Ahlers.id, R.Clanet.id]);
+        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Bourouval.id).includes("convection") ? true : null), 4000, 30), "on again");
+        // Two checked (Ahlbrun has Göttingen, Clarnet not), key 2: on for both.
+        wv._wvPeopleViewOf(win).checked = new Set([R.Ahlbrun.id, R.Clarnet.id]);
         wv._wvPeopleTabRender(win);
         key("2");
-        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Clanet.id).includes("Göttingen") && tagsOf(R.Ahlers.id).includes("Göttingen") ? true : null), 4000, 30), "on for both");
+        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Clarnet.id).includes("Göttingen") && tagsOf(R.Ahlbrun.id).includes("Göttingen") ? true : null), 4000, 30), "on for both");
         key("2");
-        assert.isOk(await wvT.waitFor(() => (!tagsOf(R.Clanet.id).includes("Göttingen") && !tagsOf(R.Ahlers.id).includes("Göttingen") ? true : null), 4000, 30), "every one had it: off for both");
+        assert.isOk(await wvT.waitFor(() => (!tagsOf(R.Clarnet.id).includes("Göttingen") && !tagsOf(R.Ahlbrun.id).includes("Göttingen") ? true : null), 4000, 30), "every one had it: off for both");
         key("9");
         await new Promise((res) => win.setTimeout(res, 200));
-        assert.deepEqual(tagsOf(R.Clanet.id), [], "no ninth colour: nothing");
+        assert.deepEqual(tagsOf(R.Clarnet.id), [], "no ninth colour: nothing");
         wv._wvPeopleViewOf(win).checked = new Set();
         wv._wvPeopleTabRender(win);
     });
 
     it("bulk: the checked researchers tagged and untagged from the bar", async function () {
         const v = wv._wvPeopleViewOf(win);
-        v.checked = new Set([R.Bourouiba.id, R.Clanet.id]);
+        v.checked = new Set([R.Bourouval.id, R.Clarnet.id]);
         wv._wvPeopleTabRender(win);
         const btn = await wvT.waitFor(() => q(".wv-pp-selbar [data-wv-pp-bulk='tag']"), 4000, 30);
         assert.isOk(btn, "Tag in the bar");
@@ -162,17 +165,18 @@ describe("Weavero — Researchers: tags", function () {
         assert.notStrictEqual(item.getAttribute("checked"), "true", "not every one has it");
         item.doCommand();
         try { pop.hidePopup(); } catch (e) {}
-        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Clanet.id).includes("convection") ? true : null), 4000, 30), "on for both");
+        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Clarnet.id).includes("convection") ? true : null), 4000, 30), "on for both");
         await wv._wvPeopleBulkTagAdd(win, "DROPS");
-        assert.deepEqual([tagsOf(R.Bourouiba.id).includes("DROPS"), tagsOf(R.Clanet.id).includes("DROPS")], [true, true], "a new tag on both");
+        assert.deepEqual([tagsOf(R.Bourouval.id).includes("DROPS"), tagsOf(R.Clarnet.id).includes("DROPS")], [true, true], "a new tag on both");
         await wv._wvPeopleBulkTagAdd(win, "drops");
-        assert.deepEqual(tagsOf(R.Clanet.id).filter((t) => t.toLowerCase() === "drops"), ["DROPS"], "one spelling");
+        assert.deepEqual(tagsOf(R.Clarnet.id).filter((t) => t.toLowerCase() === "drops"), ["DROPS"], "one spelling");
         v.checked = new Set();
         wv._wvPeopleTabRender(win);
     });
 
     it("the page: the tags as chips; in the edit mode, added with suggestions -- the items' tags too, their spelling -- and removed", async function () {
-        wv._wvPeopleTableOpen(win, R.Clanet.id, true);
+        win.focus(); // a real key needs the active window (tabs-menu-funnel-focus.spec.js)
+        wv._wvPeopleTableOpen(win, R.Clarnet.id, true);
         const inp = await wvT.waitFor(() => q("[data-wv-pp-sec='tags'] [data-wv-pp-focus='tagadd']"), 4000, 30);
         assert.isOk(inp, "the edit mode's tag field");
         await wv._wvPeopleItemTags();
@@ -182,17 +186,22 @@ describe("Weavero — Researchers: tags", function () {
         const opt = await wvT.waitFor(() => q("[data-wv-pp-sec='tags'] [data-wv-pp-tagsugg='Turbulence-ItemTag']"), 4000, 30);
         assert.isOk(opt, "an item tag suggested");
         assert.strictEqual(opt.getAttribute("data-from"), "items");
+        // A screen reader reads the option the arrows are on (study r3-keyboard, finding 12).
+        assert.isFalse(inp.hasAttribute("aria-activedescendant"), "none yet");
+        wvT.realKey(win, "ArrowDown");
+        assert.strictEqual(inp.getAttribute("aria-activedescendant"), q("[data-wv-pp-tagsugg][aria-selected='true']").id);
+        assert.isOk(doc.getElementById(inp.getAttribute("aria-controls")).contains(doc.getElementById(inp.getAttribute("aria-activedescendant"))), "in the list it controls");
         inp.value = "TURBULENCE-itemtag";
         inp.dispatchEvent(new win.Event("input", { bubbles: true }));
         inp.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Clanet.id).includes("Turbulence-ItemTag") ? true : null), 4000, 30), "the item tag's spelling: " + tagsOf(R.Clanet.id));
+        assert.isOk(await wvT.waitFor(() => (tagsOf(R.Clarnet.id).includes("Turbulence-ItemTag") ? true : null), 4000, 30), "the item tag's spelling: " + tagsOf(R.Clarnet.id));
         const x = await wvT.waitFor(() => q("[data-wv-pp-sec='tags'] .wv-pp-tagchip[data-wv-pp-tag='DROPS'] [data-wv-pp-tagdel]"), 4000, 30);
         x.click();
-        assert.isOk(await wvT.waitFor(() => (!tagsOf(R.Clanet.id).includes("DROPS") ? true : null), 4000, 30), "removed");
+        assert.isOk(await wvT.waitFor(() => (!tagsOf(R.Clarnet.id).includes("DROPS") ? true : null), 4000, 30), "removed");
         wv._wvPeoplePageEdit(win, false);
         assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-sec='tags'] .wv-pp-tagchip[data-wv-pp-tag='Turbulence-ItemTag']") && !q("[data-wv-pp-sec='tags'] [data-wv-pp-focus='tagadd']") ? true : null), 4000, 30), "the view mode: chips, no field");
         q("[data-wv-pp-act='back']").click();
-        assert.isOk(await wvT.waitFor(() => (rowOf(R.Clanet.id) ? true : null), 4000, 30));
+        assert.isOk(await wvT.waitFor(() => (rowOf(R.Clarnet.id) ? true : null), 4000, 30));
     });
 
     it("the Tags column: hidden by default, in the column menu, the tags when shown", async function () {
@@ -204,17 +213,17 @@ describe("Weavero — Researchers: tags", function () {
         mi.doCommand();
         try { (pop && pop.hidePopup) ? pop.hidePopup() : mi.parentNode.hidePopup(); } catch (e) {}
         assert.isOk(await wvT.waitFor(() => (head().includes(true) ? true : null), 4000, 30), "shown");
-        assert.include(rowOf(R.Ahlers.id).querySelector("[data-wv-pp-col='tags']").textContent, "convection");
+        assert.include(rowOf(R.Ahlbrun.id).querySelector("[data-wv-pp-col='tags']").textContent, "convection");
         wv._wvPeopleColToggle(win, "tags");
     });
 
     it("kept in people.json: the tags and the colours read back", async function () {
         const raw = JSON.parse(await IOUtils.readUTF8(storePath()));
         assert.deepEqual(raw.tagColors.map((c) => c.name), ["convection", "Göttingen"]);
-        assert.include(raw.people.find((p) => p.id === R.Ahlers.id).tags, "convection");
+        assert.include(raw.people.find((p) => p.id === R.Ahlbrun.id).tags, "convection");
         wv._wvPeopleDB = null;
         await wv._wvPeopleLoad();
-        assert.include(wv._wvPeopleGetRec(R.Clanet.id).tags, "Turbulence-ItemTag");
+        assert.include(wv._wvPeopleGetRec(R.Clarnet.id).tags, "Turbulence-ItemTag");
         assert.deepEqual(wv._wvPeopleTagColors().map((c) => [c.name, c.color]), [["convection", "#ff6666"], ["Göttingen", "#2ea8e5"]]);
     });
 
@@ -268,20 +277,20 @@ describe("Weavero — Researchers: tags", function () {
         const v0 = wv._wvPeopleViewOf(win);
         v0.sel = null; v0.view = "table"; v0.filter = "all"; v0.fix = null; v0.q = ""; v0.tagSel = []; v0.tagQ = "";
         wv._wvPeopleTabRender(win);
-        assert.isOk(await wvT.waitFor(() => (rowOf(T.id) && rowOf(R.Ahlers.id) ? true : null), 8000, 40), "the table");
+        assert.isOk(await wvT.waitFor(() => (rowOf(T.id) && rowOf(R.Ahlbrun.id) ? true : null), 8000, 40), "the table");
         // A tagged researcher: Zotero's section, its header "N Tags" in Zotero's words, one row per tag.
-        await show(R.Ahlers.id);
+        await show(R.Ahlbrun.id);
         assert.isOk(sec(), "the Tags section");
         assert.isOk(cs(), "Zotero's own collapsible-section, not a lookalike");
         assert.strictEqual(cs().getAttribute("data-pane"), "tags", "the Tags section's pane id: Zotero's icon and words for it");
-        const nA = tagsOf(R.Ahlers.id).length;
+        const nA = tagsOf(R.Ahlbrun.id).length;
         assert.isAbove(nA, 0);
         assert.isOk(await wvT.waitFor(() => (head() && head().querySelector(".title").textContent === zLabel(nA) ? true : null), 4000, 30),
             "the header reads Zotero's section-tags for " + nA + ": " + (head() && head().querySelector(".title").textContent));
         assert.isFalse(cs().hasAttribute("empty"));
         assert.isTrue(cs().open, "open by default");
         assert.include(css(head().querySelector(".title"), "::before").backgroundImage, "itempane/16/tags.svg", "Zotero's Tags icon before the title");
-        assert.sameMembers(chipNames(), tagsOf(R.Ahlers.id), "a tagged researcher's tags show in the pane, a row each");
+        assert.sameMembers(chipNames(), tagsOf(R.Ahlbrun.id), "a tagged researcher's tags show in the pane, a row each");
         // The rows: tags-box's grid (12-px icon, the name, a 20-px button; 4-px gaps), 16 px in.
         const conv = rowOfTag("convection");
         assert.isTrue(conv.classList.contains("colored"), "the coloured one marked");
@@ -362,7 +371,7 @@ describe("Weavero — Researchers: tags", function () {
         assert.isOk(await wvT.waitFor(() => (css(sec().querySelector(".wv-pp-tagsbody")).visibility === "hidden" ? true : null), 4000, 30), "its rows hidden (Zotero's rule, after its 0.2-s fold)");
         wv._wvPeoplePaneFill(win);
         assert.isFalse(cs().hasAttribute("open"), "still collapsed after the pane is drawn again");
-        await show(R.Bourouiba.id);
+        await show(R.Bourouval.id);
         assert.isFalse(cs().hasAttribute("open"), "collapsed for the next researcher too");
         head().click();
         assert.isOk(await wvT.waitFor(() => (cs() && cs().open ? true : null), 4000, 30), "open again");
@@ -489,7 +498,7 @@ describe("Weavero — Researchers: tags", function () {
         typeOnly("blurtag");
         await blurField(plus());
         assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("blurtag") && sec() && !field() ? true : null), 4000, 30), "the tag typed added on blur, the row put away: " + tagsOf(T.id));
-        assert.isOk(await wvT.waitFor(() => (win.document.activeElement === plus() ? true : null), 4000, 30), "the focus back on \"+\"");
+        assert.isOk(await wvT.waitFor(() => (win.document.activeElement === plus() ? true : null), 4000, 30), "the focus back on \"+\": " + (win.document.activeElement && (win.document.activeElement.localName + "#" + win.document.activeElement.id + "." + win.document.activeElement.className)));
         assert.isOk(rowOfTag("blurtag"), "its row in the pane");
         // An empty field the focus leaves goes away.
         plus().doCommand();
@@ -512,9 +521,40 @@ describe("Weavero — Researchers: tags", function () {
         plus().doCommand();
         assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
         typeOnly("switchtag");
-        await show(R.Clanet.id);
+        await show(R.Clarnet.id);
         assert.isNull(field(), "not open for another researcher");
         assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("switchtag") ? true : null), 4000, 30), "the tag typed added to the researcher it was typed for: " + tagsOf(T.id));
-        assert.notInclude(tagsOf(R.Clanet.id), "switchtag", "not to the one shown now");
+        assert.notInclude(tagsOf(R.Clarnet.id), "switchtag", "not to the one shown now");
+        // A tag added on blur ends with its people.json write, late on a loaded disk (dev81g, Zotero 10, 2026-12-22:
+        // "the focus on the researchers' list: toolbarbutton#" -- the end of the "blurtag" add above took the focus
+        // back to "+"; a write held 1.5 s did it every time). Its end leaves what the user did meanwhile alone: a
+        // field opened again keeps its text and the focus.
+        await show(T.id);
+        const ownSave = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleSave");
+        const realSave = wv._wvPeopleSave;
+        // fixed-wait: the people.json write held 1.5 s on purpose, the late end under test
+        wv._wvPeopleSave = async function (...args) { const r = await realSave.apply(this, args); await wvT.sleep(1500); return r; };
+        try {
+            plus().doCommand();
+            assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+            field().focus();
+            typeOnly("latetag");
+            await blurField(plus());
+            assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("latetag") && sec() && !field() ? true : null), 4000, 30), "fixture: added on blur, its write still under way");
+            plus().doCommand();
+            assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30), "the field opened again");
+            field().focus();
+            typeOnly("next");
+            await wvT.sleep(2000); // fixed-wait: the held write (1.5 s) has ended, and its end has run
+            assert.isOk(field(), "the field opened since is still open");
+            assert.strictEqual(field().value, "next", "its text kept");
+            assert.strictEqual(win.document.activeElement, field(), "the focus still in it");
+        }
+        finally {
+            if (ownSave) wv._wvPeopleSave = realSave; else delete wv._wvPeopleSave;
+        }
+        key("Escape");
+        assert.isOk(await wvT.waitFor(() => (sec() && !field() ? true : null), 4000, 30), "put away");
+        assert.notInclude(tagsOf(T.id), "next", "nothing added by Escape");
     });
 });

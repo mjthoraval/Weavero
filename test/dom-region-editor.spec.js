@@ -92,7 +92,7 @@ describe("Weavero — DOM-view region editor", () => {
             let got = null;
             wv._wvDomRegionEditorOpen(reader, d, range, {
                 editorId: "spec-enter", noteWord: "title",
-                onCommit: (r, text, withText) => { got = { withText }; },
+                onCommit: (_r, _text, withText) => { got = { withText }; },
             });
             // The fixture document has no window (createHTMLDocument), so
             // borrow the main window's KeyboardEvent constructor.

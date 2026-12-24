@@ -28,6 +28,7 @@ import { wvAccelAny } from "../lib/keys";
 import { wvMainWins, wvViewEl } from "../lib/windows";
 import { WvPpRecord, wvPpFold, wvPpNameAs, wvPpNameForms, wvPpShown, wvPpSplitName } from "../lib/people-record";
 import { WvPpLibIndex, wvPpEm, wvPpLibCreatorsOf, wvPpLibStatOf } from "../lib/people-list";
+import { wvHanInitials } from "../lib/people-han";
 import { WvPsPerson, wvPsMatch, wvPsQueryWords, WV_PS_MIN } from "../lib/people-strip";
 import { WvAftSource } from "../lib/people-aft";
 
@@ -83,6 +84,8 @@ const stateOf = (win: any): WvPsState => {
 };
 const live = () => wvLivePlugin();
 const initialsOf = (last: string, first: string): string => {
+    const han = wvHanInitials(last);
+    if (han) return han;
     const f = wvPpFold(first).split(" ").filter(Boolean)[0] || "";
     const l = wvPpFold(last).split(" ").filter(Boolean).pop() || "";
     return ((f ? f[0] : "") + (l ? l[0] : "")).toUpperCase() || "?";
@@ -191,16 +194,18 @@ class _PeopleStripMixin {
         await this._wvPeopleLoad();
         const src: WvAftSource | null = await this._wvAftLoad();
         // The library index read again when items changed since (people.ts
-        // rebuilds it on its own only while a People tab is open).
-        const ix: WvPpLibIndex | null = P._wvPpLibIx && !P._wvPpLibStale ? P._wvPpLibIx.ix : await this._wvPeopleLibIndexBuild();
+        // rebuilds it on its own only while a People tab is on screen); the
+        // Researchers list's counts, which nothing here shows, not waited for.
+        const ix: WvPpLibIndex | null = await this._wvPpLibIndexSoon();
         if (P._wvDestroyed || win.closed || seq !== st.seq) return;
         // Another search arrived meanwhile: its own update draws it.
         if (wvPsQueryWords(this._wvPsQuery(win)).join(" ") !== fq) return;
         const { people, recs, pidOf } = this._wvPsPeople(src);
         const hits = wvPsMatch(words, people, MAX_SHOWN);
         if (!hits.length) { this._wvPsRemove(win); st.q = fq; st.hits = []; return; }
-        let libID: number | null = null;
-        try { libID = win.ZoteroPane.getSelectedLibraryID(); } catch (e) {}
+        // Never ZoteroPane.getSelectedLibraryID(): on Zotero 10 and 11 it throws with several collections selected, and
+        // every library's items then counted as "here" (2026-12-22; guard people-strip.spec.js).
+        const libID: number | null = P._wvSelectedLibraryID(win);
         const shown = this._wvPsShownIDs(win);
         const order = this._wvPeopleNameOrder("list");
         const rows = hits.map((h, i) => {

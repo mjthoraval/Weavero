@@ -523,6 +523,7 @@ describe("Weavero — shared helpers (src/lib)", () => {
         assert.include(light, "--wv-link-zotero: " + P.zotero.light + ";");
         assert.include(light, "--wv-link-app: " + P.app.light + ";");
         assert.include(dark, "--wv-link-http: " + P.http.dark + ";");
+        assert.strictEqual(lib.wvLinkVarsByScheme(), ":root { " + light + " } @media (prefers-color-scheme: dark) { :root { " + dark + " } }");
         assert.strictEqual(lib.wvLinkColor("zotero", true), P.zotero.dark);
         assert.strictEqual(lib.wvLinkColor("app", false), P.app.light);
         const rules = lib.wvLinkClassRules(".wv-x");

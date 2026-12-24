@@ -176,7 +176,7 @@ describe("Weavero — a modified click on a PDF link over a citation: the entry,
     });
 
     it("the click handler resolves its target through _wvLinkClickTarget", function () {
-        assert.match(wvT.src("_wvWireReaderLinkClicks"), /_wvLinkClickTarget\(sourceView, overlay\)/);
+        assert.match(wvT.src("_wvWireReaderLinkClicks"), /_wvLinkClickTarget\(sourceView\d*, overlay\d*(?:, reader\d*)?\)/);
     });
 
     it("\"[13]\": the PDF's link to a point above entry 13 lands on entry 13", function () {

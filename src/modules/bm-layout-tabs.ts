@@ -54,7 +54,7 @@ export const bmLayoutTabs: WvBmLayout = {
         p._wvBmpSetMode(ctx.win, ctx.colPane, tab === "bookmarks" ? "only" : tab === "feeds" ? "feeds" : "coll");
         p._wvLtkApply(ctx.win, ctx.colPane);
     },
-    unmount(p, win, colPane) {
+    unmount(p, _win, colPane) {
         // The column's strip, tool boxes, line break, New Feed button and keyboard listener
         // (left-tabs.ts; idempotent). The sheet goes with the last strip (bm-layouts.ts).
         p._wvLtkUnmount(colPane);

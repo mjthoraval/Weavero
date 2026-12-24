@@ -212,7 +212,7 @@ describe("Weavero — the opt-in beta channel", function () {
         wv._wvPromptOverride = {
             BUTTON_POS_0: P.BUTTON_POS_0, BUTTON_POS_1: P.BUTTON_POS_1, BUTTON_TITLE_IS_STRING: P.BUTTON_TITLE_IS_STRING,
             BUTTON_TITLE_CANCEL: P.BUTTON_TITLE_CANCEL,
-            confirmEx(w, title, body, flags, b0) { seen = { title, body, b0 }; return 1; },
+            confirmEx(_w, title, body, _flags, b0) { seen = { title, body, b0 }; return 1; },
         };
         try { assert.isFalse(wv._wvUpdAsk(null), "Cancel = no"); }
         finally { delete wv._wvPromptOverride; }
@@ -221,6 +221,8 @@ describe("Weavero — the opt-in beta channel", function () {
         assert.match(seen.body, /change/i);
         assert.match(seen.body, /feedback/i);
         assert.match(seen.body, /GitHub/);
+        // Back to an older version: the box first, or that version installs the beta again (upgrev141c).
+        assert.match(seen.body, /older version, uncheck it first, turn off automatic updates .*, then install/);
         assert.equal(seen.b0, "Get Betas");
     });
 
@@ -286,6 +288,59 @@ describe("Weavero — the opt-in beta channel", function () {
         assert.isFalse(wv._wvUpdAutoUpdate(null), "no add-on: offer");
     });
 
+    // rev-settings finding 2 (2026-12-23): the line stayed "Installing Weavero X..." for good, the button gone, no
+    // word of the failure. The installs are the AddonManager's own, on files that are not there.
+    it("Settings: an install that fails says so and gives the Install button back (a missing file, no connection, an automatic one)", async function () {
+        const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
+        assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
+        const plain = (t) => String(t || "").replace(/[\u2068\u2069]/g, "");
+        const said = (version) => plain(lib.wvStr("weavero-pref-updates-install-failed", { version }, null));
+        const noFile = Services.io.newFileURI(Zotero.File.pathToFile(PathUtils.join(dir, "not-there.xpi"))).spec;
+        const offer = (version, url) => { wv._wvUpdChoice = { action: "offer", reason: "release", entry: { ...entry(version), update_link: url } }; };
+        stub("_wvUpdInstalled", () => "1.3.0");
+        stub("_wvUpdCheck", async () => wv._wvUpdStatus());
+        offer("1.4.0", noFile);
+        await withPrefs({ "updates.beta": false }, async () => {
+            const pw = Zotero.Utilities.Internal.openPreferences("general");
+            try {
+                const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find((k) => /weavero@mjthoraval/.test(k));
+                assert.ok(await wvT.waitFor(() => !!paneID(), 10000, 50), "Weavero's pane registered");
+                await pw.Zotero_Preferences.navigateToPane(paneID());
+                const doc = pw.document;
+                assert.ok(await wvT.waitFor(() => { const b = doc.getElementById("wv-upd-block"); return b && b.getAttribute("data-wv-bound") === "true"; }, 15000, 50), "bound");
+                const status = doc.getElementById("wv-upd-status"), install = doc.getElementById("wv-upd-install"), check = doc.getElementById("wv-upd-check");
+                const hidden = () => install.classList.contains("wv-upd-hide");
+                const failed = async (version, what) => {
+                    assert.ok(await wvT.waitFor(() => plain(status.textContent) === said(version), 20000, 50), what + ": the line says it (" + status.textContent + ")");
+                    assert.isFalse(hidden(), what + ": the button is back");
+                };
+                assert.isFalse(hidden(), "fixture: Install offered");
+                install.click();
+                const atOnce = [hidden(), plain(status.textContent)];
+                await failed("1.4.0", "a missing file");
+                assert.deepEqual(atOnce, [true, plain(lib.wvStr("weavero-pref-updates-installing", { version: "1.4.0" }, null))], "said from the click on, no button meanwhile");
+                // Again, now from the network: the download fails after it started.
+                offer("1.4.1", "http://127.0.0.1:9/weavero.xpi");
+                check.click();
+                assert.ok(await wvT.waitFor(() => plain(status.textContent).includes("1.4.1"), 5000, 50), "the next version offered");
+                assert.notStrictEqual(plain(status.textContent), said("1.4.1"), "another version: the failure of the last one is not its own");
+                install.click();
+                await failed("1.4.1", "no connection");
+                // An automatic one (Check Now that installs by itself): the same.
+                offer("1.4.2", noFile);
+                wv._wvUpdChoice.action = "install";
+                stub("_wvUpdCheck", async () => { await wv._wvUpdInstall(wv._wvUpdChoice.entry); return wv._wvUpdStatus(); });
+                check.click();
+                await failed("1.4.2", "an automatic install");
+            }
+            finally {
+                pw.close();
+                await wvT.waitFor(() => !prefsOpen(), 8000, 50);
+                wv._wvUpdInstallFailed = null;
+            }
+        });
+    });
+
     it("Settings -> Weavero -> Updates: the box (asks, not natively bound), Check Now, the status line, the feedback link", async function () {
         const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
         assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
@@ -305,7 +360,9 @@ describe("Weavero — the opt-in beta channel", function () {
                 assert.ok(block, "the Updates block");
                 assert.ok(await wvT.waitFor(() => block.getAttribute("data-wv-bound") === "true", 15000, 50), "bound");
                 assert.ok(doc.getElementById("wv-sec-updates"), "its section");
-                assert.ok(doc.querySelector('.wv-nav-tab[data-target="wv-sec-updates"]'), "its tab in the section bar");
+                // The G5 Settings (2026-12-09): no section bar; Updates opens the Weavero part, after the five groups.
+                assert.isNull(doc.querySelector(".wv-nav"), "no section bar");
+                assert.ok(doc.getElementById("wv-g5-tabswin").compareDocumentPosition(doc.getElementById("wv-sec-updates")) & 4, "after the groups");
                 const box = /** @type {HTMLElement & { checked?: boolean }} */ (doc.getElementById("wv-upd-beta"));
                 assert.notOk(box.hasAttribute("preference"), "not natively bound: ticking asks first");
                 assert.isFalse(!!box.checked);

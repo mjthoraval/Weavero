@@ -323,28 +323,30 @@ describe("Weavero — the left pane's row 1 (layout D): Hide / Show Bookmarks To
         await settle(() => layoutShown() === "button" && row1Shown(), "fixture: row 1 back in the first window");
     });
 
-    // TAKEN OVERNIGHT on MJT's word of 22:1x (2026-12-07), to review: "Show Bookmarks Toolbar" became row 1's
-    // "Bookmarks Toolbar" check entry, unchecked here (test/bm-button.spec.js: checked with row 1 shown).
-    it("the ▾ dropdown: the Bookmarks Toolbar check entry first, unchecked, the Bookmarks Toolbar folder in its list; a click brings row 1 back with its pins", async () => {
+    // MJT 2026-12-10 17:36, "You are duplicating the menu options": the ▾ dropdown carries the bookmarks only;
+    // "Bookmarks Toolbar" is in one menu, row 1's, which the Bookmarks button's right-click opens here too, as on
+    // row 1 (bm-layouts.ts bmTbHiddenContext; test/bm-button.spec.js: checked with row 1 shown).
+    it("the ▾ dropdown has no Bookmarks Toolbar entry, the Bookmarks Toolbar folder in its list; the button's right-click opens row 1's menu, Bookmarks Toolbar unchecked; its command brings row 1 back with its pins", async () => {
         Zotero.Prefs.set(SHOWN, false);
         await settle(() => isV125() && shown(tbButton()), "fixture: the toolbar hidden");
         wv._openBookmarksPopup(tbButton());
-        let entry = null;
         try {
             const inner = doc.getElementById("wv-bookmarks-inner");
             assert.ok(inner, "the dropdown");
-            await settle(() => (entry = inner.querySelector("#wv-bm-popup-bm-toolbar")), "the Bookmarks Toolbar check entry in the dropdown");
-            assert.strictEqual(inner.firstElementChild, entry, "first in the dropdown");
-            assert.equal(entry.textContent, lib.wvStr("weavero-bm-popup-bookmarks-toolbar"), "row 1's menu's words");
-            assert.equal(entry.getAttribute("role"), "menuitemcheckbox");
-            assert.equal(entry.getAttribute("aria-checked"), "false", "unchecked: row 1 hidden");
-            const tick = entry.querySelector(":scope > .wv-bm-popup-ico.wv-bm-popup-check");
-            assert.ok(tick, "its icon box, in line with the other entries");
-            assert.equal(win.getComputedStyle(tick).backgroundImage, "none", "no check mark");
+            await settle(() => inner.querySelector(".wv-bm-scroll"), "the dropdown drawn");
+            assert.isNull(inner.querySelector("#wv-bm-popup-bm-toolbar"), "no Bookmarks Toolbar entry in the dropdown");
             assert.include(inner.textContent, lib.wvStr("weavero-bm-toolbar-folder"), "the Bookmarks Toolbar folder in the list");
-            entry.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
         }
         finally { try { wv._bmHidePopup(win); } catch (e) {} }
+        tbButton().dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 10, screenY: 10 }));
+        let m = null;
+        await settle(() => (m = doc.getElementById("wv-lt-menu")) && m.state === "open" && m, "row 1's menu from the button's right-click");
+        try {
+            const mi = m.querySelector("#wv-lt-mi-bm-toolbar");
+            assert.ok(mi && !lib.wvBoolAttrOn(mi, "checked"), "Bookmarks Toolbar, unchecked");
+            mi.doCommand();
+        }
+        finally { try { if (m.state === "open") m.hidePopup(); } catch (e) {} }
         await settle(() => Zotero.Prefs.get(SHOWN) === true, "the setting back on");
         await settle(() => layoutShown() === "button" && row1Shown(), "row 1 back (" + layoutShown() + ")");
         await settle(() => lbar().querySelectorAll(".wv-lt-pins > .wv-lt-pin").length >= 1, "its pins drawn again");
@@ -372,8 +374,14 @@ describe("Weavero — the left pane's row 1 (layout D): Hide / Show Bookmarks To
         const html = await (await fetch(rootURI + "prefs.html")).text();
         const m = html.match(/<vbox class="wv-block"([^>]*)>\s*<checkbox data-l10n-id="weavero-pref-bm-toolbar-shown"[^>]*preference="extensions\.zotero\.weavero\.bmToolbar\.shown"/);
         assert.ok(m, "a checkbox bound to weavero.bmToolbar.shown, first in its own block");
-        assert.include(m[1], 'data-gated-by="enableVisualExtras enableLibraryBookmarks enableBookmarks"', "gated as the layout's block");
-        assert.include(m[1], 'data-wv-in="extras x-collections"', "in the collections part of Extras");
+        // The layout's own block (its menulist), read from the same page: the G5 Settings
+        // (2026-12-09) moved both under Library > Bookmarks, gated by the layouts' switch.
+        const lay = html.match(/<vbox class="wv-block"([^>]*)>\s*<html:p class="wv-desc" data-l10n-id="weavero-pref-bm-layout"\/>/);
+        assert.ok(lay, "the layout's block");
+        const attr = (s, a) => { const r = new RegExp(a + '="([^"]*)"').exec(s); return r ? r[1].split(/\s+/).sort().join(" ") : ""; };
+        assert.equal(attr(m[1], "data-gated-by"), attr(lay[1], "data-gated-by"), "gated as the layout's block");
+        assert.include(attr(m[1], "data-gated-by"), "bookmarksLayouts", "under the layouts' own switch");
+        assert.equal(attr(m[1], "data-wv-in"), attr(lay[1], "data-wv-in"), "in the layout's part of Settings");
     });
 
     it("one setting for every window: turned off from Settings, row 1 goes; on again, it comes back", async () => {

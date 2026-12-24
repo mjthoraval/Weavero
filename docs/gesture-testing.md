@@ -144,8 +144,8 @@ active), then:
       heading **PAGE NUMBERS** with rows **✓ Show (default)** and **Hide**. No
       History section there. (Left-click and double-click keep their
       native meanings: switch tab, expand/collapse all.)
-- [ ] **Outline shortcuts (#51)**: *Settings → Weavero → Extras → Reader
-      outline → Keyboard shortcuts*: all four boxes read **None**. Click
+- [ ] **Outline shortcuts (#51)**: *Settings → Weavero → Reading → Reader
+      Keys and Undo → Keyboard Shortcuts for Adding Entries*: all four boxes read **None**. Click
       *Add selected text*, press **H** → refused, "already used by the
       reader's Hand tool"; press **Ctrl+Z** → refused (Undo); press **T** →
       "Saved.", the box shows **T**. In a PDF, select text and press T → an
@@ -470,7 +470,7 @@ tab. Weavero shows the reader's panes there instead.
       "Hide title bar" on, the same through the hamburger's View cascade.
 - [ ] **Keyboard**: Alt+V, L (Layout), then the first letter of an item
       -- the reader's items answer to letter navigation like Zotero's.
-- [ ] **Settings → Extras → untick "View → Layout follows the tab"** →
+- [ ] **Settings → Weavero → Tabs and Windows → Tab Bar → untick "View → Layout follows the tab"** →
       reader tab shows Zotero's three again; the reader window's Layout
       submenu is gone; tick → back.
 
@@ -741,7 +741,7 @@ Real right-click menus; the spec builds them without opening.
       onto the right pane's free area is hidden too.
 - [ ] **Pinned parents in the manager** (2026-10-21): with *Keep parent
       collections pinned at the top while scrolling* on (Preferences →
-      Weavero → Extras → Collections Pane), expand a deep branch and scroll
+      Weavero → Library → Collections Tree), expand a deep branch and scroll
       either tree of the manager → the parents of the rows at the top stay
       pinned above them, outermost first, as in the collections pane (same
       level cap). Click a pinned row → its own row comes back under the
@@ -824,7 +824,7 @@ default, sessions), then by hand -- what synthetic events cannot show:
 - [ ] **Bookmarks pane** chip: a click = the pane's *Bookmarks only* (the
       pane's own ⇕ button follows, and the reverse); Alt+click hides the
       pane in this window only.
-- [ ] **Use as Default**: open Settings → Extras → Collections: the *Shown
+- [ ] **Use as Default**: open Settings → Weavero → Library → Filters: the *Shown
       by default* boxes and the libraries line match; a new window (Ctrl+N)
       starts from it. Untick a box in Settings: every window that follows
       the default follows it; a window with its own filter keeps it.
@@ -1049,7 +1049,7 @@ and the item pane's own render are checked by hand (2026-10-27).
       is its notes' and annotations' references together; expand the row →
       the paper's cell goes blank and the note row carries its own; click a
       number → the popup lists the rows, a broken one greyed, under the
-      Links glyph. Enable / disable the column in Settings → Extras.
+      Links glyph. Enable / disable the column in Settings → Weavero → Library → Columns.
 - [ ] The hover card (Backlinks and Links) is opaque on the dark theme: the
       rows under it do not show through (2026-10-27).
 - [ ] A paper with several files (PDF + EPUB…): its annotations' group heads
@@ -1125,7 +1125,7 @@ stand in. On macOS, by hand:
 - [ ] Each of the four does what its name says: the picker opens as a
       dialog; a new main window comes up clean; the Advanced Search window
       opens on the current collection with the search already open.
-- [ ] *Settings → Weavero → Tabs and Windows*: untick *Open new main
+- [ ] *Settings → Weavero → Tabs and Windows → Multiple Main Windows*: untick *Open new main
       windows* → *New Main Window* and the Edit entry are gone on the next
       open of the menu, the other two stay, ⌘N / Ctrl+N does nothing, the
       hamburger (Windows/Linux) drops its *New Main Window*, the item menu

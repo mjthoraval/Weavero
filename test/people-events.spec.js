@@ -1,7 +1,7 @@
 /* global describe, it, before, after, assert, Zotero, wvT, PathUtils, IOUtils */
 
 // Researchers: dated events (MJT 2026-11-25: "add information for researchers on
-// some dated events, such as giving a seminar in LadHyX, with the link to the
+// some dated events, such as giving a seminar in MarFlo, with the link to the
 // seminar announcement"; approved as proposed). Contracts:
 //  - an Events card on the researcher's page, "Add an event" in its title;
 //  - an event = a date (day, month or year), what, where, a link, a note;
@@ -71,7 +71,7 @@ describe("Weavero — Researchers: dated events", function () {
         wv._wvPeopleDB = null;
         await wv._wvPeopleLoad();
         wv._launchURL = (u) => { launched.push(String(u)); };
-        rec = await wv._wvPeopleCreate("Thoroddsen", "Sigurdur");
+        rec = await wv._wvPeopleCreate("Thorvelsen", "Sigmar");
         // Add an event and the rows' buttons are the edit mode's (MJT 2026-11-26).
         wv._wvPeopleTabOpen(win, { personID: rec.id, edit: true });
         assert.isOk(await wvT.waitFor(() => sec(), 8000), "the Events card");
@@ -111,23 +111,23 @@ describe("Weavero — Researchers: dated events", function () {
         click(q("[data-wv-pp-evact='save']"));
         await settle();
         assert.isOk(q(".wv-pp-everr"), "not a web address");
-        type("where", "LadHyX");
-        type("link", "www.ladhyx.polytechnique.fr/seminar/2026-11-25");
+        type("where", "MarFlo");
+        type("link", "www.marflo.example/seminar/2026-11-25");
         type("note", "Drop impact on thin films");
         click(q("[data-wv-pp-evact='save']"));
         await wvT.waitFor(() => (rows().length === 1 ? true : null), 4000, 30);
         const ev = await stored();
         assert.lengthOf(ev, 1);
-        assert.include(ev[0], { date: "2026-11-25", what: "Seminar", where: "LadHyX", link: "https://www.ladhyx.polytechnique.fr/seminar/2026-11-25", note: "Drop impact on thin films" });
+        assert.include(ev[0], { date: "2026-11-25", what: "Seminar", where: "MarFlo", link: "https://www.marflo.example/seminar/2026-11-25", note: "Drop impact on thin films" });
         assert.match(ev[0].id, /^e/);
     });
 
     it("the link opens on a click, its address in the tooltip", function () {
         const a = q("[data-wv-pp-sec='events'] .wv-pp-evlink");
-        assert.strictEqual(a.getAttribute("title"), "https://www.ladhyx.polytechnique.fr/seminar/2026-11-25");
+        assert.strictEqual(a.getAttribute("title").split("\n")[0], "https://www.marflo.example/seminar/2026-11-25", "then who gave it (srctip140)");
         launched.length = 0;
         a.click();
-        assert.deepEqual(launched, ["https://www.ladhyx.polytechnique.fr/seminar/2026-11-25"]);
+        assert.deepEqual(launched, ["https://www.marflo.example/seminar/2026-11-25"]);
     });
 
     it("newest first; a month or a year after the days in it", async function () {
@@ -147,7 +147,7 @@ describe("Weavero — Researchers: dated events", function () {
         for (const k of ["Visit", "Jury", "Conference talk"]) assert.include(sugg, k);
         assert.lengthOf(sugg.filter((s) => s.toLowerCase() === "seminar"), 1, "once");
         const where = qa("[data-wv-pp-evsugg='where'] button").map((b) => b.textContent);
-        assert.includeMembers(where, ["LadHyX", "KAUST"]);
+        assert.includeMembers(where, ["MarFlo", "KAUST"]);
         qa("[data-wv-pp-evsugg='what'] button").find((b) => b.textContent === "Jury").click();
         assert.strictEqual(q("[data-wv-pp-evfield='what']").value, "Jury");
     });

@@ -35,7 +35,7 @@
 // heading run into its paragraph) -> a point at the block's top-left, where the
 // title search starts.
 
-import { WvOlNode, WvOlBlock, WvOlMeta, wvOlPosFromPageRects, wvOlBlockText, wvOlLead, wvOlLostSpaces, wvOlNorm, wvOlCharBoxes, wvOlItems, wvOlGoodBookmarks, wvOlSpaceGaps, wvOutlineBuild } from "./outline-build";
+import { WvOlNode, WvOlBlock, WvOlMeta, wvOlPosFromPageRects, wvOlBlockText, wvOlLead, wvOlLostSpaces, wvOlNorm, wvOlCharBoxes, wvOlItems, wvOlGoodBookmarks, wvOlSpaceGaps, wvOlGlyphWidths, wvOutlineBuild } from "./outline-build";
 
 export type { WvOlNode };
 export { wvOlPosFromPageRects };
@@ -230,6 +230,9 @@ export async function wvOutlineFromSdt(rd: any, meta?: WvOlMeta): Promise<WvOlSd
             // Rule 21: each space's glyph gap (a space inside a word, OCR's "R esult s").
             const G = s.text.includes(" ") ? wvOlSpaceGaps(b) : null;
             if (G && G.length) s.spaceGaps = G;
+            // Rule 7: each letter's advance (a sub-heading in a smaller font).
+            const W = wvOlGlyphWidths(b);
+            if (W) s.glyphs = W;
         }
         return s;
     });

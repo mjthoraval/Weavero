@@ -5,7 +5,7 @@
 // step does). release.yml publishes with the manifests left alone; once the
 // published XPI has been installed and checked, flip.yml runs this.
 //
-// usage: node ci/flip-manifest.mjs <xpi> <manifest.json of that xpi> <tag> <out dir> [current update-beta.json]
+// usage: node ci/flip-manifest.mjs <xpi> <manifest.json of that xpi> <tag> <out dir> [current update-beta.json] [current update.json]
 // Writes <out>/update-beta.json always and <out>/update.json for a release
 // (a version without "-"), in the scaffold's format (scaffold-src-*.mjs
 // buildUpdateJson): the XPI's sha512, the manifest's Zotero range. A beta
@@ -14,14 +14,17 @@
 // the other half comes from the current file on the `release` tag, so a stable
 // patch flipped during a beta line no longer hides the beta. DROP_BETA=true
 // (flip.yml's `drop_beta`) leaves the betas out, to stop a bad beta line.
+// Both files also keep the last release for an older Zotero (1.3.x for Zotero 9
+// beside 1.4.0, MJT 2026-12-23). NEWER_RELEASE=keep|remove (`newer_release`):
+// needed only for a flip on that older line, see ci/flip-lib.mjs.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { wvFlipManifests } from "./flip-lib.mjs";
 
-const [xpi, manifestPath, tag, out, currentBetaPath] = process.argv.slice(2);
+const [xpi, manifestPath, tag, out, currentBetaPath, currentReleasePath] = process.argv.slice(2);
 if (!xpi || !manifestPath || !tag || !out) {
-    console.error("usage: node ci/flip-manifest.mjs <xpi> <manifest.json> <tag> <out dir> [current update-beta.json]");
+    console.error("usage: node ci/flip-manifest.mjs <xpi> <manifest.json> <tag> <out dir> [current update-beta.json] [current update.json]");
     process.exit(2);
 }
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
@@ -62,23 +65,38 @@ const entry = {
     applications: { zotero: { ...(z.strict_min_version && { strict_min_version: z.strict_min_version }), ...(z.strict_max_version && { strict_max_version: z.strict_max_version }) } },
 };
 const id = z.id || "weavero@mjthoraval";
-// The file on the release tag now; missing or unreadable = none (the first
-// flip, or a tag that never had one): the beta file then holds this entry alone.
-let currentBeta = null;
-if (currentBetaPath && fs.existsSync(currentBetaPath)) {
+// The files on the release tag now; missing or unreadable = none (the first
+// flip, or a tag that never had one). With neither, this entry stands alone.
+const readCurrent = (file, name) => {
+    if (!file || !fs.existsSync(file)) return null;
     try {
-        currentBeta = JSON.parse(fs.readFileSync(currentBetaPath, "utf8"));
+        return JSON.parse(fs.readFileSync(file, "utf8"));
     }
     catch (e) {
-        console.log("current update-beta.json unreadable, starting from none: " + e.message);
+        console.log("current " + name + " unreadable, starting from none: " + e.message);
+        return null;
     }
-}
+};
+const currentBeta = readCurrent(currentBetaPath, "update-beta.json");
+const currentRelease = readCurrent(currentReleasePath, "update.json");
 const dropBeta = /^(1|true|yes)$/i.test((process.env.DROP_BETA || "").trim());
 if (dropBeta && version.includes("-")) {
     console.error("drop_beta removes the betas: run it on a release tag, not on " + tag);
     process.exit(1);
 }
-const files = wvFlipManifests({ id, entry, currentBeta, dropBeta });
+const newer = (process.env.NEWER_RELEASE || "").trim() || undefined;
+if (newer && newer !== "keep" && newer !== "remove") {
+    console.error("newer_release must be keep or remove: " + newer);
+    process.exit(1);
+}
+let files;
+try {
+    files = wvFlipManifests({ id, entry, currentBeta, currentRelease, dropBeta, newer });
+}
+catch (e) {
+    console.error(e.message + " (flip.yml: newer_release). Nothing written.");
+    process.exit(1);
+}
 fs.mkdirSync(out, { recursive: true });
 const write = (name, data) => {
     fs.writeFileSync(path.join(out, name), JSON.stringify(data, null, 2) + "\n");

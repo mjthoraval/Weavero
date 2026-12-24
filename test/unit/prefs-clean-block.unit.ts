@@ -23,7 +23,8 @@ describe("prefs.html -- Remove Built Data is not greyed by the switches (upgrade
         const tag = /<vbox\b[^>]*\bid="wv-sdt-clean-block"[^>]*>/.exec(html);
         expect(tag, "the block").to.not.equal(null);
         expect(tag![0]).to.match(/\bdata-wv-no-grey="true"/);
-        expect(tag![0]).to.match(/\bdata-gated-by="enableLinksAndRelations enableRelations enableReferences"/);
+        // Since the G5 Settings the old section switches are no longer read: only the feature's own.
+        expect(tag![0]).to.match(/\bdata-gated-by="enableReferences"/);
     });
 
     // The reference card's five ticks are the other marked block: no switch turns them off, as

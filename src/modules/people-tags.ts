@@ -33,7 +33,7 @@
 
 import { wvLivePlugin } from "../lib/live";
 import { wvStr, wvL10n } from "../lib/l10n";
-import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
+import { wvHtmlEl, wvSetBoolAttr, wvActiveOption } from "../lib/dom";
 import { wvMenuItem } from "../lib/menu";
 import { wvAccelAny } from "../lib/keys";
 import { WvPpRecord } from "../lib/people-record";
@@ -126,7 +126,7 @@ export const WV_PP_TAGS_CSS = `
 .wv-pp-tagrow.colored > .wv-pp-taglabel { font-weight: 600; }
 .wv-pp-tagrow > toolbarbutton { grid-column: 3; margin-inline-start: auto; }
 .wv-pp-tagrow > toolbarbutton > image { visibility: hidden; }
-.wv-pp-tagrow:is(:hover, :focus-within) > toolbarbutton > image { visibility: visible; }
+.wv-pp-tagrow:is(:hover, :focus-within) > toolbarbutton > image { visibility: inherit; }
 .wv-pp-tagrow > .wv-pp-tagadd { grid-column: 2; min-width: 0; margin: 0; max-width: none; }
 /* The new row's field: an editable-text's look (_editableText.scss .input: 1-px transparent border, 5-px corners,
    the tight padding; unfocused transparent, the quinary fill on hover; focused the material background and the
@@ -198,7 +198,7 @@ class _PeopleTagsMixin {
 
     /** `name` on (true), off (false) or toggled (null: Zotero's number keys)
      *  for the researchers `ids`; saved. */
-    async _wvPeopleTagApply(win: any, ids: string[], name: string, on: boolean | null): Promise<WvPpRecord[]> {
+    async _wvPeopleTagApply(_win: any, ids: string[], name: string, on: boolean | null): Promise<WvPpRecord[]> {
         await this._wvPeopleLoad();
         const recs = ids.map((id) => this._wvPeopleGetRec(id)).filter(Boolean) as WvPpRecord[];
         const t = wvPpTagClean(name);
@@ -279,6 +279,7 @@ class _PeopleTagsMixin {
             if (!sep && t.color == null && entries[0].color != null) { wvHtmlEl(doc, "div", "wv-pp-tagsep", undefined, list); sep = true; }
             const el = wvHtmlEl(doc, "div", "wv-pp-tag", undefined, list);
             el.setAttribute("data-wv-pp-tag", t.name);
+            el.setAttribute("data-wv-pp-focus", "tag-" + t.name);
             el.setAttribute("role", "checkbox");
             el.setAttribute("tabindex", "0");
             el.setAttribute("aria-checked", t.selected ? "true" : "false");
@@ -309,9 +310,10 @@ class _PeopleTagsMixin {
         pane.appendChild(s);
         try { if (v.tagQ && s.value !== v.tagQ) s.value = v.tagQ; } catch (e) {}
         // As the table's search: a field the redraw replaced is ignored.
-        const onFilter = () => { if (!s.isConnected) return; const lp: any = live(); const vv = lp && lp._wvPeopleViewOf(win); if (!lp || !vv) return; const val = String(s.value || ""); if (val === (vv.tagQ || "")) return; vv.tagQ = val; lp._wvPeopleTabRender(win); };
+        const onFilter = () => { if (!s.isConnected) return; const lp: any = live(); const vv = lp && lp._wvPeopleViewOf(win); if (!lp || !vv || vv.ime) return; const val = String(s.value || ""); if (val === (vv.tagQ || "")) return; vv.tagQ = val; lp._wvPeopleTabRender(win); };
         s.addEventListener("input", onFilter);
         s.addEventListener("command", onFilter);
+        s.addEventListener("wv-composed", onFilter);
         const act = wvHtmlEl(doc, "button", "wv-pp-tagsel-actions", undefined, pane);
         act.setAttribute("type", "button");
         act.setAttribute("data-wv-pp-act", "tagsel-actions");
@@ -571,8 +573,8 @@ class _PeopleTagsMixin {
         pick.hidden = true;
         let opts: Array<{ el: HTMLElement; name: string }> = [];
         let active = -1;
-        const close = () => { pick.hidden = true; active = -1; inp.setAttribute("aria-expanded", "false"); };
-        const setActive = (i: number) => { active = i; opts.forEach((o, j) => o.el.setAttribute("aria-selected", j === i ? "true" : "false")); };
+        const close = () => { pick.hidden = true; active = -1; inp.setAttribute("aria-expanded", "false"); wvActiveOption(inp, pick, null); };
+        const setActive = (i: number) => { active = i; opts.forEach((o, j) => o.el.setAttribute("aria-selected", j === i ? "true" : "false")); wvActiveOption(inp, pick, opts[i] ? opts[i].el : null); };
         const choose = (name: string) => {
             close();
             const lp = live();
@@ -589,6 +591,7 @@ class _PeopleTagsMixin {
             pick.textContent = "";
             opts = [];
             active = -1;
+            wvActiveOption(inp, pick, null);
             if (!inp.value.trim()) { close(); return; }
             const list: Array<{ name: string; from: string }> = wvPpTagSuggest(inp.value, lp._wvPeopleTagNames(), lp._wvPeopleItemTagsSync(), wvPpTagsOf(lp._wvPeopleGetRec(rec.id)));
             for (const s of list) {
@@ -797,7 +800,23 @@ class _PeopleTagsMixin {
                             // Put away first, so the save's redraw draws no field.
                             vv.paneTagAdd = null;
                             if (vv.tagDraft && vv.tagDraft.pane) vv.tagDraft = null;
-                            const done = () => { const lp2 = live(); if (lp2) lp2._wvPeoplePaneTagAdd(win, rec.id, false, back); };
+                            // Its end comes with the people.json write, late on a loaded disk: by then the user
+                            // may have opened the field again (its text theirs) or put the focus elsewhere. So it
+                            // leaves a field opened since alone, and brings the focus back to "+" only when it is
+                            // still in the Tags section or went nowhere (the pane's redraw below replaces "+").
+                            // Until 1.4.0-ptagflake140.1 it put away whatever field was open (its text dropped) and
+                            // took the focus to "+" from wherever it was: a row's minus sent it to the researchers'
+                            // list, and it came back to "+" (dev81g, Zotero 10, 2026-12-22; a write held 1.5 s did
+                            // it every time).
+                            const done = () => {
+                                const lp2 = live();
+                                const v2 = lp2 && lp2._wvPeopleViewOf(win);
+                                if (!lp2 || !v2 || v2.paneTagAdd) return;
+                                const ae = doc.activeElement;
+                                const ours = !ae || !ae.isConnected || ae === doc.documentElement || ae === doc.body
+                                    || !!(ae.closest && ae.closest(".wv-pp-tagsbox"));
+                                lp2._wvPeoplePaneTagAdd(win, rec.id, false, back && ours);
+                            };
                             lp._wvPeopleTagApply(win, [rec.id], t, true).then(done, done);
                         }
                         catch (e) {}

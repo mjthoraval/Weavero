@@ -65,7 +65,7 @@ describe("Weavero — External Links column", function () {
         const col = /** @type {any} */ (Zotero.ItemTreeManager).getCustomColumns().find((c) => /weaveroExtLinks$/.test(String(c.dataKey)));
         assert.isOk(col, "registered (its switch on by default)");
         assert.strictEqual(col.label, "External Links");
-        assert.include(decodeURIComponent(String(col.iconPath)), lib2.WV_EXTLINK_PATHS[0], "the box with the arrow out");
+        assert.include(decodeURIComponent(String(col.iconPath)), lib2.WV_EXTLINK_PATHS_16[0], "the box with the arrow out (its 16-px drawing, micon140)");
         wv._wvOpenCountPopup("extlinks", P.id, { anchorNode: doc.documentElement, scope: "subtree", win });
         const p = panel();
         assert.match(p.querySelector(".wv-relations-header-title").textContent, /^5 External Links$/);

@@ -196,6 +196,23 @@ describe("Weavero — one press on a comment link, one launch (issue #95)", func
         });
     }
 
+    it("the items list, a middle press on the link: a click elsewhere right after it is not swallowed", async function () {
+        const span = await treeLink();
+        const b = doc.createElementNS("http://www.w3.org/1999/xhtml", "button");
+        const got = [];
+        b.addEventListener("click", (e) => { got.push(e.detail); });
+        doc.documentElement.appendChild(b);
+        try {
+            half(span, "mousedown", 1);
+            half(span, "mouseup", 1);
+            for (const type of ["mousedown", "mouseup", "click"]) half(b, type, 0);   // a mouse click, at once
+        }
+        finally { b.remove(); }
+        assert.deepEqual(got, [1], "the button's click reaches it");
+        assert.isOk(await wvT.waitFor(() => launches.length || null, 5000, 50), "the middle press opened the link");
+        assert.deepEqual(launches, [URL], "one launch");
+    });
+
     it("the reader's sidebar: one press, one launch, the launch slow or not", async function () {
         const reader = await wvT.openReaderTab(A.id);
         assert.isOk(reader, "the reader");

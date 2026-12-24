@@ -27,11 +27,25 @@ export const TRAILING_CHARS = ".,;:!?)]}>'\"`";
 
 /** `s` without the run of `chars` at its end (default: a URL's trailing
  *  punctuation, TRAILING_CHARS) -- a loop from the end, linear in the run,
- *  where a `[…]+$` replace retries the run at every position in it. */
+ *  where a `[…]+$` replace retries the run at every position in it. A ")" that
+ *  closes a "(" of `s` stays, with what is before it: "…/Drop_(liquid)"
+ *  (lib/links.ts URL_BODY). */
 export function wvTrimTrailing(s: string, chars: string = TRAILING_CHARS): string {
     const str = String(s == null ? "" : s);
     let end = str.length;
-    while (end > 0 && chars.indexOf(str[end - 1]) >= 0) end--;
+    /** The ")" more than the "(" in what is left; counted at the first ")" met. */
+    let over: number | null = null;
+    while (end > 0 && chars.indexOf(str[end - 1]) >= 0) {
+        if (str[end - 1] === ")") {
+            if (over === null) {
+                over = 0;
+                for (let i = 0; i < end; i++) { if (str[i] === ")") over++; else if (str[i] === "(") over--; }
+            }
+            if (over <= 0) break;
+            over--;
+        }
+        end--;
+    }
     return end === str.length ? str : str.slice(0, end);
 }
 
@@ -41,4 +55,10 @@ const _INVISIBLE = makeInvisibleRe();
  *  undefined and "" all normalize to "". */
 export function normalize(t: unknown): string {
     return t ? String(t).replace(_INVISIBLE, "") : "";
+}
+
+/** The web address of a DOI. "#" and "?" end an address's path, and old Wiley DOIs end with "#" ("...3.0.co;2-#"): the page
+ *  asked for was another one (joinrev141, 2026-12-23). A "%" that already escapes a character stays. */
+export function wvDoiUrl(doi: string): string {
+    return "https://doi.org/" + doi.replace(/[?#]|%(?![0-9a-f]{2})/gi, encodeURIComponent);
 }

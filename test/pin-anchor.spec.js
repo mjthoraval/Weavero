@@ -160,6 +160,11 @@ describe("Weavero — WV-TEMP-134569: the pinned section stays at the top while 
         const A = await wvT.createTestPDFItem("wvanchor-pdf", { parentItemID: P.id });
         let pv = null;
         try {
+            // On Unfiled Items (a search view) Zotero selects the PDF it has just added; on My Library it does not. The
+            // collections people-pane and people-scope erase leave the left pane there (Zotero's _selectAfterRowRemoval),
+            // and a PDF has no Attachments section (final320, 2026-12-24). The paper again.
+            await ZP.selectItems([P.id]);
+            assert.isOk(await wvT.waitFor(() => (det.item && det.item.id === P.id && det.getEnabledPane("attachments") && det.getEnabledPane("tags") ? true : null), 15000), "fixture: the pane on the paper, not on its new PDF");
             det.pinnedPane = "";
             await det.scrollToPane("attachments", "instant");
             const box = det.getEnabledPane("attachments");
@@ -515,8 +520,21 @@ describe("Weavero — WV-TEMP-134569 / 113626: a change of the item pane's width
         await settle();
         await cd.render();
         await settle();
+        // The pane's own late row drawn BEFORE the drag (T8, 2026-12-20). Zotero's Attachments section, above
+        // Related, adds its row for the PDF (22 px) after a DB query (attachmentsBox.js updateRows ->
+        // _updateAttachmentIDs -> getBestAttachment -> Zotero.DB.columnQueryAsync, 10.0.11 and 11.0-beta.14):
+        // a task, landing up to ~1 s after render() and so at times after drag()'s reference or between a
+        // frame and drag()'s read in the task after it. That read then saw Related 22 px down (worst 22, end 0:
+        // 4 of 17 legs on 19-20 Dec, Z10 and Z11), a state no frame paints -- the next tick's observer holds
+        // the row before its paint (the frame after it read 0 in every red; mjt runs f1408g1 / h7, probe v6).
+        // The row itself is waited for, no time.
+        const box = cd.getEnabledPane("attachments");
+        const row = await wvT.waitFor(() => (box && !box._asyncRendering && box.querySelector('attachment-row[attachment-id="' + A.id + '"]')) || null, 15000);
+        assert.isOk(row, "fixture: the Attachments section's row for the PDF, drawn before the drag");
+        await settle();
         const S = cd._wvPinAnchor, rel = cd.getEnabledPane("related");
         assert.isOk(S && S.armed, "armed by the render's pin scroll");
+        assert.approximately(topIn(cd, rel), 0, TOL(), "Related at the top, the late row above it held");
         const r = await drag(CTX, cd, rel, 480);
         assert.isTrue(S.armed, "still armed: " + JSON.stringify(r));
         assert.isAtMost(Math.abs(r.end), TOL(), "Related at the top after the drag: " + JSON.stringify(r));

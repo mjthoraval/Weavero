@@ -123,8 +123,12 @@ const SIDE_MAX = 140;
 /** How far a sentence's start and end are looked for: twice what a side shows (spaces
  *  collapsed, a side of SIDE_MAX may span more of the text). */
 const SCAN_MAX = 2 * SIDE_MAX;
-/** What may end a sentence (endsAt decides). */
-const STOPS = /[.!?]/g;
+/** What may end a sentence (endAfter decides). */
+const STOPS = /[.!?。！？．]/g;
+/** Chinese stops, which need no space after them, and what closes with them ("……。”"). */
+const HAN_STOP = /[。！？]/u;
+const CLOSERS = /[。！？”’"」』）)】]/u;
+const HAN = /\p{Script=Han}/u;
 
 /** Words after which a full stop ends no sentence (lower case, without the stop). */
 const ABBR = new Set(["al", "fig", "figs", "eq", "eqs", "ref", "refs", "cf", "vs", "no", "nos", "vol", "vols", "pp", "p", "sec",
@@ -406,15 +410,19 @@ export function numbersIn(text: string): Set<number> {
     return out;
 }
 
+/** Lower case, accents and U+FFFD dropped: the body's raw "Lagr�ee" (a TeX accent the PDF names
+ *  U+FFFD) and the entry's repaired "Lagrée" (sdt-run-text.ts) both read "lagree" (merge review
+ *  of refaccent, 2026-12-11: the entry's text is repaired, the body's is not). */
 function fold(s: string): string {
-    return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}]+/gu, " ");
+    return s.replace(/�/g, "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}]+/gu, " ");
 }
 
 /** Does `text` name an author of the entry `entry`: one of its capitalised words (3 letters or
- *  more) is a whole word of the entry's start. */
+ *  more, a U+FFFD inside counted as the accent it stands for) is a whole word of the entry's
+ *  start. */
 function namesAuthor(text: string, entry: string): boolean {
     let head = "";
-    for (const m of text.matchAll(/(?<!\p{L})\p{Lu}[\p{L}'’-]{2,}/gu)) {
+    for (const m of text.matchAll(/(?<!\p{L})\p{Lu}[\p{L}�'’-]{2,}/gu)) {
         const w = fold(m[0]).trim();
         if (w.length < 3 || NO_NAME.has(w)) continue;
         if (!head) head = " " + fold(entry.slice(0, NAME_HEAD)) + " ";
@@ -536,6 +544,39 @@ function endsAt(text: string, i: number): boolean {
     return true;
 }
 
+/** Where the sentence that the stop at `i` ends is over (after the stop, and in Chinese after the quotation mark or
+ *  bracket that closes with it); -1 when it ends none. Chinese prints no space after a stop, and several journals print
+ *  a plain "." or "．" for "。" (hanrev141, 2026-12-23): such a point ends a sentence before a Chinese character, or
+ *  after one before a capital -- not a number's ("2.1.节", "1.引言"), an abbreviation's nor dots that go on. */
+function endAfter(text: string, i: number): number {
+    const ch = text[i];
+    let j = i + 1;
+    while (j < text.length && CLOSERS.test(text[j])) j++;
+    if (HAN_STOP.test(ch)) return j;
+    if (endsAt(text, i)) return i + 1;
+    const next = /^\s?(.)/su.exec(text.slice(j, j + 3)), before = text.slice(Math.max(0, i - 24), i);
+    if (!before || /[.．…]$/u.test(before) || /[.．…]/u.test(text[i + 1] || "")) return -1;
+    if (!next) return ch === "．" ? j : -1;
+    if (!HAN.test(next[1]) && !(HAN.test(before.slice(-1)) && /[\p{Lu}“‘「『《]/u.test(next[1]))) return -1;
+    if (ch === "!" || ch === "?") return j;
+    if (/\d$/.test(before)) return /[\p{Script=Han}=<>≈~～≤≥]\d+(?:\.\d+)*$/u.test(before) ? j : -1;
+    const w = /[\p{Script=Latin}.]+$/u.exec(before);
+    if (w && (ABBR.has(w[0].toLowerCase()) || /^\p{Lu}$/u.test(w[0]) || /^(?:\p{L}\.)+\p{L}$/u.test(w[0]))) return -1;
+    return j;
+}
+
+/** Is the citation at [a, b) a number printed right after its sentence's stop, "……减小。[3]随后"? The stop's place, or
+ *  -1. "。[3]提出了", "。[3]中" starts the next one. */
+function hanAfterStop(text: string, a: number, b: number): number {
+    let k = a;
+    while (k > 0 && a - k < 2 && /[[［]/.test(text[k - 1])) k--;
+    if (k === 0 || !/^[[［]*\d/.test(text.slice(k, b))) return -1;
+    if (!HAN_STOP.test(text[k - 1]) && !(/[.．]/.test(text[k - 1]) && k > 1 && HAN.test(text[k - 2]))) return -1;
+    const rest = text.slice(b, b + 5);
+    if (/[[［]/.test(text.slice(k, a + 1)) && /^[\]］]?(?:[中等的和与與、，,也则則]|提出|指出|[认認][为為])/u.test(rest)) return -1;
+    return /^[\]］]?\s?(?:\p{Script=Han}|$)/u.test(rest) ? k - 1 : -1;
+}
+
 /** The sentence of `text` around the citation at [a, b): the text before it and after it,
  *  spaces collapsed, each side cut to SIDE_MAX at a word with "…". A number right after a
  *  full stop, with a capital after it ("films.12 The crown ..."), is a superscript that
@@ -547,11 +588,19 @@ export function wvRefCiteSentence(text: string, a: number, b: number): { pre: st
     // cut there, "…" before or after it.
     const w0 = Math.max(0, a - SCAN_MAX);
     let start = w0;
-    for (const m of text.slice(w0, a).matchAll(STOPS)) if (endsAt(text, w0 + m.index!)) start = w0 + m.index! + 1;
+    const own = hanAfterStop(text, a, b);
+    for (const m of text.slice(w0, a).matchAll(STOPS)) {
+        const e = w0 + m.index! === own ? -1 : endAfter(text, w0 + m.index!);
+        if (e >= 0) start = Math.min(e, a);
+    }
     const w1 = Math.min(text.length, b + SCAN_MAX);
     let end = w1;
-    if (a > 0 && /[.!?]/.test(text[a - 1]) && /^\s+\p{Lu}/u.test(text.slice(b, b + 4))) end = b;
-    else for (const m of text.slice(b, w1).matchAll(STOPS)) if (endsAt(text, b + m.index!)) { end = b + m.index! + 1; break; }
+    if (own >= 0) end = b + (/^[\]］]/.test(text.slice(b, b + 1)) ? 1 : 0);
+    else if (a > 0 && /[.!?]/.test(text[a - 1]) && /^\s+\p{Lu}/u.test(text.slice(b, b + 4))) end = b;
+    else for (const m of text.slice(b, w1).matchAll(STOPS)) {
+        const e = endAfter(text, b + m.index!);
+        if (e >= 0) { end = e; break; }
+    }
     let pre = text.slice(start, a).replace(/\s+/g, " ").replace(/^ /, "");
     let post = text.slice(b, end).replace(/\s+/g, " ").replace(/ $/, "");
     if (start === w0 && w0 > 0 && pre.length <= SIDE_MAX) pre = "…" + pre;
@@ -834,7 +883,7 @@ export function wvRefCites(s: unknown, refs: Array<number[][] | undefined>, labe
                 if (nums.has(0)) return;
                 // An author's affiliation ("Alba Sicher,1 Tianqi Sai,1").
                 // The last author's: the names line ends with it, or an affiliation's number follows it
-                // ("... and Viola Bauernfeind" + "1,2"; "Marie-Jean Thoraval" + "1" + " 1 LadHyX").
+                // ("... and Viola Bauernfeind" + "1,2"; "Mette-Jane Thoranel" + "1" + " 1 LadHyX").
                 if (how.low && !page && NAMES_BEFORE.test(g.pre)) {
                     const next = full.slice(g.b, g.b + 40);
                     if (NAMES_AFTER.test(next)) return;

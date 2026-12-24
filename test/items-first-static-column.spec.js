@@ -105,6 +105,11 @@ describe("Weavero — a static-width first column follows the resizer (issue #81
         // The fixture item goes first, so that the list's refresh after the
         // erase lands before the restore below, not after it.
         try { if (item) await item.eraseTx(); } catch (e) {}
+        // Zotero's resizer start marks the table as dragging, and only the next
+        // mousedown clears it (virtualized-table.jsx); these calls have none. Left
+        // set, the next lone mouseup on a row is ignored once: open-where.spec.js's
+        // Shift+double-click did nothing after this file (2026-12-16).
+        try { tree()._isMouseDrag = false; } catch (e) {}
         await tick(150); // fixed-wait: the items list refreshes after the erase
         try {
             if (saved) {

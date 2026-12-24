@@ -100,6 +100,17 @@ describe("modules/reader + reader-panels -- the jump mark's clear timers (review
         expect(timers.size, "the first clear timer cancelled").to.equal(1);
     });
 
+    // a33f5edda (MJT 2026-12-04): until then 2 s.
+    it("an outline or bookmark jump's mark stays 5 s", () => {
+        const p = mkPlugin(), v = mkView();
+        v._wvHlSeq = 1;
+        p._wvOutlineHighlightInPlace(v, 0, OUTLINE, 1);
+        advance(5000 - 1);
+        expect(v._highlightedPosition, "still there just before 5 s").to.not.equal(null);
+        advance(5000 + 1);
+        expect(v._highlightedPosition, "then gone").to.equal(null);
+    });
+
     it("outline jump, then a citation click 3 s later: the outline's timer leaves the citation's mark", () => {
         const p = mkPlugin(), v = mkView();
         p._wvEnsureResettableHighlight(v);

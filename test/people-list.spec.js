@@ -1,4 +1,5 @@
 /* global describe, it, before, after, assert, Zotero, Services, PathUtils, IOUtils, wvT */
+// The answers of the sources here were recorded, then renamed: names, ids and addresses are invented.
 
 // The Researchers tab's list (people.ts, branch people3; MJT 2026-11-24 on a
 // screenshot of the tab: "I would show the names as 'LastName, FirstName', so
@@ -27,13 +28,12 @@
 
 describe("Weavero — Researchers list: names, sort, filters, new facts", function () {
     this.timeout(180000);
-    let wv, lib, win, doc, ZT;
+    let wv, lib, win, ZT;
     const made = [];
     const PREFS = ["people.sort", "people.show", "people.filters", "people.columns", "people.names.list", "people.names.title", "people.names.links", "people.names.tree"];
     const clone = (x) => JSON.parse(JSON.stringify(x));
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     const storePath = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people.json");
-    const ppTab = () => ZT._tabs.find(t => String(t.type).startsWith("wvpeople")) || null;
     const root = () => wv._wvPeopleRootOf(win);
     const q = (sel) => { const r = root(); return r ? r.querySelector(sel) : null; };
     const qa = (sel) => { const r = root(); return r ? Array.from(r.querySelectorAll(sel)) : []; };
@@ -41,17 +41,15 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
     // records in its order, as the view draws them (also while a page is open).
     const rowNames = () => wv._wvPeopleTableNames(win);
     const rowIds = () => wv._wvPeopleTableIds(win);
-    // Fluent isolates each placeable (U+2068 ... U+2069): compared without the marks.
-    const txt = (el) => String(el && el.textContent || "").replace(/[\u2068\u2069]/g, "");
     const clearPrefs = () => { for (const k of PREFS) { try { Zotero.Prefs.clear("weavero." + k); } catch (e) {} } };
 
     // ---- recorded answers ---------------------------------------------------------
-    // ORCID (pub.orcid.org/v3.0/<id>/record, recorded 2026-11-22 for Alban Sauret,
+    // ORCID (pub.orcid.org/v3.0/<id>/record, recorded 2026-11-22 for Aldwin Saubrel,
     // trimmed): a current employment (no end date) and an ended one, each with its
     // organization.address.country; the PhD education with its own.
     const ORCID = { "person": { "researcher-urls": { "researcher-url": [] } }, "activities-summary": {
         "employments": { "affiliation-group": [
-            { "summaries": [{ "employment-summary": { "role-title": "Associate Professor and Clark Faculty Fellow", "start-date": { "year": { "value": "2025" } }, "end-date": null,
+            { "summaries": [{ "employment-summary": { "role-title": "Associate Professor and Marsh Faculty Fellow", "start-date": { "year": { "value": "2025" } }, "end-date": null,
                 "organization": { "name": "University of Maryland, College Park", "address": { "city": "College Park", "region": null, "country": "US" } } } }] },
             { "summaries": [{ "employment-summary": { "role-title": "Tenured Research Scientist", "start-date": { "year": { "value": "2014" } }, "end-date": { "year": { "value": "2018" } },
                 "organization": { "name": "CNRS", "address": { "city": "Aubervilliers", "region": null, "country": "FR" } } } }] },
@@ -63,24 +61,24 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
                 "organization": { "name": "École Normale Supérieure de Lyon", "address": { "city": "Lyon", "region": null, "country": "FR" } } } }] },
         ] },
         "qualifications": { "affiliation-group": [] } } };
-    // OpenAlex (api.openalex.org/authors/A5030022491, recorded 2026-11-22, trimmed):
+    // OpenAlex (api.openalex.org/authors/A9900007111, recorded 2026-11-22, trimmed):
     // two current institutions, each with its country_code.
-    const OA = { "id": "https://openalex.org/A5030022491", "display_name": "Alban Sauret", "orcid": "https://orcid.org/0000-0001-7874-5983",
+    const OA = { "id": "https://openalex.org/A9900007111", "display_name": "Aldwin Saubrel", "orcid": "https://orcid.org/0000-0000-0007-1029",
         "last_known_institutions": [
             { "id": "https://openalex.org/I154570441", "display_name": "University of California, Santa Barbara", "country_code": "US" },
             { "id": "https://openalex.org/I66946132", "display_name": "University of Maryland, College Park", "country_code": "US" }],
         "affiliations": [] };
-    // theses.fr (theses.fr/api/v1/personnes/personne/151292876, recorded 2026-11-22, trimmed).
-    const THESES = { "theses": { "Auteur / Autrice": [{ "status": "soutenue", "titre": "Forçage harmonique d'écoulements en rotation",
+    // theses.fr (theses.fr/api/v1/personnes/personne/90007101X, recorded 2026-11-22, trimmed).
+    const THESES = { "theses": { "Auteur / Autrice": [{ "status": "soutenue", "titre": "Forçage inventé d'écoulements en rotation",
         "date_soutenance": "2013-02-01", "etablissement_soutenance": { "ppn": "15863621X", "nom": "Aix-Marseille", "type": null },
-        "directeurs": [{ "id": "074002988", "nom": "Le Dizès", "prenom": "Stéphane", "has_idref": true }] }] } };
+        "directeurs": [{ "id": "900071044", "nom": "Le Dizèrn", "prenom": "Stévane", "has_idref": true }] }] } };
     // Wikidata, the QLever mirror's answer (recorded 2026-11-24) to the people query
-    // WITH date of birth (P569), by Detlef Lohse's ORCID iD; the "mul" label rows
+    // WITH date of birth (P569), by Dorvin Lostrel's ORCID iD; the "mul" label rows
     // left out.
     const WD = {"head":{"vars":["p","pOrcid","pIdref","pOa","pBirth","rel","o","oLabel","oOrcid","oIdref","oOa"]},"results":{"bindings":[
-        {"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P184"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q121135"},"oLabel":{"type":"literal","value":"Siegfried Großmann","xml:lang":"en"}},
-        {"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q47272469"},"oLabel":{"type":"literal","value":"Stephan Gekle","xml:lang":"en"},"oOrcid":{"type":"literal","value":"0000-0001-5597-1160"},"oIdref":{"type":"literal","value":"203601505"}},
-        {"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q47431842"},"oLabel":{"type":"literal","value":"Devaraj van der Meer","xml:lang":"en"},"oOrcid":{"type":"literal","value":"0000-0003-4420-9714"},"oIdref":{"type":"literal","value":"200283456"}}]}};
+        {"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P184"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007112"},"oLabel":{"type":"literal","value":"Sievert Großwind","xml:lang":"en"}},
+        {"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007113"},"oLabel":{"type":"literal","value":"Stevan Geldorn","xml:lang":"en"},"oOrcid":{"type":"literal","value":"0000-0000-0007-1141"},"oIdref":{"type":"literal","value":"900071060"}},
+        {"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007114"},"oLabel":{"type":"literal","value":"Devrin van der Meld","xml:lang":"en"},"oOrcid":{"type":"literal","value":"0000-0000-0007-115X"},"oIdref":{"type":"literal","value":"900071079"}}]}};
 
     // ---- four researchers (synthetic names: nothing else in the runner has them) ----
     // R1 Quillfeather, Ada: ORCID, a web page, a position, an institution in the US,
@@ -95,24 +93,28 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
         const line = (fact, value, source, more) => Object.assign({ fact, value, source, status: "suggested" }, more || {});
         const r1 = lib.wvPpNewRecord("p-ppl-r1", "Quillfeather", "Ada", new Date("2026-01-01T10:00:00Z"));
         lib.wvPpMerge(r1, [line("orcid", "0000-0002-0000-0001", "orcid"), line("web", "https://example.org/ada", "orcid"),
-            line("position", "Professor", "orcid"), line("institution", "University of Somewhere", "openalex"), line("country", "US", "orcid"),
+            line("position", "Professor", "orcid"), line("institution", "University of Somewhere", "scholar"), line("country", "US", "orcid"),
             line("phd.country", "FR", "thesesfr"), line("phd.year", "2005", "thesesfr"), line("birth.year", "1975", "wikidata"),
             line("link.advisor", "Clara Ziegenhals", "thesesfr", { ref: { orcid: R3ORCID } }),
-            line("link.advisor", "Michael Le Bars", "thesesfr", { ref: { idref: "071032738" } })], "2026-06-01");
+            line("link.advisor", "Mikhel Le Barvel", "thesesfr", { ref: { idref: "900071036" } }),
+            // The same two people linked by the user (link.linked): the Links card keeps that kind on the page, where the
+            // advisors are the family card's chips (ppage140 cut 4, dev.47).
+            line("link.linked", "Clara Ziegenhals", "me", { status: "chosen", ref: { orcid: R3ORCID } }),
+            line("link.linked", "Mikhel Le Barvel", "me", { status: "chosen", ref: { idref: "900071036" } })], "2026-06-01");
         r1.modified = "2026-06-01T10:00:00.000Z";
         const r2 = lib.wvPpNewRecord("p-ppl-r2", "Brindlecombe", "Otto", new Date("2026-03-01T10:00:00Z"));
         r2.modified = "2026-03-02T10:00:00.000Z";
         const r3 = lib.wvPpNewRecord("p-ppl-r3", "Ziegenhals", "Clara", new Date("2025-12-01T10:00:00Z"));
         lib.wvPpMerge(r3, [line("wikidata", "Q99999993", "wikidata"), line("orcid", R3ORCID, "wikidata", { status: "rejected" }),
-            line("institution", "Alpha Institute", "openalex"), line("country", "DE", "openalex"), line("phd.country", "DE", "orcid"),
-            line("phd.year", "1990", "orcid"), line("birth.year", "1960", "wikidata")], "2026-07-01");
+            line("institution", "Alpha Institute", "scholar"), line("country", "DE", "scholar"), line("phd.country", "DE", "wikidata"),
+            line("phd.year", "1990", "wikidata"), line("birth.year", "1960", "wikidata")], "2026-07-01");
         // Her ORCID iD known but rejected: the advisor link still names her by it; no ORCID shown.
         lib.wvPpAct(r3, "orcid", R3ORCID, "reject");
         r3.followed = true; r3.check = false;
         r3.modified = "2026-07-01T10:00:00.000Z";
         const r4 = lib.wvPpNewRecord("p-ppl-r4", "Aaronsen", "", new Date("2026-05-01T10:00:00Z"));
         lib.wvPpMerge(r4, [line("orcid", "0000-0002-0000-0004", "orcid"), line("position", "Professor", "orcid"),
-            line("institution", "Beta Lab", "orcid", { status: "confirmed" }), line("institution", "Gamma Lab", "openalex")], "2026-05-02");
+            line("institution", "Beta Lab", "orcid", { status: "confirmed" }), line("institution", "Gamma Lab", "scholar")], "2026-05-02");
         r4.modified = "2026-05-02T10:00:00.000Z";
         return [r1, r2, r3, r4];
     };
@@ -127,7 +129,7 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
         }
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleLoad", "_wvPeopleNameOrder", "_wvPeopleSetShow", "_wvPeopleSetFilter", "_wvPeopleClearFilters",
             "_wvPeopleLibIndexBuild", "_wvPeopleLibStats", "_wvPeopleTableIds", "_wvPeopleTableNames", "_wvPeopleColSortSet"]) wvT.method(m);
-        win = Zotero.getMainWindow(); doc = win.document; ZT = win.Zotero_Tabs;
+        win = Zotero.getMainWindow(); ZT = win.Zotero_Tabs;
         clearPrefs();
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         wv._wvPeopleDB = null;
@@ -147,29 +149,29 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
     // ---- the pure rules -------------------------------------------------------------
 
     it("a name in each order: \"Last, First\" or \"First Last\"; no first name: the last name alone; a source's one-string name split as its particles say", function () {
-        assert.equal(lib.wvPpNameAs({ last: "Sauret", first: "Alban" }, "last"), "Sauret, Alban");
-        assert.equal(lib.wvPpNameAs({ last: "Sauret", first: "Alban" }, "first"), "Alban Sauret");
+        assert.equal(lib.wvPpNameAs({ last: "Saubrel", first: "Aldwin" }, "last"), "Saubrel, Aldwin");
+        assert.equal(lib.wvPpNameAs({ last: "Saubrel", first: "Aldwin" }, "first"), "Aldwin Saubrel");
         assert.equal(lib.wvPpNameAs({ last: "Aaronsen", first: "" }, "last"), "Aaronsen", "no dangling comma");
         assert.equal(lib.wvPpNameAs({ last: "Aaronsen", first: "  " }, "first"), "Aaronsen");
-        assert.equal(lib.wvPpNameTextAs("Michael Le Bars", "last"), "Le Bars, Michael");
+        assert.equal(lib.wvPpNameTextAs("Mikhel Le Barvel", "last"), "Le Barvel, Mikhel");
         assert.equal(lib.wvPpNameTextAs("Johannes Diderik van der Waals", "last"), "van der Waals, Johannes Diderik");
-        assert.equal(lib.wvPpNameTextAs("Michael Le Bars", "first"), "Michael Le Bars");
+        assert.equal(lib.wvPpNameTextAs("Mikhel Le Barvel", "first"), "Mikhel Le Barvel");
         assert.equal(lib.wvPpNameTextAs("Plato", "last"), "Plato");
     });
 
     it("the new facts from the recorded answers: country (ORCID's current employment, OpenAlex's country_code), PhD country (ORCID's PhD, theses.fr = France), birth year (Wikidata P569)", function () {
-        const orc = lib.wvPpFromOrcid(clone(ORCID), "0000-0001-7874-5983");
+        const orc = lib.wvPpFromOrcid(clone(ORCID), "0000-0000-0007-1029");
         const of = (ls, fact) => ls.filter(l => l.fact === fact).map(l => l.value + "|" + l.source + "|" + l.status);
         assert.deepEqual(of(orc, "country"), ["US|orcid|confirmed"], "the current employment's country only (CNRS ended in 2018)");
         assert.deepEqual(of(orc, "phd.country"), ["FR|orcid|confirmed"], "the PhD education's country (not the MS one)");
         const oa = lib.wvPpFromOpenAlexAuthor(clone(OA));
         assert.deepEqual(of(oa.lines, "country"), ["US|openalex|suggested"], "two US institutions: one line");
-        const th = lib.wvPpFromThesesPerson(clone(THESES), "151292876");
+        const th = lib.wvPpFromThesesPerson(clone(THESES), "90007101X");
         assert.deepEqual(of(th, "phd.country"), ["FR|thesesfr|confirmed"], "theses.fr: a thesis defended in France");
-        assert.include(lib.wvPpWikidataQuery({ orcid: "0000-0003-4138-2255" }), "wdt:P569 ?pBirth", "the query asks for the date of birth");
+        assert.include(lib.wvPpWikidataQuery({ orcid: "0000-0000-0007-1053" }), "wdt:P569 ?pBirth", "the query asks for the date of birth");
         const wd = lib.wvPpFromWikidata(clone(WD));
-        assert.deepEqual(of(wd.lines, "birth.year"), ["1963|wikidata|suggested"], "the year of 1963-09-15, once");
-        assert.deepEqual(wd.lines.filter(l => l.fact === "link.student").map(l => l.value), ["Stephan Gekle", "Devaraj van der Meer"], "the rest of the answer read as before");
+        assert.deepEqual(of(wd.lines, "birth.year"), ["1963|wikidata|suggested"], "the year of 1963-02-11, once");
+        assert.deepEqual(wd.lines.filter(l => l.fact === "link.student").map(l => l.value), ["Stevan Geldorn", "Devrin van der Meld"], "the rest of the answer read as before");
         // A record without the facts: nothing invented.
         const bare = lib.wvPpFromWikidata({ results: { bindings: [{ p: { type: "uri", value: "http://www.wikidata.org/entity/Q1" } }] } });
         assert.deepEqual(of(bare.lines, "birth.year"), [], "no P569: no birth year");
@@ -181,6 +183,7 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
         assert.equal(lib.wvPpCountryCode("france", "en-US"), "FR");
         assert.equal(lib.wvPpCountryCode("Allemagne", "fr-FR"), "DE");
         assert.equal(lib.wvPpCountryCode("de", "en-US"), "DE");
+        assert.equal(lib.wvPpCountryCode("UK", "en-US"), "GB", "written as people write it (safe140)");
         assert.equal(lib.wvPpCountryCode("Atlantis", "en-US"), "");
     });
 
@@ -275,16 +278,18 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
 
     it("names \"Last, First\" by default in the list, the page title, the Links rows and the family tree; each place switched on its own", async function () {
         await openOn("p-ppl-r1");
-        // The table's order: the followed first (Ziegenhals), then by last name.
-        assert.deepEqual(rowNames(), ["Ziegenhals, Clara", "Aaronsen", "Brindlecombe, Otto", "Quillfeather, Ada"], "the list: Last, First, sorted by last name");
+        // The table's order: by last name, Ziegenhals (followed) in its place (MJT 2026-12-20: a star moves no row).
+        assert.deepEqual(rowNames(), ["Aaronsen", "Brindlecombe, Otto", "Quillfeather, Ada", "Ziegenhals, Clara"], "the list: Last, First, sorted by last name");
         const title = () => q(".wv-pp-name") && q(".wv-pp-name").textContent;
         assert.equal(title(), "Quillfeather, Ada", "the page title");
-        const links = () => qa("[data-wv-pp-fact='link.advisor'] .wv-pp-vtext").map(e => e.textContent).sort();
-        assert.deepEqual(links(), ["Le Bars, Michael", "Ziegenhals, Clara"], "the Links rows: a person of Researchers by their record, another by the source's name");
-        // The lineage tree's cards (peoplenet): the name on each.
-        const tree = () => qa("[data-wv-pp-sec='tree'] .wv-pp-lt-card[data-wv-pp-node='advisor'] .wv-pp-lt-name").map(e => e.textContent).sort();
-        assert.deepEqual(tree(), ["Le Bars, Michael", "Ziegenhals, Clara"], "the family tree's boxes");
-        assert.strictEqual(q("[data-wv-pp-fact='link.advisor'] .wv-pp-val[data-value='Clara Ziegenhals']") ? true : false, true, "the value itself is the source's");
+        // The Links card's rows: link.linked (the advisors left it for the family card in ppage140 cut 4, dev.47).
+        const links = () => qa("[data-wv-pp-fact='link.linked'] .wv-pp-vtext").map(e => e.textContent).sort();
+        assert.deepEqual(links(), ["Le Barvel, Mikhel", "Ziegenhals, Clara"], "the Links rows: a person of Researchers by their record, another by the source's name");
+        // The family card's mentors (peoplenet; the page's card since ppside140): the name on each.
+        const tree = () => qa("[data-wv-pp-sec='family'] [data-wv-lt-sum='up'] .wv-pp-coname").map(e => e.textContent).sort();
+        assert.deepEqual(tree(), ["Le Barvel, Mikhel", "Ziegenhals, Clara"], "the family tree's boxes");
+        assert.strictEqual(q("[data-wv-pp-fact='link.linked'] .wv-pp-val[data-value='Clara Ziegenhals']") ? true : false, true, "the value itself is the source's");
+        assert.isNull(q("[data-wv-pp-fact='link.advisor']"), "the advisors are the family card's chips, not Links rows");
         const place = async (k, check, want, others) => {
             Zotero.Prefs.set("weavero.people.names." + k, "first");
             assert.ok(await wvT.waitFor(() => JSON.stringify(check()) === JSON.stringify(want), 3000, 30), k + ": " + JSON.stringify(check()));
@@ -292,11 +297,11 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
             Zotero.Prefs.clear("weavero.people.names." + k);
             assert.ok(await wvT.waitFor(() => JSON.stringify(check()) !== JSON.stringify(want), 3000, 30), k + " back");
         };
-        const L0 = ["Ziegenhals, Clara", "Aaronsen", "Brindlecombe, Otto", "Quillfeather, Ada"];
-        await place("list", rowNames, ["Clara Ziegenhals", "Aaronsen", "Otto Brindlecombe", "Ada Quillfeather"], [["the title", title, "Quillfeather, Ada"], ["the links", links, ["Le Bars, Michael", "Ziegenhals, Clara"]]]);
-        await place("title", title, "Ada Quillfeather", [["the list", rowNames, L0], ["the tree", tree, ["Le Bars, Michael", "Ziegenhals, Clara"]]]);
-        await place("links", links, ["Clara Ziegenhals", "Michael Le Bars"], [["the list", rowNames, L0], ["the tree", tree, ["Le Bars, Michael", "Ziegenhals, Clara"]]]);
-        await place("tree", tree, ["Clara Ziegenhals", "Michael Le Bars"], [["the title", title, "Quillfeather, Ada"], ["the links", links, ["Le Bars, Michael", "Ziegenhals, Clara"]]]);
+        const L0 = ["Aaronsen", "Brindlecombe, Otto", "Quillfeather, Ada", "Ziegenhals, Clara"];
+        await place("list", rowNames, ["Aaronsen", "Otto Brindlecombe", "Ada Quillfeather", "Clara Ziegenhals"], [["the title", title, "Quillfeather, Ada"], ["the links", links, ["Le Barvel, Mikhel", "Ziegenhals, Clara"]]]);
+        await place("title", title, "Ada Quillfeather", [["the list", rowNames, L0], ["the tree", tree, ["Le Barvel, Mikhel", "Ziegenhals, Clara"]]]);
+        await place("links", links, ["Clara Ziegenhals", "Mikhel Le Barvel"], [["the list", rowNames, L0], ["the tree", tree, ["Le Barvel, Mikhel", "Ziegenhals, Clara"]]]);
+        await place("tree", tree, ["Clara Ziegenhals", "Mikhel Le Barvel"], [["the title", title, "Quillfeather, Ada"], ["the links", links, ["Le Barvel, Mikhel", "Ziegenhals, Clara"]]]);
         assert.equal(wv._wvPeopleNameOrder("list"), "last");
         assert.equal(wv._wvPeopleNameOrder("nonsense"), "last");
     });
@@ -347,9 +352,9 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
         wv._wvPeopleSetFilter(win, "thesis", true);
         assert.ok(await wvT.waitFor(() => JSON.stringify(rowIds()) === JSON.stringify(["p-ppl-r1"]), 3000, 30), "PhD thesis in your libraries");
         wv._wvPeopleClearFilters(win);
-        // The table by Papers in your libraries, the most first (the followed first: Ziegenhals).
+        // The table by Papers in your libraries, the most first: Quillfeather (3) before Ziegenhals (1, followed).
         wv._wvPeopleColSortSet(win, "papers", -1);
-        assert.ok(await wvT.waitFor(() => JSON.stringify(rowIds()) === JSON.stringify(["p-ppl-r3", "p-ppl-r1", "p-ppl-r4", "p-ppl-r2"]), 3000, 30), "most first: " + rowIds());
+        assert.ok(await wvT.waitFor(() => JSON.stringify(rowIds()) === JSON.stringify(["p-ppl-r1", "p-ppl-r3", "p-ppl-r4", "p-ppl-r2"]), 3000, 30), "most first: " + rowIds());
         // Redraws read the index, never the database (the selected record has no works
         // cache: its Publications section lists the library's items by name too).
         wv._wvPeopleTabOpen(win, { personID: "p-ppl-r2" });

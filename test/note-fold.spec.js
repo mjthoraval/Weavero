@@ -51,7 +51,6 @@ describe("Weavero — note heading folding", function () {
         tog.dispatchEvent(new ed.d.defaultView.MouseEvent("mousedown",
             clone({ bubbles: true, cancelable: true, button: 0 }, ed.d.defaultView)));
     }
-    const view = () => ed.f.contentWindow.wrappedJSObject._currentEditorInstance._editorCore.view;
 
     before(async function () {
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
@@ -85,6 +84,20 @@ describe("Weavero — note heading folding", function () {
         // Zotero's tree twisty (chevron-8.svg), not a drawn triangle (MJT 2026-11-04).
         const path = headByText("Beta").querySelector(".wv-fold-toggle svg path");
         expect(path && path.getAttribute("d"), "chevron-8").to.match(/^M0 2\.70711L4 6\.70711L8 2\.70711/);
+    });
+
+    it("an arrow keeps its size while Weavero's stylesheet is not in the page", function () {
+        // Huge black chevrons (G-20261220-6): an svg without a size of its own fills the note.
+        const svg = headByText("Beta").querySelector(".wv-fold-toggle svg");
+        const css = ed.d.defaultView.getComputedStyle(svg), styled = [css.width, css.height];
+        expect(styled, "the stylesheet's size").to.deep.equal(["8px", "8px"]);
+        expect([svg.getAttribute("width") + "px", svg.getAttribute("height") + "px"], "the svg's own size").to.deep.equal(styled);
+        const sheet = ed.d.getElementById("weavero-note-editor-styles");
+        sheet.disabled = true;
+        try {
+            const r = svg.getBoundingClientRect();
+            expect([Math.round(r.width), Math.round(r.height)], "drawn without the stylesheet").to.deep.equal([8, 8]);
+        } finally { sheet.disabled = false; }
     });
 
     it("hides down to the next heading of the same or a higher level; the note is untouched", async function () {

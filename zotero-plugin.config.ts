@@ -139,11 +139,13 @@ export default defineConfig({
         banner: { js: "try { Zotero._wvBundleTopT0 = Date.now(); } catch (e) {}" },
         define: {
           __WV_REFMATCH_SRC__: JSON.stringify(wvSrcHash("src/lib/ref-match.ts")),
-          __WV_REFLIST_SRC__: JSON.stringify(wvSrcHash("src/lib/ref-list.ts")),
+          // ref-spacing closes the list's letter-spaced texts (lspace, 2026-12-11) and sdt-run-text
+          // repairs its runs' accents and hyphens (refaccent, 2026-12-11): both part of the list's code.
+          __WV_REFLIST_SRC__: JSON.stringify(wvSrcHash("src/lib/ref-list.ts", "src/lib/ref-spacing.ts", "src/lib/sdt-run-text.ts", "src/lib/ref-other-article.ts", "src/lib/text-unreadable.ts")),
           // The document layer's component fingerprints (lib/doc-layer.ts
           // wvDlChainFps): each component's code, its helpers' modules
           // included (outline-build imports ref-list, which imports ref-match).
-          __WV_DL_OL_SRC__: JSON.stringify(wvSrcHash("src/lib/outline-build.ts", "src/lib/outline-sdt.ts", "src/lib/ref-list.ts", "src/lib/ref-match.ts", "src/lib/doc-layer.ts")),
+          __WV_DL_OL_SRC__: JSON.stringify(wvSrcHash("src/lib/outline-build.ts", "src/lib/outline-sdt.ts", "src/lib/ref-list.ts", "src/lib/ref-spacing.ts", "src/lib/sdt-run-text.ts", "src/lib/ref-match.ts", "src/lib/doc-layer.ts")),
           __WV_DL_PL_SRC__: JSON.stringify(wvSrcHash("src/lib/doc-layer-pl.ts")),
         },
       },
@@ -249,10 +251,19 @@ export default defineConfig({
       // them at all. coll-funnel.spec.js keeps its own local hold.
       "extensions.zotero.sync.reminder.setUp.enabled": false,
       "extensions.zotero.sync.reminder.autoSync.enabled": false,
+      // The "Zotero has been upgraded to version N" banner off (zoteroPane.js showPostUpgradeBanner):
+      // a released build shows it at the first start of every new profile -- so in every run -- and
+      // a beta never does. It took 33.7 px of the window's height, so the specs that measure how
+      // much of a page shows were red on the released 11.0 only (people-pubsall.spec.js,
+      // people-works-scroll.spec.js; the same page measured on 11.0 and 11.0-beta.13, 2026-12-22).
+      "extensions.zotero.showPostUpgradeBanner": false,
       // Weavero's own update checks off in the runner (the beta channel,
       // 2026-12-09): no network fetch and no notice mid-run. The specs of
       // modules/updates.ts turn them on with local manifests.
       "extensions.zotero.weavero.updates.auto": false,
+      // Citing Papers' online part never asks OpenAlex by itself in the runner (citefmt140); the
+      // specs of cited-by.spec.js "the online part" turn it on with OpenAlex stubbed.
+      "extensions.zotero.weavero.citedByOnlineAuto": false,
       // macOS: an app in the background cannot take focus there, and the
       // runner's Zotero is one (CI's, and a local run behind the editor):
       // every spec that waits for a focus or blur failed on macOS CI.

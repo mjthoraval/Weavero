@@ -45,9 +45,10 @@ describe("Weavero — the settings pane cleans up when Settings closes", functio
         const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find(k => /weavero@mjthoraval/.test(k));
         assert.isTrue(await until(() => !!paneID(), 10000), "Weavero's pane registered in the window");
         await pw.Zotero_Preferences.navigateToPane(paneID());
-        assert.isTrue(await until(() => !!pw.document.querySelector(".wv-nav .wv-nav-tab"), 15000), "Weavero's pane rendered");
-        // A master pref the pane watches: a section's header checkbox.
-        const cb = pw.document.querySelector(".wv-tophead checkbox[preference]");
+        assert.isTrue(await until(() => !!pw.document.querySelector(".wv-pane .wv-tophead"), 15000), "Weavero's pane rendered");
+        // A pref the pane watches: a feature switch (since the G5 Settings, 2026-12-09, a
+        // group's header is an aggregate box with no pref of its own).
+        const cb = pw.document.querySelector(".wv-subhead checkbox[preference]");
         assert.ok(cb, "a master checkbox");
         master = cb.getAttribute("preference");
         hadUser = Services.prefs.prefHasUserValue(master);

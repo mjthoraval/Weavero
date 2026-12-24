@@ -586,9 +586,9 @@ describe("Weavero — Backlinks with their context", function () {
         assert.deepEqual(K(L("zotero://open/library/items/" + key + "?page=5")), ["zotero", "Zotero link", "Open at page 5"]);
         assert.deepEqual(K(L("zotero://open-pdf/library/items/" + key + "?page=2&amp;annotation=WXYZ2345")), ["zotero", "Zotero link", "Open at annotation"], "an annotation's link, as written in a note");
         assert.deepEqual(K(L("zotero://open-pdf/1_" + key + "/7")), ["zotero", "Zotero link", "Open at page 7"], "the ZotFile form");
-        assert.deepEqual(K(L("zotero://note/u/" + key + "/?line=3")), ["zotero", "Zotero link", "Open note at line 3 (Better Notes)"]);
-        assert.deepEqual(K(L("zotero://note/u/" + key + "/?section=Methods%20A")), ["zotero", "Zotero link", "Open note at section Methods A (Better Notes)"]);
-        assert.deepEqual(K(L("zotero://note/u/" + key + "/")), ["zotero", "Zotero link", "Open note (Better Notes)"]);
+        assert.deepEqual(K(L("zotero://note/u/" + key + "/?line=3")), ["zotero", "Zotero link", "Open note at line 3"], "another plugin's note link: Weavero's interface names no other plugin");
+        assert.deepEqual(K(L("zotero://note/u/" + key + "/?section=Methods%20A")), ["zotero", "Zotero link", "Open note at section Methods A"]);
+        assert.deepEqual(K(L("zotero://note/u/" + key + "/")), ["zotero", "Zotero link", "Open note"]);
         assert.deepEqual(K(L("zotero://note/u/" + key + "/?wvheading=wv-x")), ["zotero", "Zotero link", "Open note at heading"], "Weavero's heading id, not Better Notes'");
         assert.deepEqual(K({ ref: "citation", url: "", locator: "7" }), ["cite", "Note citation", "p. 7"]);
         assert.deepEqual(K({ ref: "citation", url: "", locator: null }), ["cite", "Note citation", ""], "no page: the kind alone");
@@ -787,7 +787,7 @@ describe("Weavero — Backlinks with their context", function () {
         wv._wvBlRenderBody(h, P, doc);
         const row = rowOf(h, S1.id);
         const calls = [];
-        wv._wvBlOpenSource = (srcItem, src, opts) => { calls.push([srcItem && srcItem.id, opts && opts.where]); };   // own property over the shared method
+        wv._wvBlOpenSource = (srcItem, _src, opts) => { calls.push([srcItem && srcItem.id, opts && opts.where]); };   // own property over the shared method
         try {
             row.dispatchEvent(new win.MouseEvent("click", { bubbles: true, shiftKey: true }));
             row.dispatchEvent(new win.MouseEvent("auxclick", { bubbles: true, button: 1 }));
@@ -831,5 +831,26 @@ describe("Weavero — Backlinks with their context", function () {
             assert.notInclude(items, "Reveal in Library");
         }
         finally { try { menu.hidePopup(); } catch (e) {} }
+    });
+
+    it("Add as Related, in Backlinks and in Links: greyed where the library cannot be written to", async function () {
+        const add = (id) => {
+            const menu = /** @type {any} */ (doc.getElementById(id));
+            try { return menu.querySelector("menuitem[data-l10n-id='weavero-menu-ref-add-related']").getAttribute("disabled") === "true"; }
+            finally { try { menu.hidePopup(); } catch (e) {} }
+        };
+        const h = host();
+        wv._wvBlRenderBody(h, P, doc, "subtree");
+        const ev = { target: rowOf(h, S1.id), screenX: 0, screenY: 0 };
+        const both = () => {
+            wv._wvBlOpenMenu(ev, S1, S1, P);
+            const bl = add("wv-backlinks-menu");
+            wv._wvLkOpenMenu(ev, wv._wvLkOut(S1).find((r) => r.target && r.target.id === P.id));
+            return [bl, add("wv-links-menu")];
+        };
+        assert.deepEqual(both(), [false, false], "the runner's own library");
+        await wvT.withPref("weavero.relations.noWriteLibraries", "u", async () => {
+            assert.deepEqual(both(), [true, true], "a library not written to, as a group the user only reads");
+        });
     });
 });

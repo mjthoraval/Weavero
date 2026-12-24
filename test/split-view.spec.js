@@ -217,7 +217,7 @@ describe("Weavero — split view: two tabs side by side", function () {
             const mi = items.find(x => x.getAttribute("label") === "Open in Split View");
             assert.ok(mi, "the entry: " + items.map(x => x.getAttribute("label")).join(" | "));
             assert.notOk(items.some(x => x.getAttribute("label") === "Add Split View"), "not Add Split View on two tabs");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
             return mi.getAttribute("label");
         });
         win._wvSelTabIDs = new Set();
@@ -242,8 +242,8 @@ describe("Weavero — split view: two tabs side by side", function () {
     it("closing a side ends the split; the other tab stays", async function () {
         const t1 = tabOfItem(pdf1), t2 = tabOfItem(pdf2);
         ZT.close(t2.id);
-        await sleep(600);
-        assert.notOk(splitOf(t1.id), "no split");
+        // Zotero announces a closed tab only once no transaction is open (tabs.js close: not forced; notifier.js trigger).
+        await waitFor(() => !splitOf(t1.id), 10000, "no split");
         assert.ok(tabOfItem(pdf1), "the other tab stays");
         assert.notOk(deck().hasAttribute("wv-tsplit"));
     });
@@ -255,7 +255,7 @@ describe("Weavero — split view: two tabs side by side", function () {
         await withTabMenu(t1.id, async (items) => {
             const mi = items.find(x => x.getAttribute("label") === "Add Split View");
             assert.ok(mi, "the entry on one tab");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         const pk = await waitFor(() => doc.querySelector("#wv-tsplit-layer .wv-tsplit-picker"), 5000, "the picker");
         const rows = Array.from(pk.querySelectorAll(".wv-tsplit-row"));
@@ -851,7 +851,7 @@ describe("Weavero — split view: two tabs side by side", function () {
         await withTabMenu(t1.id, async (items) => {
             const mi = items.find(x => x.getAttribute("label") === "Open in Split View");
             assert.ok(mi, "fixture: the entry");
-            mi.dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(mi);
         });
         await sleep(600);
         try {
@@ -876,7 +876,7 @@ describe("Weavero — split view: two tabs side by side", function () {
                 assert.include(labels, "Separate Split View", "the pair selected: Separate Split View");
                 assert.notInclude(labels, "Reverse Tabs", "not Reverse Tabs on a multiselection (Firefox)");
                 assert.notInclude(labels, "Open in Split View");
-                items.find(x => x.getAttribute("label") === "Separate Split View").dispatchEvent(new win.Event("command"));
+                await wvT.chooseEntry(items.find(x => x.getAttribute("label") === "Separate Split View"));
             });
             await sleep(400);
             assert.notOk(splitOf(t1.id), "separated");
@@ -889,7 +889,7 @@ describe("Weavero — split view: two tabs side by side", function () {
             ZT.select(t1.id); await sleep(300);
             win._wvSelTabIDs = new Set([t1.id, tn.id]);
             await withTabMenu(t1.id, async (items) => {
-                items.find(x => x.getAttribute("label") === "Separate Split View").dispatchEvent(new win.Event("command"));
+                await wvT.chooseEntry(items.find(x => x.getAttribute("label") === "Separate Split View"));
             });
             await sleep(400);
             assert.notOk(splitOf(t1.id) || splitOf(tn.id), "both splits separated");

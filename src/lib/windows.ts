@@ -6,6 +6,28 @@
 // only ever ran on a Zotero without getMainWindows -- none Weavero supports
 // (9, 10, 11 all have it) -- so the spellings differed for nothing.
 
+import { wvSleep } from "./timers";
+
+let mainOpening = false;
+/** A main window whose items list is there. With none open (macOS keeps Zotero open without one) one is opened, once for
+ *  all who wait. Null when none came in 20 s. */
+export async function wvMainWindowOpened(): Promise<Window | null> {
+    const main = () => Zotero.getMainWindow() as unknown as (Window & { ZoteroPane?: { itemsView?: unknown } }) | null;
+    if (!main() && !mainOpening) {
+        mainOpening = true;
+        (Zotero as unknown as { openMainWindow(): void }).openMainWindow();
+    }
+    try {
+        for (let i = 0; i < 200; i++) {
+            const w = main();
+            if (w?.ZoteroPane?.itemsView) return w;
+            await wvSleep(100);
+        }
+        return null;
+    }
+    finally { mainOpening = false; }
+}
+
 /** Every open main window (`Zotero.getMainWindows()`), nulls dropped; the
  *  focused one alone on a Zotero without the plural getter. */
 export function wvMainWins(): any[] {
@@ -17,6 +39,20 @@ export function wvMainWins(): any[] {
     catch (e) {
         return [];
     }
+}
+
+/** Weavero is closing `w`, whose tabs another session has (a session switch, a move). It stays in
+ *  Zotero's lists until its unload, seconds after its close() on a busy computer, or once a dialog
+ *  open on it is answered (sessions.ts _wvTabSessionLeftClose): what is recorded meanwhile leaves it out. */
+export function wvWindowPutAway(w: unknown): boolean {
+    return !!(w && (w as { _wvNoClosedPush?: boolean })._wvNoClosedPush);
+}
+
+/** `w` is on its way out: put away as above, or saved by Save and Close Window (in the records until it has
+ *  gone). A dialog open on it can hold it for hours: nothing new is built in it. */
+export function wvWindowLeaving(w: unknown): boolean {
+    try { return wvWindowPutAway(w) || !!(w && (w as { _wvSavedParkClose?: boolean })._wvSavedParkClose); }
+    catch (e) { return true; }   // gone: a dead object
 }
 
 /** Zotero has its own multiple windows and library tabs (zotero#6035, on main
@@ -603,3 +639,33 @@ export function wvWinType(winOrDoc: any): string {
 // the helper that set them was native code. The last native use, the
 // startup restore's z-order (modules/tabs.ts _wvBgRestoreStart), went on
 // 2026-12-02: Weavero loads no native code (test/native-calls.spec.js).
+
+/** True when `win` was opened as a dialog (Gecko's `dialog` feature, in the window's chrome flags since
+ *  its creation): close button only, its frame the window manager's. False when it cannot be read. */
+export function wvIsDialogWin(win: Window): boolean {
+    try {
+        const w = win as unknown as { docShell: { treeOwner: { QueryInterface(i: unknown): { getInterface(i: unknown): { chromeFlags: number } } } } };
+        const ci = (Components as unknown as { interfaces: { nsIInterfaceRequestor: unknown; nsIAppWindow: unknown; nsIWebBrowserChrome: { CHROME_OPENAS_DIALOG: number } } }).interfaces;
+        const app = w.docShell.treeOwner.QueryInterface(ci.nsIInterfaceRequestor).getInterface(ci.nsIAppWindow);
+        return (app.chromeFlags & ci.nsIWebBrowserChrome.CHROME_OPENAS_DIALOG) !== 0;
+    }
+    catch (e) { return false; }
+}
+
+/** A window of ours on Zotero's basic viewer (standalone/basicViewer.xhtml) shows its own content: the viewer's
+ *  <browser> out of the way. Hidden now, removed once the load is over: called from our own `load` handler, which was
+ *  added before the viewer's (its script comes later), and the viewer's reads that browser next -- removed at once, it
+ *  logged "can't access property ..., browser is null" at each opening (2026-12-22; test/viewer-windows.spec.js).
+ *  Looked up again for the removal: the viewer may have put another in its place. Until then the viewer names the window
+ *  after that browser's page: on Zotero 10 its about:blank is loaded before the removal, so the event is stopped on its way. */
+export function wvViewerBrowserAway(w: { document: { getElementById(id: string): unknown; addEventListener(type: string, f: (e: Event) => void, capture: boolean): void }; setTimeout(f: () => void, ms: number): unknown }): void {
+    try {
+        w.document.addEventListener("pagetitlechanged", (e) => e.stopPropagation(), true);
+        const at = () => w.document.getElementById("browser") as HTMLElement | null;
+        const br = at();
+        if (!br) return;
+        br.style.display = "none";
+        w.setTimeout(() => { try { const b = at(); if (b) b.remove(); } catch (e) {} }, 0);
+    }
+    catch (e) {}
+}

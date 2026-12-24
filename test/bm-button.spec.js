@@ -127,6 +127,21 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
         assert.isNull(host(), "the section hidden on a new profile");
     });
 
+    // Seen in the light and dark shots of 2026-12-22: a second, black shape over the ▾. Zotero draws its ▾ as a
+    // background (_toolbarbutton.scss, svgicon); the button's bookmark is an inherited list-style-image.
+    it("row 1: the ▾ draws Zotero's chevron alone, not the button's bookmark over it", async () => {
+        await settle(() => bmBtn(), "row 1 holds the Bookmarks button");
+        const mark = bmBtn().querySelector(":scope > .toolbarbutton-menu-dropmarker");
+        const icon = bmBtn().querySelector(":scope > .toolbarbutton-icon");
+        // Zotero 11: a background; Zotero 10: the ▾'s own list-style-image (each version's zotero.css, read 2026-12-22).
+        if (Zotero.platformMajorVersion >= 153) {
+            assert.include(win.getComputedStyle(mark).backgroundImage, "chevron-6", "Zotero's chevron");
+            assert.equal(win.getComputedStyle(mark).listStyleImage, "none", "no second picture on the ▾");
+        }
+        else assert.include(win.getComputedStyle(mark).listStyleImage, "chevron-8", "Zotero 10's chevron");
+        assert.include(win.getComputedStyle(icon).listStyleImage, "data:image/svg+xml", "the bookmark on the icon");
+    });
+
     it("the Feeds view on: [Collections][Feeds] between the divider and the button", async () => {
         Zotero.Prefs.set(FEEDS, true);
         try {
@@ -137,7 +152,19 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
         await settle(() => !shown(row1().querySelector(":scope > .wv-lt-strip")), "one view again");
     });
 
-    it("the dropdown: Bookmark \"{name}\", then Lock at Top and Lock at Bottom with the padlock, then the Bookmarks Toolbar check entry, checked; the button open while it is", async () => {
+    /** The button's right-click: row 1's menu (left-tabs.ts _wvLtMenuOpen), open. */
+    const rowMenu = async (target) => {
+        target.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 10, screenY: 10 }));
+        let m = null;
+        await settle(() => (m = doc.getElementById("wv-lt-menu")) && m.state === "open" && m, "row 1's menu open");
+        return m;
+    };
+    const miShown = (m, id) => { const mi = m.querySelector("#" + id); assert.ok(mi, id); return !mi.hasAttribute("hidden"); };
+
+    // MJT 2026-12-10 17:36, "You are duplicating the menu options": the dropdown carries the bookmarks
+    // only; the section's locks and the Bookmarks Toolbar check are in the button's right-click menu alone
+    // (design skill 1.4, 3.10).
+    it("the dropdown: Bookmark \"{name}\" first, no lock and no Bookmarks Toolbar entry; the button open while it is; its right-click menu has Lock at Top / Lock at Bottom and Bookmarks Toolbar, checked", async () => {
         await cv.selectByID("C" + A.id);
         await settle(() => { const r = cv.getRow(cv.selection.focused); return r && r.id === "C" + A.id; }, "Alpha selected");
         wv._openBookmarksPopup(bmBtn());
@@ -146,34 +173,13 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
             assert.ok(inner, "the dropdown");
             assert.equal(bmBtn().getAttribute("open"), "true", "the button reads open");
             const add = doc.getElementById("wv-bm-popup-bookmark-current");
-            const top = doc.getElementById("wv-bm-popup-lock-top");
-            const bot = doc.getElementById("wv-bm-popup-lock-bottom");
-            assert.ok(add && top && bot, "the three entries");
-            assert.isNull(doc.getElementById("wv-bm-popup-unlock"), "no Unlock: the section is not shown");
-            assert.isNull(doc.getElementById("wv-bm-popup-section-toggle"), "no Show Bookmarks Section any more");
+            assert.ok(add, "Bookmark \"{name}\"");
             assert.strictEqual(inner.firstElementChild, add, "first");
-            assert.strictEqual(add.nextElementSibling, top, "then Lock at Top");
-            assert.strictEqual(top.nextElementSibling, bot, "then Lock at Bottom");
             assert.include(add.textContent, P + "Alpha", "names what the view shows");
-            assert.equal(top.textContent, lib.wvStr("weavero-panelock-menu-lock-top"));
-            assert.equal(bot.textContent, lib.wvStr("weavero-panelock-menu-lock"));
-            for (const r of [top, bot]) {
-                const ico = r.querySelector(":scope > .wv-bm-popup-ico");
-                assert.ok(ico && ico.classList.contains("wv-bm-popup-padlock"), r.id + ": the padlock");
-                assert.match(win.getComputedStyle(ico).backgroundImage, /^url\(/, r.id + ": the padlock drawn");
+            for (const id of ["wv-bm-popup-lock-top", "wv-bm-popup-lock-bottom", "wv-bm-popup-unlock", "wv-bm-popup-bm-toolbar", "wv-bm-popup-section-toggle"]) {
+                assert.isNull(doc.getElementById(id), id + ": not in the dropdown (the right-click menu's)");
             }
-            // TAKEN OVERNIGHT on MJT's word of 22:1x (2026-12-07), to review: the dropdown's "Show Bookmarks
-            // Toolbar" became row 1's "Bookmarks Toolbar" check entry, in both states; after the locks (lock, then
-            // show / hide: design skill 3.10).
-            const tb = doc.getElementById("wv-bm-popup-bm-toolbar");
-            assert.ok(tb, "the Bookmarks Toolbar check entry");
-            assert.strictEqual(bot.nextElementSibling, tb, "right after the locks");
-            assert.equal(tb.getAttribute("role"), "menuitemcheckbox");
-            assert.equal(tb.getAttribute("aria-checked"), "true", "checked: row 1 shows");
-            assert.equal(tb.textContent, lib.wvStr("weavero-bm-popup-bookmarks-toolbar"), "row 1's menu's words");
-            const tick = tb.querySelector(":scope > .wv-bm-popup-ico");
-            assert.ok(tick && tick.classList.contains("wv-bm-popup-check"), "its icon box");
-            assert.include(win.getComputedStyle(tick).backgroundImage, "menu-check.svg", "the check mark drawn (Firefox's menu check, as row 1's menu)");
+            assert.isTrue(add.nextElementSibling && add.nextElementSibling.classList.contains("wv-bm-sep"), "then the separator, then the tools");
             click(add);
             await settle(() => wv._bmFlatten().some(b => b.type === "collection" && b.collectionKey === A.key), "Alpha bookmarked");
             assert.isNull(doc.getElementById("wv-bookmarks-popup"), "the pick closed the dropdown");
@@ -184,20 +190,29 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
             assert.equal(add2.getAttribute("title"), lib.wvStr("weavero-bm-popup-bookmarked-tip", { name: P + "Alpha" }));
         }
         finally { wv._bmHidePopup(win); }
+        const m = await rowMenu(bmBtn());
+        try {
+            assert.isTrue(miShown(m, "wv-lt-mi-bmsec-lock-top"), "Lock at Top");
+            assert.isTrue(miShown(m, "wv-lt-mi-bmsec-lock"), "Lock at Bottom");
+            assert.isFalse(miShown(m, "wv-lt-mi-bmsec-unlock"), "no Unlock: the section is not shown");
+            const tb = m.querySelector("#wv-lt-mi-bm-toolbar");
+            assert.ok(tb, "Bookmarks Toolbar");
+            assert.isTrue(lib.wvBoolAttrOn(tb, "checked"), "checked: row 1 shows");
+        }
+        finally { m.hidePopup(); }
     });
 
-    it("the dropdown's Bookmarks Toolbar check entry, checked: a click hides row 1, the one setting row 1's menu uses", async () => {
+    it("the right-click menu's Bookmarks Toolbar, checked: a click hides row 1", async () => {
         const TBS = "weavero.bmToolbar.shown";
         const tbHad = userVal(TBS);
         try {
-            wv._openBookmarksPopup(bmBtn());
-            let tb = null;
+            const m = await rowMenu(bmBtn());
             try {
-                await settle(() => (tb = doc.getElementById("wv-bm-popup-bm-toolbar")), "the check entry");
-                assert.equal(tb.getAttribute("aria-checked"), "true");
-                click(tb);
+                const tb = m.querySelector("#wv-lt-mi-bm-toolbar");
+                assert.isTrue(lib.wvBoolAttrOn(tb, "checked"));
+                tb.doCommand();
             }
-            finally { try { wv._bmHidePopup(win); } catch (e) {} }
+            finally { try { if (m.state === "open") m.hidePopup(); } catch (e) {} }
             await settle(() => Zotero.Prefs.get(TBS) === false, "the setting off");
             await settle(() => { const c = colPane(); return c && !c.querySelector(":scope > .wv-lt-bar"); }, "row 1 gone");
         }
@@ -227,7 +242,7 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
             await settle(() => btn() && !btn().classList.contains("wv-bm-tb-row1"), "the toolbar hidden: the button in Zotero's toolbar");
             wv._openBookmarksPopup(btn());
             try {
-                await settle(() => doc.getElementById("wv-bm-popup-bm-toolbar"), "the Bookmarks Toolbar check entry at the dropdown's head");
+                await settle(() => { const i = doc.getElementById("wv-bookmarks-inner"); return i && i.querySelector(".wv-bm-scroll"); }, "the dropdown drawn");
                 check("toolbar hidden");
             }
             finally { wv._bmHidePopup(win); }
@@ -239,10 +254,10 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
     });
 
     it("Lock at Bottom: the section under the tree, its head's padlock before the twisty, the divider; the padlock at the button's bottom end", async () => {
-        wv._openBookmarksPopup(bmBtn());
-        click(doc.getElementById("wv-bm-popup-lock-bottom"));
+        const m0 = await rowMenu(bmBtn());
+        m0.querySelector("#wv-lt-mi-bmsec-lock").doCommand();
         await settle(() => host() && head(), "the section");
-        assert.isNull(doc.getElementById("wv-bookmarks-popup"), "the pick closed the dropdown");
+        try { if (m0.state === "open") m0.hidePopup(); } catch (e) {}
         const tb = lib.wvViewEl(doc, "zotero-collections-tree-container");
         assert.strictEqual(host().parentNode, tb, "in the tree's container (under the tree)");
         assert.strictEqual(tb.lastElementChild, host(), "last in it");
@@ -260,16 +275,17 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
         assert.deepEqual(wv._wvBmpCapture(win).by.button, { shown: true }, "the window's own state");
         assert.equal(Zotero.Prefs.get(LAST), "bottom", "the last choice");
         await settle(() => host().querySelector(".wv-bmp-row"), "its rows");
-        // The dropdown now: Lock at Top and Unlock.
-        wv._openBookmarksPopup(bmBtn());
+        // The right-click menu now: Lock at Top and Unlock, with the padlock; the dropdown still has none.
+        const m = await rowMenu(bmBtn());
         try {
-            assert.ok(doc.getElementById("wv-bm-popup-lock-top"), "Lock at Top");
-            assert.isNull(doc.getElementById("wv-bm-popup-lock-bottom"), "no Lock at Bottom (already there)");
-            const un = doc.getElementById("wv-bm-popup-unlock");
-            assert.ok(un, "Unlock");
-            assert.equal(un.textContent, lib.wvStr("weavero-panelock-menu-unlock"));
-            assert.isTrue(un.querySelector(":scope > .wv-bm-popup-ico").classList.contains("wv-bm-popup-padlock"), "Unlock: the padlock");
+            assert.isTrue(miShown(m, "wv-lt-mi-bmsec-lock-top"), "Lock at Top");
+            assert.isFalse(miShown(m, "wv-lt-mi-bmsec-lock"), "no Lock at Bottom (already there)");
+            assert.isTrue(miShown(m, "wv-lt-mi-bmsec-unlock"), "Unlock");
+            assert.isTrue(m.querySelector("#wv-lt-mi-bmsec-unlock").classList.contains("wv-ltk-mi-padlock"), "Unlock: the padlock");
         }
+        finally { m.hidePopup(); }
+        wv._openBookmarksPopup(bmBtn());
+        try { assert.isNull(doc.getElementById("wv-bm-popup-unlock"), "no Unlock in the dropdown"); }
         finally { wv._bmHidePopup(win); }
     });
 

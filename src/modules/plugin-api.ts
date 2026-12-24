@@ -290,7 +290,7 @@ class _PluginApiMixin {
         // What Zotero.launchURL refuses, and the browser's own schemes: never
         // a link, whatever a regex says.
         if (m && /^(?:javascript|data|chrome|resource|about|blob|jar|moz-extension|view-source)$/i.test(m[1])) return false;
-        try { if (!self._getEnableLinksAndRelations()) return false; } catch (e) { return false; }
+        try { if (!self._wvPref("commentLinks")) return false; } catch (e) { return false; }
         let hit: RegExpExecArray | null = null;
         try { hit = self.URL_REGEX.exec(url); } catch (e) { hit = null; }
         if (!hit || hit.index !== 0) return false;
@@ -525,7 +525,7 @@ class _PluginApiMixin {
      *  (Weavero keys it "annotation:<key>"; its target is the annotation). */
     _wvApiRefUrl(entry: any): string | null {
         if (!entry || entry.ref === "quote") return null;
-        return String(entry.url || "").replace(/&amp;/g, "&") || null;
+        return String(entry.url || "") || null;
     }
 
     /** getBacklinks({item, scope?, limit?}): what links the item ("subtree":
@@ -541,6 +541,8 @@ class _PluginApiMixin {
         const got = await this._wvApiItemAsync(a.item);
         if (!got.item) return fail(got.error || "no-such-item");
         await self._wvBlEnsure();
+        if (self._wvDestroyed) return fail("not-running");
+        await self._wvBlLoadFor(got.item, "backlinks", a.scope);
         if (self._wvDestroyed) return fail("not-running");
         const rows: any[] = [];
         for (const { target, src } of self._wvBlEntries(got.item, a.scope)) {
@@ -575,6 +577,8 @@ class _PluginApiMixin {
         const got = await this._wvApiItemAsync(a.item);
         if (!got.item) return fail(got.error || "no-such-item");
         await self._wvBlEnsure();
+        if (self._wvDestroyed) return fail("not-running");
+        await self._wvBlLoadFor(got.item, "links", a.scope);
         if (self._wvDestroyed) return fail("not-running");
         const rows: any[] = [];
         for (const r of self._wvLkEntries(got.item, a.scope)) {

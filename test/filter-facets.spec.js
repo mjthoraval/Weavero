@@ -53,7 +53,7 @@ describe("Weavero — filter dimensions come from one table", () => {
             const sc = { topLevel: false, attachments: false, annotations: false, notes: false, [k]: true };
             out.push({ name: "addedBy+scope:" + k, group: g({ addedBy: ["x"], addedByScope: sc }) });
         }
-        // Quick-search scope with one kind off (alone it activates the group).
+        // Quick-search scope with one kind off (alone it activates the group while a search is typed, G-20261220-13).
         for (const kind of ["annotation", "attachment", "note", "parent"]) {
             const sc = { annotation: true, attachment: true, note: true, parent: true, [kind]: false };
             out.push({ name: "qsScope-" + kind, group: g({ quickSearchScope: sc }) });
@@ -191,13 +191,13 @@ describe("Weavero — filter dimensions come from one table", () => {
         "addedBy+scope:attachments": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": true, "selTarget": {"parent": false, "attachment": true, "note": false, "annotation": false}},
         "addedBy+scope:annotations": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": true, "selTarget": {"parent": false, "attachment": false, "note": false, "annotation": true}},
         "addedBy+scope:notes": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": true, "selTarget": {"parent": false, "attachment": false, "note": true, "annotation": false}},
-        "qsScope-annotation": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": true, "annotation": true}},
+        "qsScope-annotation": {"active": false, "userActive": false, "parentOnly": true, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": true, "annotation": true}},
         "qsScope-annotation@search": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": true, "annotation": false}},
-        "qsScope-attachment": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": true, "annotation": true}},
+        "qsScope-attachment": {"active": false, "userActive": false, "parentOnly": true, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": true, "annotation": true}},
         "qsScope-attachment@search": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": false, "selTarget": {"parent": true, "attachment": false, "note": true, "annotation": true}},
-        "qsScope-note": {"active": true, "userActive": true, "parentOnly": true, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": true, "annotation": true}},
+        "qsScope-note": {"active": false, "userActive": false, "parentOnly": true, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": true, "annotation": true}},
         "qsScope-note@search": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": false, "annotation": true}},
-        "qsScope-parent": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": true, "annotation": true}},
+        "qsScope-parent": {"active": false, "userActive": false, "parentOnly": true, "targetsChildren": false, "selTarget": {"parent": true, "attachment": true, "note": true, "annotation": true}},
         "qsScope-parent@search": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": false, "selTarget": {"parent": false, "attachment": true, "note": true, "annotation": true}},
         "annotationColor+itemType": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": true, "selTarget": {"parent": true, "attachment": false, "note": false, "annotation": true}},
         "attachmentFileType+hasDOI": {"active": true, "userActive": true, "parentOnly": false, "targetsChildren": true, "selTarget": {"parent": true, "attachment": true, "note": false, "annotation": false}},
@@ -270,7 +270,7 @@ describe("Weavero — filter dimensions come from one table", () => {
     it("the six methods read the table, not a list of their own", () => {
         for (const name of ["_isGroupActive", "_wvDimLevels", "_wvFilterParentLevelOnly", "_wvFilterTargetsChildren", "_effectiveSelectionTargetKinds"]) {
             const s = wvT.src(name);
-            assert.notMatch(s, /"hasAbstract"|"inOtherLibrary"|group\.hasDOI|"annotationColor"/, name + " still names a dimension");
+            assert.notMatch(s, /"hasAbstract"|"inOtherLibrary"|group\d*\.hasDOI|"annotationColor"/, name + " still names a dimension");
         }
     });
 });

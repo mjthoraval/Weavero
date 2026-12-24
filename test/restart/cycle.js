@@ -19,7 +19,9 @@
  *
  * Options — set BEFORE running, e.g. in the same Run JavaScript box:
  *   Zotero._wvRestartOpts = {
- *     root: "D:\\path\\to\\Weavero\\GitHub\\test\\restart\\",  // where snapshot.js lives
+ *     root: "C:\\path\\to\\Weavero\\test\\restart",  // where snapshot.js lives: REQUIRED on
+ *                       //     the before run (or Zotero._wvRestartRoot); the after run
+ *                       //     reads it from pending.json
  *     restarts: 1,      // 2 = the "two quick restarts" leg: the run after the
  *                       //     first restart restarts AGAIN at once; the after
  *                       //     snapshot is taken on the run after the last one
@@ -43,8 +45,9 @@
  */
 (async function () {
 	const O = Object.assign({
-		root: (typeof Zotero._wvRestartRoot === "string" && Zotero._wvRestartRoot)
-			|| "D:\\MyData\\Code\\Zotero\\Weavero\\GitHub\\test\\restart\\",
+		// No default path: the before run takes it from `root` or
+		// Zotero._wvRestartRoot and keeps it in pending.json for the after run.
+		root: (typeof Zotero._wvRestartRoot === "string" && Zotero._wvRestartRoot) || "",
 		restarts: 1,
 		noQuit: false,
 		phase: "auto",
@@ -80,6 +83,13 @@
 	const pendingPath = P("pending.json");
 	let pending = (await exists(pendingPath)) ? await readJSON(pendingPath) : null;
 	const phase = O.phase !== "auto" ? O.phase : (pending ? "after" : "before");
+	// The after run is a new Zotero process: the global is gone, the path the
+	// before run used is in pending.json.
+	if (!O.root && pending && pending.root) O.root = pending.root;
+	if (!O.root) {
+		return "No checkout path: set Zotero._wvRestartRoot (or Zotero._wvRestartOpts.root) to the absolute path"
+			+ " of the test/restart folder of your checkout, then run cycle.js again. Nothing was changed.";
+	}
 
 	if (phase === "before") {
 		const bk = P("backup-" + stamp());
@@ -117,6 +127,7 @@
 			quitAt: null,
 			restartsLeft: Math.max(0, (O.restarts | 0) - 1),
 			backup: bk,
+			root: O.root,
 			mode: O.noQuit ? "crash" : "quit",
 			zotero: Zotero.version,
 			weavero: (Zotero.Weavero && Zotero.Weavero.plugin && Zotero.Weavero.plugin._version) || null,

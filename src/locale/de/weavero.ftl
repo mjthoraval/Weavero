@@ -17,18 +17,8 @@ weavero-links-header =
     }
 weavero-links-sidenav =
     .tooltiptext = Eintragslinks (Weavero)
-weavero-pref-nav-links = Links und Beziehungen
-weavero-pref-nav-filters = Sortierung und Filter
-weavero-pref-nav-bookmarks = Lesezeichen
-weavero-pref-nav-tabs = Tabs und Fenster
-weavero-pref-nav-extras = Extras
-weavero-pref-intro = Klickbare Links in Kommentaren und Notizen, Filter in der Eintragsliste und in den Tabs, Lesezeichen und zusätzliche Spalten in der Eintragsliste. Die meisten Funktionen sind standardmäßig aktiviert; deaktivieren Sie, was Sie nicht benötigen.
-weavero-pref-links-title = Links und Beziehungen
-weavero-pref-links-enable =
-    .aria-label = Links und Beziehungen aktivieren
-weavero-pref-links-desc = Klickbare URIs und Markdown direkt im Text, Symbole, um verwandte Einträge zu erkennen und zu erreichen, sowie Rechtsklick-Werkzeuge, um Zotero-Links zu kopieren und verwandte Einträge hinzuzufügen.
 weavero-pref-links-mode-title = Anzeigemodus
-weavero-pref-links-mode-desc = Wie Links und Markdown in Kommentaren und Notizen erscheinen – <strong>Im Text</strong> stellt alles vollständig dar; <strong>Symbol &amp; Popup</strong> lässt den Text unformatiert und öffnet ein Popup (ressourcenschonender).
+weavero-pref-links-mode-desc = <strong>Im Text</strong> formatiert den Text; <strong>Symbol &amp; Popup</strong> nicht. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-links-mode-inline =
     .label = Im Text
 weavero-pref-links-mode-icon =
@@ -41,13 +31,16 @@ weavero-pref-links-show-zotero =
 weavero-pref-links-show-app =
     .label = App-Links
 weavero-pref-links-show-markdown =
-    .label = Markdown
-weavero-pref-links-markdown-desc = Markdown: <strong>**fett**</strong>, <em>*kursiv*</em>, ~~durchgestrichen~~, <span data-l10n-name="mono">`code`</span>, <span data-l10n-name="mono2">[label](url)</span>. Die App-Link-Schemata werden direkt darunter ausgewählt.
+    .label = Markdown in Kommentaren
+weavero-pref-links-markdown-desc = Markdown: <strong>**fett**</strong>, <em>*kursiv*</em>, ~~gestrichen~~, <span data-l10n-name="mono">`code`</span>, <span data-l10n-name="mono2">[label](url)</span>.
+# The shared link settings (DEC-47): comments AND notes; greyed only when both are off.
+weavero-pref-links-shared-title = Links in Kommentaren und Notizen
+weavero-pref-links-shared-desc = Für Kommentare und Notizen; nur ausgegraut, wenn beides aus ist.
 weavero-pref-links-schemes-title = App-Link-Schemata
-weavero-pref-links-schemes-desc = Welche Schemata Weavero in Kommentaren als App-Links erkennt. Nur wirksam, wenn oben <strong>App-Links</strong> aktiviert ist.
+weavero-pref-links-schemes-desc = Schemata für App-Links; nur mit <strong>App-Links</strong> oben aktiv.
 weavero-pref-links-schemes-no-confirm =
     .label = Ohne Bestätigungsdialog öffnen
-weavero-pref-links-schemes-no-confirm-desc = Überspringt für die aktivierten Schemata die Firefox-Abfrage „Dieser Website erlauben, den …-Link zu öffnen?“.
+weavero-pref-links-schemes-no-confirm-desc = Ohne die Firefox-Abfrage beim Öffnen dieser Schemata.
 weavero-pref-links-scheme-magnet =
     .label = magnet:
     .tooltiptext = Torrent-Magnet-Links
@@ -80,7 +73,7 @@ weavero-pref-links-scheme-file =
     .tooltiptext = Lokale Dateien (fragt vor dem Öffnen)
 weavero-pref-links-remote-file =
     .label = Links auf Dateien auf anderen Computern erlauben (Netzwerkfreigaben)
-weavero-pref-links-remote-file-desc = Jeder Link fragt einmal, bevor er geöffnet wird; Weavero merkt sich die Links, die Sie öffnen. Beim Ausschalten werden sie vergessen.
+weavero-pref-links-remote-file-desc = Jeder Link fragt einmal; aus vergisst die erlaubten.
 weavero-pref-links-scheme-ftp =
     .label = ftp://
     .tooltiptext = FTP-Server
@@ -104,7 +97,7 @@ weavero-pref-links-scheme-zoom =
     .tooltiptext = Zoom-Meetings
 weavero-pref-links-view-icons =
     .label = Symbole über Anmerkungen in der Dokumentansicht
-weavero-pref-links-view-icons-desc = Link- und Verwandt-Symbole, die auf der Seite über Anmerkungen gezeichnet werden, die einen Link oder verwandte Einträge haben. Deaktivieren Sie die Option, um das Dokument frei von Einblendungen zu halten.
+weavero-pref-links-view-icons-desc = Abzeichen auf Anmerkungen mit Link oder Zugehörigem. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-links-apply-title = Anwenden auf
 weavero-pref-links-apply-library = Bibliothek:
 weavero-pref-links-apply-items-list =
@@ -128,148 +121,129 @@ weavero-pref-links-apply-notes-list =
     .tooltiptext = Links in den Titeln von Notizeinträgen in der Eintragsliste
 weavero-pref-links-apply-desc = Bereiche, in denen Weavero Links & Markdown in Anmerkungen darstellt.
 weavero-pref-links-internal-title = Navigation über interne Links
-weavero-pref-links-internal-desc = <strong>Strg/Cmd+Klick</strong> auf einen internen Link (Abbildung, Gleichung, Zitation) schickt sein Ziel in eine geteilte Ansicht; <strong>Umschalt+Klick</strong> schickt es in ein separates Fenster. Ist noch keine geteilte Ansicht geöffnet, wird sie so erstellt:
+weavero-pref-links-internal-desc = <strong>Strg/Cmd+Klick</strong> öffnet interne Links in geteilter Ansicht:
 weavero-pref-links-internal-horizontal =
     .label = Horizontal geteilt
 weavero-pref-links-internal-vertical =
     .label = Vertikal geteilt
-weavero-pref-uri-title = URI-Werkzeuge
 weavero-pref-uri-enable =
     .aria-label = URI-Werkzeuge aktivieren
-weavero-pref-uri-desc = Rechtsklick-Einträge, die direkte <span data-l10n-name="mono">zotero://</span>-Links in die Zwischenablage kopieren.
+weavero-pref-uri-desc = Rechtsklick-Einträge, die <span data-l10n-name="mono">zotero://</span>-Links kopieren. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-uri-copy-item =
     .label = „zotero://select-Link kopieren“ / „zotero://open-Link kopieren“ in den Eintragsmenüs
-weavero-pref-uri-copy-item-desc = Kopiert einen <span data-l10n-name="mono">zotero://select/…</span>-Link, der zum Eintrag navigiert.
+weavero-pref-uri-copy-item-desc = Kopiert einen <span data-l10n-name="mono">zotero://select/…</span>-Link zum Eintrag.
 weavero-pref-uri-copy-collection =
     .label = „Sammlungslink kopieren“ / „Link zur gespeicherten Suche kopieren“
-weavero-pref-uri-copy-collection-desc = Fügt dem Rechtsklickmenü der Sammlungsliste einen Eintrag zum Kopieren des Links hinzu.
-weavero-pref-relations-title = Beziehungen und verknüpfte Einträge
-weavero-pref-relations-enable =
-    .aria-label = Funktionen für Beziehungen und verknüpfte Einträge aktivieren
-weavero-pref-relations-desc = Funktionen, die auf Zoteros Beziehungen zwischen verwandten Einträgen und auf dem Mechanismus verknüpfter Einträge aufbauen.
+weavero-pref-uri-copy-collection-desc = Rechtsklick auf eine Sammlung: Eintrag zum Kopieren ihres Links.
 weavero-pref-relations-add-related =
     .label = „Verwandte hinzufügen…“ im Menü der Eintragsliste
-weavero-pref-relations-add-related-desc = Öffnet den Dialog zur Auswahl von Einträgen und verknüpft die gewählten Einträge als verwandte Einträge (funktioniert auch mit mehreren Anmerkungen).
+weavero-pref-relations-add-related-desc = Verknüpft im Dialog gewählte Einträge mit der Auswahl. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-relations-chain-badge =
     .label = Kettensymbol auf Anmerkungszeilen mit verwandten Einträgen
-weavero-pref-relations-chain-badge-desc = Ein Kettensymbol neben Anmerkungen, die verwandte Einträge haben; ein Klick darauf zeigt die Liste.
+weavero-pref-relations-chain-badge-desc = Ein Kettensymbol neben Anmerkungen mit zugehörigen Einträgen.
 weavero-pref-relations-backlinks =
     .label = Abschnitt „Rückverweise“ im Eintragsbereich
-weavero-pref-relations-backlinks-desc = Was hierher verlinkt: die Anmerkungskommentare und Notizen, die einen Zotero-Link (zotero://) oder eine Notiz-Zitation des ausgewählten Eintrags enthalten, gruppiert nach ihrem Eintrag, mit dem Text rund um den Link. Auch im Kontextbereich der Reader- und Notiz-Tabs sowie als Filter „Hat Rückverweise“.
+weavero-pref-relations-backlinks-desc = Die Kommentare und Notizen, die auf den Eintrag verweisen.
 weavero-pref-relations-item-links =
     .label = Abschnitt „Eintragslinks“ im Eintragsbereich
-weavero-pref-relations-item-links-desc = Wohin der ausgewählte Eintrag verlinkt: die Zotero-Links (zotero://) und Notiz-Zitationen (die Zitationen und Anmerkungen, die Zoteros Notizeditor in eine Notiz einfügt) in seinen Notizen und Anmerkungskommentaren, gruppiert nach der Notiz oder Anmerkung, die sie enthält, jeweils mit dem umgebenden Text. Ein Link, dessen Eintrag nicht mehr existiert oder dessen Gruppen-Bibliothek nicht in diesem Profil vorhanden ist, wird ausgegraut aufgeführt und nicht gezählt. Auch im Kontextbereich der Reader- und Notiz-Tabs sowie in der Karte, die erscheint, wenn der Mauszeiger auf einem Zotero-Link oder einer Notiz-Zitation in einer Notiz, einem Anmerkungskommentar oder der Eintragsliste ruht.
+weavero-pref-relations-item-links-desc = Die Einträge, auf die seine Notizen und Kommentare verweisen.
 weavero-pref-relations-children-scope =
     .label = Tags und verwandte Einträge der untergeordneten Einträge in den Abschnitten „Tags“ und „Zugehörig“ zählen und auflisten
-weavero-pref-relations-children-scope-desc = Neben den Titeln der Abschnitte „Tags“ und „Zugehörig“ steht, wie viele der Eintrag selbst hat und wie viele seine Anhänge, Notizen und Anmerkungen haben. Klicken Sie auf eine Zahl, um nur diese anzuzeigen, Alt+Klick blendet sie aus; die Tags oder verwandten Einträge eines untergeordneten Eintrags werden unter denen des Eintrags aufgeführt, unter einer Überschrift für diesen untergeordneten Eintrag. Ist die Option deaktiviert, zeigt Zotero die beiden Abschnitte wie gewohnt.
+weavero-pref-relations-children-scope-desc = Zahlen neben Tags und Zugehörig; ein Klick filtert. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-relations-open-related =
     .label = Untermenü „Verwandten Eintrag öffnen“ im Reader
-weavero-pref-relations-open-related-desc = Einträge „Im Reader öffnen“ / „In neuem Fenster“ für jeden verwandten Eintrag im Kontextmenü der Anmerkung.
+weavero-pref-relations-open-related-desc = Öffnet jeden zugehörigen Eintrag im Reader oder in einem Fenster.
 weavero-pref-relations-libraries-tint =
     .label = Zeilen verknüpfter Bibliotheken im Eintragsbereich einfärben
-weavero-pref-relations-libraries-tint-desc = Hebt die Bibliothekszeile des angezeigten Eintrags im Abschnitt „Bibliotheken und Sammlungen“ hervor.
-weavero-pref-filters-title = Sortierung und Filter
-weavero-pref-filters-enable =
-    .aria-label = Sortierung und Filter aktivieren
-weavero-pref-filters-desc = Steuerelemente, die die sichtbare Menge ordnen, ausblenden, abblenden oder eingrenzen – die Sortierung der Anmerkungen im Reader, der Filterbereich der Eintragsliste (die ▾-Schaltfläche in der Symbolleiste) und die Filter nach Bibliothek / Dateityp im Tab-Menü.
+weavero-pref-relations-libraries-tint-desc = Hebt die Bibliothek des Eintrags in „Bibliotheken und Sammlungen“ hervor.
 weavero-pref-filters-ann-sort =
     .label = Sortierung der Anmerkungen im Reader
-weavero-pref-filters-ann-sort-desc = Sortiert die Anmerkungs-Seitenleiste des Readers nach Position, „Hinzugefügt am“ oder „Geändert am“ – ein Rechtsklick auf den Tab-Kopf „Anmerkungen“ öffnet das Menü; während eine Sortierung nach Datum aktiv ist, erscheint eine Sortierleiste zum Umsortieren mit einem Klick, und die Karten zeigen dann beide Daten, das sortierte zuerst.
+weavero-pref-filters-ann-sort-desc = Nach Position oder Datum, im Menü des Anmerkungen-Tabs. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-filters-card-date-added =
     .label = „Hinzugefügt am“ auf Anmerkungskarten anzeigen
 weavero-pref-filters-card-date-modified =
     .label = „Geändert am“ auf Anmerkungskarten anzeigen
-weavero-pref-filters-card-dates-desc = Daten am unteren Rand jeder Karte in der Anmerkungs-Seitenleiste des Readers, unabhängig von der Sortierung; fahren Sie mit der Maus über ein Datum, um beide Daten vollständig zu sehen. Mit einem Rechtsklick auf den Tab-Kopf „Anmerkungen“ in einem Reader wählen Sie nur für dieses Dokument. Anmerkungen, die aus einem in einem anderen Programm erstellten PDF importiert wurden, tragen das Datum, an dem Zotero sie importiert hat.
+weavero-pref-filters-card-dates-desc = Daten unter jeder Anmerkung; pro Dokument im Menü des Tabs.
 weavero-pref-filters-items-tree =
     .label = Filterbereich der Eintragsliste
-weavero-pref-filters-items-tree-desc = Die ▾-Schaltfläche in der Symbolleiste neben dem Suchfeld sowie das Filter-Popup (Farbe/Art/Dateityp, Tags, Autoren, Sammlungen, gespeicherte Suchen).
+weavero-pref-filters-items-tree-desc = Die Schaltfläche ▾ neben der Suche, mit dem Filter-Popup. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-filters-read-status =
-    .label = Filter „Lesestatus“ (Zotero Reading List)
-weavero-pref-filters-read-status-desc = Fügt dem Filter-Popup der Eintragsliste eine Zeile zum Umschalten des Lesestatus hinzu, wenn das Plugin Zotero Reading List installiert ist – filtern nach ⭐ Neu / 📙 Zu lesen / 📖 In Arbeit / 📗 Gelesen / … (Alt+Klick zum Ausschließen).
+    .label = Filter „Lesestatus“
+weavero-pref-filters-read-status-desc = Eine Zeile Lesestatus im Filter, mit einem Leselisten-Plugin.
 weavero-pref-filters-item-count =
     .label = Detaillierte Eintragsanzahl
-weavero-pref-filters-item-count-desc = Ersetzt „N Einträge in dieser Ansicht“ im Eintragsbereich durch eine Aufschlüsselung – Einträge · Anhänge · Notizen · Anmerkungen –, damit klar ist, was die Zahl zählt und warum sie sich ändert, wenn Sie eine Zeile ausklappen. Während ein Filter aktiv ist, zeigt sie auch, wie viele Zeilen Treffer sind und wie viele nur als Kontext angezeigt werden. Deaktivieren Sie die Option für Zoteros einfache Zahl.
+weavero-pref-filters-item-count-desc = Einträge · Anhänge · Notizen · Anmerkungen, getrennt. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-filters-selection-target =
     .label = Dreistufiges Auswahlziel
-weavero-pref-filters-selection-target-desc = Kontrollkästchen „Übergeordnet“ / „Anhang“ / „Anmerkung“, die Strg+A eingrenzen und Zeilen außerhalb des Bereichs abblenden.
+weavero-pref-filters-selection-target-desc = Kästchen: Strg+A nur für übergeordnete Einträge, Anhänge, Anmerkungen.
 weavero-pref-filters-collapse-advanced =
     .label = Erweiterte Suche zur Schnellsuche zurück einklappen
-weavero-pref-filters-collapse-advanced-desc = Zoteros Einklapp-Schaltfläche blendet den Editor der erweiterten Suche aus, lässt aber ihren Filter aktiv, sodass nur noch eine Beschriftung „Erweiterte Suche“ übrig bleibt. Mit dieser Option kehrt das Einklappen stattdessen zum Feld der Schnellsuche mit derselben Abfrage zurück – die natürliche Umkehrung des Ausklappens mit der Trichter-Schaltfläche –, sofern die Schnellsuche die Suche ausdrücken kann (einfache Wörter in „Titel, Verfasser, Jahr“, „Alle Felder und Tags“ oder „Alles“). Eine Suche, die etwas anderes verwendet, etwa eine Bedingung zu Ersteller oder Datum, wird weiterhin wie in Zotero eingeklappt. Das Schließen-✕ leert und schließt immer.
+weavero-pref-filters-collapse-advanced-desc = Eingeklappte erweiterte Suche wird, wenn möglich, Schnellsuche.
 weavero-pref-filters-tabs-library =
     .label = Filter nach Bibliothek im Tab-Menü
-weavero-pref-filters-tabs-library-desc = Ein Kontrollkästchen neben jeder Bibliothekskopfzeile im Popup „Alle Tabs auflisten“, das diese Tabs ausblendet.
+weavero-pref-filters-tabs-library-desc = Ein Kästchen je Bibliothek blendet ihre Tabs aus. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-filters-tabs-file-type =
-    .label = Filter nach Dateityp im Tab-Menü
-weavero-pref-filters-tabs-file-type-desc = Die Trichter-Schaltfläche im Popup „Alle Tabs auflisten“ für einen Filter nach Anhangsart.
-weavero-pref-bookmarks-title = Lesezeichen
-weavero-pref-bookmarks-enable =
-    .aria-label = Lesezeichen aktivieren
-weavero-pref-bookmarks-desc = Lesezeichen auf zwei Ebenen – ein Ausklappmenü in der Symbolleiste des Sammlungsbereichs für Einträge / Sammlungen / Suchen und ein Tab in der Reader-Seitenleiste für Stellen im Dokument.
-weavero-pref-bookmarks-sync-note = Lesezeichen werden noch nicht zwischen Computern synchronisiert – sie werden lokal in <span data-l10n-name="mono">&lt;Zotero data dir&gt;/weavero/bookmarks.json</span> gespeichert. (Sobald Zoteros synchronisierter Speicher für Plugins verfügbar ist, wird darauf umgestellt.)
+    .label = Trichter-Filter im Tab-Menü
+weavero-pref-filters-tabs-file-type-desc = Ein Trichter filtert die Liste nach Typ, Bibliothek und Tag.
 weavero-pref-bookmarks-library =
     .label = Bibliothekslesezeichen
-weavero-pref-bookmarks-library-desc = Ein Lesezeichen-Ausklappmenü in der Symbolleiste des Sammlungsbereichs für Einträge / Sammlungen / gespeicherte Suchen.
+weavero-pref-bookmarks-library-desc = Ein Lesezeichen-Menü über den Sammlungen. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-bookmarks-library-autohide =
     .label = Schaltfläche für Bibliothekslesezeichen automatisch ausblenden, wenn leer
 weavero-pref-bookmarks-collection-scroll-title = Wo eine Sammlung aus einem Lesezeichen erscheint
-weavero-pref-bookmarks-collection-scroll-desc = Wenn ein Lesezeichen eine Sammlung, Bibliothek oder gespeicherte Suche öffnet, scrollt der Sammlungsbereich sie hierhin:
+weavero-pref-bookmarks-collection-scroll-desc = Wohin der Sammlungsbereich eine gemerkte Sammlung scrollt:
 weavero-pref-bookmarks-collection-scroll-top =
     .label = An den oberen Rand des Bereichs (Standard)
 weavero-pref-bookmarks-collection-scroll-native =
     .label = Zoteros eigenes Verhalten: nur so weit wie nötig scrollen
 weavero-pref-bookmarks-document =
     .label = Dokumentlesezeichen
-weavero-pref-bookmarks-document-desc = Ein Tab „Lesezeichen“ in der Reader-Seitenleiste für Stellen im Dokument. Ziehen Sie eine Anmerkung oder eine Auswahl darauf, um ein Lesezeichen zu setzen.
+weavero-pref-bookmarks-document-desc = Ein Tab „Lesezeichen“ im Reader; legen Sie eine Anmerkung darauf.
 weavero-pref-bookmarks-document-autohide =
     .label = Tab für Dokumentlesezeichen automatisch ausblenden, wenn leer
 weavero-pref-bookmarks-library-in-reader =
     .label = Tab für Bibliothekslesezeichen im Reader anzeigen
-weavero-pref-bookmarks-library-in-reader-desc = Bibliothekslesezeichen neben denen im Dokument durchsuchen (Strg+Klick führt beide Ansichten zusammen).
+weavero-pref-bookmarks-library-in-reader-desc = Bibliothekslesezeichen auch im Reader; Strg+Klick zeigt beide.
 weavero-pref-bookmarks-page-numbers =
     .label = Seitenzahlen neben Dokumentlesezeichen anzeigen
-weavero-pref-bookmarks-page-numbers-desc = Die Angabe „S. N“ rechts neben jedem Lesezeichen. Mit einem Rechtsklick auf den Tab „Lesezeichen“ in einem Reader blenden Sie sie nur für dieses Dokument ein oder aus. Die Vorschaukarte zeigt die Seite weiterhin.
-weavero-pref-tabs-title = Tabs und Fenster
-weavero-pref-tabs-enable =
-    .aria-label = Funktionen für Tabs und Fenster aktivieren
-weavero-pref-tabs-desc = Tab-Gruppen, Fensterrahmen im Browser-Stil, mehrere Hauptfenster und ein Eintragsbereich in separaten Reader-Fenstern.
-weavero-pref-tabs-desc-native = Tab-Gruppen, Fensterrahmen im Browser-Stil und Werkzeuge für die Arbeit in mehreren Fenstern.
+weavero-pref-bookmarks-page-numbers-desc = Für ein Dokument: Rechtsklick auf den Tab „Lesezeichen“.
 weavero-pref-tabs-groups =
     .label = Tab-Gruppen in der Tableiste
-weavero-pref-tabs-groups-desc = Gruppieren Sie Tabs wie in Firefox: Rechtsklick auf einen Tab → „Zu Tab-Gruppe hinzufügen…“ für eine benannte, farbige Gruppe. Klicken Sie auf den Chip der Gruppe, um sie ein- oder auszuklappen; mit einem Rechtsklick auf den Chip benennen Sie die Gruppe um, ändern ihre Farbe, heben die Gruppierung auf oder schließen die Gruppe. Gruppen bleiben über Neustarts hinweg erhalten.
+weavero-pref-tabs-groups-desc = Rechtsklick → „Tab gruppieren“. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-tabs-split-view =
     .label = Geteilte Ansicht
-weavero-pref-tabs-split-view-desc = Zeigt zwei Tabs nebeneinander wie in Firefox: Rechtsklick auf einen Tab → „Geteilte Ansicht hinzufügen“, oder wählen Sie zwei Tabs aus und dann „In geteilter Ansicht öffnen“. In der Eintragsliste öffnet „PDF in geteilter Ansicht öffnen“ es neben der Bibliothek; Links in Notizen und Kommentaren bieten „Link in geteilter Ansicht öffnen“ an. Ziehen Sie die Leiste zwischen beiden, um die Größe zu ändern. Geteilte Ansichten bleiben über Neustarts hinweg erhalten.
-weavero-pref-tabs-split-dock-desc = Um einen Tab im Blick zu behalten, Rechtsklick darauf → „Tab sperren“: Er wandert auf die linke Seite des Fensters, und die rechte Seite zeigt den Tab, den Sie gerade auswählen (sperren Sie die Bibliothek, öffnet sich ein Eintrag, den Sie daraus öffnen, daneben). Der gesperrte Tab ist golden umrandet und trägt ein Vorhängeschloss auf seinem Symbol; solange Sie sich auf ihm befinden, ist der daneben gezeigte Tab schattiert. Klicken Sie auf den gesperrten Tab, um seine Seite einzuklappen und das Fenster dem aktuellen Tab zu überlassen; ein weiterer Klick holt sie zurück. Zum Entsperren Rechtsklick darauf → „Tab entsperren“.
+weavero-pref-tabs-split-view-desc = Rechtsklick → „Geteilte Ansicht hinzufügen“. <a data-l10n-name="guide-link">Mehr erfahren</a>
+weavero-pref-tabs-split-dock-desc = Rechtsklick → „Tab sperren“ hält ihn auf der linken Seite.
 weavero-pref-tabs-split-footer =
     .label = Auf jeder Seite mit geschlossenem Eintragsbereich eine Beschriftung anzeigen
-weavero-pref-tabs-split-footer-desc = In einer geteilten Ansicht zeigt eine Seite mit geschlossenem Eintragsbereich das Symbol und den Titel ihres Tabs in ihrer unteren Ecke, mit einem Menü für die geteilte Ansicht (Tabs trennen, vertauschen, beide schließen). Das Öffnen des Eintragsbereichs dieser Seite blendet die Beschriftung aus: Die Kopfzeile des Bereichs nennt den Eintrag.
+weavero-pref-tabs-split-footer-desc = Eine Seite ohne Eintragsbereich zeigt den Tab-Titel in einer Ecke.
 weavero-pref-tabs-library-pin-name =
     .label = Den Namen des Bibliotheks-Tabs anzeigen, wenn er angeheftet ist
-weavero-pref-tabs-library-pin-name-desc = Ein angehefteter Tab „Meine Bibliothek“ (oder einer Gruppenbibliothek) zeigt sein Symbol und seinen Namen, so breit wie der Name es braucht, statt nur des Symbols. Diese Option ist die Voreinstellung für jeden Bibliotheks-Tab; „Tab-Namen anzeigen“ im Kontextmenü eines angehefteten Tabs zeigt oder verbirgt nur den Namen dieses Tabs, und die eigene Wahl des Tabs hat Vorrang vor dieser Option.
+weavero-pref-tabs-library-pin-name-desc = Angeheftete Bibliothekstabs mit Namen; jeder Tab kann selbst wählen.
 weavero-pref-tabs-sessions =
     .label = Tab-Sitzungen
-weavero-pref-tabs-sessions-desc = Speichern Sie benannte Tab-Sätze im Popup „Alle Tabs auflisten“ und wechseln Sie zwischen ihnen. Ihre aktuellen Tabs sind immer die aktuelle Sitzung; „+ Neue Sitzung“ öffnet einen neuen Arbeitsbereich, und der Wechsel braucht nur einen Klick. Deaktivieren Sie diese Option, um die Sitzungsoberfläche auszublenden und Ihre gespeicherten Sitzungen einzufrieren – sie ruhen (werden nie überschrieben) und erscheinen wieder, wenn Sie die Option erneut aktivieren.
+weavero-pref-tabs-sessions-desc = Benannte Tab-Sätze, in „Alle Tabs auflisten“ gespeichert.
 weavero-pref-tabs-session-bm-confirm =
     .label = Fragen, bevor ein Sitzungslesezeichen die Sitzung wechselt
-weavero-pref-tabs-session-bm-confirm-desc = Ein Lesezeichen einer Tab-Sitzung schließt die geöffneten Tabs und Fenster und öffnet diese Sitzung; sie bleiben in der aktuellen Sitzung gespeichert. Deaktivieren Sie diese Option, um ohne Rückfrage zu wechseln.
+weavero-pref-tabs-session-bm-confirm-desc = Fragt, bevor ein Sitzungslesezeichen die offenen Tabs ersetzt.
 weavero-pref-tabs-window-icons =
     .label = Taskleistensymbole pro Fenster (Windows)
-weavero-pref-tabs-window-icons-desc = Gibt jedem zusätzlichen Fenster ein eigenes Symbol – Zoteros Symbol mit einem farbigen quadratischen Abzeichen für Hauptfenster und einem farbigen runden Abzeichen für Reader-Fenster (das primäre Fenster behält das schlichte Symbol) –, sodass Taskleistenvorschauen, Taskansicht und Alt+Tab die Fenster auf einen Blick unterscheiden, so wie Chrome seine Profilfenster kennzeichnet. Nur Windows.
-weavero-pref-tabs-window-icons-desc-native = Gibt jedem zusätzlichen Fenster ein eigenes Symbol – Zoteros Symbol mit einem farbigen quadratischen Abzeichen (das primäre Fenster behält das schlichte Symbol) –, sodass Taskleistenvorschauen, Taskansicht und Alt+Tab die Fenster auf einen Blick unterscheiden, so wie Chrome seine Profilfenster kennzeichnet. Nur Windows.
+weavero-pref-tabs-window-icons-desc = Jedes weitere Fenster erhält ein eigenes Symbol. <a data-l10n-name="guide-link">Mehr erfahren</a>
+weavero-pref-tabs-window-icons-desc-native = Jedes weitere Fenster erhält ein eigenes Symbol. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-tabs-windows-only = Nur Windows – hat auf diesem System keine Wirkung.
 weavero-pref-tabs-taskbar-buttons =
     .label = Eigene Taskleistenschaltfläche pro Fenster (Windows)
-weavero-pref-tabs-taskbar-buttons-desc = Gibt jedem zusätzlichen Fenster (Haupt- und Reader-Fenster) eine eigene Taskleistenschaltfläche mit seinem Abzeichen-Symbol, angezeigt auf dem Monitor, auf dem sich das Fenster befindet – statt alle Fenster hinter einer einzigen Zotero-Schaltfläche zu gruppieren. Hinweis: Getrennte Fenster verlassen die gemeinsame Vorschauleiste. Standardmäßig deaktiviert.
-weavero-pref-tabs-taskbar-buttons-desc-native = Gibt jedem zusätzlichen Fenster eine eigene Taskleistenschaltfläche mit seinem Abzeichen-Symbol, angezeigt auf dem Monitor, auf dem sich das Fenster befindet – statt alle Fenster hinter einer einzigen Zotero-Schaltfläche zu gruppieren. Hinweis: Getrennte Fenster verlassen die gemeinsame Vorschauleiste. Standardmäßig deaktiviert.
+weavero-pref-tabs-taskbar-buttons-desc = Jedes weitere Fenster erhält eine eigene Taskleistenschaltfläche.
+weavero-pref-tabs-taskbar-buttons-desc-native = Jedes weitere Fenster erhält eine eigene Taskleistenschaltfläche.
 weavero-pref-tabs-progress-window =
     .label = Schaltflächen zum Minimieren und Maximieren im Fenster „Volltext finden“
-weavero-pref-tabs-progress-window-desc = Das Fortschrittsfenster von „Volltext finden“ und „Metadaten abrufen“ erhält in seiner Titelleiste Schaltflächen zum Minimieren und Maximieren, und seine Schaltfläche „Minimieren“ minimiert es, statt es zu schließen. Die Arbeit läuft in beiden Fällen weiter. Standardmäßig aktiviert.
+weavero-pref-tabs-progress-window-desc = Das Fenster „Volltext finden“ kann minimiert und maximiert werden.
 weavero-pref-tabs-title-glyphs =
     .label = Fenstertyp-Zeichen im Fenstertitel
-weavero-pref-tabs-title-glyphs-desc = Alternative für andere Plattformen als Windows (standardmäßig deaktiviert): Stellt dem Titel jedes Fensters ein kleines Typzeichen voran – ⚓ für das primäre Fenster, Quadrate (■ □ ▣) für weitere Hauptfenster, Kreise (● ○ ◉) für Reader-Fenster. Wirkt, sobald Titel aktualisiert werden, z. B. beim nächsten Tab-Wechsel.
-weavero-pref-tabs-title-glyphs-desc-native = Alternative für andere Plattformen als Windows (standardmäßig deaktiviert): Stellt dem Titel jedes Fensters ein kleines Typzeichen voran – ⚓ für das primäre Fenster, Quadrate (■ □ ▣) für die weiteren Fenster. Wirkt, sobald Titel aktualisiert werden, z. B. beim nächsten Tab-Wechsel.
+weavero-pref-tabs-title-glyphs-desc = Im Titel: ⚓ erstes, ■ Haupt-, ● Reader-Fenster. <a data-l10n-name="guide-link">Mehr erfahren</a>
+weavero-pref-tabs-title-glyphs-desc-native = Im Titel: ⚓ erstes Fenster, ■ die anderen. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-tabs-window-name-title = Fenstername im Fenstertitel
-weavero-pref-tabs-window-name-desc = Zeigt den Namen eines umbenannten Fensters in seinem Systemtitel – Taskleistenvorschauen, Alt+Tab und Taskansicht – wie „Fenster benennen“ in Chrome. <strong>Vor dem Titel</strong> behält den Seitenkontext („Haupt — Azam et al.“); <strong>Titel ersetzen</strong> zeigt nur den Namen. Fenster ohne eigenen Namen behalten immer den normalen Titel.
+weavero-pref-tabs-window-name-desc = Der Name eines umbenannten Fensters in Taskleiste und Alt+Tab.
 weavero-pref-tabs-window-name-off =
     .label = Aus
 weavero-pref-tabs-window-name-prefix =
@@ -279,7 +253,7 @@ weavero-pref-tabs-window-name-replace =
 weavero-pref-titlebar-title = Titelleiste ausblenden
 weavero-pref-titlebar-enable =
     .aria-label = Titelleiste ausblenden (wie in Firefox)
-weavero-pref-titlebar-desc = Ersetzt die Titelleiste durch eine Leiste im Browser-Stil – die Menüs treten in den Hintergrund (Alt drücken) und die Fensterschaltflächen wandern in die Tableiste. Nur Windows / Linux.
+weavero-pref-titlebar-desc = Eine Leiste im Browser-Stil ersetzt die Titelleiste; Alt zeigt Menüs.
 weavero-pref-titlebar-apply = Anwenden auf:
 weavero-pref-titlebar-main =
     .label = Hauptfenster
@@ -291,50 +265,43 @@ weavero-pref-titlebar-plugins-manager =
     .label = Plugin-Verwaltung
 weavero-pref-titlebar-note-deck =
     .label = Notizen in einem Fenster öffnen, das Tabs aufnehmen kann
-weavero-pref-titlebar-note-deck-desc = Beim Öffnen einer Notiz in einem neuen Fenster wird ein Fenster im Reader-Stil verwendet, in das PDF- / Notiz-Tabs gezogen werden können. Dafür muss oben die Titelleiste des Reader-Fensters ersetzt sein. Eine eigenständige Notiz (ohne übergeordneten Eintrag) zeigt beim Öffnen des Fensters kurz ein Platzhalterdokument.
-weavero-pref-mainwin-title = Mehrere Hauptfenster
-weavero-pref-mainwin-native-note = Diese Zotero-Version hat eigene Fenster und Bibliothekstabs; sie öffnet, verschiebt und stellt sie selbst wieder her, und die Optionen, die zu Weaveros eigenen zusätzlichen Fenstern gehören, sind hier deaktiviert. Gespeicherte Fenster, Tab-Sitzungen und das Fenster der erweiterten Suche funktionieren wie bisher.
+weavero-pref-titlebar-note-deck-desc = Notizen öffnen im Reader-Fenster, das gezogene Tabs annimmt.
+weavero-pref-mainwin-native-note = Dieses Zotero hat eigene Fenster; Weaveros Optionen dafür sind aus.
 weavero-pref-mainwin-enable =
     .label = Neue Hauptfenster öffnen
-weavero-pref-mainwin-enable-desc = Ein unabhängiges zweites Hauptfenster mit eigenen Tabs, Spalten, Filtern und Bereichsbreiten: Strg+N / ⌘N, <em>Datei → Neues Hauptfenster</em>, die Einträge <em>Neues Fenster</em> der Tab- und Eintragsmenüs und die erweiterte Suche in einem neuen Fenster. Ist die Option deaktiviert, öffnet keiner dieser Wege ein solches Fenster.
+weavero-pref-mainwin-enable-desc = Ein zweites Hauptfenster: Strg+N oder ⌘N. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-mainwin-restore =
     .label = Zusätzliche Fenster beim Neustart wiederherstellen
-weavero-pref-mainwin-restore-desc = Öffnet die zusätzlichen Fenster wieder, die beim Neustart von Zotero geöffnet waren.
+weavero-pref-mainwin-restore-desc = Öffnet beim Neustart von Zotero die zusätzlichen Fenster wieder.
 weavero-pref-mainwin-adv-shortcut =
     .label = Strg+Umschalt+F / ⇧⌘F öffnet die erweiterte Suche in einem neuen Fenster
-weavero-pref-mainwin-adv-shortcut-desc = Zoteros Tastenkombination für die erweiterte Suche öffnet die Suche in diesem Fenster. Mit dieser Option öffnet sie stattdessen ein neues Fenster mit der aktuellen Sammlung – wie Umschalt+Klick auf den Trichter oder <em>Bearbeiten → Erweiterte Suche in neuem Fenster</em>. Zotero 10.
+weavero-pref-mainwin-adv-shortcut-desc = Zoteros Kürzel für die erweiterte Suche öffnet ein neues Fenster.
 weavero-pref-mainwin-adv-hide-panes =
     .label = Seitenbereiche im Fenster der erweiterten Suche ausblenden
-weavero-pref-mainwin-adv-hide-panes-desc = Das Fenster öffnet sich nur mit der Suche und ihren Ergebnissen – ohne Sammlungsbereich, ohne Eintragsbereich – wie das separate Fenster der erweiterten Suche in Zotero 9. <em>Ansicht → Layout</em> holt einen Bereich in diesem Fenster zurück.
+weavero-pref-mainwin-adv-hide-panes-desc = Das Fenster zeigt nur die Suche und ihre Ergebnisse.
 weavero-pref-reader-pane-title = Eintragsbereich in separaten Reader-Fenstern
 weavero-pref-reader-pane-enable =
     .label = In separaten Fenstern einen Eintragsbereich neben dem Reader anzeigen
-weavero-pref-reader-pane-desc = Fügt eigenständigen Reader-Fenstern den Bereich mit Eintragsinfos / Kontext (Abschnitte, Seitennavigation) hinzu, wie den rechten Bereich des Hauptfensters.
-weavero-pref-extras-title = Extras
-weavero-pref-extras-enable =
-    .aria-label = Visuelle Extras aktivieren
-weavero-pref-extras-desc = Kleinere informative Anzeigen in der bestehenden Zotero-Oberfläche – Abzeichen in der Eintragsliste, Spalten der Eintragsliste und Zeichen in der Tableiste.
-weavero-pref-columns-title = Spalten der Eintragsliste
-weavero-pref-columns-desc = Zusätzliche Spalten, ausgeblendet, bis Sie sie in der Spaltenauswahl aktivieren (Rechtsklick auf die Kopfzeile der Eintragsliste).
+weavero-pref-reader-pane-desc = Ein Eintragsbereich neben dem Reader in eigenen Reader-Fenstern.
+weavero-pref-columns-desc = Einschalten über das Menü der Spaltenköpfe. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-columns-annotations =
     .label = Spalte „Anmerkungen“
-weavero-pref-columns-annotations-desc = Anzahl der Anmerkungen auf Anhängen (bei regulären Einträgen über alle Anhänge summiert).
+weavero-pref-columns-annotations-desc = Wie viele Anmerkungen die Anhänge des Eintrags haben.
 weavero-pref-columns-tags-auto =
     .label = Spalte „Tags“ – Anzahl automatischer Tags hinzufügen
-weavero-pref-columns-tags-auto-desc = Zeigt manuelle Tags (blau) und automatische Tags. Deaktivieren Sie die Option, um nur die Anzahl manueller Tags zu zeigen. Dies ist die Voreinstellung für jedes Fenster: Ein Fenster kann im Rechtsklickmenü der Spaltenüberschrift selbst wählen (Tags › Anzahl automatischer Tags).
+weavero-pref-columns-tags-auto-desc = Zählt automatische Tags mit; jedes Fenster kann selbst wählen.
 weavero-pref-columns-related =
     .label = Spalte „Zugehörig“
 weavero-pref-columns-related-desc = Anzahl verwandter Einträge pro Zeile.
 weavero-pref-columns-backlinks =
     .label = Spalte „Rückverweise“
-weavero-pref-columns-backlinks-desc = Anzahl der Anmerkungskommentare und Notizen an anderer Stelle, die auf den Eintrag, seine Anhänge, Notizen oder Anmerkungen verlinken.
+weavero-pref-columns-backlinks-desc = Wie viele Kommentare und Notizen auf den Eintrag verweisen.
 weavero-pref-columns-item-links =
     .label = Spalte „Eintragslinks“
-weavero-pref-columns-item-links-desc = Anzahl der Zotero-Einträge, auf die die Notizen und Anmerkungskommentare der Zeile über Zotero-Links oder Notiz-Zitationen verlinken (ein defekter Link wird aufgeführt, aber nicht gezählt).
+weavero-pref-columns-item-links-desc = Auf wie viele Einträge die Notizen und Kommentare verweisen.
 weavero-pref-columns-ext-links =
     .label = Spalte „Externe Links“
-weavero-pref-columns-ext-links-desc = Anzahl der Web- und App-Links in den Notizen und Anmerkungskommentaren der Zeile (jeder Link einmal; ein zotero://-Link zählt zu den Eintragslinks). Klicken Sie auf die Zahl, um die Liste zu sehen.
-weavero-pref-itemslist-title = Eintragsliste und Tabs
+weavero-pref-columns-ext-links-desc = Wie viele Web- und App-Links in den Notizen und Kommentaren stehen.
 weavero-pref-itemslist-title-lines = Titel in der Eintragsliste
 weavero-pref-itemslist-title-lines-off =
     .label = Eine Zeile
@@ -350,34 +317,33 @@ weavero-pref-itemslist-title-lines-unit = { $count ->
         [one] Zeile
        *[other] Zeilen
     }
-weavero-pref-itemslist-title-lines-desc = „Feste Höhe“ macht jede Zeile der Liste so hoch wie diese Anzahl Textzeilen. „An jeden Titel anpassen“ macht jede Zeile so hoch, wie ihr Titel es braucht, bis zu dieser Anzahl Textzeilen. Die anderen Textspalten werden innerhalb dieser Höhe umbrochen, und alles steht oben in der Zeile. Längerer Text endet mit Auslassungspunkten, und untergeordnete Zeilen bleiben einzeilig.
+weavero-pref-itemslist-title-lines-desc = Zeilen so hoch wie diese Zeilenzahl, oder wie der Titel, bis dahin.
 weavero-pref-itemslist-added-by =
     .label = „Hinzugefügt durch“ für Anmerkungen anzeigen
-weavero-pref-itemslist-added-by-desc = In Gruppen-Bibliotheken ein Abzeichen mit dem Ersteller der Anmerkung neben ihrer Zeile.
+weavero-pref-itemslist-added-by-desc = In Gruppen-Bibliotheken steht der Ersteller neben der Anmerkung.
 weavero-pref-itemslist-added-by-colors =
     .label = Bei „Hinzugefügt durch“ für jeden Benutzer eine eigene Farbe verwenden
-weavero-pref-itemslist-added-by-colors-desc = Färbt den Text und das Abzeichen von „Hinzugefügt durch“ in einer Farbe pro Benutzer. Deaktivieren Sie die Option für die Standard-Textfarbe.
+weavero-pref-itemslist-added-by-colors-desc = Jeder Name in einer eigenen Farbe.
 weavero-pref-itemslist-group-glyph =
     .label = Gruppen-Bibliothek-Zeichen + Tooltip auf Tabs
-weavero-pref-itemslist-group-glyph-desc = Ein Gruppenzeichen auf dem Dateitypsymbol von Tabs, deren Eintrag in einer Gruppen-Bibliothek liegt, sowie ein ausführlicherer Tooltip.
+weavero-pref-itemslist-group-glyph-desc = Ein Zeichen auf Tabs, deren Eintrag in einer Gruppen-Bibliothek liegt.
 weavero-pref-itemslist-tab-ring =
     .label = Tabs im Firefox-Stil: abgerundet, mit einer Kontur um den ausgewählten Tab
-weavero-pref-itemslist-tab-ring-desc = Pillenförmige Tabs und eine dünne violett-orange Kontur um den ausgewählten Tab, wie im neuen Tab-Design von Firefox. Deaktivieren Sie die Option für Zoteros eigene Tabs: eckige Ecken und ein hervorgehobener ausgewählter Tab.
+weavero-pref-itemslist-tab-ring-desc = Abgerundete Tabs mit Kontur um den gewählten, wie in Firefox.
 weavero-pref-itemslist-layout-menu =
     .label = Ansicht → Layout folgt dem Tab
-weavero-pref-itemslist-layout-menu-desc = Zoteros Menüeinträge unter <em>Ansicht → Layout</em> schalten die Bereiche der Bibliothek um, egal welcher Tab vorne ist. In einem Reader-Tab zeigt das Untermenü stattdessen die Bereiche des Readers – <em>Seitenleiste</em>, <em>Kontextbereich</em> und die <em>Farb- und Tag-Auswahl</em> am Fuß des Anmerkungsbereichs – mit ihrem tatsächlichen Zustand als Häkchen; ein Notiz-Tab zeigt <em>Kontextbereich</em> (und mit Better Notes <em>Gliederungsbereich</em>); der Bibliothekstab behält Zoteros Menüeinträge. Ein separates Reader-Fenster erhält ein eigenes Untermenü „Layout“. Ist die Option deaktiviert, bleibt das Menü so, wie Zotero es zeigt.
-weavero-pref-itemslist-layout-menu-desc-native = Zoteros Menüeinträge unter <em>Ansicht → Layout</em> schalten die Bereiche der Bibliothek um, egal welcher Tab vorne ist. In einem Reader-Tab zeigt das Untermenü stattdessen die Bereiche des Readers – <em>Seitenleiste</em>, <em>Kontextbereich</em> und die <em>Farb- und Tag-Auswahl</em> am Fuß des Anmerkungsbereichs – mit ihrem tatsächlichen Zustand als Häkchen; ein Notiz-Tab zeigt <em>Kontextbereich</em> (und mit Better Notes <em>Gliederungsbereich</em>); der Bibliothekstab behält Zoteros Menüeinträge. Ist die Option deaktiviert, bleibt das Menü so, wie Zotero es zeigt.
-weavero-pref-collections-title = Sammlungsbereich
+weavero-pref-itemslist-layout-menu-desc = Im Reader-Tab zeigt <em>Ansicht → Layout</em> die Reader-Bereiche.
+weavero-pref-itemslist-layout-menu-desc-native = Im Reader-Tab zeigt <em>Ansicht → Layout</em> die Reader-Bereiche.
 weavero-pref-collections-pane-toggle =
     .label = Schaltfläche zum Ein-/Ausklappen des Sammlungsbereichs
-weavero-pref-collections-pane-toggle-desc = Eine Schaltfläche am linken Ende der Symbolleiste, wie die des Eintragsbereichs und des Readers. <em>Ansicht → Layout</em> funktioniert daneben weiterhin.
+weavero-pref-collections-pane-toggle-desc = Eine Schaltfläche am linken Ende der Symbolleiste. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-collections-tag-selector-handle =
     .label = Griff an der Tag-Auswahl: Klicken zum Ein- oder Ausklappen
-weavero-pref-collections-tag-selector-handle-desc = Ein kleiner Griff am oberen Rand der Tag-Auswahl. Ein Klick klappt die Auswahl an diesen Rand, der nächste holt sie zurück; Ziehen am Rand ändert weiterhin die Größe. Ein ausgewähltes Tag filtert die Liste weiter, während die Auswahl eingeklappt ist, und der Griff wird blau, um das anzuzeigen. <em>Ansicht → Layout → Tag-Auswahl</em> zeigt denselben Zustand.
+weavero-pref-collections-tag-selector-handle-desc = Ein Griff am Rand der Tag-Auswahl klappt sie ein und wieder aus.
 weavero-pref-collections-no-collapse =
     .label = Größenänderung eines Seitenbereichs stoppt bei seiner Mindestbreite
-weavero-pref-collections-no-collapse-desc = Das Ziehen am Rand eines Seitenbereichs stoppt bei seiner schmalsten Breite, statt ihn zuschnappen zu lassen: der Sammlungsbereich, der Eintragsbereich, der Kontextbereich von Reader-Tabs und der Eintragsbereich von Reader-Fenstern. Klappen Sie sie mit ihren Schaltflächen oder über <em>Ansicht → Layout</em> ein. Ist die Option deaktiviert, schnappen alle wie in Zotero zu.
-weavero-pref-collections-no-collapse-desc-native = Das Ziehen am Rand eines Seitenbereichs stoppt bei seiner schmalsten Breite, statt ihn zuschnappen zu lassen: der Sammlungsbereich, der Eintragsbereich und der Kontextbereich von Reader-Tabs. Klappen Sie sie mit ihren Schaltflächen oder über <em>Ansicht → Layout</em> ein. Ist die Option deaktiviert, schnappen alle wie in Zotero zu.
+weavero-pref-collections-no-collapse-desc = Ziehen am Rand eines Seitenbereichs stoppt bei der Mindestbreite.
+weavero-pref-collections-no-collapse-desc-native = Ziehen am Rand eines Seitenbereichs stoppt bei der Mindestbreite.
 weavero-pref-collections-sticky-parents =
     .label = Übergeordnete Sammlungen beim Scrollen oben angeheftet lassen
 weavero-pref-collections-sticky-lead = Bis zu
@@ -385,12 +351,12 @@ weavero-pref-collections-sticky-unit = { $count ->
         [one] Ebene
        *[other] Ebenen
     }
-weavero-pref-collections-sticky-parents-desc = Die übergeordneten Sammlungen der Sammlungen oben im Bereich bleiben über ihnen angeheftet, wie im Dateibaum von VS Code. Klicken Sie auf eine angeheftete übergeordnete Sammlung, um zu ihr zu gehen; ihr Pfeil klappt sie ein. Die beiden Bäume der Verwaltung für Sammlungen und Bibliotheken heften auf dieselbe Weise an.
+weavero-pref-collections-sticky-parents-desc = Übergeordnete Sammlungen bleiben oben angeheftet. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-collections-search-folders =
     .label = Ordner für gespeicherte Suchen
 weavero-pref-collections-search-folders-names =
     .label = Ordner auch aus Suchnamen lesen (Personen/Studierende/…)
-weavero-pref-collections-search-folders-desc = Gespeicherte Suchen lassen sich unter ihrer Bibliothek in Ordner einordnen: Ziehen Sie eine Suche auf einen Ordner oder klicken Sie sie mit der rechten Maustaste an: In Ordner verschieben. Weavero speichert die Ordner auf diesem Computer; an Ihrer Bibliothek ändert sich nichts. Welche Ordner geöffnet sind, wird mit jeder Sitzung gespeichert. Mit der zweiten Option erscheint eine Suche namens „A/B/C“ als „C“ im Ordner A › B, wie beim Plugin Saved Search Folders.
+weavero-pref-collections-search-folders-desc = Gespeicherte Suchen in Ordnern: eine Suche auf einen Ordner ziehen.
 weavero-sf-move-to =
     .label = In Ordner verschieben
 weavero-sf-unfiled =
@@ -421,7 +387,7 @@ weavero-bmpane-fold-tip = { $folded ->
        *[other] Lesezeichen einklappen
     }
 weavero-pref-bm-layout = Lesezeichen-Layout im Sammlungsbereich (Test)
-weavero-pref-bm-layout-desc = Test-Layouts zum Vergleichen, hier in allen Fenstern zugleich umgeschaltet. „Schaltfläche und Bereich“, die Voreinstellung: eine Schaltfläche Lesezeichen am Ende der oberen Leiste des Sammlungsbereichs öffnet Ihre Bibliothekslesezeichen, und ein Bereich Lesezeichen kann unter dem Sammlungsbaum oder oben geöffnet bleiben. „Wie in v1.2.5“: nur die Lesezeichen-Schaltfläche und ihr Dropdown, wie bisher.
+weavero-pref-bm-layout-desc = Test-Layouts, in allen Fenstern zugleich umgeschaltet. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-bm-layout-v125 =
     .label = Wie in v1.2.5
 weavero-pref-bm-layout-tree =
@@ -455,7 +421,7 @@ weavero-lt-menu-reset =
 weavero-lt-bm-empty = Noch keine Lesezeichen. Klicken Sie hier mit der rechten Maustaste, um eines hinzuzufügen.
 weavero-pref-left-tab-feeds =
     .label = Feeds-Tab im Sammlungsbereich
-weavero-pref-left-tab-feeds-desc = Ein Feeds-Tab neben dem Sammlungen-Tab zeigt Ihre Feeds für sich, und der Sammlungen-Tab zeigt Ihre Bibliotheken dann ohne sie. Jedes Fenster behält seinen eigenen Tab, und jeder Tab kehrt zu der Zeile zurück, die er zuletzt zeigte. Solange die Option aktiv ist, lässt sich der Bereich Feeds nicht mehr als Ganzes ausblenden; einzelne Feeds weiterhin.
+weavero-pref-left-tab-feeds-desc = Ein Tab „Feeds“ neben „Sammlungen“; „Sammlungen“ zeigt dann keine Feeds.
 weavero-lt-feeds-unread = { $count } ungelesen
 weavero-lt-feeds-error =
     { $count ->
@@ -470,7 +436,7 @@ weavero-bmpane-folder-current = Dieser Ordner enthält das Angezeigte
 # The funnel above the collections pane (coll-funnel.ts): Settings.
 weavero-pref-collections-funnel =
     .label = Trichter über dem Sammlungsbereich
-weavero-pref-collections-funnel-desc = Eine Trichter-Schaltfläche filtert, was der Sammlungsbereich anzeigt: Sammlungen, gespeicherte Suchen, Feeds, die besonderen Zeilen (Eintragsdubletten, Einträge ohne Sammlung, Papierkorb …), jede Bibliothek und Weaveros eigene Bereiche. Sie befindet sich in der Symbolleiste des Bereichs: am Ende von Zoteros Feld „Sammlungen filtern“, das die Lupe öffnet, oder neben der Lupe, wo sie mit einem Punkt bleibt, solange ein Filter aktiv ist. Klicken Sie auf einen Chip, um nur ihn anzuzeigen, Alt+Klick blendet ihn aus. Jedes Fenster behält seinen eigenen Filter, gespeichert mit seiner Sitzung; „Als Standard verwenden“ im Trichter macht ihn zum Filter, mit dem jedes Fenster beginnt.
+weavero-pref-collections-funnel-desc = Ein Trichter, der filtert, was der Sammlungsbereich zeigt.
 weavero-pref-collfunnel-defaults-title = Standardmäßig angezeigt
 weavero-pref-collfunnel-show-collections =
     .label = Sammlungen
@@ -494,17 +460,25 @@ weavero-cf-tb-tip = { $active ->
         [yes] Filter des Sammlungsbereichs: { $parts }
        *[no] Den Sammlungsbereich filtern
     }
-# The funnel's rows of chips.
-weavero-cf-row-kinds = Arten
-weavero-cf-row-libs = Bibliotheken
-weavero-cf-row-secs = Bereiche von Weavero
 weavero-cf-kind-collections = Sammlungen
 weavero-cf-kind-searches = Gespeicherte Suchen
 weavero-cf-kind-feeds = Feeds
 weavero-cf-kind-special = Besondere Zeilen
 weavero-cf-kind-special-tip = Eintragsdubletten, Einträge ohne Sammlung, Kürzlich Gelesene, Zurückgezogene Einträge, Meine Publikationen und Papierkorb
 weavero-cf-sec-folders = Ordner für gespeicherte Suchen
-weavero-cf-hint = Klick: nur dies anzeigen. Alt+Klick: ausblenden.
+weavero-cf-title = Sammlungen filtern
+weavero-cf-tile-collections = Sammlungen – klicken, um nur Sammlungen anzuzeigen.
+weavero-cf-tile-searches = Gespeicherte Suchen – klicken, um nur gespeicherte Suchen anzuzeigen.
+weavero-cf-tile-feeds = Feeds – klicken, um nur Feeds anzuzeigen.
+weavero-cf-tile-special = Besondere Zeilen (Eintragsdubletten, Einträge ohne Sammlung, Kürzlich Gelesene, Zurückgezogene Einträge, Meine Publikationen und Papierkorb) – klicken, um nur sie anzuzeigen.
+weavero-cf-tile-folders = Ordner für gespeicherte Suchen – klicken, um nur sie anzuzeigen.
+weavero-cf-groups-field = Gruppen-Bibliotheken
+weavero-cf-groups-tip = Tippen, um eine Gruppen-Bibliothek zu finden
+weavero-cf-groups-hidden-tip = { $hidden } von { $total } Gruppen in diesem Fenster ausgeblendet
+weavero-cf-groups-kind = Gruppen-Bibliothek
+weavero-cf-groups-any = Beliebige Gruppen-Bibliothek
+weavero-cf-groups-none-match = Keine passenden Gruppen-Bibliotheken
+weavero-cf-groups-none-left = Alle Gruppen-Bibliotheken sind gewählt
 # What a row filters, in the button's tooltip. $mode: only or hide; $names: the chips.
 weavero-cf-part = { $mode ->
         [only] nur { $names }
@@ -526,22 +500,28 @@ weavero-cf-reset-default = Auf Standard zurücksetzen
 # Where the funnel leaves nothing in the tree.
 weavero-cf-empty = Nichts entspricht dem Trichter.
 weavero-cf-empty-clear = Zurücksetzen
+# A group library pinned as a tile beside My Library (right-click a group in the panel).
+weavero-cf-pin =
+    .label = Bibliothek anheften
+weavero-cf-unpin =
+    .label = Bibliothek ablösen
+# A pinned group's tile. $name: the group's name.
+weavero-cf-pin-tile = { $name } – Klick zeigt nur diese Bibliothek, Rechtsklick löst sie ab.
 weavero-pref-collections-sticky-headers =
     .label = Abschnittsüberschriften beim Scrollen oben im Eintragsbereich angeheftet lassen
-weavero-pref-collections-sticky-headers-desc = Die Kopfzeile jedes Abschnitts bleibt oben im Eintragsbereich angeheftet, während ihr Abschnitt vorbeiscrollt, bis die nächste Kopfzeile sie verdrängt; in den Abschnitten „Eintragslinks“ und „Rückverweise“ sowie in den erweiterten Abschnitten „Tags“ und „Zugehörig“ bleibt die Überschrift des Teils, dessen Zeilen gerade vorbeiziehen, darunter stehen. Ein Klick auf eine angeheftete Kopfzeile klappt ihren Abschnitt weiterhin ein. Im Eintragsbereich der Bibliothek und in den Kontextbereichen der Reader- und Notiz-Tabs.
+weavero-pref-collections-sticky-headers-desc = Die Kopfzeile jedes Abschnitts bleibt beim Scrollen oben angeheftet.
 weavero-pref-collections-path-tooltip =
     .label = Beim Überfahren mit der Maus den vollständigen Pfad einer Sammlung anzeigen
 weavero-pref-collections-indent-guides =
     .label = Einrückungslinien im Sammlungsbereich
-weavero-pref-collections-indent-guides-desc = Eine schwache senkrechte Linie für jede Ebene, sodass Sammlungen derselben Ebene optisch untereinander stehen.
+weavero-pref-collections-indent-guides-desc = Feine Linie je Ebene: gleichrangige Sammlungen stehen untereinander.
 weavero-pref-plugins-title = Plugin-Verwaltung
 weavero-pref-plugins-extras =
     .label = Extras für die Plugin-Verwaltung (Suchfeld, Kartendetails, normales Fenster)
-weavero-pref-plugins-extras-desc = Werkzeuge → Plugins erhält ein Suchfeld (Strg+F fokussiert es, × leert es), Karten mit Autor [GitHub-Besitzer] · Version · zuletzt aktualisiert, ein normales Fenster mit Minimieren/Maximieren (mit aktiviertem <em>Titelleiste ausblenden → Plugin-Verwaltung</em> das Titelleisten-Layout des Hauptfensters; deaktiviert die eigene Titelleiste und Menüleiste des Systems) und „Neueste Updates“ immer sichtbar, mit einem Menü an der Überschrift für den Zeitraum (letzter Tag bis alle; Zoteros eigene Liste endet bei 2 Tagen), der gespeichert wird. Die Verwaltung öffnet sich wieder mit der Plugin-Liste. Unter Zotero 11, dessen Verwaltung ihre Seitenleiste ausblendet, kehrt die Seitenleiste mit „Plugins“ und „Neueste Updates“ zurück (und „Verfügbare Updates“, solange Updates anstehen).
-weavero-pref-merge-title = Dubletten zusammenführen
+weavero-pref-plugins-extras-desc = Ein Suchfeld und mehr in Werkzeuge → Plugins. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-merge-newest =
     .label = Den zuletzt hinzugefügten Eintrag zuerst anzeigen und als Master-Eintrag verwenden
-weavero-pref-merge-newest-desc = Wenn Sie Einträge zusammenführen (in „Eintragsdubletten“ oder mit „Einträge zusammenführen...“ für eine Auswahl), listet Zotero sie nach dem Datum, an dem sie hinzugefügt wurden, den ältesten zuerst, und behält den ältesten als Master-Eintrag. Ist diese Option aktiviert, steht der zuletzt hinzugefügte Eintrag zuerst und ist der Master-Eintrag; Sie können in der Liste weiterhin einen anderen wählen. Deaktiviert: Zoteros eigene Reihenfolge.
+weavero-pref-merge-newest-desc = Beim Zusammenführen steht der neueste vorn und bleibt. <a data-l10n-name="guide-link">Mehr erfahren</a>
 ## Not Duplicates in Duplicate Items (nondup.ts).
 weavero-nondup-button = Keine Dubletten
 weavero-nondup-remove-mark = Markierung entfernen
@@ -552,6 +532,7 @@ weavero-nondup-menu-remove-mark =
 weavero-nondup-notice-title = Keine Dubletten
 weavero-unsaved-read = Weavero konnte diese Liste beim Start von Zotero nicht lesen, daher werden jetzt vorgenommene Änderungen nicht gespeichert. Die Datei bleibt unverändert. Starten Sie Zotero neu, um es erneut zu versuchen.
 weavero-unsaved-write = Weavero konnte diese Änderung nicht speichern: Die Datei konnte nicht geschrieben werden. Die Änderung gilt, bis Sie Zotero schließen.
+weavero-unsaved-undone = Weavero konnte diese Änderung nicht speichern: Die Datei konnte nicht geschrieben werden. Alles ist so wie zuvor.
 weavero-nondup-marked =
     { $count ->
         [one] { $count } Eintrag als keine Dubletten markiert.
@@ -568,7 +549,7 @@ weavero-nondup-mode-dup = Dubletten
 weavero-nondup-mode-not = Keine Dubletten
 weavero-nondup-mode-both = Beide
 weavero-pref-nondup-title = Keine Dubletten
-weavero-pref-nondup-desc = In „Eintragsdubletten“ nimmt „Keine Dubletten“ eine Gruppe aus der Liste und merkt sie sich in den Daten von Weavero; an den Einträgen wird nichts geändert. Die Datei unten hat das Format von Zoplicate.
+weavero-pref-nondup-desc = Weavero speichert „Keine Dubletten“; Einträge bleiben unverändert.
 weavero-pref-nondup-count =
     { $count ->
         [0] Kein Paar als keine Dubletten markiert.
@@ -576,44 +557,43 @@ weavero-pref-nondup-count =
        *[other] { $count } Paare als keine Dubletten markiert.
     }
 weavero-pref-nondup-waiting = { $count } warten auf Einträge, die nicht auf diesem Computer sind.
-weavero-pref-nondup-import = Aus Zoplicate importieren…
+weavero-pref-nondup-import = Importieren…
 weavero-pref-nondup-export = Exportieren…
 weavero-pref-nondup-imported = { $added } Paare importiert; { $already } bereits vorhanden; { $waiting } warten auf Einträge, die nicht auf diesem Computer sind; { $missing } Bibliotheken nicht gefunden.
-weavero-pref-nondup-import-failed = Diese Datei ist keine „Keine Dubletten“-Datei von Zoplicate.
+weavero-pref-nondup-import-failed = Diese Datei ist keine „Keine Dubletten“-Listendatei.
 
 weavero-pref-defatt-title = Standardanhang
 weavero-pref-defatt-enable =
     .label = Einen gewählten Anhang oder eine Notiz statt Zoteros automatischer Wahl öffnen
-weavero-pref-defatt-desc = Klicken Sie mit der rechten Maustaste auf ein beliebiges untergeordnetes Element eines Eintrags – Anhang (PDF oder nicht), verlinkte URL oder Notiz – und wählen Sie <b>▶️ Als Standardanhang festlegen</b>, um genau dieses statt Zoteros üblicher Wahl zu öffnen. Die Wahl wird als Tag <b>▶️ wv-defatt</b> an diesem Element gespeichert, sodass sie mit Ihren anderen Geräten synchronisiert wird und auch ohne Weavero erhalten bleibt. Suchen Sie nach <b>wv-defatt</b> (oder dem Zeichen ▶️), um alle markierten Einträge aufzulisten; das Tag enthält absichtlich keine gewöhnlichen Wörter, damit es nie in fremden Suchen auftaucht. Das Deaktivieren dieser Option beendet die Übersteuerung, behält aber Ihre Auswahl.
+weavero-pref-defatt-desc = Rechtsklick: <b>▶️ Als Standardanhang festlegen</b>.
 weavero-pref-defatt-sort-default =
     .label = Den Standardanhang in der Anhangsliste zuerst anzeigen
 weavero-pref-defatt-sort-auto =
     .label = Zoteros automatische Wahl zuerst anzeigen, wenn kein Standard festgelegt ist
 weavero-pref-defatt-mark-auto =
     .label = Die automatische Wahl in der Eintragsliste mit einem abgeblendeten ▷ kennzeichnen
-weavero-pref-defatt-sort-desc = Mit den beiden obigen Optionen steht das, was sich per Doppelklick öffnet, in der ersten Zeile der Anhänge eines Eintrags. Das abgeblendete <b>▷</b> zeigt immer Zoteros eigene automatische Wahl – so sehen Sie, was sich öffnen würde, wenn der gewählte Standard entfernt würde –, während ein gewählter Standard sein volles Zeichen <b>▶️</b> behält.
-weavero-pref-defatt-import = Kommen Sie von <b>Default Attachment</b> von <b>PikaPei</b>? Ihre Auswahl wird beim ersten Start von Weavero automatisch importiert, und die Daten dieses Plugins bleiben unverändert – in der README steht, wie Sie sie von Hand entfernen, wenn Sie sie nicht mehr brauchen.
+weavero-pref-defatt-sort-desc = Was sich öffnet, steht oben; ein blasses <b>▷</b> zeigt Zoteros Wahl.
+weavero-pref-defatt-import = Auswahlen eines anderen Plugins in „Meine Bibliothek“ sind importierbar.
 weavero-pref-ext-viewer-title = Externer Betrachter
 weavero-pref-ext-viewer-enable =
     .label = „In externem Betrachter öffnen“ in den Eintrags- / Tab-Menüs
-weavero-pref-ext-viewer-desc = Öffnet den besten Anhang eines Eintrags mit der Standardanwendung des Systems (PDF, EPUB, Snapshot, Bild, …). Standardmäßig aktiviert.
+weavero-pref-ext-viewer-desc = Öffnet den besten Anhang in der App Ihres Systems.
 weavero-pref-undo-title = Rückgängig
 weavero-pref-undo-buttons =
     .label = Pfeile für Rückgängig / Wiederholen in der Reader-Symbolleiste
-weavero-pref-undo-buttons-desc = Zwei Pfeile nach den Anmerkungswerkzeugen: Klicken Sie, um den letzten Schritt des Reader-Tabs (Gliederung, Lesezeichen, Anmerkungen) rückgängig zu machen oder zu wiederholen; ein Rechtsklick zeigt den Verlauf. Strg+Z, Strg+Y und Bearbeiten → Rückgängig funktionieren in jedem Fall. Standardmäßig aktiviert.
+weavero-pref-undo-buttons-desc = Rückgängig und Wiederholen im Reader-Tab. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-link-preview-title = Link-Vorschauen
 weavero-pref-link-preview-entry =
-    .label = Die ganze Literaturangabe in Link-Vorschauen hervorheben
-weavero-pref-link-preview-entry-desc = Wenn der Mauszeiger auf einer Zitation ruht, hebt die Vorschau des Literaturverzeichnisses jede Zeile der zitierten Literaturangabe mit einem hellroten Farbton hervor, anstelle von Zoteros dunklem Rahmen um die erste Zeile. Deaktiviert: Zoteros Vorschau unverändert. Standardmäßig aktiviert.
-weavero-pref-outline-title = Reader-Gliederung
+    .label = Die ganze Referenz in Link-Vorschauen hervorheben
+weavero-pref-link-preview-entry-desc = Färbt in der Vorschau alle Zeilen des zitierten Eintrags.
 weavero-pref-outline-highlight =
     .label = Beim Klick auf einen Gliederungseintrag den Text der Überschrift hervorheben
-weavero-pref-outline-highlight-desc = Lässt beim Klick den tatsächlichen Überschriftentext aufblinken, in PDFs, EPUBs und Snapshots sowie in einer Notiz über ihre Gliederung; bei eingebetteten PDF-Gliederungen findet Weavero die Überschrift auf der Seite. Bestmögliche Zuordnung – bei gescannten Seiten oder ungewöhnlichen Schriften wird eventuell nur ohne Hervorhebung gesprungen.
+weavero-pref-outline-highlight-desc = Die Überschrift leuchtet beim Klick auf der Seite auf. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-outline-page-numbers =
     .label = Seitenzahlen neben Gliederungseinträgen anzeigen
-weavero-pref-outline-page-numbers-desc = Die Angabe „S. N“ rechts neben jedem Eintrag. Mit einem Rechtsklick auf den Tab „Gliederung“ in einem Reader blenden Sie sie nur für dieses Dokument ein oder aus.
+weavero-pref-outline-page-numbers-desc = Für ein Dokument: Rechtsklick auf den Tab „Gliederung“ im Reader.
 weavero-pref-outline-size-title = Textgröße der Gliederung
-weavero-pref-outline-size-desc = <strong>Zotero-Gliederung</strong> und <strong>Zotero-Eintragsbereich</strong> folgen <em>Ansicht → Schriftgröße</em> (die angezeigten Größen sind die aktuellen); <strong>Fest</strong> bleibt unabhängig von der Schriftgröße bei der gewählten Größe. Mit einem Rechtsklick auf den Tab „Gliederung“ in einem Reader wählen Sie eine Größe nur für dieses Dokument.
+weavero-pref-outline-size-desc = Außer <strong>Fest</strong> folgen alle <em>Ansicht → Schriftgröße</em>.
 weavero-pref-outline-size-zotero =
     .label = Zotero-Gliederung (Standard)
 weavero-pref-outline-size-item-pane =
@@ -627,31 +607,29 @@ weavero-pref-outline-size-fixed =
 weavero-pref-outline-size-px =
     .label = { $px } px
 weavero-pref-outline-keys-title = Tastenkombinationen zum Hinzufügen von Einträgen
-weavero-pref-outline-keys-desc = Ab Werk ist keine festgelegt. Klicken Sie in ein Feld und drücken Sie die gewünschten Tasten – auch ein einzelner Buchstabe funktioniert; Kombinationen, die Zotero oder der Reader bereits verwenden, werden abgelehnt. Sie funktionieren in Reader-Tabs, nie während Sie in einem Textfeld tippen, und werden neben den entsprechenden Menüeinträgen angezeigt.
+weavero-pref-outline-keys-desc = Feld anklicken, Tasten drücken; sie wirken in Reader-Tabs.
 weavero-pref-outline-key-selection = Ausgewählten Text hinzufügen
 weavero-pref-outline-key-remove = Entfernen
 weavero-pref-outline-key-pin = Stelle anheften
 weavero-pref-outline-key-page-top = Seitenanfang (PDF)
 weavero-pref-outline-key-page-bottom = Seitenende (PDF)
-weavero-pref-notes-title = Notizen
 weavero-pref-notes-outline =
     .label = Gliederung neben Notizen
-weavero-pref-notes-outline-desc = Ein Bereich links neben der Notiz, der ihre Überschriften auflistet und den Abschnitt markiert, den Sie gerade lesen. Klicken Sie auf eine Überschrift, um dorthin zu gehen; mit einem Rechtsklick kopieren Sie einen Link darauf. In Notiz-Tabs und -Fenstern standardmäßig geöffnet, im Eintragsbereich und neben einem Reader eingeklappt – die Seitenleisten-Schaltfläche am linken Ende der Notiz-Symbolleiste blendet sie ein oder aus. Ist Better Notes installiert, ersetzt diese Gliederung dessen linken Bereich in Notiz-Tabs; deaktivieren Sie diese Option, um diesen Bereich mit seinen Mind- und Bubble-Maps zurückzubekommen.
+weavero-pref-notes-outline-desc = Die Überschriften der Notiz links in einem Bereich. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-notes-folding =
     .label = Einklapp-Pfeile an Überschriften und Listen in Notizen
-weavero-pref-notes-folding-desc = Ein Pfeil am Rand vor jeder Überschrift blendet alles darunter aus, bis zur nächsten Überschrift derselben oder einer höheren Ebene. Ein Pfeil vor einem Listenpunkt, mit Aufzählungszeichen oder nummeriert, blendet alles unter seiner ersten Zeile aus: seine Unterpunkte und weitere Absätze. <em>Alle einklappen</em> und <em>Alle ausklappen</em> am Ende des Rechtsklickmenüs der Notiz wirken auf die ganze Notiz auf einmal. Nur die Ansicht ändert sich – die Notiz selbst bleibt unberührt, und wer Weavero nicht hat, sieht die ganze Notiz. Eingeklappte Stellen werden pro Notiz auf diesem Computer gespeichert. Beide Optionen benötigen <em>Links und Beziehungen → Notizen: Editor</em>.
-weavero-pref-annpane-title = Anmerkungsbereich des Readers
+weavero-pref-notes-folding-desc = Pfeile vor Überschriften und Listenpunkten klappen ihren Inhalt ein.
 weavero-pref-annpane-reader-funnel =
     .label = Trichter über dem Reader
-weavero-pref-annpane-reader-funnel-desc = Filtert die Anmerkungen des Dokuments auf der Seite und im Anmerkungsbereich zugleich – nach Farbe, Art, Tag, Kommentar, Person oder Datum. Ist er deaktiviert, verschwindet die Schaltfläche und ihr Filter ruht: Alle Anmerkungen werden wieder angezeigt, außer denen, die Zoteros eigene Farb- und Tag-Auswahl filtert. Wieder aktiviert, erhält ein geöffnetes Dokument seinen Filter zurück.
+weavero-pref-annpane-reader-funnel-desc = Filtert Anmerkungen auf der Seite und im Bereich: Farbe, Tag, Person…
 weavero-pref-annpane-funnel =
     .label = Trichter neben dem Suchfeld des Bereichs
-weavero-pref-annpane-funnel-desc = Anders als der Trichter über dem Reader, der Anmerkungen auch auf der Seite ausblendet, grenzt dieser nur den Anmerkungsbereich ein – nach Farbe, Art, Tag, Kommentar, Person oder Datum –, und die Seite behält alle Anmerkungen. Gleiche Chips und Gesten. Jedes Dokument behält seinen eigenen Filter; die Arten unten sind der Ausgangspunkt für alle. Ist der Trichter deaktiviert, folgt der Bereich einfach den Arten unten.
+weavero-pref-annpane-funnel-desc = Filtert nur den Bereich; die Seite zeigt alles. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-annpane-selector-handle =
     .label = Griff an Zoteros Farb- und Tag-Auswahl am Fuß des Bereichs
-weavero-pref-annpane-selector-handle-desc = Ein kleiner Griff am oberen Rand der Auswahl: Ein Klick klappt die Auswahl an diesen Rand, der nächste holt sie zurück – ein Zustand für alle Dokumente, über Neustarts hinweg gespeichert (anfangs angezeigt). <em>Ansicht → Layout → Farb- und Tag-Auswahl</em> blendet die Auswahl samt Griff ganz aus, wie es der Menüeintrag „Tag-Auswahl“ der Bibliothek tut. Geöffnet filtert die Auswahl den Bereich und das Dokument gemeinsam, und eine auf eine Farbe oder ein Tag gezogene Anmerkung übernimmt diese (Umschalt zum Entfernen). Eine Auswahl bleibt wirksam, solange die Auswahl eingeklappt ist; der Griff wird blau, um das anzuzeigen. Ist die Option deaktiviert, wird die Auswahl wie in Zotero immer angezeigt.
+weavero-pref-annpane-selector-handle-desc = Ein Griff am oberen Rand der Auswahl klappt sie ein und wieder aus.
 weavero-pref-annpane-types-title = Im Bereich angezeigte Anmerkungsarten
-weavero-pref-annpane-types-desc = Deaktivieren Sie eine Art, um sie in jedem Dokument aus dem Bereich herauszulassen; auf der Seite bleibt sie sichtbar. Der Trichter kann dies für ein Dokument übersteuern, und sein „Als Standard verwenden“ schreibt hierher zurück.
+weavero-pref-annpane-types-desc = Abgewählte Arten fehlen überall im Bereich, nicht auf der Seite.
 weavero-pref-annpane-type-highlight =
     .label = Markierungen
 weavero-pref-annpane-type-underline =
@@ -704,6 +682,11 @@ weavero-menu-copy-as-bbt-bibtex =
     .label = [BBT] BibTeX
 weavero-menu-copy-as-bbt-biblatex =
     .label = [BBT] BibLaTeX
+weavero-menu-copy-as-tip-formatted = Wird mit Formatierung eingefügt, wenn das Programm dies unterstützt, sonst als reiner Text.
+weavero-menu-copy-as-tip-more = { $count ->
+        [one] und { $count } weiterer
+       *[other] und { $count } weitere
+    }
 weavero-menu-items-add-related =
     .label = { $count ->
         [one] Verwandte hinzufügen…
@@ -809,7 +792,7 @@ weavero-menu-file-new-main-window =
 weavero-menu-file-people =
     .label = Forschende
 weavero-menu-file-citing =
-    .label = Zitate meiner Arbeiten
+    .label = Zitationen meiner Arbeiten
 weavero-menu-edit-advanced-search-new-window =
     .label = Erweiterte Suche in neuem Fenster
     .acceltext = Umschalt+Klick
@@ -1273,8 +1256,6 @@ weavero-menu-reader-copy-bibliography =
     .label = Literaturverzeichnis kopieren
 weavero-menu-hamburger-new-tab =
     .label = Neuer Tab
-weavero-menu-hamburger-new-reader-window =
-    .label = Neues Reader-Fenster
 weavero-menu-reader-add-selection-outline =
     .label = Ausgewählten Text zur Gliederung hinzufügen
 weavero-menu-reader-add-selection-bookmarks =
@@ -1330,6 +1311,8 @@ weavero-menu-outline-mark-box =
     .label = Als Kasten / Infokasten markieren
 weavero-menu-outline-delete-entries =
     .label = { $count } Einträge löschen
+weavero-menu-outline-export-pdf =
+    .label = PDF mit Gliederung exportieren…
 weavero-menu-outline-delete-weavero =
     .label = Bearbeitete Gliederung löschen…
 weavero-menu-oe-verdict =
@@ -1440,10 +1423,10 @@ weavero-bl-action = { $action ->
        *[open] Öffnen
     }
 weavero-bl-action-open-note = { $at ->
-        [line] Notiz bei Zeile { $value } öffnen (Better Notes)
-        [section] Notiz bei Abschnitt { $value } öffnen (Better Notes)
+        [line] Notiz bei Zeile { $value } öffnen
+        [section] Notiz bei Abschnitt { $value } öffnen
         [heading] Notiz bei der Überschrift öffnen
-       *[none] Notiz öffnen (Better Notes)
+       *[none] Notiz öffnen
     }
 weavero-bl-action-quote = { $form ->
         [page-cited] Anmerkung S. { $page }, zitiert S. { $cited }
@@ -1489,31 +1472,31 @@ weavero-coll-card-foot = Klicken, um sie in der Bibliothek anzuzeigen
 weavero-ann-comment-popup = Kommentar-Popup
 
 # ---- Default attachment (attachments.ts) ----
-weavero-defatt-legacy-title = Weavero – Standardanhänge gefunden
+weavero-defatt-legacy-title = Standardanhänge gefunden
 weavero-defatt-legacy-running = { $count ->
-        [one] Default Attachment (PikaPei) läuft und hat { $count } Standardanhang gespeichert.
-       *[other] Default Attachment (PikaPei) läuft und hat { $count } Standardanhänge gespeichert.
+        [one] Das Plugin „Default Attachment“ von PikaPei läuft und hat { $count } Standardanhang in „Meine Bibliothek“ gespeichert.
+       *[other] Das Plugin „Default Attachment“ von PikaPei läuft und hat { $count } Standardanhänge in „Meine Bibliothek“ gespeichert.
     }
-weavero-defatt-legacy-running-offer = Weavero kann dieselbe Aufgabe übernehmen – für jeden Anhang, jede verlinkte URL und jede Notiz, nicht nur für PDFs – und speichert jede Wahl als Tag, sodass sie synchronisiert wird.
+weavero-defatt-legacy-running-offer = Weavero kann dasselbe, auch für Links und Notizen, mit einem eigenen Tag.
 weavero-defatt-legacy-leftover = { $count ->
-        [one] { $count } übrig gebliebener Standardanhang von Default Attachment (PikaPei) gefunden; das Plugin läuft nicht.
-       *[other] { $count } übrig gebliebene Standardanhänge von Default Attachment (PikaPei) gefunden; das Plugin läuft nicht.
+        [one] { $count } übrig gebliebener Standardanhang in „Meine Bibliothek“ vom Plugin „Default Attachment“ von PikaPei gefunden; das Plugin läuft nicht.
+       *[other] { $count } übrig gebliebene Standardanhänge in „Meine Bibliothek“ vom Plugin „Default Attachment“ von PikaPei gefunden; das Plugin läuft nicht.
     }
-weavero-defatt-legacy-leftover-offer = Weavero kann sie übernehmen und jeden als Tag speichern, sodass er synchronisiert wird, oder sie unverändert lassen.
+weavero-defatt-legacy-leftover-offer = Weavero kann sie übernehmen und jeden als eigenes Tag speichern oder sie unverändert lassen.
 weavero-defatt-legacy-question = Was möchten Sie tun?
 weavero-defatt-legacy-import = In Weavero importieren
 weavero-defatt-legacy-skip = Nicht importieren
-weavero-defatt-legacy-keep = Default Attachment weiter verwenden
-weavero-defatt-result-title = Weavero – Standardanhänge
+weavero-defatt-legacy-keep = Plugin „Default Attachment“ weiter verwenden
+weavero-defatt-result-title = Standardanhänge
 weavero-defatt-imported = { $count ->
         [one] { $count } Festlegung als Tag { $tag } importiert.
        *[other] { $count } Festlegungen als Tag { $tag } importiert.
     }
-weavero-defatt-imported-note = Die eigenen Daten von Default Attachment bleiben unverändert – die README erklärt, wie Sie sie von Hand entfernen.
+weavero-defatt-imported-note = Die eigenen Daten des Plugins „Default Attachment“ bleiben unverändert. Wie Sie sie von Hand entfernen: https://mjthoraval.github.io/Weavero/features/default-attachment
 weavero-defatt-other-off = Weaveros Standardanhang-Funktion ist jetzt deaktiviert.
-weavero-defatt-other-keeps = Default Attachment funktioniert genau wie bisher weiter; Weavero hat keine seiner Daten verändert.
-weavero-defatt-other-back = Sie können Weaveros Version unter Einstellungen → Weavero → Extras wieder aktivieren.
-weavero-defatt-skipped = Die Daten von Default Attachment wurden nicht angetastet.
+weavero-defatt-other-keeps = Das Plugin „Default Attachment“ funktioniert genau wie bisher weiter; Weavero hat keine seiner Daten verändert.
+weavero-defatt-other-back = Sie können Weaveros Version unter Einstellungen → Weavero → Links und Dateien → Dateien und Anhänge wieder aktivieren.
+weavero-defatt-skipped = Die Daten des Plugins „Default Attachment“ wurden nicht angetastet.
 weavero-defatt-skipped-hint = Legen Sie jederzeit einen Standard fest, indem Sie mit der rechten Maustaste auf einen untergeordneten Eintrag klicken.
 
 # ---- Split view (tab-split.ts) ----
@@ -1540,8 +1523,11 @@ weavero-pref-outline-key-saved = Gespeichert.
 weavero-pref-outline-key-removed = Entfernt.
 
 # ---- misc (index.ts, pane.ts) ----
+weavero-notice-label = Weavero
+weavero-notice-name = Von Weavero hinzugefügt
+weavero-dialog-title = Weavero
 weavero-misc-toast-dismiss = Klicken zum Schließen
-weavero-misc-link-toast-title = Weavero – defekter Link
+weavero-misc-link-toast-title = Defekter Link
 weavero-misc-link-group-no-access = Dieser Link verweist auf eine Gruppen-Bibliothek, auf die Sie keinen Zugriff haben (Gruppe #{ $group }).
 weavero-misc-link-group-unresolved = Dieser Link verweist auf eine Gruppen-Bibliothek, die nicht aufgelöst werden konnte.
 weavero-misc-link-collection-missing = Die verlinkte Sammlung existiert nicht mehr (Schlüssel { $key }).
@@ -1581,7 +1567,8 @@ weavero-misc-open-local-file-button = Öffnen
 weavero-misc-link-local-file-not-opened = „{ $name }“ wurde nicht geöffnet.
 weavero-misc-link-local-file-missing = „{ $name }“ wurde nicht geöffnet: Diese Datei gibt es auf diesem Computer nicht.
 weavero-misc-link-local-file-failed = „{ $name }“ konnte nicht geöffnet werden.
-weavero-misc-link-refused-title = Weavero – Link nicht geöffnet
+weavero-misc-item-gone = Dieser Eintrag ist nicht mehr in Ihren Bibliotheken.
+weavero-misc-link-refused-title = Link nicht geöffnet
 weavero-misc-link-refused-runnable = „{ $name }“ wurde nicht geöffnet: Dateien dieses Typs können Programme auf Ihrem Computer ausführen.
 weavero-misc-open-external-title = In einer anderen Anwendung öffnen?
 weavero-misc-open-external-message = Zotero kann „{ $name }“ nicht anzeigen; die Datei würde in der Anwendung geöffnet, die Ihr Computer für diesen Dateityp verwendet. Öffnen Sie sie nur, wenn Sie ihrer Herkunft vertrauen.
@@ -1844,7 +1831,7 @@ weavero-filter-file-type-web-link = Weblink
 weavero-filter-file-type-linked-file = Verlinkte Datei
 weavero-filter-file-type-other-file = Andere Datei
 weavero-filter-read-status-none = Kein Status
-weavero-filter-read-status-tip = { $status } – Alt+Klick zum Ausschließen
+weavero-filter-read-status-tip = { $status }
 
 # ---- Collection set (filter.ts): several collections selected ----
 weavero-filter-collset-header = { $header } – { $mode ->
@@ -1888,7 +1875,7 @@ weavero-filter-kind-standalone-note-text = Text eigenständiger Notizen
 weavero-filter-kind-item-note-text = Text von Eintragsnotizen
 weavero-filter-kind-annotation-comment = Anmerkungskommentar
 weavero-filter-seltarget-label = Auswahlziel:
-weavero-filter-seltarget-tip = Welche Zeilenarten Strg+A auswählt (Zeilen außerhalb werden abgeblendet). Leer lassen für die intelligente Voreinstellung: alle Arten – oder nur die Art(en), auf die Ihre aktiven Filter zielen (Anmerkungsfilter → Anmerkungen; Filter nach Eintragsart → Einträge; beides → beides). Klicken Sie auf eine Art, um das zu übersteuern, Alt+Klick zum Ausschließen.
+weavero-filter-seltarget-tip = Welche Zeilenarten Strg+A auswählt (Zeilen außerhalb werden abgeblendet). Leer lassen für die intelligente Voreinstellung: alle Arten – oder nur die Art(en), auf die Ihre aktiven Filter zielen (Anmerkungsfilter → Anmerkungen; Filter nach Eintragsart → Einträge; beides → beides). Klicken Sie auf eine Art, um das zu übersteuern.
 weavero-filter-seltarget-parent-tip = Reguläre Einträge werden mit Strg+A auswählbar.
 weavero-filter-seltarget-attachment-tip = Anhangszeilen (auch eigenständige) werden mit Strg+A auswählbar.
 weavero-filter-seltarget-note-tip = Notizen (eigenständige und Eintragsnotizen) werden mit Strg+A auswählbar.
@@ -1931,34 +1918,34 @@ weavero-filter-itype-trigger = Eintragsart
 weavero-filter-itype-trigger-tip = Eintragsart – klicken zum Auswählen
 weavero-filter-itype-not = Nicht { $type }
 weavero-filter-itype-empty = Keine Eintragsarten verfügbar
-weavero-filter-itype-mru-tip = { $type } – kürzlich verwendet. Klicken zum Filtern; Alt+Klick zum Ausschließen.
+weavero-filter-itype-mru-tip = { $type } – kürzlich verwendet.
 weavero-filter-qs-scope-tip = Schnellsuche beschränken auf: – wählen Sie, welche Zeilenarten die Schnellsuche der Symbolleiste in den Ergebnissen zeigen darf. Alle aktiviert (Standard) bedeutet keine Beschränkung.
 weavero-filter-qs-scope-aria = Schnellsuche beschränken auf
 weavero-filter-scope-apply-to = Anwenden auf
 weavero-filter-scope-arrow-tip = Auswählen, für welche Kategorien dieser Filter gilt – übergeordnete Einträge, Anhänge, Notizen, Anmerkungen
-weavero-filter-has-tag-tip = Hat Tag – Einträge mit mindestens einem Tag. Alt+Klick zum Ausschließen. ▾ zum Eingrenzen nach Zeilenart.
-weavero-filter-has-related-tip = Hat verwandte Einträge – Einträge mit mindestens einer Verknüpfung zu einem verwandten Eintrag. Alt+Klick zum Ausschließen. ▾ zum Eingrenzen nach Zeilenart.
-weavero-filter-has-external-link-tip = Hat externen Link – Einträge, deren Anmerkungskommentar oder Notiztext einen Link enthält, der aus Zotero hinausführt (https://, mailto:, App-Links). Ein zotero://-Link gehört zu „Hat Eintragslinks“. Alt+Klick zum Ausschließen. ▾ zum Auswählen der zu durchsuchenden Textquelle(n).
-weavero-filter-has-item-links-tip = Hat Eintragslinks – Einträge, deren Notizen oder Anmerkungskommentare auf einen anderen Zotero-Eintrag verlinken (Zotero-Links und Notiz-Zitationen), am Eintrag, an einer Notiz oder an einer Anmerkung. Eine reine Web-URL gehört zu „Hat externen Link“. Alt+Klick zum Ausschließen. ▾ zum Auswählen, wo der Link steht.
-weavero-filter-has-backlinks-tip = Hat Rückverweise – Einträge, auf die aus einem anderen Anmerkungskommentar oder einer anderen Notiz verlinkt wird (Zotero-Links und Notiz-Zitationen), am Eintrag, an einem untergeordneten Element oder an einer Anmerkung. Alt+Klick zum Ausschließen. ▾ zum Auswählen, was verlinkt ist: der Eintrag, seine Anhänge, Notizen oder Anmerkungen.
-weavero-filter-in-other-library-tip = In mehreren Bibliotheken – reguläre Einträge, die auch zu einer anderen Bibliothek gehören (es gibt eine verknüpfte Kopie, z. B. in eine Gruppe oder aus einer Gruppe gezogen). Der Abschnitt „Bibliotheken und Sammlungen“ im Eintragsbereich zeigt, welche. Alt+Klick zum Ausschließen.
-weavero-filter-retracted-tip = Zurückgezogen – reguläre Einträge, die Zotero als zurückgezogen markiert (roter Hinweis zur Zurückziehung im Eintragsbereich), innerhalb der aktuellen Sammlung oder Suche. Alt+Klick, um sie auszuschließen.
-weavero-filter-has-doi-tip = Hat DOI – reguläre Einträge mit einer DOI. Alt+Klick zum Ausschließen.
-weavero-filter-has-pmid-tip = Hat PMID – reguläre Einträge mit einer PMID (Feld oder Extra). Alt+Klick zum Ausschließen.
-weavero-filter-has-pmcid-tip = Hat PMCID – reguläre Einträge mit einer PMCID (Feld oder Extra). Alt+Klick zum Ausschließen.
-weavero-filter-has-url-tip = Hat URL – reguläre Einträge mit einem URL-Feld. Alt+Klick zum Ausschließen.
-weavero-filter-has-abstract-tip = Hat Zusammenfassung – reguläre Einträge mit nicht leerer Zusammenfassung. Alt+Klick zum Ausschließen.
-weavero-filter-has-attachment-tip = Hat Anhangsdatei – reguläre Einträge mit mindestens einer Anhangsdatei (PDF, EPUB, Snapshot usw.). Nicht zu verwechseln mit „Eintragsnotiz“ – Eintragsnotizen sind ebenfalls Zeilen auf Anhangsebene, haben aber ihre eigene Kachel in der Gruppe „Anhang“. Alt+Klick zum Ausschließen.
-weavero-filter-linked-file-tip = Verlinkte Datei – Anhänge, die als Links auf externe Dateien gespeichert sind (beliebiger Inhaltstyp). Alt+Klick zum Ausschließen.
-weavero-filter-standalone-attachment-tip = Eigenständiger Anhang – nur Anhänge auf oberster Ebene (ohne übergeordneten Eintrag) anzeigen. Alt+Klick zum Ausschließen.
-weavero-filter-has-bookmarks-tip = Hat Lesezeichen – Einträge, deren Anhang bzw. Anhänge gespeicherte Reader-Lesezeichen haben. Alt+Klick zum Ausschließen.
-weavero-filter-has-annotations-tip = Hat Anmerkungen – Dateianhänge mit mindestens einer Anmerkung. Alt+Klick zum Ausschließen.
-weavero-filter-has-embedded-annotations-tip = Hat eingebettete Anmerkungen – Dateianhänge mit mindestens einer Anmerkung, die ein externer Reader in das PDF eingebettet hat. Alt+Klick zum Ausschließen.
-weavero-filter-has-outline-tip = Hat bearbeitete Gliederung – Anhänge mit einer Gliederung, die Sie im Tab „Gliederung“ des Readers bearbeitet haben (umbenannte Einträge, eigene Ergänzungen). NICHT die eingebettete oder extrahierte Gliederung des Dokuments selbst: Diese ließe sich nur durch Öffnen jeder Datei ermitteln. Alt+Klick zum Ausschließen.
-weavero-filter-has-comment-tip = Hat Kommentar – Anmerkungen mit nicht leerem Kommentartext. Alt+Klick zum Ausschließen.
+weavero-filter-has-tag-tip = Hat Tag – Einträge mit mindestens einem Tag. ▾ zum Eingrenzen nach Zeilenart.
+weavero-filter-has-related-tip = Hat verwandte Einträge – Einträge mit mindestens einer Verknüpfung zu einem verwandten Eintrag. ▾ zum Eingrenzen nach Zeilenart.
+weavero-filter-has-external-link-tip = Hat externen Link – Einträge, deren Anmerkungskommentar oder Notiztext einen Link enthält, der aus Zotero hinausführt (https://, mailto:, App-Links). Ein zotero://-Link gehört zu „Hat Eintragslinks“. ▾ zum Auswählen der zu durchsuchenden Textquelle(n).
+weavero-filter-has-item-links-tip = Hat Eintragslinks – Einträge, deren Notizen oder Anmerkungskommentare auf einen anderen Zotero-Eintrag verlinken (Zotero-Links und Notiz-Zitationen), am Eintrag, an einer Notiz oder an einer Anmerkung. Eine reine Web-URL gehört zu „Hat externen Link“. ▾ zum Auswählen, wo der Link steht.
+weavero-filter-has-backlinks-tip = Hat Rückverweise – Einträge, auf die aus einem anderen Anmerkungskommentar oder einer anderen Notiz verlinkt wird (Zotero-Links und Notiz-Zitationen), am Eintrag, an einem untergeordneten Element oder an einer Anmerkung. ▾ zum Auswählen, was verlinkt ist: der Eintrag, seine Anhänge, Notizen oder Anmerkungen.
+weavero-filter-in-other-library-tip = In mehreren Bibliotheken – reguläre Einträge, die auch zu einer anderen Bibliothek gehören (es gibt eine verknüpfte Kopie, z. B. in eine Gruppe oder aus einer Gruppe gezogen). Der Abschnitt „Bibliotheken und Sammlungen“ im Eintragsbereich zeigt, welche.
+weavero-filter-retracted-tip = Zurückgezogen – reguläre Einträge, die Zotero als zurückgezogen markiert (roter Hinweis zur Zurückziehung im Eintragsbereich), innerhalb der aktuellen Sammlung oder Suche.
+weavero-filter-has-doi-tip = Hat DOI – reguläre Einträge mit einer DOI.
+weavero-filter-has-pmid-tip = Hat PMID – reguläre Einträge mit einer PMID (Feld oder Extra).
+weavero-filter-has-pmcid-tip = Hat PMCID – reguläre Einträge mit einer PMCID (Feld oder Extra).
+weavero-filter-has-url-tip = Hat URL – reguläre Einträge mit einem URL-Feld.
+weavero-filter-has-abstract-tip = Hat Zusammenfassung – reguläre Einträge mit nicht leerer Zusammenfassung.
+weavero-filter-has-attachment-tip = Hat Anhangsdatei – reguläre Einträge mit mindestens einer Anhangsdatei (PDF, EPUB, Snapshot usw.). Nicht zu verwechseln mit „Eintragsnotiz“ – Eintragsnotizen sind ebenfalls Zeilen auf Anhangsebene, haben aber ihre eigene Kachel in der Gruppe „Anhang“.
+weavero-filter-linked-file-tip = Verlinkte Datei – Anhänge, die als Links auf externe Dateien gespeichert sind (beliebiger Inhaltstyp).
+weavero-filter-standalone-attachment-tip = Eigenständiger Anhang – nur Anhänge auf oberster Ebene (ohne übergeordneten Eintrag) anzeigen.
+weavero-filter-has-bookmarks-tip = Hat Lesezeichen – Einträge, deren Anhang bzw. Anhänge gespeicherte Reader-Lesezeichen haben.
+weavero-filter-has-annotations-tip = Hat Anmerkungen – Dateianhänge mit mindestens einer Anmerkung.
+weavero-filter-has-embedded-annotations-tip = Hat eingebettete Anmerkungen – Dateianhänge mit mindestens einer Anmerkung, die ein externer Reader in das PDF eingebettet hat.
+weavero-filter-has-outline-tip = Hat bearbeitete Gliederung – Anhänge mit einer Gliederung, die Sie im Tab „Gliederung“ des Readers bearbeitet haben (umbenannte Einträge, eigene Ergänzungen). NICHT die eingebettete oder extrahierte Gliederung des Dokuments selbst: Diese ließe sich nur durch Öffnen jeder Datei ermitteln.
+weavero-filter-has-comment-tip = Hat Kommentar – Anmerkungen mit nicht leerem Kommentartext.
 weavero-filter-annotation-source-tip = Anmerkungsquelle – von einem externen Reader in das PDF eingebettet (importiert, wenn Zotero die Datei zum ersten Mal öffnet). Alt+Klick: im Zotero-Reader erstellt.
-weavero-filter-standalone-note-tip = Eigenständige Notiz – nur Notizen auf oberster Ebene (ohne übergeordneten Eintrag) anzeigen. Zusammen mit „Eintragsnotiz“: beide Notizarten (ODER). Alt+Klick zum Ausschließen.
-weavero-filter-item-note-tip = Eintragsnotiz – nur Notizen anzeigen, die an einem regulären Eintrag hängen. Zusammen mit „Eigenständige Notiz“: beide Notizarten (ODER). Alt+Klick zum Ausschließen.
+weavero-filter-standalone-note-tip = Eigenständige Notiz – nur Notizen auf oberster Ebene (ohne übergeordneten Eintrag) anzeigen. Zusammen mit „Eintragsnotiz“: beide Notizarten (ODER).
+weavero-filter-item-note-tip = Eintragsnotiz – nur Notizen anzeigen, die an einem regulären Eintrag hängen. Zusammen mit „Eigenständige Notiz“: beide Notizarten (ODER).
 
 # ---- Filter popup, developer outline section (filter.ts) ----
 weavero-filter-outline-scan = Bibliothek scannen
@@ -1985,8 +1972,8 @@ weavero-filter-outline-verdict-bad = Schlecht
 weavero-filter-outline-verdict-scan = Scan
 weavero-filter-outline-verdict-unmarked = Nicht bewertet
 weavero-filter-outline-tile-tip = { $count ->
-        [0] { $label } – klicken zum Einschließen, Alt+Klick zum Ausschließen
-       *[other] { $label } ({ $count }) – klicken zum Einschließen, Alt+Klick zum Ausschließen
+        [0] { $label }
+       *[other] { $label } ({ $count })
     }
 
 # ---- Item count breakdown in the item pane (filter.ts) ----
@@ -2137,6 +2124,7 @@ weavero-bm-edit-reset-default = Auf Standard zurücksetzen
 weavero-bm-add-link-title = Link-Lesezeichen hinzufügen
 weavero-bm-unsaved = Weavero konnte Ihre Lesezeichen beim Start von Zotero nicht lesen. Änderungen werden deshalb jetzt nicht gespeichert. Die Datei ist unverändert. Starten Sie Zotero neu, um es noch einmal zu versuchen.
 weavero-outline-unsaved = Weavero konnte Ihre Gliederungen beim Start von Zotero nicht lesen. Änderungen werden deshalb jetzt nicht gespeichert. Die Datei ist unverändert. Starten Sie Zotero neu, um es noch einmal zu versuchen.
+weavero-ann-order-unsaved = Weavero konnte Sortierung, Reihenfolge, Filter und Datumsangaben, die Sie für Ihre Anmerkungen gewählt haben, nicht lesen. Änderungen werden deshalb jetzt nicht gespeichert. Die Datei ist unverändert. Starten Sie Zotero neu, um es noch einmal zu versuchen.
 
 # ---- Bookmarks, the reader's Bookmarks pane (reader-panels.ts) ----
 weavero-bm-scope = { $scope ->
@@ -2404,16 +2392,16 @@ weavero-annfilter-desc-date-range = { $field ->
            *[no] Geändert: { $from } bis { $to }
         }
     }
-weavero-annfilter-chip-tip = { $name } – Alt+Klick zum Ausschließen
+weavero-annfilter-chip-tip = { $name }
 weavero-annfilter-color-black = Schwarz
-weavero-annfilter-tag-tip = Tag: { $tag } – Alt+Klick zum Ausschließen
+weavero-annfilter-tag-tip = Tag: { $tag }
 weavero-annfilter-tile-tip = { $tile ->
-        [comment] Hat Kommentar – Anmerkungen mit nicht leerem Kommentartext. Alt+Klick zum Ausschließen.
-        [tag] Hat Tag – Anmerkungen mit mindestens einem Tag. Alt+Klick zum Ausschließen.
-        [related] Hat verwandte Einträge – Anmerkungen mit mindestens einer Verknüpfung zu einem verwandten Eintrag. Alt+Klick zum Ausschließen.
-        [link] Hat externen Link – Anmerkungen, deren Kommentar einen Link enthält, der aus Zotero hinausführt (https://, mailto:, App-Links); ein zotero://-Link gehört zu „Hat Eintragslinks“. Alt+Klick zum Ausschließen.
-        [itemLinks] Hat Eintragslinks – Anmerkungen, deren Kommentar auf einen anderen Zotero-Eintrag verlinkt. Alt+Klick zum Ausschließen.
-       *[backlinks] Hat Rückverweise – Anmerkungen, auf die ein anderer Kommentar oder eine Notiz verlinkt. Alt+Klick zum Ausschließen.
+        [comment] Hat Kommentar – Anmerkungen mit nicht leerem Kommentartext.
+        [tag] Hat Tag – Anmerkungen mit mindestens einem Tag.
+        [related] Hat verwandte Einträge – Anmerkungen mit mindestens einer Verknüpfung zu einem verwandten Eintrag.
+        [link] Hat externen Link – Anmerkungen, deren Kommentar einen Link enthält, der aus Zotero hinausführt (https://, mailto:, App-Links); ein zotero://-Link gehört zu „Hat Eintragslinks“.
+        [itemLinks] Hat Eintragslinks – Anmerkungen, deren Kommentar auf einen anderen Zotero-Eintrag verlinkt.
+       *[backlinks] Hat Rückverweise – Anmerkungen, auf die ein anderer Kommentar oder eine Notiz verlinkt.
     }
 weavero-annfilter-head = { $head ->
         [addedBy] Hinzugefügt von
@@ -2421,8 +2409,8 @@ weavero-annfilter-head = { $head ->
        *[date] Datum
     }
 weavero-annfilter-person-tip = { $who ->
-        [added] Hinzugefügt von { $name } – Alt+Klick zum Ausschließen
-       *[modified] Geändert von { $name } – Alt+Klick zum Ausschließen
+        [added] Hinzugefügt von { $name }
+       *[modified] Geändert von { $name }
     }
 weavero-annfilter-date-field = { $field ->
         [added] Hinzugefügt
@@ -2436,8 +2424,8 @@ weavero-annfilter-unit = { $unit ->
     }
 weavero-annfilter-date-last = Letzte
 weavero-annfilter-date-last-tip = { $field ->
-        [added] Innerhalb der letzten N { weavero-annfilter-unit } hinzugefügt – Alt+Klick zum Ausschließen
-       *[modified] Innerhalb der letzten N { weavero-annfilter-unit } geändert – Alt+Klick zum Ausschließen
+        [added] Innerhalb der letzten N { weavero-annfilter-unit } hinzugefügt
+       *[modified] Innerhalb der letzten N { weavero-annfilter-unit } geändert
     }
 weavero-annfilter-date-window-aria = { $field ->
         [added] Zeitfenster für „Hinzugefügt“
@@ -2446,8 +2434,8 @@ weavero-annfilter-date-window-aria = { $field ->
 weavero-annfilter-unit-tip = Einheit des Zeitfensters
 weavero-annfilter-date-custom = Benutzerdefiniert
 weavero-annfilter-date-custom-tip = { $field ->
-        [added] Benutzerdefinierter Zeitraum für „Hinzugefügt“ – Alt+Klick zum Ausschließen
-       *[modified] Benutzerdefinierter Zeitraum für „Geändert“ – Alt+Klick zum Ausschließen
+        [added] Benutzerdefinierter Zeitraum für „Hinzugefügt“
+       *[modified] Benutzerdefinierter Zeitraum für „Geändert“
     }
 weavero-annfilter-bound = { $bound ->
         [from] von
@@ -2503,6 +2491,7 @@ weavero-outline-source = { $source ->
     }
 weavero-outline-source-head = { $switch ->
         [yes] Quelle der Gliederung (klicken zum Wechseln):
+        [menu] Quelle der Gliederung (klicken für das Menü):
        *[no] Quelle der Gliederung:
     }
 weavero-outline-source-meaning = { $source ->
@@ -2520,7 +2509,60 @@ weavero-outline-source-line = { $current ->
         [yes] ✓ { $label }: { $meaning }
        *[no] { $label }: { $meaning }
     }
-weavero-outline-source-delete-hint = Rechtsklick, um die bearbeitete Gliederung zu löschen.
+weavero-outline-source-actions-hint = { $can ->
+        [export] Rechtsklick, um ein PDF mit dieser Gliederung zu exportieren.
+        [both] Rechtsklick, um ein PDF mit dieser Gliederung zu exportieren oder die bearbeitete Gliederung zu löschen.
+       *[delete] Rechtsklick, um die bearbeitete Gliederung zu löschen.
+    }
+weavero-outline-pdf-ask-title = Ein PDF mit dieser Gliederung exportieren
+weavero-outline-pdf-ask-new-file = Weavero schreibt ein neues PDF in den Ordner, den Sie wählen. Das PDF in Zotero wird nicht verändert.
+weavero-outline-pdf-ask-entries = { $count ->
+        [one] Die Gliederung hat { $count } Eintrag.
+       *[other] Die Gliederung hat { $count } Einträge.
+    }
+weavero-outline-pdf-ask-no-place = { $count ->
+        [one] { $count } Eintrag hat keine Stelle im PDF: Er wird ohne Link exportiert.
+       *[other] { $count } Einträge haben keine Stelle im PDF: Sie werden ohne Link exportiert.
+    }
+weavero-outline-pdf-ask-past-end = { $count ->
+        [one] { $count } Eintrag zeigt auf eine Seite, die dieses PDF nicht hat: Er führt zur letzten Seite.
+       *[other] { $count } Einträge zeigen auf Seiten, die dieses PDF nicht hat: Sie führen zur letzten Seite.
+    }
+weavero-outline-pdf-ask-replaces = Dieses PDF hat bereits eine eigene Gliederung. Im neuen PDF wird sie durch diese Gliederung ersetzt.
+weavero-outline-pdf-ask-names = Anmerkungen aus einer Gruppenbibliothek enthalten die Namen der Mitglieder, die sie erstellt haben.
+weavero-outline-pdf-ask-annotations = Zotero-Anmerkungen einschließen ({ $count })
+weavero-outline-pdf-ask-ok = Speicherort wählen…
+weavero-outline-pdf-untitled = Ohne Titel
+weavero-outline-pdf-working = PDF wird exportiert…
+weavero-outline-pdf-done = Exportiert: { $name }
+weavero-outline-pdf-refused = Diesem PDF kann nicht sicher eine Gliederung hinzugefügt werden.
+weavero-outline-pdf-reason = { $why ->
+        [encrypted] Es ist verschlüsselt: Ein Passwort oder Einschränkungen schützen es.
+        [signed] Es ist digital signiert. Nach jeder Ergänzung könnten PDF-Programme melden, dass es seit der Signatur verändert wurde.
+        [certified] Es ist vom Autor zertifiziert, der die erlaubten Änderungen eingeschränkt hat.
+        [xfa] Es ist ein XFA-Formular, dessen Seiten anders gespeichert sind als in anderen PDFs.
+        [damaged] Seine Struktur ist beschädigt. PDF-Programme können es nur durch Raten öffnen, und jedes rät vielleicht anders.
+        [not-pdf] Die Datei ist kein PDF, oder ihr Ende fehlt.
+        [too-large] Es ist zu groß oder so aufgebaut, dass manche PDF-Programme die neue Datei nicht öffnen könnten.
+        [missing] Seine Datei ist nicht auf diesem Computer.
+       *[unsupported] Es verwendet eine PDF-Funktion, die Weavero noch nicht unterstützt.
+    }
+weavero-outline-pdf-failed = Das PDF konnte nicht exportiert werden.
+weavero-outline-pdf-not-written = { $why ->
+        [full] Auf diesem Datenträger ist nicht genug freier Speicherplatz.
+        [access] Weavero darf in diesen Ordner nicht schreiben.
+       *[busy] „{ $name }“ konnte nicht ersetzt werden. Die Datei ist möglicherweise in einem anderen Programm geöffnet.
+    }
+weavero-outline-pdf-unchanged = Es wurde kein PDF exportiert, und das ursprüngliche PDF ist unverändert.
+weavero-outline-pdf-place = { $why ->
+        [original] Das ist das ursprüngliche PDF. Weavero überschreibt es nie.
+        [linked] Diese Datei ist in Zotero verknüpft. Weavero überschreibt sie nie.
+        [linked-folder] Dieser Ordner liegt im Basisverzeichnis Ihrer verknüpften Dateien, in das Weavero nichts schreibt.
+        [zotero-folder] Dieser Ordner liegt im Datenverzeichnis von Zotero, in das Weavero nichts schreibt.
+        [unsure] Weavero konnte nicht prüfen, ob diese Datei in Zotero verknüpft ist, und überschreibt sie deshalb nicht.
+       *[exists] Eine Datei mit dem Namen „{ $name }“ ist dort bereits vorhanden.
+    }
+weavero-outline-pdf-place-again = Wählen Sie einen anderen Ort oder Namen. Es wurde nichts geschrieben.
 weavero-outline-references = Literatur
 weavero-outline-eval-tip = { $verdict ->
         [good] Die Extraktion dieser Gliederung bewerten (Entwicklerwerkzeug): als gut markiert
@@ -2679,6 +2721,8 @@ weavero-undo-outline-entries = { $action ->
         }
     }
 weavero-undo-outline-mixed = Gliederung bearbeiten
+weavero-undo-refs-choose = Eintrag für Referenz wählen
+weavero-undo-refs-decide = Weavero entscheiden lassen
 weavero-undo-outline-create = Bearbeitete Gliederung erstellen
 weavero-undo-outline-remove = Bearbeitete Gliederung löschen
 weavero-undo-bm-bookmarks = { $action ->
@@ -2841,6 +2885,7 @@ weavero-undo-stack = { $stack ->
         [reader] Anmerkungen
         [bookmarks-lib] Lesezeichen (Bibliothek)
         [bookmarks-doc] Lesezeichen (dieses Dokument)
+        [refs] Referenzen
        *[outline] Gliederung
     }
 weavero-undo-ago = { $unit ->
@@ -2934,6 +2979,7 @@ weavero-note-link-edit-text = Text
 weavero-note-link-edit-text-locked = Der Text bleibt, wie er ist: Er enthält mehr als den reinen Text eines Absatzes (zum Beispiel eine Zitation, ein Bild oder ein Zitat).
 weavero-note-link-edit-url = URL
 weavero-note-link-edit-apply = Anwenden
+weavero-note-link-edit-not-written = Der Link wurde nicht eingefügt: Die Notiz hat sich möglicherweise geändert, während dieses Fenster offen war. Kopieren Sie die Adresse und wählen Sie den Text erneut aus.
 
 # ---- Note outline (note-nav.ts) ----
 weavero-notenav-title = Gliederung
@@ -2965,11 +3011,29 @@ weavero-tabs-filter-clear-all = Zurücksetzen
     .title = Alle Tab-Filter zurücksetzen (dieses Fenster bleibt geöffnet)
     .aria-label = Alle Tab-Filter zurücksetzen
 weavero-tabs-filter-clear-close = Zurücksetzen und schließen
-weavero-tabs-filetype-option = { $type } – klicken zum Einschließen, Alt+Klick zum Ausschließen.
+weavero-tabs-filetype-option = { $type } – klicken zum Einschließen.
 weavero-tabs-filetype-note = Notiz
-weavero-tabs-library-chip = { $name } – klicken, um nur diese Bibliothek anzuzeigen, Alt+Klick zum Ausschließen.
+weavero-tabs-library-chip = { $name } – klicken, um nur diese Bibliothek anzuzeigen.
+weavero-tabs-tag-chip = { $tag } ({ $count }) – klicken, um nur Tabs mit diesem Tag anzuzeigen.
+weavero-tabs-tag-chip-colors = Farben, von links nach rechts: { $libraries }
+weavero-tabs-tag-field =
+    .placeholder = Tags filtern
 weavero-tabs-settings-sort-by-library = Tabs nach Bibliothek sortieren
 weavero-tabs-settings-annotation-count = Anzahl der Anmerkungen anzeigen
+weavero-tabs-settings-search-all-sessions = Alle Sitzungen durchsuchen
+weavero-tabs-settings-search-saved = Gespeicherte Fenster und Gruppen durchsuchen
+weavero-tabs-settings-filter-tab-bar = Auch die Tableiste filtern
+
+weavero-tabs-why-more = +{ $count }
+weavero-tabs-why-listed-for = Gelistet wegen: { $labels }
+weavero-tabs-why-separator = { ", " }
+weavero-tabs-why-tag = Tag „{ $name }“
+weavero-tabs-why-tag-parent = Tag „{ $name }“ des übergeordneten Eintrags
+weavero-tabs-why-tag-both = Tag „{ $name }“ (Eintrag und übergeordneter Eintrag)
+weavero-tabs-why-creator = Ersteller { $name }
+weavero-tabs-why-year = Jahr { $year }
+weavero-tabs-why-title = Titel „{ $text }“
+weavero-tabs-count-filtered = { $shown } von { $total }
 
 # ---- Windows: names, Manage Window, rename (tabs.ts, sessions.ts) ----
 weavero-window-default-name = Fenster { $number }
@@ -3000,6 +3064,15 @@ weavero-window-move-last-main = Dies ist das letzte Hauptfenster – es kann nic
 weavero-window-move-no-documents = Dieses Fenster hat keine Dokument-Tabs zum Verschieben.
 weavero-tab-move-session-last-window = Dies ist das einzige Fenster: Sein letzter Tab kann nicht in eine andere Sitzung verschoben werden.
 weavero-tab-move-session-read-only = Die Datei der Tab-Sitzungen konnte nicht geschrieben werden: Nichts wurde verschoben.
+weavero-sessions-unsaved = Weavero konnte Ihre Tab-Sitzungen beim Start von Zotero nicht lesen. Änderungen werden deshalb jetzt nicht gespeichert, und Tabs, die beim Wechsel der Sitzung geschlossen werden, bleiben nur bis zum Schließen von Zotero erhalten. Die Datei ist unverändert. Starten Sie Zotero neu, um es noch einmal zu versuchen.
+weavero-session-coming = Fenster und Tabs werden noch wiederhergestellt. Die Sitzung wechselt, sobald alle da sind.
+weavero-session-not-changed = Die Sitzung wurde nicht gewechselt: Einige Fenster oder Tabs werden noch wiederhergestellt. Es wurde nichts geschlossen. Versuchen Sie es gleich noch einmal.
+weavero-session-not-recorded = Die Sitzung wurde nicht gewechselt: Weavero konnte nicht alle geöffneten Tabs aufzeichnen. Es wurde nichts geschlossen. Versuchen Sie es gleich noch einmal.
+weavero-window-stays-open = Dieses Fenster konnte nicht geschlossen werden und bleibt offen. Seine Tabs sind auch dort, wohin Sie sie verschoben oder wo Sie sie gespeichert haben. Versuchen Sie es erneut, um es zu schließen.
+weavero-reader-doc-not-open = { $known ->
+        [yes] „{ $title }“ konnte beim Wiederherstellen Ihrer Fenster nicht geöffnet werden. Weavero behält das Dokument bei seinem Fenster und versucht es beim nächsten Wiederherstellen dieses Fensters erneut.
+       *[no] Ein Dokument konnte beim Wiederherstellen Ihrer Fenster nicht geöffnet werden. Weavero behält es bei seinem Fenster und versucht es beim nächsten Wiederherstellen dieses Fensters erneut.
+    }
 
 # ---- Saved windows (tabs.ts) ----
 weavero-savedwin-header = Gespeicherte Fenster
@@ -3012,6 +3085,17 @@ weavero-savedwin-default-name = { $kind ->
 weavero-savedwin-rename-title = Gespeichertes Fenster umbenennen
 weavero-savedwin-reopen-gone = Keines der Dokumente dieses gespeicherten Fensters existiert mehr.
 weavero-savedwin-reopen-notes-only = Dieses gespeicherte Fenster enthält nur Notizen – ein Reader-Fenster benötigt mindestens einen Dokument-Tab.
+
+weavero-menu-view-recently-closed-windows =
+    .label = Kürzlich geschlossene Fenster
+weavero-recently-closed-header = Kürzlich geschlossen
+weavero-recently-closed-reopen = Dieses Fenster oder diese Gruppe wieder öffnen
+weavero-menu-recently-closed-reopen-before-quit =
+    .label = { $count } vor dem Beenden geschlossene Fenster wieder öffnen
+weavero-menu-recently-closed-remove =
+    .label = Aus „Kürzlich geschlossen“ entfernen
+weavero-menu-recently-closed-clear =
+    .label = „Kürzlich geschlossen“ leeren
 
 # ---- Tab sessions (sessions.ts) ----
 weavero-session-default-name = Sitzung { $date }
@@ -3101,16 +3185,19 @@ weavero-tabgroup-reopen = Diese gespeicherte Gruppe wieder öffnen
 
 weavero-pref-relations-references =
     .label = In den Zitations-Popups eines PDFs die Referenzen markieren, die Sie haben
-weavero-pref-relations-references-desc = Wenn Sie mit dem Mauszeiger über eine Zitation im Text fahren, listet Zotero die Referenzen auf, auf die sie verweist. Jede Referenz, die ein Eintrag in einer Ihrer Bibliotheken ist, erhält eine Markierung – ● mit PDF, ○ ohne – und Schaltflächen, um ihr PDF in einem neuen Tab, in einem neuen Fenster oder neben dem Artikel zu öffnen, den Sie gerade lesen (geteilte Ansicht: dieser Artikel ist auf seiner Seite gesperrt). ⋯ zeigt sie in der Bibliothek an, öffnet ihre Kopie in einer anderen Bibliothek oder kopiert ihren Link. Referenzen werden über DOI, Titel oder Band und erste Seite gefunden, nur in den Bibliotheken dieses Computers, und nichts wird in Ihren Bibliotheken geändert. Nichts geht online, außer Sie klicken bei einer Referenz, die Sie nicht haben, auf „Im Browser öffnen“ (oder auf den Globus oder den grauen Ring): Dann wird der Link der Referenz geöffnet oder die Referenz bei Crossref nachgeschlagen, sonst bei Google Scholar.
+weavero-pref-relations-references-desc = Markiert vorhandene Referenzen, mit Schaltflächen zum Öffnen.
 weavero-pref-relations-references-marks =
     .label = Die Einträge des Literaturverzeichnisses markieren
-weavero-pref-relations-references-marks-desc = Eine kleine Markierung am Rand neben jedem Eintrag des Literaturverzeichnisses, den Sie haben; klicken Sie darauf, um die Referenz zu öffnen, sie in der Bibliothek anzuzeigen oder ihren Link zu kopieren. In der Leseansicht nicht angezeigt.
+weavero-pref-relations-references-marks-desc = Ein Punkt neben vorhandenen Referenzen, ein Ring neben anderen.
 weavero-pref-relations-references-section =
     .label = Abschnitt „Referenzen“ im Eintragsbereich des Readers
-weavero-pref-relations-references-section-desc = Das Literaturverzeichnis des Artikels in der Reihenfolge des Dokuments, mit denselben Markierungen und Schaltflächen und der Angabe, wie viele seiner Referenzen Sie haben; zeigen Sie alles oder nur das an, was Sie haben. Klicken Sie auf eine Referenz, um sie im PDF zu sehen.
+weavero-pref-relations-references-section-desc = Die Referenzliste des Artikels und wie viele Sie davon haben.
 weavero-pref-relations-references-citedby =
     .label = Abschnitt „Zitiert von“ im Eintragsbereich
-weavero-pref-relations-references-citedby-desc = Die Artikel Ihrer Bibliotheken, deren Literaturverzeichnis den Eintrag zitiert, mit ihrer Anzahl. Weavero liest die Literaturverzeichnisse Ihrer PDFs im Hintergrund, aus dem, was Zotero neben jeder PDF speichert (dem Volltextindex und der Struktur der PDFs, die Sie im Reader von Zotero geöffnet haben). Klicken Sie auf einen Artikel, um ihn an seiner Referenz auf den Eintrag zu öffnen. Nichts geht über das Internet, und in Ihren Bibliotheken wird nichts geändert.
+weavero-pref-relations-references-citedby-desc = Zitierende Arbeiten; die DOI geht an OpenAlex. <a data-l10n-name="guide-link">Mehr erfahren</a>
+weavero-pref-relations-references-citedby-auto =
+    .label = OpenAlex automatisch nach zitierenden Arbeiten fragen
+weavero-pref-relations-references-citedby-auto-desc = Sonst wird OpenAlex nur gefragt, wenn Sie im Abschnitt klicken.
 weavero-pref-relations-references-card-buttons = Schaltflächen der Referenzkarte:
 weavero-pref-relations-references-card-tab =
     .label = Neuer Tab
@@ -3122,22 +3209,22 @@ weavero-pref-relations-references-card-external =
     .label = Externer Viewer
 weavero-pref-relations-references-card-online =
     .label = Online anzeigen
-weavero-pref-relations-references-card-buttons-desc = Die Schaltflächen unter der Karte eines Artikels, im Menü einer Referenz und in Feeds, nach der Bibliotheks-Schaltfläche, die sie in Ihrer Bibliothek anzeigt: ihre PDF oder EPUB in neuem Tab, neben dem Artikel (geteilte Ansicht), in neuem Fenster oder im Viewer Ihres Systems öffnen; oder ihre Webseite öffnen (ihre URL, sonst ihren DOI, sonst eine angehängte Seite). Die darunter aufgelisteten Anhänge haben dieselben Schaltflächen für ihre eigene Datei (nicht für die Webseite).
+weavero-pref-relations-references-card-buttons-desc = Die Schaltflächen unter einer Artikelkarte, in Referenzen und Feeds.
 # Build Zotero's structure data for all PDFs (modules/sdt-build.ts, citations M5).
 weavero-pref-relations-references-sdt-build =
     .label = Zoteros Strukturdaten für alle PDFs erstellen
-weavero-pref-relations-references-sdt-build-desc = Zotero erstellt die Strukturdaten eines PDFs, einschließlich seines Literaturverzeichnisses, wenn Sie das PDF in seinem Reader öffnen. Diese Option lässt Zotero sie für jedes PDF Ihrer Bibliotheken im Hintergrund erstellen, eines nach dem anderen, die zuletzt hinzugefügten zuerst, damit Literatur und Zitiert von die genauen Listen lesen. Das geschieht nur, während Sie den Computer nicht benutzen, und was Sie öffnen, wartet nie darauf. Standardmäßig aus; unten steht, was es für Ihre Bibliotheken kostet.
+weavero-pref-relations-references-sdt-build-desc = Erstellt die Strukturdaten aller PDFs, wenn Sie weg sind. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-sdt-build-warn-title = Die Strukturdaten aller Ihrer PDFs erstellen?
 weavero-sdt-build-warn-intro =
     { $count ->
-        [0] Jedes PDF Ihrer Bibliotheken hat bereits seine Strukturdaten. Zotero erstellt sie für die PDFs, die Sie hinzufügen, eines nach dem anderen.
-        [one] Zotero erstellt die Strukturdaten von { $count } PDF, das noch keine hat, als ob Sie es einmal in Zoteros Reader öffneten.
-       *[other] Zotero erstellt die Strukturdaten der { $count } PDFs, die noch keine haben, als ob Sie jedes davon einmal in Zoteros Reader öffneten: eines nach dem anderen, die zuletzt hinzugefügten zuerst.
+        [0] Jedes PDF hat bereits seine Strukturdaten.
+        [one] Zotero erstellt die Strukturdaten von { $count } PDF, das noch keine hat.
+       *[other] Zotero erstellt die Strukturdaten der { $count } PDFs, die noch keine haben.
     }
-weavero-sdt-build-warn-time = Zeit: etwa { $time } Arbeit im Hintergrund. Sie läuft nur, während Sie den Computer nicht benutzen (eine Minute ohne Tastatur und Maus), und verteilt sich daher auf diese Zeiten; während sie läuft, ist ein Prozessorkern ausgelastet. Was Sie in Zotero öffnen, wartet nie darauf. Nach einem Neustart geht sie weiter.
+weavero-sdt-build-warn-time = Zeit: etwa { $time } Arbeit im Hintergrund, nur während Sie den Computer nicht benutzen.
 weavero-sdt-build-warn-disk = Speicher: etwa { $disk } mehr, in einer Datei neben jedem PDF.
 weavero-sdt-build-warn-sync = Nichts wird synchronisiert oder hochgeladen: Jeder Computer erstellt seine eigenen.
-weavero-sdt-build-warn-cache = Es ist Zoteros eigener Cache (.zotero-sdt-cache), derselbe, als ob Sie jedes PDF einmal öffneten. Die Dateien können jederzeit gelöscht werden; Zotero erstellt eine neu, wenn es dieses PDF öffnet.
+weavero-sdt-build-warn-cache = Zoteros eigener Cache (.zotero-sdt-cache), der jederzeit gelöscht werden kann.
 weavero-sdt-build-warn-ok = Erstellen
 weavero-sdt-build-dur =
     { $unit ->
@@ -3170,6 +3257,7 @@ weavero-sdt-build-size =
     }
 weavero-sdt-build-size-one =
     { $n } { $unit ->
+        [KB] KB
         [GB] GB
        *[MB] MB
     }
@@ -3229,7 +3317,7 @@ weavero-sdt-det-why =
 weavero-sdt-det-why-after = { " " }– { $why }
 weavero-sdt-det-show = In Bibliothek anzeigen
 # Remove Built Data (modules/sdt-build.ts): see en-US.
-weavero-pref-relations-references-sdt-clean-desc = Die Strukturdaten, die Zotero neben Ihren Dokumenten aufbewahrt, und die Caches, die Weavero aus Ihren Bibliotheken erstellt, darunter der „Zitiert von“-Index, belegen Speicherplatz. Beim Entfernen geht nichts verloren: Sie werden bei Bedarf neu erstellt. Ihre eigenen Daten bleiben unverändert.
+weavero-pref-relations-references-sdt-clean-desc = Löscht erstellte Daten und Caches; bei Bedarf neu erstellt.
 weavero-sdt-clean-measuring = Die erstellten Daten werden gemessen…
 weavero-sdt-clean-size =
     { $index ->
@@ -3260,19 +3348,19 @@ weavero-sdt-clean-done-failed =
 weavero-sdt-clean-warn-title = Die erstellten Daten entfernen?
 weavero-sdt-clean-warn-intro =
     { $count ->
-        [0] { $size } an Daten, die aus Ihren Bibliotheken erstellt wurden, werden entfernt: die Caches von Weavero, darunter der „Zitiert von“-Index.
-        [1] { $size } an Daten, die aus Ihren Bibliotheken erstellt wurden, werden entfernt: die Strukturdaten von { $count } Dokument (Zoteros eigene Datei .zotero-sdt-cache) und die daraus erstellten Caches von Weavero, darunter der „Zitiert von“-Index.
-       *[other] { $size } an Daten, die aus Ihren Bibliotheken erstellt wurden, werden entfernt: die Strukturdaten von { $count } Dokumenten (Zoteros eigene Dateien .zotero-sdt-cache) und die daraus erstellten Caches von Weavero, darunter der „Zitiert von“-Index.
+        [0] { $size } werden entfernt: die Caches von Weavero und der „Zitiert von“-Index.
+        [1] { $size } werden entfernt: die .zotero-sdt-cache-Datei von { $count } Dokument und der „Zitiert von“-Index.
+       *[other] { $size } werden entfernt: die .zotero-sdt-cache-Dateien von { $count } Dokumenten und der „Zitiert von“-Index.
     }
-weavero-sdt-clean-warn-back = Nichts geht verloren: Zotero erstellt die Strukturdaten eines Dokuments neu, wenn Sie es in seinem Reader öffnen, oder für jedes PDF mit „Zoteros Strukturdaten für alle PDFs erstellen“, und „Zitiert von“ erstellt seinen Index im Hintergrund neu.
+weavero-sdt-clean-warn-back = Nichts geht verloren: Die Daten eines Dokuments werden neu erstellt, wenn Sie es in seinem Reader öffnen.
 weavero-sdt-clean-warn-off = „Zoteros Strukturdaten für alle PDFs erstellen“ wird ausgeschaltet.
-weavero-sdt-clean-warn-kept = Ihre eigenen Daten bleiben unverändert: die von Ihnen bearbeiteten Gliederungen, Lesezeichen, Tab-Gruppen und Sitzungen, Forschende und die Feed-Einstellungen.
+weavero-sdt-clean-warn-kept = Ihre eigenen Daten bleiben: Gliederungen, Lesezeichen, Tab-Gruppen, Sitzungen.
 weavero-sdt-clean-warn-ok = Entfernen
 # Cited by paused for the free space on the disk of Zotero's data directory ($free,
 # $min: sizes as Settings writes them), or writes of its index that failed lately
 # ($count files): Settings' note under Remove Built Data (cited-by.ts
 # _wvCbDiskNoteL10n; code review safety-5).
-weavero-citedby-low-disk = „Zitiert von“ ist angehalten: { $free } frei auf dem Laufwerk des Zotero-Datenverzeichnisses, weniger als { $min }. Es geht von selbst weiter, sobald wieder mehr Platz ist.
+weavero-citedby-low-disk = „Zitiert von“ ist angehalten: { $free } frei, weniger als { $min }.
 weavero-citedby-write-failed =
     { $count ->
         [one] „Zitiert von“ konnte zuletzt { $count } Datei seines Index nicht speichern. Prüfen Sie den freien Speicherplatz und die Berechtigungen des Zotero-Datenverzeichnisses.
@@ -3316,7 +3404,7 @@ weavero-refs-bibmark =
             [1] Nur in { $library } und einer anderen Bibliothek
            *[other] Nur in { $library } und { $others } anderen Bibliotheken
         }
-       *[here] In Ihrer Bibliothek ({ $library })
+       *[here] In Ihren Bibliotheken ({ $library })
     }, { $pdf ->
         [yes] { $file ->
             [epub] mit EPUB
@@ -3348,12 +3436,25 @@ weavero-refs-header =
 weavero-refs-sidenav =
     .tooltiptext = Referenzen (Weavero)
 weavero-refs-sec-fulltext = Aus dem Volltext des PDFs. Öffnen Sie das PDF für die genaue Liste.
-weavero-refs-cited = { $count ->
-        [one] Einmal im Text zitiert
-       *[other] { $count }-mal im Text zitiert
+weavero-refs-sec-fulltext-open = Aus dem Volltext des PDFs. Klicken Sie, um das PDF für die genaue Liste zu öffnen.
+weavero-refs-sec-notext = Der Text dieses PDFs ist nicht lesbar, daher können seine Referenzen nicht aufgelistet werden.
+weavero-refs-online-nopdf = Dieser Eintrag hat kein PDF, aus dem seine Referenzen gelesen werden könnten.
+weavero-refs-online-get = Referenzen von Crossref abrufen
+weavero-refs-online-busy = Crossref wird gefragt…
+weavero-refs-online-get-tip = Sendet die DOI des Eintrags an Crossref, dann die DOIs seiner Referenzen, für deren Titel und Autoren.
+weavero-refs-online-failed =
+    { $why ->
+        [http] Crossref hat mit einem Fehler geantwortet (HTTP { $status }).
+        [timeout] Crossref hat nicht rechtzeitig geantwortet.
+        [offline] Crossref ist nicht erreichbar.
+       *[other] Crossref hat nicht geantwortet.
     }
-weavero-refs-cited-tip =
-    .title = Die Stellen im Text, die Zotero mit dieser Referenz verknüpft, ein- oder ausblenden
+weavero-refs-online-notitles = Crossref hat die fehlenden Titel nicht gesendet.
+weavero-refs-online-unsure = Einige DOIs konnten nicht geprüft werden und wurden weggelassen.
+weavero-refs-online-kept = Von Crossref, { $date }.
+weavero-refs-online-none = Crossref listet keine Referenzen für diese Arbeit ({ $date }).
+weavero-refs-online-unknown = Crossref kennt diese Arbeit nicht ({ $date }).
+weavero-refs-online-again-tip = Die Liste von Crossref wird 30 Tage aufbewahrt. Klicken Sie, um jetzt erneut zu fragen.
 weavero-refs-cited-on = Zitiert auf S.
 weavero-refs-cited-page = S. { $page } im PDF anzeigen
 weavero-refs-cites-col =
@@ -3364,11 +3465,11 @@ weavero-refs-cites-col-place = { $n ->
        *[other] S. { $page } ({ $n })
     }
 weavero-refs-cites-col-more = { $count } weitere…
-weavero-refs-cites-col-more-tip = Alle { $count } Stellen im Abschnitt Referenzen anzeigen
+weavero-refs-cites-more-place = { $place } · { $sentence }
 weavero-refs-web-tip =
     .title = { $how ->
-        [link] Nicht in Ihren Bibliotheken.{ "\u000A" }Klicken, um sie im Browser zu öffnen: { $url }
-       *[lookup] Nicht in Ihren Bibliotheken.{ "\u000A" }Klicken, um sie online nachzuschlagen (Crossref, sonst eine Suche in Google Scholar).
+        [link] Nicht in Ihren Bibliotheken gefunden.{ "\u000A" }Klicken, um sie im Browser zu öffnen: { $url }
+       *[lookup] Nicht in Ihren Bibliotheken gefunden.{ "\u000A" }Klicken, um sie online nachzuschlagen (Crossref, sonst eine Suche in Google Scholar).
     }
 weavero-citedby-header =
     .label = { $state ->
@@ -3376,14 +3477,59 @@ weavero-citedby-header =
             [one] { $count } zitierende Arbeit
            *[other] { $count } zitierende Arbeiten
         }
+        [openalex] { $count ->
+            [one] { $count } zitierende Arbeit auf OpenAlex
+           *[other] { $count } zitierende Arbeiten auf OpenAlex
+        }
        *[none] Zitiert von
     }
 weavero-citedby-sidenav =
     .tooltiptext = Zitiert von (Weavero)
 weavero-citedby-row = { $title }
     Klicken, um diesen Artikel an seiner Referenz auf den Eintrag zu öffnen.
+weavero-citedby-uncertain = Mehrere Einträge in Ihren Bibliotheken könnten der sein, den dieser Artikel zitiert. Wählen Sie ihn im Artikel, an der Referenz.
 weavero-citedby-building = Die Literaturverzeichnisse Ihrer PDFs werden noch gelesen: { $done } von { $total }…
 weavero-citedby-more = { $count } weitere anzeigen
+weavero-citedby-more-yours = { $count } weitere anzeigen ({ $left } übrig, davon { $mine } in Ihren Bibliotheken)
+weavero-citedby-online-find = Zitierende Arbeiten anzeigen, die nur online sind
+weavero-citedby-online-busy = Zitierende Arbeiten werden auf OpenAlex gesucht…
+weavero-citedby-online-next = Die nächsten { $count } von OpenAlex abrufen
+weavero-citedby-kept = Von { $source }, { $date }.
+weavero-citedby-kept-part = Von { $source }, { $date }: { $read } von { $count }.
+weavero-citedby-again = Erneut fragen
+weavero-citedby-asking = Wird gefragt…
+weavero-citedby-again-tip = Die Antwort von OpenAlex wird 30 Tage aufbewahrt. Klicken Sie, um jetzt erneut zu fragen.
+weavero-citedby-online-nodoi = Keine DOI, daher nicht mit OpenAlex verglichen.
+weavero-citedby-source-pdf = Literaturverzeichnisse Ihrer PDFs
+weavero-citedby-source-tip =
+    { $source ->
+        [pdf] Arbeiten, deren Literaturverzeichnis, gelesen in einem PDF Ihrer Bibliotheken, diesen Eintrag enthält
+       *[openalex] Arbeiten, die laut OpenAlex diesen Eintrag zitieren
+    }
+weavero-citedby-sources =
+    { $count ->
+        [1] Quelle: { $sources }
+       *[other] Quellen: { $sources }
+    }
+weavero-citedby-online-failed =
+    { $why ->
+        [http] OpenAlex hat mit einem Fehler geantwortet (HTTP { $status }).
+        [timeout] OpenAlex hat nicht rechtzeitig geantwortet.
+        [offline] OpenAlex ist nicht erreichbar.
+       *[other] OpenAlex hat nicht geantwortet.
+    }
+weavero-citedby-online-capped = Ohne Schlüssel gibt OpenAlex nur die ersten { $read } dieser { $count } zitierenden Arbeiten.
+weavero-citedby-online-unknown = OpenAlex kennt diese Arbeit nicht ({ $date }).
+weavero-citedby-online-zero = OpenAlex listet keine zitierende Arbeit ({ $date }).
+weavero-citedby-online-allyours = Alle zitierenden Arbeiten auf OpenAlex sind in Ihren Bibliotheken ({ $date }).
+weavero-citedby-online-limit = OpenAlex ist ausgelastet oder hat sein Tageslimit erreicht. Versuchen Sie es später erneut.
+weavero-citedby-oa-lag = OpenAlex listet bisher { $listed } dieser { $cited } zitierenden Arbeiten: Seine Liste hinkt seiner Zählung hinterher.
+weavero-citedby-oa-more =
+    { $listed ->
+        [0] OpenAlex listet heute keine zitierende Arbeit.
+        [one] OpenAlex listet heute eine zitierende Arbeit.
+       *[other] OpenAlex listet heute { $listed } zitierende Arbeiten.
+    }
 weavero-citedby-also = auch in { $libraries }
 weavero-citedby-also-label = Auch in
 weavero-lf-toggle =
@@ -3404,13 +3550,14 @@ weavero-lf-placeholder =
     }
 weavero-lf-count = { $shown } von { $total }
 weavero-lf-busy = Wird gefiltert…
+weavero-lf-source-tip = Nach Quelle filtern
 weavero-lf-sort-short = { $field ->
-        [paper] Reihenfolge im Artikel
+        [paper] Artikel
         [year] Jahr
-        [cited] Zitierungen
+        [cited] Zitiert
         [title] Titel
-        [author] Erstautor
-       *[added] Hinzugefügt am
+        [author] Autor
+       *[added] Hinzugefügt
     }
 weavero-lf-sort-button =
     .title = Sortierung
@@ -3437,8 +3584,8 @@ weavero-lf-sort-dir =
 weavero-lf-chip = { $chip ->
         [since] Seit { $year }
         [pdf] Mit PDF
-        [in] In der Bibliothek
-       *[out] Nicht in der Bibliothek
+        [in] In Ihren Bibliotheken
+       *[out] Nicht in Ihren Bibliotheken gefunden
     }
 weavero-lf-chip-tip =
     .title = { $on ->
@@ -3452,10 +3599,10 @@ weavero-lf-none = { $kind ->
     }
 weavero-refs-chip =
     .title = { $kind ->
-        [pdf] In Ihrer Bibliothek, mit PDF oder EPUB: { $count }
-        [nopdf] In Ihrer Bibliothek, ohne PDF: { $count }
+        [pdf] In Ihren Bibliotheken, mit PDF oder EPUB: { $count }
+        [nopdf] In Ihren Bibliotheken, ohne PDF: { $count }
         [away] Nur in einer anderen Bibliothek als der dieses Artikels: { $count }
-       *[web] Nicht in Ihren Bibliotheken: { $count }
+       *[web] Nicht in Ihren Bibliotheken gefunden: { $count }
     }
 weavero-refs-act-web-busy =
     .title = Referenz wird online gesucht…
@@ -3463,11 +3610,25 @@ weavero-menu-refs-web =
     .label = Im Browser öffnen
 weavero-refs-ring-tip =
     .title = { $places ->
-        [yes] Nicht in Ihren Bibliotheken.{ "\u000A" }Klicken, um zu sehen, wo sie zitiert wird.
-       *[no] Nicht in Ihren Bibliotheken.{ "\u000A" }Klicken für Details.
+        [yes] Nicht in Ihren Bibliotheken gefunden.{ "\u000A" }Klicken, um zu sehen, wo sie zitiert wird.
+       *[no] Nicht in Ihren Bibliotheken gefunden.{ "\u000A" }Klicken für Details.
     }
-weavero-refs-card-notlib = Nicht in Ihren Bibliotheken
+weavero-refs-card-notlib = Nicht in Ihren Bibliotheken gefunden
 weavero-menu-refs-web-lookup = sucht in Crossref, dann in Google Scholar
+weavero-menu-search-in =
+    .label = Suchen in
+weavero-search-in-site = { $site ->
+        [cnki] CNKI
+        [wanfang] Wanfang
+        [vip] VIP
+       *[baidu] Baidu Scholar
+    }
+weavero-menu-refs-goto =
+    .label = Zur Referenz in „{ $paper }“
+weavero-menu-refs-report =
+    .label = Problem mit dieser Referenz melden…
+weavero-refs-report-tip =
+    .title = Öffnet in Ihrem Browser ein GitHub-Formular, in dem diese Referenz, die zitierende Arbeit und Ihre Zotero- und Weavero-Versionen bereits eingetragen sind. Sie können vor dem Absenden alles ändern oder löschen.
 weavero-refs-card-et-al = et al.
 weavero-refs-card-library = { $where ->
         [other] Nur in { $library }
@@ -3493,6 +3654,25 @@ weavero-refs-uncertain-item = { $year ->
         [none] “{ $title }” ({ $type })
        *[other] “{ $title }” ({ $type }, { $year })
     }
+weavero-refs-choice-hint = { $count ->
+        [one] { $count } möglicher Eintrag in Ihren Bibliotheken – wählen Sie den, den diese Referenz nennt
+       *[other] { $count } mögliche Einträge in Ihren Bibliotheken – wählen Sie den, den diese Referenz nennt
+    }
+weavero-refs-choice-hint-change = Von Ihnen gewählt – wählen Sie einen anderen Eintrag oder überlassen Sie Weavero die Wahl
+weavero-refs-choice-use =
+    .label = Diesen Eintrag verwenden
+weavero-refs-choice-by-you = Von Ihnen gewählt
+weavero-refs-choice-by-you-tip = Von Ihnen auf diesem Computer gewählt. Auf einem anderen Computer werden wieder die möglichen Einträge angezeigt.
+weavero-refs-choice-not-saved = Ihre Auswahl konnte nicht auf der Festplatte gespeichert werden. Sie gilt, bis Sie Zotero schließen.
+weavero-refs-choice-change =
+    .label = Ändern
+weavero-refs-choice-decide =
+    .label = Weavero entscheiden lassen
+weavero-refs-choice-chosen = ✓ Gewählt
+weavero-refs-choice-more = { $count ->
+        [one] { $count } weiterer möglicher Eintrag
+       *[other] { $count } weitere mögliche Einträge
+    }
 weavero-refs-card-more = Mehr
 weavero-refs-card-less = Weniger
 weavero-refs-card-image =
@@ -3503,13 +3683,23 @@ weavero-defatt-mark-auto =
     .title = Automatische Wahl: was Zotero öffnet, wenn kein Standard festgelegt ist
 weavero-pref-notes-citations =
     .label = Zitationen nach Zotero-Links in Notizen
-weavero-pref-notes-citations-desc = Klicken Sie mit der rechten Maustaste auf einen <code data-l10n-name="scheme">zotero://</code>-Link in einer Notiz und wählen Sie <em>Zitation nach Link hinzufügen</em>: Der Link bleibt, und Zoteros eigene Zitation des Eintrags folgt ihm. Ein Link auf eine PDF-Seite zitiert den übergeordneten Eintrag des PDFs auf dieser Seite (die gedruckte Seite einer Anmerkung darauf, falls vorhanden); ein Link auf eine Hervorhebung oder Unterstreichung fügt ihren Text und ihre Zitation hinzu, so wie wenn Sie die Anmerkung in die Notiz ziehen. <em>Zitationen nach Links in der Auswahl hinzufügen</em> und <em>Zitationen nach allen Links hinzufügen</em> erledigen mehrere auf einmal; ein einziges Rückgängig nimmt sie alle zurück. Die Zitationen sind die von Zotero: Sie werden synchronisiert und lesen sich ohne Weavero genauso. Links auf Notizen, auf Dateien ohne übergeordneten Eintrag und auf eine andere Bibliothek bleiben, wie sie sind. Benötigt <em>Links und Beziehungen → Notizen: Editor</em>.
+weavero-pref-notes-citations-desc = Rechtsklick auf einen <code data-l10n-name="scheme">zotero://</code>-Link einer Notiz: Zitation dahinter.
 weavero-menu-note-cite-link =
     .label = Zitation nach Link hinzufügen
 weavero-menu-note-cite-sel =
     .label = Zitationen nach Links in der Auswahl hinzufügen ({ $n })
 weavero-menu-note-cite-all =
     .label = Zitationen nach allen Links hinzufügen ({ $n })
+weavero-menu-note-addr-plain =
+    .label = Als reinen Text belassen
+weavero-menu-note-addr-clickable =
+    .label = Anklickbar machen
+weavero-menu-note-addr-sel-plain =
+    .label = Adressen in der Auswahl als reinen Text belassen ({ $n })
+weavero-menu-note-addr-sel-clickable =
+    .label = Adressen in der Auswahl anklickbar machen ({ $n })
+weavero-note-addr-unsaved = Weavero konnte die Liste der als reiner Text belassenen Adressen beim Start von Zotero nicht lesen. Änderungen werden deshalb jetzt nicht gespeichert. Die Datei ist unverändert. Starten Sie Zotero neu, um es noch einmal zu versuchen.
+weavero-note-addr-unsaved-newer = Die Liste der als reiner Text belassenen Adressen wurde von einer neueren Version von Weavero geschrieben. Änderungen werden deshalb jetzt nicht gespeichert. Die Datei ist unverändert. Aktualisieren Sie Weavero, um die Liste zu ändern.
 weavero-note-cite-why-readonly = Diese Notiz ist schreibgeschützt.
 weavero-note-cite-why-noitem = Dieser Link verweist auf keinen Eintrag.
 weavero-note-cite-why-note = Eine Notiz kann nicht zitiert werden.
@@ -3519,31 +3709,36 @@ weavero-note-cite-why-missing = Der verlinkte Eintrag ist nicht in der Bibliothe
 weavero-note-cite-why-noparent = Eine Datei ohne übergeordneten Eintrag kann nicht zitiert werden.
 weavero-note-cite-why-notcitable = Dieser Eintrag kann nicht zitiert werden.
 weavero-note-cite-why-cited = Bereits direkt nach dem Link zitiert.
+weavero-note-cite-why-notloaded = Die verlinkte Bibliothek konnte nicht geladen werden.
+weavero-note-cite-not-added =
+    { $n ->
+        [one] Das Zitat wurde nicht hinzugefügt
+       *[other] { $n } Zitate wurden nicht hinzugefügt
+    }
 
 ## Feeds (modules/feeds.ts): Spalte Relevanz, Abschnitt „Warum relevant“,
 ## Markierung und Filter „in Ihrer Bibliothek“, Einstellungen -> Weavero -> Feeds.
 
 weavero-feeds-col = Relevanz
-weavero-feeds-libcol = In der Bibliothek
+weavero-feeds-libcol = In Ihren Bibliotheken
 weavero-feeds-header =
     .label = Warum relevant
 weavero-feeds-sidenav =
     .tooltiptext = Warum relevant (Weavero)
-weavero-feeds-inlib-tip = Bereits in Ihrer Bibliothek
-weavero-feeds-inlib = Bereits in Ihrer Bibliothek
-weavero-feeds-card-tip = Bereits in { $library } — klicken für die Karte
-weavero-feeds-score = Relevanz { $score }
+weavero-feeds-inlib-tip = Bereits in Ihren Bibliotheken
+weavero-feeds-inlib = Bereits in Ihren Bibliotheken
+weavero-feeds-card-tip = Bereits in { $library } – klicken für die Karte
 weavero-feeds-scoring = Noch nicht bewertet…
-weavero-feeds-related = Verwandt, in Ihrer Bibliothek
+weavero-feeds-related = Verwandt, in Ihren Bibliotheken
 weavero-feeds-reason-lib = { $count ->
-        [0] Nahe an Artikeln Ihrer Bibliothek
-        [one] Nahe an { $count } Artikel Ihrer Bibliothek
-       *[other] Nahe an { $count } Artikeln Ihrer Bibliothek
+        [0] Nahe an Artikeln Ihrer Bibliotheken
+        [one] Nahe an { $count } Artikel Ihrer Bibliotheken
+       *[other] Nahe an { $count } Artikeln Ihrer Bibliotheken
     }
 weavero-feeds-reason-near-row = { $level ->
-        [strong] Sehr nahe an einem Artikel Ihrer Bibliothek
-        [moderate] Nahe an einem Artikel Ihrer Bibliothek
-       *[weak] Entfernt verwandt mit einem Artikel Ihrer Bibliothek
+        [strong] Sehr nahe an einem Artikel Ihrer Bibliotheken
+        [moderate] Nahe an einem Artikel Ihrer Bibliotheken
+       *[weak] Entfernt verwandt mit einem Artikel Ihrer Bibliotheken
     }
 weavero-feeds-reason-own-row = Nahe an einem Ihrer Artikel
 weavero-feeds-reltag-near = { $level ->
@@ -3553,12 +3748,46 @@ weavero-feeds-reltag-near = { $level ->
     }
 weavero-feeds-reltag-own = Ihr Artikel
 weavero-feeds-relscore-tip = Textnähe zu diesem Feed-Eintrag (0 bis 99)
-weavero-feeds-reason-author = Autoren in Ihrer Bibliothek: { $names }
+weavero-feeds-reason-author = Autoren in Ihren Bibliotheken: { $names }
 weavero-feeds-reason-followed = Gefolgter Autor: { $names }
+weavero-feeds-reason-cited = Zitationsalarm: { $names }
+weavero-feeds-reason-watched = Ein Artikel, den Sie beobachten
+weavero-feeds-reason-watched-row = Nahe an einem Artikel, den Sie beobachten
+weavero-feeds-reltag-watched = Beobachteter Artikel
 weavero-feeds-reason-alert = Alarm: { $queries }
 weavero-feeds-reason-journal = { $count ->
         [one] Eine Zeitschrift, die Sie lesen: { $journal } ({ $count } Artikel)
        *[other] Eine Zeitschrift, die Sie lesen: { $journal } ({ $count } Artikel)
+    }
+weavero-feeds-kind-followed = Gefolgt
+weavero-feeds-kind-cited = Zitationsalarm
+weavero-feeds-kind-author = In Ihren Bibliotheken
+weavero-feeds-kind-lib = { $count ->
+        [one] Vorhandener Artikel
+       *[other] Vorhandene Artikel
+    }
+weavero-feeds-kind-alert = Stichwort-Alarm
+weavero-feeds-kind-watched = Beobachtet
+weavero-feeds-why-this = Dieser Artikel
+weavero-feeds-kind-journal = { $count ->
+        [one] { $count } Artikel
+       *[other] { $count } Artikel
+    }
+weavero-feeds-why-head = { $count ->
+        [one] Relevanz { $score }, { $count } Grund
+       *[other] Relevanz { $score }, { $count } Gründe
+    }
+weavero-feeds-why-doc = Wie die Relevanz berechnet wird: Online-Anleitung öffnen
+weavero-feeds-why-weight = { $level ->
+        [most] Zählt am meisten für die Relevanz
+        [much] Zählt viel für die Relevanz
+       *[little] Zählt wenig für die Relevanz
+    }
+weavero-feeds-why-go = { $to ->
+        [page] Klicken, um die Seite in Forschende zu öffnen
+        [papers] Klicken, um die Artikel dieser Person in Ihrer Bibliothek anzuzeigen
+        [alerts] Klicken, um die Stichwort-Alarme anzuzeigen
+       *[below] Klicken, um den Artikel in der Liste unten zu finden
     }
 weavero-ga-header =
     .label = Grafische Zusammenfassung
@@ -3569,46 +3798,132 @@ weavero-ga-open =
     .title = Klicken, um das Bild in voller Größe zu sehen
 weavero-ga-close =
     .title = Zum Schließen klicken oder Esc drücken
-weavero-filter-dim-feed-not-in-library = Nicht in Ihrer Bibliothek
-weavero-filter-feed-not-in-library-tip = Nicht in Ihrer Bibliothek – Feed-Einträge, die noch keine Ihrer Bibliotheken enthält (gleiche DOI, sonst gleicher Titel): Klicken, um die bereits vorhandenen auszublenden. Alt+Klick, um nur diese anzuzeigen.
-weavero-pref-nav-feeds = Feeds
-weavero-pref-feeds-title = Feeds
+weavero-filter-dim-feed-not-in-library = Nicht in Ihren Bibliotheken gefunden
+weavero-filter-feed-not-in-library-tip = Nicht in Ihren Bibliotheken gefunden – Feed-Einträge, die noch keine Ihrer Bibliotheken enthält (gleiche DOI, sonst gleicher Titel): Klicken, um die bereits vorhandenen auszublenden. Alt+Klick, um nur diese anzuzeigen.
 weavero-pref-feeds-enable =
     .aria-label = Relevanz in Feeds aktivieren
-weavero-pref-feeds-desc = Eine Relevanzbewertung für jeden Eintrag Ihrer Zotero-Feeds, auf Ihrem Computer aus Ihren Bibliotheken berechnet: Nähe zu Ihren eigenen Artikeln und zu Ihrer Bibliothek, Autoren, von denen Sie bereits Artikel haben, die Autoren, denen Sie folgen, Ihre Stichwort-Alarme, die Zeitschriften, die Sie am meisten lesen – und bei einem Feed mit eigenen Bewertungen dessen eigene Bewertung und Gründe. Eine Spalte Relevanz sortiert die Feeds nach Relevanz (die anderen Spalten sortieren sie auch), ein Abschnitt „Warum relevant“ im Eintragsbereich nennt die Gründe und die verwandten Artikel Ihrer Bibliothek, und bereits vorhandene Einträge werden markiert. Ein Abschnitt „Grafische Zusammenfassung“ zeigt das Bild eines Feed-Eintrags für sich. Die Bewertungen werden ohne Internet berechnet, und in Ihren Bibliotheken wird nichts geändert; nur das Bild eines Feed-Eintrags wird beim Auswählen des Eintrags von seinem Verlag geladen, wie es Zoteros eigene Zusammenfassung tut.
-weavero-pref-feeds-names-title = Ihr Name als Autor
-weavero-pref-feeds-names-desc = Ein Name pro Zeile, als „Nachname, Vorname“ oder „Nachname, V.“ (Initialen genügen). Die Einträge von Meine Bibliothek mit einem dieser Namen unter ihren Autoren sind Ihre Artikel.
-weavero-pref-feeds-names-count = { $count ->
-        [0] Kein Eintrag von Meine Bibliothek hat einen dieser Namen als Autor.
-        [one] { $count } Eintrag von Meine Bibliothek hat einen dieser Namen als Autor.
-       *[other] { $count } Einträge von Meine Bibliothek haben einen dieser Namen als Autor.
-    }
-weavero-pref-feeds-followed-title = Gefolgte Autoren
-weavero-pref-feeds-followed-desc = Ein Name pro Zeile. Ein Feed-Eintrag von einem von ihnen wird höher bewertet.
-weavero-pref-feeds-alerts-title = Stichwort-Alarme
-weavero-pref-feeds-alerts-desc = Ein Alarm pro Zeile, gesucht in Titel und Zusammenfassung: Jedes Wort muss vorkommen („bubble“ findet auch „bubbles“), ein Ausdruck in Anführungszeichen muss so vorkommen, wie er geschrieben ist, und ein Wort nach einem Minuszeichen (-review) darf nicht vorkommen.
-weavero-pref-feeds-watched-title = Beobachtete Artikel
-weavero-pref-feeds-watched-desc = Ein Titel oder eine DOI pro Zeile. Werden in die Alarmdatei (unten) geschrieben, für ein Programm, das nach neuen Artikeln sucht, die sie zitieren.
-weavero-pref-feeds-cited-title = Zitationsalarme für eine Person
-weavero-pref-feeds-cited-desc = Ein Name pro Zeile. Werden in die Alarmdatei (unten) geschrieben, für ein Programm, das nach neuen Artikeln sucht, die diese Person zitieren.
+weavero-pref-info-feeds = Feed-Einträge nach Nähe zu Ihren Bibliotheken.
 weavero-pref-feeds-journals =
     .label = Die Zeitschriften, die Sie am meisten lesen, zählen in der Bewertung
-weavero-pref-feeds-journals-desc = Ein Feed-Eintrag aus einer Zeitschrift mit vielen Artikeln in Ihren Bibliotheken wird höher bewertet.
-weavero-pref-feeds-export-title = Alarmdatei
-weavero-pref-feeds-export-desc = „Alarmdatei exportieren“ schreibt diese Listen in den Datenordner von Weavero (feeds/alerts.json), als JSON-Datei, die ein Empfehlungsprogramm lesen kann; „Exportieren…“ schreibt sie an einen Ort Ihrer Wahl. Über eine vorhandene Alarmdatei geschrieben, bleibt erhalten, was ihr Programm zu einem Eintrag gefunden hat (seine OpenAlex-IDs). „Importieren…“ liest eine Liste von Google-Scholar-Alarmen oder eine Alarmdatei und fügt deren gefolgte Autoren, beobachtete Artikel, Zitationsalarme und Stichwort-Alarme diesen Listen hinzu.
-weavero-pref-feeds-export = Alarmdatei exportieren
-weavero-pref-feeds-export-as = Exportieren…
-weavero-pref-feeds-import = Importieren…
+# Feeds: the right-click of the Feeds row and the Feeds tab (DEC-48, SE1).
+weavero-feeds-menu-rank =
+    .label = Nach Relevanz ordnen
+weavero-feeds-menu-features =
+    .label = Relevanzmerkmale
+weavero-feeds-menu-journals =
+    .label = Gelesene Zeitschriften
+weavero-feeds-menu-followed =
+    .label = Gefolgte Forschende
+weavero-feeds-menu-own =
+    .label = Ihre Artikel
+weavero-feeds-menu-keywords =
+    .label = Stichwort-Alarme
+# The Feeds row's and Feeds tab's right-click (DEC-48, page state SE1): the window, the alerts file.
+weavero-feeds-menu-alerts =
+    .label = Stichwort-Alarme und beobachtete Artikel…
+# An item's right-click (DEC-48 Q12): a checkbox entry, ticked when the item is a watched paper.
+weavero-feeds-menu-watch =
+    .label = Zitierungen beobachten
+weavero-feeds-menu-file =
+    .label = Alarmdatei
+weavero-feeds-menu-file-import =
+    .label = Importieren…
+weavero-feeds-menu-file-export =
+    .label = Exportieren als…
+# The Keyword Alerts and Watched Papers window (DEC-48 Q8, Q12, Q13). The placeholder shows the alert syntax
+# as it is typed (straight quotes, a minus): keep it as it is.
+weavero-fd-aw-title = Stichwort-Alarme und beobachtete Artikel
+weavero-fd-aw-alerts = Stichwort-Alarme
+weavero-fd-aw-watched = Beobachtete Artikel
+weavero-fd-aw-alert-in =
+    .placeholder = Wörter "eine Wortgruppe" -ausgeschlossen
+weavero-fd-aw-watched-in =
+    .placeholder = DOI oder Titel hinzufügen
+# $count: the feed items of the last 30 days an alert matches.
+weavero-fd-aw-month = { $count } diesen Monat
+weavero-fd-aw-live = { $count ->
+        [1] Trifft 1 Feed-Eintrag diesen Monat
+       *[other] Trifft { $count } Feed-Einträge diesen Monat
+    }
+weavero-fd-aw-quote = Ein Anführungszeichen ist nicht geschlossen
+weavero-fd-aw-nothing = Mindestens ein Suchwort angeben: Ausschlüsse allein treffen nichts
+weavero-fd-aw-remove = Entfernen
+weavero-fd-aw-cancel = Abbrechen
+weavero-fd-aw-save = Speichern
+weavero-pref-feeds-journals-desc = Zeitschriften mit vielen Artikeln in Ihren Bibliotheken zählen mehr.
 weavero-feeds-export-as-title = Alarmdatei exportieren
 weavero-feeds-import-title = Google-Scholar-Alarme importieren
-weavero-pref-feeds-exported = Geschrieben: { $path }
-weavero-pref-feeds-export-failed = Nicht geschrieben: { $path } ({ $reason })
-weavero-pref-feeds-imported = { $count ->
+weavero-feeds-alerts-exported = Geschrieben: { $path }
+weavero-feeds-alerts-export-failed = Nicht geschrieben: { $path } ({ $reason })
+weavero-feeds-alerts-imported = { $count ->
         [0] Nichts Neues hinzuzufügen.
         [one] { $count } Eintrag hinzugefügt.
        *[other] { $count } Einträge hinzugefügt.
     }
 weavero-pref-feeds-failed = Das hat nicht geklappt: { $error }
+# Why a move to Researchers, its Undo or the answer to a "Which one?" was refused: $why = newer (a newer Weavero's file),
+# unreadable, write ($file, the file's name) or gone (the researcher was renamed or removed meanwhile).
+weavero-pref-feeds-refused =
+    { $why ->
+        [newer] Nicht ausgeführt: Diese Forschenden wurden von einem neueren Weavero gespeichert. Aktualisieren Sie Weavero, um sie zu bearbeiten.
+        [unreadable] Nicht ausgeführt: Die Forschenden konnten nicht von der Festplatte gelesen werden.
+        [write] Nicht ausgeführt: Die Datei { $file } konnte nicht geschrieben werden.
+       *[gone] Nicht ausgeführt: Diese Person passt nicht mehr zu diesem Namen.
+    }
+# The one Feeds band (DEC-48 Q6, page state SE4): the switches that act on the score (checkbox labels).
+weavero-pref-feeds-followed-on =
+    .label = Gefolgte Forschende zählen in der Bewertung
+weavero-pref-feeds-own-on =
+    .label = Ihre eigenen Artikel zählen in der Bewertung
+weavero-pref-feeds-keywords-on =
+    .label = Stichwort-Alarme zählen in der Bewertung
+# Who "you" are for Feeds: the record marked This Is Me in Researchers. $name: its name, "Last, First".
+weavero-pref-feeds-you = Sie: { $name } (Das bin ich, in Forschende)
+weavero-pref-feeds-you-none = Sie: Keine forschende Person ist als „Das bin ich“ markiert. Ihre eigenen Artikel zählen, sobald Sie Ihren Eintrag in Forschende markieren.
+weavero-pref-feeds-you-later = Sie: { $name } (Das bin ich, in Forschende). Ihre eigenen Artikel zählen anhand dieses Eintrags, sobald Ihre eingetippten Namen nach Forschende übernommen sind.
+weavero-pref-feeds-you-typed = Sie: { $names } (in einer früheren Version eingetippt)
+weavero-pref-feeds-you-none-off = Sie: Keine forschende Person ist als „Das bin ich“ markiert. Schalten Sie Forschende ein, um Ihren Eintrag zu markieren.
+weavero-pref-feeds-people-off = { $count ->
+        [one] Forschende ist ausgeschaltet: Die Person, der Sie folgen, zählt weiterhin in der Bewertung.
+       *[other] Forschende ist ausgeschaltet: Die { $count } Personen, denen Sie folgen, zählen weiterhin in der Bewertung.
+    }
+weavero-pref-feeds-people-on = Forschende einschalten
+# Before the buttons that open where the lists live.
+weavero-pref-feeds-lists = Listen:
+weavero-pref-feeds-manage = In Forschende verwalten
+weavero-pref-feeds-alerts-open = Stichwort-Alarme und beobachtete Artikel…
+# The one-time move of the names typed in earlier versions to Researchers. $follow, $create, $ask, $forms,
+# $starred, $created: counts; $date: the day of the move; $names: names, separated by semicolons; $why: the reason.
+weavero-pref-feeds-move-due = Ihre eingetippten Namen sind noch nicht in Forschende. Zu folgen: { $follow }. Neue Forschende, zu prüfen: { $create }. Auszuwählen: { $ask }. Ihre weiteren Namen: { $forms }.
+weavero-pref-feeds-move-apply = Nach Forschende übernehmen
+weavero-pref-feeds-move-done = Am { $date } nach Forschende übernommen. Gefolgt: { $starred }. Neue Forschende, zu prüfen: { $created }. Ihre weiteren Namen: { $forms }.
+weavero-pref-feeds-move-done-reviewed = Am { $date } nach Forschende übernommen. Ihre eingetippten Namen wurden geprüft; dabei wurde niemandem gefolgt und niemand hinzugefügt.
+weavero-pref-feeds-move-undo = Rückgängig
+weavero-pref-feeds-move-ask = In Forschende auszuwählen, mehrere Forschende tragen diese Namen: { $names }
+weavero-pref-feeds-move-ask-open = Welche Person? In Forschende, Zu prüfen, zu beantworten: { $names }
+weavero-pref-feeds-move-ask-lost = Keine forschende Person trägt diese Namen mehr; sie zählen als eingetippte Namen: { $names }
+weavero-pref-feeds-move-blocked =
+    { $why ->
+        [newer] Forschende kann nicht geschrieben werden (von einem neueren Weavero gespeichert): Ihre eingetippten Namen zählen wie bisher.
+       *[other] Forschende kann nicht geschrieben werden (nicht von der Festplatte lesbar): Ihre eingetippten Namen zählen wie bisher.
+    }
+weavero-pref-feeds-moved = Nach Forschende übernommen.
+weavero-pref-feeds-undone = Rückgängig gemacht: Ihre eingetippten Namen zählen wie zuvor.
+weavero-pref-feeds-move-list-follow = Zu folgen: { $names }
+weavero-pref-feeds-move-list-create = Neue Forschende, gefolgt und zu prüfen: { $names }
+weavero-pref-feeds-move-list-forms = Ihre weiteren Namen, zu „Das bin ich“ hinzugefügt: { $names }
+weavero-pref-feeds-move-list-noself = Ihre eingetippten Namen, die nach der Übernahme nicht mehr zählen (keine forschende Person ist als „Das bin ich“ markiert): { $names }
+weavero-pref-feeds-move-list-joins = In Forschende gefolgt, aber nie eingetippt, zählen ebenfalls: { $names }
+weavero-pref-feeds-move-more = und { $count } weitere
+weavero-pref-feeds-move-changed = Forschende hat sich geändert, seit diese Übersicht angezeigt wurde: Nichts wurde übernommen. Prüfen Sie sie erneut und übernehmen Sie dann.
+weavero-pref-feeds-line = Relevanz jedes Feed-Eintrags; Bilder werden von den Verlagen geladen.
+weavero-pref-feeds-move-names-show = Namen anzeigen
+weavero-pref-feeds-move-names-hide = Namen ausblenden
+weavero-feeds-file-title = Alarmdatei
+weavero-fd-aw-cited = Zitationsalarme für eine Person
+weavero-fd-aw-cited-hint = Werden in die Alarmdatei geschrieben, für ein Programm, das nach neuen Artikeln sucht, die diese Person zitieren.
+weavero-fd-aw-cited-in =
+    .placeholder = Namen einer Person hinzufügen
 
 weavero-panelock-button-unlock =
     .tooltiptext = Fixierung lösen
@@ -3629,6 +3944,15 @@ weavero-people-tb-hide =
     .label = Schaltfläche „Forschende“ ausblenden
 weavero-people-menu-add =
     .label = Zu Forschenden hinzufügen
+# Follow ▸ on an author's right-click (DEC-48 Q7): one entry per record of that name. $name: the record's name;
+# $detail: what tells it apart (its institution, or the To check mark), "none" when there is nothing to add.
+weavero-people-menu-follow-pick =
+    .label = { $detail ->
+            [none] { $name }
+           *[other] { $name } ({ $detail })
+        }
+weavero-people-menu-follow-new =
+    .label = Neue forschende Person…
 weavero-people-search =
     .placeholder = Forschende suchen
 weavero-people-chip-check = Zu prüfen
@@ -3636,51 +3960,182 @@ weavero-people-chip-followed = Gefolgt
 weavero-people-chip-all = Alle
 weavero-people-list-empty = Noch niemand. Fügen Sie eine Forscherin oder einen Forscher aus den Autoren eines Eintrags hinzu (Rechtsklick auf einen Autor im Abschnitt Info), oder erstellen Sie die Liste aus den Autoren, denen Sie folgen.
 weavero-people-list-none = Niemand passt.
+# rnotes140 (MJT 2026-12-22 08:12-08:14): the Researchers search's modes, as Zotero's quick search's
+# ("Title, Creator, Year", "All Fields & Tags"); $mode: name (the names and their other forms), all (every
+# field and the notes). The mode's name is the field's placeholder, as in Zotero.
+weavero-people-search-mode =
+    { $mode ->
+        [name] Namen
+       *[all] Alle Felder und Notizen
+    }
+weavero-people-found-in =
+    { $kind ->
+        [event] Ereignis { $label }:
+        [name] Weiterer Name:
+        [own] { $field } ({ $label }):
+       *[field] { $field }:
+    }
+weavero-people-search-mode-btn =
+    .aria-label = Suchmodus
+# The list when the search finds nobody: $q the words searched, $mode as weavero-people-search-mode; then the
+# button that searches every field and the notes instead (the name mode found nobody).
+weavero-people-list-none-q = Niemand passt zu „{ $q }“ in { $mode ->
+        [name] den Namen
+       *[all] allen Feldern und Notizen
+    }.
+weavero-people-list-none-broad = In allen Feldern und Notizen suchen
+# The left pane's With notes view, its tooltip; the right pane's Notes section with nothing written yet.
+weavero-people-notes-tip = Die Forschenden, zu denen Sie eine Notiz geschrieben haben.
+weavero-people-pane-notes =
+    .placeholder = Notiz hinzufügen…
 weavero-people-build = Aus gefolgten Autoren erstellen
-weavero-people-build-tip = Ein Datensatz für jeden Autor, dem Sie folgen (Einstellungen → Feeds, und die Alarmdatei im Datenordner von Weavero), als „Zu prüfen“ markiert; danach wird jeder mit einem OpenAlex-Profil online nachgeschlagen, einer nach dem anderen.
+weavero-people-build-tip = Ein Datensatz für jeden Autor in der Alarmdatei im Datenordner von Weavero und für jeden Namen, der in einer früheren Version unter Einstellungen → Weavero → Literatur → Feeds eingegeben wurde und noch nicht nach Forschende übertragen ist, als „Zu prüfen“ markiert; danach wird jeder mit einem OpenAlex-Profil online nachgeschlagen, einer nach dem anderen.
 weavero-people-build-file = Aus einer Datei…
 weavero-people-build-file-tip = Dasselbe aus einer Alarmdatei, die Sie auswählen
 weavero-people-build-file-title = Alarmdatei auswählen
 weavero-people-build-stop = Anhalten
 weavero-people-build-progress = Forschende werden nachgeschlagen: { $done } von { $total }…
 weavero-people-build-done = Neu: { $added } · Jetzt gefolgt: { $followed } · Werden nachgeschlagen: { $queued }
-weavero-people-build-none = Kein gefolgter Autor hinzuzufügen. Fügen Sie welche unter Einstellungen → Feeds hinzu, oder erstellen Sie die Liste aus einer Alarmdatei.
+weavero-people-build-none = Kein gefolgter Autor hinzuzufügen. Erstellen Sie die Liste aus einer Alarmdatei, oder folgen Sie Forschenden mit dem Stern.
+weavero-people-which-one = Welche Person? Sie folgen „{ $name }“.
+weavero-people-which-this = Dieser Person folgen
+weavero-people-which-none = Keine davon
 weavero-people-select = Wählen Sie links einen Eintrag aus.
 weavero-people-refresh = Aktualisieren
-weavero-people-refresh-tip = Schlägt diese Person in OpenAlex, ORCID, theses.fr, IdRef und Wikidata nach. Nur ihr Name und ihre Kennungen werden gesendet; nichts von Ihnen.
+weavero-people-refresh-tip = Schlägt diese Person in { $sources } nach. Gesendet werden ihr Name und ihre Kennungen oder die DOI des Artikels, aus dem sie hinzugefügt wurde.
 weavero-people-refreshing = Wird nachgeschlagen…
+weavero-people-looked-up = Nachgeschlagen am { $date }
+weavero-people-looked-never = Noch nicht online nachgeschlagen
 weavero-people-refreshed = { $count ->
         [0] Nichts Neues gefunden ({ $date }).
         [one] { $count } neuer Wert gefunden ({ $date }).
        *[other] { $count } neue Werte gefunden ({ $date }).
     }
 weavero-people-error = { $source } war nicht erreichbar: { $error }.
-weavero-people-theses-none = theses.fr hat keine Person dieses Namens mit dieser ORCID-iD.
-weavero-people-follow = Folgen
+weavero-people-error-busy = { $source }: zu viele Anfragen, bitte später erneut versuchen.
+# A source that refuses until $time (a clock time, or a date and a time) and is not asked before: $why "busy" (too many
+# requests) or "down" (its server does not answer for now).
+weavero-people-error-until = { $why ->
+        [busy] { $source }: zu viele Anfragen. Nach { $time } erneut versuchen.
+       *[down] { $source } antwortet derzeit nicht. Nach { $time } erneut versuchen.
+    }
+# OpenAlex refusing (oakey140): its daily limit reached -- $keyed "yes" when the user's own key was sent,
+# "no" without one (then where to add one) --, or the key in Settings refused.
+weavero-openalex-limit = { $keyed ->
+        [yes] Das Tageslimit von OpenAlex für Ihren Schlüssel ist erreicht. Es wird innerhalb eines Tages wieder aufgefüllt.
+       *[no] Das Tageslimit von OpenAlex ist erreicht. Fügen Sie unter Einstellungen → Weavero → Literatur → Forschende Ihren eigenen kostenlosen Schlüssel hinzu.
+    }
+weavero-key-refused = { $service } hat den Schlüssel abgelehnt: Prüfen Sie, ob Sie ihn vollständig kopiert haben.
+weavero-key-open = Schlüssel in den Einstellungen prüfen.
+weavero-people-mirror = { $why ->
+        [busy] { $source }: zu viele Anfragen; der Spiegelserver hat geantwortet.
+       *[other] { $source } war nicht erreichbar; der Spiegelserver hat geantwortet.
+    }
+weavero-people-store-newer = Diese Forschenden wurden von einem neueren Weavero gespeichert, daher ist dieser Tab schreibgeschützt und hier vorgenommene Änderungen werden nicht gespeichert: Aktualisieren Sie Weavero, um sie zu bearbeiten.
+weavero-people-store-unreadable = Die Forschenden konnten nicht von der Festplatte gelesen werden, daher ist dieser Tab schreibgeschützt und hier vorgenommene Änderungen werden in dieser Sitzung nicht gespeichert.
+weavero-people-theses-none = IdRef kennt niemanden mit dieser ORCID iD.
 weavero-people-followed = Gefolgt
 weavero-people-mark-checked = Als geprüft markieren
 weavero-people-mark-check = Als „Zu prüfen“ markieren
 weavero-people-remove = Entfernen…
 weavero-people-remove-title = Aus Forschenden entfernen
 weavero-people-remove-confirm = { $name } aus Forschenden entfernen? Was Sie über die Person behalten, verworfen und geschrieben haben, geht mit.
-weavero-people-added-from = Hinzugefügt aus: { $title }
-weavero-people-no-ids = Noch keine Kennung. Aktualisieren findet diese Person über den Artikel, aus dem sie hinzugefügt wurde, oder listet die Profile mit ihrem Namen zur Auswahl auf.
+weavero-people-added-from =
+    .label = Hinzugefügt aus: { $title }
+weavero-people-no-ids = Noch keine Kennung. Online nachschlagen findet diese Person über den Artikel, aus dem sie hinzugefügt wurde, oder listet die Profile mit ihrem Namen zur Auswahl auf.
 weavero-people-no-profile = Kein OpenAlex-Profil trägt diesen Namen.
 weavero-people-pick = { $count ->
         [one] Ein OpenAlex-Profil trägt diesen Namen. Ist es diese Person? Klicken Sie darauf, um es zu bestätigen.
        *[other] { $count } OpenAlex-Profile tragen diesen Namen. Welches ist diese Person? Klicken Sie darauf.
     }
 weavero-people-cand-works = { $count ->
-        [0] keine Werke
-        [one] { $count } Werk
-       *[other] { $count } Werke
+        [0] keine Veröffentlichungen
+        [one] { $count } Veröffentlichung
+       *[other] { $count } Veröffentlichungen
     }
-weavero-people-sec-ids = Kennungen
+weavero-people-sec-ids = Kennungen und Profile
 weavero-people-sec-facts = Angaben
+weavero-people-sec-grants = Förderungen
+weavero-people-grants-kind =
+    { $group ->
+        [sure] Eigene
+        [probable] Wahrscheinlich eigene, zu prüfen
+       *[papers] In den Artikeln genannt, vielleicht von Mitautoren
+    }
+weavero-people-grants-why =
+    { $why ->
+        [lead] leitet sie
+        [part] leitet einen Teil
+        [listed] selbst angegeben
+        [kept] von Ihnen behalten
+       *[co] gehört zum Team
+    }
+weavero-people-grants-tab-tip = { $count } weitere zu prüfen
+weavero-people-grants-none = Noch keine Förderung bekannt. Eine Online-Suche fragt ORCID, OpenAlex und die ANR.
+weavero-people-grants-nomatch = Keine Förderung passt.
+weavero-people-grants-search =
+    .placeholder = Nach Titel, Förderer oder Nummer filtern
+weavero-people-grants-funnel-tip = Förderungen filtern
+weavero-people-gcol =
+    { $col ->
+        [title] Titel
+        [by] Förderer
+        [no] Nummer
+        [years] Jahre
+       *[conn] Bezug
+    }
+weavero-people-gcol-menu =
+    .label = { $col ->
+            [title] Titel
+            [by] Förderer
+            [no] Nummer
+            [years] Jahre
+           *[conn] Bezug
+        }
+weavero-people-grants-untitled = Kein Titel
+weavero-people-grants-papers-tip = OpenAlex hat diese Förderungen in den Artikeln der Person gefunden. Eine Förderung kann einem Koautor gehören.
+weavero-people-grants-signs = zeichnet { $n } von { $of } Artikeln
+weavero-people-grants-holder = Inhaber/in laut OpenAlex
+weavero-people-grants-under = auf den Namen { $name }
+weavero-people-grants-sign =
+    { $sign ->
+        [lab] gleiches Labor wie eine andere ihrer Förderungen
+        [paper] in einem ihrer Artikel genannt
+        [coauthor] mit einer Person, mit der sie veröffentlicht hat
+        [placepaper] an einer Einrichtung, die ihre Veröffentlichungen nennen
+       *[place] an einer ihrer Einrichtungen
+    }
+weavero-people-grants-anrname-tip = Die ANR führt diese Fördermittel unter diesem Namen, ohne ORCID iD. Jede Zeile sagt, was auf die Person hinweist; es kann trotzdem jemand anderes mit gleichem Namen sein.
+weavero-people-grants-named =
+    { $count ->
+        [one] in { $count } ihrer Artikel genannt
+       *[other] in { $count } ihrer Artikel genannt
+    }
+weavero-people-grants-next = der nächste Autor zeichnet { $n }
+weavero-people-grants-said = laut Danksagung ihre eigene
+weavero-people-grants-coauthor = laut Danksagung eines Artikels die eines Koautors
+weavero-people-grants-probable-tip = Etwas spricht dafür, aber es ist nicht sicher: Die Liste der Förderungen einer Person enthält die des ganzen Teams, und ein Artikel kann die eines Mitautors nennen. Jede Zeile sagt, was bekannt ist. Behalten Sie die eigenen.
+weavero-people-grants-in =
+    { $count ->
+        [one] in { $count } Artikel
+       *[other] in { $count } Artikeln
+    }
 weavero-people-sec-links = Verbindungen
 weavero-people-sec-tree = Akademischer Stammbaum
+weavero-people-sec-family = Betreuende und Betreute
 weavero-people-sec-works = Veröffentlichungen
+weavero-people-sec-overview = Übersicht
 weavero-people-sec-notes = Notizen
+# The tooltip of the page's Sources disagree tab, under its name: the facts to check ($count); then, in the tab, the line once every
+# one is settled, the button that takes a choice back, the link to the Data Sources page.
+weavero-people-disagree-tip =
+    { $count ->
+        [one] 1 Angabe zu prüfen
+       *[other] { $count } Angaben zu prüfen
+    }
+weavero-people-disagree-none = Nichts mehr zu entscheiden.
+weavero-people-disagree-undo = Rückgängig
+weavero-people-disagree-all = Alle Datenquellen
 # Researchers: dated events (MJT 2026-11-25). $where: the place; $field: date, what, where, link,
 # note; $kind: seminar, visit, talk (a talk at a conference), jury; $what, $date: the event's.
 weavero-people-sec-events = Ereignisse
@@ -3719,7 +4174,12 @@ weavero-people-event-bad-link = Der Link muss eine Webadresse sein.
 weavero-people-event-remove-confirm = Das Ereignis „{ $what }“ ({ $date }) entfernen?
 # The researchers table (the centre pane with no researcher open). $col: name, institution, country,
 # papers (their items in your libraries), phd (the year of their PhD).
-weavero-people-back = Zurück zu den Forschenden
+weavero-people-back =
+    { $view ->
+        [queue] Zurück zu den vorgeschlagenen Verbindungen
+        [dupes] Zurück zu den Duplikaten
+       *[other] Zurück zu den Forschenden
+    }
 weavero-people-table-count =
     { $count ->
         [one] Eine forschende Person
@@ -3731,12 +4191,19 @@ weavero-people-table-col =
         [disagree] Widerspruch
         [institution] Einrichtung
         [country] Land
+        [papers] In Ihren Bibliotheken
         [papersMine] Meine Bibliothek
         [papersGroups] Gruppen-Bibliotheken
-        [papers] Artikel in Ihren Bibliotheken
         [advisor] Doktorvater/-mutter
        *[phd] Promotion
     }
+weavero-people-table-coltip =
+    { $col ->
+        [papersMine] Artikel in Meine Bibliothek
+        [papersGroups] Artikel in Gruppen-Bibliotheken
+       *[papers] Artikel in Ihren Bibliotheken, jeder nur einmal gezählt
+    }
+weavero-people-table-both = { $count } in beiden
 weavero-people-table-sort-tip = Nach dieser Spalte sortieren; erneut klicken zum Umkehren
 # Researchers: the Contact card and the custom fields (MJT 2026-11-25). $kind: email, phone, address, web;
 # $label: work, home, mobile (a phone), other; $field: kind, label, value -- and for the placeholders the
@@ -3896,6 +4363,10 @@ weavero-people-dupe-merge = In { $name } zusammenführen
 weavero-people-dupe-notsame = Nicht dieselbe Person
 weavero-people-dupe-confirm-title = Zwei Forschende zusammenführen
 weavero-people-dupe-confirm = { $drop } in { $keep } zusammenführen? Alles über { $drop } geht zu { $keep }, und { $drop } wird entfernt.
+weavero-people-merge-held = { $why ->
+        [newer] Was Sie unter „Zitierende Arbeiten“ als gesehen markiert haben, wurde von einem neueren Weavero gespeichert, daher wurden diese beiden Forschenden nicht zusammengeführt: Aktualisieren Sie Weavero.
+       *[unreadable] Was Sie unter „Zitierende Arbeiten“ als gesehen markiert haben, konnte nicht von der Festplatte gelesen werden, daher wurden diese beiden Forschenden nicht zusammengeführt. Versuchen Sie es später erneut.
+    }
 # Evidence on the user's own value: an item of a library, its page, a quote. $field: link (the item), quote;
 # $title: the item's title; $page: its page label, or none; $quote: the words, or none.
 weavero-people-ev-act = Beleg …
@@ -3923,10 +4394,86 @@ weavero-people-ev-bad = Fügen Sie einen zotero://-Link zu einem Eintrag ein, od
 weavero-people-ev-remove = Beleg entfernen
 weavero-people-fact-position = Stelle
 weavero-people-fact-institution = Einrichtung
+# The list of the places a researcher worked at, with their years, in place of Institution and Country (affdates140).
+weavero-people-fact-place = Zugehörigkeiten
+# Before the years of the place where they took their PhD.
+weavero-people-place-phd = Promotion
+# The tooltip of the "+N" under them.
+weavero-people-places-more = { $count } weitere
+# In the tooltip of a place the user kept that only papers name. $years: "2012–2025". The next line says where from (OpenAlex) and when.
+weavero-people-place-read = Erstes und letztes Jahr der Artikel, die diese Einrichtung nennen ({ $years }), nicht die Daten einer Stelle.
 weavero-people-fact-phd = Einrichtung der Promotion
 weavero-people-fact-phd-year = Jahr der Promotion
 weavero-people-fact-phd-thesis = Dissertation
 weavero-people-fact-web = Webseite
+weavero-people-fact-topics = Forschungsthemen
+# The main fields zbMATH Open gives for a researcher, among their research topics: the classes of the Mathematics Subject
+# Classification in short words ($code: c and the class's two digits; the last one is only Fluent's required default).
+weavero-people-msc =
+    { $code ->
+        [c01] Geschichte der Mathematik
+        [c03] Mathematische Logik
+        [c05] Kombinatorik
+        [c06] Geordnete Strukturen
+        [c08] Allgemeine algebraische Systeme
+        [c11] Zahlentheorie
+        [c12] Körpertheorie und Polynome
+        [c13] Kommutative Algebra
+        [c14] Algebraische Geometrie
+        [c15] Lineare Algebra
+        [c16] Assoziative Ringe und Algebren
+        [c17] Nichtassoziative Ringe und Algebren
+        [c18] Kategorientheorie
+        [c19] K-Theorie
+        [c20] Gruppentheorie
+        [c22] Lie-Gruppen
+        [c26] Reelle Funktionen
+        [c28] Maß und Integration
+        [c30] Komplexe Analysis
+        [c31] Potentialtheorie
+        [c32] Mehrere komplexe Veränderliche
+        [c33] Spezielle Funktionen
+        [c34] Gewöhnliche Differentialgleichungen
+        [c35] Partielle Differentialgleichungen
+        [c37] Dynamische Systeme
+        [c39] Differenzen- und Funktionalgleichungen
+        [c40] Folgen und Reihen
+        [c41] Approximationstheorie
+        [c42] Fourier-Analysis
+        [c43] Abstrakte harmonische Analysis
+        [c44] Integraltransformationen
+        [c45] Integralgleichungen
+        [c46] Funktionalanalysis
+        [c47] Operatortheorie
+        [c49] Variationsrechnung und optimale Steuerung
+        [c51] Geometrie
+        [c52] Konvexe und diskrete Geometrie
+        [c53] Differentialgeometrie
+        [c54] Allgemeine Topologie
+        [c55] Algebraische Topologie
+        [c57] Mannigfaltigkeiten
+        [c58] Globale Analysis
+        [c60] Wahrscheinlichkeitstheorie
+        [c62] Statistik
+        [c65] Numerische Mathematik
+        [c68] Informatik
+        [c70] Mechanik von Teilchen und Systemen
+        [c74] Mechanik deformierbarer Festkörper
+        [c76] Strömungsmechanik
+        [c78] Optik und Elektromagnetismus
+        [c80] Thermodynamik und Wärmeübertragung
+        [c81] Quantentheorie
+        [c82] Statistische Mechanik
+        [c83] Relativität und Gravitation
+        [c85] Astronomie und Astrophysik
+        [c86] Geophysik
+        [c90] Operations Research
+        [c91] Spieltheorie und Wirtschaft
+        [c92] Mathematische Biologie
+        [c93] System- und Regelungstheorie
+        [c94] Information und Kommunikation
+       *[c97] Mathematikdidaktik
+    }
 weavero-people-link-advisor = Doktorvater/-mutter
 weavero-people-link-coadvisor = Zweitbetreuung
 weavero-people-link-postdoc = Postdoc-Gastgeber
@@ -3944,6 +4491,34 @@ weavero-people-agree = { $count } Quellen stimmen überein
 weavero-people-new = neu
 weavero-people-conflict = { $count } Werte: Die Quellen widersprechen sich
 weavero-people-conflict-new = Eine Quelle hat einen neuen Wert geliefert
+# The mark at the end of a fact's row whose sources differ (people-values.ts; keep it short): values ($count values given for a fact that has
+# one, 2 or more), new ($count values that came since, for a fact that takes several), more ($count
+# other values true at the same time, a second institution); then the button on each value, when they are open.
+weavero-people-values =
+    { $kind ->
+        [new] { $count } neu
+        [more] { $count } weitere
+       *[values] { $count } Werte
+    }
+weavero-people-values-use = Diesen verwenden
+weavero-people-values-shown = angezeigt
+# The tooltip of the years beside a value ("2023–"). $kind: papers, paper (OpenAlex: the years of the papers signed at
+# that institution, one year alone), since, span, year (the job's own dates). $from, $to: years.
+weavero-people-values-years =
+    { $kind ->
+        [papers] In Artikeln von { $from } bis { $to }
+        [paper] In Artikeln von { $from }
+        [since] Seit { $from }
+        [span] Von { $from } bis { $to }
+       *[year] Im Jahr { $from }
+    }
+# The first line of the tooltip of "2 more", the values under it ($fact: institution, country or position).
+weavero-people-values-others =
+    { $fact ->
+        [institution] Weitere Einrichtungen:
+        [country] Weitere Länder:
+       *[position] Weitere Stellen:
+    }
 # The Disagreement column of the Sources disagree view, and the same list at the top of the details pane (MJT
 # 2026-12-02): one value with the sources that give it ($value, $sources: their names, comma-separated; $new: yes
 # for a value that arrived after the others), then a fact with its values ($fact: its label; $values: the values,
@@ -3974,77 +4549,365 @@ weavero-people-link-add = Verbindung hinzufügen
 weavero-people-tree-empty = Noch keine Betreuer und keine Doktoranden bekannt.
 weavero-people-tree-label = Akademischer Stammbaum von { $name }
 # The lineage tree's academic siblings (the other PhD students of the focus's advisors). $name: an advisor.
-weavero-people-lt-sibs-of = Weitere Promovierende von { $name }:
+weavero-people-lt-sibs-of = Weitere Promovierende von { $name }
 weavero-people-lt-sibs-tip = Akademische Geschwister: die anderen Promovierenden derselben Betreuenden. Ein Name zentriert den Baum auf diese Person.
-weavero-people-works-count = { $inlib } in Ihren Bibliotheken, von { $total }
-weavero-people-works-none = Aktualisieren listet die Veröffentlichungen aus OpenAlex auf.
+weavero-people-works-count = { $inlib } von { $total } Veröffentlichungen in Ihren Bibliotheken gefunden
+weavero-people-works-count-short = { $inlib } von { $total } in Ihren Bibliotheken
+weavero-people-works-extra-short = + { $count } nicht in OpenAlex
+weavero-people-works-none = Online nachschlagen listet die Veröffentlichungen aus OpenAlex auf.
+weavero-people-works-openalex-off = Die Veröffentlichungen kommen aus OpenAlex, das in den Einstellungen aus ist.
+weavero-people-works-extra = + { $count } aus Ihren Bibliotheken nach Autorenname, nicht in OpenAlex
+weavero-people-works-extra-tip = Ihre Einträge mit einem Autor dieses Namens (wie „In Ihren Bibliotheken, nach Autorenname“ sie zählt), die zu keinem Werk von OpenAlex passen: danach aufgeführt, mit „Nicht in OpenAlex“ markiert
+weavero-people-works-nooa = Nicht in OpenAlex
+weavero-people-works-nooa-tip = In Ihren Bibliotheken über den Autorennamen gefunden; OpenAlex führt keine solche Veröffentlichung für diese Person
+weavero-people-works-unread = Nicht mit OpenAlex verglichen
+weavero-people-works-unread-tip = In Ihren Bibliotheken über den Autorennamen gefunden. Von den { $total } Werken dieser Person auf OpenAlex wurden die { $read } neuesten gelesen; diese Arbeit ist älter
+weavero-people-works-extra-part = + { $count } aus Ihren Bibliotheken nach Autorenname, neben den { $read } neuesten gelesenen Werken
+weavero-people-works-epmc = + { $count } nicht in OpenAlex
+weavero-people-works-epmc-tip = Veröffentlichungen, die in Europe PMC ihre ORCID iD tragen und zu keinem Werk von OpenAlex passen: danach aufgeführt, mit „Nicht in OpenAlex“ markiert
+weavero-people-works-nooa-tip-epmc = Aus Europe PMC, wo sie ihre ORCID iD trägt; OpenAlex führt keine solche Veröffentlichung für diese Person
+weavero-people-works-unread-tip-epmc = Aus Europe PMC, wo sie ihre ORCID iD trägt. Von den { $total } Werken dieser Person auf OpenAlex wurden die { $read } neuesten gelesen; diese Veröffentlichung kann unter den übrigen sein
+weavero-people-works-unread-some =
+    { $from ->
+        [epmc] Aus Europe PMC, wo sie ihre ORCID iD trägt. Nicht alle Werke dieser Person auf OpenAlex wurden gelesen; diese Veröffentlichung kann unter den übrigen sein
+       *[name] In Ihren Bibliotheken über den Autorennamen gefunden. Nicht alle Werke dieser Person auf OpenAlex wurden gelesen; diese Arbeit kann unter den übrigen sein
+    }
+weavero-people-works-epmc-part = + { $count } neben den { $read } neuesten gelesenen Werken
+weavero-people-works-part-tip =
+    { $from ->
+        [epmc] Aus Europe PMC, wo sie die ORCID iD dieser Person tragen. Nicht alle Werke von OpenAlex wurden gelesen; einige davon können unter den übrigen sein
+       *[name] In Ihren Bibliotheken über den Autorennamen gefunden. Nicht alle Werke von OpenAlex wurden gelesen; einige davon können unter den übrigen sein
+    }
+weavero-people-wtable-show-lib =
+    .label = In Bibliothek anzeigen
 weavero-people-works-offline = Noch nicht nachgeschlagen. Einträge Ihrer Bibliotheken mit einem Autor dieses Namens:
 weavero-people-works-more = { $count } weitere
 weavero-people-works-search =
     .placeholder = Nach Titel, Autor oder Zeitschrift filtern
-weavero-people-works-sort =
-    { $sort ->
-        [old] Älteste zuerst
-        [cited] Am häufigsten zitiert
+# The Publications table's column titles, also the column menu's entries (ppcols140 part 7; $col: lib, year,
+# title, authors, venue, cited). lib: the References' mark (in your libraries, with or without a PDF).
+weavero-people-wcol =
+    { $col ->
+        [lib] In Ihren Bibliotheken
+        [year] Jahr
         [title] Titel
-        [venue] Zeitschrift
-       *[new] Neueste zuerst
+        [authors] Ersteller
+        [venue] Publikation
+        [volume] Band
+        [pages] Seiten
+        [issue] Ausgabe
+        [attach] Anhänge
+        [annots] Anmerkungen
+       *[cited] Zitiert
     }
-weavero-people-works-sort-tip = Publikationen sortieren
-weavero-people-works-funnel-tip = Publikationen filtern
+weavero-people-wcol-menu =
+    .label =
+        { $col ->
+            [lib] In Ihren Bibliotheken
+            [year] Jahr
+            [title] Titel
+            [authors] Ersteller
+            [venue] Publikation
+            [volume] Band
+            [pages] Seiten
+            [issue] Ausgabe
+            [attach] Anhänge
+            [annots] Anmerkungen
+           *[cited] Zitiert
+        }
+weavero-people-works-funnel-tip = Veröffentlichungen filtern
 weavero-people-works-mark =
     { $kind ->
-        [pdf] In Ihrer Bibliothek, mit PDF
-        [nopdf] In Ihrer Bibliothek, ohne PDF
-       *[web] Nicht in Ihrer Bibliothek
+        [pdf] In Ihren Bibliotheken, mit PDF
+        [nopdf] In Ihren Bibliotheken, ohne PDF
+        [lib] In Ihren Bibliotheken; Zotero hat diese Bibliothek noch nicht geladen
+       *[web] Nicht in Ihren Bibliotheken gefunden
+    }
+weavero-people-wtable-open-tip =
+    { $how ->
+        [pdf] Doppelklick öffnet das PDF
+        [epub] Doppelklick öffnet das EPUB
+        [snapshot] Doppelklick öffnet den Snapshot
+        [online] Doppelklick: online anzeigen
+        [doi] Doppelklick öffnet die Seite auf doi.org
+        [openalex] Doppelklick öffnet die Seite auf OpenAlex
+        [lookup] Doppelklick schlägt sie online nach
+       *[file] Doppelklick öffnet den Anhang
     }
 weavero-people-works-filter =
     { $filter ->
+        [kind] Bibliothek
         [type] Typ
         [venue] Zeitschrift
+        [year] Jahr
+        [coauthor] Koautor
+        [coll] Sammlung
        *[decade] Jahrzehnt
     }
-weavero-people-works-nomatch = Keine Publikation passt.
+# Researcher page overview as Publications filters (people-wfilter.ts): see en-US.
+weavero-people-wf-open-page =
+    .label = Forscherseite öffnen
+weavero-people-wf-show-lib =
+    .label = In Bibliothek anzeigen
+weavero-people-wf-state =
+    { $state ->
+        [hidden] Diese sind ausgeblendet
+       *[only] Nur diese werden angezeigt
+    }
+# The ⓘ at the end of the "In your libraries, by author name" heading on a researcher page (people-wfilter.ts,
+# MJT 2026-12-20 22:44): the gestures of the parts above the Publications, said once -- its first line, then one
+# gesture a line; a click opens the online guide.
+weavero-people-wf-help = Die Veröffentlichungen unten filtern
+weavero-people-wf-h-click = Klick: nur diese Veröffentlichungen anzeigen (erneut: alle anzeigen)
+weavero-people-wf-h-alt = Alt+Klick: diese Veröffentlichungen ausblenden (erneut: wieder anzeigen)
+# $platform: mac or other.
+weavero-people-wf-h-accel = { $platform ->
+        [mac] ⌘-Klick
+       *[other] Strg+Klick
+    }: diese Veröffentlichungen zu den angezeigten hinzufügen oder wieder entfernen
+weavero-people-wf-h-shift = Umschalt+Klick im Diagramm: alle Jahre ab dem zuletzt angeklickten
+weavero-people-wf-h-menu = Rechtsklick: die Seite eines Koautors, eine Sammlung in der Bibliothek
+weavero-people-wf-coll-in = In { $library }
+weavero-people-works-nomatch = Keine Veröffentlichung passt.
 # The researcher's citation figures: $h, $i10, $cites (numbers); the tooltip says where they come
 # from ($from: openalex, or works = computed from the $works works listed) and when ($date).
 weavero-people-metrics = h-Index { $h } · i10-Index { $i10 } · { $cites } Zitationen
 weavero-people-metrics-tip =
     { $from ->
-        [works] Berechnet aus den { $works } aufgeführten Werken, mit ihren OpenAlex-Zählungen ({ $date }).
+        [works] Berechnet aus den { $works } aufgeführten Veröffentlichungen, mit ihren OpenAlex-Zählungen ({ $date }).
        *[openalex] OpenAlex, { $date }. Andere Quellen zählen anders.
     }
-# A publication's times cited (OpenAlex's count at the last Refresh, $date in the tooltip).
+weavero-tip-head = { $name }:
+weavero-people-stat-group = Die Kennzahlen der Person
+weavero-people-stat-h = h-Index
+weavero-people-stat-i10 = i10-Index
+weavero-people-stat-cites = Zitationen
+weavero-people-stat-h-tip = { $value } ihrer Veröffentlichungen werden jeweils mindestens { $value }-mal zitiert.
+weavero-people-stat-i10-tip = Die Zahl ihrer Veröffentlichungen, die jeweils mindestens 10-mal zitiert werden.
+weavero-people-stat-cites-tip = Wie oft ihre Veröffentlichungen insgesamt zitiert werden.
+weavero-people-stat-other = { $source }: { $value } ({ $date })
+weavero-people-stat-src =
+    { $from ->
+        [works] Berechnet aus { $works } Veröffentlichungen (OpenAlex) · { $date }
+        [s2] Von Semantic Scholar · { $date }
+        [scholar] Von Google Scholar · { $date }
+       *[openalex] Von OpenAlex · { $date }
+    }
+weavero-people-ann-count =
+    { $count ->
+        [one] { $count } Anmerkung
+       *[other] { $count } Anmerkungen
+    }
+weavero-people-ann-page = S. { $page }
+weavero-people-ann-open = Anmerkung öffnen
+weavero-people-ann-open-tip = Doppelklicken, um die Anmerkung in ihrer Datei zu öffnen
+weavero-people-note-twice = Diese Notiz ist auch an anderer Stelle geöffnet. Bearbeiten Sie sie dort.
+weavero-people-note-twice-go = Dorthin wechseln
+weavero-people-note-twice-go-tip = Die Notiz dort zeigen, wo sie bearbeitet werden kann
+# A publication's times cited (OpenAlex's count at the last Refresh; its tooltip names it and the day).
 weavero-people-work-cited =
     { $count ->
         [one] Einmal zitiert
        *[other] { $count }-mal zitiert
     }
-weavero-people-work-cited-tip = OpenAlex, { $date }
+weavero-people-scope-part =
+    { $part ->
+        [all] Alle
+        [listed] Aufgeführt
+        [unread] Nicht aus OpenAlex gelesen
+        [lib] In Ihren Bibliotheken
+       *[oa] Nur online
+    }
+weavero-people-scope-tip =
+    { $part ->
+        [all] Alle Veröffentlichungen: { $count }
+        [listed] Aufgeführte Veröffentlichungen: { $count }
+        [lib] In Ihren Bibliotheken: { $count }
+       *[oa] Nur online: { $count }
+    }
+weavero-people-scope-from =
+    { $source ->
+        [oa] Aus OpenAlex
+        [epmc] Aus Europe PMC
+       *[both] { $oa } aus OpenAlex, { $epmc } aus Europe PMC
+    }
+weavero-people-scope-all-hint = Klick: alle Veröffentlichungen anzeigen
+weavero-people-scope-some = { $shown } von { $count }
+weavero-people-scope-group = Angezeigte Veröffentlichungen
+weavero-people-scope-share = { $lib } in Ihren Bibliotheken + { $online } nur online
+weavero-people-scope-of = { $lib } von { $count } Veröffentlichungen
+weavero-people-scope-how = Die aufgeführten Veröffentlichungen, jede einmal gezählt
+weavero-people-scope-types =
+    { $all ->
+        [yes] Typen
+       *[no] Weitere Typen
+    }
+weavero-people-scope-types-hint = Klick: im Filter der Liste auswählen
+weavero-people-scope-listed = Von den { $total } Veröffentlichungen in OpenAlex wurden { $read } gelesen, zurück bis { $year }: Die älteren zählen hier nicht.
+weavero-people-scope-least = { $count }+ Veröffentlichungen
+weavero-people-scope-since = { $percent } seit { $year }
+weavero-people-scope-of-since = { $lib } von { $count } Veröffentlichungen seit { $year }
+weavero-people-scope-unread =
+    { $part ->
+        [none] Nicht aus OpenAlex gelesen: Es kann mehr geben
+       *[some] Nur teilweise aus OpenAlex gelesen: Es kann mehr geben
+    }
+weavero-people-scope-read = (gelesene Veröffentlichungen)
+weavero-people-read-busy =
+    { $kind ->
+        [grants] OpenAlex wird gelesen: { $read } von { $total } Förderungen…
+        [epmc] Europe PMC wird gelesen: { $read } von { $total } Veröffentlichungen…
+       *[works] OpenAlex wird gelesen: { $read } von { $total } Veröffentlichungen…
+    }
+weavero-people-read-cut =
+    { $kind ->
+        [grants] { $year ->
+            [none] { $read } von { $total } Förderungen aus OpenAlex gelesen
+           *[other] { $read } von { $total } Förderungen aus OpenAlex gelesen, zurück bis { $year }
+        }
+        [epmc] { $read } von { $total } Veröffentlichungen aus Europe PMC gelesen, zurück bis { $year }
+       *[works] { $read } von { $total } Veröffentlichungen aus OpenAlex gelesen, zurück bis { $year }
+    }
+weavero-people-read-tip =
+    { $kind ->
+        [grants] { $year ->
+            [none] Die älteren fehlen hier.
+           *[other] Die älteren fehlen hier. Auch von { $year } können einige fehlen.
+        }
+        [epmc] Die älteren fehlen in der Liste und in allen Zahlen, wenn OpenAlex sie nicht auch hat. Auch von { $year } können einige fehlen.
+       *[works] Die älteren fehlen in der Liste, im Diagramm und in allen Zahlen. Auch von { $year } können einige fehlen.
+    }
+weavero-people-read-open =
+    { $kind ->
+        [lack] { $read } Veröffentlichungen aus OpenAlex gelesen, aber noch nicht für jedes Profil
+        [grants] { $read } Förderungen aus OpenAlex gelesen: Es kann mehr geben
+       *[works] { $read } Veröffentlichungen aus OpenAlex gelesen: Es kann mehr geben
+    }
+weavero-people-read-open-tip =
+    { $kind ->
+        [lack] Diese Person hat ein OpenAlex-Profil, dessen Veröffentlichungen nicht gelesen wurden. Sie fehlen in der Liste, im Diagramm und in allen Zahlen.
+        [grants] OpenAlex hat nicht angegeben, wie viele es gibt. Ältere können hier fehlen.
+       *[works] OpenAlex hat nicht angegeben, wie viele es gibt. Ältere können in der Liste, im Diagramm und in allen Zahlen fehlen.
+    }
+weavero-people-read-why =
+    { $why ->
+        [max] Weavero liest höchstens { $max }
+        [off] OpenAlex ist in den Einstellungen von Weavero ausgeschaltet
+        [offepmc] Europe PMC ist in den Einstellungen von Weavero ausgeschaltet
+        [limit] Das Tageslimit von OpenAlex ist erreicht: weiter nach { $time }
+       *[failed] das Lesen wurde durch einen Fehler unterbrochen
+    }
+weavero-people-read-rest = Rest lesen
+weavero-people-scope-first =
+    { $count ->
+        [1] 1 Veröffentlichung zählt nur mit ihren ersten drei Autoren. „Online nachschlagen“ vervollständigt sie.
+       *[other] { $count } Veröffentlichungen zählen nur mit ihren ersten drei Autoren. „Online nachschlagen“ vervollständigt sie.
+    }
+weavero-people-scope-coauthors = Koautoren
+weavero-people-scope-collections = In Ihren Sammlungen
+weavero-people-scope-career = Gesamte Laufbahn
+weavero-people-pane-lib-title = In Ihren Bibliotheken, nach Autorenname
+weavero-people-pane-wk-items =
+    { $count ->
+        [one] { $count } Eintrag
+       *[other] { $count } Einträge
+    }
+weavero-people-ip-label = Ausgewählte Veröffentlichung
+weavero-people-ip-empty = Wählen Sie eine Veröffentlichung aus, um ihre Details zu sehen
+weavero-people-ip-count =
+    { $count ->
+        [0] Keine Veröffentlichungen in dieser Ansicht
+        [1] 1 Veröffentlichung in dieser Ansicht
+       *[other] { $count } Veröffentlichungen in dieser Ansicht
+    }
+weavero-people-ip-selected =
+    { $count ->
+        [1] 1 Veröffentlichung ausgewählt
+       *[other] { $count } Veröffentlichungen ausgewählt
+    }
+weavero-people-ip-doi = DOI
+weavero-people-ip-preprint = Preprint
+weavero-people-ip-preprint-how = gleicher Titel und gleiche Autoren
+weavero-people-ip-cited =
+    { $count ->
+        [one] Einmal zitiert (OpenAlex, { $date })
+       *[other] { $count }-mal zitiert (OpenAlex, { $date })
+    }
+weavero-people-ip-more = { $count } weitere
+weavero-people-ip-why-note = { $name } hat alle hier aufgeführten Veröffentlichungen mitverfasst und zählt deshalb nicht für die Bewertung.
+weavero-people-ip-short-add = Hinzufügen
+weavero-people-ip-short-show = Anzeigen
+weavero-people-ip-children = Anhänge und Notizen
+weavero-people-ip-colltags = Sammlungen und Tags
+weavero-people-ip-notinlib = Nicht in Ihren Bibliotheken gefunden
+weavero-people-ip-abstract = Zusammenfassung
+weavero-people-ip-abstract-from =
+    { $date ->
+        [none] Von { $source ->
+            [aps] der APS-Tagungsseite
+           *[other] { $source }
+        }
+       *[other] Von { $source ->
+            [aps] der APS-Tagungsseite
+           *[other] { $source }
+        } · { $date }
+    }
+weavero-people-ip-matched =
+    { $how ->
+        [doi] Über die DOI zugeordnet
+        [volpage] Über Zeitschrift, Band und Seite zugeordnet
+        [approx] Über einen ähnlichen Titel zugeordnet
+       *[title] Über Titel und Erstautor zugeordnet
+    }
 # Semantic Scholar's figures, asked for on a click: $h, $cites (numbers), $date, $url (the profile);
 # why it failed: $why = nodoi, nomatch, error ($error: the error).
 weavero-people-s2-figures = Semantic Scholar: h-Index { $h } · { $cites } Zitationen
 weavero-people-s2-tip = Semantic Scholar, { $date }: { $url }
+weavero-people-s2-how =
+    { $of ->
+        [0] Über ihre Veröffentlichungen mit DOI gefunden.
+       *[other] Über ihre Veröffentlichungen mit DOI gefunden: { $shared } von { $of } tragen diese Autorennummer.
+    }
+weavero-people-s2-others =
+    { $n ->
+        [one] Eine weitere Autorennummer dort trägt ihren Namen, bei weniger Veröffentlichungen.
+       *[other] { $n } weitere Autorennummern dort tragen ihren Namen, jeweils bei weniger Veröffentlichungen.
+    }
 weavero-people-s2-ask = Semantic Scholar fragen
 weavero-people-s2-again = Erneut fragen
 weavero-people-s2-busy = Wird gefragt …
-weavero-people-s2-ask-tip = Diese Person auf Semantic Scholar suchen, über eine ihrer Publikationen mit DOI (Netzwerk nur bei diesem Klick)
+weavero-people-s2-ask-tip = Diese Person bei Semantic Scholar über ihre Artikel mit DOI nachschlagen (Netzwerk nur bei diesem Klick)
 weavero-people-s2-failed =
     { $why ->
-        [nodoi] Keine ihrer Publikationen hat eine DOI, um sie zu suchen.
-        [nomatch] Semantic Scholar hat bei ihren Publikationen keine Person dieses Namens.
-       *[error] Semantic Scholar hat nicht geantwortet: { $error }
+        [nodoi] Keine ihrer Veröffentlichungen hat eine DOI, um sie zu suchen.
+        [nomatch] Semantic Scholar hat keinen Eintrag, der eindeutig zu dieser Person gehört.
+        [busy] Semantic Scholar ist ausgelastet. Versuchen Sie es in einer Minute erneut.
+        [busyNoKey] Semantic Scholar lehnt die meisten Anfragen ohne Schlüssel ab.
+       *[error] Semantic Scholar war nicht erreichbar.
     }
+weavero-people-s2-addkey = Fügen Sie in den Einstellungen Ihren eigenen kostenlosen Schlüssel hinzu.
+weavero-people-s2-failed-tip = Antwort von Semantic Scholar: { $error }
 # Google Scholar: the researcher's public profile, read on a click. $h, $i10, $cites (numbers), $date,
 # $url (the profile); why reading failed: $why = refused (a refusal or a robot check), error ($error).
 weavero-people-gs-add = Google-Scholar-Profil hinzufügen
-weavero-people-gs-add-tip = Die Adresse ihres öffentlichen Google-Scholar-Profils angeben, um seine Zahlen per Klick zu lesen
+weavero-people-gs-add-tip = Die Adresse ihres öffentlichen Google-Scholar-Profils angeben: Die erste Seite wird einmal gelesen, für die Zahlen und um zu prüfen, ob es dieser Person gehört
 weavero-people-gs-add-prompt = Fügen Sie die Adresse ihres Google-Scholar-Profils ein (scholar.google.com/citations?user=…):
 weavero-people-gs-bad = Das ist nicht die Adresse eines Google-Scholar-Profils.
+weavero-people-gs-find = In Google Scholar suchen
+weavero-people-gs-find-tip = { $name } im Browser in Google Scholar suchen (Google verlangt eine Anmeldung). Dort lässt sich die Suche kürzen oder ändern. Kopieren Sie die Adresse des Profils: Sie wird hier eingetragen, wenn Sie zurückkommen.
+weavero-people-gs-pasted = Aus der Zwischenablage eingetragen. Erst „Speichern“ behält es.
+weavero-people-prof-add = Profil hinzufügen…
+weavero-people-prof-add-tip = Eine Seite dieser Person auf einer anderen Website über die Adresse der Seite hinzufügen
+weavero-people-prof-prompt = Fügen Sie die Adresse des Profils ein ({ $sites }):
+weavero-people-prof-bad =
+    { $site ->
+        [none] Das ist nicht die Adresse eines Profils auf einer dieser Websites.
+       *[other] Das ist eine Seite von { $site }, aber kein Profil.
+    }
+weavero-people-fact-other-profiles = Weitere Profile
 weavero-people-gs-read = Google Scholar lesen
 weavero-people-gs-busy = Wird gelesen …
 weavero-people-gs-read-tip = Die Zahlen ihres Google-Scholar-Profils lesen (seine erste Seite, nur bei diesem Klick)
-weavero-people-gs-forget = Profil vergessen
-weavero-people-gs-forget-tip = Ihr Google-Scholar-Profil vergessen
 weavero-people-gs-figures = Google Scholar: h-Index { $h } · i10-Index { $i10 } · { $cites } Zitationen
 weavero-people-gs-tip = Google Scholar, { $date } – { $url }
 weavero-people-gs-failed =
@@ -4052,8 +4915,41 @@ weavero-people-gs-failed =
         [refused] Google Scholar hat die Seite verweigert (es verlangt eventuell einen Nachweis, dass Sie kein Roboter sind): Öffnen Sie das Profil im Browser.
        *[error] Google Scholar hat nicht geantwortet: { $error }
     }
+weavero-people-gsq-title = Ist das das Google-Scholar-Profil dieser Person?
+weavero-people-gsq-line =
+    { $kind ->
+        [unread] Die Veröffentlichungen des Profils wurden noch nicht verglichen.
+        [refused] Google Scholar hat diese Seite nicht gezeigt (es kann verlangen zu bestätigen, dass Sie kein Roboter sind): nicht geprüft.
+        [error] Die Seite konnte nicht gelesen werden: nicht geprüft.
+        [name] Der Name im Profil weicht von dem hier ab.
+        [empty] Das Profil führt keine Veröffentlichung zum Vergleichen auf.
+        [nothing] Hier ist keine Veröffentlichung dieser Person bekannt, um sie mit den { $of } aufgeführten zu vergleichen.
+        [none] Keine der { $of } aufgeführten Veröffentlichungen ist hier bekannt.
+        [titles] Die ersten aufgeführten:
+       *[some] Hier bekannte Veröffentlichungen: { $count } der { $of } aufgeführten.
+    }
+weavero-people-gsq-act =
+    { $act ->
+        [open] Profil öffnen
+        [no] Nein
+        [short] Ja
+       *[yes] Ja, es gehört dieser Person
+    }
+# On the profile's line in the Identifiers and Profiles, after its id; and the question's short form where there is no such line.
+weavero-people-gsq-mark =
+    { $kind ->
+        [not] vermutlich nicht richtig
+        [busy] wird geprüft…
+       *[open] nicht bestätigt
+    }
+weavero-people-gsq-ask = Google-Scholar-Profil?
+weavero-people-gsq-show = Diese Zeile unter „Kennungen und Profile“ anzeigen
+weavero-people-gsq-busy = Google-Scholar-Profil wird geprüft…
+weavero-people-gsq-sure = { $count } der { $of } dort aufgeführten Veröffentlichungen stammen von dieser Person
 weavero-people-notes =
     .placeholder = Ihre Notizen zu dieser Person
+weavero-people-note-unsaved = Diese Notiz konnte nicht gespeichert werden. Weavero versucht es alle paar Sekunden erneut: Lassen Sie Zotero geöffnet.
+weavero-people-pane-note-open = Klicken, um diese formatierte Notiz im Tab „Notizen“ zu bearbeiten
 weavero-people-fact-country = Land
 weavero-people-fact-phd-country = Land der Promotion
 weavero-people-fact-birth-year = Geburtsjahr
@@ -4089,7 +4985,7 @@ weavero-people-filter = { $filter ->
     }
 weavero-people-filter-tip = { $filter ->
         [noOrcid] Nur Forschende ohne ORCID iD.
-        [noIds] Nur Forschende ohne jede Kennung (ORCID, OpenAlex, IdRef, Wikidata): Aktualisieren listet die Profile mit ihrem Namen auf.
+        [noIds] Nur Forschende ohne jede Kennung (ORCID, OpenAlex, IdRef, Wikidata): Online nachschlagen listet die Profile mit ihrem Namen auf.
         [inLib] Nur Forschende, die mindestens einen Eintrag Ihrer Bibliotheken verfasst haben (nach ihrem Namen).
         [thesis] Nur Forschende, die eine Dissertation Ihrer Bibliotheken verfasst haben (nach ihrem Namen).
         [advisor] Nur Forschende mit einer Verbindung zu Doktorvater, Doktormutter oder Zweitbetreuung.
@@ -4109,7 +5005,7 @@ weavero-people-decade = { $decade }er
 # the sort's label, the filter funnel. The title's tooltip: a click edits the name.
 weavero-people-name-edit-tip = Klicken, um den Namen zu bearbeiten
 # Tooltip of the "you" mark beside a name the user typed.
-weavero-people-name-mine-tip = Von Ihnen eingegebener Name: Eine Aktualisierung ändert ihn nie
+weavero-people-name-mine-tip = Von Ihnen eingegebener Name: Ein Nachschlagen online ändert ihn nie
 # The two fields of the name being edited, as Zotero edits a creator.
 weavero-people-name-last =
     .placeholder = Nachname
@@ -4140,16 +5036,14 @@ weavero-people-sort-current = { $sort ->
 weavero-people-funnel-tip = Forschende filtern
 # The funnel's popup: the hint at the top left; Clear (the popup stays open); the red × (Clear and Close).
 weavero-people-filter-hint = Alt+Klick zum Ausschließen
+weavero-people-filter-hint-tags = Alt+Klick zum Ausschließen; Tags können nicht ausgeschlossen werden
 weavero-people-filter-clear-all = Zurücksetzen
     .title = Alle Filter der Forschenden zurücksetzen (dieses Fenster bleibt geöffnet)
     .aria-label = Alle Filter der Forschenden zurücksetzen
 weavero-people-filter-clear-close = Zurücksetzen und schließen
-# The second line of an on/off filter's tooltip (its first line: weavero-people-filter-tip).
-weavero-people-filter-gesture = Klicken zum Einschließen, Alt+Klick zum Ausschließen.
 # Tooltip of a value's chip. $value: the value (a position, a country, a decade, Unknown...); $count: the researchers with it.
 weavero-people-filter-value-tip = { $value } ({ $count }) – klicken zum Einschließen, Alt+Klick zum Ausschließen
-# Tooltip of a tag's chip in the Researchers funnel's panel: a tag is selected or not, as in the tag selector (no Alt+click). $tag: the tag; $count: the researchers with it.
-weavero-people-filter-tag-tip = { $tag } ({ $count }) – klicken zum Auswählen oder Abwählen; ein Tag kann nicht ausgeschlossen werden
+weavero-people-filter-tile-tip = { $value } ({ $count })
 # Researchers, the right pane (see en-US).
 weavero-people-pane-none = Keine forschende Person ausgewählt
 weavero-people-pane-count =
@@ -4158,6 +5052,19 @@ weavero-people-pane-count =
        *[other] { $count } Forschende ausgewählt
     }
 weavero-people-pane-open = Öffnen
+# A researcher's page (ppcols140): the accessible names of the drag handles between its two tracks and
+# between its Publications and their item pane (a drag resizes, a double-click resets).
+weavero-people-split-label = Spaltenbreite ändern
+weavero-people-ip-split-label = Breite des Eintragsbereichs ändern
+weavero-people-psplit-label = Höhe der Veröffentlichungen ändern
+weavero-people-psplit-views = Was die Seite zeigt
+weavero-people-psplit-view =
+    { $show ->
+        [fold] Nur Details
+        [both] Details und { $tab }
+       *[max] Nur { $tab }
+    }
+weavero-people-psplit-pill = { $view } · Ziehen zum Ändern der Größe
 weavero-people-pane-toggle =
     { $state ->
         [open] Detailbereich ausblenden
@@ -4189,22 +5096,39 @@ weavero-people-pane-wk-chart = Veröffentlichungen pro Jahr: { $list }
 weavero-people-pane-wk-coauthors = Koautoren in Ihren Bibliotheken
 weavero-people-pane-wk-venues = Erschienen in
 weavero-people-pane-wk-collections = In Sammlungen
-weavero-people-pane-wk-latest = Neueste Veröffentlichungen
+weavero-people-pane-wk-latest =
+    { $source ->
+        [openalex] Neueste Veröffentlichungen
+       *[library] Neueste Veröffentlichungen in Ihren Bibliotheken
+    }
 # A co-author's chip tooltip. $name: the co-author; $count: the works they share with the researcher.
 weavero-people-pane-wk-coauthor-tip =
     { $count ->
-        [1] { $name }: 1 gemeinsame Veröffentlichung
-       *[other] { $name }: { $count } gemeinsame Veröffentlichungen
+        [1] 1 gemeinsame Veröffentlichung
+       *[other] { $count } gemeinsame Veröffentlichungen
     }
 # Its second line when the co-author is a researcher of the tab.
 weavero-people-pane-wk-coauthor-open = Klicken, um die Seite der Person zu öffnen.
 # A collection's tooltip. $library: the library that holds it.
 weavero-people-pane-wk-collection-tip = Diese Sammlung in { $library } anzeigen
+weavero-people-pane-wk-more-coauthors =
+    { $count ->
+        [one] { $count } weiterer Koautor nicht angezeigt
+       *[other] { $count } weitere Koautoren nicht angezeigt
+    }
+weavero-people-pane-wk-more-venues =
+    { $count ->
+        [one] { $count } weitere Zeitschrift oder weiterer Verlag nicht angezeigt
+       *[other] { $count } weitere Zeitschriften oder Verlage nicht angezeigt
+    }
+weavero-people-pane-wk-more-collections =
+    { $count ->
+        [one] { $count } weitere Sammlung nicht angezeigt
+       *[other] { $count } weitere Sammlungen nicht angezeigt
+    }
 # The "×2" badge after a latest work, for screen readers. $count: its copies.
 weavero-people-pane-wk-copies = { $count } Exemplare in Ihren Bibliotheken
 # The button under the part, and its tooltip. $library: the library it searches; $name: the researcher's last name.
-weavero-people-pane-wk-show-all = Alle in der Eintragsliste anzeigen
-weavero-people-pane-wk-show-all-tip = { $library } nach „{ $name }“ durchsuchen
 # Researchers, page modes and family-tree dates (see en-US).
 weavero-people-page-done = Fertig
 weavero-people-lt-when =
@@ -4216,6 +5140,7 @@ weavero-people-lt-when =
        *[end] { $type } { $to }
     }
 weavero-people-lt-when-tip = { $date }: Die Quelle sagt nicht, ob die Verbindung in diesem Jahr begann oder endete.
+weavero-people-lt-edge-of = { $label } ({ $mentor })
 # Researchers, the Google Contacts design, step 2 (see en-US).
 weavero-people-nav =
     { $view ->
@@ -4225,6 +5150,7 @@ weavero-people-nav =
         [dupes] Duplikate
         [conflict] Quellen uneinig
         [noOrcid] Ohne ORCID
+        [notes] Mit Notizen
        *[all] Forschende
     }
 weavero-people-nav-head =
@@ -4271,9 +5197,10 @@ weavero-people-row-menu =
             [unfollow] Nicht mehr folgen
             [check] Als „Zu prüfen“ markieren
             [checked] Als geprüft markieren
-            [refresh] Aktualisieren
+            [refresh] Erneut online nachschlagen
             [self] Das bin ich
             [notself] Das bin nicht ich
+            [guide] Online-Anleitung: Filter
            *[remove] Entfernen…
         }
 weavero-people-table-colmenu =
@@ -4282,9 +5209,9 @@ weavero-people-table-colmenu =
             [disagree] Widerspruch
             [institution] Einrichtung
             [country] Land
-            [papersMine] Artikel in Meine Bibliothek
-            [papersGroups] Artikel in Gruppen-Bibliotheken
-            [papers] Artikel in Ihren Bibliotheken
+            [papers] In Ihren Bibliotheken
+            [papersMine] Meine Bibliothek
+            [papersGroups] Gruppen-Bibliotheken
             [advisor] Doktorvater/-mutter
            *[phd] Promotionsjahr
         }
@@ -4321,16 +5248,59 @@ weavero-people-tag-delete-ask =
        *[other] Das Tag „{ $name }“ von { $count } Personen entfernen?
     }
 weavero-people-tag-colors-full = Höchstens neun Tags haben eine Farbe.
-weavero-pref-nav-people = Forschende
-weavero-pref-people-title = Forschende
 weavero-pref-people-enable =
     .aria-label = Forschende aktivieren
-weavero-pref-people-desc = Ein Tab „Forschende“ (Datei → Forschende), um aufzubauen und zu prüfen, was Sie über andere Forschende wissen: ihre Kennungen, Stelle, Einrichtung und Promotion, jede Angabe mit dem Wert jeder Quelle nebeneinander, damit Sie sie behalten, verwerfen oder bearbeiten; ihre Doktoreltern und Doktoranden, als akademischer Stammbaum gezeichnet; ihre Veröffentlichungen, markiert, ob sie in Ihrer Bibliothek sind. Fügen Sie eine Person mit „Zu Forschenden hinzufügen“ im Kontextmenü eines Autors hinzu, oder erstellen Sie die Liste aus den Autoren, denen Sie folgen. Weavero schlägt sie in OpenAlex, ORCID, theses.fr, IdRef und Wikidata nur nach, wenn Sie klicken: Die Anfragen enthalten Namen und Kennungen der Person, nichts von Ihnen. Die Datensätze bleiben im Datenordner von Weavero, nie in Ihren Bibliotheken.
+weavero-pref-people-desc = Ein Tab mit Ihrem Wissen über Forschende, mit Quellen. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-people-toolbar-button =
     .label = Schaltfläche „Forschende“ in der Symbolleiste des Sammlungsbereichs
-weavero-pref-people-toolbar-button-desc = Eine Schaltfläche in der Symbolleiste über Ihren Sammlungen, die den Tab „Forschende“ öffnet oder ihn nach vorne holt, wenn er schon geöffnet ist; <strong>Strg/Cmd+Klick</strong> öffnet ihn neben der Bibliothek, in einer geteilten Ansicht. Ein Rechtsklick auf die Schaltfläche blendet sie aus; dieses Kästchen holt sie zurück.
-weavero-pref-people-names-title = Namen
-weavero-pref-people-names-desc = Wie jeder Teil des Tabs „Forschende“ den Namen einer Person schreibt. „Nachname, Vorname“ zeigt, dass die Liste nach Nachnamen sortiert ist; ein Name ohne Vornamen steht ohne Komma.
+weavero-pref-people-toolbar-button-desc = Öffnet den Tab „Forschende“; <strong>Strg/Cmd+Klick</strong> daneben.
+weavero-pref-people-names-desc = Wie jeder Teil des Tabs „Forschende“ Namen schreibt. <a data-l10n-name="guide-link">Mehr erfahren</a>
+weavero-pref-sources-desc = Was Weavero online fragt. Details: ein Klick auf den Namen. <a data-l10n-name="guide-link">Mehr erfahren</a>
+weavero-pref-source-gives =
+    { $source ->
+        [openalex] Veröffentlichungen, Zitationen, „Zitiert von“
+        [orcid] Stellen, Einrichtungen, Promotion, Web
+        [hal] HAL-Kennung (französisches Archiv)
+        [zbmath] Gebiete, Kennungen: Mathematik, Mechanik
+        [thesesfr] Französische Dissertationen, Betreuende
+        [idref] Französische Bibliotheks-ID, Geburtsjahr
+        [wikidata] Betreuende, Promovierende, andere Profile
+        [s2key] Zitationen, Abstracts. Schlüssel: gesetzt
+        [s2] Zitationen, Abstracts; selten ohne Schlüssel
+        [epmc] Lebenswissenschaften: Artikel, Abstracts
+        [inspire] Hochenergiephysik: Stellen, Promotion
+        [anr] ANR-Fördermittel, per ORCID iD oder Name
+       *[scholar] Zitationen eines Profils, nur auf Klick
+    }
+weavero-pref-source-today =
+    { $n ->
+        [0] heute keine
+       *[other] heute { $n }
+    }
+    .title = Heute gesendete Anfragen
+weavero-pref-sources-links = Nur Links (im Browser geöffnet)
+weavero-pref-sources-links-desc = CNKI, Baidu Scholar, ResearchGate, Scopus …: Weavero liest sie nie.
+# The user's own OpenAlex key (oakey140): the field's label, then one line with a link to
+# OpenAlex's key page (<a data-l10n-name="key-page">; its address is in prefs.html).
+weavero-pref-people-openalex-key = OpenAlex-Schlüssel:
+weavero-pref-people-openalex-key-desc = Etwa 10.000 Anfragen am Tag, ohne Schlüssel 1.000. <a data-l10n-name="key-page">Kostenlos holen</a> <a data-l10n-name="guide-link" title="Mehr erfahren">Mehr erfahren</a>
+weavero-pref-people-s2-key = Semantic-Scholar-Schlüssel:
+weavero-pref-people-s2-key-desc = 1 Anfrage pro Sekunde; ohne Schlüssel ein Limit für alle. <a data-l10n-name="key-page">Anfordern</a> <a data-l10n-name="guide-link" title="Mehr erfahren">Mehr erfahren</a>
+weavero-pref-key-state =
+    { $state ->
+        [checking] Wird geprüft …
+        [ok] Schlüssel angenommen.
+        [left] { $left ->
+            [one] Schlüssel angenommen: heute noch { $left } Anfrage.
+           *[other] Schlüssel angenommen: heute noch { $left } Anfragen.
+        }
+        [inactive] { $service } hat diesen Schlüssel noch nicht aktiviert: Sehen Sie dort in Ihrem Konto nach.
+        [busy] Prüfung gerade nicht möglich: { $service } ist überlastet. Versuchen Sie es in einer Minute erneut.
+        [shape] Das kann kein Schlüssel sein: Prüfen Sie, ob Sie ihn vollständig kopiert haben.
+       *[unreachable] { $service } war nicht erreichbar. Versuchen Sie es später erneut.
+    }
+weavero-pref-key-checked = { $said } Geprüft: { $date }.
+weavero-pref-key-check = Prüfen
 weavero-pref-people-names-list = Liste der Forschenden
 weavero-pref-people-names-heading = Titel der Seite einer Person
 weavero-pref-people-names-links = Verbindungen (Doktoreltern, Doktoranden…)
@@ -4340,18 +5310,17 @@ weavero-pref-people-names-last =
 weavero-pref-people-names-first =
     .label = Vorname Nachname
 # Sicherungen der Daten von Weavero (modules/backups.ts).
-weavero-pref-nav-backups = Sicherungen
 weavero-pref-backups-title = Sicherungen
-weavero-pref-backups-desc = Zoteros eigene Sicherungen und die Zotero-Synchronisierung enthalten weder die Daten von Weavero — Ihre Lesezeichen, Gliederungen, Tab-Gruppen, Sitzungen und Feed-Listen — noch seine Einstellungen. Weavero bewahrt selbst Kopien davon in seinem Datenordner auf. Eine Wiederherstellung oder ein Import ersetzt die Daten und Einstellungen von Weavero durch die einer Sicherung; Ihr aktueller Stand wird zuerst gesichert, sodass Sie es rückgängig machen können.
+weavero-pref-backups-desc = Zoteros Sicherungen lassen Weavero aus; es sichert selbst. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-backups-auto =
     .label = Automatisch sichern
-weavero-pref-backups-auto-desc = Einmal am Tag und vor jedem Update von Weavero kopiert Weavero seine Daten und Einstellungen. Was es selbst neu aufbauen kann, etwa den „Zitiert von“-Index und die Feed-Bewertungen, wird ausgelassen.
+weavero-pref-backups-auto-desc = Täglich und vor jedem Update eine Kopie der Daten und Einstellungen.
 weavero-pref-backups-keep-lead = Die letzten
 weavero-pref-backups-keep-unit = { $count ->
         [one] tägliche Sicherung behalten
        *[other] täglichen Sicherungen behalten
     }
-weavero-pref-backups-keep-desc = Von den Sicherungen vor einem Update, durch „Jetzt sichern“, vor einer Wiederherstellung oder einem Import und von importierten Dateien werden jeweils die letzten 5 behalten.
+weavero-pref-backups-keep-desc = Von den übrigen Sicherungen bleiben je Art die letzten 5.
 weavero-pref-backups-actions-title = Ihre Sicherungen
 weavero-pref-backups-now = Jetzt sichern
 weavero-pref-backups-restore = Wiederherstellen…
@@ -4397,31 +5366,32 @@ weavero-backups-ask-restore = { $what ->
         [data] Die Daten von Weavero
         [settings] Die Einstellungen von Weavero
        *[both] Die Daten und Einstellungen von Weavero
-    } aus der Sicherung vom { $date } wiederherstellen? Ihr aktueller Stand wird zuerst gesichert, sodass Sie es rückgängig machen können, indem Sie diese Kopie wiederherstellen. Weavero stellt die Sicherung beim nächsten Start von Zotero wieder her, bevor es seine Daten liest.
+    } aus der Sicherung vom { $date } wiederherstellen? Ihr aktueller Stand wird zuerst gesichert.
 weavero-backups-ask-import-title = Daten von Weavero importieren
 weavero-backups-ask-import = { $what ->
         [data] Die Daten von Weavero
         [settings] Die Einstellungen von Weavero
        *[both] Die Daten und Einstellungen von Weavero
-    } durch die aus { $file } ersetzen? Ihr aktueller Stand wird zuerst gesichert, sodass Sie es rückgängig machen können, indem Sie diese Kopie wiederherstellen. Weavero importiert die Datei beim nächsten Start von Zotero, bevor es seine Daten liest.
+    } durch die aus { $file } ersetzen? Ihr aktueller Stand wird zuerst gesichert.
 weavero-backups-ask-restart = Zotero jetzt neu starten
 weavero-backups-ask-later = Beim nächsten Start
 weavero-backups-export-title = Daten von Weavero exportieren
 weavero-backups-import-title = Daten von Weavero importieren
 # Reset All Settings to Default, Restore Settings from a Saved Copy (modules/prefs-reset.ts): see en-US.
 weavero-pref-prefs-reset-title = Einstellungen zurücksetzen
-weavero-pref-prefs-reset-desc = Setzt jede Einstellung von Weavero auf ihren Standardwert zurück: die Optionen auf dieser Seite und die Auswahl, die Weavero sich in seinen Menüs und Symbolleisten merkt. Ihre Daten bleiben unverändert, ebenso Ihre Fenster, Tabs und Bereiche. Ihre aktuellen Einstellungen werden zuerst im Sicherungsordner gespeichert, und „Einstellungen aus einer gespeicherten Kopie wiederherstellen…“ stellt sie wieder her.
+weavero-pref-prefs-reset-desc = Jede Einstellung von Weavero auf Standard; Ihre Daten bleiben.
 weavero-pref-prefs-reset-button = Alle Einstellungen auf Standard zurücksetzen…
 weavero-pref-prefs-restore-button = Einstellungen aus einer gespeicherten Kopie wiederherstellen…
 weavero-prefs-reset-warn-title = Die Einstellungen von Weavero zurücksetzen?
-weavero-prefs-reset-warn-intro = { $count ->
-        [1] Die von Ihnen geänderte Einstellung von Weavero kehrt zu ihrem Standardwert zurück: die Optionen der Einstellungsseite von Weavero und die Auswahl, die Weavero sich in seinen Menüs und Symbolleisten merkt, etwa Sortierungen, Standardfilter und Tastenkürzel.
-       *[other] Die { $count } von Ihnen geänderten Einstellungen von Weavero kehren zu ihren Standardwerten zurück: die Optionen der Einstellungsseite von Weavero und die Auswahl, die Weavero sich in seinen Menüs und Symbolleisten merkt, etwa Sortierungen, Standardfilter und Tastenkürzel.
+weavero-prefs-reset-warn-intro =
+    { $count ->
+        [1] Die von Ihnen geänderte Einstellung von Weavero kehrt zum Standardwert zurück.
+       *[other] Die { $count } von Ihnen geänderten Einstellungen von Weavero kehren zu den Standardwerten zurück.
     }
-weavero-prefs-reset-warn-data = Ihre Daten bleiben unverändert: Lesezeichen, Gliederungen, Links, Forschende, die Feed-Listen, Tab-Gruppen, Sitzungen und gespeicherte Fenster sowie die von Weavero erstellten Daten.
-weavero-prefs-reset-warn-state = Ihre Fenster, Tabs und Bereiche bleiben unverändert: angeheftete Tabs, Fensternamen, Fenster- und Bereichsgrößen.
-weavero-prefs-reset-warn-saved = Ihre aktuellen Einstellungen werden zuerst in { $path } gespeichert. „Einstellungen aus einer gespeicherten Kopie wiederherstellen…“ stellt sie wieder her.
-weavero-prefs-reset-warn-restart = Die meisten Einstellungen ändern sich sofort, manche erst nach einem Neustart von Zotero.
+weavero-prefs-reset-warn-data = Ihre Daten bleiben unverändert.
+weavero-prefs-reset-warn-state = Ihre Fenster, Tabs und Bereiche bleiben unverändert.
+weavero-prefs-reset-warn-saved = Ihre aktuellen Einstellungen werden zuerst in { $path } gespeichert.
+weavero-prefs-reset-warn-restart = Manche Einstellungen ändern sich erst nach einem Neustart von Zotero.
 weavero-prefs-reset-warn-ok = Einstellungen zurücksetzen
 weavero-prefs-reset-failed-title = Die Einstellungen von Weavero wurden nicht zurückgesetzt
 weavero-prefs-reset-failed = Ihre aktuellen Einstellungen konnten nicht in { $path } gespeichert werden, daher wurde nichts zurückgesetzt. Prüfen Sie, ob der Ordner beschreibbar und die Festplatte nicht voll ist, und versuchen Sie es erneut.
@@ -4472,7 +5442,7 @@ weavero-prefs-restore-unreadable = Diese Datei konnte nicht gelesen werden.
 weavero-prefs-restore-not-settings = Diese Datei ist keine Kopie der Einstellungen von Weavero.
 weavero-prefs-restore-newer = Diese Kopie wurde von einer neueren Version von Weavero erstellt: Aktualisieren Sie Weavero, um sie wiederherzustellen.
 weavero-prefs-restore-damaged = Diese Kopie ist beschädigt: Es wurde nichts wiederhergestellt.
-weavero-backups-row = { $date } — { $reason } — { $size }
+weavero-backups-row = { $date } – { $reason } – { $size }
 weavero-backups-reason-daily = täglich
 weavero-backups-reason-manual = Jetzt sichern
 weavero-backups-reason-pre-restore = vor einer Wiederherstellung
@@ -4513,6 +5483,7 @@ weavero-backups-import-newer = Diese Datei wurde von einem neueren Weavero erste
 weavero-backups-import-not-weavero = Dies ist keine von Weavero exportierte Datei.
 weavero-backups-restored-title = Weavero hat eine Sicherung wiederhergestellt
 weavero-backups-restored = Die Daten und Einstellungen von Weavero sind die der Sicherung vom { $date }. Um es rückgängig zu machen, stellen Sie die kurz davor erstellte Kopie wieder her, unter Einstellungen → Weavero → Sicherungen.
+weavero-backups-restored-sessions = Die offenen Fenster wurden so gelassen, wie sie sind: Wählen Sie die Sitzung, die geöffnet werden soll, in „Alle Tabs auflisten“ unter Sitzungen.
 weavero-backups-restore-failed-title = Weavero hat die Sicherung nicht wiederhergestellt
 weavero-backups-restore-failed = Die Sicherung vom { $date } wurde nicht wiederhergestellt: Ihre Daten und Einstellungen sind unverändert.
 # Researchers: the lineage tree (peoplenet, 2026-11-25).
@@ -4553,12 +5524,519 @@ weavero-people-lt-fewer = Weniger anzeigen
 weavero-people-lt-phd = Promotion { $year }
 weavero-people-lt-tree-inst = die Einrichtung laut { $source }, möglicherweise eine frühere
 weavero-people-lt-aft-tip = Die Seite dieser Person im { $source } ({ $licence })
-weavero-people-lt-open = Öffnen
 weavero-people-lt-open-tip = Diese Person in Forschende öffnen
 weavero-people-lt-follow-tip = Zu Forschende hinzufügen und folgen
 weavero-people-lt-card-tip = Klicken, um den Baum auf diese Person zu zentrieren
 weavero-people-lt-grants = NIH-Förderungen: { $list }
-weavero-people-lt-credit = Betreuende und Betreute auch aus dem { $source } ({ $licence }), Export vom { $version }.
+# The line under the family tree, under the Mentors and Trainees card and in the picture's foot: "Sources: Wikidata (CC0) ·
+# Academic Family Tree (CC BY 4.0, export of 2026-04)". weavero-people-lt-open-in: the right-click menu of a person there.
+weavero-people-lt-sources = Quellen: { $sources }
+weavero-people-lt-export-of = Export von { $version }
+weavero-people-lt-open-in =
+    .label = In { $source } öffnen
+weavero-people-lt-chip-from = Aus: { $sources }
+# Where a value comes from, in its tooltip (srctip140): weavero-people-lt-chip-from without a day; with one,
+# "From: OpenAlex and ORCID, read on 2026-12-10" when every source was read that day, else each source with its own
+# (weavero-people-from-dated), inside the list of weavero-people-lt-chip-from. $sources a list of names; $date a day.
+# weavero-people-from-years: the years beside a name ("Ada Kumquat (1998-2002)"), when only some of its sources give them.
+# weavero-people-from-byname: the figures of "In your libraries, by author name".
+weavero-people-from-read = Aus: { $sources }, gelesen am { $date }
+weavero-people-from-dated = { $source } ({ $date })
+weavero-people-from-years = Jahre aus: { $sources }
+weavero-people-from-byname = Aus Ihren Einträgen gezählt, nach dem Autorennamen
+# The researcher header's Data Sources button: its tooltip.
+weavero-people-src-button = Datenquellen
+weavero-people-srcf-tip = Die ganze Seite nach Datenquelle filtern
+weavero-people-srcf-field = Quelle
+weavero-people-srcf-values =
+    { $count ->
+        [one] { $count } Wert
+       *[other] { $count } Werte
+    }
+weavero-people-srcf-none =
+    { $how ->
+        [hidden] Nur von { $sources }, ausgeblendet
+       *[only] Nichts von { $sources }
+    }
+weavero-people-srcf-open = Auf der Seite dieser Person nur zeigen, was { $source } geliefert hat
+# The Academic Family Tree's credit on that page: $name the site, $licence its licence,
+# $version the date of the export Weavero reads.
+weavero-people-src-aft = { $name }, { $licence }, Export von { $version }
+# The Data Sources page's line on where the citation figures (h-index, i10-index, citations) come from: $how
+# "works" when Weavero computed them from the OpenAlex works listed, else $source names the source (a proper name);
+# $date the day they were read, "none" when unknown.
+weavero-people-src-metrics =
+    .label = { $how ->
+        [works] { $date ->
+            [none] Zitationskennzahlen: berechnet aus den aufgeführten OpenAlex-Veröffentlichungen
+           *[other] Zitationskennzahlen: berechnet aus den aufgeführten OpenAlex-Veröffentlichungen, { $date }
+        }
+       *[other] { $date ->
+            [none] Zitationskennzahlen: { $source }
+           *[other] Zitationskennzahlen: { $source }, { $date }
+        }
+    }
+# A researcher's Data Sources page (srcpage140, MJT 2026-12-22), opened by the header's info button. Its title.
+weavero-people-ds-title = Datenquellen
+weavero-source-off =
+    { $how ->
+        [list] { $source } (aus)
+       *[alone] { $source }, aus
+    }
+weavero-people-openalex-off = OpenAlex ist in den Einstellungen aus: Niemand lässt sich nur mit dem Namen nachschlagen.
+weavero-people-ds-gap-off = Nur Quellen, die in den Einstellungen aus sind, könnten sie liefern.
+# The page's three headings ($part).
+weavero-people-ds-part =
+    { $part ->
+        [here] Was vorhanden ist
+        [gaps] Was es ergänzen könnte
+       *[all] Die Quellen
+    }
+# What a source gave, listed after its name: $count values of a kind ($kind): ids identifiers; names forms of the
+# name; jobs positions, institutions and countries; phd the PhD's institution, country, year and title; birth the year
+# of birth; web web pages; topics research topics; links advisors, students and other linked people; works publications; abstracts their
+# abstracts; figures citation figures (h-index...).
+weavero-people-ds-kind =
+    { $kind ->
+        [ids] { $count ->
+            [one] { $count } Kennung
+           *[other] { $count } Kennungen
+        }
+        [names] { $count ->
+            [one] { $count } Namensform
+           *[other] { $count } Namensformen
+        }
+        [jobs] { $count ->
+            [one] { $count } Stelle oder Einrichtung
+           *[other] { $count } Stellen und Einrichtungen
+        }
+        [phd] { $count ->
+            [one] { $count } Angabe zur Promotion
+           *[other] { $count } Angaben zur Promotion
+        }
+        [birth] { $count ->
+            [one] Geburtsjahr
+           *[other] { $count } Geburtsjahre
+        }
+        [web] { $count ->
+            [one] { $count } Webseite
+           *[other] { $count } Webseiten
+        }
+        [topics] { $count ->
+            [one] { $count } Forschungsthema
+           *[other] { $count } Forschungsthemen
+        }
+        [grants] { $count ->
+            [0] { $count } Förderungen
+            [one] { $count } Förderung
+           *[other] { $count } Förderungen
+        }
+        [links] { $count ->
+            [one] { $count } betreuende oder betreute Person
+           *[other] { $count } Betreuende und Betreute
+        }
+        [typed] { $count ->
+            [one] { $count } von Ihnen eingegebene Angabe
+           *[other] { $count } von Ihnen eingegebene Angaben
+        }
+        [works] { $count ->
+            [one] { $count } Veröffentlichung
+           *[other] { $count } Veröffentlichungen
+        }
+        [preprints] { $count ->
+            [0] { $count } Preprints einer aufgeführten Arbeit
+            [one] { $count } Preprint einer aufgeführten Arbeit
+           *[other] { $count } Preprints einer aufgeführten Arbeit
+        }
+        [abstracts] { $count ->
+            [one] { $count } Zusammenfassung
+           *[other] { $count } Zusammenfassungen
+        }
+        [figures] { $count ->
+            [one] { $count } Zitationskennzahl
+           *[other] { $count } Zitationskennzahlen
+        }
+       *[other] { $count ->
+            [one] { $count } anderer Wert
+           *[other] { $count } andere Werte
+        }
+    }
+# When a source last gave something ($date, YYYY-MM-DD); $how export: the date of the file Weavero reads; own: the user's
+# own values.
+weavero-people-ds-read =
+    { $how ->
+        [own] Behalten am { $date }
+        [export] Export vom { $date }
+       *[read] Gelesen am { $date }
+    }
+# No source at all yet; then the outside sources that gave nothing ($sources: their names, a list).
+weavero-people-ds-nothing = Noch keine Quelle hat etwas geliefert.
+weavero-people-ds-empty = Am { $date } gefragt, nichts gefunden: { $sources }
+weavero-people-ds-silent = Noch nicht gefragt: { $sources }
+# The totals, each after its number: $kind values (all), confirmed, suggested, chosen (kept or typed by the user),
+# items (from the user's items alone), aside (another value was kept), rejected; works, then those with a DOI, with an
+# abstract, in the user's libraries.
+weavero-people-ds-total =
+    { $kind ->
+        [confirmed] { $count ->
+            [one] bestätigt
+           *[other] bestätigt
+        }
+        [suggested] { $count ->
+            [one] vorgeschlagen
+           *[other] vorgeschlagen
+        }
+        [chosen] { $count ->
+            [one] von Ihnen gewählt
+           *[other] von Ihnen gewählt
+        }
+        [items] { $count ->
+            [one] nur aus Ihren Einträgen
+           *[other] nur aus Ihren Einträgen
+        }
+        [aside] { $count ->
+            [one] zugunsten eines anderen Werts zurückgestellt
+           *[other] zugunsten eines anderen Werts zurückgestellt
+        }
+        [rejected] { $count ->
+            [one] verworfen
+           *[other] verworfen
+        }
+        [works] { $count ->
+            [one] Veröffentlichung
+           *[other] Veröffentlichungen
+        }
+        [doi] { $count ->
+            [one] mit DOI
+           *[other] mit DOI
+        }
+        [abs] { $count ->
+            [one] mit Zusammenfassung
+           *[other] mit Zusammenfassung
+        }
+        [inLib] { $count ->
+            [one] in Ihren Bibliotheken
+           *[other] in Ihren Bibliotheken
+        }
+       *[values] { $count ->
+            [one] Wert insgesamt
+           *[other] Werte insgesamt
+        }
+    }
+weavero-people-ds-once = Ein Wert, den mehrere Quellen liefern, zählt hier einmal.
+weavero-people-ds-complete = Es fehlt nichts.
+# What is missing ($gap), one line each. $count: publications; $date: the last lookup.
+weavero-people-ds-gap =
+    { $gap ->
+        [never] Noch nie online nachgeschlagen
+        [old] Zuletzt am { $date } nachgeschlagen, vor mehr als sechs Monaten
+        [openalex] Kein OpenAlex-Profil, daher keine Veröffentlichungsliste
+        [orcid] Keine ORCID iD
+        [idref] Keine IdRef-Kennung
+        [wikidata] Kein Wikidata-Objekt
+        [job] Keine Stelle oder Einrichtung
+        [phd] Keine Promotion
+        [birth] Kein Geburtsjahr
+        [advisor] Keine Betreuungsperson
+        [works] Keine Veröffentlichungen aus OpenAlex gelesen
+        [scholar] Kein Google-Scholar-Profil
+        [scholarCheck] Google-Scholar-Profil nicht bestätigt
+        [scholarFigures] Kennzahlen von Google Scholar nicht gelesen
+        [s2Figures] Kennzahlen von Semantic Scholar nicht gelesen
+        [worksLack] Veröffentlichungen nicht für jedes OpenAlex-Profil gelesen
+        [worksOpen] OpenAlex kann ältere Veröffentlichungen haben, die nicht aufgeführt sind
+        [abstracts] { $count ->
+            [one] { $count } Veröffentlichung ohne Zusammenfassung
+           *[other] { $count } Veröffentlichungen ohne Zusammenfassung
+        }
+       *[worksMore] { $count ->
+            [one] { $count } ältere Veröffentlichung in OpenAlex ist nicht aufgeführt
+           *[other] { $count } ältere Veröffentlichungen in OpenAlex sind nicht aufgeführt
+        }
+    }
+# Under a missing piece: the sources that could give it ($sources). $act add: the last lookup, a recent one, gave nothing.
+weavero-people-ds-gap-from =
+    { $act ->
+        [add] Beim letzten Nachschlagen nichts von: { $sources }
+       *[other] Könnte kommen von: { $sources }
+    }
+weavero-people-ds-gap-aft = { $source }: { $value }
+# Under a missing piece nothing in Weavero can fill.
+weavero-people-ds-gap-none =
+    { $gap ->
+        [abstracts] { $some ->
+            [none] OpenAlex liefert keine, und ohne DOI lässt sich Semantic Scholar nicht fragen.
+            [all] Keine Quelle hat eine: weder OpenAlex noch { $sources }.
+           *[some] Für { $count } davon hat keine Quelle eine: weder OpenAlex noch { $sources }. Nach den übrigen lässt sich nicht fragen.
+        }
+       *[worksMore] Weavero liest höchstens { NUMBER(5000) }.
+    }
+# The one button beside a missing piece ($act); first: a lookup when there was none before.
+weavero-people-ds-act =
+    { $act ->
+        [first] Online nachschlagen
+        [add] Hinzufügen…
+        [scholar] Google-Scholar-Profil hinzufügen…
+        [scholarRead] Google Scholar lesen
+        [s2] Semantic Scholar fragen
+        [s2abs] Semantic Scholar fragen
+        [rest] Rest lesen
+       *[lookup] Erneut online nachschlagen
+    }
+weavero-people-ds-complete-all = Fehlendes nachschlagen
+weavero-people-ds-complete-tip = Mit einem Klick jede Quelle fragen, die die Lücken unten füllen kann
+weavero-people-ds-asking =
+    { $wait ->
+        [yes] { $source } ist ausgelastet: neuer Versuch in { $seconds } s…
+        [refused] { $source } hat abgelehnt: noch ein Versuch in { $seconds } s…
+       *[no] { $source ->
+            [none] Wird gefragt…
+           *[other] { $source } wird gefragt…
+        }
+    }
+weavero-people-ds-asking-talks = { $source } wird gefragt: Vortrag { $count } von { $of }…
+weavero-people-ds-gave-head = Was jede Quelle am { $date } ergab:
+weavero-people-ds-gave =
+    { $what ->
+        [values] { $count ->
+            [one] { $count } neuer Wert
+           *[other] { $count } neue Werte
+        }
+        [works] { $count ->
+            [one] { $count } neue Veröffentlichung
+           *[other] { $count } neue Veröffentlichungen
+        }
+        [same] nichts Neues
+        [noid] nicht gefragt: keine Kennung dafür
+        [picks] { $count ->
+            [one] { $count } Profil dieses Namens, oben: Ist es das richtige?
+           *[other] { $count } Profile dieses Namens, oben zur Auswahl
+        }
+        [busy] ausgelastet, in einer Minute erneut versuchen
+        [busyAt] ausgelastet, nach { $time } erneut versuchen
+        [busyNoKey] keine Antwort: lehnt die meisten Anfragen ohne Schlüssel ab.
+        [badkey] Schlüssel abgelehnt: Prüfen Sie, ob Sie ihn vollständig kopiert haben
+        [failed] nicht erreichbar
+        [figures] Zitationskennzahlen gelesen
+        [norecord] kein Eintrag, der eindeutig zu dieser Person gehört
+        [abstracts] { $count ->
+            [one] { $count } Zusammenfassung von { $of } angefragten
+           *[other] { $count } Zusammenfassungen von { $of } angefragten
+        }
+        [noabstracts] keine Zusammenfassung von { $of } angefragten
+        [checked] { $count } der { $of } Veröffentlichungen im Profil stammen von dieser Person
+        [profile] ein Profil zum Bestätigen, unten
+        [refused] Seite verweigert: Öffnen Sie das Profil im Browser
+        [reststopped] vorzeitig angehalten; das bereits Gelesene bleibt erhalten
+        [stopped] { $count ->
+            [one] angehalten: { $count } Seite nicht gelesen
+           *[other] angehalten: { $count } Seiten nicht gelesen
+        }
+        [talksrefused] { $count ->
+            [one] die Website hat abgelehnt: { $count } Seite nicht gelesen, später erneut versuchen
+           *[other] die Website hat abgelehnt: { $count } Seiten nicht gelesen, später erneut versuchen
+        }
+       *[none] nichts gefunden
+    }
+weavero-people-ds-cand = Angegeben von: { $sources }.
+weavero-people-ds-gap-abs =
+    { $count ->
+        [one] Semantic Scholar hat sie vielleicht: { $count } hat eine DOI zum Nachfragen.
+       *[other] Semantic Scholar hat vielleicht einige: { $count } haben eine DOI zum Nachfragen.
+    }
+weavero-people-ds-gap-talks =
+    { $count ->
+        [one] { $count } ist ein Vortrag mit einer Seite auf den APS-Tagungswebsites, die sie vielleicht hat: „Fehlendes nachschlagen“ liest sie.
+       *[other] { $count } sind Vorträge mit einer Seite auf den APS-Tagungswebsites, die sie vielleicht hat: „Fehlendes nachschlagen“ liest sie nacheinander.
+    }
+weavero-people-ds-gap-epmc =
+    { $count ->
+        [1] Europe PMC führt { $count } davon und hat ihn vielleicht: „Fehlendes nachschlagen“ fragt danach.
+       *[other] Europe PMC führt { $count } davon und hat vielleicht einige: „Fehlendes nachschlagen“ fragt danach.
+    }
+weavero-people-ds-busy = Wird gefragt…
+weavero-people-ds-private = Das Öffnen dieser Seite fragt nichts online ab. Was jede Quelle wann erhält, steht unten.
+# The Sources: one card per source ($source). What it is; "other": a source with no words of its own yet.
+weavero-people-ds-about =
+    { $source ->
+        [openalex] Ein offener Index von Forschenden, Veröffentlichungen und Einrichtungen.
+        [orcid] Das Register, in dem Forschende ihren eigenen Eintrag führen.
+        [thesesfr] Der französische Katalog der Doktorarbeiten.
+        [idref] Die Kennungen von Personen in französischen Bibliothekskatalogen.
+        [hal] Das französische offene Archiv wissenschaftlicher Artikel.
+        [epmc] Ein offenes Verzeichnis von Arbeiten der Lebenswissenschaften, darunter die von PubMed, mit ihren Preprints.
+        [zbmath] Ein offener Index von Veröffentlichungen der Mathematik und ihrer Anwendungen, einschließlich der Mechanik.
+        [inspire] Die Datenbank der Hochenergiephysik für Artikel und Personen.
+        [anr] Die offenen Daten der französischen Forschungsagentur (ANR) zu den von ihr geförderten Projekten.
+        [wikidata] Eine offene Wissensdatenbank, die alle bearbeiten können.
+        [academictree] Der Academic Family Tree: wer wen ausgebildet hat.
+        [s2] Eine Suchmaschine für wissenschaftliche Artikel.
+        [aps] Die Seiten der Vorträge auf den Tagungen der American Physical Society, auf zwei Websites: meetings.aps.org und meetings-archive.aps.org.
+        [scholar] Googles Suchmaschine für wissenschaftliche Artikel.
+        [crossref] Das Register der DOIs von Veröffentlichungen. Für Referenzen, nie für eine Person.
+        [radar] Die Autoren, denen Sie folgen, in einer Datei auf diesem Computer.
+        [items] Die Einträge Ihrer Bibliotheken.
+        [me] Was Sie eingegeben oder behalten haben.
+       *[other] Eine Quelle für Daten über Forschende.
+    }
+# The labels of a card's lines.
+weavero-people-ds-field =
+    { $field ->
+        [takes] Liefert
+        [when] Gefragt
+        [sent] Gesendet
+        [trust] Sicherheit
+        [limits] Grenzen
+        [also] Auch genutzt für
+       *[licence] Lizenz
+    }
+# What Weavero takes from the source.
+weavero-people-ds-takes =
+    { $source ->
+        [openalex] Kennungen, Namensformen; die Veröffentlichungen mit Zusammenfassungen und Zitationszahlen; h-Index, i10-Index und Zitationen; die Förderungen, die OpenAlex der Person zuordnet, und die in ihren Artikeln genannten.
+        [orcid] Aktuelle Stellen, Einrichtungen und Länder, die Promotion (Einrichtung, Land, Jahr), Webseiten, Namensformen, die aufgeführten Förderungen.
+        [thesesfr] Aus der eigenen Doktorarbeit: Einrichtung, Jahr, Titel und Betreuende. Außerdem die Studierenden, deren Arbeiten die Person betreut hat.
+        [idref] Geburtsjahr, die neueste von den Bibliotheken datierte Stelle, die IdRef-Kennung sowie die damit verknüpfte ORCID iD, das Wikidata-Objekt und die Profile (Scopus, HAL, zbMATH Open).
+        [hal] Die HAL-Kennung (IdHAL) und die dort angegebene IdRef-Kennung.
+        [epmc] Die Veröffentlichungen mit ihrer ORCID iD: die, die OpenAlex nicht führt, PubMed-Nummern, die Preprints einer aufgeführten Arbeit und die Abstracts, die keine andere Quelle hat.
+        [zbmath] Die zbMATH-Kennung, die Hauptgebiete der Arbeiten, den Namen in seinen eigenen Schriftzeichen, die Homepage sowie die Kennungen bei ORCID, IdRef, Wikidata, Google Scholar und DBLP.
+        [inspire] Die INSPIRE-Kennung, die Stellen mit ihren Jahren, die Promotion und ihre Betreuung, den Namen in seinen eigenen Schriftzeichen, die Homepage sowie die Kennungen bei ORCID, Wikidata und Google Scholar.
+        [anr] Die Fördermittel: die Projekte, in denen die Person einen der Partner leitet, mit Titel, Nummer und Anfangsjahr.
+        [wikidata] Geburtsjahr, Betreuende und Promovierende, Namensformen, ORCID-, IdRef- und OpenAlex-Kennungen sowie Profile auf anderen Websites (Google Scholar, Scopus, HAL …).
+        [academictree] Mentoren und Studierende, die Art der Verbindung und das Jahr ihres Endes, für den Stammbaum.
+        [s2] h-Index, Zitationen und Zahl der Artikel; die Zusammenfassungen, die OpenAlex nicht hat.
+        [aps] Die Zusammenfassung eines Vortrags, die keine andere Quelle hat.
+        [scholar] h-Index, i10-Index und Zitationen; Stelle, Einrichtung, Homepage und Forschungsthemen, die das Profil angibt. Nie die Domain der E-Mail-Adresse.
+        [crossref] Die Referenzen einer Arbeit ohne lesbares PDF und die DOI einer Referenz.
+        [radar] Namen und OpenAlex-Kennungen.
+        [items] Wie Ihre Einträge den Namen schreiben, und Veröffentlichungen, die OpenAlex nicht hat.
+       *[me] Jeden Wert: Er steht vor allen Quellen.
+    }
+# When Weavero asks it. The button names are Weavero's own.
+weavero-people-ds-when =
+    { $source ->
+        [s2] Nur, wenn Sie auf „Semantic Scholar fragen“ oder „Fehlendes nachschlagen“ klicken.
+        [aps] Nur, wenn Sie auf „Fehlendes nachschlagen“ klicken.
+        [scholar] Wenn Sie das Profil angeben oder eine von Ihnen angeklickte Suche es über ORCID oder Wikidata findet: einmal, um zu prüfen, ob es dieser Person gehört. Danach nur, wenn Sie auf „Google Scholar lesen“ oder „Fehlendes nachschlagen“ klicken.
+        [crossref] In „Referenzen“, wenn Sie bei einer Referenz ohne DOI oder Link auf „Im Browser öffnen“ oder „Hinzufügen“ klicken, oder auf „Referenzen von Crossref abrufen“.
+        [zbmath] Wenn Sie eine Person hinzufügen oder auf „Erneut online nachschlagen“ oder „Fehlendes nachschlagen“ klicken. Nicht, wenn Sie die Liste aus den Autoren aufbauen, denen Sie folgen.
+        [inspire] Wenn Sie eine Person hinzufügen oder auf „Erneut online nachschlagen“ oder „Fehlendes nachschlagen“ klicken. Nicht, wenn Sie die Liste aus den Autoren aufbauen, denen Sie folgen.
+        [anr] Wenn Sie eine Person hinzufügen oder auf „Erneut online nachschlagen“ oder „Fehlendes nachschlagen“ klicken. Nicht, wenn Sie die Liste aus den Autoren aufbauen, denen Sie folgen.
+        [epmc] Die Liste: wenn Sie eine Person hinzufügen oder auf „Erneut online nachschlagen“ oder „Fehlendes nachschlagen“ klicken. Die Abstracts: nur wenn Sie auf „Fehlendes nachschlagen“ klicken. Nicht, wenn Sie die Liste aus den Autoren aufbauen, denen Sie folgen.
+        [academictree] Nie online: Weavero liest eine Datei auf diesem Computer.
+        [radar] Wenn Sie die Liste aus den Autoren aufbauen, denen Sie folgen.
+        [items] Bei jedem Nachschlagen und wenn eine Veröffentlichungsliste gezeigt wird. Nie online.
+        [me] Nie.
+       *[other] Wenn Sie eine Person hinzufügen, auf „Erneut online nachschlagen“ oder „Fehlendes nachschlagen“ klicken oder die Liste aus den Autoren aufbauen, denen Sie folgen.
+    }
+# What is sent to it.
+weavero-people-ds-sent =
+    { $source ->
+        [openalex] Die OpenAlex-Kennung oder ORCID iD; sonst die DOI des Artikels, aus dem die Person hinzugefügt wurde, sonst der Name. Auch Ihr eigener OpenAlex-Schlüssel, falls Sie einen angegeben haben.
+        [orcid] Die ORCID iD.
+        [thesesfr] Die IdRef-Kennung; sonst der Name.
+        [idref] Die IdRef-Kennung oder die ORCID iD.
+        [hal] Die ORCID iD.
+        [epmc] Ihre ORCID iD; für die Abstracts die dortigen Nummern dieser Veröffentlichungen, 25 auf einmal.
+        [zbmath] Die ORCID iD, oder die zbMATH-Kennung, sobald Sie sie behalten haben.
+        [inspire] Die ORCID iD, oder die INSPIRE-Kennung, sobald Sie sie behalten haben. Die Anfrage nennt, was sie möchte: Eine E-Mail-Adresse wird nicht erfragt.
+        [anr] Die ORCID iD und der Name, dann die Nummern der gefundenen Projekte, an data.gouv.fr, die Website des französischen Staates für offene Daten, auf der die ANR sie veröffentlicht.
+        [wikidata] Das Wikidata-Objekt oder die ORCID iD. Antwortet Wikidata nicht, geht dieselbe Frage an seinen Spiegel, qlever.dev. Die Anfrage nennt Weavero und seine Version, wie Wikidata es von jedem Programm verlangt.
+        [s2] Die DOIs von bis zu 100 Veröffentlichungen und von denen ohne Zusammenfassung, dann die dort gefundene Autorenkennung. Auch Ihr eigener Semantic-Scholar-Schlüssel, falls Sie einen angegeben haben.
+        [aps] Die Adresse jedes Vortrags, wie OpenAlex sie angibt, eine nach der anderen.
+        [scholar] Die Adresse dieses Profils. Nur die erste Seite wird gelesen.
+        [crossref] Der Text der Referenz, bis zu 500 Zeichen. Für die Referenzen einer Arbeit: ihre DOI, dann bis zu 200 DOIs dieser Referenzen.
+       *[other] Nichts.
+    }
+# How sure its values are: Weavero's Confirmed and Suggested.
+weavero-people-ds-trust =
+    { $how ->
+        [confirmed] Bestätigt: Der Eintrag gehört der Person laut Kennung, seine Werte werden unverändert übernommen.
+        [idref] Bestätigt, da der Eintrag der Person laut Kennung gehört: die Kennungen. Vorgeschlagen, bis Sie sie behalten oder verwerfen: Geburtsjahr und Stelle.
+        [chosen] Ihr Wert: Kein Nachschlagen ändert ihn.
+        [figures] Neben den Kennzahlen von OpenAlex gezeigt, nie damit vermischt. Eine Zusammenfassung wird mit dem Namen ihrer Quelle gezeigt und nie zu Ihren Einträgen hinzugefügt.
+        [talk] Die Seite gehört zu diesem Vortrag. Die Zusammenfassung wird mit ihrer Quelle gezeigt und nie zu Ihren Einträgen hinzugefügt.
+        [works] Neben den Veröffentlichungen von OpenAlex, deren Titel, Jahr und Zeitschrift bleiben. Eine Veröffentlichung, die OpenAlex nicht führt, ist mit „Nicht in OpenAlex“ markiert. Ein Abstract wird mit dem Namen seiner Quelle gezeigt und nie Ihren Einträgen hinzugefügt.
+        [tree] Im Stammbaum gezeigt, nicht zu den Werten hinzugefügt. Eine Person wird an der ORCID iD, an gemeinsamen Artikeln mit Ihren Einträgen oder an einem vollen Namen erkannt, den dort nur eine Person trägt.
+        [match] Nur verwendet, wenn Punktzahl, Erstautor und Jahr übereinstimmen.
+       *[suggested] Vorgeschlagen: gezeigt, bis Sie ihn behalten oder verwerfen.
+    }
+# Its limits.
+weavero-people-ds-limits =
+    { $source ->
+        [openalex] Eine Person kann mehrere Profile haben, und ein Profil kann fremde Artikel enthalten. Weavero liest Angaben und Förderungen von bis zu 3 Profilen und bis zu 5.000 Veröffentlichungen aus allen, oder die neuesten 600 der ersten 3, wenn ein Klick viele Personen nachschlägt. OpenAlex hat ein Tageslimit.
+        [orcid] Nur, was die Person öffentlich gemacht hat. Es gibt kein Feld für die Betreuung der Promotion.
+        [thesesfr] Nur in Frankreich verteidigte Arbeiten. Ohne IdRef-Kennung oder ORCID iD nicht gefragt.
+        [idref] Höchstens eine Anfrage alle 5 Sekunden, wie es verlangt. Beim Aufbau der Liste wird nur die Kennung abgefragt.
+        [hal] Ohne ORCID iD nicht gefragt. Nur Autoreneinträge mit genau dieser ORCID iD zählen.
+        [epmc] Ohne ORCID iD nicht gefragt. Nur Veröffentlichungen mit genau dieser iD zählen, zuerst 1.000, höchstens 5.000 (Rest lesen). Ein Preprint wird einer aufgeführten Arbeit nur zugeordnet, wenn der Titel gleich ist, ein Autor gemeinsam ist und die Jahre passen. Ein Klick fragt höchstens 200 Abstracts ab.
+        [zbmath] Ohne ORCID iD oder eine von Ihnen behaltene zbMATH-Kennung nicht gefragt. Nur der Autoreneintrag mit genau dieser Kennung zählt. Ein Hauptgebiet umfasst mindestens ein Zehntel der dort verzeichneten Arbeiten.
+        [inspire] Ohne ORCID iD oder eine von Ihnen behaltene INSPIRE-Kennung nicht gefragt. Nur der Autoreneintrag mit genau dieser Kennung zählt. Seine Kurznamen von Einrichtungen werden nur verwendet, wenn keine andere Quelle eine nennt, seine Stellen nur bei Personen, die auf ORCID keine angeben.
+        [anr] Enthalten ist nur, wer den Teil eines Partners leitet, nicht die Teams. Fördermittel mit der ORCID iD der Person werden vorgeschlagen. Solche, die nur ihren Namen tragen, stehen getrennt, und nur, wenn noch etwas auf sie hinweist: das Labor einer anderen ihrer Förderungen, eine ihrer Einrichtungen, ein Artikel von ihr, der sie nennt, oder eine Person, mit der sie veröffentlicht hat und die einen anderen Teil leitet. Die Fördermittel von France 2030 werden nicht gelesen: Diese Datei enthält keine ORCID iDs. Die ANR aktualisiert ihre Daten jeden Monat; die Projekte von 2005–2009 ändern sich nicht mehr.
+        [wikidata] Ohne Wikidata-Objekt oder ORCID iD nicht gefragt. Von einem Geburtsdatum wird nur das Jahr übernommen.
+        [academictree] Nur die Personen in der Datei, Stand des Tages ihrer Erstellung.
+        [s2] Die Person wird über gemeinsame Veröffentlichungen bestimmt, nicht nach Namen gesucht. Viele Verlage geben keine Zusammenfassung weiter. Ohne eigenen Schlüssel werden die meisten Anfragen abgelehnt: „Fehlendes nachschlagen“ fragt dann hier zuletzt und nur kurz.
+        [aps] Nur die Vorträge, deren eigener Link in OpenAlex auf eine dieser beiden Websites führt. Eine Zusammenfassung wird nur behalten, wenn der Titel der Seite der des Vortrags ist. Weavero wartet zwischen zwei Seiten und hört auf, wenn die Website ablehnt.
+        [scholar] Es kann ablehnen und einen Nachweis verlangen, dass Sie kein Roboter sind. Weavero sucht dort nie nach einer Person.
+        [crossref] Eine unsichere Antwort wird nicht verwendet.
+       *[other] Nicht bekannt.
+    }
+# Where else Weavero uses it.
+weavero-people-ds-also =
+    { $source ->
+        [scholar] Referenzen: Hat Crossref keine sichere Antwort, öffnet „Im Browser öffnen“ eine Google-Scholar-Suche in Ihrem Browser. Weavero liest sie nicht.
+       *[openalex] Zitierende Arbeiten: Sobald dieser Abschnitt geöffnet und sichtbar ist, wird die DOI des Eintrags gesendet, um die zitierenden Arbeiten aufzuführen, die Sie nicht haben.
+    }
+# The licence of its data, or what its terms ask for.
+weavero-people-ds-licence =
+    { $source ->
+        [orcid] ORCID möchte als Quelle genannt werden, mit einem Link.
+        [s2] Die Bedingungen verlangen, Semantic Scholar zu nennen.
+        [epmc] Die Abstracts und Texte bleiben unter dem Urheberrecht ihrer Verlage oder Autoren.
+        [inspire] CC0 (gemeinfrei) für die meisten Daten. Die Bedingungen verbieten das Herunterladen von E-Mail-Adressen; Weavero fragt keine ab.
+        [openalex] CC0 (gemeinfrei).
+       *[wikidata] CC0 (gemeinfrei).
+    }
+# The link to the source's own terms, after its licence ("FIZ Karlsruhe, CC BY-SA 4.0").
+weavero-people-ds-terms = Nutzungsbedingungen
+# The Academic Family Tree's licence line when its file is not on this computer.
+weavero-people-ds-noaft = Die Datei ist nicht auf diesem Computer.
+weavero-people-lt-mentors = Betreuende
+weavero-people-lt-trainees = Betreute
+weavero-people-lt-window-title = Akademischer Stammbaum – { $name }
+# The pane at the tree's left (people-lt-pane.ts, ltpane140; MJT 2026-12-22): its button's tooltip, its splitter's name for a
+# screen reader, how many of the trainees listed are in Researchers. The page's Facts: the trainees not among the latest.
+weavero-people-lt-pane-toggle =
+    { $state ->
+        [open] Betreuende und Betreute ausblenden
+       *[closed] Betreuende und Betreute einblenden
+    }
+weavero-people-lt-pane-split = Breite der Liste der Betreuenden und Betreuten ändern
+weavero-people-lt-in-list = { $count } in Forschende
+weavero-people-lt-earlier = +{ $count } frühere
+weavero-people-pubs-window-open = In neues Fenster verschieben
+weavero-people-pubs-window-menu =
+    .label = In neues Fenster verschieben
+weavero-people-pubs-window-title = { $name } – Veröffentlichungen
+weavero-people-pubs-window-none = Öffnen Sie im Tab „Forschende“ die Seite einer Person: Die Veröffentlichungen dieser Person erscheinen hier.
+weavero-people-pubs-away = Die Veröffentlichungen sind in einem eigenen Fenster.
+weavero-people-pubs-show = Fenster zeigen
+weavero-people-pubs-show-tip = Das Fenster der Veröffentlichungen nach vorne holen
+weavero-people-pubs-back = Zurückholen
+weavero-people-pubs-back-tip = Das Fenster schließen und die Veröffentlichungen wieder hier zeigen
+weavero-people-lt-chip-tree-tip = Diese Person im Stammbaum zeigen
+# The tabs of the page’s bottom pane (people-ptabs.ts, treetab140; MJT 2026-12-22): the switch’s name for a screen
+# reader; the family tree’s own line, tooltips of Show Window and Bring Back; the tooltip of a "+N" that only counts.
+weavero-people-ptabs-label = Veröffentlichungen, Stammbaum und Förderungen
+weavero-people-utabs-label = Übersicht und Notizen
+weavero-people-lt-away = Der Stammbaum ist in einem eigenen Fenster.
+weavero-people-lt-show-tip = Das Fenster des Stammbaums nach vorne holen
+weavero-people-lt-back-tip = Das Fenster schließen und den Stammbaum wieder hier zeigen
+weavero-people-note-window-title = Notizen - { $name }
+weavero-people-note-away = Die Notiz ist in einem eigenen Fenster.
+weavero-people-note-show-tip = Das Fenster der Notiz nach vorne holen
+weavero-people-note-back-tip = Das Fenster schließen und die Notiz wieder hier zeigen
+weavero-people-lt-more-tree-tip = Den Stammbaum zeigen
 # Researchers: the strip above the items list (peoplenet, 2026-11-25).
 weavero-people-strip-label = Forschende, die Ihre Suche nennt
 weavero-people-strip-counts =
@@ -4617,6 +6095,10 @@ weavero-citing-seen = { $seen ->
     }
 weavero-citing-mark-all =
     .label = Alle als gesehen markieren
+weavero-citing-held = { $why ->
+        [newer] Was Sie hier als gesehen markiert haben, wurde von einem neueren Weavero gespeichert, daher kann nichts markiert werden: Aktualisieren Sie Weavero.
+       *[unreadable] Was Sie hier als gesehen markiert haben, konnte nicht von der Festplatte gelesen werden, daher kann vorerst nichts markiert werden.
+    }
 weavero-citing-self = Selbstzitat
 weavero-citing-cites = zitiert: { $titles }
 weavero-citing-you = Sie · { $name }
@@ -4635,22 +6117,54 @@ weavero-lt-menu-bookmarks-toolbar =
     .label = Lesezeichen-Symbolleiste
 weavero-lt-menu-researchers-button =
     .label = Schaltfläche „Forschende“
-weavero-bm-popup-bookmarks-toolbar = Lesezeichen-Symbolleiste
 weavero-pref-bm-toolbar-shown =
     .label = Lesezeichen-Symbolleiste oben im Sammlungsbereich
-weavero-pref-bm-toolbar-shown-desc = Im Layout „Schaltfläche und Bereich“: eine Zeile mit Ihren angehefteten Lesezeichen und den Sprüngen zu Meine Bibliothek, Gruppenbibliotheken und Feeds, in jedem Fenster. Ausgeschaltet sieht der Bereich aus wie in v1.2.5. Das Kontextmenü der Zeile blendet sie ebenfalls aus, und das Menü der Lesezeichen-Schaltfläche zeigt sie wieder an.
+weavero-pref-bm-toolbar-shown-desc = „Schaltfläche und Bereich“: Angeheftetes und Bibliotheken.
+
+## Typed relations (relations.ts): the Related section's group headings, the row menu, Add Relation
+weavero-tr-part-of = Teil von
+weavero-tr-contains = Enthält
+weavero-tr-related = Verwandt
+weavero-tr-pages = S. { $pages }
+weavero-tr-inferred = abgeleitet
+weavero-tr-inferred-tip = { $by ->
+        [isbn] Aus der gemeinsamen ISBN abgeleitet; Rechtsklick zum Bestätigen oder Ablehnen.
+       *[title] Aus dem Buchtitel abgeleitet; Rechtsklick zum Bestätigen oder Ablehnen.
+    }
+weavero-tr-menu-confirm =
+    .label = Typ bestätigen
+weavero-tr-menu-reject =
+    .label = Typ ablehnen
+weavero-tr-menu-set-type =
+    .label = Typ festlegen
+weavero-tr-menu-remove-type =
+    .label = Typ entfernen
+weavero-tr-menu-type-part-of =
+    .label = Teil von
+weavero-tr-menu-type-contains =
+    .label = Enthält
+weavero-tr-menu-type-related =
+    .label = Verwandt
+weavero-tr-menu-add-relation =
+    .label = Beziehung hinzufügen
+weavero-tr-menu-add-part-of =
+    .label = Teil von…
+weavero-tr-menu-add-contains =
+    .label = Enthält…
+weavero-tr-read-only-tip = Typen können in dieser Bibliothek nicht geändert werden.
+weavero-tr-store-read-only-tip = Typisierte Beziehungen konnten nicht von der Festplatte gelesen werden; in dieser Sitzung wird nichts geändert.
+weavero-tr-cycle = „{ $part }“ kann nicht Teil von „{ $whole }“ sein, das bereits Teil davon ist.
 
 # ---- Updates: the beta channel (modules/updates.ts, MJT 2026-12-09) ----------
-weavero-pref-nav-updates = Aktualisierungen
 weavero-pref-updates-title = Aktualisierungen
-weavero-pref-updates-desc = Weavero erhält seine Aktualisierungen über Zotero, wie jedes Plugin, nach der Aktualisierungseinstellung, die Zotero dafür hat. Hier können Sie außerdem Beta-Versionen erhalten: die nächste Version, vor allen anderen.
+weavero-pref-updates-desc = Updates kommen über Zotero; hier auch die Betas. <a data-l10n-name="guide-link">Mehr erfahren</a>
 weavero-pref-updates-beta =
     .label = Beta-Versionen erhalten
-weavero-pref-updates-beta-desc = Probieren Sie neue Funktionen als Erste aus, sobald sie fertig sind. Betas können sich ändern oder fehlerhaft sein, und Ihre Rückmeldungen entscheiden, was in die nächste Version kommt.
+weavero-pref-updates-beta-desc = Neue Funktionen zuerst; Betas können sich ändern oder fehlschlagen.
 weavero-pref-updates-check = Jetzt prüfen
 weavero-pref-updates-feedback-title = Rückmeldungen zu einer Beta
 weavero-pref-updates-report = Beta-Problem auf GitHub melden
-weavero-pref-updates-report-desc = Öffnet ein neues GitHub-Issue, das schon angibt, welche Beta Sie verwenden. Sagen Sie uns, was funktioniert, was nicht und was Ihnen fehlt, auch Kleinigkeiten. Sie brauchen ein GitHub-Konto.
+weavero-pref-updates-report-desc = Öffnet ein GitHub-Issue mit Ihrer Beta; braucht ein GitHub-Konto.
 weavero-pref-updates-never = Sie haben Weavero { $version }. Weavero hat noch nicht nach Aktualisierungen gesucht.
 weavero-pref-updates-uptodate = Weavero { $version } ist aktuell. Zuletzt geprüft: { $date }.
 weavero-pref-updates-checking = Suche nach Aktualisierungen…
@@ -4658,6 +6172,7 @@ weavero-pref-updates-latest-beta = Sie haben die neueste Beta, { $version }. Wea
 weavero-pref-updates-beta-available = Beta { $version } ist verfügbar. Zotero ist so eingestellt, dass Weavero nicht selbst aktualisiert wird, also wartet sie auf Sie.
 weavero-pref-updates-release-available = Weavero { $version } ist verfügbar. Zotero ist so eingestellt, dass Weavero nicht selbst aktualisiert wird, also wartet die Version auf Sie.
 weavero-pref-updates-installing = Weavero { $version } wird installiert…
+weavero-pref-updates-install-failed = Weavero { $version } konnte nicht installiert werden. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.
 weavero-pref-updates-off-on-beta = Betas sind aus. Sie behalten { $version }, bis eine neuere Version erscheint, und erhalten danach nur noch stabile Versionen; Weavero geht nie auf eine ältere Version zurück.
 weavero-pref-updates-failed = Aktualisierungen konnten nicht geprüft werden (keine Verbindung zu GitHub). Weavero versucht es in einer Stunde erneut.
 weavero-pref-updates-test-build = Dies ist eine Testversion, { $version }: Weavero ersetzt sie nie selbst, und Betas sind aus, solange sie installiert ist.
@@ -4672,7 +6187,7 @@ weavero-updates-ask-body = Weavero installiert jede neue Beta innerhalb einer St
 
     Ihre Rückmeldungen sind sehr nützlich: Sie entscheiden, was in die Version kommt. Sagen Sie uns, was funktioniert und was nicht, in einem GitHub-Issue, das angibt, dass Sie eine Beta verwenden: „Beta-Problem auf GitHub melden“ unter Einstellungen → Weavero → Aktualisierungen öffnet eines mit Ihrer Version schon eingetragen.
 
-    Zum Beenden deaktivieren Sie „Beta-Versionen erhalten“: Sie behalten die Beta bis zur nächsten Version und erhalten danach nur noch stabile Versionen.
+    Zum Beenden deaktivieren Sie „Beta-Versionen erhalten“: Sie behalten die Beta bis zur nächsten Version und erhalten danach nur noch stabile Versionen. Um zu einer älteren Version zurückzukehren, deaktivieren Sie zuerst diese Option, schalten Sie unter Werkzeuge → Plugins die automatischen Updates für Weavero aus und installieren Sie dann die ältere Version: Sonst installiert sich die Beta von selbst wieder.
 weavero-updates-ask-ok = Betas erhalten
 weavero-updates-updated-title = Weavero auf { $version } aktualisiert
 weavero-updates-updated-beta = Eine neue Beta ist installiert. Sagen Sie uns, was funktioniert und was nicht: Ihre Rückmeldungen entscheiden, was in die Version kommt.
@@ -4687,3 +6202,143 @@ weavero-updates-beta-available-title = Beta { $version } ist verfügbar
 weavero-updates-release-out-title = Weavero { $version } ist erschienen
 weavero-updates-test-build = Sie verwenden eine Testversion, { $version }. Weavero ersetzt eine Testversion nie selbst.
 weavero-updates-offer-manual = Zotero ist so eingestellt, dass Weavero nicht selbst aktualisiert wird, also wartet die Aktualisierung auf Sie.
+
+## G5 Settings (2026-12-09): the five groups, their sub-headings, the ten new feature
+## switches, the info button and its first popup (Default Attachment).
+weavero-pref-intro-g5 = Das Kästchen schaltet die Gruppe ein oder aus, der Pfeil zeigt ihre Funktionen.
+weavero-pref-g5-reading =
+    .label = Lesen
+weavero-pref-g5-reading-desc = Der Reader, seine Gliederung und Anmerkungen; Notizen.
+weavero-pref-g5-linksfiles =
+    .label = Links und Dateien
+weavero-pref-g5-linksfiles-desc = Klickbare Links, Verwandtes, Eintragslinks, Dateien und Anhänge.
+weavero-pref-g5-literature =
+    .label = Literatur
+weavero-pref-g5-literature-desc = Referenzen und Zitationen; Feeds und Forschende.
+weavero-pref-g5-library =
+    .label = Bibliothek
+weavero-pref-g5-library-desc = Eintragsliste, Dubletten, Sammlungs- und Eintragsbereich, Lesezeichen.
+weavero-pref-g5-tabswin =
+    .label = Tabs und Fenster
+weavero-pref-g5-tabswin-desc = Angeheftete Tabs, Gruppen, geteilte Ansicht, Sitzungen, Fenster, Titelleisten.
+weavero-pref-g11-notes = Notizen
+weavero-pref-g11-links = Klickbare Links
+weavero-pref-g11-related = Zugehörige Einträge und Eintragslinks
+weavero-pref-g11-files = Dateien und Anhänge
+weavero-pref-g11-bookmarks = Lesezeichen
+weavero-pref-g11-annreader = Anmerkungen im Reader
+weavero-pref-g11-annpane = Anmerkungsbereich
+weavero-pref-g11-outline = Reader-Gliederung
+weavero-pref-g11-readerkeys = Reader-Tasten und Rückgängig
+weavero-pref-g11-linknav = Link-Navigation und Vorschauen
+weavero-pref-g11-copylinks = Links kopieren
+weavero-pref-g11-references = Referenzen
+weavero-pref-g11-citedby = Zitiert von
+weavero-pref-g11-sdtdata = Strukturdaten
+weavero-pref-g11-feeds = Feeds
+weavero-pref-g11-researchers = Forschende
+weavero-pref-g11-peoplenames = Namen der Forschenden
+weavero-pref-g11-sources = Datenquellen
+weavero-pref-g11-itemslist = Eintragsliste
+weavero-pref-g11-filters = Filter
+weavero-pref-g11-columns = Spalten
+weavero-pref-g11-merge = Dubletten zusammenführen
+weavero-pref-g11-panelayout = Bereichslayout
+weavero-pref-g11-colltree = Sammlungsbaum
+weavero-pref-g11-bmlayouts = Lesezeichen-Layouts
+weavero-pref-g11-tabsmenu = Tab-Menü
+weavero-pref-g11-tabbar = Tableiste
+weavero-pref-g11-splitsessions = Geteilte Ansicht und Sitzungen
+weavero-pref-g11-taskbar = Taskleiste
+weavero-pref-g11-wintitles = Fenstertitel
+weavero-pref-g11-mainwin = Mehrere Hauptfenster
+weavero-pref-sw-commentLinks =
+    .label = Klickbare Links und Markdown in Anmerkungskommentaren
+weavero-pref-sw-expandScroll =
+    .label = Beim Ausklappen einer Zeile am Listenende zu ihren untergeordneten Einträgen scrollen
+weavero-pref-sw-hiddenCollections =
+    .label = Sammlungen, gespeicherte Suchen, Gruppen und Feeds pro Fenster ausblenden
+weavero-pref-sw-readerCtrlF =
+    .label = Strg+F in einem Reader-Tab
+weavero-pref-sw-outlineOptions =
+    .label = Seitenzahlen, Textgröße und Tastenkürzel der Gliederung
+weavero-pref-sw-titleLines =
+    .label = Titel auf mehreren Zeilen
+weavero-pref-sw-itemsTreeColumns =
+    .label = Spalten der Eintragsliste: Anmerkungen, Tags, Zugehörig, Rückverweise, Eintragslinks, Externe Links
+weavero-pref-sw-bookmarksLayouts =
+    .label = Lesezeichen-Layouts im Sammlungsbereich
+weavero-pref-sw-windowIdentity =
+    .label = Fenster unterscheiden: Taskleistensymbole und -schaltflächen, Titelzeichen, Fenstername im Titel
+weavero-pref-sw-tabsMenu =
+    .label = Tab-Menü: Gruppierung nach Bibliothek, Filter nach Bibliothek, Trichter, Zahnrad-Schalter
+weavero-pref-info-button = Was dies bewirkt
+weavero-pref-info-defatt = Doppelklick: Ihre Wahl, ein synchronisiertes Tag.
+weavero-pref-info-more = Mehr in der Anleitung →
+weavero-dialog-learn-more = Mehr erfahren
+
+## Add to My Library (add-missing.ts).
+# The entry and the button; $target is a library or collection name.
+weavero-addmiss-entry =
+    .label = Zu „{ $target }“ hinzufügen
+weavero-addmiss-panel = Zu Zotero hinzufügen
+weavero-addmiss-saving-to = Speichern in
+weavero-addmiss-saved-to = Gespeichert in
+weavero-addmiss-already-in = Bereits in
+weavero-addmiss-target-tip =
+    .title = Wählen, wo der Artikel gespeichert wird
+# The button beside the place, the tree of libraries and collections it unfolds, and its filter: the Zotero Connector's words.
+weavero-addmiss-tree-show = Details anzeigen
+weavero-addmiss-tree-hide = Details verbergen
+weavero-addmiss-tree-filter = Sammlungen filtern
+weavero-addmiss-tree = Auswahl der Zielsammlung
+# $kind is DOI, arXiv, ISBN or PMID; $id the identifier.
+weavero-addmiss-looking-up = Suche nach { $kind } { $id }…
+weavero-addmiss-finding = Suche bei Crossref…
+weavero-addmiss-nomatch = Kein Treffer bei Crossref
+weavero-addmiss-crossref-down = Crossref hat nicht geantwortet: nichts hinzugefügt
+weavero-addmiss-batch-nomatch = { $count } bei Crossref nicht gefunden
+weavero-addmiss-notfound = Zotero konnte keinen Eintrag für { $kind } { $id } finden.
+weavero-addmiss-failed = Zotero konnte { $kind } { $id } nicht speichern.
+weavero-addmiss-dup-note = Dieser Artikel ist bereits in dieser Bibliothek: Es wurde nichts hinzugefügt.
+weavero-addmiss-dup-kept = Bereits in dieser Bibliothek, daher nicht verschoben: Die eben gespeicherte Kopie bleibt in „{ $first }“.
+weavero-addmiss-not-moved = Konnte nicht nach „{ $target }“ verschoben werden: Der Artikel bleibt in „{ $place }“.
+weavero-addmiss-tags = Tags
+weavero-addmiss-done = Erledigt
+# The PDF after an Add (addpdf140): Zotero's own Find Full Text words where it has them (zotero.properties
+# findPDF.*; these are the fallbacks), the browser button, and the fold of the browser's copy into the item.
+weavero-addmiss-pdf-looking = Suche nach verfügbaren Dateien…
+weavero-addmiss-pdf-attached = PDF angehängt
+weavero-addmiss-pdf-none = Keine Datei gefunden
+weavero-addmiss-pdf-browser = PDF im Browser holen
+weavero-addmiss-pdf-connector = Speichern Sie es dort mit dem Zotero Connector: Weavero bietet dann an, diese Kopie mit diesem Eintrag zusammenzuführen.
+weavero-addmiss-twice = Dieser Artikel ist jetzt zweimal in Ihrer Bibliothek
+weavero-addmiss-twice-merge = Zusammenführen
+weavero-addmiss-twice-keep = Beide behalten
+weavero-addmiss-twice-no = Nichts wurde zusammengeführt: Die beiden Einträge haben sich inzwischen geändert.
+weavero-addmiss-twice-wait = Noch nichts zusammengeführt: In der Kopie wird noch eine Datei gespeichert. Sie werden erneut gefragt.
+weavero-addmiss-fold = Mit der aus Ihrem Browser gespeicherten Kopie zusammengeführt
+weavero-addmiss-fold-undo = Rückgängig
+weavero-addmiss-fold-undone = Rückgängig gemacht: Die beiden Einträge sind wieder getrennt.
+weavero-addmiss-fold-gone = Diese Zusammenführung kann hier nicht mehr rückgängig gemacht werden.
+weavero-addmiss-entry-many =
+    .label = { $count } zu „{ $target }“ hinzufügen
+weavero-addmiss-batch-saving = { $count ->
+        [one] { $count } wird gespeichert…
+       *[other] { $count } werden gespeichert…
+    }
+weavero-addmiss-batch-added = { $count } hinzugefügt
+weavero-addmiss-batch-already = { $count } bereits in dieser Bibliothek
+weavero-addmiss-batch-failed = { $count } fehlgeschlagen
+weavero-addmiss-batch-skipped = { $count } übersprungen: keine DOI oder arXiv-ID
+
+# The tooltip of a splitter of the Researchers tab (lib/split-handle.ts; MJT 2026-12-20 22:53, "It should be more
+# clear which lines can be moved to resize the panes"). $dbl: reset (a double-click puts the default back), collapse
+# (it collapses the pane), none.
+weavero-split-tip =
+    { $dbl ->
+        [reset] Ziehen zum Ändern der Größe · Doppelklick zum Zurücksetzen
+        [collapse] Ziehen zum Ändern der Größe · Doppelklick zum Einklappen
+        [expand] Ziehen zum Ändern der Größe · Doppelklick zum Ausklappen
+       *[none] Ziehen zum Ändern der Größe
+    }

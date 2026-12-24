@@ -8,7 +8,7 @@
 // ===========================================================================
 
 import { wvLinkVars } from "../lib/links";
-import { wvFilterTileRules } from "../lib/style";
+import { wvFilterTileRules, wvFilterTagRules, wvTabsTagChipRules, wvFilterSearchWrapRules } from "../lib/style";
 export const STYLE_ID = "weavero-styles";
 export const PANEL_ID = "weavero-panel";
 
@@ -219,6 +219,14 @@ export const BOOKMARK_RIBBON_20_BOTTOM = "M4 10H16V19L10 15L4 19ZM5 10H15V16.5L1
 export const WV_AMBER_LIGHT = "#b07400";
 export const WV_AMBER_DARK = "#fbbf24";
 export const WV_AMBER_THEMED = "light-dark(" + WV_AMBER_LIGHT + ", " + WV_AMBER_DARK + ")";
+/** A followed researcher's star, in its four places (people-table.ts). Light theme: Zotero's yellow. Dark: a lighter one
+ *  (MJT 2026-12-22 14:57: "A bit lighter yellow for the stars"), since Zotero's own is at 80 % there, #ce8c06 on the page:
+ *  5.84:1 on the page (#1e1e1e) and 4.82:1 on the left pane (#303030), against 10.78:1 and 8.54:1. The annotations' yellow,
+ *  #ffd400, is hardly lighter but reads as lemon. */
+export const WV_STAR_THEMED = "light-dark(var(--accent-yellow, #faa700), #ffc83d)";
+/** Its outline: darker in the light theme, where the yellow on white is hard to see; the star's own colour in the dark one
+ *  (funicon140, 2026-12-22). */
+export const WV_STAR_LINE_THEMED = "light-dark(" + WV_AMBER_LIGHT + ", currentColor)";
 
 /** Weavero's identity on an icon it puts among Zotero's own icons of the same kind (g5cf.5,
  *  MJT 2026-12-10, forum thread 135141: "I have adopted the orange bottom identity"): the glyph
@@ -476,7 +484,7 @@ export const PLUGIN_CSS = [
     "  fill: currentColor;",
     "}",
     ".wv-rel-row:hover .wv-rel-remove,",
-    ".wv-rel-remove:focus { visibility: visible; }",
+    ".wv-rel-remove:focus { visibility: inherit; }",
     ".wv-rel-remove:hover { background-color: rgba(127, 127, 127, 0.25); }",
     ":root.wv-ui-dark .wv-rel-remove { color: var(--fill-secondary, #bdbdbd); }",
     ".wv-rel-icon {",
@@ -644,6 +652,15 @@ export const PLUGIN_CSS = [
     ".wv-scope-count-icon { width: 14px; height: 14px; -moz-context-properties: fill, fill-opacity; fill: currentColor; }",
     ".wv-scope-own { padding-inline-start: 12px; padding-block-start: 2px; contain: inline-size; }",
     ".wv-scope-own .wv-count-group-head { gap: 4px; padding: 2px 4px; border-radius: 5px; }",
+    // Typed relations (relations.ts): the Related section's group headings drawn
+    // as the "This item" heading above (MJT D6 2026-12-09, "A: like "This item""),
+    // Zotero's rows untouched; a part's pages and the "inferred" mark muted after
+    // the title, as the Backlinks rows' ends (.wv-bl-end-chip). Contained: a long
+    // heading never widens the item pane (src-ts-ui.md).
+    "related-box .body > .wv-tr-head { gap: 4px; padding: 2px 4px; border-radius: 5px; contain: inline-size; }",
+    "related-box .body > .wv-tr-head ~ .wv-tr-head { margin-top: 4px; }",
+    "related-box .body > .row > .box > .wv-tr-end { flex: 0 0 auto; margin-inline-start: 4px; white-space: nowrap; color: var(--fill-secondary, #6b6b6b); font-size: 0.92em; }",
+    "related-box .body > .row > .box > .wv-tr-inferred { font-style: italic; color: var(--fill-tertiary, #8c8c8c); }",
     "collapsible-section[data-wv-scope-wide] > .body { margin-inline-start: 16px; position: relative; }",
     "collapsible-section[data-wv-scope-wide] > .body::before { content: ''; position: absolute; inset-inline-start: 7px; top: -1px; bottom: 0; width: 1px; background: " + WV_GUIDE_COLOR + "; }",
     // The Backlinks and Links popups take the width of their longest line,
@@ -986,6 +1003,13 @@ export const PLUGIN_CSS = [
     "  cursor: default !important;",
     "}",
     "#" + PANEL_ID + " { min-width: 300px; max-width: 520px; }",
+    // Zotero's own scrollers' colours (scss/elements/_itemDetails.scss) in every popup of Weavero's, and in Zotero's
+    // list of tabs, which scrolls by Weavero's rule: without them their bars are white in the dark (seen on the
+    // funnel's pictures, 2026-12-22). Inherited, so the popup's root is enough. The Researchers page has its own line
+    // (people.ts .wv-pp-root); its funnels sit outside it.
+    ":is(panel, menupopup):is([id^='wv-'], [class*='wv-']), [id^='wv-'][id$='-popup'], #" + PANEL_ID + ", #zotero-tabs-menu-panel {",
+    "  scrollbar-color: var(--color-scrollbar) var(--color-scrollbar-background);",
+    "}",
     ".wv-popup-container {",
     "  font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;",
     "  font-size: 13px; padding: 12px; line-height: 1.6;",
@@ -1271,14 +1295,17 @@ export const PLUGIN_CSS = [
     "  font-size: 13px;",
     "}",
     ".wv-filter-color-row:hover { background: rgba(127,127,127,0.12); }",
-    // Wide unified-panel layout (one section per filter type).
-    // 3px above the header row: the flex gap an empty placeholder
-    // section left there until 2026-10-09 (the "Restrict to:" row it
-    // once held lives in the toolbar search box). Padding now, same
-    // pixels. Other sides keep a small gutter.
+    // Wide unified-panel layout (one section per filter type). Its
+    // frame: 8 px around the content, as Zotero's tabs menu
+    // (scss/elements/_tabsMenuPanel.scss `--panel-padding: 8px`), the
+    // collections funnel's too (MJT 2026-12-10 04:03 / 04:06, DEC-33:
+    // "I am just talking about the padding around the popup window");
+    // until then `padding: 3px 6px 4px` here. The gaps inside are
+    // unchanged. Guard: coll-funnel.spec.js "8 px around ...".
+    "#wv-filter-popup { --panel-padding: 8px; }",
     ".wv-filter-panel-inner {",
     "  display: flex; flex-direction: column;",
-    "  gap: 3px; padding: 3px 6px 4px;",
+    "  gap: 3px; padding: 0;",
     // Anchor for absolutely-positioned children — currently used
     // by the per-cross-level-filter scope popup.
     "  position: relative;",
@@ -1723,28 +1750,7 @@ export const PLUGIN_CSS = [
     // quick-search field (where the dropmarker is embedded inside
     // the field). The wrap carries the border + background; the
     // trigger and input inside are borderless.
-    ".wv-filter-search-wrap {",
-    "  display: flex; align-items: stretch; flex: 1 1 auto;",
-    "  border: 1px solid rgba(127,127,127,0.4);",
-    "  border-radius: 4px;",
-    "  background: rgba(127,127,127,0.06);",
-    "}",
-    ".wv-filter-search-wrap:focus-within {",
-    "  border-color: rgba(94,106,210,0.8);",
-    "  background: rgba(127,127,127,0.10);",
-    "}",
-    ".wv-filter-search-wrap .wv-filter-mode-trigger {",
-    "  border: none; border-right: 1px solid rgba(127,127,127,0.4);",
-    "  border-radius: 0; background: transparent;",
-    "  padding: 2px 6px;",
-    "}",
-    ".wv-filter-search-wrap .wv-filter-search-input {",
-    "  border: none; background: transparent; flex: 1 1 auto;",
-    "  border-radius: 0; padding: 2px 8px;",
-    "}",
-    ".wv-filter-search-wrap .wv-filter-search-input:focus {",
-    "  outline: none;",
-    "}",
+    ...wvFilterSearchWrapRules(""),
     // Mode dropmarker — small chevron-only button that opens the
     // mode-picker popup. No label, just an arrow; the active mode
     // is read off the search input's placeholder.
@@ -1846,27 +1852,13 @@ export const PLUGIN_CSS = [
     ".wv-filter-tag-list[data-columns=\"2\"] .wv-filter-list-separator {",
     "  grid-column: 1 / -1;",
     "}",
-    // Tag-list rows mirror Zotero's tag selector treatment:
-    //   coloured (non-emoji) → bold + a small coloured dot before
-    //   the name; coloured emoji → bold (the emoji is the visual);
-    //   plain → no styling. Dot color comes from `--wv-tag-color`
-    //   set inline by the tag mode's `styleButton` hook -- a synced
-    //   tag colour, so it is read by `background-color` alone (a
-    //   `background` shorthand would also take an image).
-    ".wv-filter-opt.wv-filter-tag-colored {",
-    "  font-weight: 600;",
-    "}",
-    ".wv-filter-opt.wv-filter-tag-colored:not(.wv-filter-tag-emoji)::before {",
-    "  content: \" \";",
-    "  display: inline-block;",
-    "  width: 8px; height: 8px;",
-    "  margin-right: 4px;",
-    "  border-radius: 50%;",
-    "  background-color: var(--wv-tag-color, currentColor);",
-    "  border: 1px solid rgba(127,127,127,0.3);",
-    "  vertical-align: -1px;",
-    "  flex: 0 0 auto;",
-    "}",
+    // Tag-list rows mirror Zotero's tag selector treatment (the shared set,
+    // lib/style.ts wvFilterTagRules): coloured (non-emoji) → bold + a small
+    // coloured dot before the name, filled with its colour when selected;
+    // coloured emoji → bold (the emoji is the visual); plain → no styling.
+    // The colour is `--wv-tag-color`, set inline by the tag mode's
+    // `styleButton` hook from wvTagPaint.
+    ...wvFilterTagRules("", "class"),
     ".wv-filter-tag-list[data-vertical=\"true\"] .wv-filter-opt {",
     "  display: flex; flex-direction: row; align-items: center;",
     "  justify-content: flex-start; gap: 6px;",
@@ -2201,7 +2193,16 @@ export const PLUGIN_CSS = [
     "  padding: 6px 8px 4px;",
     "}",
     ".wv-filter-popup-headtitle {",
-    "  font-weight: 600; flex: 1; opacity: 0.85; font-size: 12px;",
+    "  font-weight: 600; flex: none; opacity: 0.85; font-size: 12px;",
+    "}",
+    // The Alt+click hint in the head bar, between the title and Clear
+    // (MJT 2026-12-10 Q2, "Top bar, all funnels"; the bottom hint's
+    // look, .wv-filter-bottom-hint): it yields first, onto a second line
+    // rather than cut -- the main funnel's natural 238-px width cut it to
+    // "Alt+Click t..." (cfun.1 shots, 2026-12-10).
+    ".wv-filter-head-hint {",
+    "  flex: 1 1 auto; min-width: 0;",
+    "  font-size: 10px; opacity: 0.5; line-height: 1.2;",
     "}",
     // Text-style "Clear" button — sits between the hint and the
     // red × in the top bar. Margin-auto pushes it (and the × that
@@ -2360,9 +2361,12 @@ export const PLUGIN_CSS = [
     "}",
     // Filter-driven hide: applied to row[data-tab-id] elements
     // whose library is excluded (or not in the active include set).
-    // Headers remain visible so the user can toggle the filter
-    // back off without exiting the panel.
     ".wv-tabs-menu-row-hidden {",
+    "  display: none !important;",
+    "}",
+    // A scope left with no match under a filter (issue #78, Q1 option 1:
+    // a window, a session, a group, a library header; tabs.ts _wvTmScopes).
+    ".wv-tabs-menu-scope-hidden {",
     "  display: none !important;",
     "}",
     // Popup row drag-and-drop: dim the row being dragged, and outline the window
@@ -2619,10 +2623,17 @@ export const PLUGIN_CSS = [
     "}",
     // Settings popup: stacked checkbox rows. Same chrome / no-fade
     // treatment as the file-type popup.
+    // Just below the gear, from its start edge, never over it (MJT 2026-12-16
+    // 22:03). The popup sits in the PANEL, the gear in the wrapper inside the
+    // panel's padding (Zotero's --panel-padding, 8 px, _tabsMenuPanel.scss):
+    // the gear ends 33 px under that padding (measured, Zotero 10 and 11),
+    // then the items funnel's 3-px gap; across, the padding and the gear's
+    // own 4 px. Until 1.4.0-dev.23 `top: 38px` left the padding out: 3 px
+    // over the gear. Guard: test/tabs-menu-popups.spec.js.
     "#wv-tabs-menu-settings-popup {",
     "  position: absolute;",
-    "  top: 38px;",
-    "  inset-inline-start: 6px;",
+    "  top: calc(var(--panel-padding, 8px) + 36px);",
+    "  inset-inline-start: calc(var(--panel-padding, 8px) + 4px);",
     "  display: flex; flex-direction: column; gap: 4px;",
     "  padding: 8px 10px;",
     "  background-color: var(--material-sidepane);",
@@ -2704,6 +2715,51 @@ export const PLUGIN_CSS = [
     "  width: 12px;",
     "  height: 12px;",
     "}",
+    // The List all Tabs search's "why" labels (issue #78, Q3 option 1): after
+    // the tab text, muted; the tab text yields first, the labels keep up to
+    // 45% of the row. A tag label takes Zotero's 12-px tag drawing at the skin
+    // root (the Tags section's own, scss/elements/_tagsBox.scss), never the
+    // 16-px one shrunk (src-ts-ui.md "Match the native DRAWING").
+    ".zotero-tabs-menu-entry.title > .wv-tabs-menu-why {",
+    "  flex: 0 0 auto;",
+    "  max-inline-size: 45%;",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  gap: 6px;",
+    "  margin-inline-start: 6px;",
+    "  overflow: hidden;",
+    "  white-space: nowrap;",
+    "  color: var(--fill-secondary);",
+    "  font-weight: normal;",
+    "}",
+    ".row.selected .zotero-tabs-menu-entry.title > .wv-tabs-menu-why,",
+    // The reader list's arrow highlight is data-selected only (reader.ts _wvWTKbdRows).
+    ".row[data-selected=\"true\"] .zotero-tabs-menu-entry.title > .wv-tabs-menu-why {",
+    "  color: inherit;",
+    "  opacity: 0.85;",
+    "}",
+    ".wv-tabs-menu-why > .wv-tabs-menu-why-entry {",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  gap: 2px;",
+    "  min-width: 0;",
+    "  flex: 0 1 auto;",
+    "}",
+    ".wv-tabs-menu-why-entry > .wv-tabs-menu-why-text {",
+    "  overflow: hidden;",
+    "  text-overflow: ellipsis;",
+    "}",
+    ".wv-tabs-menu-why-entry > .wv-tabs-menu-why-icon {",
+    "  flex: 0 0 12px;",
+    "  width: 12px;",
+    "  height: 12px;",
+    "  background: url(\"chrome://zotero/skin/tag.svg\") center / 12px 12px no-repeat;",
+    "  -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity;",
+    "  fill: currentColor;",
+    "}",
+    ".wv-tabs-menu-why > .wv-tabs-menu-why-more {",
+    "  flex: 0 0 auto;",
+    "}",
     // Row of file-type tiles inside the popup — sits below the
     // top bar (hint + Clear / × buttons) in column flow.
     "#wv-tabs-menu-filetype-popup .wv-tabs-menu-filetype-row {",
@@ -2718,10 +2774,18 @@ export const PLUGIN_CSS = [
     "  background: rgba(127,127,127,0.4);",
     "  margin: 2px 4px;",
     "}",
+    // The tag chips (issue #78 C; lib/style.ts, shared with the reader window).
+    ...wvTabsTagChipRules("#wv-tabs-menu-filetype-popup"),
+    // Just below the funnel, its end edge on the funnel's: the gear's popup's
+    // rule, mirrored (above).
+    // Taller than its room it scrolls (_wvTabsMenuPopNeed): its blocks keep
+    // their height, the tags' own scroll box included.
+    "#wv-tabs-menu-filetype-popup, #wv-tabs-menu-settings-popup { scrollbar-width: thin; }",
+    "#wv-tabs-menu-filetype-popup > *, #wv-tabs-menu-settings-popup > * { flex-shrink: 0; }",
     "#wv-tabs-menu-filetype-popup {",
     "  position: absolute;",
-    "  top: 38px;",
-    "  inset-inline-end: 6px;",
+    "  top: calc(var(--panel-padding, 8px) + 36px);",
+    "  inset-inline-end: calc(var(--panel-padding, 8px) + 4px);",
     // Stack the top bar (hint + Clear / × buttons) above the row
     // of file-type tiles.
     "  display: flex; flex-direction: column; gap: 8px;",

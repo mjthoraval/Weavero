@@ -2,7 +2,15 @@ import { wvSetBoolAttr } from "../lib/dom";
 import { wvNativeWindows } from "../lib/windows";
 import { wvStr } from "../lib/l10n";
 import { wvLivePlugin } from "../lib/live";
+import { WV_KEY_NAMES, WvKeyAnswer, WvKeyService, WvKeyVerdict } from "../lib/key-check";
+import { WV_OA_KEY_PREF, wvOaKeyClean } from "../lib/openalex";
+import { WV_S2_KEY_PREF } from "../lib/s2-key";
 import { wvPrErrText } from "../lib/prefs-reset";
+import { wvFdMoveCanUndo, wvFdRefusalOf } from "../lib/feeds-follow";
+import type { WvFdYou } from "../lib/feeds-follow";
+import { wvHanShown } from "../lib/people-han";
+import { WV_NET_TODAY_PREF, wvNetCounts } from "../lib/net-gate";
+import { wvNetName } from "../lib/net-sources";
 
 /** The plugin members bindPrefChoices calls (prefs-table.ts). */
 interface WvPrefChoiceHost {
@@ -12,11 +20,20 @@ interface WvPrefChoiceHost {
 
 /** What Settings -> Updates calls on the plugin (modules/updates.ts). */
 interface WvUpdEntryLike { version: string }
+/** The user's own keys (key-check.ts), as their fields call them. */
+interface WvKeyPrefsHost {
+    _wvKeyCheck(service: WvKeyService, onWait?: (ms: number) => void, stopped?: () => boolean): Promise<WvKeyAnswer>;
+    _wvKeyLast(service: WvKeyService): { at: number; state: WvKeyVerdict } | null;
+    _wvBkDateText(ms: number): string;
+}
 interface WvUpdPrefsHost {
     _wvUpdStatus(): {
         installed: string; kind: string; beta: boolean; checking: boolean; lastCheck: number; lastResult: string;
         choice: { action: string; reason: string; entry: WvUpdEntryLike | null } | null;
+        installFailed: string;
     };
+    /** The end of the install under way (modules/updates.ts). */
+    _wvUpdInstallEnd?: Promise<boolean>;
     _wvUpdIssueUrl(): string;
     _wvUpdSetBeta(on: boolean, win?: unknown): Promise<boolean>;
     _wvUpdCheck(o: { manual?: boolean }): Promise<unknown>;
@@ -26,6 +43,136 @@ interface WvUpdPrefsHost {
 
 /** A Settings checkbox of a `choice` row, marked once bound. */
 type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
+
+/** A G5 group's aggregate checkbox (XUL), marked once bound. */
+type WvG5Box = Element & { checked: boolean; _wvG5Bound?: boolean };
+/** A G5 aggregate box: a group's (key g5-...) or a sub-group's tick (g11-...), the
+ *  switches it covers, and for a group its sub-groups' boxes. */
+type WvAggBox = { id: string; cb: WvG5Box; keys: string[]; subs: WvAggBox[] };
+
+/** What Settings -> Feeds calls on the plugin (modules/feeds.ts, modules/people.ts). */
+interface FdPrefsPlugin {
+    _wvFdSettingsGet(): Promise<{ move?: { at: string; starred: string[]; created: string[]; forms: unknown[]; ask: string[]; seen: string[]; checked?: string[] } | null }>;
+    _wvFdMovePlan(): Promise<{ follow: Array<{ name: string }>; create: string[]; ask: Array<{ name: string }>; already: Array<{ name: string }>; forms: string[]; noSelf: string[]; joinNames: string[]; sig: string; due: boolean; blocked: string; askOpen: string[]; askLost: string[] }>;
+    _wvFdMoveApply(expect?: string): Promise<unknown>;
+    _wvFdBand(): Promise<{ you: WvFdYou; peopleOn: boolean; offFollowed: number }>;
+    _wvFdMoveUndo(): Promise<unknown>;
+    _wvFdAlertsOpen(from: Window | null): unknown;
+    _wvPeopleLoad(): Promise<Array<{ self?: boolean; last?: string; first?: string }>>;
+    _wvPeopleOn(): boolean;
+    _wvPeopleTabOpen(win: Window, opts: object): unknown;
+}
+
+/** The tick guard's memory (C, MJT 2026-12-10 03:53): box key -> the switches that were
+ *  on when it was unticked. */
+const WV_AGG_MEM_PREF = "weavero._g5AggOn";
+/** Above 0 while wvAggSwitch writes: the pref observers then know the write is the box's. */
+let WV_AGG_WRITING = 0;
+
+/** A switch as its feature reads it (prefs-table.ts _wvPref): unset = on, and a row read
+ *  as strings (newMainWindow, compactTitleBar) holding the text "false" = off. Read with
+ *  `!!v` that text counted as on: the box showed the switch ticked, and its untick
+ *  remembered it as one to turn back on (pre-merge review of g5cf-m, 2026-12-11). */
+function wvAggIsOn(k: string): boolean {
+    try {
+        const v = Zotero.Prefs.get("weavero." + k);
+        if (v === undefined) return true;
+        if (typeof v === "string") return v.toLowerCase() !== "false";
+        return !!v;
+    }
+    catch (e) { return true; }
+}
+
+/** Whether a switch is on by default (enableAppLinks is not): read on the default branch. */
+function wvAggDefOn(k: string): boolean {
+    try {
+        const d = Services.prefs.getDefaultBranch("extensions.zotero.weavero.");
+        const t = d.getPrefType(k);
+        if (t === d.PREF_BOOL) return d.getBoolPref(k);
+        if (t === d.PREF_STRING) return d.getStringPref(k).toLowerCase() !== "false";
+    }
+    catch (e) {}
+    return true;
+}
+
+function wvAggMemRead(): Record<string, string[]> {
+    try {
+        const v: unknown = Zotero.Prefs.get(WV_AGG_MEM_PREF);
+        const o: unknown = typeof v === "string" && v ? JSON.parse(v) : {};
+        const out: Record<string, string[]> = {};
+        if (o && typeof o === "object") {
+            for (const [k, a] of Object.entries(o as Record<string, unknown>)) {
+                if (Array.isArray(a)) out[k] = a.filter((x): x is string => typeof x === "string");
+            }
+        }
+        return out;
+    }
+    catch (e) { return {}; }
+}
+
+function wvAggMemWrite(m: Record<string, string[]>) {
+    try {
+        if (Object.keys(m).length) Zotero.Prefs.set(WV_AGG_MEM_PREF, JSON.stringify(m));
+        else Zotero.Prefs.clear(WV_AGG_MEM_PREF);
+    }
+    catch (e) { Zotero.debug("[Weavero] g5 memory write err: " + (e instanceof Error ? e.message : String(e as string))); }
+}
+
+/** A change by hand: the boxes named forget their memory. */
+function wvAggForget(ids: string[]) {
+    const m = wvAggMemRead();
+    let changed = false;
+    for (const id of ids) if (id in m) { delete m[id]; changed = true; }
+    if (changed) wvAggMemWrite(m);
+}
+
+/** THE off / on of a G5 box, a group's or a sub-group's (setg5.9; guard C, MJT
+ *  2026-12-10 03:53 "C alone"). Off: remember the switches that are on (the box's own
+ *  key; for a group, each sub-group's part too), then turn every switch off. On: turn
+ *  back on what the box remembered, or, when it remembers nothing, every switch that is
+ *  on by default -- app links are the user's own choice, and a group switched off by the
+ *  G5 migration left no memory (review 2026-12-18) -- or all of them when none is (a band
+ *  of one switch is that switch); the memories it used go. */
+function wvAggSwitch(b: WvAggBox, on: boolean) {
+    const m = wvAggMemRead();
+    let target: string[];
+    if (!on) {
+        const was = b.keys.filter(wvAggIsOn);
+        if (was.length) m[b.id] = was;
+        for (const s of b.subs) {
+            const part = s.keys.filter(k => was.includes(k));
+            if (part.length) m[s.id] = part;
+        }
+        target = [];
+    }
+    else {
+        const back = (m[b.id] || []).filter(k => b.keys.includes(k));
+        const def = b.keys.filter(wvAggDefOn);
+        target = back.length ? back : def.length ? def : b.keys.slice();
+        delete m[b.id];
+        for (const s of b.subs) {
+            if (s.keys.some(k => target.includes(k))) delete m[s.id];
+        }
+    }
+    WV_AGG_WRITING++;
+    try {
+        for (const k of b.keys) {
+            const v = target.includes(k);
+            if (wvAggIsOn(k) === v) continue;
+            try { Zotero.Prefs.set("weavero." + k, v); }
+            catch (e) { Zotero.debug("[Weavero] g5 write err " + k + ": " + (e instanceof Error ? e.message : String(e as string))); }
+        }
+    }
+    finally { WV_AGG_WRITING--; }
+    wvAggMemWrite(m);
+}
+/** The info button and its XUL arrow panel. */
+type WvInfoBtn = Element & { _wvInfoBound?: boolean };
+type WvInfoPanel = Element & {
+    state: string;
+    openPopup(anchor: Element, position: string, x: number, y: number, isContext: boolean, attributesOverride: boolean): void;
+    hidePopup(): void;
+};
 
 // Module: preferences pane binding script.
 //
@@ -149,6 +296,106 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         inp.addEventListener("change", write);
     }
 
+    /** A service's key field <-> pref `KEY` (OpenAlex's, oakey140; Semantic Scholar's, srcauto140): masked
+     *  (type="password", as Zotero's own file-sync password), written trimmed on change; never logged -- a failed write
+     *  logs the pref's name alone. Under it, what the service said of the key (keycheck140; key-check.ts _wvKeyCheck): asked
+     *  once a key was put or changed (on leaving the field, or Enter) and by the button beside it, Stop meanwhile; when
+     *  Settings opens nothing is asked, the last answer is shown with its date. The key's page opens in the browser
+     *  (Zotero.launchURL): a plain click would navigate the Settings window. */
+    function bindServiceKey(doc: Document, service: WvKeyService, KEY: string) {
+        const id = service === "s2" ? "wv-s2-key" : "wv-oa-key";
+        const inp = doc.getElementById(id) as (HTMLInputElement & { _wvBound?: boolean }) | null;
+        const btn = doc.getElementById(id + "-check") as HTMLButtonElement | null;
+        const line = doc.getElementById(id + "-state"), desc = doc.getElementById(id + "-desc");
+        if (!inp || !btn || !line || inp._wvBound) return;
+        inp._wvBound = true;
+        const P = () => wvLivePlugin() as WvKeyPrefsHost | null;
+        const stored = (): string => { try { const p: unknown = Zotero.Prefs.get(KEY); return typeof p === "string" ? p : ""; } catch (e) { return ""; } };
+        const name = WV_KEY_NAMES[service];
+        /** The check under way. */
+        let run: { stop: boolean } | null = null;
+        const say = (text: string, state = "") => { line.setAttribute("data-state", state); if (line.textContent !== text) line.textContent = text; };
+        const words = (a: WvKeyAnswer): string => (a.state === "refused" ? wvStr("weavero-key-refused", { service: name }, null)
+            : wvStr("weavero-pref-key-state", { state: a.state === "ok" && a.left !== null ? "left" : a.state, service: name, left: a.left || 0 }, null));
+        const button = () => {
+            btn.hidden = !inp.value.trim() && !run;
+            setL10n(btn, run ? "weavero-people-build-stop" : "weavero-pref-key-check", null);
+        };
+        /** The last answer to this key, with its date; nothing for a key never answered, or none. */
+        const last = () => {
+            const p = P(), v = stored(), l = p && v ? p._wvKeyLast(service) : null;
+            if (v && !wvOaKeyClean(v)) say(wvStr("weavero-pref-key-state", { state: "shape", service: name, left: 0 }, null), "refused");
+            else if (p && l) say(wvStr("weavero-pref-key-checked", { said: words({ state: l.state, left: null }), date: p._wvBkDateText(l.at) }, null), l.state);
+            else say("");
+        };
+        const check = () => {
+            const p = P();
+            if (run) run.stop = true;
+            run = null;
+            if (!p || !wvOaKeyClean(stored())) { last(); button(); return; }
+            const me = { stop: false };
+            run = me;
+            say(wvStr("weavero-pref-key-state", { state: "checking", service: name, left: 0 }, null), "checking");
+            button();
+            p._wvKeyCheck(service, (ms) => {
+                if (run === me) say(wvStr("weavero-people-ds-asking", { source: name, wait: "yes", seconds: Math.round(ms / 1000) }, null), "busy");
+            }, () => me.stop).catch((): WvKeyAnswer => ({ state: "unreachable", left: null })).then((a) => {
+                // Another check began, or the key changed meanwhile.
+                if (run && run !== me) return;
+                run = null;
+                if (a.state === "stopped") last();
+                else say(words(a), a.state);
+                button();
+            }).catch(() => { dbg("key check err"); });
+        };
+        const read = () => {
+            const v = stored();
+            if (inp.value !== v) inp.value = v;
+            if (!run) last();
+            button();
+        };
+        read();
+        resyncs.push(read);
+        /** The field's key written, and asked about, when it is another one. */
+        const write = (): boolean => {
+            const v = String(inp.value || "").trim();
+            inp.value = v;
+            if (v === stored()) { button(); return false; }
+            try { Zotero.Prefs.set(KEY, v); } catch (e) { dbg(KEY + " write failed"); return false; }
+            check();
+            return true;
+        };
+        inp.addEventListener("change", write);
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter") write(); });
+        inp.addEventListener("input", button);
+        // A press on the button takes the focus from the field, which writes a new key and starts its check: that click is
+        // not a Stop. `pressed`: the check under way when the button went down (undefined: a key or a screen reader).
+        let pressed: { stop: boolean } | null | undefined;
+        btn.addEventListener("mousedown", () => { pressed = run; });
+        btn.addEventListener("click", () => {
+            const was = pressed === undefined ? run : pressed;
+            pressed = undefined;
+            if (write()) return;
+            if (!run) { check(); return; }
+            if (was !== run) return;
+            run.stop = true;
+            run = null;
+            last();
+            button();
+        });
+        const out = paneUnloadTarget(doc) || doc.defaultView;
+        if (out) out.addEventListener("unload", () => { if (run) run.stop = true; }, { once: true });
+        // The line under the field hears its link's click: Fluent puts a copy of the link in the line each time it
+        // translates it, without the link's own listeners.
+        if (desc) desc.addEventListener("click", (e: Event) => {
+            const a = (e.target as Element).closest("a[data-l10n-name='key-page']");
+            if (!a) return;
+            e.preventDefault();
+            e.stopPropagation();
+            try { Zotero.launchURL(a.getAttribute("href") || ""); } catch (er) { dbg("key link err"); }
+        });
+    }
+
     /** Ctrl+click split-orientation radiogroup <-> char pref
      *  `weavero.ctrlClickSplit` ("horizontal" default | "vertical"). */
     function bindSplit(rg) {
@@ -215,7 +462,11 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         }
         // [data-gated-by] may list several prefs (a search block under a
         // sub-section: the section master AND the sub-section's): greyed
-        // while ANY of them is off.
+        // while ANY of them is off. A token "a|b" is ONE gate that is on while
+        // ANY of a, b is on: the shared link settings act in comments
+        // (commentLinks) and in notes (enableNotes), so they grey only when both
+        // are off (DEC-47, MJT 2026-12-11; the code side: prefs-table.ts
+        // `alsoOn`, held together by test/prefs-gates.spec.js).
         // `data-wv-no-grey`: a block that folds and is searched with its section
         // (its data-gated-by) but whose action works whatever the switches say --
         // Remove Built Data, greyed under References off until 2026-12-03, left no
@@ -227,21 +478,18 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         if (!items.length) return;
         const win = doc.defaultView || (typeof window !== "undefined" ? window : null);
         const observers: any[] = [];
-        const isOn = (pref) => {
-            try {
-                const v = Zotero.Prefs.get("weavero." + pref);
-                return v === undefined ? true : !!v;
-            } catch (e) { return true; }
-        };
+        // As the group boxes read a switch: the text "false" (compactTitleBar,
+        // newMainWindow on an old profile) is off.
+        const gateOn = (tok: string) => tok.split("|").filter(Boolean).some(wvAggIsOn);
         const sync = (el, prefs: string[]) => {
-            el.classList.toggle("wv-disabled", !prefs.every(isOn));
+            el.classList.toggle("wv-disabled", !prefs.every(gateOn));
         };
         for (const { el, pref } of items) {
             if (!pref || el._wvMasterBound) continue;
             el._wvMasterBound = true;
             const prefs = String(pref).split(/\s+/).filter(Boolean);
             sync(el, prefs);
-            for (const one of prefs) {
+            for (const one of new Set(prefs.flatMap(t => t.split("|")).filter(Boolean))) {
                 try {
                     const full = PREFIX + one;
                     const obs = {
@@ -271,6 +519,10 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
      *  (found 2026-11-15 by the Zutilo x Weavero check). The pane's single
      *  top-level element is its `.main-section`, the section nav's parent. */
     function paneUnloadTarget(doc) {
+        // Since the G5 Settings (2026-12-09) the pane has no section nav: its own
+        // `.wv-pane` class names the top-level element.
+        const pane: Element | null = doc.querySelector(".main-section.wv-pane");
+        if (pane) return pane;
         const nav: any = doc.querySelector(".wv-nav");
         return (nav && nav.parentElement) || null;
     }
@@ -287,7 +539,8 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
      *  in the pane stops under it, Zotero's own (navigateToPane's scrollTo)
      *  included; and nothing under it counts as in view. Until 2026-12-18 a
      *  click put the section at the pane's top, its header behind the strip
-     *  (MJT). Guard: test/prefs-section-nav.spec.js. */
+     *  (MJT). On the G5 pane there is no strip (9255773e): this returns at once, and
+     *  1.3.8's two CSS rules and its guard are not here. */
     function bindSectionNav(doc) {
         const nav: any = doc.querySelector(".wv-nav");
         if (!nav || nav._wvNavBound) return;
@@ -487,6 +740,8 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
      *  Weavero-specific element and climb to its section. */
     function wvMainSection(doc) {
         try {
+            const pane = doc.querySelector(".main-section.wv-pane");
+            if (pane) return pane;
             const anchor = doc.getElementById("wv-sec-links") || doc.querySelector(".wv-nav");
             if (!anchor) return null;
             return anchor.closest ? anchor.closest(".main-section") : anchor.parentElement;
@@ -503,7 +758,86 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
      *  untouched — collapsing is purely visual. Collapse state is persisted in
      *  `weavero._prefsCollapsed` (comma-list of master pref names) and restored
      *  on the next open. */
+    const WV_SUBFOLD_BOUND = new WeakSet<Element>();
+    /** setg5.9: each sub-group of setg5.3-5.8 and the parts of option A made from it
+     *  (work/mockups/settings-heights-2026-12-09/build.py, table A). Notes, Related Items
+     *  and Item Links, Files and Attachments kept their key; Clickable Links and Bookmarks
+     *  kept theirs and gave blocks to new parts. */
+    const WV_G11_SPLIT: Record<string, string[]> = {
+        "g11-reader": ["g11-annreader", "g11-annpane", "g11-outline", "g11-readerkeys"],
+        "g11-links": ["g11-links", "g11-linknav", "g11-copylinks"],
+        "g11-refs": ["g11-references", "g11-citedby"],
+        "g11-lit": ["g11-feeds", "g11-researchers", "g11-peoplenames"],
+        "g11-items": ["g11-itemslist", "g11-filters", "g11-columns", "g11-merge"],
+        "g11-panes": ["g11-panelayout", "g11-colltree", "g11-filters"],
+        "g11-bookmarks": ["g11-bookmarks", "g11-bmlayouts"],
+    };
+    /** In `weavero._prefsOpenG11`: the list was carried over to the parts of setg5.9. */
+    const WV_G11_SPLIT_DONE = "@A";
+    /** setg5.11 (MJT 2026-12-10 04:20, "Ok for Choice 1", DEC-32): Cited By and Structure
+     *  Data became two sub-groups; open before, both open. Applied after WV_G11_SPLIT, so a
+     *  list from before setg5.9 (g11-refs) reaches both too. */
+    const WV_G11_SPLIT_B: Record<string, string[]> = {
+        "g11-citedby": ["g11-citedby", "g11-sdtdata"],
+    };
+    const WV_G11_SPLIT_B_DONE = "@B";
+
+    /** A fold's bar is its button (setg5.7, MJT 2026-12-09 21:02, "A click anywhere on
+     *  the line should toggle that section"), as Zotero's collapsible section head
+     *  (elements/collapsibleSection.js `_handleClick` / `_handleMouseDown` /
+     *  `_handleKeyDown`): a click anywhere on it toggles, except on what `skip` names (the
+     *  head's own controls); a press does not move the focus to it; Enter or Space on the
+     *  focused bar toggles, keys meant for a control inside it stay that control's. */
+    function wvFoldHead(head: Element, toggle: () => void, skip: string) {
+        const inSkip = (e: Event) => {
+            const t = e.target as Element | null;
+            return !!(t && typeof t.closest === "function" && t.closest(skip));
+        };
+        head.addEventListener("mousedown", (e: Event) => {
+            if ((e as MouseEvent).button === 0 && !inSkip(e)) e.preventDefault();
+        });
+        head.addEventListener("click", (e: Event) => {
+            if ((e as MouseEvent).button !== 0 || inSkip(e)) return;
+            e.stopPropagation();
+            toggle();
+        });
+        head.addEventListener("keydown", (e: Event) => {
+            if (e.target !== head) return;
+            const k = (e as KeyboardEvent).key;
+            if (k === "Enter" || k === " " || k === "Spacebar") {
+                e.preventDefault(); e.stopPropagation(); toggle();
+            }
+        });
+    }
+
+    /** The levels' indent (setg5.7, MJT 2026-12-09 21:04, "Add some indent for the
+     *  sub-categories"): a G5 sub-group's band and everything in it one step in, a head
+     *  inside a sub-group (or directly in a group: Tabs and Windows) and its blocks one
+     *  more. The step is set in prefs.html (`data-wv-level`); the level is read from the
+     *  markup the folds and the search already use: a `g11-` key in data-wv-in = in a
+     *  sub-group; a non-band `.wv-subsec`, or a key naming one, = under a third-level
+     *  head. Top-level parts only (a block's own children follow it). */
+    function bindLevels(doc) {
+        const third = new Set<string>();
+        for (const h of Array.from(doc.querySelectorAll(".wv-subsec.wv-head[data-wv-head]:not(.wv-g11)")) as Element[]) {
+            third.add(h.getAttribute("data-wv-head") || "");
+        }
+        for (const el of Array.from(doc.querySelectorAll("[data-wv-in]")) as Element[]) {
+            const keys = (el.getAttribute("data-wv-in") || "").split(/\s+/).filter(Boolean);
+            if (!keys.some((k) => k.startsWith("g5-"))) continue;
+            const up = el.parentElement;
+            if (up && up.closest(".wv-block, .wv-subsec")) continue;
+            const inSub = el.classList.contains("wv-g11") || keys.some((k) => k.startsWith("g11-"));
+            const inThird = (el.classList.contains("wv-subsec") && !el.classList.contains("wv-g11"))
+                || keys.some((k) => third.has(k));
+            const level = (inSub ? 1 : 0) + (inThird ? 1 : 0);
+            if (level) el.setAttribute("data-wv-level", String(level));
+            else el.removeAttribute("data-wv-level");
+        }
+    }
+
     function bindCollapse(doc) {
+        bindLevels(doc);
         const readSet = () => {
             try {
                 const v = Zotero.Prefs.get("weavero._prefsCollapsed");
@@ -514,16 +848,32 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             try { Zotero.Prefs.set("weavero._prefsCollapsed", Array.from(set).join(",")); }
             catch (e) { dbg("collapse persist err: " + e); }
         };
+        // The G5 groups (data-wv-fold="closed", MJT 2026-12-09 Q3): folded until the
+        // user opens one; the OPEN ones are remembered, in `weavero._prefsOpenG5`.
+        const OPEN_PREF = "weavero._prefsOpenG5";
+        const readOpen = () => {
+            try {
+                const v: unknown = Zotero.Prefs.get(OPEN_PREF);
+                return new Set<string>(typeof v === "string" ? v.split(",").filter(Boolean) : []);
+            } catch (e) { return new Set<string>(); }
+        };
+        const writeOpen = (set: Set<string>) => {
+            try { Zotero.Prefs.set(OPEN_PREF, Array.from(set).join(",")); }
+            catch (e) { dbg("open-groups persist err: " + wvPrErrText(e)); }
+        };
+        // Each fold's opener by its head key, for a deep link (`wv-prefs-reveal`).
+        const openers = new Map<string, () => void>();
         const tops = Array.from(doc.querySelectorAll("groupbox.wv-top")) as any[];
         for (const gb of tops) {
             if (gb._wvCollapseBound) continue;
             const head: any = gb.querySelector(".wv-tophead");
             if (!head) continue;
             gb._wvCollapseBound = true;
+            const foldClosed = gb.getAttribute("data-wv-fold") === "closed";
             // The section's gated sub-sections (flat siblings) share the
             // header checkbox's master pref via [data-gated-by].
             const cb: any = head.querySelector("checkbox[preference]");
-            const pref = cb ? (cb.getAttribute("preference") || "").replace(PREFIX, "") : "";
+            const pref = cb && !foldClosed ? (cb.getAttribute("preference") || "").replace(PREFIX, "") : "";
             // A section without a master switch (Backups: its actions work
             // whatever its settings say) folds the blocks that name it in
             // data-wv-in, and keeps its fold under its header key.
@@ -543,17 +893,29 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
                 arrow.setAttribute("aria-label", wvStr("weavero-pref-section-toggle"));
                 head.insertBefore(arrow, head.firstChild);
             }
+            // The whole bar is the fold's button (setg5.7, MJT 2026-12-09 21:02, "A click
+            // anywhere on the line should toggle that section"), as Zotero's section head
+            // (elements/collapsibleSection.js: role button, tabindex 0, aria-expanded,
+            // Enter / Space, a click anywhere but on the head's own buttons).
+            head.setAttribute("role", "button");
+            head.setAttribute("tabindex", "0");
             const apply = (collapsed) => {
                 gb.classList.toggle("wv-collapsed", collapsed);
                 for (const s of sibs) s.classList.toggle("wv-collapsed-sib", collapsed);
                 arrow.setAttribute("aria-expanded", String(!collapsed));
+                head.setAttribute("aria-expanded", String(!collapsed));
             };
             // Restore persisted state on mount.
-            apply(master ? readSet().has(master) : false);
+            apply(foldClosed ? !readOpen().has(master) : master ? readSet().has(master) : false);
             const toggle = () => {
                 const collapsed = !gb.classList.contains("wv-collapsed");
                 apply(collapsed);
-                if (master) {
+                if (foldClosed && master) {
+                    const set = readOpen();
+                    if (collapsed) set.delete(master); else set.add(master);
+                    writeOpen(set);
+                }
+                else if (master) {
                     const set = readSet();
                     if (collapsed) set.add(master); else set.delete(master);
                     writeSet(set);
@@ -565,9 +927,418 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
                     e.preventDefault(); e.stopPropagation(); toggle();
                 }
             });
-            const h2: any = head.querySelector("h2");
-            if (h2) h2.addEventListener("click", toggle);
+            // Only the switch's box switches: the CSS lets a press on the group's name (the
+            // checkbox's label) through to the bar (`.wv-tophead checkbox` pointer-events), so
+            // a click on the name folds and never turns a whole group off by accident.
+            wvFoldHead(head, toggle, ".checkbox-check, .wv-collapse-arrow, button, panel");
+            if (headKey) openers.set(headKey, () => { if (gb.classList.contains("wv-collapsed")) toggle(); });
         }
+        bindSubFolds(doc, openers);
+        const ms: Element | null = wvMainSection(doc);
+        if (ms && !ms.hasAttribute("data-wv-fold-ready")) {
+            // A deep link's target (Zotero's `scrollTo` selector, sent by Weavero's
+            // openPreferences): open every fold around it -- its group, its sub-group,
+            // the head itself when the target is one -- then scroll to it.
+            doc.addEventListener("wv-prefs-reveal", (e: Event) => {
+                try {
+                    const sel = String((e as CustomEvent).detail || "");
+                    const el: Element | null = sel ? doc.querySelector(sel) : null;
+                    if (!el) return;
+                    const keys: string[] = [];
+                    for (let n: Element | null = el; n; n = n.parentElement) {
+                        for (const a of ["data-wv-in", "data-wv-head"]) {
+                            for (const k of (n.getAttribute(a) || "").split(/\s+/)) if (k) keys.push(k);
+                        }
+                    }
+                    for (const k of keys) { const open = openers.get(k); if (open) open(); }
+                    el.scrollIntoView({ block: "start" });
+                }
+                catch (er) { dbg("prefs reveal err: " + wvPrErrText(er)); }
+            });
+            ms.setAttribute("data-wv-fold-ready", "true");
+        }
+    }
+
+    /** The G5 sub-groups (Q10, MJT 2026-12-09 18:46: "Make those sub-level also
+     *  collapsible, so that we can quickly get an overview"). Each sub-heading band
+     *  (`groupbox.wv-g11`) takes the group heads' arrow and folds the blocks that name
+     *  it in data-wv-in, with a class of its own (`wv-collapsed-sub`) so the group's
+     *  fold and the sub-group's never undo each other. Folded until opened: opening a
+     *  group shows its sub-headings only. The OPEN ones are remembered in
+     *  `weavero._prefsOpenG11`. The band is the click target; Enter / Space on the
+     *  arrow. A search shows everything (`.wv-searching`), as for the groups. */
+    function bindSubFolds(doc, openers: Map<string, () => void>) {
+        const OPEN_PREF = "weavero._prefsOpenG11";
+        const writeOpen = (set: Set<string>) => {
+            try { Zotero.Prefs.set(OPEN_PREF, Array.from(set).join(",")); }
+            catch (e) { dbg("open-subgroups persist err: " + wvPrErrText(e)); }
+        };
+        // setg5.9 (option A, MJT 2026-12-10 03:44 "Do A first"): the 10 sub-groups became 31.
+        // A sub-group the user had open opens every part made from it, once: the list then
+        // carries WV_G11_SPLIT_DONE and is read as it is from there on.
+        const readOpen = () => {
+            try {
+                const v: unknown = Zotero.Prefs.get(OPEN_PREF);
+                let set = new Set<string>(typeof v === "string" ? v.split(",").filter(Boolean) : []);
+                let changed = false;
+                for (const [done, map] of [[WV_G11_SPLIT_DONE, WV_G11_SPLIT], [WV_G11_SPLIT_B_DONE, WV_G11_SPLIT_B]] as const) {
+                    if (set.has(done)) continue;
+                    const out = new Set<string>([done]);
+                    for (const k of set) for (const n of (map[k] || [k])) out.add(n);
+                    set = out;
+                    changed = true;
+                }
+                if (changed) writeOpen(set);
+                return set;
+            } catch (e) { return new Set<string>(); }
+        };
+        const heads = Array.from(doc.querySelectorAll("groupbox.wv-g11[data-wv-head]")) as Element[];
+        for (const gb of heads) {
+            if (WV_SUBFOLD_BOUND.has(gb)) continue;
+            const band = gb.querySelector(":scope > label");
+            const key = gb.getAttribute("data-wv-head") || "";
+            if (!band || !key) continue;
+            WV_SUBFOLD_BOUND.add(gb);
+            const sibs = Array.from(doc.querySelectorAll('[data-wv-in~="' + key + '"]')) as Element[];
+            let arrow: Element | null = band.querySelector(".wv-collapse-arrow");
+            if (!arrow) {
+                arrow = doc.createElementNS("http://www.w3.org/1999/xhtml", "span") as Element;
+                arrow.className = "wv-collapse-arrow";
+                arrow.textContent = "▸";   // ▸
+                arrow.setAttribute("tabindex", "0");
+                arrow.setAttribute("role", "button");
+                arrow.setAttribute("aria-label", wvStr("weavero-pref-section-toggle"));
+                band.insertBefore(arrow, band.firstChild);
+            }
+            const arrowEl = arrow;
+            band.setAttribute("role", "button");
+            band.setAttribute("tabindex", "0");
+            const apply = (collapsed: boolean) => {
+                gb.classList.toggle("wv-sub-collapsed", collapsed);
+                for (const s of sibs) s.classList.toggle("wv-collapsed-sub", collapsed);
+                arrowEl.setAttribute("aria-expanded", String(!collapsed));
+                band.setAttribute("aria-expanded", String(!collapsed));
+            };
+            apply(!readOpen().has(key));
+            const toggle = () => {
+                const collapsed = !gb.classList.contains("wv-sub-collapsed");
+                apply(collapsed);
+                const set = readOpen();
+                if (collapsed) set.delete(key); else set.add(key);
+                writeOpen(set);
+            };
+            // A band's box -- the sub-group's tick, or the switch of a band that took a
+            // feature's head (Copy Links, Feeds, Researchers) -- sits before its name
+            // (g5cf.2): only the box switches, a press elsewhere on the band folds.
+            wvFoldHead(band, toggle, ".checkbox-check, button, panel");
+            arrowEl.addEventListener("keydown", (e: Event) => {
+                const k = (e as KeyboardEvent).key;
+                if (k === "Enter" || k === " " || k === "Spacebar") {
+                    e.preventDefault(); e.stopPropagation(); toggle();
+                }
+            });
+            openers.set(key, () => { if (gb.classList.contains("wv-sub-collapsed")) toggle(); });
+        }
+    }
+
+    /** The G5 group boxes (MJT 2026-12-09 17:52): each header is Zotero's
+     *  aggregate checkbox over its features' switches, as Settings > General's
+     *  "Automatically disable annotation tools" (preferences_general.js
+     *  _initAutoDisableToolCheckbox): all on = ticked, all off = empty, some =
+     *  ticked with the check at 50 %. The switches are listed in `data-wv-switches`;
+     *  the box follows them live.
+     *
+     *  setg5.9 (MJT 2026-12-10 03:46, "Also add ticks to activate or disable the
+     *  sub-sections at once"): a sub-group band whose blocks hold its group's switches
+     *  gets the same box, before its name, over those switches only -- so a group is
+     *  mixed exactly when its sub-groups differ. g5cf.3 (MJT 2026-12-10 09:16, "A: box
+     *  on every switch"): one switch is enough -- that box is then the switch itself,
+     *  through the same path (wvAggSwitch with one key: an untick remembers it, a
+     *  tick brings it back, so it acts as a plain mirror and the group stays right).
+     *  A band that holds its feature's own switch (Copy Links, Feeds, Researchers)
+     *  keeps that one; a band with no switch gets an empty slot of the box's size
+     *  (`wv-g11-slot`), so every name lines up and every band is one height. Only the
+     *  group's OWN bands count: a switch listed by a group but shown under another
+     *  group's band would add no box there (none is, since g5cf.5 moved Library's
+     *  collapseAdvancedToQuickSearch out of Tabs Menu into Filters). The box alone switches: a press elsewhere on the band folds
+     *  (bindSubFolds skips `.checkbox-check`).
+     *
+     *  Off and on go through ONE function, `wvAggSwitch`, for both kinds of box:
+     *  MJT's guard "C alone" (2026-12-10 03:53, DEC-30, work/tick-guard-2026-12-10.html).
+     *  Unticking remembers which of the box's switches were on, in
+     *  `weavero._g5AggOn` (JSON, box key -> those switches), then turns them all off;
+     *  ticking again turns exactly those back on. A group's untick also remembers
+     *  each of its sub-groups' part, so a sub-group ticked after its group comes back
+     *  as it was. A switch changed by hand while Settings is open (any write that is
+     *  not wvAggSwitch's) forgets the memory of every box holding it. A box with no
+     *  memory (never unticked, or forgotten) ticks on every switch that is on by
+     *  default. No confirmation: Zotero asks only before destructive actions, never
+     *  for a checkbox (A, rejected). */
+    function bindG5Aggregate(doc) {
+        const groups = Array.from(doc.querySelectorAll("checkbox.wv-g5-agg:not(.wv-g11-agg)")) as WvG5Box[];
+        if (!groups.length) return;
+        const where = (k: string): Element | null => doc.querySelector('.wv-pane checkbox[preference="' + PREFIX + k + '"]');
+        const subOf = (el: Element | null): string => {
+            for (let n: Element | null = el; n; n = n.parentElement) {
+                for (const k of (n.getAttribute("data-wv-in") || n.getAttribute("data-wv-head") || "").split(/\s+/)) {
+                    if (k.startsWith("g11-")) return k;
+                }
+            }
+            return "";
+        };
+        const boxes: WvAggBox[] = [];
+        for (const cb of groups) {
+            if (cb._wvG5Bound) continue;
+            const keys = String(cb.getAttribute("data-wv-switches") || "").split(/\s+/).filter(Boolean);
+            const gb = cb.closest("[data-wv-head]");
+            const id = (gb && gb.getAttribute("data-wv-head")) || "";
+            if (!keys.length || !id) continue;
+            const group: WvAggBox = { id, cb, keys, subs: [] };
+            const bySub = new Map<string, string[]>();
+            for (const k of keys) {
+                const s = subOf(where(k));
+                if (s) bySub.set(s, [...(bySub.get(s) || []), k]);
+            }
+            for (const [sid, skeys] of bySub) {
+                const sgb = doc.querySelector('.wv-pane .wv-g11[data-wv-head="' + sid + '"]');
+                if (!sgb || !(sgb.getAttribute("data-wv-in") || "").split(/\s+/).includes(id)) continue;
+                const band = sgb.querySelector(":scope > label");
+                if (!band) continue;
+                // The band carries its feature's own switch (Copy Links, Feeds, Researchers).
+                if (band.querySelector(":scope > checkbox[preference]")) continue;
+                let tick = band.querySelector(":scope > checkbox.wv-g11-agg") as WvG5Box | null;
+                if (!tick) {
+                    tick = doc.createXULElement("checkbox") as WvG5Box;
+                    tick.setAttribute("native", "true");
+                    tick.className = "wv-g5-agg wv-g11-agg";
+                    const h2 = band.querySelector("h2");
+                    if (h2) {
+                        if (!h2.id) h2.id = "wv-g11h-" + sid;
+                        tick.setAttribute("aria-labelledby", h2.id);
+                    }
+                    band.insertBefore(tick, h2 || null);
+                }
+                const sub: WvAggBox = { id: sid, cb: tick, keys: skeys, subs: [] };
+                group.subs.push(sub);
+                boxes.push(sub);
+            }
+            boxes.push(group);
+        }
+        // A band with no switch: an empty slot of the box's size before its name (g5cf.3), a
+        // checkbox Zotero lays out like the others, hidden, out of the focus order and of the
+        // accessibility tree. Structure Data's becomes its build option's box where Zotero has
+        // the API (bindSdtBuild, g5cf.4).
+        for (const band of Array.from(doc.querySelectorAll(".wv-pane .wv-g11 > label")) as Element[]) {
+            if (band.querySelector(":scope > checkbox")) continue;
+            const slot = doc.createXULElement("checkbox");
+            slot.setAttribute("native", "true");
+            slot.className = "wv-g11-slot";
+            slot.setAttribute("aria-hidden", "true");
+            slot.setAttribute("tabindex", "-1");
+            band.insertBefore(slot, band.querySelector(":scope > h2"));
+        }
+        const byKey = new Map<string, WvAggBox[]>();
+        for (const b of boxes) for (const k of b.keys) byKey.set(k, [...(byKey.get(k) || []), b]);
+        const sync = (b: WvAggBox) => {
+            const on = b.keys.filter(wvAggIsOn).length;
+            b.cb.checked = on > 0;
+            b.cb.classList.toggle("wv-g5-mixed", on > 0 && on < b.keys.length);
+        };
+        for (const b of boxes) {
+            if (b.cb._wvG5Bound) continue;
+            b.cb._wvG5Bound = true;
+            sync(b);
+            b.cb.addEventListener("command", () => {
+                wvAggSwitch(b, !!b.cb.checked);
+                for (const x of boxes) sync(x);
+            });
+        }
+        const observers: { full: string; obs: { observe: (s: unknown, t: unknown, d: string) => void } }[] = [];
+        for (const [k, held] of byKey) {
+            try {
+                const full = PREFIX + k;
+                const obs = { observe: (_s: unknown, _t: unknown, data: string) => {
+                    if (data !== full) return;
+                    // A write that is not the box's own is a change by hand: the boxes holding
+                    // this switch forget what they remembered (C, MJT 03:53).
+                    if (!WV_AGG_WRITING) wvAggForget(held.map(x => x.id));
+                    for (const x of held) sync(x);
+                } };
+                Services.prefs.addObserver(full, obs, false);
+                observers.push({ full, obs });
+            } catch (e) { dbg("g5 observer err: " + wvPrErrText(e)); }
+        }
+        const unloadAt = paneUnloadTarget(doc) || doc.defaultView;
+        if (unloadAt && observers.length) {
+            unloadAt.addEventListener("unload", () => {
+                for (const o of observers) {
+                    try { Services.prefs.removeObserver(o.full, o.obs); } catch (e) {}
+                }
+            }, { once: true });
+        }
+    }
+
+    /** An info panel's text never taller than the screen's room beside its
+     *  button: the larger of the room below and above it, less the arrow and
+     *  a margin, as the text box's max-height, with a scrollbar past it
+     *  (`.wv-info-body` overflow-y: auto). Gecko then places the panel on the
+     *  side it fits (it flips an arrow panel above when below is short).
+     *  The Feeds panel (~585 px of text) under a button in the middle of the
+     *  screen ran past the screen's bottom, cut mid-sentence, and could not be
+     *  scrolled (G-20261220-16). Guard: test/prefs-info-pop-fit.spec.js. */
+    function fitInfoBody(btn: Element, pop: Element) {
+        try {
+            const body = pop.querySelector(".wv-info-body") as HTMLElement | null;
+            const view = btn.ownerDocument && btn.ownerDocument.defaultView as (Window & { mozInnerScreenY?: number }) | null;
+            if (!body || !view || !view.screen) return;
+            const r = btn.getBoundingClientRect();
+            const y0 = (view.mozInnerScreenY || 0) + r.top;
+            const y1 = (view.mozInnerScreenY || 0) + r.bottom;
+            const top = view.screen.availTop || 0;
+            const bottom = top + (view.screen.availHeight || 0);
+            // The arrow, the panel's frame and shadow, and a margin from the screen's edge.
+            const room = Math.max(bottom - y1, y0 - top) - 48;
+            body.style.maxHeight = room > 120 ? Math.floor(room) + "px" : "120px";
+        }
+        catch (e) {}
+    }
+
+    /** The info button (Q8 = I1, MJT 2026-12-09 18:04-18:06): an "i" beside a
+     *  feature whose one line is not enough opens its popup, a XUL arrow panel
+     *  in the same block (`data-wv-info` names it). The popup's links -- inline
+     *  ones (Fluent data-l10n-name) and "More in the guide" -- open in the
+     *  browser through Zotero.launchURL: a plain click would navigate the
+     *  Settings window itself. Its one picture comes in a light and a dark
+     *  version from the XPI (`data-wv-src-light` / `-dark`, under the plugin's
+     *  root URI). */
+    function bindInfoPopups(doc) {
+        const btns = Array.from(doc.querySelectorAll(".wv-info-btn[data-wv-info]")) as WvInfoBtn[];
+        const root = String((wvLivePlugin() as { _rootURI?: string } | null)?._rootURI || "");
+        const view = doc.defaultView;
+        const dark = () => {
+            try { return !!(view && view.matchMedia && view.matchMedia("(prefers-color-scheme: dark)").matches); }
+            catch (e) { return false; }
+        };
+        for (const btn of btns) {
+            if (btn._wvInfoBound) continue;
+            const pop = doc.getElementById(btn.getAttribute("data-wv-info") || "") as WvInfoPanel | null;
+            if (!pop) continue;
+            btn._wvInfoBound = true;
+            // Its words from wvStr, written here: an icon-only HTML button takes no
+            // data-l10n-id (Fluent would replace its children; prefs-l10n.spec.js).
+            try {
+                const tip = wvStr("weavero-pref-info-button");
+                btn.setAttribute("title", tip);
+                btn.setAttribute("aria-label", tip);
+            }
+            catch (e) {}
+            const setImages = () => {
+                for (const img of Array.from(pop.querySelectorAll("img.wv-info-img")) as HTMLImageElement[]) {
+                    const rel = img.getAttribute(dark() ? "data-wv-src-dark" : "data-wv-src-light");
+                    if (rel && root) img.src = root + rel;
+                }
+            };
+            btn.addEventListener("click", (e: Event) => {
+                e.stopPropagation();
+                if (pop.state === "open" || pop.state === "showing") { pop.hidePopup(); return; }
+                setImages();
+                fitInfoBody(btn, pop);
+                btn.setAttribute("aria-expanded", "true");
+                pop.openPopup(btn, "after_start", 0, 0, false, false);
+            });
+            pop.addEventListener("popuphidden", (e: Event) => {
+                if (e.target === pop) btn.setAttribute("aria-expanded", "false");
+            });
+            pop.addEventListener("click", (e: Event) => {
+                const a = (e.target as Element | null)?.closest?.("a[href]");
+                if (!a) return;
+                e.preventDefault();
+                e.stopPropagation();
+                try { Zotero.launchURL(a.getAttribute("href") || ""); } catch (er) { dbg("info link err: " + wvPrErrText(er)); }
+                pop.hidePopup();
+            });
+        }
+    }
+
+    /** Data Sources (netset141): the services' names from their one table, the requests sent to each today, live, and a
+     *  name's popup: what the service is, when it is asked and what is sent, in the words of the Data Sources page. */
+    function bindNetSources(doc: Document) {
+        const pop = doc.getElementById("wv-src-pop") as unknown as WvInfoPanel | null;
+        const names = Array.from(doc.querySelectorAll(".wv-src-name[data-wv-src]")) as WvInfoBtn[];
+        const head = doc.getElementById("wv-src-pop-name"), about = doc.getElementById("wv-src-pop-about"), list = doc.getElementById("wv-src-pop-lines");
+        if (!pop || !head || !about || !list || !names.length || names[0]._wvInfoBound) return;
+        const S2KEY = WV_S2_KEY_PREF;
+        const idOf = (b: Element) => b.getAttribute("data-wv-src") || "";
+        const read = () => {
+            const n = wvNetCounts(), key: unknown = Zotero.Prefs.get(S2KEY);
+            for (const b of names) {
+                const id = idOf(b), row = b.parentElement as Element;
+                setL10n(row.querySelector(".wv-src-today"), "weavero-pref-source-today", { n: n[id] || 0 });
+                if (id === "s2") setL10n(row.querySelector(".wv-src-gives"), "weavero-pref-source-gives", { source: typeof key === "string" && key.trim() ? "s2key" : "s2" });
+            }
+        };
+        let of: WvInfoBtn | null = null;
+        for (const b of names) {
+            b._wvInfoBound = true;
+            const id = idOf(b);
+            b.textContent = wvNetName(id);
+            b.addEventListener("click", (e: Event) => {
+                e.stopPropagation();
+                const again = of === b && (pop.state === "open" || pop.state === "showing");
+                if (pop.state !== "closed") pop.hidePopup();
+                if (again) return;
+                const say = (msg: string) => wvStr(msg, { source: id }, null);
+                head.textContent = wvNetName(id);
+                about.textContent = say("weavero-people-ds-about");
+                list.textContent = "";
+                for (const field of ["when", "sent", ...(id === "openalex" || id === "scholar" ? ["also"] : [])]) {
+                    for (const [tag, text] of [["dt", wvStr("weavero-people-ds-field", { field }, null)], ["dd", say("weavero-people-ds-" + field)]]) {
+                        const el = doc.createElementNS("http://www.w3.org/1999/xhtml", tag);
+                        el.textContent = text;
+                        list.appendChild(el);
+                    }
+                }
+                fitInfoBody(b, pop);
+                of = b;
+                b.setAttribute("aria-expanded", "true");
+                pop.openPopup(b, "after_start", 0, 0, false, false);
+            });
+        }
+        pop.addEventListener("popuphidden", (e: Event) => {
+            if (e.target === pop) for (const b of names) b.setAttribute("aria-expanded", String(b === of && pop.state === "open"));
+        });
+        pop.addEventListener("click", (e: Event) => {
+            const a = (e.target as Element | null)?.closest?.("a[href]");
+            if (!a) return;
+            e.preventDefault();
+            try { Zotero.launchURL(a.getAttribute("href") || ""); } catch (er) { dbg("source link err: " + wvPrErrText(er)); }
+            pop.hidePopup();
+        });
+        read();
+        const obs = { observe: () => { try { read(); } catch (e) { dbg("sources err: " + wvPrErrText(e)); } } };
+        const watched = [WV_NET_TODAY_PREF, S2KEY].map((k) => "extensions.zotero." + k);
+        for (const k of watched) Services.prefs.addObserver(k, obs, false);
+        const out = paneUnloadTarget(doc) || doc.defaultView;
+        if (out) out.addEventListener("unload", () => { for (const k of watched) try { Services.prefs.removeObserver(k, obs); } catch (e) {} }, { once: true });
+    }
+
+    /** Each band's "Learn more" (MJT 2026-12-20 16:45: "Any explanation should not be longer than one line.
+     *  Anything else should move to the online documentation"): a link at the end of the band's first
+     *  description, as Zotero's own "Learn more" (preferences_account.xhtml, the sync intro), to the band's
+     *  section of the guide. Fluent clones a named link into the translated line, so one listener on the
+     *  pane opens every one in the browser through Zotero.launchURL: a plain click would navigate the
+     *  Settings window itself. */
+    function bindGuideLinks(doc) {
+        const ms = wvMainSection(doc) as (Element & { _wvGuideBound?: boolean }) | null;
+        if (!ms || ms._wvGuideBound) return;
+        ms._wvGuideBound = true;
+        ms.addEventListener("click", (e: Event) => {
+            const a = (e.target as Element | null)?.closest?.("a.wv-guide-link[href]");
+            if (!a) return;
+            e.preventDefault();
+            e.stopPropagation();
+            try { Zotero.launchURL(a.getAttribute("href") || ""); } catch (er) { dbg("guide link err: " + wvPrErrText(er)); }
+        });
     }
 
     /** Reveal matches inside a collapsed section. Zotero's search highlights a
@@ -811,6 +1582,31 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         const rowEl: Record<string, ReturnType<typeof doc.getElementById>> = {};
         for (const k of ROWS) rowEl[k] = doc.getElementById("wv-sdt-st-" + k);
         const prefOn = (k) => { try { return Zotero.Prefs.get("weavero." + k) === true; } catch (e) { return false; } };
+        // g5cf.4 (MJT 2026-12-10 09:24, "Ok"): the Structure Data band's box, before its name,
+        // is this option: it takes the empty slot bindG5Aggregate left (that slot stays where
+        // the API is missing, above). One path for both boxes (`toggle`): ticking shows the
+        // costs first, unticking stops the build; `sync` keeps them together. Not a G5
+        // aggregate box (no wv-g5-agg class, not in data-wv-switches): the Literature group's
+        // box never starts a build.
+        let band: WvG5Box | null = null;
+        const bandLab: Element | null = doc.querySelector('.wv-pane .wv-g11[data-wv-head="g11-sdtdata"] > label');
+        if (bandLab) {
+            let b = bandLab.querySelector(":scope > checkbox.wv-g11-slot, :scope > checkbox.wv-g11-sdt") as WvG5Box | null;
+            const h2 = bandLab.querySelector(":scope > h2");
+            if (!b) {
+                b = doc.createXULElement("checkbox") as WvG5Box;
+                b.setAttribute("native", "true");
+                bandLab.insertBefore(b, h2);
+            }
+            b.className = "wv-g11-sdt";
+            b.removeAttribute("aria-hidden");
+            b.removeAttribute("tabindex");
+            if (h2) {
+                if (!h2.id) h2.id = "wv-g11h-g11-sdtdata";
+                b.setAttribute("aria-labelledby", h2.id);
+            }
+            band = b;
+        }
         let lastStatus = "";
         const lastRow: Record<string, string> = {};
         const sync = () => {
@@ -821,7 +1617,14 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             if (cb.checked !== on) cb.checked = on;
             // Off while Remove Built Data runs, as that block's own button is (the
             // plugin's _wvSbAskOn refuses then too).
-            wvSetBoolAttr(cb, "disabled", zotero || !!p._wvSbAsking || !!p._wvSbCleaning);
+            const busy = zotero || !!p._wvSbAsking || !!p._wvSbCleaning;
+            wvSetBoolAttr(cb, "disabled", busy);
+            if (band) {
+                if (band.checked !== on) band.checked = on;
+                // The option's block is greyed with References off (data-gated-by); the
+                // band's box, outside it, follows.
+                wvSetBoolAttr(band, "disabled", busy || !prefOn("enableReferences"));
+            }
             const s = p._wvSbStatusL10n();
             const key = s ? s.id + JSON.stringify(s.args || {}) : "";
             if (key !== lastStatus) {
@@ -850,23 +1653,34 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             // Details… shows on or off (MJT 2026-12-04, sdtui Q4: off, its window has the
             // counts and the lists, no run); Pause and Stop only while the option is on.
             // None of them where Zotero builds the data itself.
+            // And only while there is a run to pause or stop -- a count, a build, a wait for
+            // the computer to be idle -- or while paused (Resume): with the data up to date
+            // they read as a build under way (MJT 2026-12-20 16:42, "Is it currently being
+            // built?", status "up to date", nothing queued). The option's box still turns it off.
+            const paused = prefOn("referencesBuildStructurePaused");
+            const sbSt = String((p._wvSbStO && p._wvSbStO.state) || "");
+            const live = paused || !!p._wvSbRunning || sbSt === "scanning" || sbSt === "running" || sbSt === "waiting";
             wvSetBoolAttr(btns, "hidden", zotero);
-            wvSetBoolAttr(pause, "hidden", !on);
-            wvSetBoolAttr(stop, "hidden", !on);
+            wvSetBoolAttr(pause, "hidden", !on || !live);
+            wvSetBoolAttr(stop, "hidden", !on || !live);
             const want = prefOn("referencesBuildStructurePaused") ? "weavero-sdt-build-resume" : "weavero-sdt-build-pause";
             if (pause.getAttribute("data-l10n-id") !== want) setL10n(pause, want, {});
         };
-        cb.addEventListener("command", async () => {
+        const toggle = async (want: boolean) => {
             const p: any = P();
             if (!p) return;
-            if (cb.checked) {
+            if (want) {
                 // On only once the costs were shown and confirmed.
                 cb.checked = false;
+                if (band) band.checked = false;
                 try { await p._wvSbAskOn(doc.defaultView); } catch (e) { dbg("sdt build ask err: " + e); }
             }
             else p._wvSbTurnOff();
             sync();
-        });
+        };
+        cb.addEventListener("command", () => { void toggle(!!cb.checked); });
+        const bandBox = band;
+        if (bandBox) bandBox.addEventListener("command", () => { void toggle(!!bandBox.checked); });
         pause.addEventListener("click", () => { const p: any = P(); if (p) p._wvSbSetPaused(!prefOn("referencesBuildStructurePaused")); sync(); });
         stop.addEventListener("click", () => { const p: any = P(); if (p) p._wvSbTurnOff(); sync(); });
         if (details) details.addEventListener("click", () => { const p = P(); if (p && typeof p._wvSbDetailsOpen === "function") p._wvSbDetailsOpen(doc.defaultView); });
@@ -975,89 +1789,189 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         block.setAttribute("data-wv-bound", "true");
     }
 
-    /** Settings -> Feeds: the lists are the plugin's store (feeds/settings.json,
-     *  modules/feeds.ts), not prefs. A text area writes its list a moment after
-     *  the typing stops and on blur; the names show a live count of My Library
-     *  items; Export / Export... / Import... call the plugin. */
+    /** Settings -> Feeds, ONE band (DEC-48 Q6, page state SE4, under half a screen: DEC-29).
+     *  The switches are prefs; the rest is the plugin's: who "you" are (the This Is Me record,
+     *  Q9), the way to the lists (Researchers; the Keyword Alerts and Watched Papers window,
+     *  which also holds the Citation alerts), the one-time move of the typed names to
+     *  Researchers and its Undo. The Alerts File is in the right-click of Feeds (SE1). */
     function bindFeeds(doc) {
-        const P: any = Zotero.Weavero && (Zotero.Weavero as any).plugin;
+        const P = (Zotero.Weavero && (Zotero.Weavero as { plugin?: unknown }).plugin) as FdPrefsPlugin | undefined;
         if (!P || typeof P._wvFdSettingsGet !== "function") return;
-        const areas: Record<string, string> = { "wv-fd-names": "myNames", "wv-fd-followed": "followed", "wv-fd-alerts": "alerts", "wv-fd-watched": "watched", "wv-fd-cited": "citedPersons" };
-        const status: any = doc.getElementById("wv-fd-status");
-        const count: any = doc.getElementById("wv-fd-names-count");
-        const say = (t) => { if (status) status.textContent = t; };
-        const lines = (ta) => String(ta.value || "").split(/\r?\n/).map((s) => s.trim()).filter((s) => s);
-        let countSeq = 0;
-        const recount = (names) => {
-            const seq = ++countSeq;
-            P._wvFdCountMine(names).then((n) => {
-                if (seq === countSeq && count) count.textContent = wvStr("weavero-pref-feeds-names-count", { count: n }, null);
-            }, () => {});
+        const status = doc.getElementById("wv-fd-move-status") as HTMLElement | null;
+        const say = (t: string) => { if (status) status.textContent = t; };
+        const errText = (e: unknown): string => (e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e));
+        const el = (id: string) => doc.getElementById(id) as HTMLElement | null;
+        // Who "you" are: what counts NOW (feeds.ts _wvFdBand, lib wvFdYou) -- the typed Your
+        // names before the move, This Is Me after it (master's review of 3b, point 2). With
+        // Researchers off: the ★ records that still count, and Turn Researchers On (Q4 and its
+        // refinement of 11 Dec 15:26: nobody followed, no note). Manage in Researchers only
+        // with Researchers on. Drawn again when Researchers is switched, here or elsewhere.
+        const you = el("wv-fd-you"), offLine = el("wv-fd-people-off"), onRow = el("wv-fd-people-on-row"), manage = el("wv-fd-manage");
+        let bandSeq = 0;
+        const showBand = (): Promise<void> => {
+            const my = ++bandSeq;
+            if (typeof P._wvFdBand !== "function") return Promise.resolve();
+            return P._wvFdBand().then((b) => {
+                if (my !== bandSeq) return;
+                const y = b.you;
+                if (you) {
+                    you.textContent = y.kind === "self" ? wvStr("weavero-pref-feeds-you", { name: wvHanShown(y.name) }, null)
+                        : y.kind === "self-later" ? wvStr("weavero-pref-feeds-you-later", { name: wvHanShown(y.name) }, null)
+                        : y.kind === "typed" ? wvStr("weavero-pref-feeds-you-typed", { names: y.names.join("; ") }, null)
+                        : wvStr(b.peopleOn ? "weavero-pref-feeds-you-none" : "weavero-pref-feeds-you-none-off", null, null);
+                }
+                if (offLine) {
+                    offLine.textContent = b.offFollowed ? wvStr("weavero-pref-feeds-people-off", { count: b.offFollowed }, null) : "";
+                    wvSetBoolAttr(offLine, "hidden", !b.offFollowed);
+                }
+                if (onRow) wvSetBoolAttr(onRow, "hidden", !(b.offFollowed || (!b.peopleOn && y.kind === "none")));
+                if (manage) wvSetBoolAttr(manage, "hidden", !b.peopleOn);
+                if (you) you.setAttribute("data-wv-bound", "true");
+            }, (e: unknown) => { if (you) you.textContent = wvStr("weavero-pref-feeds-failed", { error: errText(e) }, null); });
         };
-        P._wvFdSettingsGet().then((s) => {
-            for (const id of Object.keys(areas)) {
-                const ta: any = doc.getElementById(id);
-                if (!ta || ta._wvBound) continue;
-                ta._wvBound = true;
-                ta.value = (s[areas[id]] || []).join("\n");
-                let t: any = null;
-                const write = () => {
-                    if (t) { clearTimeout(t); t = null; }
-                    const patch = {};
-                    patch[areas[id]] = lines(ta);
-                    P._wvFdSettingsSet(patch).catch((e) => dbg("feeds write err: " + e));
-                    if (id === "wv-fd-names") recount(lines(ta));
-                };
-                ta.addEventListener("input", () => {
-                    if (t) clearTimeout(t);
-                    t = setTimeout(write, 700);
-                    if (id === "wv-fd-names") recount(lines(ta));
-                });
-                ta.addEventListener("change", write);
+        showBand().catch(() => {});
+        const onB = el("wv-fd-people-on") as (HTMLButtonElement & { _wvBound?: boolean }) | null;
+        if (onB && !onB._wvBound) {
+            onB._wvBound = true;
+            onB.addEventListener("click", () => {
+                try { Zotero.Prefs.set("weavero.enablePeople", true); } catch (e) { dbg("feeds: turn Researchers on err: " + errText(e)); }
+                showBand().catch(() => {});
+            });
+        }
+        try {
+            const peopleObs = Zotero.Prefs.registerObserver("weavero.enablePeople", () => { showBand().catch(() => {}); });
+            const unloadAt = paneUnloadTarget(doc) || (doc.defaultView || (typeof window !== "undefined" ? window : null));
+            if (unloadAt) unloadAt.addEventListener("unload", () => { try { Zotero.Prefs.unregisterObserver(peopleObs); } catch (e) {} }, { once: true });
+        }
+        catch (e) {}
+        // The move of the typed names: what it would do, with the names by group behind Show
+        // Names (closed at first, so the band stays under half a screen; the Review lists who
+        // joins, Q2; each group folded to its first FD_FOLD, then "and N more"), or what it did,
+        // with Undo. Apply hands the plan shown back to the move, which refuses another one (a
+        // record ★ or made in Researchers since): the plan applied is the plan shown.
+        const moveBlock = el("wv-fd-move-block");
+        const moveLine = el("wv-fd-move"), listBox = el("wv-fd-move-list");
+        const namesB = el("wv-fd-move-names") as (HTMLButtonElement & { _wvBound?: boolean }) | null;
+        const applyB = el("wv-fd-move-apply") as HTMLButtonElement | null, undoB = el("wv-fd-move-undo") as HTMLButtonElement | null;
+        let namesOpen = false;
+        const showNames = () => {
+            if (!namesB || !listBox) return;
+            const namesId = namesOpen ? "weavero-pref-feeds-move-names-hide" : "weavero-pref-feeds-move-names-show";
+            // Its words now, and its l10n id kept with them (prefs-l10n.spec.js: a button of the pane carries one).
+            namesB.setAttribute("data-l10n-id", namesId);
+            namesB.textContent = wvStr(namesId, null, null);
+            namesB.setAttribute("aria-expanded", namesOpen ? "true" : "false");
+            wvSetBoolAttr(listBox, "hidden", !namesOpen);
+        };
+        if (namesB && !namesB._wvBound) {
+            namesB._wvBound = true;
+            namesB.addEventListener("click", () => { namesOpen = !namesOpen; showNames(); });
+        }
+        const FD_FOLD = 10;
+        const HTML_NS = "http://www.w3.org/1999/xhtml";
+        const group = (key: string, names: string[], l10n: string): HTMLElement => {
+            const p = doc.createElementNS(HTML_NS, "p") as HTMLElement;
+            p.className = "wv-desc";
+            p.id = "wv-fd-move-g-" + key;
+            const fill = (all: boolean) => {
+                const shown = all ? names : names.slice(0, FD_FOLD);
+                const more = names.length - shown.length;
+                p.textContent = wvStr(l10n, { names: shown.join("; ") }, null);
+                if (more <= 0) return;
+                p.append(" ");
+                const a = doc.createElementNS(HTML_NS, "a") as HTMLAnchorElement;
+                a.id = p.id + "-more";
+                a.className = "wv-fd-more";
+                a.setAttribute("href", "#");
+                a.textContent = wvStr("weavero-pref-feeds-move-more", { count: more }, null);
+                a.addEventListener("click", (ev) => { ev.preventDefault(); fill(true); });
+                p.append(a);
+            };
+            fill(false);
+            return p;
+        };
+        let moveSeq = 0, shownSig = "";
+        const showMove = async () => {
+            const my = ++moveSeq;
+            if (!moveBlock || !moveLine || !listBox || !applyB || !undoB) return;
+            const p = await P._wvFdMovePlan();
+            const s = await P._wvFdSettingsGet();
+            if (my !== moveSeq) return;
+            const mv = s.move || null;
+            const canUndo = !!mv && wvFdMoveCanUndo(mv);
+            const groups: Array<[string, string[], string]> = p.due
+                ? [
+                    ["follow", [...p.follow.map((x) => x.name), ...p.already.map((x) => x.name)], "weavero-pref-feeds-move-list-follow"],
+                    ["create", p.create, "weavero-pref-feeds-move-list-create"],
+                    ["ask", p.ask.map((a) => a.name), "weavero-pref-feeds-move-ask"],
+                    ["forms", p.forms, "weavero-pref-feeds-move-list-forms"],
+                    ["noself", p.noSelf, "weavero-pref-feeds-move-list-noself"],
+                    ["joins", p.joinNames.map(wvHanShown), "weavero-pref-feeds-move-list-joins"],
+                ]
+                // After the move: the "Which one?" names still open -- answered on the candidates'
+                // cards in Researchers, To check -- and those no record has any more (they count as
+                // typed names; master's point B5).
+                : [["ask", p.askOpen, "weavero-pref-feeds-move-ask-open"], ["asklost", p.askLost, "weavero-pref-feeds-move-ask-lost"]];
+            let line = "";
+            if (p.due && p.blocked) line = wvStr("weavero-pref-feeds-move-blocked", { why: p.blocked }, null);
+            else if (p.due) line = wvStr("weavero-pref-feeds-move-due", { follow: p.follow.length + p.already.length, create: p.create.length, ask: p.ask.length, forms: p.forms.length }, null);
+            else if (canUndo) {
+                let date = mv.at;
+                try { date = new Date(mv.at).toLocaleDateString(); } catch (e) {}
+                // Nothing of its own left (its only names answered None of Them): the counts would all read 0.
+                line = mv.starred.length + mv.created.length + mv.forms.length
+                    ? wvStr("weavero-pref-feeds-move-done", { date, starred: mv.starred.length, created: mv.created.length, forms: mv.forms.length }, null)
+                    : wvStr("weavero-pref-feeds-move-done-reviewed", { date }, null);
             }
-            recount(s.myNames || []);
-        }, (e) => {
-            // The lists could not be read (feeds-1, 2026-12-02): the boxes stay
-            // unbound -- typing there writes nothing -- and greyed, and the status
-            // line says why. Opening Settings again reads the file again.
-            dbg("feeds read err: " + e);
-            for (const id of Object.keys(areas)) {
-                const ta = doc.getElementById(id) as (HTMLTextAreaElement & { _wvBound?: boolean }) | null;
-                if (ta && !ta._wvBound) ta.disabled = true;
-            }
-            say(wvStr("weavero-pref-feeds-failed", { error: String(e && e.message || e) }, null));
-        });
-        const btn = (id, run) => {
-            const b: any = doc.getElementById(id);
+            shownSig = p.due && !p.blocked ? p.sig : "";
+            moveLine.textContent = line;
+            listBox.replaceChildren(...groups.filter((g) => g[1].length).map((g) => group(g[0], g[1], g[2])));
+            if (namesB) wvSetBoolAttr(namesB, "hidden", !listBox.childElementCount);
+            showNames();
+            wvSetBoolAttr(applyB, "hidden", !(p.due && !p.blocked));
+            wvSetBoolAttr(undoB, "hidden", !(canUndo && !p.due));
+            wvSetBoolAttr(moveBlock, "hidden", !line && !listBox.childElementCount);
+        };
+        const moveBtn = (b: HTMLButtonElement | null, run: () => Promise<unknown>, done: string) => {
+            if (!b || (b as { _wvBound?: boolean })._wvBound) return;
+            (b as { _wvBound?: boolean })._wvBound = true;
+            b.addEventListener("click", () => {
+                b.disabled = true;
+                run().then(() => { say(wvStr(done, null, null)); }, (e: unknown) => {
+                    // Researchers changed since the Review was shown: nothing was moved; the new
+                    // Review is drawn below, to be checked before moving.
+                    if (e && (e as { wvFdPlanChanged?: boolean }).wvFdPlanChanged) say(wvStr("weavero-pref-feeds-move-changed", null, null));
+                    else {
+                        const r = wvFdRefusalOf(e);
+                        dbg("feeds move err: " + errText(e));
+                        say(r ? wvStr("weavero-pref-feeds-refused", r, null) : wvStr("weavero-pref-feeds-failed", { error: errText(e) }, null));
+                    }
+                })
+                    .then(() => Promise.all([showMove(), showBand()])).catch(() => {}).then(() => { b.disabled = false; }).catch(() => {});
+            });
+        };
+        moveBtn(applyB, () => P._wvFdMoveApply(shownSig), "weavero-pref-feeds-moved");
+        moveBtn(undoB, () => P._wvFdMoveUndo(), "weavero-pref-feeds-undone");
+        showMove().catch((e: unknown) => { dbg("feeds move plan err: " + errText(e)); if (moveBlock) wvSetBoolAttr(moveBlock, "hidden", true); })
+            .then(() => { if (moveBlock) moveBlock.setAttribute("data-wv-bound", "true"); }).catch(() => {});
+        // The way to the lists.
+        const btn = (id: string, run: () => unknown) => {
+            const b = doc.getElementById(id) as (HTMLElement & { _wvBound?: boolean }) | null;
             if (!b || b._wvBound) return;
             b._wvBound = true;
             b.addEventListener("click", () => {
-                Promise.resolve().then(run).catch((e) => say(wvStr("weavero-pref-feeds-failed", { error: String(e && e.message || e) }, null)));
+                Promise.resolve().then(run).catch((e: unknown) => say(wvStr("weavero-pref-feeds-failed", { error: errText(e) }, null)));
             });
         };
-        const refill = () => P._wvFdSettingsGet().then((s) => {
-            for (const id of Object.keys(areas)) { const ta: any = doc.getElementById(id); if (ta) ta.value = (s[areas[id]] || []).join("\n"); }
+        // Researchers in the main window (the followed researchers and This Is Me live there);
+        // the small window for the keyword alerts and the watched papers.
+        btn("wv-fd-manage", () => {
+            const mw = Zotero.getMainWindow();
+            if (!mw) return;
+            P._wvPeopleTabOpen(mw, {});
+            try { mw.focus(); } catch (e) {}
         });
-        // A write the OS refused is said as such, with its path and reason (safety-4).
-        const notWritten = (e: unknown) => {
-            const w = e && (e as { wvFdNotWritten?: string }).wvFdNotWritten;
-            if (!w) throw e;
-            say(wvStr("weavero-pref-feeds-export-failed", { path: w, reason: (e as Error).message }, null));
-        };
-        btn("wv-fd-export", async () => {
-            try { const p = await P._wvFdExport(); say(wvStr("weavero-pref-feeds-exported", { path: p }, null)); }
-            catch (e: unknown) { notWritten(e); }
-        });
-        btn("wv-fd-export-as", async () => {
-            try { const p = await P._wvFdExportAs(window); if (p) say(wvStr("weavero-pref-feeds-exported", { path: p }, null)); }
-            catch (e: unknown) { notWritten(e); }
-        });
-        btn("wv-fd-import", async () => {
-            const n = await P._wvFdImportFrom(window);
-            if (n === null) return;
-            await refill();
-            say(wvStr("weavero-pref-feeds-imported", { count: n }, null));
-        });
+        btn("wv-fd-alerts-open", () => { P._wvFdAlertsOpen(window); });
     }
 
     /** Settings -> Backups (modules/backups.ts): where the backups are, the
@@ -1180,6 +2094,11 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             const date = () => (typeof p._wvBkDateText === "function" ? p._wvBkDateText(st.lastCheck) : new Date(st.lastCheck).toLocaleString());
             if (st.checking) line = str("weavero-pref-updates-checking");
             else if (installing) line = str("weavero-pref-updates-installing", { version: installing });
+            // Its install failed: said, and the button back to try again.
+            else if (c && c.entry && st.installFailed === c.entry.version) {
+                offer = c.entry;
+                line = str("weavero-pref-updates-install-failed", { version: c.entry.version });
+            }
             else if (test) {
                 line = str("weavero-pref-updates-test-build", { version: st.installed });
                 if (c && c.entry) offer = c.entry;
@@ -1207,6 +2126,11 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             try { await fn(); }
             catch (e) { dbg("updates err: " + wvPrErrText(e)); }
             render();
+            // An install under way: the line again at its end, should it fail (one that works ends this instance).
+            const end = P()?._wvUpdInstallEnd;
+            if (end === undefined || await end) return;
+            installing = null;
+            render();
         };
         box.addEventListener("command", () => {
             const on = !!box.checked;
@@ -1228,6 +2152,7 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             if (!p) return;
             const c = p._wvUpdStatus().choice;
             installing = c && c.entry ? c.entry.version : null;
+            render();   // said at once, the button gone: no second click while Zotero prepares the install
             void run(async () => { await p._wvUpdInstallOffered(); });
         });
         render();
@@ -1351,12 +2276,18 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             await refresh();
             if (mode === "restore") { await fillList(); await showPreview(); }
         });
+        // The open panel takes the focus, so Escape (below) reaches it on every platform:
+        // a click leaves no focus on a button on macOS.
+        const focusPanel = () => { try { (list.hidden ? $("wv-bk-cancel") : list).focus(); } catch (e) {} };
+        let opener: string | null = null;
         run("wv-bk-restore", async () => {
-            mode = "restore"; importSrc = null; cached = null;
+            mode = "restore"; importSrc = null; cached = null; opener = "wv-bk-restore";
             setL10n(go, "weavero-pref-backups-go-restore", {});
             panel.hidden = false;
             say("");
-            if (await fillList()) await showPreview();
+            const listed = await fillList();
+            if (mode === "restore") focusPanel();
+            if (listed) await showPreview();
         });
         run("wv-bk-import", async () => {
             const p: any = P();
@@ -1366,11 +2297,12 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
             const r = await p._wvBkImportRead(path);
             if (!r.ok) { say(p._wvBkProblemText(r.problem)); return; }
             say("");
-            mode = "import"; importSrc = r.source; cached = null;
+            mode = "import"; importSrc = r.source; cached = null; opener = "wv-bk-import";
             list.hidden = true;
             head.textContent = str("weavero-pref-backups-from-file", { file: r.source.file, date: p._wvBkDateText(r.source.created), version: r.source.weaveroVersion });
             setL10n(go, "weavero-pref-backups-go-import", {});
             panel.hidden = false;
+            focusPanel();
             await showPreview();
         });
         run("wv-bk-export", async () => {
@@ -1410,6 +2342,22 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         });
         run("wv-bk-pending-restart", async () => { const p: any = P(); if (p) p._wvBkRestartNow(); });
         run("wv-bk-pending-cancel", async () => { const p: any = P(); if (!p) return; await p._wvBkCancelPending(); await refresh(); say(""); });
+        // C8 (station check 2026-12-13): Escape closes the open panel as its Cancel does.
+        // Zotero's dialogs take Escape as Cancel (<dialog>, preferences/librariesToSync.xhtml);
+        // this panel is inline in Settings, so only a key coming from the Backups block is
+        // taken -- elsewhere (the Settings search box clears itself on Escape) it is left alone.
+        block.addEventListener("keydown", (e: KeyboardEvent) => {
+            try {
+                if (e.key !== "Escape" || e.defaultPrevented || panel.hidden) return;
+                if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+                e.preventDefault(); e.stopPropagation();
+                const inPanel = panel.contains(doc.activeElement);
+                const back = opener;
+                close(); say("");
+                if (inPanel && back) { try { $(back).focus(); } catch (err) {} }
+            }
+            catch (err) { dbg("backups escape err: " + (err instanceof Error ? err.message : typeof err)); }
+        });
         list.addEventListener("change", () => { showPreview().catch((e) => dbg("backups preview err: " + e)); });
         for (const cb of [optData, optSettings]) cb.addEventListener("command", () => { showPreview().catch((e) => dbg("backups preview err: " + e)); });
         refresh().catch((e) => dbg("backups status err: " + e)).then(() => block.setAttribute("data-wv-bound", "true"));
@@ -1545,6 +2493,10 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         try { bindPlatformOnly(doc); } catch (e) { dbg("bindPlatformOnly err: " + e); }
         try { bindSectionNav(doc); } catch (e) { dbg("bindSectionNav err: " + e); }
         try { bindCollapse(doc); } catch (e) { dbg("bindCollapse err: " + e); }
+        try { bindG5Aggregate(doc); } catch (e) { dbg("bindG5Aggregate err: " + wvPrErrText(e)); }
+        try { bindInfoPopups(doc); } catch (e) { dbg("bindInfoPopups err: " + wvPrErrText(e)); }
+        try { bindNetSources(doc); } catch (e) { dbg("bindNetSources err: " + wvPrErrText(e)); }
+        try { bindGuideLinks(doc); } catch (e) { dbg("bindGuideLinks err: " + wvPrErrText(e)); }
         try { bindReaderIconPreview(doc); } catch (e) { dbg("bindReaderIconPreview err: " + e); }
         try { bindSearchExpand(doc); } catch (e) { dbg("bindSearchExpand err: " + e); }
         try { bindSearchHeaders(doc); } catch (e) { dbg("bindSearchHeaders err: " + e); }
@@ -1552,6 +2504,7 @@ type WvChoiceBox = Element & { checked?: boolean; _wvChoiceBound?: boolean };
         try { bindSdtBuild(doc); } catch (e) { dbg("bindSdtBuild err: " + e); }
         try { bindSdtClean(doc); } catch (e) { dbg("bindSdtClean err: " + e); }
         try { bindFeeds(doc); } catch (e) { dbg("bindFeeds err: " + e); }
+        try { bindServiceKey(doc, "openalex", WV_OA_KEY_PREF); bindServiceKey(doc, "s2", WV_S2_KEY_PREF); } catch (e) { dbg("bindServiceKey err"); }
         try { bindIntInput(doc.getElementById("wv-bk-keep"), "weavero.backup.keepDaily", 1, 60, 7, doc.getElementById("wv-bk-keep-unit")); } catch (e) { dbg("bindBkKeep err: " + e); }
         try { bindBackups(doc); } catch (e) { dbg("bindBackups err: " + e); }
         try { bindUpdates(doc); } catch (e) { dbg("bindUpdates err: " + wvPrErrText(e)); }

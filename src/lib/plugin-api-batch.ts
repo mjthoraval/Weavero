@@ -19,9 +19,14 @@
  * without these managers (or a future one that renames them) runs `fn` plainly: the per-call notifications
  * come back, nothing breaks.
  *
+ * `keep: false` (Weavero's end, index.ts destroy): the picks of the user during that refresh are not followed
+ * (select-keep.ts): a plugin that is off listens to nothing and moves no selection.
+ *
  * Only for synchronous work: a registration after an `await` inside `fn` happens after the give-back and sends
  * its own notification.
  */
+
+import { wvKeepUserSelection } from "./select-keep";
 
 interface WvApiManager {
     _refresh?: (ids?: unknown[], extraData?: Record<string, unknown>) => unknown;
@@ -45,14 +50,19 @@ function wvApiManagers(): WvApiManager[] {
     return out;
 }
 
+function wvColumnManager(): WvApiManager | null {
+    try { return (Zotero as unknown as { ItemTreeManager?: { _columnManager?: WvApiManager } }).ItemTreeManager?._columnManager || null; }
+    catch (e) { return null; }
+}
+
 let wvBatchDepth = 0;
 
-export function wvPluginApiBatch<T>(fn: () => T): T {
+export function wvPluginApiBatch<T>(fn: () => T, opts?: { keep?: boolean }): T {
     // Nested: the outer batch holds the managers already and sends their notification at its end.
     if (wvBatchDepth > 0) return fn();
-    const held: { m: WvApiManager; own: boolean; was: WvApiManager["_refresh"]; asked: boolean }[] = [];
+    const held: { m: WvApiManager; own: boolean; was: WvApiManager["_refresh"]; asked: boolean; columns: boolean }[] = [];
     for (const m of wvApiManagers()) {
-        const rec = { m, own: Object.prototype.hasOwnProperty.call(m, "_refresh"), was: m._refresh, asked: false };
+        const rec = { m, own: Object.prototype.hasOwnProperty.call(m, "_refresh"), was: m._refresh, asked: false, columns: m === wvColumnManager() };
         held.push(rec);
         try {
             m._refresh = function (this: WvApiManager, ids?: unknown[], extraData?: Record<string, unknown>) {
@@ -79,7 +89,12 @@ export function wvPluginApiBatch<T>(fn: () => T): T {
             }
             catch (e) {}
             if (rec.asked) {
-                try { Promise.resolve(rec.m._refresh && rec.m._refresh()).catch(() => {}); }
+                try {
+                    const done = Promise.resolve(rec.m._refresh && rec.m._refresh());
+                    done.catch(() => {});
+                    // The columns' notification refreshes the items lists: a row picked meanwhile stays picked.
+                    if (rec.columns && !(opts && opts.keep === false)) wvKeepUserSelection(done).catch(() => {});
+                }
                 catch (e) {}
             }
         }

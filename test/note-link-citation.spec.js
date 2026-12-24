@@ -100,7 +100,19 @@ describe("Weavero — citations after Zotero links in a note", function () {
         v.dom.dispatchEvent(new ed.d.defaultView.KeyboardEvent("keydown",
             clone({ key: "z", code: "KeyZ", keyCode: 90, ctrlKey: !Zotero.isMac, metaKey: !!Zotero.isMac, bubbles: true, cancelable: true }, ed.d.defaultView)));
     };
-    const savedHas = (href, cls) => wvT.waitFor(() => { const x = following(saved(), href); return x && x.some((e) => e.cls === cls) ? x : null; }, 8000);
+    // How long a save may take. The editor hands its text over about 1 s after the last change; Zotero then
+    // writes it in a transaction, which waits for its turn -- up to 30 s, then tries again (editorInstance.js
+    // _save, db.js executeTransaction). A database kept busy, by a slow disk for one, holds the save back while
+    // the main thread stays free, so no machine lag stretches the budget (reds of 2026-12-20 and 12-22: 8 s was
+    // too short, the citation right in the editor, the next test's saves late too). A wait ends as soon as the
+    // text is saved: the long budget costs nothing on a green run.
+    const SAVE_MS = 45000;
+    const savedHas = (href, cls) => wvT.waitFor(() => { const x = following(saved(), href); return x && x.some((e) => e.cls === cls) ? x : null; }, SAVE_MS);
+    /** For the message of a failed wait: is the citation in the editor, is the database busy. */
+    const saveState = (href) => {
+        const a = [...ed.d.querySelectorAll(".ProseMirror a")].find((q) => q.getAttribute("href") === href);
+        return " (in the editor: " + !!(a && a.parentElement.querySelector(".citation")) + ", database busy: " + !!Zotero.DB.inTransaction() + ")";
+    };
     const uriOf = (it) => Zotero.URI.getItemURI(it);
 
     before(async function () {
@@ -160,7 +172,7 @@ describe("Weavero — citations after Zotero links in a note", function () {
         }
         finally { closeMenu(menu); }
         const x = await savedHas(sel(P1.key), "citation");
-        expect(x, "a citation after the link").to.be.ok;
+        expect(x, "a citation after the link" + saveState(sel(P1.key))).to.be.ok;
         expect(x[0].cls).to.equal("citation");
         expect(x[0].data.citationItems.map((c) => c.uris[0])).to.deep.equal([uriOf(P1)]);
         expect(x[0].data.citationItems[0].locator, "no page for an item link").to.not.be.ok;
@@ -190,7 +202,7 @@ describe("Weavero — citations after Zotero links in a note", function () {
             try { run(menu, "wv-note-cite-link"); }
             finally { closeMenu(menu); }
             const x = await savedHas(href, "citation");
-            expect(x, text).to.be.ok;
+            expect(x, text + saveState(href)).to.be.ok;
             expect(x[0].data.citationItems[0].uris[0], text + ": the parent").to.equal(uriOf(P1));
             expect(x[0].data.citationItems[0].locator, text + ": the page").to.equal(locator);
         }
@@ -232,7 +244,7 @@ describe("Weavero — citations after Zotero links in a note", function () {
             const sp = [...saved().querySelectorAll("p")].find((q) => q.textContent.includes("Bare zotero"));
             const c = sp && sp.querySelector("span.citation");
             return c ? decode(c.getAttribute("data-citation")).citationItems[0].uris[0] === uriOf(P2) : null;
-        }, 8000), "a citation of P2 in that paragraph").to.equal(true);
+        }, SAVE_MS), "a citation of P2 in that paragraph").to.equal(true);
         expect(saved().body.textContent, "the address stays").to.include(sel(P2.key));
     });
 
@@ -275,7 +287,7 @@ describe("Weavero — citations after Zotero links in a note", function () {
         finally { closeMenu(menu); }
         const counted = () => { try { const r = wv._wvNcLinks(ed.f, { mode: "all" }); return JSON.stringify(r.links.map((l) => [l.href.slice(-22), wv._wvNcPlan(l, lib(), true).ok])); } catch (e) { return String(e); } };
         expect(label, "the count: the two fresh links " + counted()).to.equal("Add Citations After All Links (2)");
-        expect(await wvT.waitFor(() => (following(saved(), sel(P2.key)) || []).length ? true : null, 8000)).to.equal(true);
+        expect(await wvT.waitFor(() => (following(saved(), sel(P2.key)) || []).length ? true : null, SAVE_MS)).to.equal(true);
         const cites = () => [...ed.d.querySelectorAll(".ProseMirror p")].filter((p) => /Batch/.test(p.textContent) && p.querySelector(".citation")).length;
         expect(cites(), "both").to.equal(2);
         undo();

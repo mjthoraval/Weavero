@@ -53,11 +53,11 @@
 // Zotero 11 only), test/bookmarks-pane.spec.js "two library views".
 
 import { wvLivePlugin } from "../lib/live";
-import { wvMainWins, wvViewEls } from "../lib/windows";
+import { wvMainWins, wvViewEls, wvLibraryViews } from "../lib/windows";
 import { wvHtmlEl, winOf } from "../lib/dom";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvStr } from "../lib/l10n";
-import { wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvWrap, wvUnwrap, wvWrapLayers } from "../lib/wrap";
 import { wvTabSessionErrText } from "../lib/tab-session";
 
@@ -120,6 +120,7 @@ interface WvFtTree {
     getRow(i: number): WvFtRow | null;
     refresh(): Promise<void>;
     selectByID(id: string, ensureRowVisible?: boolean): Promise<boolean>;
+    waitForSelect?(): Promise<unknown>;
     isContainerOpen(i: number): boolean;
     isSelectable?(i: number): boolean;
     toggleOpenState(i: number): unknown;
@@ -162,6 +163,7 @@ interface WvFtHost {
     _wvFtTrees(win: WvFtWin): WvFtTree[];
     _wvFtSync(win: WvFtWin, opts?: { skip?: WvFtTree | null }): Promise<void>;
     _wvFtSyncNow(win: WvFtWin): Promise<void>;
+    _wvFtSyncRun(win: WvFtWin): Promise<void>;
     _wvFtReload(cv: WvFtTree, win: WvFtWin, want: WvFtKey): Promise<void>;
     _wvFtRemember(cv: WvFtTree): void;
     _wvFtDecorate(win: WvFtWin): void;
@@ -179,6 +181,25 @@ const COLL_PANE = "zotero-collections-pane";
 
 /** Per tree: the rule its rows were last built under. */
 const WV_FT_KEY: WeakMap<object, WvFtKey> = new WeakMap();
+// _wvFtBeforeSelectID: the bound on its wait for the select event of the switch's release, and
+// how often the bound (not the event) ended the wait -- 0 in a healthy run (the suite reads it).
+const WV_FT_SEL_WAIT_MS = 15000;
+const wvFtSelWait = { waits: 0, bound: 0 };
+
+/** The view that owns collections tree `cv` -- its collection select and its items view: the
+ *  library view (one per library tab on zotero#6035), else the window's ZoteroPane (Zotero 9/10). */
+interface WvFtItemsView { waitForLoad?(): Promise<unknown> }
+interface WvFtViewOwner { collectionsView?: unknown; itemsView?: WvFtItemsView; onCollectionSelected?(): Promise<unknown> }
+function ftViewOwnerOf(win: WvFtWin, cv: WvFtTree): WvFtViewOwner | null {
+    try {
+        for (const lv of wvLibraryViews(win) as WvFtViewOwner[]) {
+            if (lv && lv.collectionsView === cv) return lv;
+        }
+        const zp = (win as unknown as { ZoteroPane?: WvFtViewOwner }).ZoteroPane;
+        return zp && zp.collectionsView === cv ? zp : null;
+    }
+    catch (e) { return null; }
+}
 /** Per tree: its last row in each tab (a row id). Question 1 of the note: each library view
  *  remembers its own. */
 const WV_FT_ROWS: WeakMap<object, { coll?: string; feeds?: string }> = new WeakMap();
@@ -198,6 +219,10 @@ const FT_CONN_WAIT_MS = 3000;
 const WV_FT_JOB: WeakMap<object, Promise<void>> = new WeakMap();
 /** Per window: a tree Zotero rebuilds itself (a feed add: its notify reloads), marked only. */
 const WV_FT_SKIP: WeakMap<object, WvFtTree> = new WeakMap();
+/** The windows whose sync runs now (`_wvFtSyncNow`): every select in its rebuilds -- Zotero's
+ *  refresh putting the row it had back, `_wvFtReload`'s candidates -- is the switch's own, never a
+ *  jump (`_wvFtBeforeSelectID`). Syncs of one window run one after the other (WV_FT_JOB). */
+const WV_FT_IN_SYNC: WeakSet<object> = new WeakSet();
 
 const live = (): WvFtHost | null => wvLivePlugin();
 
@@ -389,6 +414,12 @@ class _FeedsTabMixin {
 
     async _wvFtSyncNow(this: WvFtHost, win: WvFtWin): Promise<void> {
         if (!win || win.closed) return;
+        WV_FT_IN_SYNC.add(win);
+        try { await this._wvFtSyncRun(win); }
+        finally { WV_FT_IN_SYNC.delete(win); }
+    }
+
+    async _wvFtSyncRun(this: WvFtHost, win: WvFtWin): Promise<void> {
         const skip = WV_FT_SKIP.get(win) || null;
         WV_FT_SKIP.delete(win);
         const jobs: Promise<void>[] = [];
@@ -435,7 +466,7 @@ class _FeedsTabMixin {
      *  that was selected (still there when the rule went off), the Feeds row or My Library,
      *  else the first library row. Never Zotero's selectLibrary on a row that is not there: the
      *  collections funnel takes a miss there for a navigation (group-fold.ts). */
-    async _wvFtReload(this: WvFtHost, cv: WvFtTree, win: WvFtWin, want: WvFtKey): Promise<void> {
+    async _wvFtReload(this: WvFtHost, cv: WvFtTree, _win: WvFtWin, want: WvFtKey): Promise<void> {
         // A reload of Weavero's that releases the select events at its end: registered with the
         // fold's hold while it runs, and released through it (group-fold.ts WV_GF_ZOP), as
         // _wvGfReloadKeep and coll-funnel.ts _wvCfReloadKeep are. Released directly, inside a
@@ -530,6 +561,88 @@ class _FeedsTabMixin {
             if (!items || !items.length) return;
             await this._wvFtEnsureTab(cv, this._wvFtIsFeedLib(items[0].libraryID) ? "feeds" : "collections");
         } catch (e) {}
+    }
+
+    /** group-fold.ts's selectByID layer, before Zotero's: a row the tree's current rule leaves out
+     *  -- a library-side row on the Feeds tab, the Feeds row or a feed on the Collections tab (where
+     *  `_wvFtExcludes` leaves them out: only while a library row is shown) -- selected by ANYONE
+     *  (Zotero, another plugin, a spec, Weavero) switches the view to the tab that shows it first,
+     *  as the jumps above do (MJT 2026-12-06, "Selecting a hidden row switches tab"). Until
+     *  feedsel a plain `selectByID("L1")` on the Feeds tab never reached My Library: the
+     *  merge-tier cascade of devline 347a5769, "fixture: the row L1 selected: expected 'L2'".
+     *  Not during the window's own sync (its rebuild's selects, WV_FT_IN_SYNC: a switch back
+     *  there would undo the switch and wait on itself), nor during a browser-connector save
+     *  (saveSession.js update selects its target by id: Zotero's follow-up, not the user's jump).
+     *  Zotero's bare selectLibrary is left alone: the fallbacks probe with it. Guard:
+     *  test/feeds-tab-select.spec.js. */
+    async _wvFtBeforeSelectID(this: WvFtHost, cv: WvFtTree, rowID: unknown): Promise<void> {
+        try {
+            if (!this._wvFtOn() || !cv || typeof rowID !== "string" || !rowID) return;
+            if ((this._wvFtConnDepth || 0) > 0) return;
+            const node = cv.domEl;
+            const win: WvFtWin | null = node ? winOf(node) : null;
+            if (!win || win.closed || WV_FT_IN_SYNC.has(win)) return;
+            const k = WV_FT_RULE.get(cv) || this._wvFtWant(win, cv);
+            const t = this._wvFtTabForRowID(rowID);
+            const hidden = k === "feeds" ? t === "collections"
+                : k === "coll" ? t === "feeds" && this._wvFtLibsShown(win)
+                : false;
+            if (!hidden) return;
+            // Zotero's selectByID returns once the items view shows the row: selectWait awaits the
+            // tree's 'select', which libraryTree.js _onSelectionChange runs after onSelectionChange
+            // (the items view's load). The switch's rebuild (_wvFtReload) selects the row with the
+            // events suppressed and releases them without waiting, so the selectWait that follows
+            // found the row already selected and returned at once -- the caller read the previous
+            // row's items view (feedsel cause A, 2026-12-06: feeds.spec.js feeds-3 and "Why
+            // relevant", Zotero 11 and 10). So wait here for the release's own 'select', armed
+            // before the switch.
+            // It always comes when the switch rebuilt the tree (WV_FT_KEY changed): the rebuild
+            // set selectEventsSuppressed to true, and its release flips it back, which fires the
+            // selection change whatever the row -- the same row included (virtualized-table.jsx
+            // `set selectEventsSuppressed` -> _updateTree -> onSelectionChange, main and 10.0.10).
+            // A release the fold holds (group-fold.ts WV_GF_ZOP) comes when Zotero's own operation
+            // ends, at most GF_ZOP_HOLD_MS later. No rebuild (the view already on that tab, a
+            // Bookmarks-tab tree already on that rule): no wait. The bound is only a safety net;
+            // wvFtSelWait.bound counts the waits it ended (guard: feeds-tab-select.spec.js).
+            const before = WV_FT_KEY.get(cv);
+            const sel = typeof cv.waitForSelect === "function" ? cv.waitForSelect() : null;
+            await this._wvFtEnsureTab(cv, t);
+            if (sel === null || WV_FT_KEY.get(cv) === before) return;
+            wvFtSelWait.waits++;
+            // Then the view's collection select and its items view's load, as Zotero does after a
+            // selection it did not await (libraryView.js 1127-1129, 11 and 10.0.10's zoteroPane.js:
+            // `await this.onCollectionSelected(); await this.itemsView.waitForLoad();`). The select
+            // event alone is not enough, nor waitForLoad() after it: at that event the items view
+            // already named My Library (L1) with 0 rows while waitForLoad() was settled
+            // (feedsel probe 2026-12-06, Zotero 11) -- setCollectionTreeRows sets the rows, awaits
+            // setId, and only then opens the new load (collectionViewItemTree.jsx 303-334,
+            // itemTree.jsx 1193). onCollectionSelected is Zotero.serial: the call queues behind a
+            // select still being shown, and returns at once when none is ("hasn't changed").
+            // With both waits, the row's items are there at the end of the call (guard green on 11
+            // and 10.0.10). One bound for all three waits.
+            const end = Date.now() + WV_FT_SEL_WAIT_MS;
+            let bound = false;
+            const upTo = (p: Promise<unknown>) => Promise.race([p.then(() => true, () => true),
+                wvSleep(Math.max(0, end - Date.now())).then(() => false)]);
+            if (!(await upTo(sel))) bound = true;
+            else {
+                const own = ftViewOwnerOf(win, cv);
+                const iv = own ? own.itemsView || null : null;
+                if (own && typeof own.onCollectionSelected === "function" && !(await upTo(own.onCollectionSelected()))) bound = true;
+                if (!bound && iv && typeof iv.waitForLoad === "function" && !(await upTo(iv.waitForLoad()))) bound = true;
+            }
+            if (bound) {
+                wvFtSelWait.bound++;
+                Zotero.debug("[Weavero] feeds tab: no select event or items-view load within " + WV_FT_SEL_WAIT_MS + " ms after the switch to " + t);
+            }
+        } catch (e) {}
+    }
+
+    /** How many selects _wvFtBeforeSelectID waited for after a switch, and how many of those
+     *  waits its bound ended instead of the select event and the items view's load (the
+     *  suite's check: always 0). */
+    _wvFtSelWaitStats(this: WvFtHost): { waits: number; bound: number } {
+        return { waits: wvFtSelWait.waits, bound: wvFtSelWait.bound };
     }
 
     /** group-fold.ts's selectCollection / selectSearch layers, before Zotero's: the Collections

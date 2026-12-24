@@ -135,7 +135,7 @@ const GF_PREF = "weavero.groupLibrariesCollapsed";
 // "_expandToID": the feed rows under a closed Feeds row (_wvGfOpenFeedsFor; Zotero 11 only, 10.0.9
 // has no such member: 2026-12-07).
 const GF_CLASS_MEMBERS = ["_refreshRowMap", "refresh", "selectLibrary", "expandToCollection", "expandLibrary", "notify",
-    "selectItems", "selectCollection", "selectSearch", "selectTrash", "setFilter", "_expandToID"];
+    "selectItems", "selectCollection", "selectSearch", "selectTrash", "setFilter", "_expandToID", "selectByID"];
 // Zotero's Feeds row (collectionTree.jsx refresh: `new CollectionTreeRow(this, 'feeds', ...)`, id "F1").
 const GF_FEEDS_ROW = "F1";
 
@@ -1211,6 +1211,15 @@ class _GroupFoldMixin {
         navTo("selectCollection", "collection");
         navTo("selectSearch", "search");
         navTo("selectTrash", "trash");
+        // Any select of a row by its id -- Zotero's own (a notify's new row, a refresh putting its
+        // row back), another plugin's, a spec's: a row the column's current tab leaves out switches
+        // the view to the tab that shows it first (feeds-tab.ts _wvFtBeforeSelectID; MJT 2026-12-06,
+        // "Selecting a hidden row switches tab"). One layer of the set, stacked with the saved-search
+        // folders' on the same member (search-folders.ts SF_LAYER) through wvWrap.
+        wvWrap(proto, "selectByID", GF_LAYER, tag, (orig: any) => async function (this: any, id: any) {
+            try { const p0 = wvLivePlugin(); if (p0 && typeof p0._wvFtBeforeSelectID === "function") await p0._wvFtBeforeSelectID(this, id); } catch (e) {}
+            return orig.apply(this, arguments);
+        });
         // The notifications a row out of the tree would break (see the header).
         // On the class, under the collection select guard's layer of each
         // pane's tree (tabs.ts, which puts this one first): two layers of one

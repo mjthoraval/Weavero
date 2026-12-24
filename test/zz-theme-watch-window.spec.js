@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT, Components, ChromeUtils */
+/* global describe, it, before, after, afterEach, assert, Zotero, wvT, Components, ChromeUtils */
 // The theme watch is not left on a closed window (2026-11-13).
 //
 // At init Weavero follows theme changes through the most recent main
@@ -14,21 +14,6 @@ describe("Weavero — the theme watch is not left on a closed window", function 
     const Cu = Components.utils;
     let A, addon;
     const sleep = (ms) => new Promise(r => A.setTimeout(r, ms));
-    async function collect() {
-        for (let i = 0; i < 6; i++) { Cu.forceGC(); Cu.forceCC(); try { Cu.forceShrinkingGC(); } catch (e) {} await sleep(250); }
-    }
-    async function settle() { await sleep(1500); await collect(); await sleep(2500); await collect(); }
-    async function detachedMain() {
-        const mm = Components.classes["@mozilla.org/memory-reporter-manager;1"].getService(Components.interfaces.nsIMemoryReporterManager);
-        let n = 0;
-        await new Promise((resolve) => {
-            mm.getReports((process, path) => {
-                if (process) return;
-                if (/^explicit\/window-objects\/.*detached\/window\([^)]*zoteroPane\.xhtml\)/.test(path) && /\/dom\/element-nodes$/.test(path)) n++;
-            }, null, () => resolve(true), null, false);
-        });
-        return n;
-    }
     async function reload() {
         /** @type {any} */ (Zotero)._weaveroReady = false;
         await addon.reload();
@@ -43,6 +28,9 @@ describe("Weavero — the theme watch is not left on a closed window", function 
         const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
         addon = await AddonManager.getAddonByID("weavero@mjthoraval");
     });
+
+    // A case that failed before its own close().
+    afterEach(() => wvT.closeMainWindowsBut([A]));
 
     it("a plugin started while a second window was the most recent moves its theme watch off that window when it closes", async function () {
         let B = await wvT.openMainWindow();
@@ -66,7 +54,7 @@ describe("Weavero — the theme watch is not left on a closed window", function 
         const before = owners();
         B._wvSavedParkClose = true;
         B.close();
-        await wvT.waitFor(() => B.closed && Zotero.getMainWindows().length === 1, 10000);
+        assert.isOk(await wvT.waitFor(() => B.closed && Zotero.getMainWindows().length === 1, 10000), "fixture: the second window closed");
         B = null;
         try {
             const S = /** @type {any} */ (Zotero).Session;

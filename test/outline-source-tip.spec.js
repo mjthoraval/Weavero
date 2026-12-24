@@ -23,6 +23,8 @@ describe("Weavero — the outline source chip explains its labels (outline2.5)",
     const NO = "None: no outline was found in this document";
     const HEAD_SWITCH = "The outline’s source (click to switch):";
     const HEAD = "The outline’s source:";
+    const HEAD_MENU = "The outline’s source (click for its menu):";   // one source, with the export
+    const EXPORT = "Right-click to export a PDF with this outline.";   // issue #71
 
     const stub = (map) => { for (const k of Object.keys(map)) { saved[k] = Object.prototype.hasOwnProperty.call(wv, k) ? wv[k] : undefined; wv[k] = map[k]; } };
     const unstub = () => { for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete wv[k]; else wv[k] = saved[k]; delete saved[k]; } };
@@ -52,17 +54,22 @@ describe("Weavero — the outline source chip explains its labels (outline2.5)",
         stub({ _wvReaderAtt: () => null });
         try {
             const { lines } = chipFor(["extracted", "embedded", "zotero"], "extracted");
-            assert.deepEqual(lines, [HEAD_SWITCH, "✓ " + EX, EM, ZO]);
+            assert.deepEqual(lines, [HEAD_SWITCH, "✓ " + EX, EM, ZO, EXPORT]);
         }
         finally { unstub(); }
     });
 
-    it("only the sources the document has: one source, no switch", function () {
+    it("only the sources the document has: one source that can be exported opens a list, one that cannot does not", function () {
         stub({ _wvReaderAtt: () => null });
         try {
             const { lines, chip } = chipFor(["zotero"], "zotero");
-            assert.deepEqual(lines, [HEAD, "✓ " + ZO]);
-            assert.isFalse(chip.classList.contains("wv-outline-src-switchable"), "not a switcher");
+            assert.deepEqual(lines, [HEAD_MENU, "✓ " + ZO, EXPORT]);
+            assert.isTrue(chip.classList.contains("wv-outline-src-switchable"), "a list");
+            assert.ok(chip.querySelector(".wv-outline-src-caret"), "its arrow");
+            const own = chipFor(["embedded"], "embedded");
+            assert.deepEqual(own.lines, [HEAD, "✓ " + EM], "the file's own outline: nothing to export");
+            assert.isFalse(own.chip.classList.contains("wv-outline-src-switchable"));
+            assert.isNull(own.chip.querySelector(".wv-outline-src-caret"));
             const none = chipFor([], "none", []);
             assert.deepEqual(none.lines, [HEAD, "✓ " + NO]);
         }
@@ -78,6 +85,9 @@ describe("Weavero — the outline source chip explains its labels (outline2.5)",
         try {
             const { lines } = chipFor(["extracted", "zotero"], "weavero");
             assert.deepEqual(lines, [HEAD_SWITCH, "✓ " + ED, EX, ZO, "Right-click to delete the edited outline."]);
+            // With entries to export (issue #71), the line names both.
+            wv._wvOutlineDoc = () => ({ importedFrom: "extracted", entries: [{ title: "x", indentLevel: 0 }] });
+            assert.equal(chipFor(["extracted"], "weavero").lines.pop(), "Right-click to export a PDF with this outline or to delete the edited outline.");
         }
         finally { unstub(); }
     });

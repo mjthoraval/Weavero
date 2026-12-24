@@ -34,7 +34,7 @@ describe("Weavero — filter: multi-valued picks must ALL match", () => {
     });
 
     after(async () => {
-        if (wv) { wv._filterState = prevFilter; wv._savedSearchResults = null; }
+        if (wv) wv._filterState = prevFilter;
         for (const o of [sA, sB, both, onlyA, cA, cB]) { try { if (o) await o.eraseTx(); } catch (e) {} }
     });
 
@@ -64,10 +64,8 @@ describe("Weavero — filter: multi-valued picks must ALL match", () => {
         this.timeout(15000);
         wv._filterState = Object.assign({ groups: [] }, prevFilter || {}, { savedSearches: [sA.id, sB.id], savedSearchesExclude: [] });
         await wv._refreshSavedSearchResults();
-        const r = wv._savedSearchResults;
-        assert.isOk(r);
-        assert.isTrue(r.has(both.id), "in both searches");
-        assert.isFalse(r.has(onlyA.id), "only in one");
+        assert.isTrue(wv._rowPassesGlobalFilters(both, wv._filterState), "in both searches");
+        assert.isFalse(wv._rowPassesGlobalFilters(onlyA, wv._filterState), "only in one");
     });
 
     it("Publication / Added By stay alternatives; an exclusion clears the picks and back", () => {

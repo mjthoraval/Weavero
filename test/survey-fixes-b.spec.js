@@ -59,7 +59,7 @@ describe("Weavero — survey fixes, round B", () => {
         assert.strictEqual(view.setAnnotations, origSet, "setAnnotations restored");
         assert.isNull(sdoc.getElementById("wv-hide-annotations"), "hide sheet removed");
         assert.isNotOk(wv._wvReaderHideAnnWM.get(fake), "the hidden flag is dropped");
-        assert.include(wvT.src("_wvReaderTeardownPanels"), "_wvReaderHideAnnotationsTeardown(reader)");
+        assert.match(wvT.src("_wvReaderTeardownPanels"), wvT.code("_wvReaderHideAnnotationsTeardown(reader)"));
     });
 
     it("the DOM-view sort-index backfill is a silent, derived write (no undo step)", () => {
@@ -85,7 +85,7 @@ describe("Weavero — survey fixes, round B", () => {
         }
         const loader = wvT.src("_wvAnnOrderEnsureLoaded");
         assert.include(loader, "_wvAnnPaneProvisional");
-        assert.include(loader, "_wvAnnPaneForget(r)");
+        assert.match(loader, wvT.code("_wvAnnPaneForget(r)"));
         // Loaded: a fresh state is not provisional.
         const fake2 = { _iframeWindow: null };
         try {
@@ -113,20 +113,20 @@ describe("Weavero — survey fixes, round B", () => {
             K.forEach((k, i) => { try { if (saved[i] === undefined) Zotero.Prefs.clear(k); else Zotero.Prefs.set(k, saved[i]); } catch (_) {} });
         }
         const s = wvT.src("_launchURL");
-        assert.isBelow(s.indexOf("_wvAppSchemeEnabled(scheme)"), s.indexOf("launchWithURI"), "the gate decides before the launch");
+        assert.isBelow(s.search(wvT.code("_wvAppSchemeEnabled(scheme)")), s.indexOf("launchWithURI"), "the gate decides before the launch");
     });
 
     it("the tabs-menu row filter reads the panel window's tabs, not a bare global", () => {
         const s = wvT.src("_wvApplyTabsMenuRowFilters");
         assert.notInclude(s, "Zotero_Tabs._tabs.find");
-        assert.include(s, "winOf(panel)");
+        assert.match(s, wvT.code("winOf(panel)"));
     });
 
     it("restore retries put a tab back at its saved slot, in ascending order", () => {
         const s = wvT.src("_wvWireRestoreTracing");
-        assert.include(s, "failed.sort(");
-        assert.include(s, "Math.min(i, Z._tabs.length)");
-        assert.notInclude(s, "runOne(tab, Z._tabs.length)");
+        assert.match(s, wvT.code("failed.sort("));
+        assert.match(s, wvT.code("Math.min(i, Z._tabs.length)"));
+        assert.notMatch(s, wvT.code("runOne(tab, Z._tabs.length)"));
     });
 
     it("clearing the filter leaves manual-expand tracking installed", () => {
@@ -135,7 +135,7 @@ describe("Weavero — survey fixes, round B", () => {
         // The behavioural contract lives in test/filter-patch-layers.spec.js.
         // The clear branch is the apply's inactive phase (step 4 split).
         const s = wvT.src("_wvFilterApplyInactive");
-        assert.include(s, "this._wvFilterPatchRemove(rp, itemsView)");
+        assert.match(s, wvT.code("this._wvFilterPatchRemove(rp, itemsView)"));
         assert.notInclude(s, "_wvUserOpenTrackingPatched");
         assert.notInclude(wvT.src("_wvFilterPatchRemove"), "userOpenTracking");
     });

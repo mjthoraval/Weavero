@@ -209,7 +209,7 @@ describe("Weavero — collections-tree reading aids", () => {
         const tgt = {
             win: f.win, doc: f.win.document, tree: f.tree, cv, st: { sticky: true }, overlayId: "wv-mgr-sticky-left",
             view: () => cv, refresh: () => {},
-            onContext: (e, now) => ctx.push(now),
+            onContext: (_e, now) => ctx.push(now),
             decorateRow: (rowEl, idx) => { if (idx === 0) rowEl.classList.add("wv-hid-fixed"); },
         };
         wv._wvCollAidsRender(tgt);

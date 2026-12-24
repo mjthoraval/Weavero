@@ -294,6 +294,9 @@ class _MaxSpanMixin {
             this._wvMaxSpanMark(win, true);
             const ok = await this._wvMaxSpanFill(win, span.rect);
             if (win._wvMaxSpan !== s) return false;   // put back or replaced meanwhile
+            // Closed while it was being placed: no refusal by the platform (it turned
+            // the entries off for every window until a restart; review 2026-12-23).
+            if (win.closed) return false;
             if (!ok) {
                 Zotero.debug("[Weavero] max span: the platform did not place the window, entries off for this session");
                 this._wvMaxSpanRefused = true;

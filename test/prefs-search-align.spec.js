@@ -24,6 +24,28 @@ describe("Weavero — the Settings search box stays aligned with the content col
                 kids: [...d.querySelectorAll("#prefs-content > *")].filter(e => !e.hidden).map(e => (e.id || e.localName) + ":" + r(e)) });
         } catch (e) { return String(e); }
     };
+    // The cap matters only in a window wider than the pane list and the 800-px content column
+    // together. A window is never wider than its screen, and the CI's macOS runner has a 1024-px
+    // one ("window wide enough for the cap to matter: expected 1024 to be above 1200", 1.3.0-beta.3
+    // CI, 2026-12-07): there the window takes the screen's width and is zoomed out until its CSS
+    // width passes 1200, the layout the cap is for.
+    const widen = async () => {
+        pw.resizeTo(Math.min(1500, pw.screen.availWidth), 700);
+        await sleep(500);
+        if (pw.innerWidth <= 1200) {
+            // A reloaded document is drawn at zoom 1 while its browsing context still reads the old
+            // zoom, and setting that same value again changes nothing (window 1003 CSS px, zoom 0.75,
+            // on a simulated 1024-px screen, 2026-12-11): through 1 first, a frame apart.
+            if (pw.browsingContext.fullZoom !== 1) {
+                pw.browsingContext.fullZoom = 1;
+                await new Promise(r => pw.requestAnimationFrame(() => r(undefined)));
+            }
+            pw.browsingContext.fullZoom = Math.floor(pw.innerWidth / 1300 * 20) / 20;
+            await until(() => pw.innerWidth > 1200, 3000);
+        }
+        return "window " + pw.innerWidth + " CSS px, screen " + pw.screen.availWidth + " px, zoom " + pw.browsingContext.fullZoom;
+    };
+    let size = "";
 
     before(async function () {
         wv = wvT.plugin();
@@ -32,14 +54,13 @@ describe("Weavero — the Settings search box stays aligned with the content col
         // The window starts on about:blank; wait for the real document and a loaded pane.
         assert.isTrue(await until(() => { try { return !!pw.document.getElementById("prefs-search"); } catch (e) { return false; } }, 10000), "Settings window loaded");
         assert.isTrue(await until(() => contentRight() > 0, 10000), "a pane rendered");
-        pw.resizeTo(1500, 700);
-        await sleep(500);
+        size = await widen();
     });
 
     after(function () { try { pw.close(); } catch (e) {} });
 
     it("the style is injected on open and the box's right edge meets the content's", async function () {
-        assert.isAbove(pw.innerWidth, 1200, "window wide enough for the cap to matter");
+        assert.isAbove(pw.innerWidth, 1200, "window wide enough for the cap to matter: " + size);
         assert.isTrue(await until(() => !!pw.document.getElementById("wv-prefs-search-align"), 3000), "style present");
         assert.closeTo(rightOf(box()), contentRight(), 1.5, "search box right edge == content right edge " + geo());
     });
@@ -67,23 +88,25 @@ describe("Weavero — the Settings search box stays aligned with the content col
         assert.isTrue(await until(() => !!pw.document.getElementById("wv-prefs-search-align"), 5000), "style back after the reload");
         assert.isTrue(await until(() => contentRight() > 0, 10000), "a pane rendered again");
         // The reload puts the window back at its default 800 px, where the cap has nothing to do.
-        pw.resizeTo(1500, 700);
-        await sleep(500);
-        assert.isAbove(pw.innerWidth, 1200, "wide again");
+        size = await widen();
+        assert.isAbove(pw.innerWidth, 1200, "wide again: " + size);
         assert.closeTo(rightOf(box()), contentRight(), 1.5, "aligned again " + geo());
     });
 
-    it("the Visual Extras master removes and restores it live", async function () {
+    // Always on since the G5 Settings (2026-12-09; K1's exception, on the Settings
+    // redesign page): until 1.3.x the Visual Extras section switch alone took it
+    // away, and that switch is no longer read. Its removal at Weavero's shutdown
+    // stays (_teardownPrefsWindowWatcher).
+    it("always on: the old Visual Extras switch off leaves it in place", async function () {
         const key = "weavero.enableVisualExtras";
         const was = Zotero.Prefs.get(key);
         try {
             Zotero.Prefs.set(key, false);
-            assert.isTrue(await until(() => !pw.document.getElementById("wv-prefs-search-align"), 3000), "off: style removed");
-            Zotero.Prefs.set(key, true);
-            assert.isTrue(await until(() => !!pw.document.getElementById("wv-prefs-search-align"), 3000), "on: style back");
-            assert.closeTo(rightOf(box()), contentRight(), 1.5);
+            await sleep(500); // fixed-wait: a removal that must NOT come; the observer runs within a tick
+            assert.isOk(pw.document.getElementById("wv-prefs-search-align"), "the old switch off: the style stays");
+            assert.closeTo(rightOf(box()), contentRight(), 1.5, "still aligned " + geo());
         } finally {
-            Zotero.Prefs.set(key, was !== false);
+            if (was === undefined) Zotero.Prefs.clear(key); else Zotero.Prefs.set(key, was);
         }
     });
 });

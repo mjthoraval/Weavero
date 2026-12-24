@@ -26,7 +26,7 @@ describe("Weavero — a multi-write gesture is one undo step", function () {
             assert.include(wvT.src(m), "_wvUndoBatch(", m);
         }
         const dlg = wvT.src("_wvReaderAddViaDialog");
-        assert.isAbove(dlg.indexOf("_wvUndoBatch("), dlg.indexOf("await io.deferred.promise"), "the picker's adds are batched after the dialog closed");
+        assert.isAbove(dlg.indexOf("_wvUndoBatch("), dlg.search(wvT.code("await io.deferred.promise")), "the picker's adds are batched after the dialog closed");
     });
 
     // The outline's gestures (recorded at the store's choke point since

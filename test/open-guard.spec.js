@@ -64,7 +64,7 @@ describe("Weavero — links open files only when that is safe", function () {
         Zotero.launchFile = (p) => { calls.push({ fn: "launchFile", path: p }); };
         Zotero.launchURL = (u) => { calls.push({ fn: "launchURL", url: u }); };
         zp.viewAttachment = async (id) => { calls.push({ fn: "viewAttachment", id }); };
-        wv._wvAskOpenExternal = (win, name) => { asked.push(name); return answer; };
+        wv._wvAskOpenExternal = (_win, name) => { asked.push(name); return answer; };
     };
 
     afterEach(() => {

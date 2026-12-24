@@ -50,12 +50,16 @@
 // Guard: test/coll-funnel.spec.js.
 
 import { wvLivePlugin } from "../lib/live";
-import { wvMainWins, wvViewEls } from "../lib/windows";
+import { wvMainWins, wvViewEl, wvViewEls } from "../lib/windows";
 import { wvInjectStyle, wvRemoveStyle, wvFilterTileRules } from "../lib/style";
-import { wvHtmlEl, winOf, wvDismissTooltip, wvWithin } from "../lib/dom";
+import { wvHtmlEl, winOf, wvDismissTooltip, wvWithin, wvPopupHost } from "../lib/dom";
+import { wvAltPress } from "../lib/popup-keys";
+import { wvMenuItem } from "../lib/menu";
 import { wvStr } from "../lib/l10n";
 import { wvTimeout } from "../lib/timers";
 import { wvWrapLayers } from "../lib/wrap";
+import { wvListen, wvUnlisten } from "../lib/listen";
+import { wvPaneSidePlace } from "../lib/pane-side";
 import { wvFunnelStemEl } from "./constants";
 
 declare const Zotero: any;
@@ -68,6 +72,8 @@ const CF_STYLE_ID = "wv-cf-style";
 const CF_BTN = "wv-cf-tb-button";
 const CF_POPUP = "wv-cf-popup";
 const CF_EMPTY = "wv-cf-empty";
+/** The right-click menu of a group in the panel (_wvCfPinMenu). */
+const CF_PIN_MENU = "wv-cf-pin-menu";
 const CF_TOOLBAR = "zotero-collections-toolbar";
 const CF_COLL_PANE = "zotero-collections-pane";
 const CF_TREE_BOX = ":scope > [id^='zotero-collections-tree-container']";
@@ -82,7 +88,29 @@ const CF_SHOW_PREFS: Record<string, string> = {
 };
 
 interface WvCfSet { inc: string[]; exc: string[] }
-interface WvCfState { kinds: WvCfSet; libs: WvCfSet; secs: WvCfSet }
+/** `pins`: the group libraries pinned as tiles beside My Library, in pin order (group keys,
+ *  "g<groupID>"). The panel's layout, never a filter: no row leaves the tree for a pin. */
+interface WvCfState { kinds: WvCfSet; libs: WvCfSet; secs: WvCfSet; pins: string[] }
+/** A main window as the panel reads it: its own funnel state (`win._wvCf`, a JSON string). */
+interface WvCfWin extends Window { _wvCf?: string }
+/** The funnel's XUL panel. */
+interface WvCfPanel extends Element { state?: string; hidePopup(): void }
+/** A library of the panel (_wvCfLibraries). */
+interface WvCfLib { key: string; libraryID: number; name: string; group: boolean }
+/** What the panel's handlers call on the live instance. */
+interface WvCfLive {
+    _wvCfRenderPanel(win: WvCfWin, panel: WvCfPanel): void;
+    _wvCfChip(win: WvCfWin, row: string, value: string, alt: boolean): Promise<void>;
+    _wvCfClear(win: WvCfWin): Promise<void>;
+    _wvCfUseAsDefault(win: WvCfWin): Promise<void>;
+    _wvCfResetToDefault(win: WvCfWin): Promise<void>;
+    _wvCfFieldEscape(panel: Element): boolean;
+    _wvCfPin(win: WvCfWin, key: string, on: boolean): Promise<void>;
+    _wvCfPinMenu(win: WvCfWin, panel: WvCfPanel, key: string, anchor: Element, ev: MouseEvent): void;
+    _wvWireTag(): string;
+}
+/** The live instance, as the panel's handlers use it. */
+function cfLive(): WvCfLive | null { return wvLivePlugin() as unknown as WvCfLive | null; }
 /** What _wvCfSearchLetGo reads of a main window. */
 interface WvCfSearchHost { closed: boolean; document: Document; ZoteroPane?: { hideCollectionSearch?: () => void } }
 
@@ -105,6 +133,33 @@ const WV_CF_SOON: WeakSet<any> = new WeakSet();
 const WV_CF_REVEALING: WeakSet<any> = new WeakSet();
 /** Per tree: the libraries each navigation running in it is taking it to (_wvCfNavEnter). */
 const WV_CF_NAV: WeakMap<any, Set<number>[]> = new WeakMap();
+/** Per panel: the text of its group libraries' field, kept across the panel's redraws. */
+const WV_CF_QUERY: WeakMap<object, string> = new WeakMap();
+/** Per panel: its width at its last open (border box, CSS px), for the next open's room check. */
+const WV_CF_PANEL_W: WeakMap<object, number> = new WeakMap();
+/** The panel's width before it has ever opened: .wv-cf-inner's 322 px, the 8-px --panel-padding
+ *  each side, its 1-px border each side (340 measured on Zotero 10 and 11, cfun gate 2026-12-10). */
+const CF_PANEL_W0 = 340;
+
+/** Where the funnel's panel opens: beside the collections pane, outside it, its top on the funnel's top,
+ *  6 px past the pane's end edge, as the reader's annotations funnel opens beside its sidebar (MJT
+ *  2026-12-16 22:04, "I actually like the reader format, on the right ... so that it does not overlap with
+ *  the pane itself"). The rule, its mirror right to left and its fallback under the funnel (`after_end`):
+ *  lib/pane-side.ts, shared with the Bookmarks funnel. Before: on the pane's end edge but under the toolbar
+ *  row (until 1.4.0-g5cf.8; "Better align, either top right or bottom of the button", MJT 2026-12-11 05:45),
+ *  then on the funnel's end edge, over the last 8 px of the pane (to 1.4.0-dev.23). Chosen at the press,
+ *  before the open (`decide`): Gecko reads the attribute when it sets the popup up, before popupshowing
+ *  (src-ts-core.md, "A XUL MENU IS SIZED BY ITS FIRST LAYOUT"); at popupshowing only the margin follows.
+ *  Guard: test/coll-funnel.spec.js "the panel opens beside the pane". */
+function cfPlace(win: Window, btn: Element, panel: Element & ElementCSSInlineStyle, decide: boolean): void {
+    try {
+        const pane = wvViewEl(win.document, "zotero-collections-pane");
+        const pos = wvPaneSidePlace(win, btn, pane, panel, WV_CF_PANEL_W.get(panel) || CF_PANEL_W0, decide ? null : panel.getAttribute("position"));
+        if (decide) panel.setAttribute("position", pos);
+    } catch (e) { Zotero.debug("[Weavero] funnel: place err: " + (e instanceof Error ? e.message : typeof e)); }
+}
+/** The group list's rows under a text, then "+N more": the main funnel's (filter.ts SUGGEST_LIMIT). */
+const CF_SUGGEST_LIMIT = 10;
 
 // The button is Weavero's funnel as the items toolbar draws it (constants.ts PLUGIN_CSS
 // `#wv-filter-tb-button`, the reader toolbar's .wv-rf-chev): Zotero's funnel, the amber stem
@@ -182,17 +237,36 @@ const CF_CSS = `
    0-px pane onto New Item's edge in the Tabs layout, where row 2 shows it in every state (MJT 2026-12-06,
    collrow). Guard: collections-pane-toggle.spec.js "in the Tabs layout, collapsed". */
 #zotero-collections-pane[collapsed] #zotero-collections-toolbar > .wv-cf-tb-button { visibility: hidden; }
-.wv-cf-inner { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; max-width: 360px; font-size: 12px; }
-.wv-cf-row { display: flex; flex-direction: column; gap: 4px; }
-.wv-cf-row-label { font-size: 11px; opacity: .65; }
-.wv-cf-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+/* The panel (round 3b, DEC-31 / DEC-33): 8 px around its content, Zotero's tabs menu's
+   (scss/elements/_tabsMenuPanel.scss --panel-padding, MJT 04:03 / 04:06; the main funnel's too,
+   constants.ts #wv-filter-popup), the parts 8 px apart as before; 322 px of content: the drawn
+   340-px popup (work/mockups/coll-funnel-2026-12-09/r3b.py W3B) less its borders and padding.
+   The head bar, OR cards, dashed separator, field, list and pills are the main funnel's own
+   classes (constants.ts PLUGIN_CSS). Guard: coll-funnel.spec.js "the panel ...". */
+.wv-cf-panel { --panel-padding: 8px; }
+.wv-cf-inner { display: flex; flex-direction: column; gap: 8px; padding: 0; width: 322px; font-size: 12px; }
 .wv-cf-chip .wv-cf-icon { width: 16px; height: 16px; flex: none; }
-.wv-cf-chip .wv-cf-chip-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-.wv-cf-hint { font-size: 11px; opacity: .6; }
+.wv-cf-icon-ctx { -moz-context-properties: fill, fill-opacity; fill: currentColor; }
+.wv-cf-groups-wrap { flex: 1 1 auto; min-width: 0; }
+.wv-cf-groups-mark { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+    padding: 0 5px; }
+.wv-cf-groups-dot { position: absolute; top: 2px; inset-inline-end: 1px; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--color-accent, #4072e5); pointer-events: none; }
+.wv-cf-groups-input { min-width: 0; }
+/* A pinned group's tile (funpins): the 26-px tile's height, its icon, then the group's name cut to the tile
+   (every group has the same icon); the card wraps them onto further lines. */
+.wv-cf-inner .wv-filter-opt.wv-cf-pin { height: 26px; box-sizing: border-box; padding: 2px 6px; gap: 4px; max-width: 140px; min-width: 0; }
+.wv-cf-pin .wv-cf-pin-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wv-cf-inner .wv-cf-groups-list[hidden] { display: none; }
+.wv-cf-inner .wv-cf-groups-list .wv-filter-opt { flex: none; }
+.wv-cf-groups-empty, .wv-cf-groups-more { font-size: 12px; opacity: .5; padding: 0 6px; }
+.wv-cf-groups-pills { margin-top: 0; }
 .wv-cf-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end;
     border-top: 1px solid rgba(127,127,127,0.25); padding-top: 8px; }
-.wv-cf-scope { flex: 1 1 auto; font-size: 11px; opacity: .7; }
-.wv-cf-foot button { font: inherit; font-size: 12px; }
+/* 322 px holds the scope line or the two buttons, not both: the scope on its own line, the buttons
+   together under it (cfun.1 stacked them on three lines). */
+.wv-cf-scope { flex: 1 0 100%; font-size: 11px; opacity: .7; }
+.wv-cf-foot button { font: inherit; font-size: 12px; white-space: nowrap; }
 .wv-cf-empty { display: block; padding: 10px 12px; color: var(--fill-secondary); }
 .wv-cf-empty[hidden] { display: none; }
 .wv-cf-empty-clear { color: var(--color-accent, #4072e5); cursor: pointer; text-decoration: underline; background: none; border: none;
@@ -213,7 +287,7 @@ function cfSet(x: any, ok: (v: string) => boolean): WvCfSet {
     return inc.length ? { inc, exc: [] } : { inc: [], exc };
 }
 
-function cfBlank(): WvCfState { return { kinds: { inc: [], exc: [] }, libs: { inc: [], exc: [] }, secs: { inc: [], exc: [] } }; }
+function cfBlank(): WvCfState { return { kinds: { inc: [], exc: [] }, libs: { inc: [], exc: [] }, secs: { inc: [], exc: [] }, pins: [] }; }
 
 function cfNorm(d: any): WvCfState {
     if (!d || typeof d !== "object") return cfBlank();
@@ -221,10 +295,13 @@ function cfNorm(d: any): WvCfState {
         kinds: cfSet(d.kinds, (v) => CF_KINDS.includes(v)),
         libs: cfSet(d.libs, (v) => /^(u|g\d+)$/.test(v)),
         secs: cfSet(d.secs, (v) => CF_SECS.includes(v)),
+        // Groups only: My Library always has its tile.
+        pins: cfPick(d.pins, (v) => /^g\d+$/.test(v)),
     };
 }
 
-/** The stored form: only the sets that hold something, each sorted. */
+/** The stored form: only the sets that hold something, each sorted; the pins in their order
+ *  (the tiles' order). */
 function cfCanon(st: WvCfState): any {
     const out: any = {};
     for (const row of ["kinds", "libs", "secs"]) {
@@ -234,6 +311,7 @@ function cfCanon(st: WvCfState): any {
         if (s.exc.length) o.exc = s.exc.slice().sort();
         if (Object.keys(o).length) out[row] = o;
     }
+    if (st.pins && st.pins.length) out.pins = st.pins.slice();
     return out;
 }
 
@@ -323,7 +401,7 @@ class _CollFunnelMixin {
         // to undo it. Asked again at each read while the set holds group keys (cheap lookups).
         const inc = st.libs.inc.slice();
         const sig = this._wvCfLibsSig(inc);
-        if (sig.includes("0")) st.libs = cfSet({ inc: inc.filter((k, i) => sig[i] === "1"), exc: st.libs.exc }, (v) => /^(u|g\d+)$/.test(v));
+        if (sig.includes("0")) st.libs = cfSet({ inc: inc.filter((_k, i) => sig[i] === "1"), exc: st.libs.exc }, (v) => /^(u|g\d+)$/.test(v));
         if (win) { try { WV_CF_CACHE.set(win, { key, st, inc, sig }); } catch (e) {} }
         return st;
     }
@@ -427,9 +505,68 @@ class _CollFunnelMixin {
         return this._wvCfSetState(win, st);
     }
 
-    /** The message's Clear: everything shown in this window. */
+    /** The message's Clear: everything shown in this window. The pins stay: they are the panel's
+     *  layout, not a filter (funpins, 2026-12-19). */
     _wvCfClear(win: any): Promise<void> {
-        return this._wvCfSetState(win, cfBlank());
+        const st = cfBlank();
+        st.pins = this._wvCfState(win).pins.slice();
+        return this._wvCfSetState(win, st);
+    }
+
+    /** The group libraries pinned in `win`'s panel, in pin order, that name a group of this
+     *  profile: a group left or deleted has no tile, its key kept where it is stored, so a group
+     *  joined again comes back pinned (as the "show only" keys, _wvCfStateRO). */
+    _wvCfPinned(win: WvCfWin | null): string[] {
+        try { return this._wvCfStateRO(win).pins.filter((k) => this._wvCfLibAlive(k)); } catch (e) { return []; }
+    }
+
+    /** Pin (`on`) or unpin a group library in `win`'s panel: a pin goes at the end; its filter
+     *  (shown only, hidden) is untouched. The window's own state, as any change of its funnel
+     *  (saved with the window; Use as Default carries it). */
+    _wvCfPin(win: WvCfWin, key: string, on: boolean): Promise<void> {
+        try {
+            if (!/^g\d+$/.test(String(key))) return Promise.resolve();
+            const st = this._wvCfState(win);
+            const has = st.pins.includes(key);
+            if (on === has) return Promise.resolve();
+            st.pins = on ? st.pins.concat([key]) : st.pins.filter((k) => k !== key);
+            return this._wvCfSetState(win, st);
+        } catch (e) {
+            Zotero.debug("[Weavero] funnel: pin err: " + (e instanceof Error ? e.message : typeof e));
+            return Promise.resolve();
+        }
+    }
+
+    /** The right-click menu of a group in the panel (a row of the field's list, a pill, a pinned
+     *  tile): Pin Library or Unpin Library, as Zotero's Pin Section / Unpin Section on a section
+     *  header's right-click. The panel stays open and is drawn again after the command. At the
+     *  pointer; from the keyboard (no pointer position), under the element. */
+    _wvCfPinMenu(win: WvCfWin, panel: WvCfPanel, key: string, anchor: Element, ev: MouseEvent) {
+        try {
+            const doc = win.document;
+            const old = doc.getElementById(CF_PIN_MENU);
+            if (old) old.remove();
+            const menu = doc.createXULElement("menupopup") as XULPopupElement;
+            menu.id = CF_PIN_MENU;
+            const pinned = this._wvCfStateRO(win).pins.includes(key);
+            wvMenuItem(doc, {
+                l10n: { id: pinned ? "weavero-cf-unpin" : "weavero-cf-pin" },
+                cls: "wv-cf-pin-mi",
+                attrs: { id: "wv-cf-pin-mi" },
+                onCommand: () => {
+                    const p = cfLive();
+                    if (!p) return Promise.resolve();
+                    const done = p._wvCfPin(win, key, !pinned);
+                    if (panel.state === "open") p._wvCfRenderPanel(win, panel);
+                    return Promise.resolve(done);
+                },
+            }, menu);
+            wvPopupHost(doc).appendChild(menu);
+            // popuphidden bubbles (src-ts-core.md): its own only, never {once}.
+            menu.addEventListener("popuphidden", (e: Event) => { try { if (e.target === menu) menu.remove(); } catch (err) {} });
+            if (ev && (ev.screenX || ev.screenY)) menu.openPopupAtScreen(ev.screenX, ev.screenY, true);
+            else menu.openPopup(anchor, "after_start", 0, 0, true, false);
+        } catch (e) { Zotero.debug("[Weavero] funnel: pin menu err: " + (e instanceof Error ? e.message : typeof e)); }
     }
 
     /** "Reset to Default": the window follows the default again. */
@@ -959,7 +1096,7 @@ class _CollFunnelMixin {
             // (review 2026-11-28, K: it stayed lit with no chip to clear it -- the panel offers a
             // section only while its trial is on).
             const liveSec = (v: string) => v === "folders" && this._wvCfSfOn();
-            const st: WvCfState = { kinds: st0.kinds, libs: st0.libs, secs: { inc: st0.secs.inc.filter(liveSec), exc: st0.secs.exc.filter(liveSec) } };
+            const st: WvCfState = { kinds: st0.kinds, libs: st0.libs, secs: { inc: st0.secs.inc.filter(liveSec), exc: st0.secs.exc.filter(liveSec) }, pins: st0.pins };
             const active = on && cfAny(st);
             const tip = active
                 ? wvStr("weavero-cf-tb-tip", { active: "yes", parts: this._wvCfDescribe(win, st) }, null)
@@ -1296,8 +1433,10 @@ class _CollFunnelMixin {
         const panel = doc.createXULElement("panel");
         panel.id = CF_POPUP + sfx;
         panel.className = "wv-cf-panel";
+        panel.addEventListener("keydown", wvAltPress);
         panel.setAttribute("animate", "false");
-        panel.setAttribute("position", "after_end");
+        // Beside the pane, level with the funnel, else under the funnel: cfPlace, at each press and open.
+        panel.setAttribute("position", "end_before");
         wvHtmlEl(doc, "div", "wv-cf-inner", undefined, panel);
         // The hold (class `wv-cf-hold` on the button): from the press on the funnel until its
         // panel has closed, an empty collections search box stays open (pane.ts, the blur
@@ -1314,6 +1453,17 @@ class _CollFunnelMixin {
         };
         btn.addEventListener("mousedown", (ev: MouseEvent) => {
             try { if (ev.button === 0 && !wvWithin(panel, ev.target)) btn.classList.add("wv-cf-hold"); } catch (e) {}
+            // The position before the button opens its panel (its default action, after the listeners).
+            try { if (ev.button === 0 && !wvWithin(panel, ev.target) && panel.state === "closed") cfPlace(win, btn, panel, true); } catch (e) {}
+        });
+        // The keys that open a menu button (Enter, Space, Alt+Down, F4) decide it too: placed at
+        // mousedown only, a panel opened from the keyboard kept the last position, beside the
+        // pane even with no room there (pre-merge review of g5cf-m, 2026-12-11).
+        btn.addEventListener("keydown", (ev: KeyboardEvent) => {
+            try {
+                const opens = ev.key === "Enter" || ev.key === " " || ev.key === "F4" || (ev.altKey && ev.key === "ArrowDown");
+                if (opens && panel.state === "closed") cfPlace(win, btn, panel, true);
+            } catch (e) {}
         });
         // A press no panel comes of (the one that closes the open panel, a release elsewhere)
         // would hold for good: it lets go at its mouseup or when the pointer leaves, the panel
@@ -1326,12 +1476,36 @@ class _CollFunnelMixin {
         // popupshowing and popuphidden bubble: the panel's own only (src-ts.md).
         panel.addEventListener("popupshowing", (ev: any) => {
             if (ev.target !== panel) return;
+            cfPlace(win, btn, panel, false);
             try { btn.classList.add("wv-cf-hold"); } catch (e) {}
             try { wvDismissTooltip(doc); } catch (e) {}
             try { const p: any = wvLivePlugin(); if (p) p._wvCfRenderPanel(win, panel); } catch (e) {}
+            // Escape in the group field: Zotero's search-box order (_wvCfFieldEscape). Taken at
+            // the document's capture on keydown while the panel is open, where the main funnel
+            // takes it (filter.ts _setupItemsListFilter: the popup takes Escape before the
+            // input); a per-open `lazy:` listener, taken off at the hide (src-ts-core.md).
+            try {
+                const p = cfLive();
+                if (p) wvListen(doc, "lazy:cf-esc", "keydown", (ke: KeyboardEvent) => {
+                    try {
+                        if (ke.key !== "Escape" || panel.state !== "open") return;
+                        // The pin menu open over the panel: its Escape, closing the menu only.
+                        const pm = doc.getElementById(CF_PIN_MENU) as (Element & { state?: string }) | null;
+                        if (pm && pm.state === "open") return;
+                        const lp = cfLive();
+                        if (lp && lp._wvCfFieldEscape(panel)) { ke.preventDefault(); ke.stopPropagation(); }
+                    } catch (e) {}
+                }, true, p._wvWireTag());
+            } catch (e) {}
+        });
+        panel.addEventListener("popupshown", (ev: Event) => {
+            if (ev.target !== panel) return;
+            try { const w = panel.getBoundingClientRect().width; if (w > 0) WV_CF_PANEL_W.set(panel, w); } catch (e) {}
         });
         panel.addEventListener("popuphidden", (ev: Event) => {
             if (ev.target !== panel) return;
+            try { wvUnlisten(doc, "lazy:cf-esc"); } catch (e) {}
+            WV_CF_QUERY.delete(panel);
             holdOff();
         });
         btn.appendChild(panel);
@@ -1356,65 +1530,125 @@ class _CollFunnelMixin {
         } catch (e) { Zotero.debug("[Weavero] funnel: search let go err: " + (e instanceof Error ? e.message : typeof e)); }
     }
 
-    /** The panel's content, from the window's state: the three chip rows, the hint, the
-     *  footer. Drawn again after every chip (the panel stays open). */
-    _wvCfRenderPanel(win: any, panel: any) {
+    /** The panel's content, from the window's state (round 3b of the redesign, DEC-31 / DEC-33,
+     *  work/coll-funnel-redesign-2026-12-09.html): the main funnel's head bar (title, the Alt+click
+     *  hint, Clear, x), the kinds as icon tiles in a grey OR card (the saved-search folders after
+     *  a divider), a dashed separator, My Library as a tile, the group libraries through a field
+     *  built as the main funnel's Tag field (filter.ts _renderUnifiedSearchSection: one box, the
+     *  list under it while it has focus, the same ranking, keys and pills), then the default
+     *  footer. Drawn again after every pick (the panel stays open); the field's text survives a
+     *  redraw (WV_CF_QUERY). Guard: test/coll-funnel.spec.js "the panel ...", popups.spec.js. */
+    _wvCfRenderPanel(win: WvCfWin, panel: WvCfPanel) {
         try {
             const doc = win.document;
             let inner = panel.querySelector(".wv-cf-inner");
             if (!inner) inner = wvHtmlEl(doc, "div", "wv-cf-inner", undefined, panel);
             while (inner.firstChild) inner.firstChild.remove();
             const st = this._wvCfState(win);
+            const liveSec = (v: string) => v === "folders" && this._wvCfSfOn();
+            const shownSt: WvCfState = { kinds: st.kinds, libs: st.libs, secs: { inc: st.secs.inc.filter(liveSec), exc: st.secs.exc.filter(liveSec) }, pins: st.pins };
+            const active = cfAny(shownSt);
             let dark = false;
             try { dark = !!(win.matchMedia && win.matchMedia("(prefers-color-scheme: dark)").matches); } catch (e) {}
             const icon = (file: string) => "chrome://zotero/skin/collection-tree/16/" + (dark ? "dark" : "light") + "/" + file + ".svg";
-            const row = (key: string, label: string, chips: any[]) => {
-                if (!chips.length) return;
-                const r = wvHtmlEl(doc, "div", "wv-cf-row", undefined, inner);
-                r.setAttribute("data-cf-row", key);
-                wvHtmlEl(doc, "div", "wv-cf-row-label", label, r);
-                const box = wvHtmlEl(doc, "div", "wv-cf-chips", undefined, r);
-                const set: WvCfSet = (st as any)[key];
-                for (const c of chips) {
-                    const b = wvHtmlEl(doc, "button", "wv-filter-opt wv-cf-chip", undefined, box);
-                    b.setAttribute("type", "button");
-                    b.setAttribute("data-cf-row", key);
-                    b.setAttribute("data-cf-value", c.v);
-                    if (set.inc.includes(c.v)) { b.setAttribute("data-selected", "true"); b.setAttribute("aria-pressed", "true"); }
-                    else b.setAttribute("aria-pressed", "false");
-                    if (set.exc.includes(c.v)) b.setAttribute("data-excluded", "true");
-                    if (c.icon) {
-                        const img = wvHtmlEl(doc, "img", "wv-cf-icon", undefined, b);
-                        img.setAttribute("src", c.icon);
-                        img.setAttribute("alt", "");
-                    }
-                    wvHtmlEl(doc, "span", "wv-cf-chip-text", c.label, b);
-                    b.setAttribute("title", c.tip || c.label);
-                    b.addEventListener("click", (e: any) => {
-                        try {
-                            e.preventDefault(); e.stopPropagation();
-                            const p: any = wvLivePlugin();
-                            if (!p) return;
-                            const done = p._wvCfChip(win, key, c.v, !!e.altKey);
-                            p._wvCfRenderPanel(win, panel);
-                            Promise.resolve(done).catch(() => {});
-                        } catch (err) {}
-                    });
-                }
+            /** Run a change on the live instance, then draw the panel again from the new state. */
+            const act = (fn: (p: WvCfLive) => unknown) => {
+                const p = cfLive();
+                if (!p) return;
+                const done = fn(p);
+                p._wvCfRenderPanel(win, panel);
+                Promise.resolve(done).catch(() => {});
             };
-            row("kinds", wvStr("weavero-cf-row-kinds", null, null), [
-                { v: "collections", label: wvStr("weavero-cf-kind-collections", null, null), icon: icon("collection") },
-                { v: "searches", label: wvStr("weavero-cf-kind-searches", null, null), icon: icon("search") },
-                // TRIAL (feeds tab, 1.3.0-lefttabs.4): no Feeds chip while the Feeds tab is on.
-                ...(this._wvCfFeedsTabOn() ? [] : [{ v: "feeds", label: wvStr("weavero-cf-kind-feeds", null, null), icon: icon("feed-library") }]),
-                { v: "special", label: wvStr("weavero-cf-kind-special", null, null), icon: icon("unfiled"), tip: wvStr("weavero-cf-kind-special-tip", null, null) },
-            ]);
-            row("libs", wvStr("weavero-cf-row-libs", null, null),
-                this._wvCfLibraries().map((l: any) => ({ v: l.key, label: l.name, icon: icon(l.group ? "library-group" : "library") })));
-            const secs: any[] = [];
-            if (this._wvCfSfOn()) secs.push({ v: "folders", label: wvStr("weavero-cf-sec-folders", null, null) });
-            row("secs", wvStr("weavero-cf-row-secs", null, null), secs);
-            wvHtmlEl(doc, "div", "wv-cf-hint", wvStr("weavero-cf-hint", null, null), inner);
+
+            // The head bar: the main funnel's (filter.ts), the hint moved up into it (MJT Q2, "Top
+            // bar, all funnels"). Clear shows everything in this window; x also closes the panel.
+            const head = wvHtmlEl(doc, "div", "wv-filter-popup-headbar wv-cf-head", undefined, inner);
+            wvHtmlEl(doc, "div", "wv-filter-popup-headtitle", wvStr("weavero-cf-title", null, null), head);
+            wvHtmlEl(doc, "span", "wv-filter-head-hint", wvStr("weavero-common-alt-click-exclude", null, null), head);
+            const clear = wvHtmlEl(doc, "button", "wv-filter-clear-btn", wvStr("weavero-filter-popup-clear", null, null), head);
+            clear.setAttribute("type", "button");
+            clear.setAttribute("title", wvStr("weavero-filter-popup-clear-tip", null, null));
+            clear.setAttribute("aria-label", wvStr("weavero-filter-popup-clear-aria", null, null));
+            clear.addEventListener("click", (e: MouseEvent) => {
+                try { e.preventDefault(); e.stopPropagation(); act((p) => p._wvCfClear(win)); } catch (err) {}
+            });
+            const close = wvHtmlEl(doc, "button", "wv-filter-clear-icon", undefined, head);
+            close.setAttribute("type", "button");
+            close.setAttribute("title", wvStr("weavero-filter-popup-clear-close", null, null));
+            close.setAttribute("aria-label", wvStr("weavero-filter-popup-clear-close", null, null));
+            close.addEventListener("click", (e: MouseEvent) => {
+                try {
+                    e.preventDefault(); e.stopPropagation();
+                    const p = cfLive();
+                    if (p) Promise.resolve(p._wvCfClear(win)).catch(() => {});
+                    panel.hidePopup();
+                } catch (err) {}
+            });
+            if (!active) { clear.style.visibility = "hidden"; close.style.visibility = "hidden"; }
+
+            /** An icon tile (lib/style.ts wvFilterTileRules' 26-px tile): a click shows only, Alt+click hides. */
+            const tile = (into: Element, row: string, v: string, src: string, tip: string, universal?: boolean) => {
+                const set: WvCfSet = st[row as "kinds" | "libs" | "secs"];
+                const b = wvHtmlEl(doc, "button", "wv-filter-opt wv-filter-opt-icon wv-cf-chip wv-cf-tile", undefined, into);
+                b.setAttribute("type", "button");
+                b.setAttribute("data-cf-row", row);
+                b.setAttribute("data-cf-value", v);
+                if (set.inc.includes(v)) { b.setAttribute("data-selected", "true"); b.setAttribute("aria-pressed", "true"); }
+                else b.setAttribute("aria-pressed", "false");
+                if (set.exc.includes(v)) b.setAttribute("data-excluded", "true");
+                const img = wvHtmlEl(doc, "img", "wv-cf-icon" + (universal ? " wv-cf-icon-ctx" : ""), undefined, b);
+                img.setAttribute("src", src);
+                img.setAttribute("alt", "");
+                b.setAttribute("title", tip);
+                b.setAttribute("aria-label", tip);
+                b.addEventListener("click", (e: MouseEvent) => {
+                    try { e.preventDefault(); e.stopPropagation(); const alt = !!e.altKey; act((p) => p._wvCfChip(win, row, v, alt)); } catch (err) {}
+                });
+                return b;
+            };
+
+            // The kinds: one OR card of icon tiles; Special Rows one tile (MJT Q3), its six rows in the
+            // tooltip; the saved-search folders after the divider.
+            const kinds = wvHtmlEl(doc, "div", "wv-filter-section wv-filter-or-group wv-cf-card", undefined, inner);
+            kinds.setAttribute("data-cf-row", "kinds");
+            tile(kinds, "kinds", "collections", icon("collection"), wvStr("weavero-cf-tile-collections", null, null));
+            tile(kinds, "kinds", "searches", icon("search"), wvStr("weavero-cf-tile-searches", null, null));
+            // TRIAL (feeds tab, 1.3.0-lefttabs.4): no Feeds tile while the Feeds tab is on.
+            if (!this._wvCfFeedsTabOn()) tile(kinds, "kinds", "feeds", icon("feed-library"), wvStr("weavero-cf-tile-feeds", null, null));
+            tile(kinds, "kinds", "special", icon("unfiled"), wvStr("weavero-cf-tile-special", null, null));
+            if (this._wvCfSfOn()) {
+                wvHtmlEl(doc, "div", "wv-filter-vertical-separator", undefined, kinds);
+                tile(kinds, "secs", "folders", "chrome://zotero/skin/16/universal/folder.svg", wvStr("weavero-cf-tile-folders", null, null), true);
+            }
+
+            wvHtmlEl(doc, "div", "wv-filter-group-header", undefined, inner).setAttribute("data-section", "libraries");
+
+            // My Library: its own tile. The groups: the field below.
+            const libs = this._wvCfLibraries() as WvCfLib[];
+            const mine = libs.find((l) => !l.group);
+            const groups = libs.filter((l) => l.group);
+            const libCard = wvHtmlEl(doc, "div", "wv-filter-section wv-filter-or-group wv-cf-card", undefined, inner);
+            libCard.setAttribute("data-cf-row", "libs");
+            if (mine) tile(libCard, "libs", mine.key, icon("library"), wvStr("weavero-tabs-library-chip", { name: mine.name }, null));
+            // The pinned groups (DEC-31 "pinned group tiles beside it"; right-click pins, MJT
+            // 2026-12-19 #9): tiles after My Library, in pin order. Each carries the group's name,
+            // cut to the tile's width: every group has the same icon. Right-click: Unpin Library.
+            const pins = this._wvCfPinned(win);
+            for (const k of pins) {
+                const g = groups.find((x) => x.key === k);
+                if (!g) continue;
+                const t = tile(libCard, "libs", g.key, icon("library-group"), wvStr("weavero-cf-pin-tile", { name: g.name }, null));
+                t.classList.remove("wv-filter-opt-icon");
+                t.classList.add("wv-cf-pin");
+                wvHtmlEl(doc, "span", "wv-filter-opt-label wv-cf-pin-label", g.name, t);
+                t.addEventListener("contextmenu", (e: MouseEvent) => {
+                    try { e.preventDefault(); e.stopPropagation(); const p = cfLive(); if (p) p._wvCfPinMenu(win, panel, g.key, t, e); } catch (err) {}
+                });
+            }
+            const loose = groups.filter((g) => !pins.includes(g.key));
+            if (loose.length) this._wvCfRenderGroups(win, panel, inner, st, loose, icon("library-group"), groups);
+
+            // The default's footer, unchanged (D-f: the main funnel's own footer holds other settings).
             const foot = wvHtmlEl(doc, "div", "wv-cf-foot", undefined, inner);
             const own = typeof win._wvCf === "string" && !!win._wvCf;
             const scope = wvHtmlEl(doc, "span", "wv-cf-scope", wvStr("weavero-cf-scope", { scope: own ? "window" : "default" }, null), foot);
@@ -1422,31 +1656,191 @@ class _CollFunnelMixin {
             const use = wvHtmlEl(doc, "button", "wv-cf-use-default", wvStr("weavero-cf-use-default", null, null), foot);
             use.setAttribute("type", "button");
             use.setAttribute("title", wvStr("weavero-cf-use-default", null, "title") || "");
-            use.addEventListener("click", (e: any) => {
-                try {
-                    e.preventDefault(); e.stopPropagation();
-                    const p: any = wvLivePlugin();
-                    if (!p) return;
-                    const done = p._wvCfUseAsDefault(win);
-                    p._wvCfRenderPanel(win, panel);
-                    Promise.resolve(done).catch(() => {});
-                } catch (err) {}
+            use.addEventListener("click", (e: MouseEvent) => {
+                try { e.preventDefault(); e.stopPropagation(); act((p) => p._wvCfUseAsDefault(win)); } catch (err) {}
             });
             const back = wvHtmlEl(doc, "button", "wv-cf-reset-default", wvStr("weavero-cf-reset-default", null, null), foot);
             back.setAttribute("type", "button");
             back.setAttribute("title", wvStr("weavero-cf-reset-default", null, "title") || "");
             if (!own) back.setAttribute("disabled", "true");
-            back.addEventListener("click", (e: any) => {
-                try {
-                    e.preventDefault(); e.stopPropagation();
-                    const p: any = wvLivePlugin();
-                    if (!p) return;
-                    const done = p._wvCfResetToDefault(win);
-                    p._wvCfRenderPanel(win, panel);
-                    Promise.resolve(done).catch(() => {});
-                } catch (err) {}
+            back.addEventListener("click", (e: MouseEvent) => {
+                try { e.preventDefault(); e.stopPropagation(); act((p) => p._wvCfResetToDefault(win)); } catch (err) {}
             });
         } catch (e) { Zotero.debug("[Weavero] funnel: panel err: " + e); }
+    }
+
+    /** The group libraries' field, list and pills, as the main funnel's Tag field
+     *  (filter.ts _renderUnifiedSearchSection): one box (no mode ▾ for now, MJT Q10); the list
+     *  under it while the text has focus, ranked exact, then starting with, then containing,
+     *  then initials; picked groups leave the list for the pills. Click = show only, Alt+click =
+     *  exclude; Enter picks the highlighted row (else the first). The box's icon carries the
+     *  accent dot while groups are hidden, the count in its tooltip (MJT Q7). Esc:
+     *  _wvCfFieldEscape. `groups`: the groups not pinned (a pinned one has its tile, which shows
+     *  its state: neither in the list nor a pill); `all`: every group, for the dot and the count,
+     *  whose text speaks of all of them. A right-click on a row or a pill: Pin Library. */
+    _wvCfRenderGroups(win: WvCfWin, panel: WvCfPanel, inner: Element, st: WvCfState, groups: WvCfLib[], groupIcon: string, all?: WvCfLib[]) {
+        const doc = win.document;
+        const libs = st.libs;
+        const isPicked = (k: string) => libs.inc.includes(k) || libs.exc.includes(k);
+        const every = all || groups;
+        const hidden = every.filter((g) => (libs.inc.length ? !libs.inc.includes(g.key) : libs.exc.includes(g.key))).length;
+        const pinMenu = (el: Element, key: string) => el.addEventListener("contextmenu", (e: Event) => {
+            try { e.preventDefault(); e.stopPropagation(); const p = cfLive(); if (p) p._wvCfPinMenu(win, panel, key, el, e as MouseEvent); } catch (err) {}
+        });
+        const row = wvHtmlEl(doc, "div", "wv-filter-search-row wv-cf-groups-row", undefined, inner);
+        const wrap = wvHtmlEl(doc, "div", "wv-filter-search-wrap wv-cf-groups-wrap", undefined, row);
+        wrap.setAttribute("title", hidden
+            ? wvStr("weavero-cf-groups-hidden-tip", { hidden, total: every.length }, null)
+            : wvStr("weavero-cf-groups-tip", null, null));
+        const mark = wvHtmlEl(doc, "span", "wv-cf-groups-mark", undefined, wrap);
+        const gi = wvHtmlEl(doc, "img", "wv-cf-icon", undefined, mark);
+        gi.setAttribute("src", groupIcon);
+        gi.setAttribute("alt", "");
+        if (hidden) wvHtmlEl(doc, "span", "wv-cf-groups-dot", undefined, mark);
+        const input = wvHtmlEl(doc, "input", "wv-filter-search-input wv-cf-groups-input", undefined, wrap);
+        input.setAttribute("type", "search");
+        input.setAttribute("placeholder", wvStr("weavero-cf-groups-field", null, null));
+        input.value = WV_CF_QUERY.get(panel) || "";
+        const box = wvHtmlEl(doc, "div", "wv-filter-tag-list wv-cf-groups-list", undefined, inner);
+        box.setAttribute("data-vertical", "true");
+        box.setAttribute("data-columns", "1");
+        box.hidden = true;
+        let kb = -1;
+        const rows = (): HTMLElement[] => Array.from(box.querySelectorAll("button.wv-filter-opt"));
+        const setKb = (i: number) => {
+            const b = rows();
+            b.forEach((x) => x.classList.remove("wv-filter-opt-active"));
+            if (!b.length || i < 0) { kb = -1; return; }
+            kb = Math.min(i, b.length - 1);
+            b[kb].classList.add("wv-filter-opt-active");
+            try { b[kb].scrollIntoView({ block: "nearest" }); } catch (e) {}
+        };
+        const pick = (key: string, alt: boolean) => {
+            WV_CF_QUERY.delete(panel);
+            const p = cfLive();
+            if (!p) return;
+            const done = p._wvCfChip(win, "libs", key, alt);
+            p._wvCfRenderPanel(win, panel);
+            Promise.resolve(done).catch(() => {});
+        };
+        const fill = () => {
+            kb = -1;
+            while (box.firstChild) box.firstChild.remove();
+            const q = String(input.value || "").trim().toLowerCase();
+            const cand = groups.filter((g) => !isPicked(g.key));
+            let list: WvCfLib[] = cand;
+            if (q) {
+                const exact: WvCfLib[] = [], pre: WvCfLib[] = [], sub: WvCfLib[] = [], acr: WvCfLib[] = [];
+                for (const g of cand) {
+                    const lc = String(g.name).toLowerCase();
+                    if (lc === q) exact.push(g);
+                    else if (lc.startsWith(q)) pre.push(g);
+                    else if (lc.includes(q)) sub.push(g);
+                    else if (typeof this._wvAcronymMatch === "function" && this._wvAcronymMatch(g.name, q)) acr.push(g);
+                }
+                list = [...exact, ...pre, ...sub, ...acr];
+            }
+            // The main funnel's cap: ten rows under a text, then "+N more" (filter.ts SUGGEST_LIMIT).
+            const over = q ? Math.max(0, list.length - CF_SUGGEST_LIMIT) : 0;
+            if (q) list = list.slice(0, CF_SUGGEST_LIMIT);
+            if (!list.length) {
+                wvHtmlEl(doc, "span", "wv-cf-groups-empty", wvStr(q ? "weavero-cf-groups-none-match" : "weavero-cf-groups-none-left", null, null), box);
+                return;
+            }
+            for (const g of list) {
+                const b = wvHtmlEl(doc, "button", "wv-filter-opt wv-cf-chip wv-cf-group-opt", undefined, box);
+                b.setAttribute("type", "button");
+                b.setAttribute("data-cf-row", "libs");
+                b.setAttribute("data-cf-value", g.key);
+                b.setAttribute("title", wvStr("weavero-tabs-library-chip", { name: g.name }, null));
+                const img = wvHtmlEl(doc, "img", "wv-cf-icon", undefined, b);
+                img.setAttribute("src", groupIcon);
+                img.setAttribute("alt", "");
+                wvHtmlEl(doc, "span", "wv-filter-opt-label", g.name, b);
+                // The text keeps the focus: a press on a row is no blur that hides the list
+                // under the pointer (a button takes no focus on a click on macOS).
+                b.addEventListener("mousedown", (e: MouseEvent) => { try { e.preventDefault(); } catch (err) {} });
+                b.addEventListener("click", (e: MouseEvent) => {
+                    try { e.preventDefault(); e.stopPropagation(); pick(g.key, !!e.altKey); } catch (err) {}
+                });
+                pinMenu(b, g.key);
+            }
+            if (over > 0) wvHtmlEl(doc, "span", "wv-cf-groups-more", wvStr("weavero-filter-suggest-more", { count: over }, null), box);
+        };
+        fill();
+        input.addEventListener("focus", () => { try { box.hidden = false; } catch (e) {} });
+        input.addEventListener("blur", () => { try { box.hidden = true; } catch (e) {} });
+        input.addEventListener("input", () => {
+            try { WV_CF_QUERY.set(panel, String(input.value || "")); fill(); box.hidden = false; } catch (e) {}
+        });
+        input.addEventListener("keydown", (e: KeyboardEvent) => {
+            try {
+                const b = rows();
+                if (e.key === "ArrowDown") { if (!b.length) return; e.preventDefault(); box.hidden = false; setKb(kb < 0 ? 0 : kb + 1); }
+                else if (e.key === "ArrowUp") { if (!b.length) return; e.preventDefault(); setKb(kb <= 0 ? -1 : kb - 1); }
+                else if (e.key === "Enter") {
+                    const t = kb >= 0 ? b[kb] : b[0];
+                    if (!t) return;
+                    e.preventDefault();
+                    pick(String(t.getAttribute("data-cf-value")), !!e.altKey);
+                }
+            } catch (err) {}
+        });
+
+        // The picks, as the main funnel's pills: one line, "Any Group Library" before the groups
+        // shown only, "Group Library" before the excluded ones (a row never holds both, cfSet).
+        // Alt+click on a pill turns it the other way; its x takes it back.
+        const picked = groups.filter((g) => isPicked(g.key));
+        if (!picked.length) return;
+        const list = wvHtmlEl(doc, "div", "wv-filter-selected-list wv-cf-groups-pills", undefined, inner);
+        const line = wvHtmlEl(doc, "div", "wv-filter-selected-line", undefined, list);
+        const exc = !libs.inc.length;
+        wvHtmlEl(doc, "span", "wv-filter-selected-line-label", wvStr(exc ? "weavero-cf-groups-kind" : "weavero-cf-groups-any", null, null), line);
+        for (const g of picked) {
+            const isExc = libs.exc.includes(g.key);
+            const pill = wvHtmlEl(doc, "span", "wv-filter-selected-pill", undefined, line);
+            pill.setAttribute("data-cf-row", "libs");
+            pill.setAttribute("data-cf-value", g.key);
+            if (isExc) pill.setAttribute("data-exclude", "true");
+            pill.setAttribute("title", wvStr("weavero-filter-pill-tip", { exclude: isExc ? "yes" : "no", kind: wvStr("weavero-cf-groups-kind", null, null), value: g.name }, null));
+            wvHtmlEl(doc, "span", "wv-filter-selected-pill-label", g.name, pill);
+            const x = wvHtmlEl(doc, "button", "wv-filter-selected-pill-x", "×", pill);
+            x.setAttribute("type", "button");
+            x.setAttribute("title", wvStr("weavero-filter-pill-remove", null, null));
+            x.addEventListener("click", (e: MouseEvent) => {
+                try { e.preventDefault(); e.stopPropagation(); pick(g.key, isExc); } catch (err) {}
+            });
+            pill.addEventListener("click", (e: MouseEvent) => {
+                try { if (!e.altKey) return; e.preventDefault(); e.stopPropagation(); pick(g.key, !isExc); } catch (err) {}
+            });
+            pinMenu(pill, g.key);
+        }
+    }
+
+    /** Escape in the panel, as Zotero's search boxes (elements/searchTextbox.js, on_keypress ->
+     *  _clearSearch; MJT Q9, both funnels): with a text in the group field, the first Escape
+     *  clears it; the next hides the list; the next closes the panel (not taken here: Gecko's
+     *  own). True when it was taken. */
+    _wvCfFieldEscape(panel: Element): boolean {
+        try {
+            const input = panel.querySelector<HTMLInputElement>(".wv-cf-groups-input");
+            const box = panel.querySelector<HTMLElement>(".wv-cf-groups-list");
+            if (!input || !box) return false;
+            // The list shows only while the text has focus (_wvCfRenderGroups): it says the
+            // field is in use, as the main funnel's `_wvActiveSuggest` does.
+            if (!box.hidden && String(input.value || "")) {
+                input.value = "";
+                const W = winOf(input);
+                input.dispatchEvent(new W.Event("input", { bubbles: true }));
+                return true;
+            }
+            if (!box.hidden) {
+                box.hidden = true;
+                try { input.blur(); } catch (e) {}
+                return true;
+            }
+        } catch (e) {}
+        return false;
     }
 
     // ---- wiring ----
@@ -1551,9 +1945,9 @@ class _CollFunnelMixin {
             for (const w of wvMainWins()) { try { p._wvCfWire(w, { quiet }); } catch (e) {} }
         };
         try {
-            for (const n of [CF_PREF, "enableVisualExtras", "bookmarksLayout", "bmToolbar.shown", "collectionsSearchFolders", "enableLibraryBookmarks", "enableBookmarks"]) {
+            for (const n of [CF_PREF, "bookmarksLayouts", "bookmarksLayout", "bmToolbar.shown", "collectionsSearchFolders", "enableLibraryBookmarks", "enableBookmarks"]) {
                 obs.push(Zotero.Prefs.registerObserver("weavero." + n, () => {
-                    rewire(n === "enableVisualExtras");
+                    rewire(n === "bookmarksLayouts");
                     const p: any = wvLivePlugin();
                     if (p) for (const w of wvMainWins()) { try { WV_CF_CACHE.delete(w); p._wvCfDecorate(w); } catch (e) {} }
                 }));

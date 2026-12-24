@@ -8,7 +8,7 @@
 import { wvL10n } from "./l10n";
 import { wvListen } from "./listen";
 import { wvLivePlugin } from "./live";
-import { winOf } from "./dom";
+import { winOf, wvIsHiddenOrCollapsed } from "./dom";
 import { wvWinType } from "./windows";
 
 export interface WvMenuItemSpec {
@@ -53,9 +53,9 @@ export function wvMenuItem(doc: any, spec: WvMenuItemSpec, parent?: any): any {
         mi.addEventListener("command", (ev: any) => {
             try {
                 const r = fn(ev);
-                if (r && typeof r.catch === "function") r.catch((e: any) => Zotero.debug("[Weavero] menu command err: " + e));
+                if (r && typeof r.catch === "function") r.catch((e: any) => Zotero.debug("[Weavero] menu command err: " + (e as Error).message));
             }
-            catch (e) { Zotero.debug("[Weavero] menu command err: " + e); }
+            catch (e) { Zotero.debug("[Weavero] menu command err: " + (e as Error).message); }
         });
     }
     if (parent) {
@@ -317,10 +317,130 @@ function wvMMKeepCommand(ctx: { menuElem?: Element | null } | null | undefined, 
     catch (e) { Zotero.debug("[Weavero] menu command err: " + (e as Error).message); }
 }
 
-/** `MM.registerMenu(opts)` with every entry labelled synchronously
+/** `MM.registerMenu(opts)` with every entry labelled synchronously and its command kept
  *  (wvMMSyncLabels): the one way Weavero registers with MenuManager. */
 export function wvMMRegister(MM: any, opts: any): any {
     return MM.registerMenu(Object.assign({}, opts, { menus: wvMMSyncLabels(opts && opts.menus) }));
+}
+
+/** MenuManager marks every entry it renders with `zotero-custom-menu-item` and the
+ *  registration's key (menuManager.js _initMenu: `classList.add(CUSTOM_MENU_CLASS,
+ *  menuData._key, menuData._mainKey)`). */
+const MM_RENDERED = "zotero-custom-menu-item";
+
+/** `MM.unregisterMenu(key)`, then the entries Zotero rendered for it taken out of every
+ *  window. Zotero's `unregisterMenu` only forgets the registration (pluginAPIBase.mjs
+ *  unregister); the rendered entries stay in their popup until it shows again, and only
+ *  the removal at a plugin's shutdown (menuManager.js _unregisterByPluginID) takes them
+ *  out -- which finds nothing once the plugin has unregistered itself. Left behind, an
+ *  entry keeps its `data-l10n-id` of weavero.ftl, which is unlinked at the disable, and
+ *  the item menu's next build rejects at `document.l10n.translateFragment(menu)`
+ *  (locateMenu.js buildContextMenu): after a disable, a right-click on an item opened no
+ *  menu at all (GUI exploration B-01, marjane, 2026-12-13). The one way Weavero
+ *  unregisters a MenuManager menu. Guard: test/zzz-disable-item-menu.spec.js. */
+export function wvMMUnregister(MM: { unregisterMenu?: (key: string) => unknown } | null | undefined, key: unknown): boolean {
+    let ok = false;
+    try { if (typeof key === "string" && key && MM && typeof MM.unregisterMenu === "function") ok = !!MM.unregisterMenu(key); }
+    catch (e) {}
+    if (typeof key === "string" && key) wvMMRemoveRendered(key);
+    return ok;
+}
+
+/** The entries MenuManager rendered for registration `key`, out of every window. */
+export function wvMMRemoveRendered(key: string): void {
+    try {
+        const en = Services.wm.getEnumerator(null);
+        while (en.hasMoreElements()) {
+            const w = en.getNext() as Window | null;
+            try {
+                const doc = w && w.document;
+                if (!doc) continue;
+                for (const el of Array.from(doc.querySelectorAll("." + MM_RENDERED))) {
+                    if (el.classList.contains(key)) el.remove();
+                }
+            }
+            catch (e) {}
+        }
+    }
+    catch (e) {}
+}
+
+/** The separators of each popup that the tidy hid (wvMenuSepTidy), to give
+ *  back at its close. Weak, and no DOM mark: they are Zotero's and
+ *  MenuManager's as often as Weavero's. */
+const wvSepTidied = new WeakMap<Element, Element[]>();
+
+/** Hide, while `popup` is open, each separator that would show first, last or
+ *  right after another shown separator; give back the ones hidden before that
+ *  no longer need it. Visibility is read from the attributes only: at
+ *  popupshowing a closed popup's content has no style yet. A separator the
+ *  tidy hid counts as shown, so the pass can run again (at popupshown) and
+ *  only change what changed. GUI exploration 2026-12-13: two separators in a
+ *  row in the item menu (B-02: MenuManager's group separator with all of
+ *  Weavero's group hidden, then Weavero's own before Add Related), the
+ *  Trash's menu ending on that group separator (B-09), three in a row in File
+ *  with the Researchers tab selected (A5: Zotero hides every entry typed for
+ *  the library or the reader and keeps its untyped separators). Guard:
+ *  test/menu-separators.spec.js. */
+export function wvMenuSepTidy(popup: Element | null | undefined): void {
+    try {
+        if (!popup) return;
+        const mine = wvSepTidied.get(popup) || [];
+        const shown: Element[] = [];
+        for (const el of Array.from(popup.children)) {
+            if (el.localName === "menupopup" || el.localName === "template") continue;
+            if (mine.includes(el) || !wvIsHiddenOrCollapsed(el)) shown.push(el);
+        }
+        const hide: Element[] = [];
+        let prevSep = true;   // a separator first in the menu goes
+        for (const el of shown) {
+            const isSep = el.localName === "menuseparator";
+            if (isSep && prevSep) hide.push(el);
+            else prevSep = isSep;
+        }
+        // The last shown entry a separator: it goes too.
+        for (let i = shown.length - 1; i >= 0; i--) {
+            const el = shown[i];
+            if (hide.includes(el)) continue;
+            if (el.localName === "menuseparator") hide.push(el);
+            break;
+        }
+        for (const el of mine) if (!hide.includes(el)) (el as XULElement).hidden = false;
+        for (const el of hide) if (!(el as XULElement).hidden) (el as XULElement).hidden = true;
+        if (hide.length) wvSepTidied.set(popup, hide);
+        else wvSepTidied.delete(popup);
+    } catch (e) {}
+}
+
+/** Give back the separators the tidy hid in `popup`. */
+export function wvMenuSepRestore(popup: Element | null | undefined): void {
+    try {
+        if (!popup) return;
+        for (const el of wvSepTidied.get(popup) || []) (el as XULElement).hidden = false;
+        wvSepTidied.delete(popup);
+    } catch (e) {}
+}
+
+/** Tidy `popup`'s separators on every open (wvMenuSepTidy), given back at
+ *  its close. Called by a builder of the popup at its popupshowing: the pass
+ *  listens on the popup's PARENT, so the bubbling popupshowing reaches it
+ *  after every listener on the popup itself -- Zotero's builder, MenuManager's
+ *  hooks, Weavero's -- and before the first layout; again at popupshown for
+ *  a plugin that decides later (one more layout, only when something
+ *  changed). A listener added to the parent during that popupshowing still
+ *  hears it (the parent's listeners are read when the event gets there).
+ *  `lazy:` keys, per popup id, taken off by destroy() with the others. */
+export function wvMenuSepTidyArm(popup: Element | null | undefined, tag: string): void {
+    try {
+        const parent = popup && popup.parentNode;
+        if (!popup || !parent || !tag) return;
+        const k = "lazy:sepTidy:" + (popup.id || "popup");
+        const onShow = (e: Event) => { if (e.target === popup) wvMenuSepTidy(popup); };
+        const onHidden = (e: Event) => { if (e.target === popup) wvMenuSepRestore(popup); };
+        wvListen(parent, k + ":showing", "popupshowing", onShow, false, tag);
+        wvListen(parent, k + ":shown", "popupshown", onShow, false, tag);
+        wvListen(popup, k + ":hidden", "popuphidden", onHidden, false, tag);
+    } catch (e) {}
 }
 
 /** A XUL `menuseparator`, appended to `parent` when given. */

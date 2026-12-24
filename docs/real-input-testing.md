@@ -219,6 +219,17 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       the close of a submenu in a menugroup; a spec emulates Zotero's
       listeners, only a real pointer and a real deactivation show the window
       behaviour.
+- [ ] Reference menu and the wheel (MJT 2026-12-06). With enough tabs open
+      that the tab bar scrolls, open a reference's menu (a mark in a PDF's
+      reference list, a citation's ⋯, a right-click on a References row),
+      move the pointer onto the tab bar and turn the wheel → the menu closes
+      and the tab bar scrolls (Windows: the same turn; Linux and macOS: the
+      next turn). The same over the PDF page → the menu closes, the page
+      scrolls. Open Copy As first, then the wheel outside → both close. A
+      wheel INSIDE the menu (a long card, Show N More) still scrolls the menu.
+      *Code:* `src/modules/refs.ts` (`refsMenuWheelRollup`). *Why:* Gecko eats
+      an outside wheel in its widget layer while a menu is open (no DOM event
+      exists); only a real wheel reaches that code.
 
 ## Items list and collections
 
@@ -244,6 +255,22 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       selects the row on the real `mousedown` and opens its native menu on
       the real right-click; autoscroll starts only from a real middle press,
       and a dispatched `contextmenu` opens no native menu.
+- [ ] In the item pane's References section, double-click the text of a
+      reference you have with a PDF → its PDF opens, as a double-click on
+      that item in the items list opens it; the single click before it still
+      shows the entry in the PDF (in a reader tab), once. Double-click a
+      Cited by row → the citing paper's file opens, as from the items list;
+      in a reader tab a single click still opens it at the citation. In the
+      LIBRARY's item pane: a single click only selects the row (nothing
+      opens), a double-click opens ONE tab, and the row's ⋯ → Go to the
+      Reference in “…” opens the paper at the reference (MJT 2026-12-20,
+      "Click selects"). A reference you do not have: a double-click does
+      nothing new. A double-click on a row's button: only the button acts.
+      *Code:* `src/modules/refs.ts` (`_wvRefsViewItem`, the row's
+      `dblclick`), `src/modules/cited-by.ts` (`_wvCbSecRow`). *Why:* the
+      spec (`test/refs-dblclick.spec.js`) stubs `ZoteroPane.viewItems`; only
+      a real double-click shows Zotero opening the file, the OS's
+      double-click interval and the two clicks before it.
 
 ## Tabs and windows
 
@@ -277,7 +304,7 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       Start and down again → the entry and its list stay in place (no flicker,
       no second entry); click the session → the tab goes away at once, and
       switching to that session shows it as its first window's last tab. Do
-      the same from a reader window's own tab strip (Zotero 9/10).
+      the same from a reader window's own tab strip (Zotero 10).
       *Code:* `src/modules/sessions.ts` (`_wvBuildMoveToSessionMenu`,
       `_wvMoveTabsToSession`), `src/modules/reader.ts` (the window's tab
       menu). *Why:* a submenu inside Move Tab inside the tab menu; only a real
@@ -346,6 +373,76 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       window, FocusManager cancels the press in `reader.html` (cause 1), so
       the `mousedown`/`mouseup` listeners there may never run for a real
       click, and a cancelled press moves no focus either.
+- [ ] **Changed: reader window's tab list.** In a reader window with tabs
+      from two windows and a stored session, open the tab list (its ▾):
+      Arrow Down / Up move the blue highlight over the shown rows only (not
+      under a collapsed window, not a filtered-out row), Home / End jump to
+      the first / last, Enter opens the highlighted row; type a word in
+      Search Tabs, then the same over the rows that stay.
+      *Code:* `src/modules/reader.ts` (`_wvWTKbdRows`, the panel's `keydown`
+      listener). *Why:* the keys arrive from the focused search field inside
+      a XUL panel; a synthetic key event reaches the listener but proves
+      nothing about focus there, and the walked rows were empty until
+      issue #78's commit 10.
+- [ ] **Changed: the tabs funnel's keyboard.** Open List all Tabs, then
+      its funnel. Escape → the funnel's popup closes and the funnel keeps
+      the focus; Escape again → the List all Tabs panel closes. With 11 or
+      more tags on the open tabs: click the Filter Tags field, type a few
+      letters → the chips narrow and the panel's Search Tabs field keeps
+      its text; Enter → the first chip shown is picked, the field is
+      emptied and keeps the focus; Arrow Down → the first chip; Arrow
+      Right / Left → the next / previous chip; Arrow Up on the first chip →
+      the field; Space on a chip → picked, the focus stays on that chip.
+      No key typed in the popup moves the panel's own highlight.
+      *Code:* `src/modules/tabs.ts` (`_wvTabsFilterPopupToggle`'s keydown
+      listener, `_wvTabsTagBlock`, `_wvTabsTagFieldGuard`). *Why:* the
+      popup sits inside Zotero's XUL panel, whose own `keydown` and its
+      Search Tabs field's `blur` handler (`tabsMenuPanel.js`) take keys and
+      focus back; a synthetic event reaches the listeners but proves
+      nothing about focus or about the native panel's Escape.
+- [ ] **New: References and Citing Papers from the keyboard.** In the
+      library's item pane, then a reader tab's: Tab through the section's
+      header → the focus lands on one row, its ring visible; Arrow Down / Up →
+      the next rows; Tab → out of the list; Shift+Tab → back on the row last
+      used. Space on a chip of the header (*with a PDF*) → the list narrows
+      and the chip keeps the focus; Alt+Enter → those rows go.
+      *Code:* `src/lib/row-stop.ts`, `src/modules/refs.ts`
+      (`_wvRefsSecChips`). *Why:* the specs press trusted keys in one
+      window; the way there, from Zotero's own item pane, is walked by hand.
+- [ ] **New: the Researchers tab from the keyboard.** From its search field,
+      Tab → the funnel, Shift+Tab (twice) → Add; Enter on Add → its menu
+      opens and **stays**; Escape. Enter on the funnel → its popup, Tab
+      through the tiles, Enter shows one, Alt+Enter hides one, Escape → back
+      on the funnel. On a researcher's page the same with the Publications'
+      funnel and the sources' one; a filter's chip: Enter opens the popup, Enter
+      on its × takes it off. The same funnel in Publications' own window. A
+      click with the mouse on any of them leaves no focus ring.
+      *Code:* `src/lib/popup-keys.ts`, `src/modules/people-table.ts`
+      (`_wvPeopleAddBtnMake`). *Why:* Zotero presses a focused button itself
+      on Enter and Space (`zoteroPane.js` `handleKeyDown`), without its Alt,
+      after Weavero's own handler; and the system may keep Alt+Space (the
+      window's menu on Windows) or Alt+Enter for itself.
+- [ ] **New: List All Tabs' two buttons.** Open List All Tabs, Tab from
+      Search Tabs → the funnel; Shift+Tab → the gear; Enter → its popup, the
+      first choice focused; Space → changed, the focus still there; Escape →
+      the popup closes, the list stays, the gear has the focus. A click with
+      the mouse on either gives the focus back to Search Tabs, as before.
+      *Code:* `src/modules/tabs.ts` (`_wvTabsMenuBtnKeys`,
+      `_wvTabsTagFieldGuard`). *Why:* the native panel's own Escape, and
+      Zotero's field taking the focus back on its blur.
+- [ ] **New: with a screen reader** (NVDA or Narrator, Orca, VoiceOver): the
+      chips of the References header say what they count and their state; the
+      researcher suggestions are read as the arrows move; each × says which
+      filter it takes off; a paper of Citing My Work is read by its title.
+      *Code:* `src/lib/dom.ts` (`wvActiveOption`). *Why:* the specs read the
+      attributes, not what is spoken.
+
+- [ ] **New: the collections pane's button in the Trash.** Select the Trash,
+      collapse the collections pane with its button, press Ctrl/Cmd+F, then
+      Shift+Tab → the button at the start of the items toolbar has the focus
+      ring; Enter opens the pane again. *Code:* `_wvCollPaneToggleKeys` in
+      `src/modules/pane.ts`. *Why:* Zotero sends a real key on from a disabled
+      button, and only a real press shows the ring.
 
 ## Notes and hover cards
 
@@ -369,8 +466,8 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       of your libraries: click its grey ring, the same column) → after half a second a picture of
       that place, beside the menu, which stays open at its size, no tooltip
       over it; move off → it goes; Escape → the picture goes, Escape again →
-      the menu. The same on a place under *Cited N times in the text* (the
-      References section), the picture at the pane's left. On macOS too.
+      the menu. The same on a place of the column's *N more…* submenu, the
+      picture beside the submenu. On macOS too.
       Then each of these:
       - a dark PDF page (View → Appearance, dark, with the page recoloured):
         the picture dark as the page, its text readable, its tint visible;
@@ -418,9 +515,10 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       - the keyboard: ↓ through the buttons, then the places, each picture
         at once; Enter → the place; Escape → the picture, then the menu;
       - *N more…* (a reference cited more than seven times, Barenblatt
-        1996) → the References section of the item pane opens (its pane
-        unfolded if it was folded), that reference's places listed under
-        its row, its *Cited N times* line in view and focused;
+        1996) → a submenu of every place (its page and sentence) opens beside it (pointer or
+        →); resting on one shows its picture beside the submenu; a click →
+        the PDF at the citation; the References section draws no line
+        under the row (MJT 2026-12-20 16:11);
       - a reference in none of your libraries (its grey ring, or a
         right-click on its References row) shows the same column beside the
         ring's card (next case);
@@ -428,7 +526,7 @@ before a release (about 15–20 minutes); the exhaustive matrix is
         125 %: nothing cut in the column (its header whole), no second line
         in a place's label, the tint still reaching the edges;
       - the highlight of a place (pointer or ↓) still reads on the tint.
-      *Code:* `src/modules/refs.ts` (`_wvRefsCardCites`, `_wvRefsGoToCites`).
+      *Code:* `src/modules/refs.ts` (`_wvRefsCardCites`, `_wvRefsCitesMoreMenu`).
       *Why:* the menu is sized by its first layout and drawn by the OS;
       only a real menu shows the column's width, its keys and its pictures
       as they are.
@@ -483,6 +581,28 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       `refsMarkClosesMenu`). *Why:* the second click's press rolls the menu
       up in the OS before the page sees it -- a scripted click never does;
       the menu is drawn by the OS.
+
+- [ ] The outline button's list (a PDF with two outlines, the reader's
+      sidebar on its Outline tab): click the outline's name at the top
+      right, then ↓ → its first line has a ring; ↓ and ↑ go round, Enter
+      shows that outline and closes the list; Escape closes it, and the
+      keys then go to the page. The same with the header's **+** and with
+      a right-click on the Outline tab, → and ← on a line with ▸.
+      *Code:* `src/lib/ctx-menu-keys.ts`, `src/modules/reader-panels.ts`
+      (`_wvOutlineWireMenuDismiss`). *Why:* Zotero's reader handles the
+      same keys itself, before Weavero, and moves the focus after a delay.
+
+- [ ] The Bookmarks tab's menus (the reader's sidebar on its Bookmarks tab):
+      click a section's sort button, then ↓ → the first line has a ring; ↓
+      and ↑ go round and pass over the greyed directions, Enter sorts and
+      closes the menu, Enter again opens it on its first line. The same with
+      the section's **+**, and with a right-click on a bookmark, → and ← on
+      *Add Bookmark ▸*; Escape closes each. The Annotations tab's sort
+      button (sorted by a date, the button is under the tabs) likewise.
+      *Code:* `src/lib/ctx-menu-keys.ts`, `src/modules/reader-panels.ts`
+      (`_wvShowReaderBmSortMenu`, `_wvShowReaderBmAddMenu`,
+      `_wvReaderShowBmContextMenu`). *Why:* as the outline button's list, and
+      the bookmarks list has arrow keys of its own.
 
 ## Panes and splitters
 

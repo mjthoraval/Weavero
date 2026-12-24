@@ -456,15 +456,17 @@ describe("Weavero — annotations-pane funnel (issue #43)", function () {
         }
         await waitFor(() => cards(idoc).length === 2, 15000, "the pane back to the default");
         await waitFor(() => !!idoc.querySelector(".wv-reader-filter-btn"), 15000, "the reader funnel back");
-        // Its checkbox sits under Extras, which switches it off too.
+        // Since the G5 Settings (MJT 2026-12-09): the old Extras section switch is no longer read: only
+        // the funnel's own switch (above) takes it.
         try {
             Zotero.Prefs.set("weavero.enableVisualExtras", false);
-            await waitFor(() => !idoc.querySelector(".wv-reader-filter-btn"), 15000, "Extras off takes the reader funnel");
+            await wvT.sleep(300); // fixed-wait: the pref observer's pass, had it reacted
+            assert.isOk(idoc.querySelector(".wv-reader-filter-btn"), "the old Extras switch leaves the reader funnel");
         }
         finally {
-            Zotero.Prefs.set("weavero.enableVisualExtras", true);
+            Zotero.Prefs.clear("weavero.enableVisualExtras");
         }
-        await waitFor(() => !!idoc.querySelector(".wv-reader-filter-btn"), 15000, "back with Extras");
+        await waitFor(() => !!idoc.querySelector(".wv-reader-filter-btn"), 15000, "still there");
     });
 
     it("the native selector is shown by default and folds on request (the handle's state)", async function () {
@@ -784,8 +786,9 @@ describe("Weavero — annotations-pane funnel (issue #43)", function () {
         if (idoc.getElementById("wv-reader-filter-popup-v2")) wv._wvCloseReaderFilterPopup(idoc);
         wv._wvAnnListTogglePopup(reader, idoc, idoc.querySelector("#sidebarContainer .wv-al-btn"));
         const popup = await waitFor(() => idoc.getElementById("wv-reader-filter-popup-v2"), 5000, "popup");
+        // The chip's tooltip is its name alone since psplit140 cut 8 (the popup's hint says Alt+click once).
         const chip = (label) => [...popup.querySelectorAll(".wv-filter-or-inline .wv-filter-opt")]
-            .find(b => (b.title || "").startsWith(label + " "));
+            .find(b => { const t = (b.title || "").replace(/[⁨⁩]/g, ""); return t === label || t.startsWith(label + " "); });
         const a = chip("Highlight"), b = chip("Ink");
         assert.isOk(a && b, "both type chips");
         a.click();

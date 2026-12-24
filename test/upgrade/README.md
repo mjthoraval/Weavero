@@ -18,6 +18,11 @@ Each Zotero it starts has the computer's speech off (`media.webspeech.synth.test
 `prefsJs` in `run.mjs`). The environment's `WV_UPG_PREFS`, a JSON object, changes a
 pref for one run: `WV_UPG_PREFS='{"media.webspeech.synth.test": false}'`.
 
+No request of a run leaves the computer: its Zoteros' proxy is a dead end in `run.mjs`
+(`noNet`) that refuses each and notes its host. Per session the launcher prints the hosts
+asked ("asked, none let out: ..."), so what a start sends by itself can be read.
+`WV_UPG_NET=1` leaves the network as it is, to see what the services answer.
+
 Only a previous version OLDER than the new build runs (Gecko's version order,
 `Services.vc.compare`, read from each XPI's manifest): for a hotfix 1.2.6 while
 1.3.0-beta.2 is out, the default pre-release is skipped and named, since
@@ -75,7 +80,8 @@ runs the checks. Session 2, "restart": Zotero starts again; the checks run again
    GAIN fields. Every seeded data file must have been in the copy taken before
    the update and compared. Session files must still exist; caches and
    diagnostics are not compared. A deliberate change is listed in
-   `KNOWN_CHANGES` with its reason (none so far).
+   `KNOWN_CHANGES` with the fields it touches and its reason (one: a
+   researcher's Google Scholar profile, a field in 1.3.x, is a line too).
 4. Every user-set pref kept its value, except installation state (`_*`,
    `*Migrated`, `nextWindowId`, `windowsTransferred`,
    `defaultChildLegacyPending`, as `wvBkPrefExcluded`; and `updates.lastRun`,
@@ -96,7 +102,9 @@ runs the checks. Session 2, "restart": Zotero starts again; the checks run again
 6. No console error naming Weavero (warnings, such as Zotero's "missing
    bootstrap method" notice at startup, are not errors) and no `[Weavero] ...
    err / failed / corrupt / unreadable / refused` line in Zotero's debug output,
-   since the update ("live") or since the start ("restart"); and the debug
+   since the update ("live") or since the start ("restart") -- `wvUpgradeLog`: OpenAlex
+   not reached is listed, not failed, for want of a network; any other reason of its
+   fails; and the debug
    output was really captured (it holds Weavero's lines). The console filter
    keeps errors whose text or source names Weavero: an error Weavero causes
    inside Zotero's own code, logged with Zotero's source, is not seen.
@@ -128,6 +136,8 @@ cache / transient).
 | `outline-eval.json` | `modules/outline-eval.ts` `_wvOePersist` | a verdict | verdict; records |
 | item tag `▶️ wv-defatt` (default attachment) | `modules/attachments.ts` `_wvSetDefaultChild` | the second PDF marked | `_wvIsDefaultChild` |
 | `people.json` (1.3.0) | `modules/people.ts` `_wvPeopleSave` | a researcher, followed + check | flags; records |
+| `people.json` -- the Google Scholar profile (1.3.0) | `lib/people-store.ts` `wvPpStoreDoc` | the profile's id, `_wvPeopleScholarSet` | after a write by the new version: one line, and still in the field 1.3.x reads |
+| `citing/<record>.json` (1.3.0) | `modules/citing.ts` `_wvCitingStoreWrite` | a paper marked new, one seen | the marks; records |
 | `feeds/settings.json` (1.3.0) | `modules/feeds.ts` `_wvFdSettingsSet` | my names, followed, watched | the lists; records |
 | `feeds/alerts.json` (1.3.0) | `modules/feeds.ts` `_wvFdExport` | the alerts file export | still holds the followed author; records |
 | `search-folders.json` (1.3.0) | `modules/search-folders.ts` `_wvSfPersist` | a folder holding a saved search | folder + assignment; records |

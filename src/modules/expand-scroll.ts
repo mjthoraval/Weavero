@@ -108,7 +108,7 @@ class _ExpandScrollMixin {
     [k: string]: any;
 
     _wvExpandScrollOn(): boolean {
-        try { return !!this._getEnableVisualExtras(); }
+        try { return !!this._wvPref("expandScroll"); }
         catch (e) { return false; }
     }
 
@@ -116,6 +116,9 @@ class _ExpandScrollMixin {
      *  windows, zotero#6035). Idempotent; the wiring table calls it. */
     _wvApplyExpandScroll(win: any, tries = 0) {
         try {
+            // Switch gating (DEC-42): off, nothing is wired -- the table skips the entry,
+            // and a retry still pending when the switch went off stops here.
+            if (!this._wvExpandScrollOn()) return;
             const views = wvLibraryViews(win);
             const ivs = (views.length ? views.map((v: any) => v && v.itemsView) : [win && win.ZoteroPane && win.ZoteroPane.itemsView]).filter(Boolean);
             let pending = !ivs.length;

@@ -28,6 +28,20 @@
 // The launcher (run.mjs) also requires each of these checks by name, so a
 // check that silently stops running fails the pair.
 
+/** The debug output's lines `lines` that fail the update (`bad`), and those only told (`listed`): OpenAlex not reached,
+ *  which every run gets, its requests being refused (run.mjs noNet), or, with the real network, not knowing the seeded
+ *  paper's made-up DOI. Any other reason fails.
+ *  Guard: test/unit/upgrade-log.unit.ts. */
+var wvUpgradeLog = function (lines) {
+    const asked = (l) => l.includes("[Weavero] cited by online: OpenAlex did not answer (");
+    const noNet = (l) => asked(l) && /\(no connection(, 0x[0-9a-f]+)?\)/.test(l);
+    return {
+        bad: lines.filter((l) => l.includes("[Weavero]") && !noNet(l)
+            && (asked(l) || /\berr\b|err:|error|failed|corrupt|unreadable|exception|refused/i.test(l))),
+        listed: lines.filter((l) => noNet(l) || l.includes("[Weavero] cited by online: OpenAlex does not have the paper (")),
+    };
+};
+
 var wvUpgradeCheck = async function (ctx, phase) {
     const p = ctx.plugin();
     const S = ctx.state.seeded || {};
@@ -164,6 +178,21 @@ var wvUpgradeCheck = async function (ctx, phase) {
         const r = p._wvPeopleGetRec(s.id);
         return { ok: !!r && !!r.followed === s.followed && !!r.check === s.check, detail: r ? { id: r.id, followed: r.followed, check: r.check } : "missing" };
     });
+    await api("peopleScholar", async (s) => {
+        // people.json written by the new version: the value is a line now, once, and stays in the field 1.3.x reads
+        // (a return to it).
+        await p._wvPeopleLoad();
+        const saved = await p._wvPeopleSave();
+        const r = p._wvPeopleGetRec(s.id);
+        const lines = r ? r.lines.filter((l) => l.fact === "scholar").map((l) => l.source + " " + l.value) : null;
+        const d = await ctx.readJSON(PathUtils.join(ctx.storeDir(), "people.json"), null);
+        const field = d ? (d.people.find((x) => x.id === s.id) || {}).scholar : null;
+        return { ok: saved && eq(lines, ["me " + s.scholar]) && field === s.scholar, detail: { saved, lines, field } };
+    });
+    await api("citing", async (s) => {
+        const st = await p._wvCitingStoreRead(s.id);
+        return { ok: covers(s.citers, st.citers), detail: st.citers };
+    });
     await api("feeds", async (s) => {
         const g = await p._wvFdSettingsGet();
         const ok = eq(g.myNames, s.myNames) && eq(g.followed, s.followed) && eq(g.watched, s.watched);
@@ -229,9 +258,12 @@ var wvUpgradeCheck = async function (ctx, phase) {
         if (/\.tmp$|\.corrupt-|\.migrated$/i.test(base) || /^trace-.*\.json$/i.test(base) || /-trace(\.prev)?\.json$/i.test(base)) return "skip";
         return "data";
     };
-    // A change Weavero makes to a record on purpose, not a loss. None needed so
-    // far; an entry names the file, the record (regex) and why.
-    const KNOWN_CHANGES = [];
+    // A change Weavero makes to a record on purpose, not a loss: the file, the
+    // record (regex), the fields that change (the others are still compared) and why.
+    const KNOWN_CHANGES = [
+        { file: "people.json", record: /^people\//, fields: ["lines"], why: "the Google Scholar profile of 1.3.x is a line too (read back: peopleScholar)" },
+    ];
+    const without = (v, fields) => { const o = Object.assign({}, v); for (const k of fields) delete o[k]; return o; };
     const list = async (root, rel) => {
         const out = [];
         const dir = rel ? PathUtils.join(root, ...rel.split("/")) : root;
@@ -312,7 +344,7 @@ var wvUpgradeCheck = async function (ctx, phase) {
             if (!rn.has(k)) { removed.push(k); continue; }
             const w = rn.get(k);
             if (covers(v, w)) continue;
-            const known = KNOWN_CHANGES.find((c) => c.file === rel && c.record.test(k));
+            const known = KNOWN_CHANGES.find((c) => c.file === rel && c.record.test(k) && covers(without(v, c.fields), w));
             (known ? allowed : changed).push(known ? k + " (" + known.why + ")" : k + ": " + JSON.stringify(v).slice(0, 300) + " -> " + JSON.stringify(w).slice(0, 300));
         }
         for (const k of rn.keys()) if (!rb.has(k)) added++;
@@ -395,7 +427,7 @@ var wvUpgradeCheck = async function (ctx, phase) {
     }
     if (bkApi && p._wvBkAuto()) {
         const all = await p._wvBkList();
-        const ups = all.filter((e) => e.reason === "update" && e.toVersion === p._version);
+        const ups = all.filter((e) => (e.reason === "update" || /^before-\d+-\d+$/.test(e.reason)) && e.toVersion === p._version);
         const u = ups[0];
         ctx.check(P("one update backup, valid, to the new version"), ups.length === 1 && !!u.valid,
             ups.map((e) => ({ name: e.name, valid: e.valid, from: e.fromVersion, to: e.toVersion })));
@@ -446,7 +478,8 @@ var wvUpgradeCheck = async function (ctx, phase) {
     const all = await ctx.debugLines(which);
     // Not vacuous: the debug store was on and saw Weavero.
     ctx.check(P("the debug output was captured"), all.length > 100 && all.some((l) => l.includes("[Weavero]")), { lines: all.length });
-    const lines = all.filter((l) => l.includes("[Weavero]")
-        && /\berr\b|err:|error|failed|corrupt|unreadable|exception|refused/i.test(l));
+    // 1.4.0 asks OpenAlex by itself who cites the selected paper; no request leaves a test run.
+    const { bad: lines, listed } = wvUpgradeLog(all);
+    for (const l of listed) ctx.note(P("told, no failure: ") + l.slice(0, 400));
     ctx.check(P("no Weavero error in the debug output"), !lines.length, lines.slice(0, 40).map((l) => l.slice(0, 400)));
 };

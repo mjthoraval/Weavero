@@ -21,7 +21,10 @@
 //      taking the outermost slot and dropping ours),
 //   4. a Weavero default (the marker tag) governs once the DA mapping is
 //      cleared — our wrap is intact underneath,
-//   5. the run adds no error-console entries mentioning either plugin.
+//   5. 1.1.0's tag store (2026-11-28): its bundle still names the tag and
+//      its two prefs, and a pick made through its own menu is an automatic
+//      tag on the chosen attachment that Weavero's importer reads,
+//   6. the run adds no error-console entries mentioning either plugin.
 
 
 // Resolve a pinned companion XPI by NAME PREFIX, not exact filename — pin
@@ -34,6 +37,17 @@ async function wvCompatXpiPath(prefix) {
 	const hit = kids.find(k => PathUtils.filename(k).startsWith(prefix) && k.endsWith(".xpi"));
 	if (!hit) throw new Error("no pinned XPI matching " + prefix + "* in " + dir);
 	return hit;
+}
+
+/** Start the companion. One whose own strict_max_version ends before this Zotero is installed but stays disabled
+ *  (appDisabled; the betas ignore the maximum, a release does not): skipped, not a failure of Weavero (Zotero 11.0,
+ *  2026-12-23, all four pins). */
+async function wvCompatStart(ctx, addon) {
+	if (addon.appDisabled) {
+		Zotero.debug("[wv-test] companion " + addon.id + " " + addon.version + " does not support Zotero " + Zotero.version + ": skipped");
+		ctx.skip();
+	}
+	if (!addon.isActive) await addon.enable();
 }
 
 describe("Weavero — plugin compat: Default Attachment (real XPI)", function () {
@@ -53,7 +67,6 @@ describe("Weavero — plugin compat: Default Attachment (real XPI)", function ()
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
         if (!wv) wvT.absent('!wv');
 
-        const dir = Services.env.get("WV_COMPAT_XPI_DIR");
         const { AddonManager } = ChromeUtils.importESModule(
             "resource://gre/modules/AddonManager.sys.mjs");
         // Already installed from an earlier spec-file edit rerun? Reuse.
@@ -74,7 +87,7 @@ describe("Weavero — plugin compat: Default Attachment (real XPI)", function ()
             addon = await AddonManager.getAddonByID(DA_ID);
         }
         assert.isOk(addon, "companion installed");
-        if (!addon.isActive) await addon.enable();
+        await wvCompatStart(this, addon);
         // Give its bootstrap a beat to patch getBestAttachment.
         await Zotero.Promise.delay(2000);
 
@@ -132,11 +145,86 @@ describe("Weavero — plugin compat: Default Attachment (real XPI)", function ()
         // Weavero's storage is the marker tag on the CHILD.
         attB.addTag(wv.OPEN_BY_DEFAULT_TAG || "▶️ wv-defatt");
         await attB.saveTx();
-        const best = await parent.getBestAttachment();
-        assert.isOk(best);
-        assert.equal(best.id, attB.id, "Weavero's wrap is intact underneath");
-        attB.removeTag(wv.OPEN_BY_DEFAULT_TAG || "▶️ wv-defatt");
-        await attB.saveTx();
+        try {
+            const best = await parent.getBestAttachment();
+            assert.isOk(best);
+            assert.equal(best.id, attB.id, "Weavero's wrap is intact underneath");
+        }
+        finally {
+            attB.removeTag(wv.OPEN_BY_DEFAULT_TAG || "▶️ wv-defatt");
+            await attB.saveTx();
+        }
+    });
+
+    // 1.1.0 (2026-10-28) stores a NEW pick as an automatic tag on the chosen
+    // file attachment ("default-attach" unless renamed in its settings); the
+    // pref above keeps only 1.0.0's picks. Weavero's importer reads both, so
+    // the tag's name, its two prefs, its place and its type are a contract
+    // too: if PikaPei changes one, these are the tripwires.
+    it("source tripwire: the bundle still names its tag and the prefs that rename or switch it off", function () {
+        const uri = addon.getResourceURI("content/scripts/defaultattachment.js").spec;
+        const text = Zotero.File.getContentsFromURL(uri);
+        assert.include(text, 'PREF_PREFIX = "extensions.zotero.defaultattachment"',
+            "pref prefix renamed upstream -- Weavero's importer must follow");
+        assert.include(text, "`${PREF_PREFIX}.tagName`", "tag-name pref renamed -- _wvRivalDefaultTag must follow");
+        assert.include(text, "`${PREF_PREFIX}.useTag`", "tag switch pref renamed -- _wvRivalDefaultTag must follow");
+        assert.include(text, 'return name || "default-attach";', "default tag name changed -- _wvRivalDefaultTag must follow");
+        assert.equal(wv._wvRivalDefaultTag(), "default-attach", "Weavero reads the plugin's default tag name");
+    });
+
+    it("a pick made with its own menu is its tag on the CHILD, governs through both wrappers, and Weavero imports it", async function () {
+        const win = Zotero.getMainWindow();
+        const tag = "default-attach";
+        Zotero.Prefs.clear(DA_PREF, true);
+        // Its own state: no Weavero mark on B, whatever the case before left
+        // (a pick already Weavero's is not imported, migrated would read 0).
+        await wv._wvClearDefaultChild(attB);
+        // Its own write path: the menu entry's command on the selected
+        // attachment (Weavero only hides the entry; it stays wired).
+        const mi = /** @type {any} */ (win.document.getElementById("defaultattachment-set-default-menuitem"));
+        assert.isOk(mi, "its menu entry exists");
+        assert.isTrue(await win.ZoteroPane.selectItem(attB.id), "B selected");
+        mi.doCommand();
+        // Wait for its SAVE, not its addTag. Its setDefaultAttachment adds the
+        // tag before its first await (v1.1.0 default-attachment.ts 102-104),
+        // inside doCommand, so attB.hasTag(tag) -- the unsaved field -- is true
+        // at once, while Weavero's importer reads the database
+        // (Tags.getTagItems). The row shows before the plugin's save ends
+        // (queries do not wait for a transaction, db.js queryAsync), and that
+        // save then reloads the item's changed data (item.js _finalizeSave), so
+        // the item must also have no pending change: a mark Weavero added
+        // before that reload would be dropped with it.
+        const t0 = Date.now();
+        let saved = false;
+        while (Date.now() - t0 < 10000) {
+            const tagID = Zotero.Tags.getID(tag);
+            if (tagID && (await Zotero.Tags.getTagItems(attB.libraryID, tagID)).includes(attB.id)
+                    && !attB.hasChanged()) {
+                saved = true;
+                break;
+            }
+            // fixed-wait: a poll bounded at 10 s whose test is async (Tags.getTagItems), which wvT.waitFor does not take.
+            await Zotero.Promise.delay(200);
+        }
+        try {
+            assert.isTrue(saved, "its tag pick reached the database within 10 s");
+            const t = attB.getTags().find(x => x.tag === tag);
+            assert.isOk(t, "the pick is a tag on the chosen attachment");
+            assert.equal(t.type, 1, "an automatic tag");
+            assert.isFalse(parent.hasTag(tag), "not on the parent");
+            const map = JSON.parse(String(Zotero.Prefs.get(DA_PREF, true) || "{}"));
+            assert.notProperty(map, String(parent.id), "and not in its pref");
+            const best = await parent.getBestAttachment();
+            assert.equal(best && best.id, attB.id, "its tag governs through both wrappers");
+            const r = await wv._wvImportLegacyMappings();
+            assert.isAtLeast(r.migrated, 1, "Weavero's importer reads the tag pick");
+            assert.isTrue(wv._wvIsDefaultChild(attB), "Weavero's mark on the same child");
+            assert.isTrue(attB.hasTag(tag), "the plugin's tag is left alone");
+        }
+        finally {
+            try { await wv._wvClearDefaultChild(attB); } catch (e) {}
+            try { if (attB.hasTag(tag)) { attB.removeTag(tag); await attB.saveTx({ skipDateModifiedUpdate: true }); } } catch (e) {}
+        }
     });
 
     it("no error-console entries mention either plugin", function () {
@@ -171,7 +259,6 @@ describe("Weavero — plugin compat: Zotero Reading List (real XPI)", function (
         if (!gated()) this.skip();
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
         if (!wv || typeof wv._wvReadStatusOf !== "function") wvT.absent('!wv || typeof wv._wvReadStatusOf !== "function"');
-        const dir = Services.env.get("WV_COMPAT_XPI_DIR");
         const { AddonManager } = ChromeUtils.importESModule(
             "resource://gre/modules/AddonManager.sys.mjs");
         addon = await AddonManager.getAddonByID(RL_ID);
@@ -183,7 +270,7 @@ describe("Weavero — plugin compat: Zotero Reading List (real XPI)", function (
             addon = await AddonManager.getAddonByID(RL_ID);
         }
         assert.isOk(addon, "companion installed");
-        if (!addon.isActive) await addon.enable();
+        await wvCompatStart(this, addon);
         await Zotero.Promise.delay(2500);   // bootstrap + main-window hook
     });
 
@@ -343,7 +430,6 @@ describe("Weavero — plugin compat: Annotation Markdown (real XPI)", function (
         if (!wv || typeof wv._wvAmActiveInDoc !== "function") wvT.absent('!wv || typeof wv._wvAmActiveInDoc !== "function"');
         win = Zotero.getMainWindow();
 
-        const dir = Services.env.get("WV_COMPAT_XPI_DIR");
         const { AddonManager } = ChromeUtils.importESModule(
             "resource://gre/modules/AddonManager.sys.mjs");
         addon = await AddonManager.getAddonByID(AM_ID);
@@ -355,7 +441,7 @@ describe("Weavero — plugin compat: Annotation Markdown (real XPI)", function (
             addon = await AddonManager.getAddonByID(AM_ID);
         }
         assert.isOk(addon, "companion installed");
-        if (!addon.isActive) await addon.enable();
+        await wvCompatStart(this, addon);
         await wvT.sleep(2500);
 
         const path = PathUtils.join(PathUtils.tempDir, "wv-am-" + Date.now() + ".pdf");
@@ -658,6 +744,7 @@ describe("Weavero — plugin compat: Better Notes (real XPI)", function () {
     let wv, addon, win, doc, note;
     const BN_ID = "Knowledge4Zotero@windingwind.com";
     const NEEDLE = "wv-bn-compat-needle";
+    const TOUR_PREF = "extensions.zotero.Knowledge4Zotero.latestTourVersion";
     const gated = () => {
         try { return Services.env.get("WV_COMPAT_TIER") === "1"; }
         catch (e) { return false; }
@@ -690,9 +777,14 @@ describe("Weavero — plugin compat: Better Notes (real XPI)", function () {
         win = Zotero.getMainWindow();
         doc = win.document;
 
-        const dir = Services.env.get("WV_COMPAT_XPI_DIR");
         const { AddonManager } = ChromeUtils.importESModule(
             "resource://gre/modules/AddonManager.sys.mjs");
+        // Better Notes opens its user guide at its first start: on Zotero 10 a
+        // full-window mask (#guide-panel-mask, z-index 9999) over the main
+        // window, so every later spec that asks what is on screen hit the mask
+        // (40 split-view reds, 2026-12-19). 1 = the guide was shown
+        // (LATEST_TOUR_VERSION in its userGuide.ts, 3.3.6).
+        Zotero.Prefs.set(TOUR_PREF, 1, true);
         addon = await AddonManager.getAddonByID(BN_ID);
         if (!addon) {
             const file = Zotero.File.pathToFile(
@@ -702,7 +794,7 @@ describe("Weavero — plugin compat: Better Notes (real XPI)", function () {
             addon = await AddonManager.getAddonByID(BN_ID);
         }
         assert.isOk(addon, "companion installed");
-        if (!addon.isActive) await addon.enable();
+        await wvCompatStart(this, addon);
         // BN's bootstrap is heavy (ztoolkit, editor hooks, protocol
         // registration) — wait for the ROUTING footprint rather than a
         // blind delay.
@@ -720,6 +812,16 @@ describe("Weavero — plugin compat: Better Notes (real XPI)", function () {
     it("companion is active alongside Weavero", function () {
         assert.isTrue(addon.isActive);
         assert.isOk(Zotero.Weavero.plugin, "Weavero alive with BN present");
+    });
+
+    it("its first-run guide does not cover the window", async function () {
+        // The guide is drawn a moment after the start: watch, not one look.
+        for (let t = 0; t < 5000; t += 250) {
+            assert.isNull(doc.getElementById("guide-panel-mask"),
+                "Better Notes' guide mask is over the main window after " + t + " ms");
+            // fixed-wait: a watch for an ABSENCE over 5 s (the guide is drawn a moment after the start); no state to wait for
+            await wvT.sleep(250);
+        }
     });
 
     it("routing tripwire: BN registers the zotero://note protocol extension", function () {
@@ -862,7 +964,10 @@ describe("Weavero — plugin compat: Better Notes (real XPI)", function () {
 
     it("no error-console entries mention Better Notes", function () {
         const errs = (Zotero.getErrors(true) || []).map(String);
+        // Better Notes 3.3.6's own two, at the opening of its note tab, with Weavero's outline off too (above).
+        const own = [/Security Error: Content at moz-nullprincipal:\S+ may not load or link to chrome:\/\/betternotes\/content\/treeView\.html/,
+            /TypeError: note2\.isNote is not a function.*BetterNotes\.js/];
         assert.deepEqual(
-            errs.filter(e => /Knowledge4Zotero|better.?notes/i.test(e)), []);
+            errs.filter(e => /Knowledge4Zotero|better.?notes/i.test(e) && !own.some(re => re.test(e))), []);
     });
 });

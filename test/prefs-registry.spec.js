@@ -41,7 +41,7 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // in every build since (MJT 2026-12-08), as EXPECTED records them.
         const pre = /-/.test(String(wv._version || "")) && !/-rc\.\d+$/.test(String(wv._version));
         const beta = /-beta\.\d+$/.test(String(wv._version || ""));
-        const want = Object.assign({}, EXPECTED, { collectionsSearchFolders: pre && !beta, collectionsSearchFoldersNames: pre });
+        const want = Object.assign({}, EXPECTED, { collectionsSearchFolders: pre && !beta, collectionsSearchFoldersNames: pre && !beta });
         assert.deepEqual(got, want);
     });
 
@@ -50,8 +50,8 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         for (const k of ["collectionsSearchFolders", "collectionsSearchFoldersNames"]) {
             assert.isTrue(d(k, "1.3.0-dev.106"), k + " on a dev build");
             assert.isFalse(d(k, "1.3.0"), k + " off on a release");
+            assert.isFalse(d(k, "1.3.0-beta.1"), k + " off in a public beta");
         }
-        assert.isFalse(d("collectionsSearchFolders", "1.3.0-beta.1"), "the folders off in a public beta");
         assert.isTrue(d("collectionsSearchFolders", "1.3.0-collfunnel.7"), "a branch build is not a public beta");
         // People and the collections funnel left the trials at 1.3.0 (MJT 2026-12-08, "W1:
         // Researchers on in 1.3.0", "Funnel on too"): on by default on every build, the release included.
@@ -107,6 +107,18 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "annSelectorHidden": false,
         "autoHideEmptyLibraryBookmarks": false,
         "autoHideEmptyReaderBookmarks": false,
+        // The ten feature switches of the G5 Settings (prefs-table.ts, 2026-12-09): features a
+        // section switch gated without a switch of their own; on by default.
+        "commentLinks": true,
+        "expandScroll": true,
+        "hiddenCollections": true,
+        "readerCtrlF": true,
+        "outlineOptions": true,
+        "titleLines": true,
+        "itemsTreeColumns": true,
+        "bookmarksLayouts": true,
+        "windowIdentity": true,
+        "tabsMenu": true,
         // Backups (backups.ts, branch backups): the automatic ones, the dailies kept.
         "backup.auto": true,
         "backup.keepDaily": "i:7",
@@ -115,6 +127,21 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // and the specs' local manifests.
         "updates.beta": false,
         "updates.auto": true,
+        // Citing Papers' online part asks OpenAlex by itself (citefmt140); the runner sets it false.
+        "citedByOnlineAuto": true,
+        // The services Weavero asks (netset141, lib/net-sources.ts): all on.
+        "sources.openalex": true,
+        "sources.orcid": true,
+        "sources.hal": true,
+        "sources.zbmath": true,
+        "sources.thesesfr": true,
+        "sources.idref": true,
+        "sources.wikidata": true,
+        "sources.s2": true,
+        "sources.epmc": true,
+        "sources.inspire": true,
+        "sources.anr": true,
+        "sources.scholar": true,
         "updates.lastCheck": "s:",
         "updates.lastResult": "s:",
         "updates.lastRun": "s:",
@@ -239,6 +266,8 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // The collections column's Feeds tab (feeds-tab.ts, 1.3.0-lefttabs.4): the same default on
         // every build, release included, since 2026-12-06 (no longer a devOnly trial); it follows the
         // layout shown, the runner's "Button and Section", where it is off since layout D (2026-12-07).
+        // What each service last said of its key (keycheck140).
+        "keyChecks": "s:{}",
         "leftTabFeeds": false,
         // Its choice made in Settings, none by default (prefs-table.ts `choice`, 2026-12-06).
         "leftTabFeedsChoice": "i:-1",
@@ -320,17 +349,45 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // chip, its filters (JSON), the name order of each place; the table's
         // columns (JSON, 1.3.0-peoplenet.15); the right pane's width and state
         // (JSON, 1.3.0-peoplenet.16).
+        // A researcher's page: its cards folded to their heads, a comma list ("" = all open; ipcolor140 cut 2).
+        "people.cards.folded": "s:",
+        // "Why relevant" folded to its header line ("fold"; whyrel140).
+        "feedsWhyFolded": "s:",
         // Citing my work's sort (citing.ts, 1.3.0-citing).
         "people.citingSort": "s:new",
         "people.columns": "s:{}",
         "people.filters": "s:{}",
+        // The pane of a publication, its sections folded and the pinned one (paperinfo141, dev.265).
+        "people.ipaneFolds": "s:",
+        "people.ipanePin": "s:",
+        "people.ipaneShut": "i:0",
+        // A researcher's page: the Publications' item pane width, the tracks' split (ppcols140).
+        "people.ipaneW": "i:0",
+        // The academic family tree's left pane: open or folded, the last one chosen; its width, px, 0 = 260 (ltpane140).
+        "people.ltPane": "s:",
+        "people.ltPaneW": "i:0",
         "people.names.links": "s:last",
         "people.names.list": "s:last",
         "people.names.title": "s:last",
         "people.names.tree": "s:last",
         "people.pane": "s:{}",
+        // A researcher's page: the cards / Publications split, per mille (psplit140).
+        "people.psplit": "i:500",
+        // The Publications folded / maximised, the last one chosen ("" = the split; psplit140 cut 2).
+        "people.psplit.state": "s:",
+        // The Researchers search's mode (rnotes140).
+        "people.searchMode": "s:all",
         "people.show": "s:all",
+        // The Researchers tab's left pane width, px; 0 = 250 (sort140 cut 2).
+        "people.sideW": "i:0",
         "people.sort": "s:last",
+        "people.split": "i:500",
+        // The page's left column folded, the last one chosen ("" = shown; colfold140).
+        "people.split.state": "s:",
+        // The Publications table's columns: widths, order, sort, hidden (people-wtable.ts, ppcols140 part 7).
+        "people.workColumns": "s:{}",
+        // The Grants table's (people-gtable.ts, grantstab141).
+        "people.grantColumns": "s:{}",
         // The Researchers button in the collections pane's toolbar (people-toolbar.ts,
         // 1.3.0-rsbtn, MJT 2026-11-27).
         "peopleToolbarButton": true,
@@ -363,6 +420,9 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "referencesBuildStructure": false,
         "referencesBuildStructurePaused": false,
         "feedsJournals": true,
+        "feedsFollowed": true,
+        "feedsKeywords": true,
+        "feedsOwnPapers": true,
         "referencesCitedBy": true,
         "referencesSection": true,
         "remoteFileLinks": false,

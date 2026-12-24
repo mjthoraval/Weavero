@@ -11,9 +11,12 @@
 // are a menu entry of their own ("Unknown"); ties go by last name.
 
 import {
-    WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, WvPpSource, WV_PP_FACTS, WV_PP_ID_KEYS, wvPpCountryName, wvPpFold, wvPpFormKey, wvPpNameAs, wvPpNameForms, wvPpNameMatch, wvPpNameTextAs, wvPpRecordIs,
-    wvPpRefOf, wvPpRejectedForms, wvPpShown, wvPpSplitName, WV_PP_LINKS, wvPpGroups, wvPpIds, wvPpSame, WV_PP_NAME_FACT,
-} from "./people-record";
+    WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, WvPpSource, WV_PP_COUNTRY_FACTS, WV_PP_FACTS_LIVE, WV_PP_ID_KEYS, wvPpCountryName, wvPpFact, wvPpFold, wvPpFormKey, wvPpGivenToo, wvPpGiversOf, wvPpNameAs, wvPpNameJoin, wvPpNameForms, wvPpHanWhole, wvPpNameKey, wvPpNameMatch, wvPpNameTextAs, wvPpNormalize, wvPpLastKey, wvPpRecordIs,
+    wvPpRefOf, wvPpRejectedForms, wvPpS2Join, wvPpShown, wvPpSplitName, WV_PP_LINKS, wvPpGroups, wvPpIds, wvPpSame, WV_PP_NAME_FACT, WvPpContactKind, WV_PP_CONTACT_LABELS, WvPpShown } from "./people-record";
+import { wvGiJoin, wvGiRefused } from "./people-grantid";
+import { wvLfFold, wvLfMarks } from "./list-filter";
+import { wvHanInitials, wvHanName, wvHanShown } from "./people-han";
+import { wvPpNoteJoin } from "./people-note";
 
 /** Two records that may be one researcher (the Nodus study's idea 3, MJT
  *  2026-11-26), with the reasons: "id-orcid" / "id-openalex" / "id-idref" /
@@ -31,30 +34,30 @@ export function wvPpDuplicates(all: WvPpRecord[]): WvPpDupe[] {
     const ids = (r: WvPpRecord, k: string) => wvPpIds(r, k).map((x) => String(x).toUpperCase());
     const inst = (r: WvPpRecord) => { const s = wvPpShown(r, "institution")[0]; return s ? wvPpFold(String(s.value)) : ""; };
     const formKeys = (r: WvPpRecord) => new Set(wvPpNameForms(r).map((f) => wvPpFormKey(f)).filter(Boolean));
-    const ownKey = (r: WvPpRecord) => wvPpFormKey(r.first ? r.first + " " + r.last : r.last);
+    const ownKey = (r: WvPpRecord) => wvPpFormKey(wvPpNameJoin(r.last, r.first));
+    // What a pair is compared by, read once per record: the tab counts the pairs at each redraw (pplrev141, 2026-12-23).
+    const once = all.map((r) => ({ last: wvPpLastKey(r.last, r.first), ids: WV_PP_ID_KEYS.map((k) => ids(r, k)), inst: inst(r), forms: formKeys(r), own: ownKey(r) }));
     for (let i = 0; i < all.length; i++) {
         for (let j = i + 1; j < all.length; j++) {
-            const a = all[i], b = all[j];
+            const a = all[i], b = all[j], oa = once[i], ob = once[j];
             if ((a.notSame || []).includes(b.id) || (b.notSame || []).includes(a.id)) continue;
             let clash = false;
             const reasons: string[] = [];
             let strength = 0;
-            for (const k of WV_PP_ID_KEYS) {
-                const x = ids(a, k), y = ids(b, k);
+            for (let n = 0; n < WV_PP_ID_KEYS.length; n++) {
+                const k = WV_PP_ID_KEYS[n], x = oa.ids[n], y = ob.ids[n];
                 if (!x.length || !y.length) continue;
                 if (x.some((v) => y.includes(v))) { reasons.push("id-" + k); strength = Math.max(strength, 3); }
                 else if (k !== "openalex") clash = true;
             }
             if (clash) continue;
-            const nm = wvPpNameMatch(a.last, a.first, b.last, b.first);
+            const nm = oa.last === ob.last ? wvPpNameMatch(a.last, a.first, b.last, b.first) : null;
             if (nm === "exact") { reasons.push("name"); strength = Math.max(strength, 2); }
             else {
-                const ka = ownKey(a), kb = ownKey(b);
-                if ((kb && formKeys(a).has(kb)) || (ka && formKeys(b).has(ka))) { reasons.push("form"); strength = Math.max(strength, 2); }
+                if ((ob.own && oa.forms.has(ob.own)) || (oa.own && ob.forms.has(oa.own))) { reasons.push("form"); strength = Math.max(strength, 2); }
                 else if (nm === "initials") { reasons.push("initials"); strength = Math.max(strength, 1); }
             }
-            const ia = inst(a), ib = inst(b);
-            if (ia && ia === ib) { reasons.push("institution"); if (strength === 1) strength = 2; }
+            if (oa.inst && oa.inst === ob.inst) { reasons.push("institution"); if (strength === 1) strength = 2; }
             if (strength < 2) continue;
             out.push({ a, b, reasons, strength });
         }
@@ -68,13 +71,49 @@ export function wvPpDuplicates(all: WvPpRecord[]): WvPpDupe[] {
  *  fields; the notes one after the other; Followed or To check if either was;
  *  keep's own fields first, drop's where keep has none. The caller removes drop. */
 export function wvPpMergeInto(keep: WvPpRecord, drop: WvPpRecord): WvPpRecord {
-    for (const l of drop.lines) {
-        const dup = keep.lines.some((x) => x.fact === l.fact && x.source === l.source && wvPpSame(l.fact, x.value, l.value, x.ref, l.ref));
-        if (!dup) keep.lines.push(JSON.parse(JSON.stringify(l)));
+    // The value the user kept of each fact that has one at a time, on the kept record: it stays the one (pplrev141, 2026-12-23).
+    const own = new Map<string, WvPpLine>();
+    for (const l of keep.lines) if (l.status === "chosen" && !own.has(l.fact)) own.set(l.fact, l);
+    // What the user had said of each value, on the kept record and on the one that goes.
+    const said = new Map<WvPpLine, string>(keep.lines.map((l) => [l, l.status])), gone = new Map<WvPpLine, string>();
+    for (const was of drop.lines) {
+        // A grant is known by its number: two of one title are two (people-grantid.ts).
+        const l = was.fact === "grant" ? { ...was, value: wvGiJoin(keep.lines, drop.lines, was, wvPpFold) } : was;
+        // One line per item it was read through (`via`), as wvPpMerge keeps them.
+        const dup = keep.lines.find((x) => x.fact === l.fact && x.source === l.source && (x.via || "") === (l.via || "") && wvPpSame(l.fact, x.value, l.value, x.ref, l.ref));
+        if (!dup) { const x: WvPpLine = JSON.parse(JSON.stringify(l)); keep.lines.push(x); gone.set(x, x.status); continue; }
+        gone.set(dup, l.status);
+        // What the kept record's line lacks: the user's evidence, the years.
+        if (l.ev && !dup.ev) dup.ev = { ...l.ev };
+        if (l.years && !dup.years && !dup.noYears) dup.years = l.years;
+        wvPpGivenToo(dup, wvPpGiversOf(l));
+        // What the user said of it on drop (Keep, Reject), when they said nothing of it on keep (safe140, 2026-12-22).
+        if ((l.status !== "chosen" && l.status !== "rejected") || dup.status === "chosen" || dup.status === "rejected") continue;
+        const d = wvPpFact(l.fact);
+        if (l.status === "rejected" || (d && (d.several || d.multi)) || !keep.lines.some((x) => x.fact === l.fact && x.status === "chosen")) dup.status = l.status;
     }
-    const dropName = drop.first ? drop.first + " " + drop.last : drop.last;
+    // A value rejected on one record and unjudged on the other stays rejected, whichever source gives it there: the word is on
+    // the value, not on one source's line (pplrev141c). Both said something of it: the kept record's.
+    for (const fact of new Set(keep.lines.filter((l) => l.status === "rejected").map((l) => l.fact))) {
+        const word = (g: readonly WvPpLine[], of: Map<WvPpLine, string>) => ["chosen", "rejected"].find((s) => g.some((l) => of.get(l) === s));
+        for (const g of wvPpGroups(keep, fact)) {
+            const w = word(g, said) || word(g, gone) || (g.some((l) => wvGiRefused(keep.lines, l)) ? "rejected" : "");
+            if (w === "rejected") for (const l of g) l.status = "rejected";
+            else if (w === "chosen") for (const l of g) if (l.status === "rejected" && gone.has(l) && !said.has(l)) l.status = "chosen";
+        }
+    }
+    // One value kept of such a fact, as after any other choice (wvPpAct): the kept record's, the others beside it.
+    for (const l of keep.lines) {
+        const d = l.status === "chosen" ? wvPpFact(l.fact) : null;
+        if (!d || d.multi) continue;
+        const c = own.get(l.fact);
+        if (!c) own.set(l.fact, l);
+        else if (!wvPpSame(l.fact, l.value, c.value, l.ref, c.ref)) l.status = "alternative";
+    }
+    wvPpNormalize(keep);
+    const dropName = wvPpNameJoin(drop.last, drop.first);
     const k = wvPpFormKey(dropName);
-    if (k && k !== wvPpFormKey(keep.first ? keep.first + " " + keep.last : keep.last)
+    if (k && k !== wvPpFormKey(wvPpNameJoin(keep.last, keep.first))
             && !keep.lines.some((x) => x.fact === WV_PP_NAME_FACT && wvPpFormKey(x.value) === k)) {
         keep.lines.push({ fact: WV_PP_NAME_FACT, value: dropName, source: "me", status: "chosen" });
     }
@@ -86,12 +125,13 @@ export function wvPpMergeInto(keep: WvPpRecord, drop: WvPpRecord): WvPpRecord {
     const ev = joinById(keep.events, drop.events); if (ev) keep.events = ev;
     const co = joinById(keep.contact, drop.contact); if (co) keep.contact = co;
     const cu = joinById(keep.custom, drop.custom); if (cu) keep.custom = cu;
-    if (drop.notes && drop.notes.trim()) keep.notes = keep.notes && keep.notes.trim() ? keep.notes + "\n\n" + drop.notes : drop.notes;
+    const hw = joinById(keep.hiddenWorks, drop.hiddenWorks); if (hw) keep.hiddenWorks = hw;
+    const s2 = wvPpS2Join(keep.s2off, drop.s2off); if (s2.length) keep.s2off = s2;
+    wvPpNoteJoin(keep, drop);
     keep.followed = keep.followed || drop.followed;
     keep.check = keep.check || drop.check;
     if (!keep.from && drop.from) keep.from = drop.from;
     if (!keep.aft && drop.aft) keep.aft = drop.aft;
-    if (!keep.scholar && drop.scholar) keep.scholar = drop.scholar;
     // Citing my work: the You flag goes with the merged person; the counted works'
     // departures join (keep's own word wins where both chose for one work).
     if (drop.self) keep.self = true;
@@ -129,6 +169,36 @@ export function wvPpFindLinked(all: WvPpRecord[], name: string, ref?: WvPpRef): 
     return null;
 }
 
+/** wvPpFindLinked for many links over the same records, `not` aside: what they are found by is read once per record. The
+ *  same answer (test/unit/people-finder.unit.ts); one link at a time cost a researcher's page about 9 s with 300
+ *  researchers (Node, pplrev141, 2026-12-23). `all` must not change while it is used. */
+export function wvPpLinkFinder(all: readonly WvPpRecord[]): (name: string, ref: WvPpRef | undefined, not: string) => WvPpRecord | null {
+    const byId = new Map<string, number[]>(), byName = new Map<string, number[]>(), byForm = new Map<string, number[]>();
+    const put = (m: Map<string, number[]>, key: string, i: number) => { const a = m.get(key); if (!a) m.set(key, [i]); else if (a[a.length - 1] !== i) a.push(i); };
+    const key = (last: string, first: string) => (wvPpLastKey(last, first) ? wvPpNameKey(last, first) : "");
+    all.forEach((r, i) => {
+        for (const k of WV_PP_ID_KEYS) for (const v of k === "wikidata" ? wvPpIds(r, k).concat(wvPpIds(r, "wikidata.same")) : wvPpIds(r, k)) put(byId, k + ":" + v.toUpperCase(), i);
+        const own = key(r.last, r.first);
+        if (own) put(byName, own, i);
+        for (const f of wvPpNameForms(r)) { const s = wvPpSplitName(f), kf = key(s.last, s.first); if (kf) put(byForm, kf, i); }
+    });
+    const shown = new Map<number, Record<string, string | undefined>>();
+    const idsOf = (i: number) => { let x = shown.get(i); if (!x) shown.set(i, x = wvPpRefOf(all[i]) as unknown as Record<string, string | undefined>); return x; };
+    return (name, ref, not) => {
+        let hit = -1;
+        for (const k of ref ? WV_PP_ID_KEYS : []) {
+            const v = ref && ref[k];
+            const i = v ? (byId.get(k + ":" + String(v).toUpperCase()) || []).find((x) => all[x].id !== not) : undefined;
+            if (i !== undefined && (hit < 0 || i < hit)) hit = i;
+        }
+        if (hit >= 0) return all[hit];
+        const clashes = (i: number) => !!ref && WV_PP_ID_KEYS.some((k) => ref[k] && idsOf(i)[k] && (idsOf(i)[k] || "").toUpperCase() !== String(ref[k]).toUpperCase());
+        const n = wvPpSplitName(name), want = key(n.last, n.first);
+        for (const m of [byName, byForm]) for (const i of m.get(want) || []) if (all[i].id !== not && !clashes(i)) return all[i];
+        return null;
+    };
+}
+
 /** A date that does not fit in the academic family (the Nodus study's idea 2,
  *  MJT 2026-11-26). `kind`: "advisor" -- an advisor's (or co-advisor's) PhD is not
  *  before the student's; "years" -- an advisor link's years do not hold the
@@ -149,13 +219,16 @@ const phdYearOf = (r: WvPpRecord): number | null => {
 export function wvPpDateChecks(all: WvPpRecord[]): WvPpDateIssue[] {
     const out: WvPpDateIssue[] = [];
     const seen = new Set<string>();
+    const find = wvPpLinkFinder(all);
+    const phdYears = new Map<WvPpRecord, number | null>();
+    const phdOf = (r: WvPpRecord) => { let v = phdYears.get(r); if (v === undefined) phdYears.set(r, v = phdYearOf(r)); return v; };
     for (const rec of all) {
-        const y = phdYearOf(rec);
+        const y = phdOf(rec);
         for (const fact of ["link.advisor", "link.coadvisor", "link.student"]) {
             for (const s of wvPpShown(rec, fact)) {
                 const ref = (s as any).ref as WvPpRef | undefined;
-                const other = wvPpFindLinked(all.filter((r) => r.id !== rec.id), s.value, ref);
-                const oy = other ? phdYearOf(other) : null;
+                const other = find(s.value, ref, rec.id);
+                const oy = other ? phdOf(other) : null;
                 // The student and the advisor of the pair, whichever record holds the link.
                 const student = fact === "link.student" ? other : rec, advisor = fact === "link.student" ? rec : other;
                 const sy = fact === "link.student" ? oy : y, ay = fact === "link.student" ? y : oy;
@@ -181,17 +254,21 @@ export function wvPpDateChecks(all: WvPpRecord[]): WvPpDateIssue[] {
 /** One link waiting for the user's word in the "Suggested links" queue. */
 export interface WvPpQueueItem { rec: WvPpRecord; fact: string; value: string; ref?: WvPpRef; years: string; lines: WvPpLine[] }
 
+/** How two texts are put in order. The modules give Zotero's own comparison (Zotero.localeCompare, the publications
+ *  list's too): the interface's language decides, so 夏 and 奎 stand by pinyin in Chinese. */
+export type WvPpCompare = (a: string, b: string) => number;
+const byCode: WvPpCompare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+/** What a researcher is sorted by: family name first, a name in characters whole, as it is read. */
+const sortName = (r: WvPpRecord) => wvPpFold(wvHanName(r.last + r.first) || r.last + " " + r.first);
+
 /** Every link a source SUGGESTED (OpenAlex, Wikidata, an alerts file, your items)
  *  that the user has neither kept nor rejected, across all researchers (the
  *  Nodus study's idea 1, approved by MJT 2026-11-26): by researcher, A to Z,
  *  then in the record's order of links. A link a source confirmed (ORCID,
  *  theses.fr, IdRef) or the user chose or rejected is not asked about. */
-export function wvPpLinkQueue(records: WvPpRecord[]): WvPpQueueItem[] {
+export function wvPpLinkQueue(records: WvPpRecord[], cmp: WvPpCompare = byCode): WvPpQueueItem[] {
     const out: WvPpQueueItem[] = [];
-    const recs = records.slice().sort((a, b) => {
-        const x = wvPpFold(a.last + " " + a.first), y = wvPpFold(b.last + " " + b.first);
-        return x < y ? -1 : x > y ? 1 : 0;
-    });
+    const recs = records.slice().sort((a, b) => cmp(sortName(a), sortName(b)));
     for (const rec of recs) {
         for (const fact of WV_PP_LINKS) {
             for (const g of wvPpGroups(rec, fact)) {
@@ -302,15 +379,19 @@ export interface WvPpInfo {
     birthYear: number | null;
 }
 
-/** A researcher's items in your libraries: the items they authored, how
- *  many, how many of them are theses; and the same items by library --
- *  `mine` in the user's own library, `groups` in group libraries. An item is
- *  in one library: mine + groups === n, always (wvPpLibStatOf). */
-export interface WvPpLibStat { n: number; thesis: number; mine: number; groups: number; items?: number[] }
+/** What your libraries hold of a researcher. From wvPpLibStatOf: the ITEMS they
+ *  authored, how many, how many of them are theses, and the same items by
+ *  library -- `mine` in the user's own library, `groups` in group libraries; an
+ *  item is in one library, so there mine + groups === n. From people.ts
+ *  _wvPeopleLibStats, what the list shows, sorts and filters by: the WORKS those
+ *  items make, each once (lib/people-works.ts wvPwCount, as the pane) -- `n`,
+ *  `mine`, `groups`, and `both`, the works in the two: n === mine + groups -
+ *  both; `copies`: the items; `counting`: the items' titles are still being
+ *  read, `n`, `mine` and `groups` are the items' until then. */
+export interface WvPpLibStat { n: number; thesis: number; mine: number; groups: number; items?: number[]; both?: number; copies?: number; counting?: boolean }
 
 const yearOf = (v: string): number | null => { const m = /^\s*(\d{4})\b/.exec(String(v || "")); return m ? Number(m[1]) : null; };
 const one = (rec: WvPpRecord, fact: string): string => { const s = wvPpShown(rec, fact)[0]; return s ? String(s.value || "").trim() : ""; };
-const nameKey = (last: string, first: string) => wvPpFold(last) + "|" + wvPpFold(first);
 
 /** Every researcher's list facts. A student link is seen from both sides: a
  *  researcher's own student links, and any other researcher's advisor or
@@ -329,7 +410,7 @@ export function wvPpInfos(records: WvPpRecord[]): Map<string, WvPpInfo> {
             const vals = k === "openalex" ? ref.openalexAll : (ref[k] ? [ref[k] as string] : []);
             for (const v of vals) { const key = k + ":" + String(v).toUpperCase(); if (!byId.has(key)) byId.set(key, r); }
         }
-        const nk = nameKey(r.last, r.first);
+        const nk = wvPpNameKey(r.last, r.first);
         if (!byName.has(nk)) byName.set(nk, []);
         (byName.get(nk) as WvPpRecord[]).push(r);
     }
@@ -337,7 +418,7 @@ export function wvPpInfos(records: WvPpRecord[]): Map<string, WvPpInfo> {
     for (const r of records) {
         for (const f of wvPpNameForms(r)) {
             const n = wvPpSplitName(f);
-            const nk = nameKey(n.last, n.first);
+            const nk = wvPpNameKey(n.last, n.first);
             if (!byName.has(nk)) byName.set(nk, []);
             const a = byName.get(nk) as WvPpRecord[];
             if (!a.includes(r)) a.push(r);
@@ -353,7 +434,7 @@ export function wvPpInfos(records: WvPpRecord[]): Map<string, WvPpInfo> {
             }
         }
         const n = wvPpSplitName(value);
-        for (const r of byName.get(nameKey(n.last, n.first)) || []) {
+        for (const r of byName.get(wvPpNameKey(n.last, n.first)) || []) {
             const ids = refs.get(r.id) || {};
             const clash = ref && WV_PP_ID_KEYS.some((k) => ref[k] && ids[k] && String(ids[k]).toUpperCase() !== String(ref[k]).toUpperCase());
             if (!clash) return r;
@@ -372,7 +453,7 @@ export function wvPpInfos(records: WvPpRecord[]): Map<string, WvPpInfo> {
     for (const r of records) {
         const ids = WV_PP_ID_KEYS.filter((k) => wvPpShown(r, k).length > 0);
         let conflict = false;
-        for (const d of WV_PP_FACTS) {
+        for (const d of WV_PP_FACTS_LIVE) {
             if (d.forms) continue;
             const s = wvPpShown(r, d.key)[0];
             if (s && s.conflict) { conflict = true; break; }
@@ -402,6 +483,68 @@ export function wvPpInfos(records: WvPpRecord[]): Map<string, WvPpInfo> {
  *  value came after the others. */
 export interface WvPpConflict { fact: string; values: Array<{ value: string; sources: WvPpSource[]; isNew: boolean }> }
 
+/** One of the values at stake for a fact, with all the page says of it: each source with its date and the years it gives,
+ *  the ref the choice is made with (wvPpAct), whether the user keeps it. */
+export interface WvPpConflictValue { value: string; from: Array<{ source: WvPpSource; date?: string; years?: string }>; isNew: boolean; chosen: boolean; ref?: WvPpRef }
+
+/** The values of `fact` whose sources disagree, the one shown first (wvPpConflicts' own rule, one fact); null when nothing
+ *  is to be checked. */
+export function wvPpConflictOf(rec: WvPpRecord, fact: string): WvPpConflictValue[] | null {
+    const shown = wvPpShown(rec, fact)[0];
+    return shown && shown.conflict ? standing(rec, fact, shown) : null;
+}
+
+/** The values of `fact` true at the same time (lib/people-record.ts wvPpDiffer: a second institution), the one shown
+ *  first; null when it has one, or when they are to be checked. */
+export function wvPpMoreOf(rec: WvPpRecord, fact: string): WvPpConflictValue[] | null {
+    const shown = wvPpShown(rec, fact)[0];
+    return shown && shown.more ? standing(rec, fact, shown) : null;
+}
+
+function standing(rec: WvPpRecord, fact: string, shown: WvPpShown): WvPpConflictValue[] | null {
+    const d = wvPpFact(fact);
+    if (!d) return null;
+    const vals = wvPpGroups(rec, fact).map((g) => g.filter((l) => l.status !== "rejected")).filter((g) => g.length).map((g) => {
+        const from: WvPpConflictValue["from"] = [];
+        for (const l of g) {
+            let f = from.find((x) => x.source === l.source);
+            if (!f) from.push(f = l.date ? { source: l.source, date: l.date } : { source: l.source });
+            if (l.years && !f.years) f.years = l.years;
+        }
+        const first = g.some((l) => wvPpSame(fact, l.value, shown.value, l.ref, shown.ref));
+        const x: WvPpConflictValue = { value: first && !d.multi ? shown.value : g[0].value, from, isNew: g.some((l) => !!l.isNew), chosen: g.some((l) => l.status === "chosen") };
+        const ref = (g.find((l) => l.ref) || g[0]).ref;
+        if (ref) x.ref = ref;
+        return { x, first };
+    });
+    const listed = d.multi ? vals.filter((v) => v.x.isNew) : vals.some((v) => v.x.chosen) ? vals.filter((v) => v.x.chosen || v.x.isNew) : vals;
+    listed.sort((a, b) => (a.first ? 0 : 1) - (b.first ? 0 : 1));
+    return listed.length ? listed.map((v) => v.x) : null;
+}
+
+/** The years written beside a value (MJT 2026-12-22 18:48: "date ranges or year ranges for the different
+ *  affiliations"): once when the sources that give some give the same, else each source's own. */
+export function wvPpYearsBeside(from: WvPpConflictValue["from"]): Array<{ years: string; sources: WvPpSource[] }> {
+    const out: Array<{ years: string; sources: WvPpSource[] }> = [];
+    for (const f of from) {
+        if (!f.years) continue;
+        const had = out.find((x) => x.years === f.years);
+        if (had) had.sources.push(f.source); else out.push({ years: f.years, sources: [f.source] });
+    }
+    return out;
+}
+
+/** What `years` of an institution or a position mean from `source`, for their tooltip. ORCID's are the job's, as the
+ *  researcher wrote them; OpenAlex's the first and last year of the papers signed there: "papers", "paper" (one year);
+ *  "since", "span", "year". null: not years this can read. */
+export function wvPpYearsMean(years: string, source: string): { kind: "papers" | "paper" | "since" | "span" | "year"; from: string; to: string } | null {
+    const m = /^(\d{4})(?:\s*([-–])\s*(\d{4})?)?$/.exec(String(years || "").trim());
+    if (!m) return null;
+    const oa = source === "openalex", from = m[1], to = m[3] || "";
+    if (to && to !== from) return { kind: oa ? "papers" : "span", from, to };
+    return { kind: m[2] && !to ? "since" : oa ? "paper" : "year", from, to: "" };
+}
+
 /** The facts that put `rec` in "Sources disagree", in the record's order of
  *  facts -- wvPpInfos' own rule: a fact (never the other forms of the name)
  *  whose shown value is marked a conflict (lib/people-record.ts wvPpShown:
@@ -412,23 +555,10 @@ export interface WvPpConflict { fact: string; values: Array<{ value: string; sou
  *  several values, the new ones alone. A rejected value never. */
 export function wvPpConflicts(rec: WvPpRecord): WvPpConflict[] {
     const out: WvPpConflict[] = [];
-    for (const d of WV_PP_FACTS) {
+    for (const d of WV_PP_FACTS_LIVE) {
         if (d.forms) continue;
-        const shown = wvPpShown(rec, d.key)[0];
-        if (!shown || !shown.conflict) continue;
-        const vals = wvPpGroups(rec, d.key).map((g) => g.filter((l) => l.status !== "rejected")).filter((g) => g.length).map((g) => {
-            const sources: WvPpSource[] = [];
-            for (const l of g) if (!sources.includes(l.source)) sources.push(l.source);
-            return {
-                value: g[0].value, sources, isNew: g.some((l) => !!l.isNew),
-                chosen: g.some((l) => l.status === "chosen"),
-                first: wvPpSame(d.key, g[0].value, shown.value, g[0].ref, shown.ref),
-            };
-        });
-        const listed = d.multi ? vals.filter((x) => x.isNew) : vals.some((x) => x.chosen) ? vals.filter((x) => x.chosen || x.isNew) : vals;
-        if (!listed.length) continue;
-        listed.sort((a, b) => (a.first ? 0 : 1) - (b.first ? 0 : 1));
-        out.push({ fact: d.key, values: listed.map((x) => ({ value: x.value, sources: x.sources, isNew: x.isNew })) });
+        const vals = wvPpConflictOf(rec, d.key);
+        if (vals) out.push({ fact: d.key, values: vals.map((x) => ({ value: x.value, sources: x.from.map((f) => f.source), isNew: x.isNew })) });
     }
     return out;
 }
@@ -578,33 +708,293 @@ export function wvPpFilterClick(filters: WvPpFilters, key: string, value: string
     return f;
 }
 
+/** A researcher's own name as the search reads it: its parts in both orders, and in Chinese characters whole, as the tab
+ *  shows it (typed "奎艾达", no space tells the parts). */
+const ownWords = (r: WvPpRecord): string[] => { const h = wvPpHanWhole(r.last, r.first); return [r.first, r.last, r.last, r.first, ...(h ? [h] : [])]; };
+
 /** The researchers the list shows: the chip (To check / Followed / All), the
  *  search (any order of the name's words, the variants too), every filter --
  *  all of them at once. `lib`: each researcher's items in your libraries, null
  *  while not counted (then nobody passes In your libraries). */
-export function wvPpListFilter(records: WvPpRecord[], infos: Map<string, WvPpInfo>, opts: { show: string; q: string; filters: WvPpFilters },
+export function wvPpListFilter(records: WvPpRecord[], infos: Map<string, WvPpInfo>,
+    opts: { show: string; q: string; filters: WvPpFilters; mode?: WvPpSearchMode; cname?: (code: string, fact?: string) => string },
     lib: Map<string, WvPpLibStat> | null): WvPpRecord[] {
     const fq = wvPpFold(opts.q || "");
     return records.filter((r) => {
         if (opts.show === "check" && !r.check) return false;
         if (opts.show === "followed" && !r.followed) return false;
+        if (opts.show === "notes" && !wvPpHasNotes(r)) return false;
         if (fq) {
-            // The tags too (1.3.0-peoplenet.17): the search finds a researcher by a tag.
-            const hay = wvPpFold([r.first, r.last, r.last, r.first, ...wvPpNameForms(r), ...(r.tags || [])].join(" "));
-            if (!hay.includes(fq) && !fq.split(" ").every((t) => hay.split(" ").some((w) => w.startsWith(t)))) return false;
+            // No mode named (a caller of before the modes): the names and the tags
+            // (1.3.0-peoplenet.17: the search finds a researcher by a tag).
+            const hay = opts.mode ? wvPpSearchHay(r, opts.mode, opts.cname)
+                : wvPpFold([...ownWords(r), ...wvPpNameForms(r, true), ...(r.tags || [])].join(" "));
+            if (!wvPpHayHas(hay, fq)) return false;
         }
         const info = infos.get(r.id);
         return !info || wvPpFilterKeeps(info, opts.filters, lib ? lib.get(r.id) : null);
     });
 }
 
+// ---- the search ---------------------------------------------------------------
+
+/** The Researchers search's modes, as the library's quick search has its own
+ *  (Zotero's elements/quickSearchTextbox.js `_searchModes`, the mode kept in a
+ *  pref): `name`, the names and their other forms -- what names a row, as
+ *  Zotero's "Title, Creator, Year" --; `all`, every field and the notes, as
+ *  Zotero's "All Fields & Tags": the names, the facts (position, institution,
+ *  country, the PhD's, the web pages...), the identifiers, the links, the tags,
+ *  the notes, the events, the contact details and the custom fields. `all` is the default, as Zotero's is "fields" (its updateMode):
+ *  a note is found with no mode to pick (MJT 2026-12-22 08:12, "Having notes
+ *  is nice. But the most important is that I can retrieve them easily"). */
+export const WV_PP_SEARCH_MODES = ["name", "all"] as const;
+export type WvPpSearchMode = typeof WV_PP_SEARCH_MODES[number];
+export const WV_PP_SEARCH_MODE_DEFAULT: WvPpSearchMode = "all";
+/** A stored mode read back: an unknown one is the default (Zotero's updateMode does the same). */
+export function wvPpSearchModeOf(v: unknown): WvPpSearchMode {
+    return v === "name" || v === "all" ? v : WV_PP_SEARCH_MODE_DEFAULT;
+}
+
+/** Whether the researcher has a note (anything but blanks). */
+export function wvPpHasNotes(r: WvPpRecord): boolean {
+    return !!(r && typeof r.notes === "string" && r.notes.trim());
+}
+
+/** The query's words, folded as the search folds them. */
+export function wvPpSearchWords(q: string): string[] {
+    return wvPpFold(q || "").split(" ").filter(Boolean);
+}
+
+/** Whether `hay` (folded) holds the folded query `fq`: whole, or each of its
+ *  words as the start of one of hay's words ("lost dor" finds "Dorvin Lostrel"). */
+export function wvPpHayHas(hay: string, fq: string): boolean {
+    if (!fq) return true;
+    if (hay.includes(fq)) return true;
+    const words = hay.split(" ");
+    return fq.split(" ").every((t) => words.some((w) => w.startsWith(t)));
+}
+
+/** Each record's folded text per mode, kept while the record is the same
+ *  (its modified time, its note, its tags): a keystroke reads every record. */
+const hayMemo = new WeakMap<WvPpRecord, { key: string; name: string; all: string }>();
+
+/** What `r` is searched on in `mode`, folded: its name in both orders, then what every source of wvPpSearchSources
+ *  reads, nothing else -- so that what matches can always be explained (wvPpHitSourcesOf). */
+export function wvPpSearchHay(r: WvPpRecord, mode: WvPpSearchMode, cname?: (code: string, fact?: string) => string): string {
+    // (Every save of an event, a contact detail or a custom field sets `modified`.)
+    const key = String(r.modified || "") + "|" + String(r.notes || "") + "|" + (r.tags || []).join("|") + "|" + r.first + "|" + r.last;
+    let m = hayMemo.get(r);
+    if (!m || m.key !== key) {
+        const text = (of: WvPpSearchMode) => {
+            const parts = ownWords(r);
+            for (const s of wvPpSearchSources(r, of, cname)) parts.push(...s.read);
+            return wvPpFold(parts.join(" "));
+        };
+        m = { key, name: text("name"), all: text("all") };
+        hayMemo.set(r, m);
+    }
+    return mode === "name" ? m.name : m.all;
+}
+
+/** What the search found a researcher by, beside the name shown: another form of it, a fact (a link, an identifier...),
+ *  a tag, a note, an event, a contact detail, a custom field. */
+export type WvPpHitKind = "name" | "fact" | "tag" | "note" | "event" | WvPpContactKind | "custom";
+/** One of them: its own label (an event's date; a contact detail's label when it is the user's words, not one of the
+ *  offered ones; a custom field's name), "" when it has none, and its text on one line; `fact`: the fact's key. */
+export interface WvPpHitSource { kind: WvPpHitKind; label: string; text: string; fact?: string }
+/** A source as the search reads it: `read`, the texts it adds to what is searched; `full`: its text with what is
+ *  searched but not in `text` (a country's code), for a word found there alone. */
+export interface WvPpSearchSource extends WvPpHitSource { read: string[]; full?: string }
+/** A reason a researcher is listed: the source, and the words of the search it explains. */
+export interface WvPpHit extends WvPpHitSource { words: string[] }
+/** The line under a found name, in the order of the text: the field's name ("" for a note, or when the words are in that
+ *  name: it is then the text's start), the text before the first words found, in the pieces it is dropped by from its
+ *  start (`more`: there was more before them, cut for good), and the text from those words on. `named`: `pre` is the start
+ *  of the field's name, one piece. */
+export interface WvPpHitLine { field: string; pre: string[]; more: boolean; named: boolean; hit: string; rest: WvPpHitPiece[] }
+/** A piece of the text from the words found on; `open`: a closing bracket, and the piece of `pre` its opening one is in. */
+export interface WvPpHitPiece { text: string; open?: number }
+
+const oneLine = (s: string | undefined) => (s || "").replace(/\s+/g, " ").trim();
+
+/** Everything the search reads of `r` in `mode` beside the name itself, the one list behind both the text searched
+ *  (wvPpSearchHay) and the reasons given for a match (wvPpHitSourcesOf): a field added here is found and explained, a
+ *  field not here is neither. `name`: the other forms of the name; `all`: also every fact in play, the events, the
+ *  contact details, the custom fields, the tags and the note. A country is read by its code and by its name (`cname`,
+ *  the list's own words for it), and a main field from zbMATH Open by its words as kept and as the page writes them. */
+export function wvPpSearchSources(r: WvPpRecord, mode: WvPpSearchMode, cname?: (code: string, fact?: string) => string): WvPpSearchSource[] {
+    const out: WvPpSearchSource[] = [];
+    const add = (kind: WvPpHitKind, label: string, text: string, more?: Partial<WvPpSearchSource>) => { out.push({ kind, label, text, read: label ? [label, text] : [text], ...more }); };
+    for (const f of wvPpNameForms(r, true).map(wvHanShown)) add("name", "", f, { fact: WV_PP_NAME_FACT });
+    if (mode === "name") return out;
+    for (const d of WV_PP_FACTS_LIVE) {
+        if (d.key === WV_PP_NAME_FACT) continue;
+        for (const s of wvPpShown(r, d.key)) {
+            const v = String(s.value == null ? "" : s.value);
+            if (!v) continue;
+            let n = "";
+            if (WV_PP_COUNTRY_FACTS.includes(d.key)) { try { n = cname ? cname(v) : wvPpCountryName(v, "en-US"); } catch (e) {} }
+            else if (d.key === "topics" && cname && s.sources.includes("zbmath")) n = cname(v, d.key);
+            if (n && n !== v) add("fact", "", n, { fact: d.key, read: [v, n], full: n + " (" + v + ")" });
+            else add("fact", "", oneLine(v), { fact: d.key });
+        }
+    }
+    for (const e of r.events || []) add("event", oneLine(e.date), [e.what, e.where, e.note, e.link].map(oneLine).filter(Boolean).join(", "));
+    for (const c of r.contact || []) {
+        const own = !(WV_PP_CONTACT_LABELS as readonly string[]).includes(c.label);
+        add(c.kind, own ? oneLine(c.label) : "", oneLine(c.value));
+    }
+    for (const c of r.custom || []) add("custom", oneLine(c.label), oneLine(c.value));
+    for (const t of r.tags || []) add("tag", "", oneLine(t));
+    if (wvPpHasNotes(r)) add("note", "", oneLine(r.notes));
+    return out;
+}
+
+const LETTER_END = /[\p{L}\p{N}]$/u;
+/** Where each of `words` is in `text`, the start of a word first; inside one only when `loose`. */
+function hitSpans(text: string, words: string[], loose: boolean): Array<[number, number]> {
+    const out: Array<[number, number]> = [];
+    for (const w of words) {
+        const spans = wvLfMarks(text, [wvLfFold(w)]);
+        const at = spans.find(([a]) => !LETTER_END.test(text.slice(Math.max(0, a - 2), a))) || (loose ? spans[0] : undefined);
+        if (at) out.push(at);
+    }
+    return out;
+}
+
+/** Whether `text` (folded) has the word `w` as wvPpHayHas finds it: as the start of a word, or, `loose`, anywhere. */
+const hasWord = (text: string, w: string, loose: boolean): boolean => (loose ? text.includes(w) : (" " + text).includes(" " + w));
+
+/** Why the search's `words` (wvPpSearchWords) list `r` in `mode`: the sources that hold the words `visible` -- what the
+ *  row shows, its name and the columns that are on -- does not; none when all of them are in view. The source with the
+ *  most of those words first, then the ones for the words it leaves; when equal, the user's own words (the note, an
+ *  event, a contact detail, a custom field), then the order of wvPpSearchSources. A word is found as the search finds
+ *  it: the start of a word; anywhere in it only when the whole query is what matched, as one run of letters. */
+export function wvPpHitSourcesOf(r: WvPpRecord, words: string[], opts: { mode: WvPpSearchMode; visible: string[]; cname?: (code: string, fact?: string) => string }): WvPpHit[] {
+    if (!words.length) return [];
+    const hay = wvPpSearchHay(r, opts.mode, opts.cname);
+    const loose = !words.every((w) => hasWord(hay, w, false));
+    const seen = wvPpFold(opts.visible.join(" "));
+    let left = Array.from(new Set(words)).filter((w) => !hasWord(seen, w, loose));
+    if (!left.length) return [];
+    const order: WvPpHitKind[] = ["note", "event"];
+    const rank = (k: WvPpHitKind) => (order.includes(k) ? order.indexOf(k) : k === "name" || k === "fact" || k === "tag" ? 3 : 2);
+    const list = wvPpSearchSources(r, opts.mode, opts.cname).map((s) => ({ s, text: wvPpFold(s.read.join(" ")) })).sort((a, b) => rank(a.s.kind) - rank(b.s.kind));
+    const out: WvPpHit[] = [];
+    while (left.length) {
+        let best: WvPpSearchSource | null = null, got: string[] = [];
+        for (const { s, text } of list) {
+            const has = left.filter((w) => hasWord(text, w, loose));
+            if (has.length > got.length) { best = s; got = has; }
+        }
+        if (!best) break;
+        const { kind, label, text, fact, full } = best, short = wvPpFold(text);
+        out.push({ kind, label, text: full && got.some((w) => !hasWord(short, w, loose)) ? full : text, ...(fact ? { fact } : {}), words: got });
+        left = left.filter((w) => !got.includes(w));
+    }
+    return out;
+}
+
+/** The text before the words found, in the pieces it is dropped by: a word with the space before it, the last space
+ *  alone; an address (someone@place, https://...) also before each of its signs, Chinese and Japanese before each
+ *  character. */
+function prePieces(pre: string): string[] {
+    const out: string[] = [];
+    for (const w of pre.match(/\s*\S+|\s+$/g) || []) {
+        out.push(...w.split(/[@/]/.test(w) ? /(?<=[^@/.:])(?=[@/.:])/ : /(?<=[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])/u));
+    }
+    return out;
+}
+
+/** Each closing bracket's opening one in `t`, by index. */
+function bracketsOf(t: string): Map<number, number> {
+    const out = new Map<number, number>(), open: number[] = [];
+    for (let i = 0; i < t.length; i++) {
+        if ("([{".includes(t[i])) open.push(i);
+        else if (open.length && ")]}".indexOf(t[i]) === "([{".indexOf(t[open[open.length - 1]])) out.set(i, open.pop() as number);
+    }
+    return out;
+}
+
+/** The line under a name found by `s`, `field` its field's name as shown ("Email:"). What no longer fits the column is
+ *  its drawing's (wvPpHitFit), so a text is only shortened here where no column would show more of it, on a word's edge
+ *  with "…". Between two found words far apart only "…" stays: both are then in view in a narrower column. A closing
+ *  bracket goes with its opening one. */
+export function wvPpHitLineOf(s: WvPpHitSource, field: string, words: string[], max = 120): WvPpHitLine {
+    const text = oneLine(s.text);
+    const loose = wvPpFold(s.label ? s.label + " " + text : text).includes(words.join(" "));
+    const named = !!s.label && hitSpans(s.label, words, loose).length > 0;
+    const t = named ? oneLine(field + " " + text) : text;
+    // Two found words side by side ("jet paper") are one.
+    const hits: Array<[number, number]> = [];
+    for (const [a, b] of hitSpans(t, words, loose).sort((x, y) => x[0] - y[0])) {
+        const last = hits[hits.length - 1];
+        if (last && a - last[1] <= 3) last[1] = Math.max(last[1], b);
+        else hits.push([a, b]);
+    }
+    const start = hits.length ? hits[0][0] : 0;
+    let from = 0;
+    if (start > max) { const sp = t.indexOf(" ", start - max); from = sp >= 0 && sp < start - 1 ? sp : start - max; }
+    const pre = !start ? [] : named ? [t.slice(0, start)] : prePieces(t.slice(from, start));
+    const rest: WvPpHitPiece[] = [], kept: Array<[number, number]> = [], pairs = bracketsOf(t);
+    const put = (x: string) => { const l = rest[rest.length - 1]; if (l && l.open === undefined) l.text += x; else rest.push({ text: x }); };
+    const keep = (a: number, b: number) => {
+        kept.push([a, b]);
+        for (let i = a; i < b; i++) {
+            const o = pairs.get(i);
+            if (o === undefined || kept.some(([x, y]) => o >= x && o < y)) { put(t[i]); continue; }
+            if (o >= start || (o < from && !named)) continue;
+            let k = 0;
+            for (let end = (named ? 0 : from) + pre[0].length; end <= o; end += pre[k].length) k++;
+            rest.push({ text: t[i], open: k });
+        }
+    };
+    let at = start;
+    for (const [a, b] of hits) {
+        if (a > at) { if (a - at > 12) put(" … "); else keep(at, a); }
+        keep(a, b);
+        at = b;
+    }
+    let end = t.length;
+    if (end - at > max) { const sp = t.lastIndexOf(" ", at + max); end = sp > at ? sp : at + max; }
+    keep(at, end);
+    if (end < t.length) put("…");
+    return { field: named ? "" : field, pre, more: from > 0 && !named, named, hit: hits.length ? t.slice(...hits[0]) : "", rest };
+}
+
+/** From which width of the line, in em, each part of `h` is drawn, `em` measuring a text: the field's name, each piece
+ *  before the words found, and the "…" in the place of those left out (from, and up to). The words found and the "…" after
+ *  them come first; then the field's name with "…"; then the pieces before the words, the nearest first, as long as they
+ *  take no more than what follows. */
+export function wvPpHitFit(h: WvPpHitLine, em: (text: string) => number): { name: number; pre: number[]; dots: [number, number] } {
+    // A little more than measured: a small font's letters are rounded to its pixels.
+    const w = (t: string) => em(t) * 1.02;
+    const dots = w("…"), text = h.rest.map((p) => p.text).join(""), n = h.pre.length;
+    const need = w(h.hit) + 0.3 + (text.length > h.hit.length ? dots : 0), all = w(text) + 0.3;
+    const name = h.field ? w(h.field + " ") : 0;
+    if (!n) return { name: name + need, pre: [], dots: [1, 0] };
+    const from: number[] = [];
+    let sum = 0;
+    for (let k = n - 1; k >= 0; k--) from[k] = sum += w(h.pre[k]);
+    if (h.named) return { name: 0, pre: [from[0] + need], dots: [1, 0] };
+    const at = (k: number) => name + from[k] + Math.max(need, Math.min(all, from[k]));
+    const whole = at(0) + (h.more ? dots : 0);
+    // What stands between "…" and the words: "… Kumquat", "…@kumquat".
+    const sign = /^[\s@/.:]+$/.test(h.pre[n - 1]);
+    // An address does not seem to begin with the words found: "…@" comes before the field's name.
+    const bare = /^[@/.:]+$/.test(h.pre[n - 1]) ? dots + from[n - 1] + need : 0;
+    const low = name + dots + (sign ? from[n - 1] : 0) + need;
+    return {
+        name: Math.min(low, whole),
+        pre: from.map((_, k) => (k ? Math.min(whole, k === n - 1 && sign ? bare || low : dots + at(k)) : whole)),
+        dots: [bare || low, h.more ? 9999 : whole],
+    };
+}
+
 /** The list in `sort`'s order (a copy). Unknown values last; ties, and an
  *  unknown sort, by last name then first name. */
-export function wvPpListSort(records: WvPpRecord[], infos: Map<string, WvPpInfo>, sort: string, lib: Map<string, WvPpLibStat> | null): WvPpRecord[] {
-    const byLast = (a: WvPpRecord, b: WvPpRecord) => {
-        const x = wvPpFold(a.last + " " + a.first), y = wvPpFold(b.last + " " + b.first);
-        return x < y ? -1 : x > y ? 1 : 0;
-    };
+export function wvPpListSort(records: WvPpRecord[], infos: Map<string, WvPpInfo>, sort: string, lib: Map<string, WvPpLibStat> | null, cmp: WvPpCompare = byCode): WvPpRecord[] {
+    const byLast = (a: WvPpRecord, b: WvPpRecord) => cmp(sortName(a), sortName(b));
     // A key per record: null = unknown; numbers or strings compared as they come.
     type K = string | number | null;
     let key: ((r: WvPpRecord) => K) | null = null;
@@ -627,20 +1017,23 @@ export function wvPpListSort(records: WvPpRecord[], infos: Map<string, WvPpInfo>
         if (x == null && y == null) return byLast(a, b);
         if (x == null) return 1;
         if (y == null) return -1;
-        if (x === y) return byLast(a, b);
-        const c = x < y ? -1 : 1;
+        const c = typeof x === "string" && typeof y === "string" ? cmp(x, y) : x < y ? -1 : x > y ? 1 : 0;
+        if (!c) return byLast(a, b);
         return desc ? -c : c;
     });
 }
 
 /** The researchers table's columns (MJT 2026-11-25, the Google Contacts design:
  *  "Name with initials avatar, Institution, Country, Papers in your libraries,
- *  PhD year; click a column title to sort; Followed first, like Google's
- *  Favourites"). MJT 2026-12-02: the papers split by library -- `papersMine`
- *  (the user's own library), `papersGroups` (group libraries), before their
- *  total `papers` --, and `advisor` (the PhD advisors, then the co-advisors). */
-export const WV_PP_TABLE_COLS = ["name", "disagree", "institution", "country", "papersMine", "papersGroups", "papers", "phd", "advisor", "tags"] as const;
+ *  PhD year; click a column title to sort"; the followed no longer come first,
+ *  MJT 2026-12-20, wvPpTableSort). MJT 2026-12-02: the papers split by library -- `papers`,
+ *  all of them, then `papersMine` (the user's own library) and `papersGroups`
+ *  (group libraries); the total came last until 2026-12-22 (MJT 16:28: "It is
+ *  not clear what those numbers do and how they differ?") --, and `advisor` (the PhD advisors, then the co-advisors). */
+export const WV_PP_TABLE_COLS = ["name", "disagree", "institution", "country", "papers", "papersMine", "papersGroups", "phd", "advisor", "tags"] as const;
 export type WvPpTableCol = typeof WV_PP_TABLE_COLS[number];
+/** The default order before the total led its two parts (2026-12-22). */
+const COLS_BEFORE_LED = "name disagree institution country papersMine papersGroups papers phd advisor tags";
 
 /** A column that belongs beside another: where it goes in an order stored
  *  before it existed (wvPpColsOrder). `disagree` (MJT 2026-12-02: where the
@@ -648,14 +1041,14 @@ export type WvPpTableCol = typeof WV_PP_TABLE_COLS[number];
  *  the name it explains. */
 const COL_BESIDE: Partial<Record<WvPpTableCol, { of: WvPpTableCol; before: boolean }>> = {
     disagree: { of: "name", before: false },
-    papersMine: { of: "papers", before: true },
-    papersGroups: { of: "papers", before: true },
+    papersMine: { of: "papers", before: false },
+    papersGroups: { of: "papersMine", before: false },
     advisor: { of: "phd", before: false },
 };
 
 /** A column's choices as `weavero.people.columns` keeps them (people-table.ts
- *  wvPpColsParse). */
-export interface WvPpColPref { width?: number; ordinal?: number; sortDirection?: number; shown?: boolean }
+ *  wvPpColsParse). `led`, on `papers`: the order was stored since the total comes before its two parts. */
+export interface WvPpColPref { width?: number; ordinal?: number; sortDirection?: number; shown?: boolean; led?: boolean }
 
 /** An ordinal for EVERY column, 0 to n - 1, from the stored ones (the pref
  *  `weavero.people.columns`, wvPpColsParse). Zotero's VirtualizedTable sorts
@@ -666,7 +1059,9 @@ export interface WvPpColPref { width?: number; ordinal?: number; sortDirection?:
  *  kept (equal ordinals in the default order), and a column absent from it
  *  goes beside the column it belongs with (COL_BESIDE), else right after the
  *  nearest column before it in the default order: an order the user chose is
- *  never reshuffled by a column added since. */
+ *  never reshuffled by a column added since. An order stored before the total
+ *  led its two parts (no `led`) that is the default of then was nobody's
+ *  choice -- a width dragged stores every ordinal --: the default of now. */
 export function wvPpColsOrder(stored: Record<string, WvPpColPref> | null | undefined): Record<string, number> {
     const cols: WvPpTableCol[] = WV_PP_TABLE_COLS.slice();
     const ord = (k: string): number | null => { const s = stored && stored[k]; return s && typeof s.ordinal === "number" && isFinite(s.ordinal) ? s.ordinal : null; };
@@ -686,6 +1081,7 @@ export function wvPpColsOrder(stored: Record<string, WvPpColPref> | null | undef
         }
         order.splice(at, 0, k);
     }
+    if (!(stored && stored.papers && stored.papers.led) && order.join(" ") === COLS_BEFORE_LED) return Object.fromEntries(cols.map((k, i) => [k, i]));
     return Object.fromEntries(order.map((k, i) => [k, i]));
 }
 
@@ -693,15 +1089,15 @@ export function wvPpColsOrder(stored: Record<string, WvPpColPref> | null | undef
  *  the record's (`target`) when the advisor is in Researchers, else the link's
  *  `value` split into last and first names -- as the page's Links rows and the
  *  lineage tree write a link (wvPpNameTextAs). One order for both: a value kept
- *  as its source wrote it ("Siegfried Grossmann") sorted first names among the
- *  last names of the others ("Lohse, Detlef"). */
+ *  as its source wrote it ("Sievert Grosswind") sorted first names among the
+ *  last names of the others ("Lostrel, Dorvin"). */
 export function wvPpAdvisorName(target: { last: string; first: string } | null, value: string, order: WvPpNameOrder): string {
     const v = String(value || "").replace(/\s+/g, " ").trim();
     return (target ? wvPpNameAs(target, order) : wvPpNameTextAs(v, order)) || v;
 }
 
 /** The Advisor column's text: the advisors' names as shown, "; " between
- *  them (a name may hold a comma: "Lohse, Detlef"). */
+ *  them (a name may hold a comma: "Lostrel, Dorvin"). */
 export function wvPpAdvisorText(names: string[]): string {
     return (names || []).map((s) => String(s || "").replace(/\s+/g, " ").trim()).filter(Boolean).join("; ");
 }
@@ -717,16 +1113,19 @@ export function wvPpAdvisorSortKey(names: string[]): string | null {
     return null;
 }
 
-/** The table's order: the followed researchers first, then by `col` -- up or
- *  down, a researcher without the value last either way, ties by name.
+/** The table's order: by `col` -- up or down, a researcher without the value
+ *  last either way, ties by name. Following a researcher does not move it: the
+ *  column title alone orders the rows, as in Zotero's items list (MJT
+ *  2026-12-20 21:40, "The stars to follow should not affect the order driven
+ *  by the column headers"; the followed ones had come first since 2026-11-25).
  *  `countryName` gives a country code's name (sorted by name, not code);
  *  `advisors` each researcher's advisors as the table writes them (the
  *  Advisor column's sort; without it nobody has one); `disagree` each
  *  researcher's Disagreement text (wvPpConflictText), the same way. */
 export function wvPpTableSort(records: WvPpRecord[], infos: Map<string, WvPpInfo>, col: string, dir: "asc" | "desc",
     lib: Map<string, WvPpLibStat> | null, countryName?: (code: string) => string, advisors?: Map<string, string[]> | null,
-    disagree?: Map<string, string> | null): WvPpRecord[] {
-    const name = (r: WvPpRecord) => wvPpFold(r.last + " " + r.first);
+    disagree?: Map<string, string> | null, cmp: WvPpCompare = byCode): WvPpRecord[] {
+    const name = sortName;
     type K = string | number | null;
     const info = (r: WvPpRecord) => infos.get(r.id);
     const keyOf = (r: WvPpRecord): K => {
@@ -749,15 +1148,16 @@ export function wvPpTableSort(records: WvPpRecord[], infos: Map<string, WvPpInfo
     const keys = new Map<string, K>(records.map((r) => [r.id, keyOf(r)]));
     const sign = dir === "desc" ? -1 : 1;
     return records.slice().sort((a, b) => {
-        if (!!a.followed !== !!b.followed) return a.followed ? -1 : 1;
         const x = keys.get(a.id) as K, y = keys.get(b.id) as K;
         if (x == null || y == null) {
             if (x != null) return -1;
             if (y != null) return 1;
         }
-        else if (x !== y) return (x < y ? -1 : 1) * sign;
-        const n = name(a), m = name(b);
-        return n < m ? -1 : n > m ? 1 : 0;
+        else if (x !== y) {
+            const c = typeof x === "string" && typeof y === "string" ? cmp(x, y) : x < y ? -1 : 1;
+            if (c) return c * sign;
+        }
+        return cmp(name(a), name(b));
     });
 }
 
@@ -774,6 +1174,14 @@ export function wvPpCapped(total: number, cap: number): { shown: number; more: n
 
 /** The details pane's floor (px): a stored width under it is no width. */
 export const WV_PP_PANE_MIN = 200;
+
+/** Whether a tab `width` px wide has no room for its details pane beside the list. The limit is the width Zotero stops a
+ *  window with its own three panes at (zoteroPane.js updateLayoutConstraints: collections pane 200, none when collapsed;
+ *  item pane 320; side navigation 37; items list 370), 927 px. `was`: it had no room until now; the pane is then given
+ *  8 px more before it returns, so that a slow resize around the limit does not make it flicker. */
+export function wvPpPaneNarrow(width: number, sideShut: boolean, was: boolean): boolean {
+    return width < (sideShut ? 0 : 200) + 320 + 37 + 370 + (was ? 8 : 0);
+}
 
 /** The tab's panes as `weavero.people.pane` keeps them: the details pane's
  *  width (px, null: the default) and whether it is collapsed (`c`); whether
@@ -843,8 +1251,10 @@ export function wvPpRowHeight(textH: number, fontSize: unknown, density: unknown
     return Math.max(Math.round(26 * k) + 4, Math.round(text * k) + 14) + (density === "comfortable" ? 6 : 0);
 }
 
-/** Up to two initials for the avatar: the first name's and the last name's. */
+/** Up to two initials for the avatar: the first name's and the last name's; a name in Chinese characters, its family name. */
 export function wvPpInitials(last: string, first: string): string {
+    const han = wvHanInitials(last);
+    if (han) return han;
     const ch = (s: string) => { const m = /\p{L}/u.exec(String(s || "")); return m ? m[0].toUpperCase() : ""; };
     return (ch(first) + ch(last)) || "?";
 }
@@ -903,7 +1313,7 @@ export function wvPpFiltersParse(json: any): WvPpFilters {
 
 // ---- the library index ----------------------------------------------------------
 
-/** The creators of your libraries by folded last name, and the items each
+/** The creators of your libraries by folded last name (wvPpLastKey), and the items each
  *  creator is on: (item, authored, thesis, mine -- the item is in the user's
  *  own library, not a group's). Built from one read of the creators and one
  *  of the item creators (people.ts _wvPeopleLibIndexBuild). */
@@ -916,7 +1326,7 @@ export function wvPpLibIndexNew(): WvPpLibIndex { return { byLast: new Map(), it
 
 /** One creator into the index. */
 export function wvPpLibIndexCreator(ix: WvPpLibIndex, cid: number, last: string, first: string): void {
-    const k = wvPpFold(last);
+    const k = wvPpLastKey(last, first);
     if (!k) return;
     let a = ix.byLast.get(k);
     if (!a) { a = []; ix.byLast.set(k, a); }
@@ -947,7 +1357,7 @@ export function wvPpLibIndexBuild(creators: Array<{ id: number; last: string; fi
  *  name and every other form of it not rejected (people4), exactly or by
  *  initials (wvPpNameMatch: a NAME match, as the Publications section's "items
  *  of your libraries with an author of this name") -- but never a creator
- *  written exactly as a form the user rejected ("Thoraval, M." may be someone
+ *  written exactly as a form the user rejected ("Thoranel, M." may be someone
  *  else). */
 export function wvPpLibCreatorsOf(rec: { last: string; first: string; variants?: string[]; lines?: WvPpLine[] }, ix: WvPpLibIndex): number[] {
     const names: Array<{ last: string; first: string }> = [{ last: rec.last, first: rec.first }];
@@ -955,9 +1365,9 @@ export function wvPpLibCreatorsOf(rec: { last: string; first: string; variants?:
     const refused = new Set(wvPpRejectedForms(rec).map(wvPpFormKey));
     const cids = new Set<number>();
     for (const n of names) {
-        for (const c of ix.byLast.get(wvPpFold(n.last)) || []) {
+        for (const c of ix.byLast.get(wvPpLastKey(n.last, n.first)) || []) {
             if (cids.has(c.cid)) continue;
-            if (refused.size && refused.has(wvPpFold(c.last) + "|" + wvPpFold(c.first))) continue;
+            if (refused.size && refused.has(wvPpNameKey(c.last, c.first))) continue;
             if (wvPpNameMatch(c.last, c.first, n.last, n.first)) cids.add(c.cid);
         }
     }
@@ -972,7 +1382,7 @@ export function wvPpLibFormsOf(rec: { last: string; first: string; variants?: st
     const out: string[] = [];
     const seen = new Set<string>();
     // Only the last names the researcher goes by: never a scan of the index.
-    const lasts = new Set([wvPpFold(rec.last), ...wvPpNameForms(rec).map((f) => wvPpFold(wvPpSplitName(f).last))]);
+    const lasts = new Set([rec, ...wvPpNameForms(rec).map(wvPpSplitName)].map((n) => wvPpLastKey(n.last, n.first)));
     for (const lk of lasts) {
         for (const c of ix.byLast.get(lk) || []) {
             // A creator on no item (left in the table after its items went) writes nothing.

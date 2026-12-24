@@ -238,16 +238,16 @@ describe("Weavero — selector handle (issue #58): reader selector and library T
             assert.isFalse(shown(colorsRow()), "and folded");
         });
 
-        // Its master is EXTRAS, the section Settings greys the box under
-        // (prefs.4, MJT 2026-10-17; Sort and Filters until then).
-        it("the Extras master off leaves Zotero's selector as Zotero draws it", async function () {
+        // Its own switch since the G5 Settings (MJT 2026-12-09): the Extras section until then
+        // (prefs.4, MJT 2026-10-17; Sort and Filters before).
+        it("its switch off leaves Zotero's selector as Zotero draws it", async function () {
             try {
-                Zotero.Prefs.set("weavero.enableVisualExtras", false);
+                Zotero.Prefs.set("weavero.annSelectorHandle", false);
                 await waitFor(() => !handle() && !sc().classList.contains("wv-al-nonative"), 10000, "handle and class gone");
                 assert.isTrue(shown(colorsRow()), "Zotero's selector, open");
             }
-            finally { Zotero.Prefs.set("weavero.enableVisualExtras", true); }
-            await waitFor(() => handle() && sc().classList.contains("wv-al-nonative"), 10000, "handle back, collapsed (the pref is still on)");
+            finally { Zotero.Prefs.set("weavero.annSelectorHandle", true); }
+            await waitFor(() => handle() && sc().classList.contains("wv-al-nonative"), 10000, "handle back, collapsed (the fold is kept)");
         });
     });
 
@@ -442,16 +442,18 @@ describe("Weavero — selector handle (issue #58): reader selector and library T
             await waitFor(() => !ct.hasAttribute("collapsed") && ZP.tagSelectorShown(), 5000, "and expands");
         });
 
-        it("its setting, and the Extras master", async function () {
+        it("its setting; the old Extras switch is not read (G5)", async function () {
             Zotero.Prefs.set("weavero.tagSelectorHandle", false);
             await waitFor(() => !sp.hasAttribute("wv-handle"), 3000, "off: the splitter is Zotero's again");
             assert.isNull(pill(), "no pill");
             Zotero.Prefs.set("weavero.tagSelectorHandle", true);
             await waitFor(() => sp.getAttribute("wv-handle") === "true" && pill(), 3000, "on: back");
-            Zotero.Prefs.set("weavero.enableVisualExtras", false);
-            await waitFor(() => !sp.hasAttribute("wv-handle"), 3000, "Extras off: gone");
-            Zotero.Prefs.set("weavero.enableVisualExtras", true);
-            await waitFor(() => sp.getAttribute("wv-handle") === "true", 3000, "Extras on: back");
+            try {
+                Zotero.Prefs.set("weavero.enableVisualExtras", false);
+                await wvT.sleep(300); // fixed-wait: the pref observer's pass, had it reacted
+                assert.strictEqual(sp.getAttribute("wv-handle"), "true", "the old Extras switch leaves the handle");
+            }
+            finally { Zotero.Prefs.clear("weavero.enableVisualExtras"); }
         });
 
         it("re-applying never doubles the wiring", function () {

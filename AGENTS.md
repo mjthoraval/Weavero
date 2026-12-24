@@ -1,6 +1,6 @@
 # Weavero — guidance for AI coding agents
 
-Weavero is a Zotero 9+ plugin (tested on 10 and 11): clickable links in annotation comments and notes, a filter pane, bookmarks, related-item plumbing, a tabs overhaul, and items-tree columns. TypeScript, built with [zotero-plugin-scaffold](https://github.com/zotero-plugin-dev/zotero-plugin-scaffold).
+Weavero is a Zotero 10+ plugin (10 and 11): clickable links in annotation comments and notes, a filter pane, bookmarks, related-item plumbing, a tabs overhaul, and items-tree columns. TypeScript, built with [zotero-plugin-scaffold](https://github.com/zotero-plugin-dev/zotero-plugin-scaffold).
 
 This file is the one instruction file for every coding agent; [CLAUDE.md](CLAUDE.md) imports it and adds only what is specific to Claude Code.
 
@@ -56,5 +56,6 @@ Never assert how Zotero or Firefox behaves from memory. Grep a local clone of [z
 - Popup contracts are locked by `test/popups.spec.js`; `test/compat.spec.js` locks the `winOf(node)`-not-`ownerGlobal` rule.
 - Sessions UI: expand via the twisty only — clicking the row switches sessions (destructive).
 - The publication filter is case-sensitive by design.
+- Weavero keeps grade A on the [Zotero Plugins Atlas](https://zoteroplugins.org/p/weavero) (it lost it once to one native call, test/native-calls.spec.js): no change may add an Atlas finding above low -- remote code (eval of a fetch/`.text()`/`.json()` value, a script from the web), native code (js-ctypes), launching programs, a server of its own or Zotero.Server endpoints, security prefs, a Zotero setting changed without its give-back (proxy, sync, httpServer, findPDFs, app.update, link prompts), add-on installs beyond its one hashed self-update, changing other add-ons, network observers, SQL writes, hidden (bidi, zero-width) characters, obfuscation, or a host the Atlas does not know or counts as a developer server, cloud function or telemetry. `npm run check:atlas` checks the built add-on (postbuild and CI); the checks and their sources: the header of scripts/check-atlas.mjs and scripts/check-atlas-lib.mjs, reviewed facts in scripts/atlas-known.json. A feature that needs one goes to the maintainer before any code, as a decision.
 
 Everything Weavero adds to shared surfaces is prefixed (`_wv*`, `wv-`, `weavero.`). Details: "Naming is namespacing" in [.claude/rules/src-ts-core.md](.claude/rules/src-ts-core.md); more conventions in the other TypeScript rule files beside it, split by topic ([src-ts-dom.md](.claude/rules/src-ts-dom.md), [src-ts-windows.md](.claude/rules/src-ts-windows.md), [src-ts-ui.md](.claude/rules/src-ts-ui.md); index: [src-ts.md](.claude/rules/src-ts.md)).

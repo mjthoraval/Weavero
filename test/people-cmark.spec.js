@@ -33,17 +33,17 @@ describe("Weavero — Researchers' authors marked in the Info section", function
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         wv._wvPeopleDB = null;
         await wv._wvPeopleLoad();
-        made.push(await wv._wvPeopleCreate("Thoroddsen", "Sigurdur T."));
-        made.push(await wv._wvPeopleCreate("Lohse", "Detlef"));
+        made.push(await wv._wvPeopleCreate("Thorvelsen", "Sigmar T."));
+        made.push(await wv._wvPeopleCreate("Lostrel", "Dorvin"));
         X = await wvT.createItem("journalArticle", { title: "WV-TEST Researchers marks: an impacting drop" });
         X.setCreators([
             { firstName: "E. Q.", lastName: "Li", creatorType: "author" },
-            { firstName: "Sigurdur T.", lastName: "Thoroddsen", creatorType: "author" },
-            { firstName: "D.", lastName: "Lohse", creatorType: "author" },
+            { firstName: "Sigmar T.", lastName: "Thorvelsen", creatorType: "author" },
+            { firstName: "D.", lastName: "Lostrel", creatorType: "author" },
         ]);
         await X.saveTx();
         origOpen = wv._wvPeopleTabOpen;
-        wv._wvPeopleTabOpen = function (w, opts) { opened.push(opts && opts.personID); };
+        wv._wvPeopleTabOpen = function (_w, opts) { opened.push(opts && opts.personID); };
         await win.ZoteroPane.selectItem(X.id);
         assert.ok(await wvT.waitFor(() => rows().length === 3 && rows().filter(markOf).length === 2, 10000, 50), "the Info section with its three authors, two marked");
     });
@@ -61,12 +61,12 @@ describe("Weavero — Researchers' authors marked in the Info section", function
     it("an exact name gets the icon, an initials-only one a lighter icon, an author without a profile none", () => {
         const [li, th, lo] = rows();
         assert.isNull(markOf(li), "Li: no profile, no icon");
-        assert.equal(markOf(th).getAttribute("data-wv-match"), "exact", "Thoroddsen: the same name");
+        assert.equal(markOf(th).getAttribute("data-wv-match"), "exact", "Thorvelsen: the same name");
         assert.equal(markOf(th).getAttribute("data-wv-person"), made[0].id, "his record");
-        assert.equal(markOf(lo).getAttribute("data-wv-match"), "initials", "Lohse, D.: initials only");
+        assert.equal(markOf(lo).getAttribute("data-wv-match"), "initials", "Lostrel, D.: initials only");
         assert.isBelow(parseFloat(win.getComputedStyle(markOf(lo)).opacity), 1, "lighter");
         assert.equal(win.getComputedStyle(markOf(th)).opacity, "1", "the exact one in full");
-        assert.match(String(markOf(th).getAttribute("title")), /Thoroddsen/, "its tooltip names the person");
+        assert.match(String(markOf(th).getAttribute("title")), /Thorvelsen/, "its tooltip names the person");
     });
 
     it("the icon sits in the label cell right before the creator type, clear of the drag handle, blue", () => {
@@ -118,7 +118,7 @@ describe("Weavero — Researchers' authors marked in the Info section", function
         for (const type of ["mousedown", "mouseup", "click"]) {
             m.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, view: win, button: 0, clientX: r.left + 8, clientY: r.top + 8 }));
         }
-        assert.deepEqual(opened, [made[0].id], "Thoroddsen's page");
+        assert.deepEqual(opened, [made[0].id], "Thorvelsen's page");
         assert.isFalse(!!(doc.activeElement && th.contains(doc.activeElement)), "no name field took the focus");
     });
 
@@ -126,7 +126,7 @@ describe("Weavero — Researchers' authors marked in the Info section", function
         X.setCreator(2, { firstName: "D.", lastName: "Smith", creatorType: "author" });
         await X.saveTx();
         assert.ok(await wvT.waitFor(() => (rows().length === 3 && !markOf(rows()[2])) || null, 5000, 50), "Smith: no icon");
-        assert.ok(markOf(rows()[1]), "Thoroddsen keeps his");
+        assert.ok(markOf(rows()[1]), "Thorvelsen keeps his");
         Zotero.Prefs.set("weavero.enablePeople", false);
         try {
             assert.ok(await wvT.waitFor(() => !rows().some(markOf) || null, 5000, 50), "no icon with Researchers off");

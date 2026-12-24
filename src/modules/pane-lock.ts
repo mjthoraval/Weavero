@@ -261,6 +261,9 @@ const PL_CSS = [
     // each locked one has its divider above it.
     ".zotero-view-item > ." + WV_PL_LOCKED + " > collapsible-section { flex: 1 1 auto; min-height: 0; border-bottom: none; }",
     ".zotero-view-item > ." + WV_PL_LOCKED + " > collapsible-section[open]:not([empty]) > :not(.head) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }",
+    // Its header is outside that scroller: a group's heading (pane.ts) sticks at the scroller's own top, not a header lower,
+    // over its first row.
+    ".zotero-view-item > ." + WV_PL_LOCKED + " > collapsible-section > :not(.head) { --wv-head-h: 0px; }",
     ".zotero-view-item." + PL_DRAGGING + ", .zotero-view-item." + PL_DRAGGING + " * { cursor: ns-resize !important; }",
     // A locked section's padlock, among Zotero's header buttons
     // (collapsibleSection.js: `.head` holds the title, the extra buttons and

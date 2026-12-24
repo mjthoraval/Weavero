@@ -59,7 +59,7 @@ describe("Weavero — the reader-bookmark store never flip-flops on state that i
             global: [],
         };
         const orig = Zotero.Items.getByLibraryAndKey;
-        Zotero.Items.getByLibraryAndKey = function (lib, k) {
+        Zotero.Items.getByLibraryAndKey = function (_lib, k) {
             if (/^WVFLIP/.test(String(k))) {
                 const Z = /** @type {any} */ (Zotero);
                 const E = Z.Exception && Z.Exception.UnloadedDataException;

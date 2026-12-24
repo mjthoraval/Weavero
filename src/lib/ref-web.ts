@@ -280,23 +280,89 @@ function workFirst(w: any): string {
     } catch (e) { return ""; }
 }
 
+/** Short words a title check skips: they say nothing of which paper it is. */
+const TITLE_SKIP = new Set(["the", "and", "for", "with", "from", "into", "onto", "its", "are", "was", "were", "has", "have",
+    "der", "die", "das", "und", "les", "des", "une", "par", "sur", "dans", "del", "los", "las", "con", "per"]);
+
+/** A title's words that name the paper: three letters or more, lower case, accents off, the
+ *  skipped words out. */
+function titleWords(s: string): string[] {
+    const flat = String(s || "").normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+    return (flat.match(/[\p{L}\p{N}]{3,}/gu) || []).filter((w) => !TITLE_SKIP.has(w));
+}
+
+/** Whether a Crossref work's `title` is the entry's `entryTitle` (Add's check, cut 4): seven in
+ *  ten of the entry title's words in the work's title. True when the entry shows no title with
+ *  two such words -- nothing to check against. */
+export function wvRefWebTitleAgrees(entryTitle: string, title: string): boolean {
+    const want = titleWords(entryTitle);
+    if (want.length < 2) return true;
+    const have = new Set(titleWords(title));
+    if (!have.size) return false;
+    const hit = want.filter((w) => have.has(w)).length;
+    return hit / want.length >= 0.7;
+}
+
+/** Whether `entry`, which shows no title, writes the place a Crossref work was printed at: its first page or article
+ *  number (a short one with the volume too), else, for a work with none, its volume and journal. An author's other paper of
+ *  the year passed every other check, and Add saved it (safe141, 2026-12-23). */
+export function wvRefWebPlaceAgrees(entry: string, w: { page?: unknown; volume?: unknown; "article-number"?: unknown; "container-title"?: unknown }): boolean {
+    const text = wvRefWebBare(entry).toLowerCase();
+    const nums = new Set([...(text.match(/\d+/g) || []), ...(text.match(/\p{L}+\d+/gu) || [])]);
+    const num = (x: unknown) => (typeof x === "string" || typeof x === "number" ? /\p{L}*\d+/u.exec(String(x).toLowerCase()) : null)?.[0] || "";
+    const pages = [num(w["article-number"]), num(w.page)].filter((x) => x), vol = num(w.volume);
+    if (pages.length) return pages.some((p) => nums.has(p) && (p.length > 2 || !vol || nums.has(vol)));
+    if (!vol || !nums.has(vol)) return false;
+    const toks = text.match(/\p{L}{2,}/gu) || [];
+    const names = Array.isArray(w["container-title"]) ? (w["container-title"] as unknown[]) : [];
+    return names.some((n) => {
+        const ws = titleWords(typeof n === "string" ? n : "");
+        return ws.length > 0 && ws.filter((x) => toks.some((t) => x.startsWith(t))).length * 2 >= ws.length;
+    });
+}
+
+/** Whether a Crossref work's whole `title` stands in `entry` as a title of its own: letters and digits alone compared, a
+ *  mark before it and after it, and no part or subtitle following. For an entry whose title wvRefWebTitle does not read
+ *  ("A. Author, B. Author. The title. In Proc. X, 2012."); three words and fifteen letters at least. */
+export function wvRefWebTitleStands(entry: string, title: string): boolean {
+    const flat = (s: string) => s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+    const t = flat(String(title || "").replace(/<[^<>]*>/g, "")), chars = t.match(/[\p{L}\p{N}]/gu) || [];
+    if (words(t) < 3 || chars.length < 15) return false;
+    const m = new RegExp("(?:^|[^\\p{L}\\p{N}\\s]\\s*)" + chars.join("[^\\p{L}\\p{N}]*") + "\\s*(?:$|[.,;?!)\\]\"”](.*))", "su").exec(flat(wvRefWebBare(entry)));
+    return !!m && !/^[\s.,;]*(?:(?:part|pt)\b|[ivx]+\s*[.:,])/.test(m[1] || "");
+}
+
 /** Crossref's confident answer for `entry` in `json` (the /works response):
  *  the first of its rows that passes the three checks (the head of this
- *  file), or null; `why` says why each row was refused. */
-export function wvRefWebPick(json: any, entry: any): { doi: string; score: number; why: string[] } | null {
+ *  file), or null; `why` says why each row was refused.
+ *  `opts.title`: a fourth check, for an Add that saves the paper (refmulti140 cut 4): when the
+ *  entry shows its title (wvRefWebTitle), the work's title must agree (wvRefWebTitleAgrees); when it
+ *  shows none, the work's own title must stand in it (wvRefWebTitleStands), or where the work was
+ *  printed agree (wvRefWebPlaceAgrees).
+ *  `opts.not`: DOIs never taken (the citing paper's own). */
+export function wvRefWebPick(json: any, entry: any, opts?: { title?: boolean; not?: readonly string[] | null }): { doi: string; score: number; why: string[] } | null {
     const why: string[] = [];
     let items: any[] = [];
     try { items = Array.from(json.message.items || []).slice(0, 2) as any[]; } catch (e) { items = []; }
     const years = wvRefYears(entry).map(Number);
+    const entryTitle = opts && opts.title ? wvRefWebTitle(entry) : "";
+    const not = new Set(((opts && opts.not) || []).map((d) => wvRefCleanDOI(d)).filter((d) => d));
     for (const w of items) {
         const doi = wvRefCleanDOI(w && w.DOI);
         const score = Number(w && w.score);
         if (!doi) { why.push("no DOI"); continue; }
+        if (not.has(doi)) { why.push(doi + ": the citing paper's own"); continue; }
         if (!(score >= WV_REF_WEB_MIN_SCORE)) { why.push(doi + ": score " + score); continue; }
         const first = workFirst(w);
         if (!first || !wvRefFirstAuthorIs(entry, first)) { why.push(doi + ": first author " + (first || "none")); continue; }
         const wy = workYears(w);
         if (!wy.some((y) => years.indexOf(y) >= 0)) { why.push(doi + ": year " + wy.join("/")); continue; }
+        const text1 = (x: unknown) => (x && typeof x === "object" ? String((x as ArrayLike<string>)[0] || "") : "");
+        const t = text1(w.title);
+        if (entryTitle) {
+            if (!wvRefWebTitleAgrees(entryTitle, t)) { why.push(doi + ": title"); continue; }
+        }
+        else if (opts && opts.title && !(t !== text1(w["container-title"]) && wvRefWebTitleStands(String(entry || ""), t)) && !wvRefWebPlaceAgrees(String(entry || ""), w)) { why.push(doi + ": no title, another page or volume"); continue; }
         return { doi, score, why };
     }
     return null;

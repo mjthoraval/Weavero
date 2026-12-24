@@ -26,6 +26,28 @@ export interface WvPrefObserver {
     run(p: any, data: string): void;
 }
 
+/** The ten feature switches of the G5 Settings (prefs-table.ts) took over from
+ *  an old section switch, whose entries below re-apply their features (each
+ *  applier reads the new switch). A change of one runs its own entries, then the
+ *  entries of the section keys named here, as if that section had changed.
+ *  None of Extras' six (expandScroll, hiddenCollections, readerCtrlF, outlineOptions,
+ *  titleLines, itemsTreeColumns): each is a key of its own feature's entries only.
+ *  Aliased to Extras, every flip ran all of Extras' entries -- a collections-tree
+ *  reload of every window (_wvHidRefreshAll) and an items-tree column re-register --
+ *  so the Reading or Library group box, which writes its switches one by one, started
+ *  six overlapping reloads (pre-merge review of g5cf-m, 2026-12-11; a reload in flight
+ *  loses a fold's row, below). expandScroll and readerCtrlF are read at use time.
+ *  Not bookmarksLayouts either: no entry below applies a layout; its own watches
+ *  (bookmarks-pane.ts _wvBmpWatch, coll-funnel.ts _wvCfWatch) re-wire every window.
+ *  Aliased to Extras, a flip re-registered the columns and reloaded every collections
+ *  tree for nothing, and a fold's reload in flight lost its row
+ *  (group-libraries-fold.spec.js, setg5m, 9 Dec). Guard: test/prefs-observer.spec.js. */
+export const WV_PREF_ALIASES: Record<string, string[]> = {
+    "extensions.zotero.weavero.commentLinks": ["extensions.zotero.weavero.enableLinksAndRelations"],
+    "extensions.zotero.weavero.windowIdentity": ["extensions.zotero.weavero.enableTabsAndWindows"],
+    "extensions.zotero.weavero.tabsMenu": ["extensions.zotero.weavero.enableTabsAndWindows", "extensions.zotero.weavero.enableFilters"],
+};
+
 export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
     {
         keys: null,
@@ -56,9 +78,10 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
         },
     },
     {
-        keys: ["extensions.zotero.weavero.titleLinesMode", "extensions.zotero.weavero.titleLinesCount", "extensions.zotero.weavero.enableVisualExtras"],
+        keys: ["extensions.zotero.weavero.titleLines", "extensions.zotero.weavero.titleLinesMode", "extensions.zotero.weavero.titleLinesCount", "extensions.zotero.weavero.enableVisualExtras"],
         run(p: any, data: string) {
-            if (data === "extensions.zotero.weavero.titleLinesMode"
+            if (data === "extensions.zotero.weavero.titleLines"
+                || data === "extensions.zotero.weavero.titleLinesMode"
                 || data === "extensions.zotero.weavero.titleLinesCount"
                 || data === "extensions.zotero.weavero.enableVisualExtras") {
                 try {
@@ -81,8 +104,13 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
         },
     },
     {
-        keys: ["extensions.zotero.weavero.collectionsStickyParents", "extensions.zotero.weavero.collectionsStickyMax", "extensions.zotero.weavero.collectionsPathTooltip", "extensions.zotero.weavero.collectionsIndentGuides", "extensions.zotero.weavero.enableVisualExtras"],
+        keys: ["extensions.zotero.weavero.collectionsStickyParents", "extensions.zotero.weavero.collectionsStickyMax", "extensions.zotero.weavero.collectionsPathTooltip", "extensions.zotero.weavero.collectionsIndentGuides", "extensions.zotero.weavero.hiddenCollections", "extensions.zotero.weavero.enableVisualExtras"],
         run(p: any, data: string) {
+            // Hidden collections' own switch: the trees' rows, nothing of the tree aids.
+            if (data === "extensions.zotero.weavero.hiddenCollections") {
+                try { p._wvHidRefreshAll(); } catch (e) {}
+                return;
+            }
             if (data === "extensions.zotero.weavero.collectionsStickyParents"
                 || data === "extensions.zotero.weavero.collectionsStickyMax"
                 || data === "extensions.zotero.weavero.collectionsPathTooltip"
@@ -148,8 +176,11 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                 // down when disabled, rewires when re-enabled).
                 try {
                     for (const r of (Zotero.Reader._readers || [])) {
-                        const d = r._iframeWindow && r._iframeWindow.document;
-                        if (d) p._wvAnnSortEnsure(r, d);
+                        // Each in its own try: a dead reader left in the list throws (reader.ts _wvReaderPaneSync).
+                        try {
+                            const d = r._iframeWindow && r._iframeWindow.document;
+                            if (d) p._wvAnnSortEnsure(r, d);
+                        } catch (e) {}
                     }
                 } catch (e) {}
             }
@@ -333,7 +364,7 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
         },
     },
     {
-        keys: ["extensions.zotero.weavero.windowIcons", "extensions.zotero.weavero.separateTaskbarButtons", "extensions.zotero.weavero.enableTabsAndWindows"],
+        keys: ["extensions.zotero.weavero.windowIcons", "extensions.zotero.weavero.separateTaskbarButtons", "extensions.zotero.weavero.windowIdentity"],
         run(p: any, data: string) {
             // Window identity -- per-window icons, taskbar overlay
             // badges, taskbar identities and title glyphs. `windowIcons`
@@ -344,9 +375,9 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
             // the forceOff / clear flag covers the master going off.
             if (data === "extensions.zotero.weavero.windowIcons"
                     || data === "extensions.zotero.weavero.separateTaskbarButtons"
-                    || data === "extensions.zotero.weavero.enableTabsAndWindows") {
+                    || data === "extensions.zotero.weavero.windowIdentity") {
                 try {
-                    const off = !p._getTabsAndWindowsMaster();
+                    const off = !p._wvPref("windowIdentity");
                     try { p._wvRefreshWindowIcons(off); } catch (e) {}
                     try { p._wvRefreshTaskbarOverlays(off); } catch (e) {}
                     try { p._wvRefreshWindowTaskbarIdentities(); } catch (e) {}
@@ -374,7 +405,7 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
     },
     {
         // Extras too: the auto count is an Extras option (prefs.4).
-        keys: ["extensions.zotero.weavero.enableTagsCountAuto", "extensions.zotero.weavero.enableVisualExtras"],
+        keys: ["extensions.zotero.weavero.enableTagsCountAuto", "extensions.zotero.weavero.itemsTreeColumns", "extensions.zotero.weavero.enableVisualExtras"],
         run(p: any, data: string) {
             // Tags column auto-count toggle — (1) resize the
             // column to fit one or two numbers, (2) re-render
@@ -382,6 +413,7 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
             // up the new pref. Without (2) the change only
             // shows after scrolling or selection moves.
             if (data === "extensions.zotero.weavero.enableTagsCountAuto"
+                || data === "extensions.zotero.weavero.itemsTreeColumns"
                 || data === "extensions.zotero.weavero.enableVisualExtras") {
                 try {
                     // Adjust the live column width. Plugin column
@@ -582,9 +614,10 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
         },
     },
     {
-        keys: ["extensions.zotero.weavero.enableVisualExtras"],
+        keys: ["extensions.zotero.weavero.itemsTreeColumns", "extensions.zotero.weavero.enableVisualExtras"],
         run(p: any, data: string) {
-            if (data === "extensions.zotero.weavero.enableVisualExtras") {
+            if (data === "extensions.zotero.weavero.itemsTreeColumns"
+                || data === "extensions.zotero.weavero.enableVisualExtras") {
                 try {
                     // One refresh of each items list, not one per column (lib/plugin-api-batch.ts).
                     wvPluginApiBatch(() => { p._unregisterItemTreeColumns(); p._registerItemTreeColumns(); });
@@ -735,13 +768,8 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                     else p._teardownPluginsSearch();
                 } catch (e) {}
             }
-            // Settings search-box alignment -- the master alone, live on open windows.
-            if (data === "extensions.zotero.weavero.enableVisualExtras") {
-                try {
-                    const on = p._getEnableVisualExtras();
-                    p._wvPrefsWindows((w: any) => { if (on) p._wvPrefsAlignSearch(w); else p._wvPrefsUnalignSearch(w); });
-                } catch (e) {}
-            }
+            // The Settings search-box alignment had this section switch alone: always on
+            // since the G5 Settings (index.ts _setupPrefsWindowWatcher; setg5k, 9 Dec).
         },
     },
     {
@@ -905,6 +933,10 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                 // button, library sort patch, wider-panel class).
                 // Setup then re-adds whatever is still enabled.
                 // Every main window (2026-11-26; guard prefs-per-window.spec.js).
+                // The funnel gone, its choices go too: they went on narrowing the
+                // list with no button left to clear them (review 2026-12-18; guard
+                // tabs-bar-filter-follows.spec.js).
+                if (data === "extensions.zotero.weavero.enableTabsFileTypeFilter" && !p._getEnableTabsFileTypeFilter()) p._wvTabsFunnelClear();
                 for (const w of wvMainWins()) {
                     try {
                         p._teardownTabsMenuLibrarySort(w);
@@ -919,10 +951,11 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
     {
         // The item pane's detailed count (filter.ts _wvWireItemCountBreakdown) is
         // drawn only when Zotero renders the message or the batch-edit prompt: its
-        // option, or the Sort and Filters master, draws them again in every main
-        // window. No observer until 1.2.1-countcard.1: unticked, the card stayed
-        // until the next redraw (MJT 2026-11-19; guard item-count-card.spec.js).
-        keys: ["extensions.zotero.weavero.itemCountBreakdown", "extensions.zotero.weavero.enableFilters"],
+        // option draws them again in every main window (the Sort and Filters
+        // section switch too until the G5 Settings, 2026-12-09). No observer until
+        // 1.2.1-countcard.1: unticked, the card stayed until the next redraw
+        // (MJT 2026-11-19; guard item-count-card.spec.js).
+        keys: ["extensions.zotero.weavero.itemCountBreakdown"],
         run(p: any) {
             for (const w of wvMainWins()) {
                 try { p._wvCountMessageRedraw(w); } catch (e) {}
@@ -1051,8 +1084,8 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
     // size, and the toolbar undo arrows, follow Extras in every open reader
     // at once (each has its own watch for its own pref).
     {
-        keys: ["extensions.zotero.weavero.enableVisualExtras"],
-        run(p: any, data: string) {
+        keys: ["extensions.zotero.weavero.outlineOptions", "extensions.zotero.weavero.enableVisualExtras"],
+        run(p: any, _data: string) {
             for (const r of (Zotero.Reader && Zotero.Reader._readers) || []) {
                 try {
                     const idoc = r._iframeWindow && r._iframeWindow.document;
@@ -1071,7 +1104,7 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
     // skip-confirm option is greyed with it (prefs.4, MJT 2026-10-17).
     {
         keys: ["extensions.zotero.weavero.enableLinksAndRelations"],
-        run(p: any, data: string) {
+        run(p: any, _data: string) {
             try { p._applyAppLinkConfirmPref(); }
             catch (e) { Zotero.debug("[Weavero] confirm sync err: " + e); }
         },

@@ -16,7 +16,8 @@
 // Compares with scripts/any-baseline.json ({ total, files: { "src/...": n }, raises? }) and
 //   - FAILS (exit 1) when the total or any file's count went UP (a file absent from the baseline
 //     counts from 0), naming each file that went up;
-//   - prints a note, and passes, when it went DOWN: lower the baseline with --update and commit it.
+//   - prints a note, and passes, when it went DOWN: lower the baseline with --update and commit it. With
+//     --strict (npm run check:release) that fails: a stale baseline leaves room for a new `any`.
 // --update refuses to RAISE the total (code moved between files may raise one file while the total
 // stays or falls; that is fine). prebuild runs the check after the typecheck.
 //
@@ -154,6 +155,10 @@ function main() {
         console.log(`check:any: explicit \`any\` went DOWN (total ${base.total} -> ${now.total}):`);
         for (const l of down) console.log(l);
         console.log("Lower the baseline: node scripts/check-any.mjs --update (and commit scripts/any-baseline.json).");
+        if (argv.includes("--strict")) {
+            console.error("check:any: the baseline is stale (--strict): run --update and commit it.");
+            process.exit(1);
+        }
     } else {
         console.log(`check:any: ${now.total} explicit any, at the baseline (${ms} ms).`);
     }

@@ -34,13 +34,13 @@ describe("Weavero — Researchers: evidence on the user's own values", function 
         await wv._wvPeopleLoad();
         wv._launchURL = (u) => { launched.push(String(u)); };
         item = await wvT.createItem("thesis", { title: "WV-TEST evidence: a thesis that thanks its advisor" });
-        rec = await wv._wvPeopleCreate("Thoraval", "Marie-Jean");
-        rec.lines.push({ fact: "institution", value: "LadHyX", source: "me", status: "chosen" },
+        rec = await wv._wvPeopleCreate("Thoranel", "Mette-Jane");
+        rec.lines.push({ fact: "institution", value: "MarFlo", source: "me", status: "chosen" },
             { fact: "position", value: "Assistant Professor", source: "openalex", status: "suggested" });
         await wv._wvPeopleSave([rec]);
         // The sources and the values' buttons are the edit mode's (MJT 2026-11-26).
         wv._wvPeopleTabOpen(win, { personID: rec.id, edit: true });
-        assert.isOk(await wvT.waitFor(() => row("institution", "LadHyX"), 8000), "the institution row");
+        assert.isOk(await wvT.waitFor(() => row("institution", "MarFlo"), 8000), "the institution row");
     });
 
     after(async function () {
@@ -63,12 +63,12 @@ describe("Weavero — Researchers: evidence on the user's own values", function 
     });
 
     it("Evidence... on the user's own value only", function () {
-        assert.isOk(row("institution", "LadHyX").querySelector("[data-wv-pp-do='evidence']"), "on the value the user typed");
+        assert.isOk(row("institution", "MarFlo").querySelector("[data-wv-pp-do='evidence']"), "on the value the user typed");
         assert.isNull(row("position", "Assistant Professor").querySelector("[data-wv-pp-do='evidence']"), "not on a source's");
     });
 
     it("a link that is not one is refused; a good one is kept with the item's title and the quote", async function () {
-        row("institution", "LadHyX").querySelector("[data-wv-pp-do='evidence']").click();
+        row("institution", "MarFlo").querySelector("[data-wv-pp-do='evidence']").click();
         await settle();
         assert.isOk(q("[data-wv-pp-evidence='institution']"), "the form");
         type("link", "not a link");
@@ -77,10 +77,10 @@ describe("Weavero — Researchers: evidence on the user's own values", function 
         assert.isOk(q(".wv-pp-everr"), "refused");
         assert.isUndefined(evOf());
         type("link", "zotero://open/library/items/" + item.key + "?page=7");
-        type("quote", "I thank my advisor, Sigurdur Thoroddsen.");
+        type("quote", "I thank my advisor, Sigmar Thorvelsen.");
         q("[data-wv-pp-evact='save']").click();
         assert.isOk(await wvT.waitFor(() => (evOf() ? true : null), 4000, 30), "kept");
-        assert.deepEqual(evOf(), { group: null, key: item.key, page: "7", quote: "I thank my advisor, Sigurdur Thoroddsen.", title: "WV-TEST evidence: a thesis that thanks its advisor" });
+        assert.deepEqual(evOf(), { group: null, key: item.key, page: "7", quote: "I thank my advisor, Sigmar Thorvelsen.", title: "WV-TEST evidence: a thesis that thanks its advisor" });
         // The write lands a moment after the memory: read the file until it has it.
         const storedEv = async () => {
             try {
@@ -96,13 +96,13 @@ describe("Weavero — Researchers: evidence on the user's own values", function 
     });
 
     it("the user's chip opens the item at its page; its tooltip says where and the quote", async function () {
-        assert.isOk(await wvT.waitFor(() => row("institution", "LadHyX"), 4000, 30));
-        const chip = row("institution", "LadHyX").querySelector(".wv-pp-src[data-source='me']");
+        assert.isOk(await wvT.waitFor(() => row("institution", "MarFlo"), 4000, 30));
+        const chip = row("institution", "MarFlo").querySelector(".wv-pp-src[data-source='me']");
         assert.strictEqual(chip.getAttribute("data-wv-pp-ev"), "zotero://open/library/items/" + item.key + "?page=7");
         const tip = chip.getAttribute("title");
         assert.include(tip, "WV-TEST evidence");
         assert.include(tip, "7");
-        assert.include(tip, "“I thank my advisor, Sigurdur Thoroddsen.”");
+        assert.include(tip, "“I thank my advisor, Sigmar Thorvelsen.”");
         launched.length = 0;
         chip.click();
         assert.deepEqual(launched, ["zotero://open/library/items/" + item.key + "?page=7"]);
@@ -113,8 +113,8 @@ describe("Weavero — Researchers: evidence on the user's own values", function 
         reader = await wvT.openReaderTab(pdf.id);
         assert.isOk(reader, "a reader");
         wv._wvPeopleTabOpen(win, { personID: rec.id, edit: true });
-        assert.isOk(await wvT.waitFor(() => row("institution", "LadHyX"), 8000, 50));
-        row("institution", "LadHyX").querySelector("[data-wv-pp-do='evidence']").click();
+        assert.isOk(await wvT.waitFor(() => row("institution", "MarFlo"), 8000, 50));
+        row("institution", "MarFlo").querySelector("[data-wv-pp-do='evidence']").click();
         await settle();
         const offer = await wvT.waitFor(() => q("[data-wv-pp-evtabs] [data-wv-pp-evlink*='" + pdf.key + "']"), 4000, 30);
         assert.isOk(offer, "the open PDF offered");
@@ -125,10 +125,10 @@ describe("Weavero — Researchers: evidence on the user's own values", function 
     });
 
     it("Remove the evidence takes it off", async function () {
-        row("institution", "LadHyX").querySelector("[data-wv-pp-do='evidence']").click();
+        row("institution", "MarFlo").querySelector("[data-wv-pp-do='evidence']").click();
         await settle();
         q("[data-wv-pp-evact='remove']").click();
         assert.isOk(await wvT.waitFor(() => (!evOf() ? true : null), 4000, 30), "gone");
-        assert.isNull(row("institution", "LadHyX").querySelector(".wv-pp-src[data-wv-pp-ev]"));
+        assert.isNull(row("institution", "MarFlo").querySelector(".wv-pp-src[data-wv-pp-ev]"));
     });
 });

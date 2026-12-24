@@ -1,16 +1,19 @@
 /* global describe, it, before, after, afterEach, assert, Zotero */
 
-// Two ways a bookmark lost something without a word (review of 2026-12-23,
-// r3-bookmarks 2 and 3):
+// Three ways a bookmark lost something without a word (review of 2026-12-23,
+// r3-bookmarks 2, 3 and 4):
 //  - a FOLDER of document bookmarks moved to the library: only the folder got
 //    the source reference, so its pages, pins and selections no longer knew
 //    their document and opened nothing;
 //  - a library folder moved to a document was filed under This Document
 //    whatever it held, and the section repair of the next start took every
-//    item, collection and link out of it.
+//    item, collection and link out of it;
+//  - the bookmark editor compared its comment field with the comment as it is
+//    at Save, not as it was shown: an untouched field put an old comment back
+//    over a newer one (a sync, an edit in the reader).
 // Throw-away records in the runner's own store, removed again.
 
-describe("Weavero — bookmark folders keep their references and places in a move", () => {
+describe("Weavero — bookmark folders keep their references and places in a move; the editor writes only what was edited", () => {
     let wv, book, other, att;
     const made = [];
     const ownStubs = [];
@@ -38,7 +41,7 @@ describe("Weavero — bookmark folders keep their references and places in a mov
     before(async function () {
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
         if (!wv) wvT.absent("!wv");
-        for (const m of ["_bmInit", "_wvBmTransferDocToLib", "_wvBmTransferLibToDoc", "_bmMigrateSectionPlacement"]) wvT.method(m);
+        for (const m of ["_bmInit", "_wvBmTransferDocToLib", "_wvBmTransferLibToDoc", "_bmMigrateSectionPlacement", "_bmShowBookmarkEditor"]) wvT.method(m);
         await wv._bmInit();
         // A plain item stands for the document: the store only needs its key to resolve.
         book = await wvT.createItem("book", { title: "WV transfer document" });
@@ -147,5 +150,52 @@ describe("Weavero — bookmark folders keep their references and places in a mov
         await libToDoc(await putInLibrary({ id: "wv-trE", type: "folder", name: "WV Transfer E", children: [] }));
         const d = wv._bmReaderStore()[storeKey()];
         assert.deepEqual([shape(d.local), shape(d.global)], [[{ "WV Transfer E": [] }], []]);
+    });
+
+    describe("the bookmark editor", () => {
+        /** Open the editor with its dialog replaced: gives what it showed and its Save. */
+        const open = async (entry, calls) => {
+            /** @type {any} */
+            let opts = null;
+            stubPlugin("_bmShowEditDialog", (_doc, _win, o) => { opts = o; });
+            await wv._bmShowBookmarkEditor(Zotero.getMainWindow(), entry, {
+                rename: (t) => { calls.push("rename " + t); }, resetName: () => {}, setUrl: () => {},
+                setComment: (c) => { calls.push("comment " + c); }, reRender: () => {},
+            });
+            assert.ok(opts, "the editor opened");
+            return opts;
+        };
+        const fakeAnnotation = (comment) => {
+            const ann = { annotationComment: comment, saves: 0, saveTx: async () => { ann.saves++; } };
+            stubPlugin("_bmAnnotationItem", async () => ann);
+            return ann;
+        };
+        const entry = () => ({ id: "wv-trA", type: "item", libraryID: 1, itemKey: "WVTRANNO", label: "old name" });
+
+        it("an untouched comment field never puts an old annotation comment back", async () => {
+            const calls = [], ann = fakeAnnotation("old");
+            const o = await open(entry(), calls);
+            ann.annotationComment = "newer, from a sync";
+            await o.onSave("new name", o.commentValue, null);
+            assert.deepEqual(calls, ["rename new name"], "the title is saved");
+            assert.deepEqual([ann.annotationComment, ann.saves], ["newer, from a sync", 0], "the comment is not written");
+        });
+
+        it("an edited comment is saved", async () => {
+            const ann = fakeAnnotation("old");
+            const o = await open(entry(), []);
+            await o.onSave("old name", "mine", null);
+            assert.deepEqual([ann.annotationComment, ann.saves], ["mine", 1]);
+        });
+
+        it("the same for a bookmark's own comment", async () => {
+            const calls = [], e = { id: "wv-trB", type: "url", url: "https://example.org/", label: "L", comment: "old" };
+            const o = await open(e, calls);
+            e.comment = "newer";
+            await o.onSave("L", o.commentValue, null);
+            assert.deepEqual(calls, []);
+            await o.onSave("L", "mine", null);
+            assert.deepEqual(calls, ["comment mine"]);
+        });
     });
 });

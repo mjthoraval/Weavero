@@ -66,7 +66,7 @@ export const WV_SPLIT_FOLLOW_ENABLED = false;
 
 import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
 import { wvL10n, wvStr, wvAttr } from "../lib/l10n";
-import { wvMMRegister } from "../lib/menu";
+import { wvMMRegister, wvMMUnregister } from "../lib/menu";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvCloneFor } from "../lib/xray";
@@ -945,7 +945,7 @@ class _TabSplitFollowMixin {
     _wvSplitFollowUnregisterMenus() {
         try {
             const MM: any = (Zotero as any).MenuManager;
-            if ((this as any)._wvSplitFollowMenuID && MM && typeof MM.unregisterMenu === "function") MM.unregisterMenu((this as any)._wvSplitFollowMenuID);
+            if ((this as any)._wvSplitFollowMenuID && MM && typeof MM.unregisterMenu === "function") wvMMUnregister(MM, (this as any)._wvSplitFollowMenuID);
         }
         catch (e) {}
         (this as any)._wvSplitFollowMenuID = null;

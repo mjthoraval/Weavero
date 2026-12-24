@@ -59,7 +59,7 @@ interface WvMergeHost {
     _wvWireTag(): string;
     _wvPref(key: string): boolean;
     _wvMergeOrderApply(pane: WvMergePane, newest: boolean, fromSetItems: boolean): boolean;
-    _wvMergeOrderOpenPanes(win: unknown): WvMergePane[];
+    _wvMergeOrderOpenPanes(win: unknown, seed?: boolean): WvMergePane[];
 }
 
 interface WvWinLike {
@@ -166,17 +166,21 @@ class _MergeOrderMixin {
     }
 
     /** The merge panes of `win` showing a merge whose order was kept (the item pane in
-     *  its "duplicates" mode). */
-    _wvMergeOrderOpenPanes(this: WvMergeHost, win: WvWinLike | null): WvMergePane[] {
+     *  its "duplicates" mode). `seed`: also a pane showing a merge whose order was not
+     *  kept, its order kept now -- Zotero's own, since only the layer reorders (the switch
+     *  turned on while the pane was open: with switch gating, DEC-42, the layer was not
+     *  there when Zotero filled it). */
+    _wvMergeOrderOpenPanes(this: WvMergeHost, win: WvWinLike | null, seed?: boolean): WvMergePane[] {
         const out: WvMergePane[] = [];
         try {
             const doc = win && win.document;
             if (!doc) return out;
             for (const el of Array.from(doc.querySelectorAll("duplicates-merge-pane"))) {
                 const pane = el as unknown as WvMergePane;
-                if (!NATIVE.has(pane as object)) continue;
+                if (!NATIVE.has(pane as object) && !(seed && Array.isArray(pane._items) && pane._items.length)) continue;
                 const ip = pane.closest("item-pane") as (Element & { mode?: string }) | null;
                 if (ip && typeof ip.mode === "string" && ip.mode !== "duplicates") continue;
+                if (!NATIVE.has(pane as object)) NATIVE.set(pane as object, (pane._items as WvMergeItem[]).slice());
                 out.push(pane);
             }
         }
@@ -191,7 +195,7 @@ class _MergeOrderMixin {
         let newest = true;
         try { newest = this._wvPref("mergeNewestFirst"); } catch (e) {}
         for (const w of wvMainWins()) {
-            for (const pane of this._wvMergeOrderOpenPanes(w)) {
+            for (const pane of this._wvMergeOrderOpenPanes(w, newest)) {
                 try { this._wvMergeOrderApply(pane, newest, false); }
                 catch (e) { Zotero.debug("[Weavero] merge order (pref) err: " + wvTabSessionErrText(e)); }
             }

@@ -32,15 +32,15 @@ describe("Weavero — Researchers: possible duplicates", function () {
         await wv._wvPeopleLoad();
         // A and C share an ORCID iD; A and B have the same name and institution; D has the name
         // but ANOTHER ORCID iD (never A's or C's twin), and no id clash with B (B has none).
-        R.A = await wv._wvPeopleCreate("Sauret", "Alban");
-        R.A.lines.push(line("orcid", "0000-0001-7874-5983", "me", "chosen"), line("institution", "UC Santa Barbara", "me", "chosen"));
-        R.B = await wv._wvPeopleCreate("Sauret", "Alban");
-        R.B.lines.push(line("institution", "UC Santa Barbara", "openalex", "suggested"));
-        R.C = await wv._wvPeopleCreate("Sauret", "A.");
-        R.C.lines.push(line("orcid", "0000-0001-7874-5983", "orcid", "confirmed"), line("position", "Associate professor", "me", "chosen"));
-        R.C.events = [{ id: "e-c1", date: "2026-11-25", what: "Seminar", where: "LadHyX" }];
+        R.A = await wv._wvPeopleCreate("Saubrel", "Aldwin");
+        R.A.lines.push(line("orcid", "0000-0000-0007-1029", "me", "chosen"), line("institution", "UC Santa Barbara", "me", "chosen"));
+        R.B = await wv._wvPeopleCreate("Saubrel", "Aldwin");
+        R.B.lines.push(line("institution", "UC Santa Barbara", "scholar", "suggested"));
+        R.C = await wv._wvPeopleCreate("Saubrel", "A.");
+        R.C.lines.push(line("orcid", "0000-0000-0007-1029", "orcid", "confirmed"), line("position", "Associate professor", "me", "chosen"));
+        R.C.events = [{ id: "e-c1", date: "2026-11-25", what: "Seminar", where: "MarFlo" }];
         R.C.notes = "Met at APS DFD.";
-        R.D = await wv._wvPeopleCreate("Sauret", "Alban");
+        R.D = await wv._wvPeopleCreate("Saubrel", "Aldwin");
         R.D.lines.push(line("orcid", "0000-0002-0000-0000", "me", "chosen"));
         await wv._wvPeopleSave(Object.values(R));
         wv._wvPeopleTabOpen(win, {});
@@ -61,7 +61,7 @@ describe("Weavero — Researchers: possible duplicates", function () {
 
     it("the pairs and their reasons; never two records whose ORCID iDs differ", function () {
         const ps = pairs();
-        assert.sameDeepMembers(ps, [["Alban|Sauret", "A.|Sauret", "id-orcid+initials"], ["Alban|Sauret", "Alban|Sauret", "name+institution"], ["Alban|Sauret", "Alban|Sauret", "name"]]);
+        assert.sameDeepMembers(ps, [["Aldwin|Saubrel", "A.|Saubrel", "id-orcid+initials"], ["Aldwin|Saubrel", "Aldwin|Saubrel", "name+institution"], ["Aldwin|Saubrel", "Aldwin|Saubrel", "name"]]);
         const ids = lib.wvPpDuplicates(wv._wvPeopleAllSync()).map((d) => [d.a.id, d.b.id].sort().join("|"));
         for (const other of [R.A.id, R.C.id]) assert.notInclude(ids, [other, R.D.id].sort().join("|"), "D (another ORCID) never with " + other);
         assert.strictEqual(lib.wvPpDuplicates(wv._wvPeopleAllSync())[0].strength, 3, "an id in common first");
@@ -92,13 +92,13 @@ describe("Weavero — Researchers: possible duplicates", function () {
         assert.isTrue(await wv._wvPeopleMerge(R.A.id, R.C.id));
         assert.isNull(wv._wvPeopleGetRec(R.C.id), "C removed");
         const a = wv._wvPeopleGetRec(R.A.id);
-        assert.lengthOf(a.lines.filter((l) => l.fact === "orcid" && l.value === "0000-0001-7874-5983" && l.source === "orcid"), 1, "C's confirmed ORCID line");
+        assert.lengthOf(a.lines.filter((l) => l.fact === "orcid" && l.value === "0000-0000-0007-1029" && l.source === "orcid"), 1, "C's confirmed ORCID line");
         assert.lengthOf(a.lines.filter((l) => l.fact === "orcid" && l.source === "me"), 1, "A's own kept once");
         assert.isOk(a.lines.find((l) => l.fact === "position" && l.value === "Associate professor"), "C's position");
-        assert.isOk(a.lines.find((l) => l.fact === "name.other" && l.value === "A. Sauret" && l.source === "me"), "C's name as another form");
+        assert.isOk(a.lines.find((l) => l.fact === "name.other" && l.value === "A. Saubrel" && l.source === "me"), "C's name as another form");
         assert.deepEqual((a.events || []).map((e) => e.id), ["e-c1"]);
         assert.include(a.notes, "Met at APS DFD.");
         assert.lengthOf(wv._wvPeopleAllSync(), 3);
-        assert.sameDeepMembers(pairs(), [["Alban|Sauret", "Alban|Sauret", "name+institution"]], "one pair left (A / B)");
+        assert.sameDeepMembers(pairs(), [["Aldwin|Saubrel", "Aldwin|Saubrel", "name+institution"]], "one pair left (A / B)");
     });
 });

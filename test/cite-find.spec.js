@@ -116,7 +116,7 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
         "[3] L. Clark, Splashing on thin films, J. Test Mech. 830 (2018) 7.",
         "[4] M. Dunn, Jets from bursting bubbles, J. Test Mech. 840 (2019) 33."]
         .map((text, k) => ({ label: "[" + (k + 1) + "]", text, rects: [entryRect(k)] }));
-    const AY = ["Thoraval, M.-J. & Thoroddsen, S. T. 2013 Contraction of an air disk caught between two liquid surfaces. Phys. Rev. E 88, 061001.",
+    const AY = ["Thoranel, M.-J. & Thoroddsen, S. T. 2013 Contraction of an air disk caught between two liquid surfaces. Phys. Rev. E 88, 061001.",
         "Keller, J. B. & Miksis, M. 1983 Bubble oscillations of large amplitude. J. Acoust. Soc. Am. 68, 628-633.",
         "Lawrie, J. B. 1990 Surface tension driven flow in a wedge. Q. J. Mech. Appl. Maths 43, 251-273."]
         .map((text, k) => ({ text, rects: [entryRect(k)] }));
@@ -239,7 +239,7 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
     });
 
     it("5. one area per line, as Zotero's, and the PDF's year link inside it dropped (A4)", function () {
-        const B = build(["as in (Thoraval & Thoroddsen 2013; and Keller &", "Miksis (1983) showed it"]);
+        const B = build(["as in (Thoranel & Thoroddsen 2013; and Keller &", "Miksis (1983) showed it"]);
         use(AY);
         const link = { type: "internal-link", source: "annotation", position: { pageIndex: 906, rects: [B.box("2013;")] }, destinationPosition: posOf(AY[0]) };
         const out = compose(906, pdOf(B, [link]));
@@ -248,7 +248,7 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
         assert.strictEqual(String(a[0].references[0].text), AY[0].text);
         const r0 = rects(a[0]);
         assert.lengthOf(r0, 1);
-        assert.isTrue(near(r0[0], B.box("Thoraval & Thoroddsen 2013")), "from the first name to the year: " + JSON.stringify(r0));
+        assert.isTrue(near(r0[0], B.box("Thoranel & Thoroddsen 2013")), "from the first name to the year: " + JSON.stringify(r0));
         assert.strictEqual(String(a[1].references[0].text), AY[1].text);
         assert.lengthOf(rects(a[1]), 2, "\"Keller &\" / \"Miksis (1983)\": a rect per line");
         assert.notOk(Array.from(out.overlays).some((o) => o.type === "internal-link" && o.source === "annotation"), "the year's own link is dropped");
@@ -277,9 +277,9 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
         const sd = Cu.waiveXrays(new W.Object());
         sd.pages = new W.Object(); sd._basicPages = new W.Object(); sd._semanticPages = new W.Object();
         const st = { active: false, calls: [] };
-        sd._composePage = Cu.exportFunction(function (i, p) { return p; }, g);
+        sd._composePage = Cu.exportFunction(function (_i, p) { return p; }, g);
         sd._isInteractionActive = Cu.exportFunction(() => st.active, g);
-        sd._onPageData = Cu.exportFunction((i, p, o) => { st.calls.push({ i: Number(i), sc: !!(o && o.semanticChanged) }); }, g);
+        sd._onPageData = Cu.exportFunction((i, _p, o) => { st.calls.push({ i: Number(i), sc: !!(o && o.semanticChanged) }); }, g);
         pages.forEach((pd, k) => {
             sd._basicPages[k] = pd;
             sd._semanticPages[k] = Cu.cloneInto({}, g);
@@ -444,7 +444,11 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
     // of which: the pick's message now says). So: the reader's tab in front, page 1 quiet,
     // Weavero's reaction to it over, the scroll settled -- and only THEN the page planted and
     // picked, in one task.
-    it("8b. a real click on an added citation goes to its entry under Zotero's mark, 5 s; Tab reaches it, Enter opens its popup", async function () {
+    // Since citeclick140 (MJT 2026-12-20) a plain click on a citation Weavero matched shows that
+    // entry with Weavero's own entry mark (refs.ts _wvRefsCiteClick -> _wvRefsShowEntry), no
+    // longer Zotero's navigate and its 5-s mark: refs.spec.js "citeclick" holds the landing and
+    // Back; this spec, that the view's own handlers reach the take from a real press/release.
+    it("8b. a real click on an added citation shows its entry under Weavero's entry mark; Tab reaches it, Enter opens its popup", async function () {
         await wv._wvRefsIndexEnsure();
         // On the test PDF's page (200 x 200 pt, wvT.minimalPDFBytes): a click lands there
         // only (at y 700 the pointer met no overlay, 11.0-beta.8 run cfdT1, 2026-12-05).
@@ -533,30 +537,27 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
                 await wvT.sleep(50);
                 const atUp = pages[0] === out;
                 release(el);
-                const ok = await wvT.waitFor(() => !!W._highlightedPosition, 5000, 50);
-                clicks += " click " + n + ": " + JSON.stringify({ atPress, plantedAtRelease: atUp, planted: pages[0] === out, marked: !!ok });
+                const ok = await wvT.waitFor(() => idoc.querySelector(".pdfViewer > .wv-refs-entryhl .wv-refs-entryhl-box"), 5000, 50);
+                clicks += " click " + n + ": " + JSON.stringify({ atPress, plantedAtRelease: atUp, planted: pages[0] === out, marked: !!ok,
+                    zoteroMark: !!W._highlightedPosition, take: wv._wvRefsCiteClickWhy || "-" });
                 if (ok) break;
                 if (n < 3 && (!atPress.planted || !atUp)) {
                     wvT.trace("[cite-find 8b] page 1 replaced between press and release:" + clicks + ": planted again");
                     pages[0] = out;
                     continue;
                 }
-                assert.fail("the click navigated and Zotero marked where:" + clicks);
+                assert.fail("the click showed its entry under Weavero's entry mark:" + clicks);
             }
-            const hp = JSON.parse(JSON.stringify(W._highlightedPosition));
-            assert.strictEqual(Number(hp.pageIndex), posOf(NUM[0]).pageIndex, "entry [1]'s page");
-            assert.deepEqual(hp.rects[0].map((v) => Math.round(Number(v))), posOf(NUM[0]).rects[0].map(Math.round), "entry [1]'s box");
-            const t0 = Date.now();
-            await wvT.sleep(3000);   // fixed-wait: past Zotero's own 2 s, short of WV_JUMP_MARK_MS (5 s)
-            assert.ok(W._highlightedPosition, "still marked after 3 s");
-            assert.ok(await wvT.waitFor(() => !W._highlightedPosition, 6000, 100), "gone after 5 s");
-            wvT.trace("[cite-find 8b] the mark went " + (Date.now() - t0) + " ms after the 3-s check began");
+            assert.notOk(W._highlightedPosition, "no Zotero mark: the click was Weavero's" + clicks);
+            const boxes = idoc.querySelectorAll(".pdfViewer > .wv-refs-entryhl .wv-refs-entryhl-box");
+            assert.equal(boxes.length, posOf(NUM[0]).rects.length, "a box per box of entry [1]" + clicks);
+            try { wv._wvRefsEntryMarkClear(idoc); } catch (e) {}
             // The keyboard: Tab focuses the first object of the page, the arrows walk on.
-            // The 8 s of the mark are long enough for a recompose of page 1 to put Zotero's
-            // page back (above): the spec's page again, said in the trace.
+            // A recompose of page 1 may have put Zotero's page back (above): the spec's page
+            // again, said in the trace.
             if (pages[0] !== out) {
                 old = pages[0];
-                wvT.trace("[cite-find 8b] page 1 replaced during the mark's 8 s (structure data " + !!(d._semanticPages && d._semanticPages[0]) + "): planted again");
+                wvT.trace("[cite-find 8b] page 1 replaced after the click (structure data " + !!(d._semanticPages && d._semanticPages[0]) + "): planted again");
                 pages[0] = out;
             }
             try { pv._onSetOverlayPopup(null); } catch (e) {}

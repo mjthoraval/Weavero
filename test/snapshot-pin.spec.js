@@ -20,7 +20,7 @@ describe("Weavero — snapshot position pin", () => {
         const timers = [];
         return {
             scrollX: 0, scrollY: 0,
-            setTimeout: (fn, ms) => { timers.push(ms); return timers.length; },
+            setTimeout: (_fn, ms) => { timers.push(ms); return timers.length; },
             _timers: timers,
         };
     };
@@ -123,7 +123,7 @@ describe("Weavero — snapshot position pin", () => {
             const d = freshDoc();
             const timers = [];
             const win = { scrollX: 0, scrollY: 0,
-                setTimeout: (fn, ms) => { timers.push(ms); return timers.length; },
+                setTimeout: (_fn, ms) => { timers.push(ms); return timers.length; },
                 clearTimeout: (id) => { timers.push("cleared:" + id); } };
             const pv = { _iframeDocument: d, _iframeWindow: win };
             const range = { getClientRects: () => [RECT], getBoundingClientRect: () => RECT };

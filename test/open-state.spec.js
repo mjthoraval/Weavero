@@ -191,7 +191,7 @@ describe("Weavero — open state: where a document is open, and a click that goe
         assert.isFalse(ps[0].loaded, "unloaded");
         const n = ZT._tabs.length;
         assert.ok(await wv._wvOpenReachFor(win, pdf1.id, "tab"), "reached");
-        await wvT.waitFor(() => ZT.selectedID === un.id, 3000, 20);
+        assert.isOk(await wvT.waitFor(() => ZT.selectedID === un.id, 3000, 20), "the tab reached is the selected one");
         assert.equal(ZT._tabs.length, n, "no tab added");
     });
 

@@ -149,17 +149,33 @@ describe("Weavero — bookmarks layout tree: the bookmarks as rows of the collec
     });
 
     it("T0: a press and release on a bookmark row reaches Weavero with Zotero's selection untouched by the press", async () => {
-        await settle(() => rowEl("WVBMT:wvbmt-a"), "the bookmark row drawn");
-        const was = focusedID();
-        const el = rowEl("WVBMT:wvbmt-a");
-        const t = el.querySelector(".cell-text") || el;
-        mouse(t, "mousedown");
-        await frame();
-        assert.equal(focusedID(), was, "Zotero's selection unchanged by the press on a header row");
-        mouse(t, "mouseup");
-        mouse(t, "click");
-        await settle(() => focusedID() === "C" + A.id, "the bookmark's collection selected");
-        await cv.selectLibrary(L);
+        // The click selects the bookmark's collection, and Zotero scrolls the tree to show it (selectByID's
+        // ensureRowIsVisible); the selectLibrary at the end does not scroll back. Left scrolled, the tree no longer
+        // drew the heading for the next tests' "drawn" checks: scrolled 88 px with the Feeds tab's switch row
+        // above the tree (a 255-px tree), 55 px without it (288 px), past the drawn rows only in the first case
+        // (Zotero 10, feedsel probe 2026-12-06). The test puts back the scroll it found, through Zotero's own
+        // WindowedList.scrollTo (lib/scroll-keep.ts), even when an assertion fails.
+        const jw = cv.tree && cv.tree._jsWindow;
+        const scrollWas = jw && typeof jw.scrollOffset === "number" ? jw.scrollOffset : null;
+        try {
+            await settle(() => rowEl("WVBMT:wvbmt-a"), "the bookmark row drawn");
+            const was = focusedID();
+            const el = rowEl("WVBMT:wvbmt-a");
+            const t = el.querySelector(".cell-text") || el;
+            mouse(t, "mousedown");
+            await frame();
+            assert.equal(focusedID(), was, "Zotero's selection unchanged by the press on a header row");
+            mouse(t, "mouseup");
+            mouse(t, "click");
+            await settle(() => focusedID() === "C" + A.id, "the bookmark's collection selected");
+            await cv.selectLibrary(L);
+        }
+        finally {
+            try {
+                const jw2 = cv.tree && cv.tree._jsWindow;
+                if (scrollWas !== null && jw2 && typeof jw2.scrollTo === "function") { jw2.scrollTo(scrollWas); await frame(); }
+            } catch (e) {}
+        }
     });
 
     it("T0: Zotero's notifier paths with the block in the tree: a collection added, renamed and erased", async () => {

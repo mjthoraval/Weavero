@@ -16,7 +16,7 @@
 // - The section's month groups, sorts, funnel and search.
 
 import { WvCbIndex, WvCbRec, WvCbSteps, WvCbWorkItem, WvStepClock, WV_STEP_MS, wvCbRun, wvCbWorksSteps, wvStepClock } from "./ref-citedby";
-import { wvPpNameMatch } from "./people-record";
+import { WvPpHiddenWork, wvPpHiddenWorkIn, wvPpNameMatch } from "./people-record";
 
 /** The first look: a citer published this many days back or less is new. */
 export const WV_CT_NEW_DAYS = 90;
@@ -32,7 +32,7 @@ export interface WvCtOwn { add: string[]; drop: string[] }
 
 /** What the rules read of a work: its id, OpenAlex's own type (`oaType`, since
  *  1.3.0-citing.1) and Zotero's item type (`type`, older caches). */
-export interface WvCtWorkLike { id: string; oaType?: string; type?: string }
+export interface WvCtWorkLike { id: string; oaType?: string; type?: string; doi?: string }
 
 /** OpenAlex types that are not the user's papers by default (MJT's Q3, 2026-12-06:
  *  "datasets + APS abstracts off by default"). Every other type counts. */
@@ -46,8 +46,11 @@ export function wvCtTypeDefault(w: { oaType?: string; type?: string }): boolean 
     return String((w && w.type) || "") !== "dataset";
 }
 
-/** The user's word first: dropped beats added beats the type default. */
-export function wvCtCounted(w: WvCtWorkLike, own?: WvCtOwn | null): boolean {
+/** The user's word first: dropped beats added beats the type default. A work
+ *  the user said is not theirs (`hidden`, the You record's hiddenWorks; trees
+ *  plan Q5 = A, MJT 2026-12-11 06:32) is never counted. */
+export function wvCtCounted(w: WvCtWorkLike, own?: WvCtOwn | null, hidden?: readonly WvPpHiddenWork[] | null): boolean {
+    if (wvPpHiddenWorkIn(hidden, w)) return false;
     if (own && own.drop && own.drop.includes(w.id)) return false;
     if (own && own.add && own.add.includes(w.id)) return true;
     return wvCtTypeDefault(w);
@@ -71,8 +74,8 @@ export function wvCtNeedsRefresh(works: WvCtWorkLike[]): boolean {
 }
 
 /** The counted works of a list, in its order. */
-export function wvCtCountedOf<T extends WvCtWorkLike>(works: T[], own?: WvCtOwn | null): T[] {
-    return (works || []).filter((w) => w && wvCtCounted(w, own));
+export function wvCtCountedOf<T extends WvCtWorkLike>(works: T[], own?: WvCtOwn | null, hidden?: readonly WvPpHiddenWork[] | null): T[] {
+    return (works || []).filter((w) => w && wvCtCounted(w, own, hidden));
 }
 
 /** The library items the user counted outright (`item:<lib>/<key>` in `add`, not dropped). */
@@ -266,6 +269,14 @@ export function wvCtDiff(store: WvCtStore, now_: Array<{ key: string; date: stri
     out.diffs.push({ date: iso, added: added.length, seq });
     out.diffs = out.diffs.slice(-WV_CT_DIFFS_KEPT);
     return { store: out, added, gone, back };
+}
+
+/** The You record's store `from` as the one of the record it is merged into, whose own is `to`: what was seen in either is
+ *  seen, the baseline is `from`'s (a paper only `to` counts is then one counted since: wvCtDiff). A fresh store. */
+export function wvCtMerged(from: WvCtStore, to: WvCtStore): WvCtStore {
+    const out: WvCtStore = JSON.parse(JSON.stringify(from));
+    for (const k of Object.keys(to.citers)) if (to.citers[k].seen && out.citers[k]) out.citers[k].seen = true;
+    return out;
 }
 
 /** The store with `keys` marked seen (`on`) or not. A fresh store. */

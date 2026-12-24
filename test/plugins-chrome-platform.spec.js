@@ -229,7 +229,7 @@ describe("Weavero -- Plugins Manager title bar is one row on every platform", ()
 			const off = (sz) => { const [w, h] = sz.split("x").map(Number); return Math.abs(w - w0) > 1 || Math.abs(h - h0) > 1; };
 			// How long a size stayed: until the next DIFFERENT size (Gecko repeats one).
 			const lasted = (i) => { let j = i + 1; while (j < seen.length && seen[j][0] === seen[i][0]) j++; return (j < seen.length ? seen[j][1] : end) - seen[i][1]; };
-			const held = seen.filter(([sz], i) => off(sz) && lasted(i) >= 100).map(([sz], i) => sz);
+			const held = seen.filter(([sz], i) => off(sz) && lasted(i) >= 100).map(([sz], _i) => sz);
 			assert.deepEqual(held, [], "no wrong size held after the restore (resizes: " + log + ")");
 			assert.equal(win.document.documentElement.style.minWidth, "1000px", "the declared minimum is back");
 		}

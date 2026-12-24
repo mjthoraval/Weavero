@@ -129,6 +129,54 @@ describe("Weavero — Cited by", function () {
         return { reads: reads.filter(id => fx.has(id)).sort(num), rematches: rematches.filter(id => fx.has(id)).sort(num) };
     }
     const ids = (...atts) => atts.map(a => a.id).sort((a, b) => a - b);
+    /** Run `fn`; the slices over budget (15 ms) in it, each with what tells its cause: the
+     *  process's own processor time (`cpu`, null where Zotero has no such clock), the longest the
+     *  main thread was held (`held`: between two beats of a 5 ms timer), whether a garbage
+     *  collection ended in it, the PDF being read, and the functions it began and ended in.
+     *  Held and computing: our work. Held, no processor time: the machine. Not held: a wait
+     *  counted as work (2026-12-23: our own writes). */
+    async function slowSlices(fn) {
+        const proto = Object.getPrototypeOf(wv);
+        const cpu = () => Number(/** @type {any} */ (ChromeUtils).cpuTimeSinceProcessStart);
+        const where = () => String(new Error().stack || "").split("\n").map(l => l.split("@")[0].split("/")[0]).find(n => /^_wvCb/.test(n)) || "";
+        const beats = [], gcs = [], out = [];
+        let cur = null, pdf = 0;
+        const obs = { observe() { gcs.push(Date.now()); } };
+        const topics = ["garbage-collector-end", "cycle-collector-end"];
+        const begin = (from) => { cur = { t: Date.now(), c: cpu(), from, pdf }; };
+        const end = (to) => {
+            if (cur && wv._wvCbSliceAt) {
+                const t = Date.now(), ms = t - wv._wvCbSliceAt, c = cpu() - cur.c;
+                if (ms > 15) out.push({ ms, cpu: Number.isFinite(c) ? Math.round(c) : null, t0: cur.t, t1: t, pdf: cur.pdf, from: cur.from, to });
+            }
+            cur = null;
+        };
+        const read = wv._wvCbReadOne, own = Object.prototype.hasOwnProperty.call(wv, "_wvCbReadOne");
+        wv._wvCbReadOne = async function (rix, c, ...rest) { pdf = c.id; try { return await read.call(this, rix, c, ...rest); } finally { pdf = 0; } };
+        wv._wvCbPace = async function (force) {
+            const ran = Date.now() - this._wvCbSliceAt;
+            if (!force && this._wvCbSliceAt && ran >= 0 && ran < 8) return;   // the module's own test: the slice goes on
+            const at = where();
+            end(at);
+            await proto._wvCbPace.call(this, force);
+            begin(at);
+        };
+        wv._wvCbIoWait = function () { end(where()); return proto._wvCbIoWait.call(this); };
+        wv._wvCbIoDone = function () { proto._wvCbIoDone.call(this); begin(where()); };
+        for (const t of topics) Services.obs.addObserver(obs, t);
+        const beat = win.setInterval(() => beats.push(Date.now()), 5);
+        try { await fn(); }
+        finally {
+            win.clearInterval(beat);
+            for (const t of topics) Services.obs.removeObserver(obs, t);
+            delete wv._wvCbPace; delete wv._wvCbIoWait; delete wv._wvCbIoDone;
+            if (own) wv._wvCbReadOne = read; else delete wv._wvCbReadOne;
+        }
+        return out.map(({ t0, t1, ...o }) => {
+            const at = [t0, ...beats.filter(b => b >= t0 && b <= t1), t1];
+            return Object.assign(o, { held: Math.max(...at.slice(1).map((b, i) => b - at[i])), gc: gcs.some(g => g >= t0 && g <= t1) });
+        });
+    }
     const cbDir = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "cited-by");
     /** Every record shard's document, changed by `edit` and written back. */
     async function editShards(edit) {
@@ -138,6 +186,33 @@ describe("Weavero — Cited by", function () {
             edit(doc);
             await IOUtils.writeUTF8(f, JSON.stringify(doc));
         }
+    }
+    /** A seeded index swapped in for a test (`wv._wvCbIx = ix`), the flush held off while it
+     *  is in; `unseed(was)` puts the real one back and writes what came due meanwhile from IT.
+     *  _wvCbFlush writes the dirty shards from the index in memory AT FLUSH TIME and marks them
+     *  clean: a timer an earlier test armed (FLUSH_MS, 20 s) that fired while a seeded index was
+     *  in wrote the fixture's records over the real shards, and destroy (which writes only the
+     *  dirty ones) left them so -- "destroy gives everything back" then loaded X's citers without
+     *  P2 ([8] vs [8, 9]; red on Zotero 10 and 11 when the timer fell inside "a work cited by
+     *  20,000 PDFs": shard-09 on disk held only its 1500100009... records, 2026-12-21). The
+     *  product never swaps its index for another: only the spec can do this. */
+    async function seed(ix, rix) {
+        await wv._wvCbFlush();   // the real index's pending writes, from it, first
+        try { L.wvClearTimeout(wv._wvCbFlushT); } catch (e) {}
+        wv._wvCbFlushT = null;
+        wv._wvCbFlush = async () => {};
+        const was = { ix: wv._wvCbIx, rix: wv._wvRefsIx };
+        wv._wvCbIx = ix;
+        wv._wvRefsIx = rix;
+        wv._wvCbWorksCache = null;
+        return was;
+    }
+    async function unseed(was) {
+        wv._wvCbIx = was.ix;
+        wv._wvRefsIx = was.rix;
+        wv._wvCbWorksCache = null;
+        delete wv._wvCbFlush;
+        await wv._wvCbFlush();
     }
 
     before(async function () {
@@ -592,8 +667,8 @@ describe("Weavero — Cited by", function () {
         const live = wv._wvCbStatsObj();
         const was = { slices: live.slices, over: live.over, max: live.maxSliceMs };
         live.maxSliceMs = 0;
-        let n, st;
-        try { n = await counting(() => runPass()); }
+        let n, st, slow = [];
+        try { n = await counting(async () => { slow = await slowSlices(() => runPass()); }); }
         finally {
             st = { slices: live.slices - was.slices, over: live.over - was.over, maxSliceMs: live.maxSliceMs };
             live.maxSliceMs = Math.max(was.max, live.maxSliceMs);
@@ -614,9 +689,43 @@ describe("Weavero — Cited by", function () {
         assert.isAbove(st.slices, 0, "the work went in slices");
         // The budget is 8 ms a slice (cited-by.ts WV_CB_SLICE_MS); a loaded runner adds
         // GC pauses, so the guard is a sanity bound -- the plan's numbers come from the probe.
-        const figures = st.maxSliceMs + " ms, " + st.over + " over budget of " + st.slices + "; before this pass: " + was.max + " ms, " + was.over + " of " + was.slices;
+        const figures = st.maxSliceMs + " ms, " + st.over + " over budget of " + st.slices + "; before this pass: " + was.max + " ms, " + was.over + " of " + was.slices
+            + "; over budget: " + JSON.stringify(slow);
         try { if (typeof globalThis.debug === "function") globalThis.debug("[wv-test] cited-by: the pass's longest slice " + figures); } catch (e) {}
         assert.isAtMost(st.maxSliceMs, 100, "no slice blocked for long (" + figures + ")");
+    });
+
+    // Each of the three flushes a pass waits for (its first look's signatures, a library change's
+    // filters, a weekly match's generation) made to take a second: no slice is that long.
+    it("a slow disk is no work: the pass's waits for its own writes are in no slice", async function () {
+        const live = wv._wvCbStatsObj(), was = live.maxSliceMs;
+        const proto = Object.getPrototypeOf(wv);
+        const longest = {};
+        const WAIT = 1000;
+        try {
+            for (const kind of ["first look", "library change", "weekly match"]) {
+                await wvT.waitFor(() => !wv._wvCbRunning && !wv._wvCbFlushing, 120000, 50);
+                const r = wv._wvCbIx.recs.get(P2pdf.id);
+                r.s = "";   // read again: something to write
+                if (kind === "first look") wv._wvCbSigs = new Map();
+                if (kind === "library change") (wv._wvCbChanged || (wv._wvCbChanged = new Set())).add(X.id);
+                if (kind === "weekly match") { wv._wvCbFullAt = 1; wv._wvCbFullGen = 0; }
+                const writes = [];
+                const slowly = async (self, a) => { await wvT.sleep(WAIT); return proto._wvCbWrite.apply(self, a); };   // fixed-wait: the slow disk
+                wv._wvCbWrite = function (...a) { const w = slowly(this, a); writes.push(w); return w; };
+                live.maxSliceMs = 0;
+                try { await runPass(); await wvT.waitFor(() => !wv._wvCbFlushing, 20000, 20); }
+                finally {
+                    delete wv._wvCbWrite;
+                    // A PDF's entries are written with no one waiting: late, they would land over the next case's.
+                    await Promise.all(writes);
+                }
+                longest[kind] = live.maxSliceMs;
+                assert.isNotEmpty(writes, kind + ": something written");
+            }
+        }
+        finally { live.maxSliceMs = Math.max(was, live.maxSliceMs); }
+        for (const [kind, ms] of Object.entries(longest)) assert.isBelow(ms, WAIT, kind + ": the wait counted as work (longest slices " + JSON.stringify(longest) + ")");
     });
 
     it("nothing generated, nothing written to any library: no structure cache made for a PDF read from its full text", async function () {
@@ -937,15 +1046,35 @@ describe("Weavero — Cited by", function () {
     const libSec = () => { const d = libDet(); return d ? /** @type {any} */ (d.querySelector('item-pane-custom-section[data-pane$="weavero-citedby"]')) : null; };
     const libRows = () => { const s = libSec(); return s ? Array.from(s.querySelectorAll(".wv-cb-row")) : []; };
 
+    /** The section's last line, with its link ("" for none): where the papers not in your libraries come from, and when. */
+    const keptOf = (sec) => { const e = sec && sec.querySelector(".wv-cb-kept:not([hidden])"); return e && !e.closest("[hidden]") ? e.textContent.replace(/[\u2068\u2069]/g, "").trim() : ""; };
+    /** The header's chips: each kind's count. */
+    const chipsOf = (sec) => Object.fromEntries(Array.from(sec.querySelectorAll(".wv-refs-chips .wv-scope-count")).map((c) => [c.dataset.kind, Number(c.textContent)]));
+
     // MJT 2026-11-20, "Implement B for the references icons": a page with the links
     // glyphs' corner arrow, INTO it for Cited by, OUT of it for References.
     it("the section's icon: a page with the arrow pointing in; References' points out", function () {
-        const ARROW_IN = "M22,22L14.5,14.5M14.5,21V14.5H21", ARROW_OUT = "M14.5,14.5L22,22M22,15.5V22H15.5", PAGE = "M3,2H11.5L17,7.5V20H3Z";
+        // The 20-unit drawing (lib/link-glyph.ts wvPaperSideBody, 2026-12-20 16:37: smaller page, 1-px lines).
+        // The arrow's shaft 1.6 px, its head 1 px (MJT 2026-12-20 21:29, "Increase a bit the thickness
+        // of the center part of the arrow"; lib/link-glyph.ts WV_SIDE_ARROW).
+        const ARROW_IN = 'd="M18.5,18.5L13.2,13.2" stroke=', ARROW_OUT = 'd="M12.5,12.5L17.8,17.8" stroke=', PAGE = "M1.5,1.5H7.5L10.5,4.5V14.5H1.5Z";
+        for (const [pane, shaft, head] of [["citedby", "M18.5,18.5L13.2,13.2", "M12.5,17.5V12.5H17.5"], ["references", "M12.5,12.5L17.8,17.8", "M18.5,13.5V18.5H13.5"]]) {
+            const s = decodeURIComponent(String((win.document.querySelector('item-pane-sidenav .btn[data-pane$="weavero-' + pane + '"]') || { getAttribute: () => "" }).getAttribute("style") || ""));
+            assert.match(s, new RegExp('d="' + shaft + '"[^>]*stroke-width="1\\.6"'), pane + ": the shaft 1.6 px");
+            assert.match(s, new RegExp('d="' + head + '"[^>]*stroke-width="1"'), pane + ": the head 1 px");
+        }
         const btn = (pane) => win.document.querySelector('item-pane-sidenav .btn[data-pane$="weavero-' + pane + '"]');
         const icon = (pane) => { const b = btn(pane); return b ? decodeURIComponent(String(b.getAttribute("style") || "")) : ""; };
         const cb = icon("citedby"), refs = icon("references");
         assert.ok(cb.includes(PAGE) && cb.includes(ARROW_IN) && !cb.includes(ARROW_OUT), "Cited by: the page, the arrow in (" + cb.slice(0, 80) + ")");
         assert.ok(refs.includes(PAGE) && refs.includes(ARROW_OUT) && !refs.includes(ARROW_IN), "References: the page, the arrow out (" + refs.slice(0, 80) + ")");
+        // MJT 2026-12-20 17:33: a third text line, under the amber cut.
+        assert.ok(cb.includes("M3.5,10.5H6.5") && refs.includes("M3.5,10.5H6.5"), "the third line under the cut");
+        // MJT 2026-12-20 17:30, "Could the chain icon also be made sharper?": Item Links and
+        // Backlinks on the same 20-px grid (lib/link-glyph.ts wvLinkSideBody), with the same arrows.
+        const lk = icon("links"), bl = icon("backlinks");
+        assert.ok(lk.includes('viewBox="0 0 20 20"') && lk.includes(ARROW_OUT) && !lk.includes(ARROW_IN), "Item Links: the 20-px chain, the arrow out (" + lk.slice(0, 80) + ")");
+        assert.ok(bl.includes('viewBox="0 0 20 20"') && bl.includes(ARROW_IN) && !bl.includes(ARROW_OUT), "Backlinks: the 20-px chain, the arrow in (" + bl.slice(0, 80) + ")");
     });
 
     // Review of M1 (2026-11-21): the fingerprints hashed a few functions' own text, so a
@@ -969,7 +1098,7 @@ describe("Weavero — Cited by", function () {
         assert.equal(wv._wvCbPubOf(make("journalArticle", {})), "", "none known: nothing");
     });
 
-    it("the library's item pane: \"2 Citing Papers\", a row per citing paper, newest first, with Zotero's icon and title; hidden for an item nobody cites", async function () {
+    it("the library's item pane: \"2 Citing Papers\", a row per citing paper, newest first, in the References rows' form; hidden for an item nobody cites", async function () {
         await win.ZoteroPane.selectItem(Y.id);
         assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 2, 15000, 100),
             "Y's section (section " + !!libSec() + ", hidden " + (libSec() && libSec().hidden) + ", rows " + libRows().length + ")");
@@ -978,39 +1107,62 @@ describe("Weavero — Cited by", function () {
         assert.deepEqual(JSON.parse(cs.dataset.l10nArgs), { state: "counted", count: 2 });
         // Zotero's count style, as "20 References" (MJT 2026-11-20, one design for the references surfaces).
         assert.ok(await wvT.waitFor(() => (cs.getAttribute("label") || "") === "2 Citing Papers", 5000, 100), "the header: " + cs.getAttribute("label"));
+        // One list, no heading (MJT 2026-12-23 21:08, "I prefer having all the Citing Papers in one single
+        // list"); an item without a DOI says that OpenAlex was not asked.
+        assert.lengthOf(sec.querySelectorAll(".wv-cb-list, [role=heading]"), 1, "one list, no heading in it");
+        assert.equal(keptOf(sec), "", "no answer of OpenAlex's");
+        // It only explains: in the title's tooltip and the ⓘ's, no line (MJT 2026-12-23 21:16).
+        const info = sec.querySelector(".head .title-box > .wv-sh-info"), NODOI = "No DOI, so not compared with OpenAlex.";
+        assert.equal(sec.querySelector(".head .title").getAttribute("title"), NODOI);
+        assert.deepEqual([info.getAttribute("title"), info.getAttribute("aria-label"), info.getAttribute("role"), info.getAttribute("tabindex")], [NODOI, NODOI, "img", "0"], "nothing to press, the keyboard reaches it");
+        assert.isTrue(sec.querySelector(".wv-cb-state").hidden, "no line for it");
         const rows = libRows();
         assert.deepEqual(rows.map(r => Number(r.getAttribute("data-wv-cb-item"))), [P1.id, P3.id], "P1 (2024) before P3 (2023)");
-        assert.include(rows[0].textContent, "WV-TEST citing paper one on drops");
-        assert.include(rows[0].querySelector(".wv-cb-meta").textContent, "2024", "the year after the title");
-        // MJT 2026-11-21: "I want to see also the journal where it is published" -- between the
-        // author and the year, in italics; a paper with none (P3) has no empty place for it.
-        assert.equal(rows[0].querySelector(".wv-cb-meta").textContent, "Tester · WV-TEST Annals of Rheotaxis · 2024");
+        // MJT 2026-12-20 22:26, "Why use a different format compared to the references?": the
+        // References row -- its mark, then the paper as a reference list prints it, "Authors Year.
+        // Title. Journal", the journal in italics (MJT 2026-11-21, "I want to see also the journal
+        // where it is published"); a paper with none (P3) has no empty place for it.
+        const text = (r) => r.querySelector(".wv-refs-sec-text").textContent;
+        assert.equal(text(rows[0]), "A. Tester 2024. WV-TEST citing paper one on drops. WV-TEST Annals of Rheotaxis");
         assert.equal(win.getComputedStyle(rows[0].querySelector(".wv-cb-pub")).fontStyle, "italic", "the journal in italics");
         assert.isNull(rows[1].querySelector(".wv-cb-pub"), "P3: no journal, no place for one");
-        assert.equal(rows[1].querySelector(".wv-cb-meta").textContent, "Grouper · 2023");
-        assert.ok(rows[0].querySelector(".wv-cb-icon .icon-item-type, .wv-cb-icon [data-item-type]"), "Zotero's item-type icon");
-        assert.isNull(rows[0].querySelector(".wv-cb-libbadge"), "P1: in Y's library, no badge");
-        assert.ok(rows[1].querySelector(".wv-cb-libbadge"), "P3: in a group, the group's badge");
-        // Its corner on the icon's centre, as the References marks carry theirs (MJT 2026-11-20).
-        const icR = rows[1].querySelector(".wv-cb-icon > .icon, .wv-cb-icon > [data-item-type]").getBoundingClientRect();
-        const bgR = rows[1].querySelector(".wv-cb-libbadge").getBoundingClientRect();
-        assert.approximately(bgR.left, icR.left + 0.4 * (icR.right - icR.left), 1, "the badge's corner 40 % across the icon");
-        assert.approximately(bgR.top, icR.top + 0.3 * (icR.bottom - icR.top), 1, "and 30 % down");
+        assert.match(text(rows[1]), /^A\. Grouper 2023\. .+\.$/, "P3: authors, year, title");
+        assert.include(rows[0].getAttribute("title"), text(rows[0]), "the whole citation in the row's tooltip");
+        for (const r of rows) {
+            assert.ok(r.classList.contains("wv-refs-sec-row"), "a References row");
+            assert.isNull(r.querySelector(".icon-item-type, [data-item-type]"), "no item-type icon: the References mark instead");
+            const mk = r.querySelector(":scope > .wv-refs-mark");
+            assert.equal(mk && mk.getAttribute("data-wv-refs-kind"), "pdf", "the dot of a paper in your libraries with a PDF");
+        }
+        assert.isNull(rows[0].querySelector(".wv-refs-libbadge"), "P1: in Y's library, no badge");
+        assert.ok(rows[1].querySelector(".wv-refs-mark > .wv-refs-libbadge"), "P3: only in a group, the group's badge on its mark");
+        assert.match(rows[0].querySelector(".wv-refs-mark").getAttribute("title").split("\n")[0], /^In your libraries \(.+\), with a PDF\.$/, "the mark's tooltip: References' words");
+        assert.match(rows[1].querySelector(".wv-refs-mark").getAttribute("title").split("\n")[0], /^Only in .+, with a PDF\.$/, "P3's: only in the group");
+        // The marks' colour: the References rows' (one meaning on every surface, MJT 2026-11-20).
+        assert.equal(win.getComputedStyle(rows[0].querySelector(".wv-refs-mark")).color, win.getComputedStyle(rows[1].querySelector(".wv-refs-mark")).color, "one colour for the dot");
         // Split from the library too, beside the library tab (citations.6, MJT 2026-11-21 "OK"):
         // the split view is on (its default).
-        assert.deepEqual(Array.from(rows[0].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-cb-act")), ["tab", "split", "window", "more"], "the References rows' buttons (Show in Library in the ⋯ menu's card), Split before Window");
+        assert.deepEqual(Array.from(rows[0].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-cb-act")), ["tab", "split", "window"], "the References rows' buttons (Show in Library in the dot's menu card), Split before Window; no ⋯ (MJT 2026-12-20 22:29-22:33)");
+        assert.equal(rows[0].querySelector(".wv-refs-mark").getAttribute("data-wv-refs-dot"), "", "the dot is the menu's button, as References'");
         // The ⋯ menu is the references' one menu: the card, its icon buttons at its foot (the
         // citation popup's design, MJT 2026-11-26), here and on a right-click.
         for (const open of [
-            () => rows[0].querySelector('.wv-refs-btn[data-wv-cb-act="more"]').dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })),
+            () => rows[0].querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })),
             () => rows[0].dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 300, screenY: 300 })),
         ]) {
             open();
             const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
             assert.ok(m, "the menu");
             assert.ok(m.querySelector(".wv-refs-card[data-wv-refs-card='" + P1.id + "']"), "P1's card");
-            const btns = Array.from(m.querySelectorAll(":scope > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
+            const btns = Array.from(m.querySelectorAll(":scope > .wv-refs-card > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
             assert.deepEqual(btns, ["library", "tab", "split", "window", "viewer", "copy-as"], "the buttons (DEC-55: the library button first)");
+            {
+                // The row right under the reference, before its abstract (cardbtn140, MJT 2026-12-20 20:08).
+                const rowEl = m.querySelector(":scope > .wv-refs-card > menugroup.wv-refs-btn-row");
+                assert.strictEqual(rowEl.previousElementSibling, m.querySelector(":scope > .wv-refs-card > .wv-refs-card-ref"), "the row right under the reference");
+                const absEl = m.querySelector(":scope > .wv-refs-card > .wv-refs-card-abs");
+                if (absEl) assert.isBelow(rowEl.getBoundingClientRect().top, absEl.getBoundingClientRect().top, "above the abstract");
+            }
             m.hidePopup();
             assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50), "closed");
         }
@@ -1024,6 +1176,1362 @@ describe("Weavero — Cited by", function () {
         await wvT.sleep(800);
         assert.ok(!libSec() || libSec().hidden, "no section for an item nobody cites");
     });
+
+    // MJT 2026-12-20 22:26: "Why use a different format compared to the references?" -- the rows
+    // are drawn by the References section's builder (refs.ts wvRefsSecRowEl). Measured against a
+    // References row drawn by refs.ts _wvRefsSecRow itself, in the same list, at the same width.
+    it("a Citing Papers row is a References row: the same classes, the same mark, text and buttons' places, two lines", async function () {
+        await win.ZoteroPane.selectItem(Y.id);
+        assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 2, 15000, 100), "Y's two rows");
+        const cb = libRows()[0];
+        const list = cb.parentNode;
+        // A References row of a paper in your library with a PDF, the long text of a real entry.
+        const reader = { wvLib: true, itemID: Y.id, _window: win, tabID: null, type: "pdf" };
+        const r = { i: 0, shown: true, entry: { text: cb.getAttribute("title").split("\n")[0], rects: [] }, hit: { ids: [P1.id], how: "doi", pdf: true, away: null, others: 0 } };
+        wv._wvRefsSecRow(list, win.document, reader, r, [], new Set(), []);
+        const ref = list.lastElementChild;
+        try {
+            assert.ok(ref.classList.contains("wv-refs-sec-row") && !ref.classList.contains("wv-cb-row"), "fixture: a References row");
+            // Both selected: the buttons are laid out only while they show (citespeed141).
+            for (const row of [cb, ref]) row.setAttribute("data-wv-refs-sel", "");
+            const parts = (row) => ["", ":scope > .wv-refs-mark", ":scope > .wv-refs-sec-text", ".wv-refs-sec-btns"].map((s) => s ? row.querySelector(s) : row);
+            const [cr, cm, ct, cbn] = parts(cb), [rr, rm, rt, rbn] = parts(ref);
+            for (const [a, b, what] of [[cr, rr, "row"], [cm, rm, "mark"], [ct, rt, "text"], [cbn, rbn, "buttons"]]) {
+                assert.ok(a && b, what + " in both");
+                const sa = win.getComputedStyle(a), sb = win.getComputedStyle(b);
+                for (const p of ["padding-top", "padding-left", "border-radius", "font-size", "line-height", "-webkit-line-clamp", "float", "visibility", "width"]) {
+                    if (p === "width" && what !== "mark" && what !== "buttons") continue;
+                    assert.equal(sa.getPropertyValue(p), sb.getPropertyValue(p), what + "'s " + p);
+                }
+            }
+            assert.equal(win.getComputedStyle(ct).getPropertyValue("-webkit-line-clamp"), "2", "two lines, as References");
+            const off = (el, row) => { const a = el.getBoundingClientRect(), b = row.getBoundingClientRect(); return [a.left - b.left, a.top - b.top, a.width, a.height]; };
+            const fmt = (v) => v.map((x) => x.toFixed(1)).join(",");
+            const geo = "mark " + fmt(off(cm, cr)) + " / " + fmt(off(rm, rr)) + "; text " + fmt(off(ct, cr)) + " / " + fmt(off(rt, rr)) + "; buttons " + fmt(off(cbn, cr)) + " / " + fmt(off(rbn, rr));
+            for (const [a, b] of [[off(cm, cr), off(rm, rr)], [off(ct, cr).slice(0, 3), off(rt, rr).slice(0, 3)], [off(cbn, cr), off(rbn, rr)]]) {
+                a.forEach((x, k) => assert.approximately(x, b[k], 0.5, "the same place (Citing Papers / References): " + geo));
+            }
+            this.test.title += " [" + geo + "]";
+            // The same four buttons, in the same order, for a paper with a PDF.
+            assert.deepEqual(Array.from(cbn.children).map((b) => b.getAttribute("data-wv-cb-act")), Array.from(rbn.children).map((b) => b.getAttribute("data-wv-refs-act")), "the buttons");
+        }
+        finally { cb.removeAttribute("data-wv-refs-sel"); ref.remove(); }
+    });
+
+    // citefmt140 cut 2 (MJT 2026-12-20 22:26, "References' format + OpenAlex"): the works OpenAlex
+    // lists as citing the item, those of your libraries left out, appended below yours -- asked by
+    // itself once the section is in view (MJT 22:41 via the master, "use the full data"; the setting
+    // citedByOnlineAuto, which the runner sets false, so the tests below turn it on where they
+    // test it), else on a click. OpenAlex is answered by a stub (wv._wvPeopleGet, the client the part
+    // shares with People); the item's DOI by a stub too (nothing written to Y).
+    // Plain tests, not a nested describe: mocha runs a nested suite after ALL of its parent's tests,
+    // when later tests have erased one of Y's citing papers (cf2a, 2026-12-20 23:15).
+    {
+        const DOI = "10.5555/wv-test-cited-y";
+        let calls = [];
+        let answer = null;
+        let dois = new Map();
+        const work = (n, title, year, authors, doi, pub) => ({
+            id: "https://openalex.org/W90000" + n, doi: doi ? "https://doi.org/" + doi : null, display_name: title, publication_year: year,
+            primary_location: pub ? { source: { display_name: pub } } : null,
+            authorships: authors.map((a) => ({ author: { display_name: a } })),
+        });
+        const PAGE1 = {
+            meta: { count: 4, next_cursor: "wvc2" },   // four listed: two here, two on the second page
+            results: [
+                // P1, the citing paper of your library: left out by the matcher.
+                work(1, "WV-TEST citing paper one on drops", 2024, ["Alice Tester"], null, "WV-TEST Annals of Rheotaxis"),
+                work(2, "WV-TEST an online paper on splashing drops", 2025, ["Mette-Jane Online", "Bo Second", "Cy Third", "Di Fourth"], "10.5555/wv-test-online-2", "WV-TEST Journal of Online Physics"),
+            ],
+        };
+        const PAGE2 = { meta: { count: 4, next_cursor: null }, results: [work(3, "WV-TEST a second page paper on bubbles", 2021, ["Eve Paged"], "10.5555/wv-test-online-3", null),
+            { id: "https://openalex.org/W900009", display_name: null }] };   // listed without a title: no row
+        // The second page, asked by its number (no key) or by OpenAlex's cursor (with one).
+        const second = (url) => /&page=2&/.test(url) || url.includes("cursor=wvc2");
+        const line = () => { const s = libSec(); return s && s.querySelector(".wv-cb-online-go:not([hidden])"); };
+        // The rows of papers only on OpenAlex, those of yours that came through it, and every row: "P…" / "W…" in order.
+        const onRows = () => { const s = libSec(); return s ? Array.from(s.querySelectorAll(".wv-cb-list > .wv-cb-online-row:not([data-wv-cb-inlib])")) : []; };
+        const hitRows = () => { const s = libSec(); return s ? Array.from(s.querySelectorAll(".wv-cb-list > .wv-cb-online-row[data-wv-cb-inlib]")) : []; };
+        const order = () => Array.from(libSec().querySelectorAll(".wv-cb-list > [data-wv-lf-row]")).map((r) => { const id = Number(r.getAttribute("data-wv-cb-item")); return r.getAttribute("data-wv-cb-work") || (id === P1.id ? "P1" : id === P3.id ? "P3" : "item " + id); });
+        // The last line while the first page (2 of 4) is read, and once both are.
+        const partLine = (day, off) => "From OpenAlex" + (off ? " (off)" : "") + ", " + day + ": 2 of 4." + (off ? "" : " Ask Again");
+        const fullLine = (day) => "From OpenAlex, " + day + ". Ask Again";
+        const said = () => { const s = libSec(); const e = s && s.querySelector(".wv-cb-state:not([hidden])"); return e ? e.textContent : ""; };
+        // The user's day, as the Researcher pages (lib/people-record.ts wvPpToday).
+        const today = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); };
+        const headIs = async (args, label) => {
+            const cs = () => libSec().querySelector("collapsible-section");
+            assert.ok(await wvT.waitFor(() => cs().dataset.l10nArgs === JSON.stringify(args) && cs().getAttribute("label") === label, 8000, 50), "the header: " + cs().dataset.l10nArgs + " " + cs().getAttribute("label") + ", want " + label);
+        };
+        const libOnly = () => libRows();
+        const press = (el) => el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+        const onSetUp = async function () {
+            for (const m of ["_wvPeopleGet", "_wvCbOnlineDoi", "_wvCbOnlineForget", "_wvCbOnlineLoad", "_wvCbKeptForget"]) wvT.method(m);
+            calls = [];
+            answer = (url) => url.includes("/works/doi:") ? { id: "https://openalex.org/W8000001", doi: "https://doi.org/" + DOI, cited_by_count: 4 }
+                : second(url) ? PAGE2 : PAGE1;
+            wv._wvPeopleGet = async (url) => { calls.push(url); await wvT.sleep(50); const a = answer(url); if (a instanceof Error) throw a; return a; };   // fixed-wait: a network answer's delay, so "busy" is seen
+            dois = new Map([[Y.id, DOI]]);
+            wv._wvCbOnlineDoi = (item) => (item && dois.get(item.id)) || "";
+            await wv._wvCbKeptForget();
+            wv._wvOaHold = null;
+        };
+        const onTearDown = async function () {
+            delete wv._wvPeopleGet;
+            delete wv._wvCbOnlineDoi;
+            await wv._wvCbKeptForget();
+            wv._wvOaHold = null;
+            wv._wvCbSecRefreshAll();
+        };
+        const onlineIt = (title, fn) => it("the online part (OpenAlex): " + title, async function () {
+            await onSetUp();
+            try { return await fn.call(this); }
+            finally { await onTearDown(); }
+        });
+
+        // The section in the pane's view, as a reader scrolling to it.
+        const inView = async () => { try { await libDet().scrollToPane(libSec().dataset.pane, "instant"); } catch (e) {} wv._wvCbSecRefreshAll(); };
+
+        onlineIt("citedByOnlineAuto off (the runner): nothing asked before the click; then OpenAlex's works not in your libraries among yours, by year, as References rows with the grey ring; the header is OpenAlex's count until its list is read, then one total, the sum of the marks", async function () {
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            assert.equal(line().getAttribute("data-wv-cb-online"), "find");
+            assert.equal(line().textContent, "Show the citing papers found only online");
+            assert.include(line().getAttribute("title"), "OpenAlex", "whom a click asks: in the tooltip");
+            assert.deepEqual(calls, [], "nothing asked of OpenAlex before the click");
+            const cs = libSec().querySelector("collapsible-section");
+            const mine = libOnly(), before = mine.map((r) => r.getBoundingClientRect().top);
+            const lineTop = line().getBoundingClientRect().top;
+            press(line());
+            assert.ok(await wvT.waitFor(() => line() && line().getAttribute("data-wv-cb-online") === "busy", 3000, 10), "busy, said in the line");
+            assert.approximately(line().getBoundingClientRect().top, lineTop, 0.5, "the busy line in the same place: no spinner moving the rows");
+            assert.deepEqual(libOnly().map((r) => r.getBoundingClientRect().top), before, "yours there meanwhile, unmoved");
+            assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 50), "one online row (P1, in your library, left out): " + onRows().length);
+            assert.equal(calls.length, 2, "the item's id, then the first page");
+            assert.match(calls[1], /filter=cites:W8000001&per_page=200&page=1&/, "the cites filter, 200 a page, by page number: OpenAlex wants a key for its cursor");
+            assert.deepEqual(order(), ["W900002", "P1", "P3"], "one list, newest first: 2025, yours of 2024 and 2023");
+            assert.deepEqual(libOnly().map((r, i) => r === mine[i]), [true, true], "yours are the same rows, not drawn again");
+            assert.match(mine[0].getAttribute("title").replace(/[\u2068\u2069]/g, ""), /\nSources: Your PDFs’ reference lists, OpenAlex\n/, "and its tooltip names OpenAlex now, before what a double-click does");
+            const r = onRows()[0];
+            assert.ok(r.classList.contains("wv-refs-sec-row"), "a References row");
+            assert.equal(r.querySelector(":scope > .wv-refs-mark").getAttribute("data-wv-refs-kind"), "web", "the grey ring: in none of your libraries");
+            assert.equal(r.querySelector(".wv-refs-sec-text").textContent, "M.-J. Online, B. Second, C. Third et al. 2025. WV-TEST an online paper on splashing drops. WV-TEST Journal of Online Physics");
+            assert.isNull(r.querySelector("a, [role=link]"), "its title plain text, as every row's (MJT 2026-12-23 21:07)");
+            assert.includeMembers(Array.from(r.querySelectorAll(".wv-refs-btn")).map((b) => b.getAttribute("data-wv-cb-act")), ["web"]);
+            if (typeof wv._wvAmRowButton === "function") assert.equal(r.querySelector(".wv-refs-btn").getAttribute("data-wv-cb-act"), "add", "Add first, the References rows' Add button");
+            // OpenAlex counts 4 and gave 2 so far: its count under its name; the marks count the rows there are, and
+            // the last line says how far they go. Never two counts of different things side by side.
+            await headIs({ state: "openalex", count: 4 }, "4 Citing Papers on OpenAlex");
+            assert.deepEqual(chipsOf(cs), { pdf: 2, web: 1, away: 1 }, "the marks: the rows of the list");
+            assert.equal(keptOf(libSec()), partLine(today()));
+            const head = cs.querySelector(":scope > .head");
+            assert.equal(head.getAttribute("data-wv-cb-oa"), "live");
+            assert.equal(head.getAttribute("title"), "Cited 4 times (OpenAlex, " + today() + ")");
+            // The next page: asked by its number, its paper (2021) in its place, here the last.
+            assert.equal(line().getAttribute("data-wv-cb-online"), "next");
+            assert.equal(line().textContent, "Get the next 2 from OpenAlex");
+            const top0 = r.getBoundingClientRect().top;
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 2, 8000, 50), "the second page's work");
+            assert.deepEqual(order(), ["W900002", "P1", "P3", "W900003"]);
+            assert.match(calls[calls.length - 1], /&page=2&/);
+            assert.strictEqual(onRows()[0], r, "the first online row kept, not drawn again");
+            assert.approximately(r.getBoundingClientRect().top, top0, 0.5, "and unmoved");
+            assert.ok(await wvT.waitFor(() => !line(), 3000, 50), "no line once every page is read and shown");
+            // Read to its end: one total, 2 + 2, split by References' marks too.
+            await headIs({ state: "counted", count: 4 }, "4 Citing Papers");
+            assert.equal(keptOf(libSec()), fullLine(today()));
+            assert.deepEqual(chipsOf(libSec()), { pdf: 2, web: 2, away: 1 }, "2 + 2 = 4; one of yours only in a group");
+        });
+
+        // OpenAlex refuses its cursor without a key after the first page (HTTP 401, 2026-12-22 22:56). A later page
+        // refused keeps the papers already there and says how many of how many; it is no refused key (there is
+        // none), which stopped every other request to OpenAlex until a restart.
+        onlineIt("no key, a later page refused (HTTP 401): the papers read stay, the line says how many of how many, no key is said refused and OpenAlex is still asked", async function () {
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 1 && line() && line().getAttribute("data-wv-cb-online") === "next", 8000, 50), "the first page");
+            const ok = answer;
+            const no = "API key required for cursor paging";
+            answer = (url) => second(url) ? Object.assign(new Error("HTTP 401"), { status: 401, xmlhttp: { response: { error: no }, getResponseHeader: () => null } }) : ok(url);
+            press(line());
+            assert.ok(await wvT.waitFor(() => said() && line() && line().getAttribute("data-wv-cb-online") === "next", 8000, 50), "said, and the press still there: " + said());
+            assert.equal(said().replace(/[\u2068\u2069]/g, ""), "OpenAlex answered with an error (HTTP 401).");
+            assert.equal(keptOf(libSec()), partLine(today()), "how many of how many");
+            assert.equal(onRows().length, 1, "the first page's row stays");
+            assert.equal(libOnly().length, 2, "and yours");
+            assert.isNotOk(wv._wvOaHoldNow(), "no refusal held");
+            assert.isNull(libSec().querySelector(".wv-oa-limit"), "no word of a key");
+            assert.isEmpty(calls.filter((u) => u.includes("cursor=")), "no cursor asked without a key");
+            answer = ok;
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 2 && !line(), 8000, 50), "asked again, the second page comes");
+            assert.equal(said(), "");
+        });
+
+        // The master's word, 2026-12-23 00:25: whatever OpenAlex says with its 401, without a key it is that request's alone.
+        for (const said401 of ["API key required for cursor paging", "Invalid or missing API key", ""]) {
+            onlineIt("no key, a 401 on page 2 (" + (said401 || "no words") + "), then another paper's Citing Papers look-up still asks", async function () {
+                assert.isFalse(!!Zotero.Prefs.get(wvT.lib().WV_OA_KEY_PREF), "fixture: no key");
+                const ok = answer;
+                answer = (url) => second(url) ? Object.assign(new Error("HTTP 401"), { status: 401, xmlhttp: { response: said401 ? { error: said401 } : null, getResponseHeader: () => null } }) : ok(url);
+                assert.isTrue(await wv._wvCbOnlineLoad(Y), "the first page");
+                assert.isFalse(await wv._wvCbOnlineLoad(Y), "page 2 is refused");
+                assert.isTrue(second(calls[calls.length - 1]), "fixture: page 2 was asked: " + calls[calls.length - 1]);
+                const n = calls.length;
+                dois.set(P2.id, "10.5555/wv-test-cited-p2");
+                await wv._wvCbOnlineLoad(P2);
+                assert.include(calls.slice(n).map((u) => decodeURIComponent(u)).join(" "), "10.5555/wv-test-cited-p2", "the other paper is asked for");
+                assert.isNotOk(wv._wvOaHoldNow(), "nothing held");
+            });
+        }
+
+        onlineIt("with a key in Settings: OpenAlex's cursor, the first page and the next", async function () {
+            Zotero.Prefs.set(wvT.lib().WV_OA_KEY_PREF, "wvFAKEkey0000");
+            try {
+                await win.ZoteroPane.selectItem(Y.id);
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+                press(line());
+                assert.ok(await wvT.waitFor(() => onRows().length === 1 && line() && line().getAttribute("data-wv-cb-online") === "next", 8000, 50), "the first page");
+                press(line());
+                assert.ok(await wvT.waitFor(() => onRows().length === 2, 8000, 50), "the second page");
+                assert.deepEqual(calls.slice(1).map((u) => /&(cursor|page)=([^&]*)/.exec(u)[0]), ["&cursor=*", "&cursor=wvc2"]);
+            }
+            // Set back to "", never cleared: a cleared pref cannot be created again before a restart.
+            finally { Zotero.Prefs.set(wvT.lib().WV_OA_KEY_PREF, ""); }
+        });
+
+        // safe140 (review140 3.3): one failed request hid the section of a paper none of your PDFs cites, with nothing to
+        // press, until a restart.
+        onlineIt("no answer (offline) for a paper none of your PDFs cites: the section stays, says so, and a press asks again; a paper OpenAlex does not have: no section", async function () {
+            const ok = answer;
+            answer = () => new Error("offline");
+            await wv._wvCbOnlineLoad(Y);
+            const st = wv._wvCbOnlineState(Y.id);
+            assert.isTrue(st.failed && !st.started && !st.limited && !st.unknown, "fixture: a plain failure");
+            assert.isTrue(wv._wvCbShowOf(Y, []), "still shown");
+            const l = wv._wvCbOnlineLine(Y, st);
+            assert.equal(l.note, "OpenAlex did not answer.");
+            assert.equal(l.act, "find", "and there is something to press");
+            answer = ok;
+            await wv._wvCbOnlineLoad(Y);
+            assert.isFalse(wv._wvCbOnlineState(Y.id).failed, "asked again");
+            await wv._wvCbKeptForget();
+            answer = () => Object.assign(new Error("HTTP 404"), { status: 404 });
+            await wv._wvCbOnlineLoad(Y);
+            assert.isTrue(wv._wvCbOnlineState(Y.id).unknown);
+            assert.isFalse(wv._wvCbShowOf(Y, []), "nothing to come: hidden");
+        });
+
+        // safe140 (review140 area 3, minor): the first DOI anywhere in Extra was taken for the item's.
+        it("an item with no DOI field: Extra's \"DOI:\" line, else the one DOI there; never one of several", function () {
+            const of = (extra) => { const own = Object.prototype.hasOwnProperty.call(wv, "_wvCbOnlineDoi") ? wv._wvCbOnlineDoi : null; if (own) delete wv._wvCbOnlineDoi; try { return wv._wvCbOnlineDoi({ getField: (f) => (f === "extra" ? extra : "") }); } finally { if (own) wv._wvCbOnlineDoi = own; } };
+            assert.equal(of("Reviewed in: 10.5555/wv-other\nDOI: 10.5555/wv-mine"), "10.5555/wv-mine");
+            assert.equal(of("see https://doi.org/10.5555/wv-alone"), "10.5555/wv-alone");
+            assert.equal(of("10.5555/wv-one and 10.5555/wv-two"), "");
+        });
+
+        // safe140 (review140 3.4): the answer was kept by item alone.
+        onlineIt("the item's DOI corrected: the other paper's citing papers go, the new DOI is asked", async function () {
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 50), "the wrong paper's");
+            const RIGHT = "10.5555/wv-test-cited-right";
+            dois.set(Y.id, RIGHT);
+            const other = { meta: { count: 1, next_cursor: null }, results: [work(7, "WV-TEST a paper that cites the right one", 2022, ["Flo Right"], "10.5555/wv-test-online-7", null)] };
+            answer = (url) => url.includes("/works/doi:") ? { id: "https://openalex.org/W8000002", doi: "https://doi.org/" + RIGHT, cited_by_count: 1 } : other;
+            calls = [];
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => onRows().length === 0 && line() && line().getAttribute("data-wv-cb-online") === "find", 8000, 50), "the wrong paper's gone: " + onRows().length);
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 1 && /cites the right one/.test(onRows()[0].textContent), 8000, 50), "the right paper's");
+            assert.include(decodeURIComponent(calls[0]), RIGHT, "asked by the new DOI");
+            assert.match(calls[1], /cites:W8000002/);
+        });
+
+        onlineIt("the DOI corrected while the first one is being asked: that answer is dropped", async function () {
+            const p = wv._wvCbOnlineLoad(Y);
+            dois.set(Y.id, "10.5555/wv-test-cited-right");
+            wv._wvCbShowOf(Y, []);
+            await p;
+            const st = wv._wvCbOnlineState(Y.id);
+            assert.isTrue(!st || !st.works.length, "the old DOI's works are not this item's");
+        });
+
+        onlineIt("more than OpenAlex gives without a key: the count stays OpenAlex's, and the line says how far it goes", async function () {
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            await wv._wvCbOnlineLoad(Y);
+            const st = wv._wvCbOnlineState(Y.id);
+            Object.assign(st, { next: "", capped: true, count: 23456, read: 10000 });
+            st.rev++;
+            wv._wvCbSecRefreshAll();
+            await headIs({ state: "openalex", count: 23456 }, "23,456 Citing Papers on OpenAlex");
+            assert.equal(said().replace(/[\u2068\u2069]/g, ""), "OpenAlex gives only the first 10,000 of these 23,456 citing papers without a key.");
+            assert.equal(keptOf(libSec()), fullLine(today()));
+            assert.isNotOk(line(), "nothing to press");
+            // The user gives a key: those words are no longer true, and the rest can be read, from the start (found by
+            // reading the code, 2026-12-23: nothing to press until a restart; with an answer kept 30 days, for 30 days).
+            wv._wvCbKeep(st);
+            wv._wvCbOnlineForget(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => /first 10,000/.test(said()), 8000, 50), "without a key, the answer kept on disk says the same: " + said());
+            assert.isNotOk(line(), "nor does it give anything to press");
+            wv._wvOaKeyed = () => true;
+            try {
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => line() && line().getAttribute("data-wv-cb-online") === "find", 8000, 50), "with a key, OpenAlex can be asked: " + said());
+                assert.equal(said(), "", "no word of a missing key");
+                calls = [];
+                press(line());
+                assert.ok(await wvT.waitFor(() => onRows().length && !/key/.test(said()), 8000, 50), "asked again, the list comes");
+                assert.isNotEmpty(calls, "by OpenAlex, not from the disk");
+            }
+            finally { delete wv._wvOaKeyed; }
+        });
+
+        // MJT 2026-12-20 22:40 (relayed by the master): "Why 3 times in the researcher tab and only 1 in
+        // the items tree?" -- Mou et al. 2026, Physical Review Fluids 11, 013602: the Researcher pages'
+        // Cited column says 3 (OpenAlex, 2026-11-26), his PDFs 1. The header shows
+        // OpenAlex's until its list is read -- the Researcher pages' own record (count and date) -- then
+        // the total listed (citehead140); OpenAlex's rows fill the list up to it;
+        // a list behind its count is said in the head's tooltip. Its data as OpenAlex gave it on
+        // 2026-12-20 22:47 (W4412403261, cited_by_count 3, three citing works).
+        onlineIt("Mou et al. 2026: 3 on OpenAlex as the Researcher pages count it, before anything is asked; then the total listed; the list reaches 3 with OpenAlex's rows; a list behind its count said in the tooltip", async function () {
+            for (const m of ["_wvPeopleLoad", "_wvPeopleCreate", "_wvPeopleRemove", "_wvPeopleCacheWrite", "_wvPeopleCachePath", "_wvRefsFlush"]) wvT.method(m);
+            const user = Zotero.Libraries.userLibraryID;
+            const MOU = "10.1103/sdqh-kfcq";
+            const M = await article({ title: "Singular jets and entrapments from compound drop impact", date: "2026", _first: "Mou", publicationTitle: "Physical Review Fluids", volume: "11", issue: "1", pages: "013602", DOI: MOU });
+            const C = await article({ title: "Singular jets in free-falling droplets", date: "2026", _first: "Kharbedia", publicationTitle: "Physical Review Fluids", DOI: "10.1103/qq4m-rth6" });
+            made.push(M, C);
+            await wv._wvRefsFlush();
+            const rix = L.wvRefIndexNew();
+            L.wvRefIndexPut(rix, { id: M.id, lib: user, title: M.getField("title"), date: "2026", first: "Mou", DOI: MOU });
+            L.wvRefIndexPut(rix, { id: C.id, lib: user, title: C.getField("title"), date: "2026", first: "Kharbedia", DOI: "10.1103/qq4m-rth6" });
+            const ix = L.wvCbIndexNew();
+            L.wvCbPut(ix, 1700000000, { s: "ft:1:1", src: "ft", p: C.id, l: user, g: 1, c: [[0, M.id]] });
+            // The Researcher pages' record: a researcher whose list holds the paper, cited 3 times at
+            // the Refresh of 2026-11-26 (people.ts's cache, as a Refresh writes it).
+            await wv._wvPeopleLoad();
+            const rec = await wv._wvPeopleCreate("Mou", "WvTest");
+            await wv._wvPeopleCacheWrite(rec.id, { date: "2026-11-26T09:12:00.000Z", works: [
+                { id: "W4412403261", doi: MOU, title: "Singular jets and entrapments from compound drop impact", year: 2026, venue: "Physical Review Fluids", authors: ["Mou", "Zheng", "Jian"], nAuthors: 3, cited: 3 },
+            ] });
+            // Another's, whose last Refresh (20 December) could not read the list and kept that of 1 November: not the newest.
+            const kept = await wv._wvPeopleCreate("Zheng", "WvTest");
+            await wv._wvPeopleCacheWrite(kept.id, { date: "2026-12-20T09:12:00.000Z", worksDate: "2026-11-01T09:12:00.000Z", works: [
+                { id: "W4412403261", doi: MOU, title: "Singular jets and entrapments from compound drop impact", year: 2026, venue: "Physical Review Fluids", authors: ["Mou", "Zheng", "Jian"], nAuthors: 3, cited: 2 },
+            ] });
+            const KHA = ["Mikheil Kharbedia", "Hugo Leonardo França", "H. K. Schubert"];
+            const ALL = [
+                work(11, "Laser-driven droplet deformation at low Weber numbers", 2026, KHA, "10.1017/jfm.2026.11470", "Journal of Fluid Mechanics"),
+                work(12, "Confinement-Induced Suppression of Jet Drop Size by Bubble Bursting in Shallow Liquids", 2026, ["Zhengyu Yang", "Vatsal Sanjay", "C. Ricardo Constante-Amores"], "10.48550/arxiv.2606.28609", "arXiv"),
+                work(13, "Singular jets in free-falling droplets", 2026, KHA, "10.1103/qq4m-rth6", "Physical Review Fluids"),
+            ];
+            let listed = 2;
+            answer = (url) => url.includes("/works/doi:") ? { id: "https://openalex.org/W4412403261", doi: "https://doi.org/" + MOU, cited_by_count: 3 }
+                : { meta: { count: listed, next_cursor: null }, results: listed === 3 ? ALL : [ALL[0], ALL[2]] };
+            delete wv._wvCbOnlineDoi;   // M's own DOI field
+            let was = null;
+            const cs = () => libSec() && libSec().querySelector("collapsible-section");
+            const head = () => cs() && cs().querySelector(":scope > .head");
+            try {
+                was = await seed(ix, rix);
+                await win.ZoteroPane.selectItem(M.id);
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => libOnly().length === 1 && line(), 15000, 100), "M's one row of your libraries, and the line");
+                // Before any click: OpenAlex's count, the Researcher pages' record, nothing asked.
+                await headIs({ state: "openalex", count: 3 }, "3 Citing Papers on OpenAlex");
+                assert.equal(keptOf(libSec()), "");
+                assert.equal(head().getAttribute("data-wv-cb-oa"), "researcher");
+                assert.equal(head().getAttribute("title"), "Cited 3 times (OpenAlex, 2026-11-26)", "the Researcher pages' words and date");
+                assert.deepEqual(calls, [], "nothing asked of OpenAlex for the header");
+                // OpenAlex's list behind its count (2 of 3): its rows among yours, the gap said in the tooltip.
+                press(line());
+                assert.ok(await wvT.waitFor(() => onRows().length === 1 && line() === null, 8000, 50), "one online row (Kharbedia's PRF paper is yours), no line left: " + onRows().length);
+                assert.match(onRows()[0].querySelector(".wv-refs-sec-text").textContent, /^M\. Kharbedia, H\. L\. França, H\. K\. Schubert 2026\. Laser-driven droplet deformation at low Weber numbers\. Journal of Fluid Mechanics$/);
+                await headIs({ state: "counted", count: 2 }, "2 Citing Papers");
+                assert.ok(await wvT.waitFor(() => (head().getAttribute("title") || "").includes("\n"), 5000, 50), "a second tooltip line");
+                assert.equal(head().getAttribute("title"), "Cited 3 times (OpenAlex, 2026-11-26)\nOpenAlex lists 2 of these 3 citing papers for now: its list lags behind its count.");
+                // OpenAlex's list caught up: your 1 + OpenAlex's 2 = the 3 of the Cited column.
+                await wv._wvCbKeptForget();
+                listed = 3;
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => line() && line().getAttribute("data-wv-cb-online") === "find", 5000, 50), "the line again");
+                press(line());
+                assert.ok(await wvT.waitFor(() => onRows().length === 2, 8000, 50), "two online rows: " + onRows().length);
+                assert.equal(libOnly().length + onRows().length, 3, "the list reaches the Cited column's 3");
+                // Under 8 papers there is no search row, so no filter by source: each row's tooltip names its sources.
+                const src = (r) => r.getAttribute("title").split("\n").find((x) => /^Sources?:/.test(x)).replace(/[\u2068\u2069]/g, "");
+                assert.isNull(libSec().querySelector(".wv-ls-funnel"), "no filter by source on a short list");
+                assert.ok(await wvT.waitFor(() => src(libOnly()[0]) === "Sources: Your PDFs’ reference lists, OpenAlex", 5000, 50), "yours, given by both: " + src(libOnly()[0]));
+                assert.deepEqual(onRows().map(src), ["Source: OpenAlex", "Source: OpenAlex"]);
+                await headIs({ state: "counted", count: 3 }, "3 Citing Papers");
+                assert.ok(await wvT.waitFor(() => head().getAttribute("title") === "Cited 3 times (OpenAlex, 2026-11-26)", 5000, 50), "no gap to say: " + head().getAttribute("title"));
+            }
+            finally {
+                if (was) await unseed(was);
+                for (const r of [rec, kept]) {
+                    try { await wv._wvPeopleRemove(r.id); } catch (e) {}
+                    try { await IOUtils.remove(wv._wvPeopleCachePath(r.id), { ignoreAbsent: true }); } catch (e) {}
+                    try { if (wv._wvPpCacheMem) wv._wvPpCacheMem.delete(r.id); } catch (e) {}
+                }
+                try { await win.ZoteroPane.selectItem(Y.id); } catch (e) {}
+            }
+        });
+
+        onlineIt("Add on a row not in your libraries: its right-click card offers Add, as the References rows' grey ring", async function () {
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => line(), 15000, 100), "the line");
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 50), "the online row");
+            onRows()[0].dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 300, screenY: 300 }));
+            const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
+            assert.ok(m, "the grey ring's card");
+            try {
+                assert.ok(m.querySelector('[data-wv-am="add"]'), "Add to … in it");
+                assert.ok(m.querySelector('[data-wv-refs-act="web"]'), "Open in Browser in it");
+                assert.isNull(m.querySelector('[data-wv-refs-act="goto"]'), "no Go to the Reference: no PDF of yours cites the item there");
+            }
+            finally { m.hidePopup(); }
+        });
+
+        onlineIt("asked by itself once the section is in view (citedByOnlineAuto on): no click; kept per item, never asked twice", async function () {
+            await wvT.withPref("weavero.citedByOnlineAuto", true, async () => {
+                await win.ZoteroPane.selectItem(Y.id);
+                assert.ok(await wvT.waitFor(() => libOnly().length === 2, 15000, 100), "Y's two rows");
+                await inView();
+                assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 50), "the online row with no click: rows " + onRows().length + ", calls " + calls.length);
+                assert.equal(calls.length, 2, "the item's id, then the first page");
+                await headIs({ state: "openalex", count: 4 }, "4 Citing Papers on OpenAlex");
+                // Another item and back: Y's works come from memory, nothing asked again.
+                await win.ZoteroPane.selectItem(Z.id);
+                assert.ok(await wvT.waitFor(() => libOnly().length === 1, 8000, 100), "Z's row");
+                await win.ZoteroPane.selectItem(Y.id);
+                await inView();
+                assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 50), "Y's online row again");
+                await wvT.sleep(300);   // fixed-wait: room for a wrong second ask to show
+                assert.equal(calls.length, 2, "not asked again: " + calls.join(" "));
+            });
+        });
+
+        // netgate140 (MJT 2026-12-22 18:29, "Automatic, with a visible switch"): Settings' switch acts on the
+        // section in view, with no other item selected and no restart.
+        onlineIt("the switch in Settings acts at once: on, the paper in view is asked for; off, the next one waits for a click", async function () {
+            dois.set(Z.id, "10.5555/wv-test-cited-z");
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            await inView();
+            await wvT.sleep(300);   // fixed-wait: room for a wrong ask to show
+            assert.deepEqual(calls, [], "off: nothing asked");
+            assert.equal(line().getAttribute("data-wv-cb-online"), "find", "off: the line to press");
+            await wvT.withPref("weavero.citedByOnlineAuto", true, async () => {
+                assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 50), "on: asked with no click and no other item: calls " + calls.length);
+            });
+            const n = calls.length;
+            await win.ZoteroPane.selectItem(Z.id);
+            assert.ok(await wvT.waitFor(() => libOnly().length === 1 && line(), 8000, 100), "Z's row and line");
+            await inView();
+            await wvT.sleep(300);   // fixed-wait: room for a wrong ask to show
+            assert.equal(calls.length, n, "off again: nothing asked for Z");
+        });
+
+        // netgate141 (the master, 2026-12-23 02:16): Settings says "Off, OpenAlex is asked only when you click in the
+        // section", so the section is there to click, for the items it is there for with the switch on.
+        onlineIt("the switch off, on an item no paper of your libraries cites: its section with the line to press, no count, nothing asked; a failed click leaves the line; an answer of none ends the section", async function () {
+            const W4 = await article({ title: "WV-TEST another item only OpenAlex sees cited", date: "2018", _first: "Solitary" });
+            made.push(W4);
+            const D4 = "10.5555/wv-test-cited-w4";
+            const shown = () => !!libSec() && !libSec().hidden;
+            // The items OpenAlex could not answer for, as with the switch on: no DOI, or known to be cited by none.
+            await win.ZoteroPane.selectItem(W4.id);
+            await wvT.sleep(800);   // fixed-wait: room for a wrong section to show
+            assert.isFalse(shown(), "no DOI: no section");
+            dois.set(W4.id, D4);
+            wvT.method("_wvCbOaRecord");
+            const own = Object.getOwnPropertyDescriptor(wv, "_wvCbOaRecord");
+            try {
+                wv._wvCbOaRecord = (doi) => doi === D4 ? { cited: 0, date: "2026-11-26" } : null;
+                wv._wvCbSecRefreshAll();
+                await wvT.sleep(500);   // fixed-wait: room for a wrong section to show
+                assert.isFalse(shown(), "a researcher's publications say it is cited by none: no section");
+            }
+            finally { if (own) Object.defineProperty(wv, "_wvCbOaRecord", own); else delete wv._wvCbOaRecord; }
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => shown() && line(), 8000, 50), "off: the section and its line");
+            await inView();
+            await wvT.sleep(300);   // fixed-wait: room for a wrong ask to show
+            assert.deepEqual(calls, [], "nothing asked");
+            assert.equal(line().getAttribute("data-wv-cb-online"), "find");
+            assert.equal(line().textContent, "Show the citing papers found only online");
+            assert.include(line().getAttribute("title"), "OpenAlex", "whom a click asks: in the tooltip");
+            assert.equal(said(), "", "nothing said of an answer");
+            await headIs({ state: "none", count: 0 }, "Cited by");
+            assert.equal(keptOf(libSec()), "", "no day");
+            const cs = libSec().querySelector("collapsible-section");
+            assert.deepEqual(chipsOf(cs), {}, "no marks");
+            assert.isFalse(cs.empty, "a section that opens");
+            assert.isFalse(cs.querySelector(":scope > .head").hasAttribute("data-wv-cb-oa"), "no figure in the header's tooltip");
+            const out = Services.env.exists("WV_TEST_OUT") ? PathUtils.join(Services.env.get("WV_TEST_OUT"), "citedby-toclick") : "";
+            if (out) {
+                await IOUtils.makeDirectory(out, { createAncestors: true });
+                try {
+                    for (const dark of [0, 1]) {
+                        Services.prefs.setIntPref("ui.systemUsesDarkTheme", dark);
+                        await wvT.sleep(500);   // fixed-wait: the theme settles before the picture
+                        const r = win.document.querySelector("#zotero-item-pane").getBoundingClientRect();
+                        const bmp = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(r.left, r.top, r.width, Math.min(r.height, 700)), 2, "white");
+                        const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+                        c.width = bmp.width; c.height = bmp.height;
+                        c.getContext("2d").drawImage(bmp, 0, 0);
+                        const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+                        await IOUtils.write(PathUtils.join(out, (dark ? "dark" : "light") + "-z" + String(Services.appinfo.version).split(".")[0] + ".png"), new Uint8Array(await blob.arrayBuffer()));
+                    }
+                }
+                finally { Services.prefs.clearUserPref("ui.systemUsesDarkTheme"); }
+            }
+            answer = () => new Error("offline");
+            press(line());
+            assert.ok(await wvT.waitFor(() => shown() && said() === "OpenAlex did not answer.", 8000, 50), "a click that failed is answered: " + said());
+            assert.equal(line().getAttribute("data-wv-cb-online"), "find", "and can be made again");
+            answer = () => ({ id: "https://openalex.org/W8000004", doi: "https://doi.org/" + D4, cited_by_count: 0 });
+            const n = calls.length;
+            press(line());
+            assert.ok(await wvT.waitFor(() => calls.length > n && !shown(), 8000, 50), "OpenAlex lists none: gone, as with the switch on");
+        });
+
+        onlineIt("the switch, on an item no paper of your libraries cites: on, OpenAlex is asked; off again, the section stays", async function () {
+            const W5 = await article({ title: "WV-TEST a third item only OpenAlex sees cited", date: "2017", _first: "Alone" });
+            made.push(W5);
+            dois.set(W5.id, "10.5555/wv-test-cited-w5");
+            // Never answered: what shows is what the switch alone decides.
+            wv._wvPeopleGet = (url) => { calls.push(url); return new Promise(() => {}); };
+            await win.ZoteroPane.selectItem(W5.id);
+            assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && line(), 8000, 50), "off: the section");
+            await inView();
+            assert.deepEqual(calls, [], "off: nothing asked");
+            await wvT.withPref("weavero.citedByOnlineAuto", true, async () => {
+                assert.ok(await wvT.waitFor(() => calls.length === 1, 8000, 50), "on: asked");
+                wv._wvCbOnlineForget();
+            });
+            // All forgotten (above), an answer kept on disk is looked for again, and the section waits
+            // hidden for that look: ~25 ms on a quiet machine, longer on a busy one.
+            const there = () => !libSec().hidden && !!line() && line().getAttribute("data-wv-cb-online") === "find";
+            assert.ok(await wvT.waitFor(there, 8000, 50), "off: still there, its line to press");
+            await wvT.sleep(300);   // fixed-wait: room for a wrong change to show
+            assert.isTrue(there(), "and it stays");
+            assert.equal(calls.length, 1, "nothing more asked");
+        });
+
+        // MJT 22:47 via the master: "Make cut 2's OpenAlex errors (429/limit) show a short status line
+        // ..., no retry storm." OpenAlex's daily budget spent (its 429 body, lib/openalex.ts
+        // wvOaRefusal): _wvOaGet holds it, no retry; its own line (people.ts _wvOaLimitLine).
+        onlineIt("OpenAlex's limit (429, the daily budget): OpenAlex's own line, the rows unmoved; no item asks by itself while it holds; a click asks again once it ends", async function () {
+            await wvT.withPref("weavero.citedByOnlineAuto", true, async () => {
+                const ok = answer;
+                answer = () => Object.assign(new Error("HTTP 429"), { status: 429, xmlhttp: { status: 429, response: { reason: "daily_budget" } } });
+                await win.ZoteroPane.selectItem(Y.id);
+                assert.ok(await wvT.waitFor(() => libOnly().length === 2, 15000, 100), "Y's two rows");
+                await inView();
+                const oaLimit = () => { const s0 = libSec(); return s0 && s0.querySelector(".wv-cb-online > .wv-oa-limit"); };
+                assert.ok(await wvT.waitFor(() => oaLimit(), 8000, 50), "OpenAlex's own limit line: " + (line() && line().getAttribute("data-wv-cb-online")));
+                assert.equal(oaLimit().getAttribute("data-wv-oa-limit"), "budget");
+                assert.ok(oaLimit().textContent.length > 0, "its words");
+                assert.equal(line().getAttribute("data-wv-cb-online"), "find", "under it, the click's line");
+                assert.equal(calls.length, 1, "one ask, no retry against a spent budget");
+                assert.equal(onRows().length, 0, "no online row");
+                assert.equal(libOnly().length, 2, "your rows");
+                const n = calls.length;
+                // Z, with a DOI of its own: not asked by itself while the limit holds.
+                dois.set(Z.id, "10.5555/wv-test-cited-z");
+                await win.ZoteroPane.selectItem(Z.id);
+                assert.ok(await wvT.waitFor(() => libOnly().length === 1 && line(), 8000, 100), "Z's row and line");
+                await inView();
+                await wvT.sleep(300);   // fixed-wait: room for a wrong ask to show
+                assert.equal(calls.length, n, "nothing asked for Z: " + calls.slice(n).join(" "));
+                assert.equal(line().getAttribute("data-wv-cb-online"), "find", "Z's line: the click's");
+                // Once the hold ends (the reset, or a key in Settings), a click asks again.
+                wv._wvOaHold = null;
+                answer = ok;
+                press(line());
+                assert.ok(await wvT.waitFor(() => calls.length > n, 5000, 50), "the click asked");
+                // Its answer in before the next test: an ask still out would answer the next test's stub.
+                assert.ok(await wvT.waitFor(() => !line() || line().getAttribute("data-wv-cb-online") !== "busy", 8000, 50), "the click's answer in");
+            });
+        });
+
+        // MJT 22:47 via the master: "the Citing Papers section shows whenever EITHER source has rows".
+        onlineIt("an item no PDF of your libraries cites: the section all the same once OpenAlex lists citing works -- one of your libraries counted as yours; its line to press while OpenAlex is not asked", async function () {
+            const W3 = await article({ title: "WV-TEST an item only OpenAlex sees cited", date: "2019", _first: "Lonely" });
+            made.push(W3);
+            const D3 = "10.5555/wv-test-cited-w3";
+            dois.set(W3.id, D3);
+            answer = (url) => url.includes("/works/doi:") ? { id: "https://openalex.org/W8000003", doi: "https://doi.org/" + D3, cited_by_count: 2 }
+                : { meta: { count: 2, next_cursor: null }, results: [PAGE1.results[0], PAGE1.results[1]] };
+            await win.ZoteroPane.selectItem(W3.id);
+            assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && line(), 8000, 100), "citedByOnlineAuto off: the section, its line to press");
+            assert.deepEqual(calls, [], "nothing asked");
+            await wvT.withPref("weavero.citedByOnlineAuto", true, async () => {
+                await win.ZoteroPane.selectItem(Y.id);
+                await win.ZoteroPane.selectItem(W3.id);
+                assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden, 8000, 100), "the section, OpenAlex to be asked");
+                await inView();
+                assert.ok(await wvT.waitFor(() => onRows().length === 1 && hitRows().length === 1, 8000, 50), "OpenAlex's two works, one of them yours: " + onRows().length + " + " + hitRows().length);
+                assert.equal(libOnly().length, 0, "no row of your libraries' PDFs");
+                const green = hitRows()[0];
+                assert.equal(Number(green.getAttribute("data-wv-cb-inlib")), P1.id, "P1, matched by References' matcher");
+                assert.include(["pdf", "nopdf"], green.querySelector(":scope > .wv-refs-mark").getAttribute("data-wv-refs-kind"), "its dot");
+                assert.equal(green.querySelector(".wv-refs-sec-text").textContent, "A. Tester 2024. WV-TEST citing paper one on drops. WV-TEST Annals of Rheotaxis", "printed as your item, like every row of yours");
+                const cs = libSec().querySelector("collapsible-section");
+                await headIs({ state: "counted", count: 2 }, "2 Citing Papers");
+                assert.deepEqual(order(), ["W900002", "W900001"], "newest first");
+                assert.equal(keptOf(libSec()), fullLine(today()));
+                assert.isFalse(cs.empty, "a section that opens");
+            });
+        });
+
+        onlineIt("offline: the library rows only, OpenAlex said not to answer, the line back as it was", async function () {
+            answer = () => new Error("offline");
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => line(), 15000, 100), "the line");
+            press(line());
+            assert.ok(await wvT.waitFor(() => calls.length >= 1 && line() && line().getAttribute("data-wv-cb-online") === "find", 8000, 50), "the line back to its first words");
+            assert.equal(onRows().length, 0, "no online row");
+            assert.equal(libOnly().length, 2, "your rows");
+            const cs = libSec().querySelector("collapsible-section");
+            assert.deepEqual(JSON.parse(cs.dataset.l10nArgs), { state: "counted", count: 2 }, "the header as before");
+            assert.equal(said(), "OpenAlex did not answer.");
+            assert.equal(keptOf(libSec()), "", "no day of an answer");
+            // Never asked again by itself after a failure, even with citedByOnlineAuto on.
+            const n = calls.length;
+            await wvT.withPref("weavero.citedByOnlineAuto", true, async () => {
+                await inView();
+                await wvT.sleep(300);   // fixed-wait: room for a wrong ask to show
+                assert.equal(calls.length, n, "no ask by itself after the failure");
+            });
+        });
+
+        // updlog141: Zotero.HTTP's own errors are no `instanceof Error` here: each was logged "unknown error", and the
+        // section said "did not answer" of a server that had answered.
+        onlineIt("a request that fails says why, with Zotero's own errors: the section and the log", async function () {
+            const H = /** @type {any} */ (Zotero).HTTP, url = "https://api.openalex.org/works/doi:" + DOI;
+            const none = (status, channel) => new H.UnexpectedStatusException({ status, channel }, url, "HTTP GET " + url + " failed with status code " + status);
+            const log = [], real = Zotero.debug;
+            const ask = async (err) => {
+                answer = () => { throw err; };
+                wv._wvCbOnlineForget();
+                log.length = 0;
+                Zotero.debug = function (m, ...a) { log.push(String(m)); return real.call(this, m, ...a); };
+                try { await wv._wvCbOnlineLoad(Y); } finally { Zotero.debug = real; }
+                const st = wv._wvCbOnlineState(Y.id);
+                return [(wv._wvCbOnlineLine(Y, st).note || wv._wvCbKeptLine({ only: 0 }, st)).replace(/[\u2068\u2069]/g, ""), log.filter((l) => l.includes("cited by online")).join("|").replace("[Weavero] cited by online: ", "")];
+            };
+            assert.deepEqual(await ask(none(500, null)), ["OpenAlex answered with an error (HTTP 500).", "OpenAlex did not answer (HTTP 500)"]);
+            assert.deepEqual(await ask(new H.TimeoutException(30000)), ["OpenAlex did not answer in time.", "OpenAlex did not answer (Request timed out after 30000 ms)"]);
+            assert.deepEqual(await ask(none(0, { status: 0x804b000d })), ["OpenAlex cannot be reached.", "OpenAlex did not answer (no connection, 0x804b000d)"]);
+            assert.deepEqual(await ask(new H.CancelledException()), ["OpenAlex did not answer.", "OpenAlex did not answer (Request cancelled)"]);
+            assert.deepEqual(await ask(none(404, null)), ["OpenAlex does not have this paper (" + today() + ").", "OpenAlex does not have the paper (HTTP 404)"]);
+        });
+
+        // citehead140 (MJT 2026-12-22 15:06, 15:47 "OK" to option A): the states said in plain words.
+        onlineIt("nothing to list, in plain words: OpenAlex does not have the paper; it lists no citing paper; every one it lists is yours", async function () {
+            const ask = async (a) => {
+                answer = a;
+                await wv._wvCbKeptForget();
+                await win.ZoteroPane.selectItem(Y.id);
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line() && line().getAttribute("data-wv-cb-online") === "find", 15000, 50), "the line");
+                press(line());
+                assert.ok(await wvT.waitFor(() => !line() && keptOf(libSec()), 8000, 50), "said, no line left: " + (line() && line().textContent));
+                assert.equal(said(), "", "said once, in the last line");
+                await headIs({ state: "counted", count: 2 }, "2 Citing Papers");
+                return keptOf(libSec());
+            };
+            const id = { id: "https://openalex.org/W8000001", doi: "https://doi.org/" + DOI };
+            assert.equal(await ask(() => Object.assign(new Error("HTTP 404"), { status: 404 })), "OpenAlex does not have this paper (" + today() + "). Ask Again");
+            assert.equal(await ask(() => Object.assign({ cited_by_count: 0 }, id)), "OpenAlex lists no citing paper (" + today() + "). Ask Again");
+            assert.equal(await ask((url) => url.includes("/works/doi:") ? Object.assign({ cited_by_count: 1 }, id) : { meta: { count: 1, next_cursor: null }, results: [PAGE1.results[0]] }),
+                "Every citing paper on OpenAlex is in your libraries (" + today() + "). Ask Again");
+        });
+
+        // Until citehead140 OpenAlex's rows vanished while the filter line was in use.
+        const NINE = () => ({ meta: { count: 9, next_cursor: null }, results: [PAGE1.results[0]].concat(Array.from({ length: 8 }, (_, i) =>
+            work(20 + i, (i % 2 ? "WV-TEST rheology of foams " : "WV-TEST online drops ") + i, 2020 - i, ["Ann Zeta" + i], "10.5555/wv-test-nine-" + i, null))) });
+        const nine = async () => {
+            answer = (url) => url.includes("/works/doi:") ? { id: "https://openalex.org/W8000001", doi: "https://doi.org/" + DOI, cited_by_count: 9 } : NINE();
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 8, 8000, 50), "eight papers only on OpenAlex: " + onRows().length);
+            await headIs({ state: "counted", count: 10 }, "10 Citing Papers");
+            return libSec().querySelector('collapsible-section > [data-type="body"]');
+        };
+        onlineIt("the search looks in the whole list, the words marked; every sort is over all the rows, yours first of those with one key", async function () {
+            for (const m of ["_wvLfToggle", "_wvLfTyped", "_wvLfSetSort"]) wvT.method(m);
+            const body = await nine();
+            const titles = (rows) => rows.map((r) => r.querySelector(".wv-refs-sec-text").textContent);
+            try {
+                wv._wvLfToggle(body, "q", true);
+                wv._wvLfTyped(body, "drops", true);
+                assert.ok(await wvT.waitFor(() => onRows().length === 4, 5000, 20), "four of OpenAlex's: " + onRows().length);
+                assert.equal(libOnly().length, titles(libOnly()).filter((t) => /drops/.test(t)).length, "yours that say drops");
+                assert.isAbove(libOnly().length, 0);
+                assert.equal(keptOf(libSec()), fullLine(today()), "the last line stays");
+                assert.ok(onRows().every((r) => r.querySelector("mark.wv-lf-hl")), "marked");
+                await headIs({ state: "counted", count: 10 }, "10 Citing Papers");
+                wv._wvLfTyped(body, "foams", true);
+                assert.ok(await wvT.waitFor(() => onRows().length === 4 && !libOnly().length, 5000, 20), "none of yours");
+                wv._wvLfTyped(body, "wvzznothing", true);
+                assert.ok(await wvT.waitFor(() => libSec().querySelector(".wv-lf-none"), 5000, 20), "none said");
+                wv._wvLfTyped(body, "", true);
+                assert.ok(await wvT.waitFor(() => onRows().length === 8 && libOnly().length === 2, 5000, 20), "all again");
+                assert.notOk(libSec().querySelector(".wv-lf-none"));
+                // PAGE: 2020 down to 2013; yours, P1 2024 (Tester) and P3 2023 (Grouper).
+                const W = Array.from({ length: 8 }, (_, i) => "W90000" + (20 + i));
+                assert.deepEqual(order(), ["P1", "P3", ...W], "newest first");
+                const first = onRows()[0];
+                wv._wvLfSetSort("citedBy", "year:asc");
+                assert.ok(await wvT.waitFor(() => order()[0] === W[7], 5000, 20), "oldest first, over the whole list: " + order());
+                assert.deepEqual(order(), [...W.slice().reverse(), "P3", "P1"]);
+                assert.strictEqual(onRows()[7], first, "the same row");
+                wv._wvLfSetSort("citedBy", "author:asc");
+                assert.ok(await wvT.waitFor(() => order()[0] === "P3", 5000, 20), "by first author: " + order());
+                assert.deepEqual(order(), ["P3", "P1", ...W], "Grouper, Tester, Zeta0 to Zeta7");
+                wv._wvLfSetSort("citedBy", "added:desc");
+                assert.ok(await wvT.waitFor(() => order().slice(0, 2).sort().join() === "P1,P3" && order()[2] === W[0], 5000, 20), "no date added: last, newest first: " + order());
+            }
+            finally {
+                Zotero.Prefs.clear("weavero.listSort.citedBy");
+                wv._wvLfToggle(body, "q", false);
+            }
+        });
+
+        onlineIt("the header's marks filter as References': a click shows that kind alone, Alt+click hides it, again undoes it; they always sum to the total", async function () {
+            await nine();
+            assert.deepEqual(chipsOf(libSec()), { pdf: 2, web: 8, away: 1 });
+            const chip = (k) => libSec().querySelector('.wv-refs-chips .wv-scope-count[data-kind="' + k + '"]');
+            const hit = (k, alt) => chip(k).dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, altKey: !!alt }));
+            const cs = libSec().querySelector("collapsible-section");
+            try {
+                hit("web");
+                assert.equal(libOnly().length + ":" + onRows().length, "0:8", "only on OpenAlex");
+                assert.equal(chip("web").dataset.selected, "true");
+                assert.notEqual(cs.open, false, "the section did not fold");
+                hit("web");
+                hit("web", true);
+                assert.equal(libOnly().length + ":" + onRows().length, "2:0", "yours");
+                assert.equal(chip("web").dataset.excluded, "true");
+                hit("web", true);
+                hit("away");
+                assert.deepEqual(libOnly().map((r) => Number(r.getAttribute("data-wv-cb-item"))), [P3.id], "only in a group");
+                hit("away");
+                assert.equal(libOnly().length + ":" + onRows().length, "2:8", "all again");
+                assert.deepEqual(chipsOf(libSec()), { pdf: 2, web: 8, away: 1 }, "the counts never moved");
+            }
+            finally { for (const c of Array.from(libSec().querySelectorAll(".wv-refs-chips [data-selected], .wv-refs-chips [data-excluded]"))) c.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, altKey: !!c.dataset.excluded })); }
+        });
+
+        // The page that arrives holds a paper of yours of 2026: it goes first, above the row under the pointer --
+        // which must not move (the design page's "still open").
+        onlineIt("a paper that comes with OpenAlex's next page takes its place above; the row under the pointer stays where it is", async function () {
+            const own = await article({ title: "WV-TEST a paper of yours without its file", date: "2026", _first: "Zeta", DOI: "10.5555/wv-test-own-late" });
+            made.push(own);
+            await wv._wvRefsFlush();
+            const many = Array.from({ length: 30 }, (_, i) => work(40 + i, "WV-TEST online filler " + i, 2020, ["Ann Filler"], "10.5555/wv-test-many-" + i, null));
+            answer = (url) => url.includes("/works/doi:") ? { id: "https://openalex.org/W8000001", doi: "https://doi.org/" + DOI, cited_by_count: 32 }
+                : second(url) ? { meta: { count: 32, next_cursor: null }, results: [work(90, "WV-TEST a paper of yours without its file", 2026, ["Ann Zeta"], "10.5555/wv-test-own-late", null), work(91, "WV-TEST online last", 2019, ["Ann Last"], null, null)] }
+                : { meta: { count: 32, next_cursor: "wvc2" }, results: many };
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 30, 8000, 50), "thirty: " + onRows().length);
+            await inView();
+            const row = onRows()[3];
+            const IU = win.InspectorUtils;
+            IU.addPseudoClassLock(row, ":hover", true);
+            try {
+                assert.ok(row.matches(":hover"), "fixture: the pointer on the row");
+                const top = row.getBoundingClientRect().top;
+                const tops = [];
+                press(line());
+                assert.ok(await wvT.waitFor(() => { tops.push(row.getBoundingClientRect().top); return hitRows().length === 1 && onRows().length === 31; }, 8000, 10), "yours came: " + hitRows().length + ", " + onRows().length);
+                await wvT.sleep(300);   // fixed-wait: the header's words and chips are placed after
+                tops.push(row.getBoundingClientRect().top);
+                assert.ok(row.isConnected, "the same row");
+                assert.deepEqual(tops.filter((t) => Math.abs(t - top) > 1), [], "never moved from " + top);
+                assert.strictEqual(libSec().querySelector(".wv-cb-list").firstElementChild, hitRows()[0], "2026: the first of all");
+                assert.equal(Number(hitRows()[0].getAttribute("data-wv-cb-inlib")), own.id);
+                assert.equal(hitRows()[0].querySelector(".wv-refs-mark").getAttribute("data-wv-refs-kind"), "nopdf", "yours, without a PDF");
+                await headIs({ state: "counted", count: 34 }, "34 Citing Papers");
+                assert.deepEqual(chipsOf(libSec()), { pdf: 2, nopdf: 1, web: 31, away: 1 }, "2 + 1 + 31 = 34");
+            }
+            finally { IU.removePseudoClassLock(row, ":hover"); }
+        });
+
+        onlineIt("a paper added to your libraries since is marked as yours, without asking OpenAlex again", async function () {
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 50), "one only on OpenAlex");
+            const n = calls.length;
+            const added = await article({ title: "WV-TEST an online paper on splashing drops", date: "2025", _first: "Online", DOI: "10.5555/wv-test-online-2" });
+            try {
+                await wv._wvRefsFlush();
+                // Zotero selects an added item (collectionViewItemTree.jsx, singleSelect): back to the cited paper.
+                await win.ZoteroPane.selectItem(Y.id);
+                assert.ok(await wvT.waitFor(() => hitRows().length === 1 && !onRows().length, 8000, 50), "yours now: " + hitRows().length + ", " + onRows().length);
+                assert.deepEqual(chipsOf(libSec()), { pdf: 2, nopdf: 1, away: 1 }, "three of yours");
+                assert.equal(calls.length, n, "nothing asked");
+            }
+            finally { await added.eraseTx(); await wv._wvRefsFlush(); }
+            assert.ok(await wvT.waitFor(() => !hitRows().length && onRows().length === 1, 8000, 50), "erased: back only on OpenAlex");
+        });
+
+        // MJT 2026-12-23 21:07, "Why the CIted by section is not formatted the same as the references section?": the
+        // title of a paper only on OpenAlex was a cyan underlined link.
+        onlineIt("the title of a row not in your libraries is plain text, as References': the same ink, size and lines; a click selects the row, a double-click and Open in Browser open the page the link opened; the menu key opens its menu; Add pressed twice adds once", async function () {
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            press(line());
+            assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 50), "one only on OpenAlex");
+            await inView();
+            const row = onRows()[0], list = row.parentNode, went = [], adds = [];
+            // The same paper as a References row, drawn by refs.ts itself in the same place.
+            wv._wvRefsSecRow(list, win.document, { wvLib: true, itemID: Y.id, _window: win, tabID: null, type: "pdf" }, { i: 0, shown: true, entry: { text: row.getAttribute("title").split("\n")[0], rects: [] }, hit: null }, [], new Set(), []);
+            const ref = list.lastElementChild;
+            /** The element the title's words are in, and how it is drawn. */
+            const ink = (r) => {
+                const w = win.document.createTreeWalker(r.querySelector(".wv-refs-sec-text"), 4);
+                while (w.nextNode()) if (/splashing drops/.test(w.currentNode.nodeValue)) break;
+                const el = w.currentNode.parentElement, cs = win.getComputedStyle(el), box = win.getComputedStyle(r.querySelector(".wv-refs-sec-text"));
+                return { el, look: [cs.color, cs.textDecorationLine, cs.fontSize, cs.fontStyle, cs.fontWeight, cs.lineHeight, cs.cursor, box.getPropertyValue("-webkit-line-clamp"), win.getComputedStyle(r).paddingInlineStart] };
+            };
+            const launch = wv._launchURL, add = wv._wvAmAdd;
+            wv._launchURL = (u) => { went.push(u); };
+            wv._wvAmAdd = (...x) => { adds.push(x); return wvT.sleep(300); };   // fixed-wait: an answer's delay, so that the second press meets the first
+            try {
+                assert.ok(!ref.classList.contains("wv-cb-row") && ref.querySelector(".wv-refs-mark").getAttribute("data-wv-refs-kind") === "web", "fixture: a References row not in your libraries");
+                assert.deepEqual(ink(row).look, ink(ref).look, "color, line, size, style, weight, line height, pointer, lines, indent");
+                const on = (el, type, detail) => el.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail }));
+                on(ink(row).el, "click", 1);
+                assert.isTrue(row.hasAttribute("data-wv-refs-sel"), "a click on the title selects the row");
+                assert.deepEqual(went, [], "and opens nothing");
+                on(ink(row).el, "dblclick", 2);
+                on(row.querySelector('[data-wv-cb-act="web"]'), "click", 1);
+                assert.deepEqual(went, ["https://doi.org/10.5555/wv-test-online-2", "https://doi.org/10.5555/wv-test-online-2"], "the page the link opened");
+                assert.include(row.querySelector('[data-wv-cb-act="web"]').getAttribute("title"), "10.5555/wv-test-online-2", "the button names it");
+                const b = row.querySelector('[data-wv-cb-act="add"]');
+                if (b) {
+                    on(b, "click", 1); on(b, "click", 1);
+                    assert.equal(adds.length, 1, "one Add at a time");
+                    assert.ok(await wvT.waitFor(() => !b.hasAttribute("data-wv-refs-busy"), 3000, 20), "and it can be pressed again");
+                }
+                row.focus();
+                row.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
+                const m = await wvT.waitFor(() => { const x = /** @type {any} */ (win.document.getElementById("wv-refs-menu")); return x && x.state === "open" ? x : null; }, 5000, 20);
+                assert.ok(m, "the menu key, as on a References row");
+                m.hidePopup();
+            }
+            finally { if (Object.prototype.hasOwnProperty.call(wv, "_launchURL")) { wv._launchURL = launch; delete wv._launchURL; } delete wv._wvAmAdd; if (typeof wv._wvAmAdd !== "function" && add) wv._wvAmAdd = add; ref.remove(); }
+        });
+
+        onlineIt("a long list: \"Show N more\" says how many of yours are behind it; a selected row and the one with the keyboard stay where they are, and drawn, when newer papers come above them", async function () {
+            try {
+                const many = Array.from({ length: 60 }, (_, i) => work(100 + i, "WV-TEST newer online paper " + i, 2026, ["Ann Newer"], "10.5555/wv-test-newer-" + i, null));
+                answer = (url) => url.includes("/works/doi:") ? { id: "https://openalex.org/W8000001", doi: "https://doi.org/" + DOI, cited_by_count: 60 } : { meta: { count: 60, next_cursor: null }, results: many };
+                const more = () => { const e = libSec().querySelector(".wv-cb-more-rows:not([hidden])"); return e ? e.textContent.replace(/[\u2068\u2069]/g, "") : ""; };
+                // Nothing held: the section from its head on, no row of it chosen (a row the user holds stays drawn, whatever the page).
+                await win.ZoteroPane.selectItem(P1.id);
+                await win.ZoteroPane.selectItem(Y.id);
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+                await inView();
+                await wv._wvCbOnlineLoad(Zotero.Items.get(Y.id));
+                assert.ok(await wvT.waitFor(() => onRows().length >= 50, 8000, 50), "OpenAlex's come: " + onRows().length);
+                // Another order and back: the pages start again (Y's list may have been longer in an earlier case, and a row held then).
+                const firstPage = () => { wv._wvLfSetSort("citedBy", "title:asc"); wv._wvLfSetSort("citedBy", "year:desc"); };
+                firstPage();
+                assert.ok(await wvT.waitFor(() => onRows().length === 50, 8000, 50), "fifty of them: " + onRows().length);
+                assert.equal(libOnly().length, 0, "yours, older, are further down");
+                assert.equal(more(), "Show 12 more (12 left, 2 in your libraries)");
+                press(libSec().querySelector(".wv-cb-more-rows"));
+                assert.ok(await wvT.waitFor(() => onRows().length === 60 && libOnly().length === 2, 5000, 20), "all of them");
+                assert.equal(more(), "");
+                // The same answer coming while one of yours is selected and holds the keyboard; fifty rows a page again.
+                firstPage();
+                assert.ok(await wvT.waitFor(() => onRows().length === 50, 5000, 20), "fifty again: " + onRows().length);
+                await wv._wvCbKeptForget();
+                await win.ZoteroPane.selectItem(P1.id);
+                await win.ZoteroPane.selectItem(Y.id);
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => libOnly().length === 2 && !onRows().length, 15000, 50), "yours alone again");
+                await inView();
+                const row = libOnly()[1];
+                press(row.querySelector(".wv-refs-sec-text"));
+                row.setAttribute("tabindex", "0");
+                row.focus();
+                assert.strictEqual(win.document.activeElement, row, "fixture: the keyboard on it");
+                const top = row.getBoundingClientRect().top;
+                await wv._wvCbOnlineLoad(Zotero.Items.get(Y.id));
+                assert.ok(await wvT.waitFor(() => onRows().length === 60, 8000, 20), "sixty newer ones above, for it to stay drawn: " + onRows().length);
+                await wvT.sleep(300);   // fixed-wait: the header's words and chips are placed after
+                assert.ok(row.isConnected, "the same row");
+                assert.approximately(row.getBoundingClientRect().top, top, 1, "where it was");
+                assert.strictEqual(win.document.activeElement, row, "still with the keyboard");
+                assert.isTrue(row.hasAttribute("data-wv-refs-sel"), "still selected");
+            }
+            finally { Zotero.Prefs.clear("weavero.listSort.citedBy"); }
+        });
+
+        // MJT 2026-12-23 21:17: "For the Citing papers, also add a filter by source".
+        onlineIt("the filter by source: its funnel ends the open search's line, lit before the magnifier once that is closed; a click shows a source's papers, Alt+click hides them, with the marks' filter; the tooltips name the sources; nothing left says so, with the way out", async function () {
+            const page = { meta: { count: 9, next_cursor: null }, results: [PAGE1.results[0], PAGE1.results[1], ...Array.from({ length: 7 }, (_, i) => work(20 + i, "WV-TEST filler paper " + i, 2020 - i, ["Ann Filler"], "10.5555/wv-test-filler-" + i, null))] };
+            answer = (url) => url.includes("/works/doi:") ? { id: "https://openalex.org/W8000001", doi: "https://doi.org/" + DOI, cited_by_count: 9 } : page;
+            await win.ZoteroPane.selectItem(Y.id);
+            wv._wvCbSecRefreshAll();
+            assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+            await wv._wvCbOnlineLoad(Zotero.Items.get(Y.id));
+            assert.ok(await wvT.waitFor(() => onRows().length === 8 && libOnly().length === 2, 8000, 50), "ten papers");
+            await inView();
+            const doc = win.document, all = order(), online = all.filter((x) => x[0] === "W");
+            const body = libSec().querySelector(".wv-cb-sec").parentNode, head = libSec().querySelector("collapsible-section > .head");
+            const funnel = () => libSec().querySelector(".wv-ls-funnel"), pop = () => doc.getElementById("wv-ls-popup"), tile = (k) => pop().querySelector('[data-wv-ls-src="' + k + '"]');
+            const click = (el, altKey = false) => el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, altKey }));
+            const lit = () => funnel().classList.contains("wv-ls-on");
+            // addrest141 (2026-12-24): its light alone said that papers are hidden.
+            const says = (lines, why) => {
+                const now = ["title", "aria-label"].map((k) => funnel().getAttribute(k).replace(/[\u2068\u2069]/g, ""));
+                assert.deepEqual(now, [["Filter by source", ...lines].join("\n"), ["Filter by source", ...lines].join(", ")], why);
+            };
+            const PDFS = "Your PDFs’ reference lists";
+            try {
+                assert.isNull(funnel(), "the search closed, nothing chosen: no funnel in the head");
+                wv._wvLfToggle(body, "q", true);
+                assert.strictEqual(funnel().parentNode, libSec().querySelector(".wv-lf-bar"), "the funnel ends the field's line");
+                assert.isAtLeast(funnel().getBoundingClientRect().left, libSec().querySelector(".wv-lf-qline").getBoundingClientRect().right, "after the field");
+                assert.isFalse(lit());
+                says([], "nothing chosen");
+                click(funnel());
+                assert.ok(pop(), "its popup");
+                assert.equal(funnel().getAttribute("aria-expanded"), "true");
+                assert.ok(pop().contains(doc.activeElement), "the keyboard in it");
+                assert.deepEqual(Array.from(pop().querySelectorAll(".wv-ls-opt")).map((t) => [t.querySelector(".wv-ls-name").textContent, t.querySelector(".wv-ls-n").textContent]), [["Your PDFs’ reference lists", "2"], ["OpenAlex", "9"]], "each source and its papers: P1 is in both");
+                click(tile("pdf"));
+                assert.deepEqual(order(), ["P1", "P3"], "only those");
+                assert.isTrue(lit());
+                says(["Source: " + PDFS], "a source shown");
+                assert.equal(tile("pdf").getAttribute("aria-pressed"), "true");
+                assert.deepEqual(chipsOf(libSec()), { pdf: 2, web: 8, away: 1 }, "the marks count the whole list, as ever");
+                click(tile("pdf"));
+                assert.deepEqual(order(), all, "again: all of them");
+                says([], "nothing chosen again");
+                click(tile("pdf"), true);
+                assert.deepEqual(order(), online, "Alt+click hides both, P1 too");
+                says(["Not Source: " + PDFS], "a source hidden");
+                click(tile("pdf"), true);
+                click(tile("openalex"), true);
+                assert.deepEqual(order(), ["P3"], "what OpenAlex does not list");
+                click(tile("openalex"), true);
+                click(tile("openalex"));
+                assert.deepEqual(order(), all.filter((x) => x !== "P3"));
+                // With the marks' filter: both conditions.
+                click(libSec().querySelector('.wv-refs-chips [data-kind="pdf"]').closest("button, [role=button]") || libSec().querySelector('.wv-refs-chips [data-kind="pdf"]'));
+                assert.deepEqual(order(), ["P1"], "in your libraries, and on OpenAlex");
+                // Escape: the popup alone, the keyboard back on the funnel. The search closed: the lit funnel in the head.
+                pop().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+                assert.isNull(pop());
+                assert.strictEqual(doc.activeElement, funnel());
+                wv._wvLfToggle(body, "q", false);
+                assert.strictEqual(funnel().parentNode, head, "lit, so never hidden");
+                says(["Source: OpenAlex"], "in the head too");
+                assert.ok(funnel().nextElementSibling.classList.contains("wv-lf-toggle"), "right before the magnifier");
+                // Another item and back: kept, as the marks' filter is.
+                await win.ZoteroPane.selectItem(P1.id);
+                await win.ZoteroPane.selectItem(Y.id);
+                assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && order().join() === "P1", 8000, 50), "both filters kept: " + order());
+                // Nothing left.
+                click(funnel());
+                click(tile("openalex"));
+                click(tile("openalex"), true);
+                wv._wvCbSecRefreshAll();
+                assert.deepEqual(order(), ["P3"]);
+                click(tile("pdf"), true);
+                assert.deepEqual(order(), []);
+                const none = libSec().querySelector(".wv-lf-none");
+                assert.equal(none.textContent, "No papers match the filter. Clear filter");
+                click(none.querySelector("[role=button]"));
+                assert.deepEqual(order(), all, "every filter off");
+                click(pop().querySelector(".wv-filter-clear-icon"));
+                assert.isNull(funnel(), "nothing chosen, the search closed: no funnel");
+                // The rows' tooltips.
+                const last = (r) => r.getAttribute("title").split("\n").find((x) => /^Sources?:/.test(x)).replace(/[\u2068\u2069]/g, "");
+                const of = (id) => libOnly().find((r) => Number(r.getAttribute("data-wv-cb-item")) === id);
+                assert.equal(last(of(P1.id)), "Sources: Your PDFs’ reference lists, OpenAlex");
+                assert.equal(last(of(P3.id)), "Source: Your PDFs’ reference lists");
+                assert.equal(last(onRows()[0]), "Source: OpenAlex");
+            }
+            finally { wv._wvCbUnfilter(libSec().querySelector(".wv-cb-sec").parentNode); if (pop()) pop().querySelector(".wv-filter-clear-icon").click(); }
+        });
+
+        // The next page's look-up and the look-up again after a library change, one inside the other, in both orders
+        // (1.4.0-citehead140.21, the master's review: the page's answers went into a map already replaced, and its
+        // paper of yours stayed a paper only on OpenAlex until the libraries changed again).
+        for (const inner of ["the look-up again ends inside the page's", "the page ends inside the look-up again"]) {
+            onlineIt("a page read while your libraries are looked up again keeps its papers of yours: " + inner, async function () {
+                wvT.method("_wvCbOnlineMatch");
+                await win.ZoteroPane.selectItem(Y.id);
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+                press(line());
+                assert.ok(await wvT.waitFor(() => onRows().length === 1 && line() && line().getAttribute("data-wv-cb-online") === "next", 8000, 50), "the first page");
+                const real = wv._wvCbOnlineMatch, seen = { page: 0, again: 0 }, ended = { page: 0, again: 0 };
+                const pageFirst = inner.startsWith("the look-up");
+                wv._wvCbOnlineMatch = async function (item, works, hits) {
+                    const me = works.length === 1 && works[0].id === "W900003" ? "page" : "again";
+                    const nth = ++seen[me];
+                    // The outer one waits for the other's end, with the map it was given.
+                    if (nth === 1 && me === (pageFirst ? "page" : "again")) await wvT.waitFor(() => (ended[pageFirst ? "again" : "page"] ? true : null), 10000, 20);
+                    const key = await real.call(this, item, works, hits);
+                    wvT.sleep(0).then(() => { ended[me]++; });
+                    return key;
+                };
+                let added = null;
+                try {
+                    // The second page's paper is yours: the libraries moved, so the first page is looked up again.
+                    added = await article({ title: "WV-TEST a second page paper on bubbles", date: "2021", _first: "Paged", DOI: "10.5555/wv-test-online-3" });
+                    await wv._wvRefsFlush();
+                    await win.ZoteroPane.selectItem(Y.id);
+                    wv._wvCbSecRefreshAll();
+                    assert.ok(await wvT.waitFor(() => line() && line().getAttribute("data-wv-cb-online") === "next", 8000, 20), "the next page's line");
+                    if (!pageFirst) assert.ok(await wvT.waitFor(() => (seen.again ? true : null), 8000, 20), "looked up again");
+                    press(line());
+                    assert.ok(await wvT.waitFor(() => (ended.page && ended.again ? true : null), 15000, 20), "both ended: " + JSON.stringify([seen, ended]));
+                    assert.ok(await wvT.waitFor(() => (hitRows().length === 1 && onRows().length === 1 ? true : null), 8000, 50), "the second page's paper is yours: " + hitRows().length + ", " + onRows().length);
+                    assert.include(hitRows()[0].textContent, "second page paper on bubbles");
+                }
+                finally {
+                    delete wv._wvCbOnlineMatch;
+                    if (added) { await added.eraseTx(); await wv._wvRefsFlush(); }
+                }
+            });
+        }
+
+        // Pictures for the hand-over (design skill §5.1) and the widths they are taken at, checked: the
+        // section never wider than its pane, no line or row cut by it.
+        onlineIt("at the item pane's narrowest and a normal width, light and dark: nothing wider than the pane; the pictures with WV_TEST_OUT", async function () {
+            const out = Services.env.exists("WV_TEST_OUT") ? PathUtils.join(Services.env.get("WV_TEST_OUT"), "citehead-shots") : "";
+            const z = String(Services.appinfo.version).split(".")[0];
+            const ip = L.wvViewEl(win.document, "zotero-item-pane");
+            const w0 = ip.getAttribute("width");
+            const names = [["Idowu-Hale", "Rim speed in punctured soap films", 2025], ["Brandvold", "Learned models of film rupture", 2026], ["Tasker-Umi", "Foam columns in a rotating drum", 2025], ["Ferro-Lind", "When does a film stop draining?", 2024], ["Nakamori-West", "Interferometry of very slow films", 2022]];
+            const some = [PAGE1.results[0]].concat(names.map(([a, t, y], i) => work(60 + i, t, y, ["Ann " + a], "10.5555/wv-test-shot-" + i, "Journal of Thin Layers")));
+            const shot = async (name) => {
+                const s = libSec();
+                const box = s.querySelector("collapsible-section").getBoundingClientRect(), pane = s.closest("item-details").getBoundingClientRect();
+                for (const el of [s, ...s.querySelectorAll(".wv-cb-sec, .wv-cb-more-rows, .wv-cb-online, .wv-cb-online-go, .wv-cb-state, .wv-cb-kept, .wv-cb-again, [data-wv-lf-row]")]) {
+                    const b = el.getBoundingClientRect();
+                    if (b.width) assert.isAtMost(b.right, pane.right + 0.5, name + ": " + el.className + " inside the pane");
+                }
+                for (const h of s.querySelectorAll(".wv-cb-kept, .wv-cb-online-go")) assert.isAtMost(h.scrollWidth, h.clientWidth + 1, name + ": a line whole");
+                if (!out) return;
+                const bmp = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(box.left, box.top, box.width, Math.min(box.height, 700)), 2, "white");
+                const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+                c.width = bmp.width; c.height = bmp.height;
+                c.getContext("2d").drawImage(bmp, 0, 0);
+                const bin = atob(c.toDataURL("image/png").split(",")[1]);
+                await IOUtils.makeDirectory(out, { ignoreExisting: true, createAncestors: true });
+                await IOUtils.write(PathUtils.join(out, name + "-z" + z + ".png"), Uint8Array.from(bin, (ch) => ch.charCodeAt(0)));
+            };
+            try {
+                for (const long of [false, true]) {
+                    answer = (url) => url.includes("/works/doi:") ? { id: "https://openalex.org/W8000001", doi: "https://doi.org/" + DOI, cited_by_count: long ? 1240 : 6 }
+                        : { meta: { count: long ? 1240 : 6, next_cursor: long ? "wvc2" : null }, results: some };
+                    await wv._wvCbKeptForget();
+                    await win.ZoteroPane.selectItem(Y.id);
+                    wv._wvCbSecRefreshAll();
+                    assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "the line");
+                    press(line());
+                    assert.ok(await wvT.waitFor(() => onRows().length === 5, 8000, 50), "five only on OpenAlex");
+                    await headIs(long ? { state: "openalex", count: 1240 } : { state: "counted", count: 7 }, long ? "1,240 Citing Papers on OpenAlex" : "7 Citing Papers");
+                    if (long) assert.equal(line().textContent, "Get the next 200 from OpenAlex");
+                    for (const [wide, px] of [["narrow", 320], ["normal", 440]]) {
+                        ip.setAttribute("width", String(px));
+                        ip.style.width = px + "px";
+                        for (const dark of [0, 1]) {
+                            Services.prefs.setIntPref("ui.systemUsesDarkTheme", dark);
+                            await wvT.sleep(400);   // fixed-wait: layout and the theme's repaint
+                            await inView();
+                            await wvT.sleep(200);   // fixed-wait: the scroll's paint
+                            await shot((long ? "long" : "whole") + "-" + wide + "-" + (dark ? "dark" : "light"));
+                        }
+                    }
+                }
+            }
+            finally {
+                Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
+                ip.style.width = "";
+                if (w0) ip.setAttribute("width", w0); else ip.removeAttribute("width");
+            }
+        });
+
+        // netset141 (MJT 2026-12-23 06:34, "Automatic, kept 30 days"): an answer is kept on disk 30 days and shows its day;
+        // "Ask Again" renews it. A restart is the memory let go (_wvCbOnlineForget): the file is all that is left.
+        {
+            const DAY = 86400000;
+            const dir = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "cited-by", "online");
+            const files = async () => ((await IOUtils.exists(dir())) ? IOUtils.getChildren(dir()) : []);
+            const dayOf = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); };
+            const kept = () => keptOf(libSec());
+            const again = () => libSec().querySelector(".wv-cb-again");
+            const isKept = async (t) => assert.ok(await wvT.waitFor(() => kept() === t || null, 8000, 20), "the last line: " + kept() + ", want " + t);
+            /** Zotero closed `days` days ago, just after the answers it had were given, and started now. */
+            const restart = async (days, open) => {
+                let n = 0;
+                const at = Date.now() - days * DAY;
+                assert.ok(await wvT.waitFor(() => !Object.keys((/** @type {any} */ (Zotero))._wvStoreChains || {}).some((f) => f.startsWith(dir())), 8000, 20), "the answer's write is over");
+                assert.isNotEmpty(await files(), "an answer on the disk");
+                for (const f of await files()) {
+                    const doc = await IOUtils.readJSON(f, { decompress: true });
+                    Object.assign(doc, { at, date: dayOf(at), citedDate: dayOf(at) });
+                    await IOUtils.writeJSON(f, doc, { compress: true });
+                    n++;
+                }
+                if (!open) wv._wvCbOnlineForget();
+                calls = [];
+                wv._wvCbSecRefreshAll();
+                return { n, day: dayOf(at) };
+            };
+            /** The item pane with the kept answer, light and dark, when WV_TEST_OUT asks for pictures. */
+            const shotKept = async () => {
+                if (!Services.env.exists("WV_TEST_OUT")) return;
+                const out = PathUtils.join(Services.env.get("WV_TEST_OUT"), "citedby-kept");
+                await IOUtils.makeDirectory(out, { createAncestors: true });
+                try {
+                    for (const dark of [0, 1]) {
+                        Services.prefs.setIntPref("ui.systemUsesDarkTheme", dark);
+                        await wvT.sleep(500);   // fixed-wait: the theme settles before the picture
+                        libSec().querySelector(".wv-cb-kept").scrollIntoView({ block: "center" });
+                        const r = win.document.querySelector("#zotero-item-pane").getBoundingClientRect();
+                        const bmp = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(r.left, r.top, r.width, Math.min(r.height, 700)), 2, "white");
+                        const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+                        c.width = bmp.width; c.height = bmp.height;
+                        c.getContext("2d").drawImage(bmp, 0, 0);
+                        const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+                        await IOUtils.write(PathUtils.join(out, (dark ? "dark" : "light") + "-z" + String(Services.appinfo.version).split(".")[0] + ".png"), new Uint8Array(await blob.arrayBuffer()));
+                    }
+                }
+                finally { Services.prefs.clearUserPref("ui.systemUsesDarkTheme"); }
+            };
+            const first = async () => {
+                await win.ZoteroPane.selectItem(Y.id);
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => libOnly().length === 2 && line(), 15000, 100), "Y's two rows and the line");
+                assert.equal(kept(), "", "no day before an answer");
+                press(line());
+                assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 50), "the first page");
+                await isKept(partLine(today()));
+            };
+
+            onlineIt("kept 30 days: after a restart 29 days later the citing papers come from the disk with their day, the switch on, and nothing is asked; the next page adds to them, their day unchanged", async function () {
+                await first();
+                await wvT.withPref("weavero.citedByOnlineAuto", true, async () => {
+                    const { day } = await restart(29);
+                    await inView();
+                    assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 20), "from the disk");
+                    await isKept(partLine(day));   // its day, never today's
+                    assert.equal(libOnly().length, 2, "P1, yours, is still no row of OpenAlex's");
+                    await headIs({ state: "openalex", count: 4 }, "4 Citing Papers on OpenAlex");
+                    assert.equal(libSec().querySelector(".head").getAttribute("title"), "Cited 4 times (OpenAlex, " + day + ")");
+                    await shotKept();
+                    // Another item and back, and the section closed and open: still nothing.
+                    await win.ZoteroPane.selectItem(Z.id);
+                    await win.ZoteroPane.selectItem(Y.id);
+                    await inView();
+                    await wvT.sleep(400);   // fixed-wait: room for a wrong ask to show
+                    assert.deepEqual(calls, [], "nothing asked");
+                    press(line());
+                    assert.ok(await wvT.waitFor(() => onRows().length === 2, 8000, 50), "the next page");
+                    assert.equal(calls.length, 1, "that page alone: " + calls.join(" "));
+                    assert.isTrue(second(calls[0]));
+                    await isKept(fullLine(day));
+                });
+            });
+
+            onlineIt("past 30 days it is not shown: the switch on, asked again; off, the line to press", async function () {
+                await first();
+                await restart(31);
+                assert.ok(await wvT.waitFor(() => line() && line().getAttribute("data-wv-cb-online") === "find", 8000, 20), "off: the line to press");
+                assert.equal(onRows().length + kept(), "0", "nothing of the old answer");
+                assert.deepEqual(await files(), [], "and its file is gone");
+                assert.deepEqual(calls, [], "nothing asked");
+                await first();
+                await restart(31);
+                await wvT.withPref("weavero.citedByOnlineAuto", true, async () => {
+                    await inView();
+                    assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 20), "on: asked");
+                    assert.equal(calls.length, 2, "the item's id, then the first page");
+                    await isKept(partLine(today()));
+                });
+            });
+
+            onlineIt("a Zotero open for more than 30 days: the answer in memory ends too", async function () {
+                await first();
+                const st = wv._wvCbOnlineState(Y.id);
+                assert.isAbove(st.at, Date.now() - DAY, "fixture: asked now");
+                st.at = Date.now() - 31 * DAY;
+                await restart(31, true);
+                assert.ok(await wvT.waitFor(() => line() && line().getAttribute("data-wv-cb-online") === "find" && !onRows().length, 8000, 20), "gone");
+            });
+
+            // netset141 (MJT 2026-12-23 06:36, "Kept and marked"): OpenAlex turned off in Settings > Data Sources.
+            onlineIt("OpenAlex off: the papers it gave stay with their day, their line marked, and nothing can be asked; an item never asked about offers nothing; on again, all as before", async function () {
+                await first();
+                const { day } = await restart(3);
+                assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 20), "from the disk");
+                await wvT.withPref("weavero.citedByOnlineAuto", true, async () => {
+                    await wvT.withPref("weavero.sources.openalex", false, async () => {
+                        await isKept(partLine(day, true));   // marked, its day stays
+                        assert.equal(onRows().length, 1, "and its paper");
+                        assert.isNull(line(), "no next page to ask for");
+                        // A restart, and another item: still nothing asked, by the section, by itself or by a direct call.
+                        wv._wvCbOnlineForget();
+                        await inView();
+                        assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 20), "from the disk again");
+                        dois.set(Z.id, "10.5555/wv-test-cited-z");
+                        await win.ZoteroPane.selectItem(Z.id);
+                        await inView();
+                        await wv._wvCbOnlineLoad(Z);
+                        await wvT.sleep(400);   // fixed-wait: room for a wrong ask to show
+                        assert.isNull(line(), "no line to press");
+                        assert.deepEqual(calls, [], "nothing asked");
+                    });
+                    await win.ZoteroPane.selectItem(Y.id);
+                    await isKept(partLine(day));   // on again
+                    assert.ok(line(), "and the next page can be asked for");
+                    // Past its 30 days while OpenAlex is off: nothing newer can come, so it stays, with its day.
+                    await wvT.withPref("weavero.sources.openalex", false, async () => {
+                        calls = [];
+                        const { day: old } = await restart(45);
+                        assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 20), "from the disk, 45 days old");
+                        await isKept(partLine(old, true));
+                        for (const f of await files()) await IOUtils.setModificationTime(f, Date.now() - 45 * DAY);
+                        assert.equal(await wv._wvCbKeptTidy(), 0, "not removed for its age");
+                        wv._wvCbSecRefreshAll();
+                        assert.equal(onRows().length, 1, "still there");
+                        assert.deepEqual(calls, [], "nothing asked");
+                    });
+                });
+            });
+
+            onlineIt("Ask Again: the rows stay while OpenAlex is asked, as many pages as were read; then the new list, its day today, and it is the one kept", async function () {
+                await first();
+                press(line());
+                assert.ok(await wvT.waitFor(() => onRows().length === 2 && !line(), 8000, 50), "both pages");
+                const { day } = await restart(12);
+                assert.ok(await wvT.waitFor(() => onRows().length === 2, 8000, 20), "from the disk");
+                await isKept(fullLine(day));
+                const rows = onRows(), el = again();
+                el.focus();   // First: the focus brings a link below the view into it.
+                const top = el.getBoundingClientRect().top;
+                const low = [];
+                PAGE2.results.push(work(4, "WV-TEST a paper that cites it since", 2026, ["Ida Newer"], "10.5555/wv-test-online-4", null));
+                try {
+                    el.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+                    assert.ok(await wvT.waitFor(() => el.textContent === "Asking…", 3000, 5), "said on the link itself");
+                    assert.approximately(again().getBoundingClientRect().top, top, 0.5, "nothing moved");
+                    press(el);
+                    assert.ok(await wvT.waitFor(() => { low.push(onRows().length); return onRows().length === 3; }, 8000, 5), "the new paper: " + onRows().length);
+                    assert.isAtLeast(Math.min(...low), 2, "never fewer rows meanwhile");
+                }
+                finally { PAGE2.results.pop(); }
+                assert.deepEqual(rows.map((r) => r.isConnected), [true, true], "the rows kept as they were");
+                assert.equal(calls.length, 3, "the item's id and its two pages, once: " + calls.join(" "));
+                await isKept(fullLine(today()));
+                assert.strictEqual(win.document.activeElement, el, "the keyboard stays on it");
+                const now = await restart(3);
+                assert.equal(now.n, 1, "one file");
+                assert.ok(await wvT.waitFor(() => onRows().length === 3, 8000, 20), "the new one is kept: " + onRows().length);
+                assert.deepEqual(calls, []);
+            });
+
+            onlineIt("Ask Again with no answer: the papers and their day stay, and it says so; asked again later, the new list", async function () {
+                await first();
+                const { day } = await restart(12);
+                assert.ok(await wvT.waitFor(() => onRows().length === 1, 8000, 20), "from the disk");
+                const ok = answer;
+                answer = () => new Error("offline");
+                press(again());
+                assert.ok(await wvT.waitFor(() => /^OpenAlex did not answer/.test(said()), 8000, 20), "said: " + said());
+                assert.equal(onRows().length, 1);
+                await isKept(partLine(day));
+                answer = () => Object.assign(new Error("HTTP 429"), { status: 429, xmlhttp: { status: 429, response: { reason: "daily_budget" } } });
+                press(again());
+                assert.ok(await wvT.waitFor(() => libSec().querySelector(".wv-cb-online > .wv-oa-limit"), 8000, 20), "OpenAlex's own line for its limit");
+                assert.equal(onRows().length, 1);
+                await isKept(partLine(day));
+                wv._wvOaHold = null;
+                answer = ok;
+                press(again());
+                await isKept(partLine(today()));
+                assert.equal(said(), "");
+                assert.isNull(libSec().querySelector(".wv-oa-limit"));
+            });
+
+            onlineIt("no citing paper, or a paper OpenAlex does not have: kept too, a week", async function () {
+                const id = { id: "https://openalex.org/W8000001", doi: "https://doi.org/" + DOI };
+                for (const [a, words] of [[() => Object.assign({ cited_by_count: 0 }, id), "OpenAlex lists no citing paper"], [() => Object.assign(new Error("HTTP 404"), { status: 404 }), "OpenAlex does not have this paper"]]) {
+                    answer = a;
+                    await wv._wvCbKeptForget();
+                    await wv._wvCbOnlineLoad(Y);
+                    const { day } = await restart(6);
+                    assert.isFalse(wv._wvCbShowOf(Y, []), "hidden for a paper none of yours cites, from the first moment");
+                    await isKept(words + " (" + day + "). Ask Again");
+                    assert.isFalse(wv._wvCbShowOf(Y, []), "and once it is read");
+                    assert.deepEqual(calls, []);
+                    await restart(8);
+                    assert.ok(await wvT.waitFor(() => line() && line().getAttribute("data-wv-cb-online") === "find", 8000, 20), "after a week, to be asked");
+                    assert.isTrue(wv._wvCbShowOf(Y, []));
+                }
+            });
+
+            onlineIt("two items of one DOI share the answer kept; a damaged file is no answer, and goes; the folder's limits", async function () {
+                await first();
+                await restart(2);
+                dois.set(Z.id, DOI);
+                await win.ZoteroPane.selectItem(Z.id);
+                assert.ok(await wvT.waitFor(() => libOnly().length && onRows().length, 8000, 20), "Z has it from the disk");
+                assert.deepEqual(calls, []);
+                const [f] = await files();
+                await IOUtils.writeUTF8(f, "{ cut sho");
+                wv._wvCbOnlineForget();
+                await win.ZoteroPane.selectItem(Y.id);
+                wv._wvCbSecRefreshAll();
+                assert.ok(await wvT.waitFor(() => line() && line().getAttribute("data-wv-cb-online") === "find", 8000, 20), "to be asked");
+                assert.deepEqual(await files(), [], "nothing left of it, nor a copy set aside");
+                for (let i = 0; i < 5; i++) {
+                    await IOUtils.writeUTF8(PathUtils.join(dir(), i + ".jsonlz4"), "x", { mode: "overwrite" }).catch(async () => { await IOUtils.makeDirectory(dir(), { ignoreExisting: true, createAncestors: true }); await IOUtils.writeUTF8(PathUtils.join(dir(), i + ".jsonlz4"), "x"); });
+                    await IOUtils.setModificationTime(PathUtils.join(dir(), i + ".jsonlz4"), Date.now() - (i === 4 ? 31 : i) * DAY);
+                }
+                assert.equal(await wv._wvCbKeptTidy(), 1, "the one past its time");
+                assert.equal(await wv._wvCbKeptTidy(2), 2, "then the oldest beyond the limit");
+                assert.sameMembers((await files()).map((x) => PathUtils.filename(x)), ["0.jsonlz4", "1.jsonlz4"]);
+            });
+        }
+    }
 
     // citations.6 (MJT 2026-11-21, "OK"): Split from the LIBRARY's rows too -- the citing PDF
     // beside the library tab through the split view's shared "beside" open, as Ctrl+Enter in the
@@ -1042,10 +2550,10 @@ describe("Weavero — Cited by", function () {
         await win.ZoteroPane.selectItem(Y.id);
         assert.ok(await wvT.waitFor(() => libRows().length === 2, 15000, 100), "Y's two rows");
         try {
-            for (const r of libRows()) assert.deepEqual(acts(r), ["tab", "split", "window", "more"], "split view on: Split before Window");
+            for (const r of libRows()) assert.deepEqual(acts(r), ["tab", "split", "window"], "split view on: Split before Window");
             await wvT.withPref("weavero.enableSplitView", false, async () => {
                 wv._wvCbSecRefreshAll();
-                assert.ok(await wvT.waitFor(() => libRows().length === 2 && libRows().every(r => acts(r).join() === "tab,window,more"), 5000, 50),
+                assert.ok(await wvT.waitFor(() => libRows().length === 2 && libRows().every(r => acts(r).join() === "tab,window"), 5000, 50),
                     "split view off: no Split (" + libRows().map(r => acts(r).join()).join(" | ") + ")");
             });
             wv._wvCbSecRefreshAll();
@@ -1088,12 +2596,17 @@ describe("Weavero — Cited by", function () {
             const row = libRows().find(r => Number(r.getAttribute("data-wv-cb-item")) === P1.id);
             assert.ok(row, "the row is P1's: the copy in X's library");
             assert.equal(row.getAttribute("data-wv-cb-copies"), String(P1g.id), "the group's copy folded into it");
-            assert.isNull(row.querySelector(".wv-cb-libbadge"), "in X's library: no badge");
+            assert.isNull(row.querySelector(".wv-refs-libbadge"), "in X's library: no badge");
             // MJT 2026-11-21: "the 'also in' information should be in a distinct format from the
             // rest of the citation" -- a line of its own under it, one chip a library with its badge.
             const line = row.querySelector(".wv-cb-libs");
             assert.ok(line, "an \"also in\" line");
-            assert.isNull(row.querySelector(".wv-cb-text .wv-cb-libs, .wv-cb-text .wv-cb-lib"), "not inside the citation's text (whose 3 lines may be cut)");
+            assert.isNull(row.querySelector(".wv-cb-text .wv-cb-libs, .wv-cb-text .wv-cb-lib"), "not inside the citation's text (whose 2 lines may be cut)");
+            {
+                // Level with the text, under it: the row's second line, its start the text's.
+                const tR0 = row.querySelector(".wv-cb-text").getBoundingClientRect(), lR0 = line.getBoundingClientRect();
+                assert.approximately(lR0.left, tR0.left, 0.5, "the line starts where the text does");
+            }
             assert.equal(line.querySelector(".wv-cb-libs-label").textContent, "Also in");
             const chips = Array.from(line.querySelectorAll(".wv-cb-lib"));
             assert.equal(chips.length, 1, "one chip: the group");
@@ -1140,11 +2653,9 @@ describe("Weavero — Cited by", function () {
         const ATT = 1600000000;
         // Sixty of them cite C2; the sixty-first, the newest, only once the first page is drawn.
         for (let i = 0; i < 60; i++) L.wvCbPut(ix, ATT + i, { s: "ft:1:1", src: "ft", p: reals[i].id, l: user, g: 1, c: [[0, C2.id]] });
-        const was = { ix: wv._wvCbIx, rix: wv._wvRefsIx };
+        let was = null;
         try {
-            wv._wvCbIx = ix;
-            wv._wvRefsIx = rix;
-            wv._wvCbWorksCache = null;
+            was = await seed(ix, rix);
             await win.ZoteroPane.selectItem(C2.id);
             // The index swapped by hand: its redraw asked for, as Weavero asks for one when it
             // moves the index itself. With C2 selected already (Zotero 10 selects a single added
@@ -1158,6 +2669,9 @@ describe("Weavero — Cited by", function () {
             }
             assert.equal(libSec().querySelector(".wv-cb-more").textContent, "Show 10 more");
             L.wvCbPut(ix, ATT + 60, { s: "ft:1:1", src: "ft", p: reals[60].id, l: user, g: 1, c: [[0, C2.id]] });
+            // What Remove Built Data leaves behind (_wvCbReset's hold, released): a drawn list
+            // still redraws. The hold's name was once a method's too, and no redraw came after it.
+            wv._wvCbHold = null;
             libSec().querySelector(".wv-cb-more").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
             const want = wv._wvCbWorksOf(C2).map(w => w.ids[0]);
             assert.lengthOf(want, 61, "the list now");
@@ -1165,9 +2679,7 @@ describe("Weavero — Cited by", function () {
             assert.notOk(libSec().querySelector(".wv-cb-more"), "nothing left to show");
         }
         finally {
-            wv._wvCbIx = was.ix;
-            wv._wvRefsIx = was.rix;
-            wv._wvCbWorksCache = null;
+            if (was) await unseed(was);
             try { await win.ZoteroPane.selectItem(Y.id); } catch (e) {}
         }
     });
@@ -1214,11 +2726,9 @@ describe("Weavero — Cited by", function () {
         const ownWait = Object.prototype.hasOwnProperty.call(lib, "waitForDataLoad");
         const origWait = lib.waitForDataLoad;
         let unloaded = false, waited = 0;
-        const was = { ix: wv._wvCbIx, rix: wv._wvRefsIx };
+        let was = null;
         try {
-            wv._wvCbIx = ix;
-            wv._wvRefsIx = rix;
-            wv._wvCbWorksCache = null;
+            was = await seed(ix, rix);
             await win.ZoteroPane.selectItem(C3.id);
             wv._wvCbSecRefreshAll();
             assert.ok(await wvT.waitFor(() => libSec() && !libSec().hidden && libRows().length === 50, 15000, 100), "fixture: 50 rows first (" + libRows().length + ")");
@@ -1240,9 +2750,7 @@ describe("Weavero — Cited by", function () {
         finally {
             if (ownGet) I.get = origGet; else delete I.get;
             if (ownWait) lib.waitForDataLoad = origWait; else delete lib.waitForDataLoad;
-            wv._wvCbIx = was.ix;
-            wv._wvRefsIx = was.rix;
-            wv._wvCbWorksCache = null;
+            if (was) await unseed(was);
             try { await win.ZoteroPane.selectItem(Y.id); } catch (e) {}
         }
     });
@@ -1259,14 +2767,14 @@ describe("Weavero — Cited by", function () {
         // Budgets (ms): a slice of the works' computation at most the plan's 20 (best of two runs: a
         // GC may land in one); MJT's worst at once, the median of three samples (the same reason
         // -- a RELAXED criterion since 1.3.0-dev.118, see where it is measured); the drawing, a
-        // sanity bound for a loaded runner (measured on Zotero 11: 5.1 ms for 50 rows, 13.5 ms for
-        // 100 more -- the citations log, M1). `cold`: the FIRST of the three samples, the one a user
+        // sanity bound for a loaded runner, on the median of five with the layout (mjt, 2026-12-23: 24 to 26
+        // ms for 50 rows, 45 to 47 ms for 100 more). `cold`: the FIRST of the three samples, the one a user
         // gets (the works are cached per item), asserted on its own against a bound no one notices
         // (MJT 2026-12-04: "First call, own budget": 100 ms; the 20 ms stays on the median).
         // The slice on the Linux runner: 25 (MJT 2026-12-06, "Widen to 25 ms"). 16 runs on Zotero 10
         // there: 1.3.0-beta.3 mean 17.12 ms (sd 4.97, max 24), beta.2 14.25 (sd 3.62, max 21, over
         // 20 once too): a gap under one sd, the runner's noise, not a regression. Windows keeps 20.
-        const BUDGET = { slice: Services.appinfo.OS === "Linux" ? 25 : 20, worst: 20, cold: 100, build: 50, page: 60 };
+        const BUDGET = { slice: Services.appinfo.OS === "Linux" ? 25 : 20, worst: 20, cold: 100, build: 50, page: 60, model: 60 };
         const C = await article({ title: "WV-TEST the most cited work of the stress fixture", date: "1990", _first: "Famous" });
         made.push(C);
         // The first rows are real papers (Zotero draws their icon and title); the others are in the indexes only.
@@ -1302,7 +2810,7 @@ describe("Weavero — Cited by", function () {
             // MJT's most cited work (1,308 citing PDFs) among them: computed at once.
             L.wvCbPut(ix, FAKE + 100000 + i, { s: "ft:1:1", src: "ft", p: pid, l: user, g: 1, c: i < WORST ? [[0, C.id], [1, FAKE + 50000]] : [[0, C.id]] });
         }
-        const was = { ix: wv._wvCbIx, rix: wv._wvRefsIx };
+        let was = null;
         const now = () => win.performance.now();
         const timing = {};
         // Every step of a works computation timed, from outside: the instance's own
@@ -1344,15 +2852,15 @@ describe("Weavero — Cited by", function () {
             const coldOver = cold !== null && cold > BUDGET.worst && typeof timing.worst === "number" && timing.worst <= BUDGET.worst;
             timing.coldOver = coldOver;
             const line = "[wv-test] cited-by stress (ms), Zotero " + Zotero.version + " / Gecko " + Services.appinfo.platformVersion
-                + ", budgets " + JSON.stringify(BUDGET) + ": " + JSON.stringify(timing, (k, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v))
+                + ", budgets " + JSON.stringify(BUDGET) + ": " + JSON.stringify(timing, (_k, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v))
                 + (coldOver ? " -- COLD CALL OVER BUDGET (the first \"at once\" sample " + r2(cold) + " ms > " + BUDGET.worst + " ms; the median, " + r2(timing.worst) + " ms, passed)" : "");
             try { Zotero.debug(line); } catch (e) {}
             try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (e) {}
-            try { await IOUtils.writeUTF8(PathUtils.join(PathUtils.tempDir, "wv-cb-stress-" + Services.appinfo.platformVersion + ".json"), JSON.stringify(timing)); } catch (e) {}
+            // A record to compare runs, only when WV_TEST_OUT names a folder (.claude/rules/tests.md).
+            try { if (Services.env.exists("WV_TEST_OUT")) await IOUtils.writeUTF8(PathUtils.join(Services.env.get("WV_TEST_OUT"), "wv-cb-stress-" + Services.appinfo.platformVersion + ".json"), JSON.stringify(timing)); } catch (e) {}
         };
         try {
-            wv._wvCbIx = ix;
-            wv._wvRefsIx = rix;
+            was = await seed(ix, rix);
             wv._wvCbWorksSteps = function (...args) {
                 const g = realSteps.apply(this, args);
                 const ms = [];
@@ -1410,19 +2918,75 @@ describe("Weavero — Cited by", function () {
             const sec = libSec();
             assert.equal(JSON.parse(sec.querySelector("collapsible-section").dataset.l10nArgs).count, N - twins, "the header counts every work");
             assert.equal(sec.querySelector(".wv-cb-more").textContent, "Show 100 more", "then a Show more row");
-            // The section's build timed alone (its signature cleared: all drawn again).
-            const host = sec.querySelector(".wv-cb-sec");
-            host.removeAttribute("data-wv-cb-sig");
-            t = now();
-            wv._wvCbSecBuild(host.parentNode, win.document, C, works);
-            timing.build = now() - t;
-            assert.equal(libRows().length, 50, "50 rows again");
-            const proto = Object.getPrototypeOf(wv);
-            wv._wvCbSecShowMore = function (...args) { const t1 = now(); const r = proto._wvCbSecShowMore.apply(this, args); timing.page = now() - t1; return r; };
-            try { sec.querySelector(".wv-cb-more").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })); }
-            finally { delete wv._wvCbSecShowMore; }
-            assert.equal(libRows().length, 150, "a hundred more");
-            assert.equal(sec.querySelector(".wv-cb-more").textContent, "Show 100 more");
+            // The first 50 rows, then a page of 100 more: medians of five, each from nothing (another item's
+            // section drawn in between: C's rows are gone and it starts at 50 again), the browser's layout of
+            // the new rows included. Until 2026-12-23 one sample of each, without it: the build kept its 50 rows
+            // (since 480b58d9d a row stays while it shows the same) and timed no drawing, and the page went from
+            // 29 to 47 ms while a user waited 43 then 45 to 47 ms -- the header chips' measure (refs.ts
+            // _wvRefsChipsPlace) had only brought the layout inside the timed part.
+            const host = sec.querySelector(".wv-cb-sec"), bodyEl = host.parentNode;
+            const laidOut = () => { sec.getBoundingClientRect(); sec.querySelector(".wv-cb-list").getBoundingClientRect(); };
+            const builds = [], pages = [];
+            for (let k = 0; k < 5; k++) {
+                wv._wvCbSecBuild(bodyEl, win.document, Y, []);
+                assert.equal(libRows().length, 0, "another item's section: no row of C left");
+                sec.getBoundingClientRect();
+                t = now();
+                wv._wvCbSecBuild(bodyEl, win.document, C, works);
+                laidOut();
+                builds.push(now() - t);
+                assert.equal(libRows().length, 50, "50 rows again");
+                const more = sec.querySelector(".wv-cb-more");
+                t = now();
+                more.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+                laidOut();
+                pages.push(now() - t);
+                assert.equal(libRows().length, 150, "a hundred more");
+                assert.equal(sec.querySelector(".wv-cb-more").textContent, "Show 100 more");
+            }
+            const mid = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+            Object.assign(timing, { build: mid(builds), page: mid(pages), builds, pages });
+            // One source: the search open has no funnel (list-source.ts), as Weavero's other funnels leave out a group of one value.
+            wv._wvLfToggle(bodyEl, "q", true);
+            assert.ok(sec.querySelector(".wv-lf-qline"), "the search line");
+            assert.isNull(sec.querySelector(".wv-ls-funnel"), "nothing to choose between");
+            wv._wvLfToggle(bodyEl, "q", false);
+            // The one list (MJT 2026-12-23 21:08): 10,000 papers only on OpenAlex among them, all it gives without a
+            // key, 75 of them newer than all of yours. What the section shows is put together anew when an answer
+            // comes (`model`), then drawn within the same budgets.
+            const oaSt = { state: "done", doi: "x", wid: "W1", count: 40000, read: 10000, date: "2026-12-23", next: "", rev: 1, started: true, cited: 40000, citedDate: "2026-12-23",
+                failed: false, limited: false, unknown: false, pages: 50, listed: 10000, capped: true, at: Date.now(), again: false, hits: new Map(), mkey: "", matching: true,
+                works: Array.from({ length: 10000 }, (_, i) => ({ id: "W77" + i, doi: "10.5555/stress-online." + i, title: "WV-TEST online stress paper " + i, year: String(i < 75 ? 2100 : 1950 + i % 140), authors: ["Ann Online"], pub: "Journal of Tests" })) };
+            const hadOnlineOf = Object.prototype.hasOwnProperty.call(wv, "_wvCbOnlineOf"), realOnlineOf = wv._wvCbOnlineOf;
+            const models = [], mixed = [], mixedPages = [];
+            wv._wvCbOnlineOf = function (it) { return it.id === C.id ? oaSt : realOnlineOf.call(this, it); };
+            try {
+                for (let k = 0; k < 5; k++) {
+                    wv._wvCbSecBuild(bodyEl, win.document, Y, []);
+                    oaSt.rev++;
+                    sec.getBoundingClientRect();
+                    t = now();
+                    const m = wv._wvCbModel(C, works);
+                    models.push(now() - t);
+                    assert.deepEqual([m.rows.length, m.yours, m.only], [N - twins + 10000, N - twins, 10000], "all of them, once");
+                    t = now();
+                    wv._wvCbSecBuild(bodyEl, win.document, C, works);
+                    laidOut();
+                    mixed.push(now() - t);
+                    assert.equal(sec.querySelectorAll(".wv-cb-list [data-wv-cb-work]").length, 50, "the newest fifty are OpenAlex's");
+                    const more = sec.querySelector(".wv-cb-more"), left = N - twins + 10000 - 50;
+                    assert.equal(more.textContent.replace(/[\u2068\u2069]/g, "").replace(/\D+/g, " ").trim(), "100 " + left.toLocaleString("en-US").replace(/\D/g, " ") + " " + (N - twins).toLocaleString("en-US").replace(/\D/g, " "), "how many are left, and how many of yours: " + more.textContent);
+                    t = now();
+                    more.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+                    laidOut();
+                    mixedPages.push(now() - t);
+                    assert.equal(sec.querySelectorAll(".wv-cb-list [data-wv-lf-row]").length, 150, "a hundred more");
+                    assert.equal(sec.querySelectorAll(".wv-cb-list [data-wv-cb-work]").length, 75, "yours after the newer ones");
+                }
+            }
+            finally { if (hadOnlineOf) wv._wvCbOnlineOf = realOnlineOf; else delete wv._wvCbOnlineOf; }
+            wv._wvCbSecBuild(bodyEl, win.document, C, works);
+            Object.assign(timing, { model: mid(models), mixed: mid(mixed), mixedPage: mid(mixedPages), models, mixeds: mixed, mixedPages });
             // Once more from nothing, the item still shown: the longest slice of the better run.
             wv._wvCbWorksCache = null;
             wv._wvCbWorksStat = null;
@@ -1453,9 +3017,7 @@ describe("Weavero — Cited by", function () {
         }
         finally {
             if (hadOwnSteps) wv._wvCbWorksSteps = realSteps; else delete wv._wvCbWorksSteps;
-            wv._wvCbIx = was.ix;
-            wv._wvRefsIx = was.rix;
-            wv._wvCbWorksCache = null;
+            if (was) await unseed(was);
             try { await win.ZoteroPane.selectItem(Y.id); } catch (e) {}
             // The computations of the 20,000 in order: the two sliced runs, then the one without
             // the window's idle callbacks. Printed whatever happened above, with what was measured.
@@ -1466,8 +3028,11 @@ describe("Weavero — Cited by", function () {
         assert.isAtMost(timing.slice, BUDGET.slice, "the longest slice of the works of 20,000 citing PDFs: " + JSON.stringify(timing));
         assert.isAtMost(timing.worst, BUDGET.worst, "MJT's worst, 1,308 PDFs, at once, the median of " + JSON.stringify(timing.worstAll.map((x) => Math.round(x * 10) / 10)) + ": " + timing.worst.toFixed(1) + " ms");
         assert.isAtMost(timing.worstAll[0], BUDGET.cold, "MJT's worst, 1,308 PDFs, at once, the FIRST call (the one a user gets): " + timing.worstAll[0].toFixed(1) + " ms");
-        assert.isAtMost(timing.build, BUDGET.build, "50 rows drawn: " + timing.build.toFixed(1) + " ms");
-        assert.isAtMost(timing.page, BUDGET.page, "a page of 100 more: " + timing.page.toFixed(1) + " ms");
+        assert.isAtMost(timing.build, BUDGET.build, "50 rows drawn and laid out, the median: " + timing.build.toFixed(1) + " ms");
+        assert.isAtMost(timing.page, BUDGET.page, "a page of 100 more, drawn and laid out, the median: " + timing.page.toFixed(1) + " ms");
+        assert.isAtMost(timing.model, BUDGET.model, "20,000 PDFs and 10,000 papers of OpenAlex put in one list, the median: " + timing.model.toFixed(1) + " ms");
+        assert.isAtMost(timing.mixed, BUDGET.build, "the one list: 50 rows, the median: " + timing.mixed.toFixed(1) + " ms");
+        assert.isAtMost(timing.mixedPage, BUDGET.page, "the one list: 100 more, the median: " + timing.mixedPage.toFixed(1) + " ms");
     });
 
     // Zotero refuses a section's redraw while its tab is hidden and does not redo it on the way
@@ -1487,7 +3052,7 @@ describe("Weavero — Cited by", function () {
         const moved = () => { wv._wvCbWorksCache = null; wv._wvCbSecRefreshAll(); };
         const rowIDs = () => libRows().map(r => Number(r.getAttribute("data-wv-cb-item"))).sort((a, b) => a - b);
         const held = () => { const s = libSec(), d = libDet(); return JSON.stringify({ rows: rowIDs(), hidden: s && s.hidden, skip: s && s.skipRender, sync: s && s._syncRenderPending, async: s && s._asyncRenderPending, pane: d && d._pendingRender }); };
-        const was = { ix: wv._wvCbIx, rix: wv._wvRefsIx };
+        let was = null;
         let reader = null, det = null;
         const toReader = async () => {
             ZT.select(reader.tabID);
@@ -1497,8 +3062,7 @@ describe("Weavero — Cited by", function () {
         try {
             reader = await wvT.openReaderTab(Xpdf.id);
             ZT.select("zotero-pane");
-            wv._wvCbIx = ix;
-            wv._wvRefsIx = rix;
+            was = await seed(ix, rix);
             cite(0, A);
             await win.ZoteroPane.selectItem(Y.id);
             await win.ZoteroPane.selectItem(C3.id);
@@ -1539,9 +3103,7 @@ describe("Weavero — Cited by", function () {
             delete wv._wvCbSecRefreshAll;
             delete wv._wvOwedSectionsDraw;
             if (det) delete det.isPaneVisible;
-            wv._wvCbIx = was.ix;
-            wv._wvRefsIx = was.rix;
-            wv._wvCbWorksCache = null;
+            if (was) await unseed(was);
             try { if (reader) wvT.closeReaderTab(reader); } catch (e) {}
             await wvT.waitFor(() => !ZT._tabs.some(t => reader && t.id === reader.tabID), 5000, 50);
             ZT.select("zotero-pane");
@@ -1562,12 +3124,27 @@ describe("Weavero — Cited by", function () {
         }
     });
 
-    it("a click on a row opens the citing paper at its reference to the item, the entry marked", async function () {
+    /** The library pane's way to the citation (MJT 2026-12-20 ~16:59, "Click selects"): a row's click
+     *  selects it and opens nothing; its ⋯ menu's "Go to the Reference in …" opens the citing paper at
+     *  its reference to the item -- what the click did until then. */
+    async function goToFromMenu(row) {
+        row.querySelector(".wv-cb-text").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+        assert.equal(row.getAttribute("data-wv-refs-sel"), "true", "the click selects the row");
+        row.querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+        const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+        assert.ok(m, "the row's menu, from its dot");
+        const go = m.querySelector(':scope > menuitem[data-wv-refs-act="goto"]');
+        assert.ok(go, "its Go to the Reference in …");
+        go.doCommand();
+        try { m.hidePopup(); } catch (e) {}
+    }
+
+    it("the row's ⋯ menu, Go to the Reference in …: the citing paper at its reference to the item, the entry marked", async function () {
         if (!sdtThere()) this.skip();   // the entry is found in the reader's structure data: none in this Zotero (the PDF opens, unmarked)
         await win.ZoteroPane.selectItem(X.id);
         assert.ok(await wvT.waitFor(() => libRows().length === 2, 15000, 100), "X's rows");
         const row = libRows().find(r => Number(r.getAttribute("data-wv-cb-item")) === P1.id);
-        row.querySelector(".wv-cb-text").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+        await goToFromMenu(row);
         const reader = await wvT.waitFor(() => Zotero.Reader._readers.find(r => r.itemID === P1pdf.id && r._window === win), 20000, 100);
         assert.ok(reader, "P1's PDF opened in a tab");
         assert.ok(await wvT.waitFor(() => win.Zotero_Tabs.selectedID === reader.tabID, 10000, 100), "and selected");
@@ -1590,12 +3167,13 @@ describe("Weavero — Cited by", function () {
         win.Zotero_Tabs.select("zotero-pane");
     });
 
-    // Zotero 10, the citing PDF open only in a reader window: the row's click reaches that
+    // Zotero 10, the citing PDF open only in a reader window: the row's Go to (its click until MJT's
+    // "Click selects", 2026-12-20) reaches that
     // window (open-state.ts, question 1) and lands there as in a tab -- the entry marked, in
     // view, no tab added. It only brought the window forward until review 2026-12-06
     // (cited-by.ts _wvCbOpenAt, open-state.ts _wvOpenReaderAt). Zotero 11: retired
     // (NATIVE_RETIRED), it has no reader windows.
-    it("Zotero 10: the citing paper open in a reader window: a row's click lands there, the entry marked", async function () {
+    it("Zotero 10: the citing paper open in a reader window: Go to the Reference in … lands there, the entry marked", async function () {
         if (!sdtThere()) this.skip();   // the entry is found in the reader's structure data: none in this Zotero (the PDF opens, unmarked)
         const tabOfP1 = () => win.Zotero_Tabs._tabs.find(t => t && t.data && t.data.itemID === P1pdf.id) || null;
         const open = tabOfP1();
@@ -1618,7 +3196,7 @@ describe("Weavero — Cited by", function () {
             const row = libRows().find(x => Number(x.getAttribute("data-wv-cb-item")) === P1.id);
             assert.ok(row, "fixture: P1's row");
             const nTabs = win.Zotero_Tabs._tabs.length;
-            row.querySelector(".wv-cb-text").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            await goToFromMenu(row);
             const mark = await wvT.waitFor(() => doc.querySelector(".pdfViewer > .wv-refs-entryhl"), 20000, 100);
             assert.ok(mark, "the entry marked in the reader window");
             const inView = () => {
@@ -1659,7 +3237,7 @@ describe("Weavero — Cited by", function () {
             assert.ok(await wvT.waitFor(() => sec() && !sec().hidden, 10000, 100), "the Cited by section in it");
             try { await d.scrollToPane(wv._wvCbSecKey, "instant"); } catch (e) {}
             assert.ok(await wvT.waitFor(() => rows().length === 2, 10000, 100), "X's two citing papers (" + rows().length + ")");
-            assert.deepEqual(Array.from(rows()[0].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-cb-act")), ["tab", "split", "window", "more"], "Split beside this paper, before Window");
+            assert.deepEqual(Array.from(rows()[0].querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-cb-act")), ["tab", "split", "window"], "Split beside this paper, before Window");
         }
         finally {
             try { win.ZoteroContextPane.collapsed = cpWas; } catch (e) {}
@@ -1688,6 +3266,34 @@ describe("Weavero — Cited by", function () {
         await pdf.eraseTx();
         assert.ok(await wvT.waitFor(() => !wv._wvCbIx.recs.has(pdf.id), 5000, 50), "P3's record dropped");
         assert.deepEqual(citers(Y), [P1pdf.id], "Y: P1 alone now");
+    });
+
+    // The spec's own seeded indexes never reach the disk (seed() above; red 2026-12-21). Without
+    // seed()'s hold this fails every time: the flush made due here writes the fixture's records
+    // over the real shards and marks them clean, and the real flush after it has nothing to write.
+    it("a flush that comes due while a seeded index is in writes none of it: the shards on disk keep the real records", async function () {
+        this.timeout(30000);
+        const FAKE = 1800000000;
+        const user = Zotero.Libraries.userLibraryID;
+        const ix = L.wvCbIndexNew();
+        for (let i = 0; i < 64; i++) L.wvCbPut(ix, FAKE + i, { s: "ft:1:1", src: "ft", p: X.id, l: user, g: 1, c: [[0, Y.id]] });
+        const was = await seed(ix, L.wvRefIndexNew());
+        try {
+            // Every shard of the seeded records dirty, as the timer armed by a change would find
+            // them, and that timer due at once.
+            for (let i = 0; i < 64; i++) wv._wvCbDirty(FAKE + i);
+            try { L.wvClearTimeout(wv._wvCbFlushT); } catch (e) {}
+            wv._wvCbFlushT = null;
+            wv._wvCbFlushArm(0);
+            assert.ok(await wvT.waitFor(() => !wv._wvCbFlushT, 5000, 20), "fixture: the flush timer fired");
+        }
+        finally { await unseed(was); }
+        const onDisk = new Set();
+        for (const f of (await IOUtils.getChildren(cbDir())).filter(p => /shard-\d\d\.json$/.test(p))) {
+            for (const k of Object.keys(JSON.parse(await IOUtils.readUTF8(f)).recs || {})) onDisk.add(Number(k));
+        }
+        assert.deepEqual([...onDisk].filter(id => id >= FAKE), [], "none of the seeded records on disk");
+        assert.deepEqual([P1pdf.id, P2pdf.id].filter(id => !onDisk.has(id)), [], "X's citing PDFs still on disk");
     });
 
     it("destroy gives everything back: the section, the item observer, the timers, the index in memory; init brings them back", async function () {

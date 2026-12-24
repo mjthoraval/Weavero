@@ -217,6 +217,13 @@ name to a Zotero object, window, or document.
   init repeated the steps by hand in ~15 "onMainWindowLoad only fires for
   new windows" loops, and the lists drifted. Guard:
   `test/window-wiring-table.spec.js`.
+  An entry that belongs to ONE feature switch declares it as `gate` (DEC-42,
+  switch gating): off, the table does not wire it; a live change wires or
+  unwires it at once in every main window. Only when nothing it installs is
+  used while the switch is off: the Tags column is registered whatever
+  `itemsTreeColumns` says, so `column-picker-mark` stays ungated
+  (2026-12-19). A gated entry declares its `unwire`. Guards:
+  `test/unit/wire-gates.unit.ts`, `test/window-gate.spec.js`.
   STANDALONE READER windows have their own table, `WV_READER_WIRES`, with
   three paths: `render` (the reader's renderToolbar event), `init`, and
   `pref` (the reader "Hide title bar" toggle). A new reader-window step

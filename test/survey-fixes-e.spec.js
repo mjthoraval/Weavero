@@ -94,23 +94,23 @@ describe("Weavero — survey fixes, round E (per-window delegates)", () => {
         // The window teardown moved out of the hook (1.0.5-dev.6): the hook decides
         // whether the window is closing, `_wvMainWindowTeardown` does the work.
         const unload = wvT.src("_wvMainWindowTeardown"), destroy = wvT.src("destroy");
-        assert.include(load, "_setupTreeClickDelegate(win)");
-        assert.include(load, "_setupPaneObserver(win)");
-        assert.include(load, "_teardownTreeClickDelegate(win)");
-        assert.include(load, "_teardownPaneObserver(win)");
-        assert.include(unload, "_teardownTreeClickDelegate(_window)");
-        assert.include(unload, "_teardownCollectionsContextMenu(_window)");
-        assert.include(unload, "_teardownPaneObserver(_window)");
-        assert.include(unload, "_teardownTabBarWiring(_window)");
+        assert.match(load, wvT.code("_setupTreeClickDelegate(win)"));
+        assert.match(load, wvT.code("_setupPaneObserver(win)"));
+        assert.match(load, wvT.code("_teardownTreeClickDelegate(win)"));
+        assert.match(load, wvT.code("_teardownPaneObserver(win)"));
+        assert.match(unload, wvT.code("_teardownTreeClickDelegate(_window)"));
+        assert.match(unload, wvT.code("_teardownCollectionsContextMenu(_window)"));
+        assert.match(unload, wvT.code("_teardownPaneObserver(_window)"));
+        assert.match(unload, wvT.code("_teardownTabBarWiring(_window)"));
         assert.include(destroy, "_teardownPaneObserver()");
         assert.notInclude(load + unload + destroy, "_paneObserver?.disconnect");
         assert.notInclude(load + unload, "_teardownTreeClickDelegate()");
     });
 
     it("a window's mark observer and pane scan read THAT window's document", () => {
-        assert.include(wvT.src("_setupTreeClickDelegate"), "this._markCellLinks(doc)");
-        assert.include(wvT.src("_setupPaneObserver"), "this._scanPaneRows(doc)");
-        assert.include(wvT.src("_markCellLinks"), "docArg || Zotero.getMainWindow().document");
-        assert.include(wvT.src("_scanPaneRows"), "docArg || Zotero.getMainWindow().document");
+        assert.match(wvT.src("_setupTreeClickDelegate"), wvT.code("this._markCellLinks(doc)"));
+        assert.match(wvT.src("_setupPaneObserver"), wvT.code("this._scanPaneRows(doc)"));
+        assert.match(wvT.src("_markCellLinks"), wvT.code("docArg || Zotero.getMainWindow().document"));
+        assert.match(wvT.src("_scanPaneRows"), wvT.code("docArg || Zotero.getMainWindow().document"));
     });
 });

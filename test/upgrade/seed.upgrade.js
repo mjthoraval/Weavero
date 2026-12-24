@@ -255,6 +255,21 @@ var wvUpgradeSeed = async function (ctx) {
         return { file: "people.json", id: r.id, followed: true, check: true };
     });
 
+    // ---- people.json: the Google Scholar profile, a field of the record in 1.3.x ---
+    await step("peopleScholar", ["_wvPeopleScholarSet"], async () => {
+        const id = seeded.people.id, scholar = "WvuAbCdEfGh1";
+        if (!(await p._wvPeopleScholarSet(id, scholar))) throw new Error("the profile was not kept");
+        return { file: "people.json", id, scholar };
+    });
+
+    // ---- citing/<record>.json: which citing papers are new ------------------
+    await step("citing", ["_wvCitingStoreWrite", "_wvCitingStoreRead"], async () => {
+        const id = seeded.people.id, t = "2026-12-01T10:00:00.000Z";
+        const citers = { "L1/WVUNEW22": { first: t, seen: false, dois: ["10.1000/wvu.3"] }, "L1/WVUSEEN2": { first: t, seen: true } };
+        await p._wvCitingStoreWrite(id, { v: 1, base: t, cited: [5], diffs: [{ date: t, added: 2, seq: 3 }], citers });
+        return { file: "citing/" + id + ".json", id, citers };
+    });
+
     // ---- feeds/settings.json: names, followed authors, watched papers -------
     await step("feeds", ["_wvFdSettingsSet", "_wvFdSettingsGet"], async () => {
         const lists = { myNames: ["Wvu Upgradetest"], followed: ["Ada Lovelace"], watched: ["10.1000/wvu.2 WVU watched paper"] };

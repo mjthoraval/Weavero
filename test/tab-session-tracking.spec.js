@@ -84,8 +84,10 @@ describe("Weavero — session tracking never captures mid-switch or while quitti
             const src = String(wv[name]);
             const cancelAt = src.indexOf("_wvTabSessionTrackingCancel");
             assert.isAbove(cancelAt, -1, name + " cancels the pending capture");
-            assert.isBelow(cancelAt, src.indexOf("_wvTabSessionTrackingFlush"), name + ": cancels before its own flush");
-            assert.include(src, "{ force: true }", name + " forces its own flush");
+            assert.isAbove(src.indexOf("_wvTabSessionLeave"), cancelAt, name + ": cancels before its own flush");
         }
+        // The one step both take before anything closes.
+        assert.include(String(wv._wvTabSessionLeave), "_wvTabSessionRecordOpen");
+        assert.include(String(wv._wvTabSessionRecordOpen), "{ force: true }", "forces its own flush");
     });
 });

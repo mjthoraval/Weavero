@@ -8,14 +8,11 @@
 //     of its descendants matched the search,
 //   - icon/text dimming sharing a single verdict,
 //   - selection reconcile (deselect rows that stop matching),
-//   - the Zotero 9 compatibility layer (getRow never returns
-//     undefined, null-safe container probes, cascade open order,
-//     re-apply after Zotero's own refreshes, skip the redundant
-//     hideContextAnnotationRows observer refresh).
+//   - the translated getRow never returns undefined.
 //
 // Pure/version-agnostic logic is exercised behaviourally with real
 // item fixtures. The integration-heavy paths (the data-layer apply,
-// the v9 wraps) are locked with source-contract checks — the same
+// the row-provider wraps) are locked with source-contract checks — the same
 // approach popups.spec.js uses, and safe here because the bundle is
 // NOT minified (local names survive `Function.prototype.toString`).
 
@@ -195,54 +192,16 @@ describe("Weavero — items-tree filter", () => {
             expect(wv._rowIsPrimary.toString())
                 .to.include("_searchPathAncestorIDs");
         });
-        it("reads search ids from rowProvider OR the itemsView (v9 compat)", () => {
-            expect(wv._rowIsPrimary.toString()).to.match(/rowProvider\s*\|\|/);
-        });
     });
 
-    // ---- Zotero 9 compatibility contracts ------------------------
+    // ---- the translated getRow --------------------------------------
 
-    describe("Zotero 9 compatibility", () => {
+    describe("row-provider translation", () => {
         // The translation moved from per-apply closures in the apply to a
         // once-per-instance install (survey step 4, 2026-10-07).
         it("getRow patch clamps to a valid row (never undefined)", () => {
             expect(wv._wvFilterPatchInstall.toString())
                 .to.include("safeRaw");
-        });
-        it("installs null-safe container probes on v9", () => {
-            const src = wv._wvFilterPatchInstall.toString();
-            expect(src).to.include("isV9");
-            expect(src).to.include("isContainerOpen");
-            expect(src).to.include('"v9safe"');
-        });
-        it("opens cascade containers highest-index-first on the v9 fallback", () => {
-            // Pass 1 is the apply's cascade phase (step 4 split).
-            expect(wv._wvFilterApplyCascade.toString())
-                .to.include("toOpen.length - 1");
-        });
-        it("re-applies after Zotero's refresh and peels the wrap on reload", () => {
-            const src = wv._patchV9RefreshReapply.toString();
-            expect(src).to.include("_wvOrigRefreshV9"); // peel-on-reload
-            expect(src).to.include("_wvSkipObserverRefreshUntil"); // skip path
-        });
-        it("arms the observer-refresh skip only on v9 + no search + active filter", () => {
-            const src = wv._armObserverRefreshSkip.toString();
-            expect(src).to.include("rowProvider");   // v9-only gate
-            expect(src).to.include("searchMode");    // search needs a real refresh
-            expect(src).to.include("_isFilterActive");
-        });
-    });
-
-    describe("_armObserverRefreshSkip() behaviour", () => {
-        let savedSkip;
-        before(() => { savedSkip = wv._wvSkipObserverRefreshUntil; });
-        after(() => { wv._wvSkipObserverRefreshUntil = savedSkip; });
-        it("does NOT arm on Zotero 10 (rowProvider present)", function () {
-            const iv = Zotero.getMainWindow().ZoteroPane.itemsView;
-            if (!iv || !iv.rowProvider) this.skip(); // only meaningful on v10
-            wv._wvSkipObserverRefreshUntil = 0;
-            wv._armObserverRefreshSkip();
-            expect(wv._wvSkipObserverRefreshUntil).to.equal(0);
         });
     });
 
@@ -384,8 +343,7 @@ describe("Weavero — items-tree filter", () => {
     //      satisfied state); with a colour chip added the waiver
     //      does NOT apply (kept contradictory, as pre-Source).
     describe("annotation Source facet", () => {
-        let parent, att, attExtOnly, attNatOnly, annNative, annExternal,
-            annExtOnly;
+        let parent, att, attExtOnly, attNatOnly, annNative, annExternal;
         const mkGroup = (over) => Object.assign(wv._emptyFilterGroup(), over);
         before(async function () {
             this.timeout(20000);
@@ -422,7 +380,7 @@ describe("Weavero — items-tree filter", () => {
             annNative = await mkAnn(att, "WV-TEST native ann", false);
             annExternal = await mkAnn(att, "WV-TEST external ann", true);
             attExtOnly = await mkPdf("WV-TEST source pdf ext-only");
-            annExtOnly = await mkAnn(attExtOnly, "WV-TEST ext-only ann", true);
+            await mkAnn(attExtOnly, "WV-TEST ext-only ann", true);
             attNatOnly = await mkPdf("WV-TEST source pdf native-only");
             await mkAnn(attNatOnly, "WV-TEST native-only ann", false);
         });

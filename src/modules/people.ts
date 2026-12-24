@@ -10,7 +10,7 @@
 //   lib/store.ts. NOTHING in any Zotero library, ever (test/people.spec.js
 //   counts items, notes and collections around every action).
 // - The network, on the user's click only (Add, Refresh, Build): OpenAlex,
-//   ORCID's public API, theses.fr, IdRef, Wikidata (lib/people-sources.ts), the
+//   ORCID's public API, theses.fr, IdRef, HAL, Europe PMC, zbMATH Open, INSPIRE-HEP, Wikidata (lib/people-sources.ts), the
 //   researcher's name or id alone, no key. A person is found by ids once
 //   known, never by a name alone: the profiles carrying the name are listed
 //   for the user to pick (homonyms, research doc 3.7).
@@ -33,50 +33,115 @@
 // - The look: the References card's (refs.ts CARD_CSS), Zotero's colours,
 //   light and dark.
 
+import { wvDoiUrl } from "../lib/text";
 import { wvLivePlugin } from "../lib/live";
 import { wvOnRealHover } from "../lib/hover";
 import { wvPrErrText } from "../lib/prefs-reset";
-import { wvStr } from "../lib/l10n";
-import { wvHtmlEl, wvPopupHost, wvSetBoolAttr, wvWithin } from "../lib/dom";
-import { wvSvgEl } from "../lib/svg";
-import { wvFilterTileRules, wvInjectStyle, wvRemoveStyle } from "../lib/style";
+import { wvL10n, wvLocaleCompare, wvStr, wvZoteroText } from "../lib/l10n";
+import { wvNoticeClose } from "../lib/notice";
+import { wvUnsavedText } from "../lib/unsaved";
+import { wvStarGlyphEl } from "../lib/star-glyph";
+import { WvFdAuthorFollow, wvFdAuthorFollow, wvFdRefusalOf } from "../lib/feeds-follow";
+import { wvHtmlEl, wvPopupHost, wvSetBoolAttr, wvWithin, wvActiveOption, wvTitleInto, wvTitlePlain } from "../lib/dom";
+import { wvFilterTileRules, wvInjectStyle, wvRemoveStyle, WV_FILTER_LIST_BOX_PX } from "../lib/style";
+import { wvFilterIconTile, wvFilterTileFocus, wvTypeIconNamed } from "../lib/filter-tile";
 import { wvDismissOff, wvOutsideClick } from "../lib/dismiss";
-import { wvMMRegister, wvMenuItem } from "../lib/menu";
+import { wvAltPress, wvPopupFocus, wvPopupKeys, wvPopupKeysOff } from "../lib/popup-keys";
+import { wvMMRegister, wvMenuItem, wvMMUnregister } from "../lib/menu";
 import { wvMainWins, wvIsLibraryTabID, wvNativeWindows } from "../lib/windows";
 import { wvRestoreRunning, wvSessionRestoreDone, wvZoteroSession } from "../lib/tab-session";
 import { wvWrapLayers } from "../lib/wrap";
-import { wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvAccelAny } from "../lib/keys";
 import { wvUIRoot, wvUIRootRelease, wvUIRootsPrune } from "../lib/ui-roots";
 import { wvStoreDir, wvStoreRead, wvStoreWrite, wvStoreRemove } from "../lib/store";
 import { wvFunnelStemEl } from "./constants";
 import { WV_CT_CSS } from "./citing";
-import { wvCtCounted, wvCtNeedsRefresh } from "../lib/citing";
-import { WV_LT_CSS, WvSlCardSpec, WvSlPicture } from "./people-lineage";
-import { WV_REFS_DOC_TYPES, WvRefsMarkKind, wvRefsDrawMark, wvRefsMarkColorCSS } from "./refs";
+import { wvCtCounted, wvCtMerged, wvCtNeedsRefresh } from "../lib/citing";
+import { WV_LT_CSS, WvSlCardSpec, WvSlPicture, wvLtWinDrop, wvLtWinOf } from "./people-lineage";
+import { WV_REFS_DOC_TYPES, WvRefsMarkKind, refsCardPutRow, wvRefsDrawMark, wvRefsLibBadgeCSS, wvRefsMarkColorCSS } from "./refs";
+import { WV_IP_HEAD_PREFS } from "./people-iphead";
+import { WV_PP_IP_CSS, WV_PP_IPANE_DEF, WV_PP_IPANE_MIN, WV_PP_IPANE_PREF, WV_PP_LOWROWS, WV_PP_WLIST_MIN, WV_PP_WROWS, WvPpMarkKind, wvPpIpLeast, wvPpMarkDraw, wvPpMatchAmb, wvPpMatchHow, wvPpWorkRowOf } from "./people-ipane";
+import { WV_PP_IPF_CSS } from "./people-ipform";
+import { WV_SPLIT_CSS, wvSplitHandle, wvSplitHold, wvSplitRtl, wvSplitTip, wvSplitWire } from "../lib/split-handle";
+import type { WvSplitDriver } from "../lib/split-handle";
+import { wvPpCacheOf, wvPpCacheOwn, wvPpOldTaken, wvPpS2By, wvPpS2Off } from "../lib/people-asked";
+import { WV_PP_WORKS_PAGE, WV_PP_YEAR_NONE, WvPpCut, wvPpCutOf, wvPpGrantsOver, wvPpWorksFirst, wvPpYearRead } from "../lib/people-rest";
+import { WV_PP_PROFILES, WV_PP_PROFILE_KEYS, WV_PP_PROFILE_OTHER, wvPpProfile, wvPpProfileRead } from "../lib/people-profiles";
 import {
-    WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, WvPpShown, WvPpSource, WV_PP_COUNTRY_FACTS, WV_PP_FACTS, WV_PP_ID_KEYS, WV_PP_LINKS, WV_PP_NAME_FACT, WV_PP_SOURCES,
-    wvPpAct, wvPpCountryCode, wvPpCountryName, wvPpDisplayName, wvPpEdit, wvPpFact, wvPpFold, wvPpFormKey, wvPpFormLines, wvPpGroups, wvPpIds, wvPpMerge, wvPpNameAs,
-    wvPpNameForms, wvPpNameMatch, wvPpNameTextAs, wvPpNewRecord, wvPpNormalizeRecord, wvPpRecordIs, wvPpRefOf, wvPpRejectedForms, wvPpRename, wvPpSame, wvPpShown,
+    WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, WvPpSource, WV_PP_COUNTRY_FACTS, WV_PP_ID_KEYS, WV_PP_ID_ROWS, WV_PP_LINKS, WV_PP_NAME_FACT, WV_PP_SOURCES,
+    wvPpAct, wvPpCountryCode, wvPpCountryName, wvPpDisplayName, wvPpEdit, wvPpFact, wvPpFold, wvPpFormKey, wvPpFormLines, wvPpGroups, wvPpIds, wvPpMerge, wvPpNameAs, wvPpNameTidy,
+    wvPpNameForms, wvPpNameKey, wvPpNameMatch, wvPpNameTextAs, wvPpNewRecord, wvPpNormalizeRecord, wvPpRecordIs, wvPpRefLines, wvPpRefOf, wvPpRejectedForms, wvPpRename, wvPpSame, wvPpScholarOf, wvPpShown,
     wvPpSplitName, wvPpToday, WvPpEvent, WV_PP_EVENT_DATE, wvPpEventNorm, wvPpEventsSorted, wvPpEventSuggest, wvPpEventDate, wvPpEventLink,
+    wvPpAge,
     WvPpEvidence, wvPpEvidenceFromLink, wvPpEvidenceLink, WV_PP_FACTS_SHOWN,
+    wvPpFiguresDate, wvPpWorksDate, wvPpLiveLines
 } from "../lib/people-record";
-import {
+import { wvPpHasNotes,
     WV_PP_MENUS, WV_PP_TOGGLES, WvPpFilters, WvPpInfo, WvPpLibIndex, WvPpLibStat,
     wvPpFilterClick, wvPpFiltersParse, wvPpInfos, wvPpLibFormsOf, wvPpLibIndexCreator, wvPpLibIndexNew, wvPpLibIndexPair,
     wvPpLibStatOf, wvPpInitials, wvPpCapped, wvPpLinkTip, wvPpEm,
-    wvPpLinkQueue, wvPpQueueGroups, wvPpLinkBand, wvPpQueueKey, wvPpQueueNext, wvPpQueueKept, wvPpDateChecks, WvPpDateIssue, wvPpDuplicates, wvPpMergeInto, WvPpDupe,
+    wvPpLinkQueue, wvPpQueueGroups, wvPpLinkBand, wvPpQueueKey, wvPpQueueNext, wvPpQueueKept, wvPpDateChecks, WvPpDateIssue, wvPpMergeInto, WvPpDupe,
     wvPpConflicts, wvPpConflictText, WvPpConflictWords,
 } from "../lib/people-list";
-import { WV_PP_TABLE_CSS, WV_PP_TABLE_ID, wvPpFilterValueLabel, wvPpTableDrop } from "./people-table";
+import { wvHanShown, wvNamesIn } from "../lib/people-han";
+import { WV_PW_TAB_CAPS, wvPwNameFits } from "../lib/people-works";
+import { wvOpenHow, wvOpenTip } from "../lib/open-how";
+import { refsIxKey } from "../lib/ref-ix-key";
+import { WV_PP_CENTRE_MIN, WV_PP_TABLE_CSS, WV_PP_TABLE_ID, wvPpFilterValueLabel, wvPpTableDrop, wvPpTopicName } from "./people-table";
+import { WV_PP_WT_CSS, WvPpWtRow, wvPpWtErr, wvPpWtSortOf, wvPpWtSortRows, wvPpWtableDrop } from "./people-wtable";
+import { WV_PA_CSS, wvPaAnnotsOnly, wvPaHit, wvPaKept, wvPaRefresher } from "./people-wannots";
+import { WV_PP_WKIDS_CSS } from "./people-wkids";
+import type { WvPkRow } from "../lib/people-wkidfilter";
+import { wvPkCss, wvPkIs } from "./people-wkfunnel";
+import { WV_PP_WF_CSS, WV_PP_WF_DOC, wvPpWfSetDraw } from "./people-wfilter";
+import { WV_PP_SCOPE_CSS } from "./people-scope";
+import { WV_PP_REST_CSS, WvPpRestAsk, WvPpRestKind, WvPpWorksBox } from "./people-rest";
+import { WV_PP_SRCF_CSS, WvSfState } from "./people-srcfilter";
+import { WvSfSel, wvSfPass, wvSfRec, wvSfRowSources } from "../lib/people-srcfilter";
+import { wvScCounts, wvScNames, wvScPass, wvScTypes } from "../lib/people-scope";
+import { WV_PP_POP_CSS, wvPpPopDrop, wvPpPopMainOf, wvPpPopOf } from "./people-popwin";
+import { WV_PP_PTAB_CSS, WV_PP_PTAB_NAMES } from "./people-ptabs";
+import { WV_PP_VALUES_CSS } from "./people-values";
+import { wvPpPaperGrantsSet } from "./people-grants";
+import { WV_PP_GT_CSS, wvPpGtableDrop } from "./people-gtable";
+import type { WvPpGtView } from "../lib/people-gtable";
+import { wvPpGrantNo, wvPpGrantsFromAwards, wvPpGrantsLost, wvPpGrantsOfWorks, WvPpPaperGrant } from "../lib/people-grants";
+import { wvGhAwards, wvGhCarry, wvGhRead } from "../lib/people-holder";
+import { WV_PP_PLACES_CSS, wvPpPlacesSet } from "./people-places";
+import { wvAnrCoauthors, wvAnrRead } from "../lib/people-anr";
+import { wvPpFromInspire, wvPpInspireFills, wvPpInspireKept, wvPpInspireUrl, wvPpInspireWeb } from "../lib/people-inspire";
+import { wvPpPlaceNames, wvPpPlacesOf } from "../lib/people-places";
+import { WV_PP_NOTE_CSS } from "./people-notes";
+import { WvPpPtabChoice, WvPpUtabChoice } from "../lib/people-ptab";
+import { WV_RICH_TIP_CSS, wvRichTipDrop, wvRichTipHead, wvRichTipHide, wvRichTipSet } from "../lib/rich-tip";
+import { wvChipFocusKeep, wvFilterChipEl } from "../lib/filter-chip";
 import { WV_PP_PANE_CSS } from "./people-pane";
+import { WV_PP_DS_CSS, WvDsView } from "./people-sources-page";
+import { WV_PP_GSQ_CSS, WvPpScholarForm, wvPpScholarWhy } from "./people-scholar";
+import { WV_PP_IL_CSS } from "./people-idlines";
+import { WvPpScholarAsk, WvPpScholarCheck, wvPpScholarVerdict } from "../lib/people-gscheck";
+import { WvPpLibCur, wvPpLibCountOf, wvPpLibSig } from "./people-libcount";
+import { wvPpAndList, wvPpFromTipMe, wvPpFromTipOa, wvPpFromTipOf, wvPpLookNames, wvPpSrcMark, wvPpSrcName, wvPpSrcOffNote, wvPpSubLine, wvPpTipStop } from "./people-srctip";
 import { WV_PP_TAGS_CSS } from "./people-tags";
 import { wvPpTagColorsNorm } from "../lib/people-tags";
+import { wvPpStoreDoc, wvPpStoreReadOnly } from "../lib/people-store";
 import {
     WV_PP_API, WV_PP_WEB, WvPpCandidate, WvPpWork, wvPpAuthorOfWork, wvPpCandidates, wvPpFollowEntries, wvPpFromOpenAlexAuthor,
-    wvPpFromOrcid, wvPpFromThesesPerson, wvPpFromWikidata, wvPpIdrefIds, wvPpThesesCandidates, wvPpWikidataQuery, wvPpWorks, wvPpWorksCount, wvPpWorksHidden, wvPpWorkIsDoiOnly, wvPpMetrics, wvPpS2AuthorOf, wvPpS2Figures, wvPpScholarId, wvPpScholarFigures,
+    wvPpScholarFindName, wvPpScholarFindURL, wvPpFromHal, wvPpFromZbmath, wvPpFromOrcid, wvPpFromThesesPerson, wvPpFromWikidata, wvPpFromIdref, wvPpIdrefOf, wvPpIdrefWhose, wvPpThesesCandidates, wvPpWikidataQuery, wvPpWorks, wvPpWorksCount, wvPpWorksHidden, wvPpWorkIsDoiOnly, wvPpWorkListType, wvPpMetrics, wvPpS2Figures, wvPpScholarId, wvPpScholarLinks,
+    WV_PP_RETRY_KEY, WV_PP_RETRY_SHORT, WV_PP_S2_BATCH, WvPpS2Paper, wvPpKeepAbstracts, wvPpRefText, wvPpRetryWait, wvPpS2Abstracts, wvPpS2Pick,
 } from "../lib/people-sources";
+import { wvPpEpmcListUrl } from "../lib/people-epmc";
+import { WvPpEpmcList, wvPpAwardsJoin, wvPpAwardsNext, wvPpAwardsRead, wvPpAwardsWhole, wvPpEpmcCut, wvPpEpmcFirst } from "../lib/people-part";
+import type { WvPpEpmcRow } from "./people-epmc";
+import { wvPsS2None, wvPsTalksNone } from "../lib/people-srcstat";
+import { WV_APS_FAILS, WV_APS_GAP_MS, WV_APS_HOPS, WV_APS_KEEP_EVERY, wvApsAnswer, wvApsTalk, wvApsTalkURL } from "../lib/aps-talk";
+import type { WvKeyService, WvKeyState } from "../lib/key-check";
+import { WV_S2_KEY_PREF, wvS2Headers, wvS2IsApi, wvS2Queue, wvS2Why } from "../lib/s2-key";
+import { wvNetOffIds, wvNetOffOf, wvNetOffUrl, wvNetOn, wvNetRequest } from "../lib/net-gate";
+import { WvHostHold, wvHoldHost, wvHoldLeast, wvHoldTime, wvHoldUntil, wvIsWikidata, wvNamedAgent, wvNamesItself } from "../lib/host-hold";
+import { WV_OA_KEY_PREF, WvOaRefusal, wvOaHeaders, wvOaHoldMs, wvOaIsApi, wvOaKeyClean, wvOaKeyTag, wvOaRedact, wvOaRefusal } from "../lib/openalex";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -104,13 +169,9 @@ const PREF_FILTERS = "weavero.people.filters";
 /** After items change, the library index is read again this much later (a
  *  sync or an import changes many at once). */
 const LIB_REBUILD_MS = 2000;
-/** The publications' sort button's and funnel's chevron (list-filter.ts
- *  CHEVRON_PATH, the reader's chip chevron), 8 px. */
-const CHEVRON_PATH = "M0 2.70711L4 6.70711L8 2.70711L7.29289 2L4 5.29289L0.707107 2L0 2.70711Z";
 /** The click that ends a name edit outside its two fields (people4). */
 const NAME_EDIT_KEY = "lazy:people-nameedit";
 const MAX_PROFILES = 3;
-const MAX_THESES_CANDIDATES = 5;
 const MAX_WORK_PAGES = 3;
 /** Between two people of a Build: OpenAlex allows 10 requests a second
  *  without a key, ORCID 12; a person costs 6 to 10 (research doc 2). */
@@ -120,6 +181,72 @@ const BUILD_GAP_MS = 1500;
 const TABS_PENDING_MS = 90000;
 const FP_MIN = 0.8;
 const WORKS_SHOWN = 60;
+/** The researcher page's two tracks (ppcols140): the profile's share of the width in per mille (one pref for
+ *  every page, as the Researchers pane keeps one width, people-pane.ts; Zotero keeps one item-pane width per
+ *  window document, never per page), its default, and each track's floor in px -- the profile's narrowest
+ *  readable cards (the 340 px it had less a label column's slack), the main track's works chart and lists. */
+const PREF_SPLIT = "weavero.people.split";
+const WV_PP_SPLIT_DEF = 500;
+const WV_PP_SPLIT_MIN = { profile: 280, main: 320 };
+/** The left column (the profile track) folded away whole (colfold140; MJT 2026-12-22 13:20, on that column: "Are you
+ *  still working on making a quick way to collapse this pane?", 08:06: "I need a way to quickly collapse and expand
+ *  these panes. Make a design that feels similar to Zotero and/or Weavero"): per window (splitFolds), the last one
+ *  chosen kept for a window that has none yet (as PREF_PSPLIT_STATE); the split itself stays as kept, for the way back.
+ *  A drag under WV_PP_SPLIT_FOLD px (half the column's floor) folds it; the top half, under half of its own floor. */
+const PREF_SPLIT_STATE = "weavero.people.split.state";
+const WV_PP_SPLIT_FOLD = WV_PP_SPLIT_MIN.profile / 2;
+const splitFolds = new WeakMap<Window, boolean>();
+/** A drag of either handle within this many px of the default stops on it, and the pref goes back to its default: the way
+ *  to the two halves, now that the double-click folds (colfold140; until then it reset them). */
+const WV_PP_SPLIT_SNAP = 8;
+/** The px a press on the pill travels before it is a drag, not a click. */
+const WV_PP_PILL_SLOP = 4;
+/** The px an arrow key moves the line by (more than the snap to the middle). */
+const WV_PP_PILL_KEY = 24;
+/** The page's top / bottom split (psplit140, MJT 2026-12-20 21:47-21:48: the Publications "too far" under the cards;
+ *  "Fixed split (Recommended)", "The split between the top and bottom part should be resizable"): the Publications'
+ *  share of the page's height, per mille, kept for every page (as PREF_SPLIT); half by default; each part's floor in
+ *  the page's em (the cards' part: its head and a card's first lines; the Publications: their head, the toolbar, the
+ *  table's titles and 3 rows), so they follow Zotero's font size. */
+const PREF_PSPLIT = "weavero.people.psplit";
+const WV_PP_PSPLIT_DEF = 500;
+const WV_PP_PSPLIT_MIN_EM = { top: 8, pubs: 16 };
+/** The Publications folded or maximised (MJT 2026-12-20 22:20, "Is there an easy way to collapse or expand the
+ *  Publications pane?"): per window (psplitStates), the last one chosen kept for a window that has none yet. */
+type WvPpPstate = "" | "fold" | "max";
+const PREF_PSPLIT_STATE = "weavero.people.psplit.state";
+/** The page's folded cards, their data-wv-pp-sec keys, comma-separated (_wvPeopleCardFoldPlace; no visible setting):
+ *  one state for every page, as Zotero keeps one open state per item-pane section (collapsibleSection.js
+ *  `panes.<pane>.open`). */
+const PREF_CARDS_FOLDED = "weavero.people.cards.folded";
+const psplitStates = new WeakMap<Window, WvPpPstate>();
+/** A field's values on the page's cards, at most (add. 1, MJT 2026-12-20 21:48 "These are taking too much space.
+ *  Optimize"): then a "+N" chip that shows the rest in place -- the family tree's summary's rule (people-lineage.ts
+ *  SUM_CAP_*, its "+N" chip; wvPpCapped: never a "+1"). The fields opened stay open for the view (factOpen). */
+const WV_PP_FACT_CAP = 5;
+const factOpen = new WeakMap<object, Set<string>>();
+/** The form that asks for the address of a researcher's profile elsewhere, open in a window (ids140): whose, where ("gs":
+ *  on its line of the Identifiers and Profiles, their Google Scholar profile; "ids": under the Identifiers, one of any site of
+ *  lib/people-profiles.ts), what is typed, what is said under it. */
+/** `busy`: the Google Scholar page typed is being read; `check`: what that gave, not sure: asked before it is saved. */
+interface WvPpAsk { id: string; at: "gs" | "ids"; text: string; say: "" | "bad" | "pasted"; focus: boolean; busy?: boolean; check?: WvPpScholarCheck }
+const profAsk = new WeakMap<Window, WvPpAsk>();
+/** people-grants.ts, as called here. */
+interface GrantsHost { _wvPeopleGrantsSaid(rec: WvPpRecord, named: readonly WvPpPaperGrant[]): Promise<WvPpPaperGrant[]> }
+/** people-places.ts, as called here. */
+interface PlacesHost { _wvPeopleRenderPlaces(win: Window, grid: HTMLElement, rec: WvPpRecord, v: object, fact: string, opts?: object): boolean }
+/** people-scholar.ts, as called here. */
+interface ScholarHost {
+    _wvPeopleScholarCheck(id: string, user: string): Promise<{ check: WvPpScholarCheck; error: string } | null>;
+    _wvPeopleScholarTake(id: string, user: string, c: WvPpScholarCheck | null, word: boolean): Promise<void>;
+    _wvPeopleScholarSay(id: string, user: string, theirs: boolean): Promise<void>;
+    _wvPeopleScholarLine(win: Window, row: HTMLElement, rec: WvPpRecord, q: WvPpScholarAsk, o: { form?: WvPpScholarForm }): void;
+    _wvPeopleIdLines(win: Window, sec: HTMLElement, rec: WvPpRecord, v: { pageEdit?: boolean }): void;
+    _wvPeopleIdLinesReveal(win: Window): void;
+    _wvPeopleSourcesClose(win: Window): void;
+}
+/** What the form's text is a profile of; Google Scholar's own form takes the bare id too. */
+const profAskRead = (a: WvPpAsk): { key: string; id: string } | null => (a.at === "gs" ? { key: "scholar", id: wvPpScholarId(a.text) } : wvPpProfileRead(a.text));
 
 /** A person, drawn from Zotero's group.svg (chrome/skin/default/zotero/16/
  *  universal): its left figure alone, moved to the middle on whole pixels,
@@ -149,6 +276,7 @@ export const WV_PP_ICON_SOLID20 = wvPpSolid(20);
 
 const FACT_L10N: Record<string, string> = {
     [WV_PP_NAME_FACT]: "weavero-people-fact-other-names",
+    [WV_PP_PROFILE_OTHER]: "weavero-people-fact-other-profiles",
     "position": "weavero-people-fact-position",
     "institution": "weavero-people-fact-institution",
     "country": "weavero-people-fact-country",
@@ -158,6 +286,8 @@ const FACT_L10N: Record<string, string> = {
     "phd.thesis": "weavero-people-fact-phd-thesis",
     "birth.year": "weavero-people-fact-birth-year",
     "web": "weavero-people-fact-web",
+    "topics": "weavero-people-fact-topics",
+    "grant": "weavero-people-sec-grants",
     "link.advisor": "weavero-people-link-advisor",
     "link.coadvisor": "weavero-people-link-coadvisor",
     "link.postdoc": "weavero-people-link-postdoc",
@@ -176,15 +306,23 @@ const FACTS_SHOWN = WV_PP_FACTS_SHOWN;
 // and the researchers' at the end of the table's search (people-table.ts
 // WV_PP_RFILTER_ID; MJT 2026-12-02 -- the funnel of people4 had given way to
 // the left pane's Browse by, whose state this one shows).
-// And Citing my work's (citing.ts, #wv-ct-filter-popup), the same popup.
-const FP = ":is(#wv-pp-wfilter-popup, #wv-pp-rfilter-popup, #wv-ct-filter-popup)";
+// And Citing my work's (citing.ts, #wv-ct-filter-popup), the page's own funnel (people-srcfilter.ts) and its grants' (people-gtable.ts), the same popup.
+const FP = ":is(#wv-pp-wfilter-popup, #wv-pp-rfilter-popup, #wv-ct-filter-popup, #wv-pp-srcf-popup, #wv-pp-gfilter-popup)";
 const CSS = `
 #tabs-deck > [data-wv-people] { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: clip; position: relative; }
 :root[wv-people-paneoff] :is(#zotero-context-splitter, #zotero-context-splitter-stacked, #zotero-context-pane) { display: none !important; }
+/* scrollbar-color: Zotero's own scrollers' (scss/elements/_itemDetails.scss), inherited by every one here; without it
+   their bars are white in the dark. */
 .wv-pp-root { flex: 1 1 auto; display: flex; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box;
+  scrollbar-color: var(--color-scrollbar) var(--color-scrollbar-background);
   background: var(--material-background, Canvas); color: var(--fill-primary, CanvasText); font: message-box; font-size: ${wvPpEm(13)}; }
-.wv-pp-side { flex: 0 1 250px; min-width: 180px; display: flex; flex-direction: column; min-height: 0;
-  background: var(--material-sidepane, var(--material-background, Canvas)); border-inline-end: 1px solid var(--color-panedivider, rgba(127,127,127,.3)); }
+/* Its width the view's (people-table.ts _wvPeopleSideSplitPlace, the centre's kept); the line at its end its
+   splitter's. A narrower window takes from it first, down to its minimum, before the centre -- as Zotero lowers the
+   collections pane's max-width on a resize (zoteroPane.js updateLayoutConstraints). Its minimum is what its entries
+   need (--wv-pp-side-min, _wvPeopleSideMinMeasure; MJT 2026-12-22 08:07, "The min width is still too wide"), at most
+   Zotero's collections pane's fixed 200 px ($min-width-collections-pane), which it was until then. */
+.wv-pp-side { flex: 0 1000 250px; min-width: var(--wv-pp-side-min, 200px); max-width: calc(100% - ${WV_PP_CENTRE_MIN + 1}px); display: flex; flex-direction: column; min-height: 0;
+  background: var(--material-sidepane, var(--material-background, Canvas)); }
 .wv-pp-search { width: 100%; box-sizing: border-box; margin: 0; }
 .wv-pp-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .wv-pp-chip { appearance: none; font: inherit; font-size: 0.92em; padding: 1px 8px; border-radius: 10px; margin: 0;
@@ -211,6 +349,8 @@ const CSS = `
 .wv-pp-funnel > .wv-pp-funnel-icon { width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; fill: currentColor; }
 .wv-pp-funnel.wv-pp-funnel-active::after { content: ""; position: absolute; top: 1px; inset-inline-start: 14px; width: 6px; height: 6px;
   border-radius: 50%; background: var(--color-accent, #5e6ad2); pointer-events: none; }
+/* A filter panel holds the focus at its opening (lib/popup-keys.ts): no ring around the whole panel. */
+${FP}:focus { outline: none; }
 /* The funnel's popup: the frame of the tabs menu's filter popup (constants.ts
    #wv-tabs-menu-filetype-popup), the top bar and tiles of every Weavero filter. */
 ${FP} { position: absolute; z-index: 1000; box-sizing: border-box; width: 330px; max-width: calc(100% - 16px); overflow: auto;
@@ -233,16 +373,20 @@ ${FP} .wv-filter-clear-icon::before { transform: translate(-50%,-50%) rotate(45d
 ${FP} .wv-filter-clear-icon::after { transform: translate(-50%,-50%) rotate(-45deg); }
 ${FP} .wv-filter-clear-icon:hover { background: rgba(220,72,72,0.28); color: rgb(255,255,255); }
 ${FP} .wv-pp-fsec { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+${FP} .wv-pp-fline { display: flex; gap: 8px; }
+${FP} .wv-pp-fline > .wv-filter-or-group { flex: 1 1 auto; }
+${FP} .wv-pp-fline > .wv-pp-fsec:not(.wv-filter-or-group) { flex: none; padding-block: 6px; }
 ${FP} .wv-filter-or-group { background: rgba(127,127,127,0.18); border-radius: 6px; padding: 5px 6px; }
 ${FP} .wv-pp-fhead { display: flex; align-items: center; gap: 5px; font-size: ${wvPpEm(10)}; opacity: 0.75; text-transform: uppercase; letter-spacing: 0.04em; }
 ${FP} .wv-pp-fhead > img { width: 16px; height: 16px; flex: none; -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; fill: currentColor; stroke: currentColor; }
 ${FP} .wv-filter-options { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
-${FP} .wv-pp-fsec:not([data-wv-pp-fsec="toggles"]) .wv-filter-options { max-height: 150px; overflow-y: auto; scrollbar-width: thin; align-content: flex-start; padding-right: 2px; }
+${FP} .wv-pp-fsec:not([data-wv-pp-fsec="toggles"]) .wv-filter-options { max-height: ${WV_FILTER_LIST_BOX_PX}px; overflow-y: auto; scrollbar-width: thin; align-content: flex-start; padding-right: 2px; }
 ${wvFilterTileRules(FP, "class").join("\n")}
-${FP} .wv-filter-opt { gap: 4px; padding: 2px 6px; max-width: 100%; min-width: 0; box-sizing: border-box; }
+${FP} .wv-filter-opt:not(.wv-filter-opt-icon) { gap: 4px; padding: 2px 6px; max-width: 100%; min-width: 0; box-sizing: border-box; }
 ${FP} .wv-filter-svg { display: inline-block; flex: none; width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; fill: currentColor; stroke: currentColor; }
+${wvPkCss(FP)}
 ${FP} .wv-pp-fchip > .icon-item-type { flex: none; width: 16px; height: 16px; }
-${FP} .wv-pp-flab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+${FP} .wv-pp-flab, ${FP} .wv-filter-opt-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 ${FP} .wv-pp-fn { flex: none; opacity: 0.65; font-variant-numeric: tabular-nums; }
 /* A value no researcher has now (a choice kept from before): faded, as the Tag Selector's. */
 ${FP} .wv-filter-opt[data-wv-pp-zero="true"] { opacity: 0.6; }
@@ -261,6 +405,9 @@ ${FP} .wv-filter-opt[data-wv-pp-zero="true"] { opacity: 0.6; }
 .wv-pp-rowsub { font-size: 0.92em; color: var(--fill-secondary, GrayText); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wv-pp-empty { padding: 12px 8px; color: var(--fill-secondary, GrayText); }
 .wv-pp-main { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; padding: 12px 18px 24px; box-sizing: border-box; }
+/* Beside the left pane it starts from its own minimum: from 0 the row was never too full, and the left pane kept its
+   width while the centre fell under it (927-px window: 305 px, layfix141). */
+.wv-pp-side ~ .wv-pp-main { flex-basis: ${WV_PP_CENTRE_MIN}px; }
 .wv-pp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
 .wv-pp-name { font-size: 1.45em; font-weight: 600; overflow-wrap: anywhere; }
 .wv-pp-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: auto; }
@@ -270,30 +417,51 @@ ${FP} .wv-filter-opt[data-wv-pp-zero="true"] { opacity: 0.6; }
 .wv-pp-status { margin-top: 4px; font-size: 0.92em; color: var(--fill-secondary, GrayText); }
 .wv-pp-status[data-kind="error"] { color: var(--accent-red, #d93425); }
 .wv-pp-status[hidden] { display: none; }
+.wv-pp-status[data-wv-pp-readonly] { flex: none; margin: 0 0 8px; }
+.wv-pp-which { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font-size: 0.92em; }
+.wv-pp-which[hidden] { display: none; }
+.wv-pp-which-text { flex: 0 1 auto; min-width: 0; }
 .wv-pp-sec { margin-top: 16px; }
 .wv-pp-sectitle { font-weight: 600; font-size: 1.05em; margin: 0 0 6px; padding-bottom: 2px; border-bottom: 1px solid var(--color-panedivider, rgba(127,127,127,.3)); display: flex; align-items: baseline; gap: 10px; }
-.wv-pp-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 14px; row-gap: 6px; }
-.wv-pp-flabel { color: var(--fill-secondary, GrayText); padding-top: 3px; }
+/* A field's label and the first line of its values share one baseline, whatever stands in the row -- plain text, a boxed
+   value, a person's chip, "+N", Add... (rowalign140, MJT 2026-12-22 15:15 "Alignement problem", 15:20 "Also bad
+   alignement in the edition part of a researcher"): the grid aligns them, no padding made to fit one kind of row. Every
+   box of a row gives its own first text's baseline: its icon and avatar are centred, never first in line. */
+.wv-pp-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 14px; row-gap: 6px; align-items: baseline; }
+.wv-pp-flabel { color: var(--fill-secondary, GrayText); }
 .wv-pp-fvals { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .wv-pp-val { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 3px 6px; border-radius: 5px; background: var(--fill-quinary, rgba(127,127,127,.12)); }
-.wv-pp-val[data-status="alternative"] { background: transparent; border: 1px dashed var(--fill-quinary, rgba(127,127,127,.35)); }
+.wv-pp-val[data-status="alternative"] { padding: 2px 5px; background: transparent; border: 1px dashed var(--fill-quinary, rgba(127,127,127,.35)); }
 .wv-pp-val[data-status="rejected"] { background: transparent; }
 .wv-pp-val[data-status="rejected"] .wv-pp-vtext { text-decoration: line-through; color: var(--fill-secondary, GrayText); }
 .wv-pp-vtext { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+/* The edit mode: the value, then its sources, what they agree on and the buttons in a part of their own, which starts at
+   one place down the whole card (rowalign140, the master 15:20: "give them one column with a common start"): both widths
+   come from the row's alone, never from what is in it. Too narrow for the two, every row puts the second under the first. */
+.wv-pp-main[data-wv-pp-mode="edit"] .wv-pp-val > .wv-pp-vtext { flex: 9 1 0; min-width: 9em; }
+.wv-pp-vside { flex: 11 1 0; min-width: 13em; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .wv-pp-vtext[role="link"] { color: var(--wv-link-http, LinkText); cursor: pointer; }
 .wv-pp-vtext[role="link"]:hover { text-decoration: underline; }
 .wv-pp-srcs { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.wv-pp-tipstop:focus-visible { outline: var(--focus-border, 2px solid AccentColor); outline-offset: 1px; border-radius: 3px; }
+.wv-pp-srcoff { font-size: 0.85em; font-weight: normal; margin-inline-start: 6px; padding: 0 6px; border-radius: 8px; border: 1px dashed var(--fill-tertiary, rgba(127,127,127,.5)); color: var(--fill-secondary, GrayText); white-space: nowrap; }
 .wv-pp-src { font-size: 0.85em; padding: 0 6px; border-radius: 8px; border: 1px solid var(--fill-quinary, rgba(127,127,127,.35)); color: var(--fill-secondary, GrayText); cursor: pointer; }
 .wv-pp-src[data-status="confirmed"] { color: var(--accent-green, #39a845); border-color: currentColor; }
 .wv-pp-src[data-status="chosen"] { color: var(--wv-link-http, LinkText); border-color: currentColor; font-weight: 600; }
 .wv-pp-src[data-status="rejected"] { text-decoration: line-through; }
 .wv-pp-agree { color: var(--accent-green, #39a845); }
 .wv-pp-new { color: var(--accent-orange, #e66b00); font-weight: 600; font-size: 0.85em; }
-.wv-pp-conflict { color: var(--accent-orange, #e66b00); font-size: 0.85em; }
+/* A value's sources (the values of a fact whose sources differ, people-values.ts): a muted label after the value, smaller, apart (MJT 2026-12-20
+   22:51, "The source should not read in the same format as the data itself"); the row's gap stands between them. */
+.wv-pp-vsrc { font-size: 0.85em; color: var(--fill-secondary, GrayText); white-space: nowrap; user-select: text; }
 .wv-pp-vbtns { display: inline-flex; gap: 3px; margin-inline-start: auto; }
 .wv-pp-vbtn { font: inherit; font-size: 0.85em; padding: 0 6px; margin: 0; }
 .wv-pp-edit { display: flex; gap: 4px; align-items: center; }
 .wv-pp-edit input { flex: 1 1 auto; min-width: 6em; font: inherit; margin: 0; }
+.wv-pp-gsask { display: flex; flex-direction: column; gap: 3px; max-width: 46em; margin: 0 0 6px; }
+.wv-pp-gsask > .wv-pp-edit { flex-wrap: wrap; }
+.wv-pp-gsask > .wv-pp-edit > input { flex: 1 1 16em; min-width: 0; }
+.wv-pp-sec > .wv-pp-profadd, .wv-pp-sec > .wv-pp-gsask { margin: 6px 0 0; }
 .wv-pp-cands { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
 .wv-pp-cand { padding: 3px 8px; border-radius: 5px; border: 1px solid var(--fill-quinary, rgba(127,127,127,.3)); cursor: pointer; }
 .wv-pp-cand:hover { background: var(--fill-quinary, rgba(127,127,127,.15)); }
@@ -301,25 +469,202 @@ ${FP} .wv-filter-opt[data-wv-pp-zero="true"] { opacity: 0.6; }
 .wv-pp-linkadd { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; align-items: center; }
 .wv-pp-evs { display: flex; flex-direction: column; gap: 3px; }
 .wv-pp-back { font: inherit; font-size: 1.1em; padding: 0 8px; margin: 0; align-self: center; }
-.wv-pp-main[data-wv-pp-record] { container-type: inline-size; }
+.wv-pp-main[data-wv-pp-record] { container: wvpage / inline-size; }
 .wv-pp-havatar { width: ${wvPpEm(36)}; height: ${wvPpEm(36)}; font-size: 1em; align-self: center; }
 .wv-pp-hsub { margin-top: 2px; color: var(--fill-secondary, GrayText); }
+/* The left column's toggle (colfold140): Zotero's pane-toggle drawing in the tab's 28-px toolbar button
+   (WV_PP_PANE_CSS .wv-pp-tb-toggle), at the start of the affiliation's line, which stays when the column folds: it never
+   moves under the pointer. Its margins take the button's extra height back, so the line keeps its own. */
+.wv-pp-hsub[data-wv-pp-coltg] { display: flex; align-items: center; gap: 4px; }
+.wv-pp-root .wv-pp-hsub > .wv-pp-tb-toggle { margin-block: -5px; margin-inline: -4px 0; }
 .wv-pp-pencil[aria-pressed="true"] { background: var(--fill-quinary, rgba(127,127,127,.2)); }
+/* Data Sources open: Zotero's fill of a pressed toolbar button. */
+.wv-pp-info[aria-pressed="true"], .wv-pp-info[aria-pressed="true"]:hover { background: var(--fill-quarternary, rgba(127,127,127,.25)); }
 /* The page's header actions: icons as the table's row actions (people-table.ts .wv-pp-ract). */
 .wv-pp-actions { align-items: center; }
 .wv-pp-hact { font-size: 1.15em; width: 26px; height: 24px; }
+/* Look Up Online Again: Zotero's 16-px refresh drawing in its siblings' box, themed as Zotero's toolbar icons. */
+.wv-pp-lookup { display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.wv-pp-lookup-img { width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity; fill: currentColor; pointer-events: none; }
+.wv-pp-lookup[data-wv-pp-busy] { cursor: progress; }
+/* Under way it turns as Zotero's sync button does (scss/components/_toolbarbutton.scss, toolbarbutton[status=animate]:
+   "animation: rotating 2s linear infinite"); our own keyframes' name, the same turn (ppcols140). */
+@keyframes wv-pp-rotating { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.wv-pp-lookup[data-wv-pp-busy] > .wv-pp-lookup-img { fill-opacity: 0.45; animation: wv-pp-rotating 2s linear infinite; }
+/* What the last look-up said, on the header's own line before its buttons: a passing message moves nothing (the master
+   2026-12-22 15:16: "a passing message must not move the page"). Two lines at most, no higher than the avatar; the whole
+   text is its tooltip. A header too narrow for it: a line of its own, as before. */
+.wv-pp-hstatus { flex: 1 1 0; min-width: 0; margin: -6px 0; align-self: center; text-align: end; font-size: 0.92em; line-height: 1.25; max-height: 2.5em; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.wv-pp-hstatus[hidden] { display: none; }
+@container (max-width: 520px) { .wv-pp-hstatus { flex: 1 0 100%; order: 1; margin: 0; } }
 .wv-pp-done { font-weight: 600; }
 /* The view mode (MJT 2026-11-26, "This is still taking too much space. Make it more compact"):
    one tight line per value, smaller headings and padding; the edit mode keeps the boxes. */
 .wv-pp-main[data-wv-pp-mode="view"] > .wv-pp-sec { margin-top: 10px; }
+/* The view mode's two tracks (DEC-46 layout E-W): the profile, 340 px, its cards in one column; one track under
+   900 px of the tab. Not sticky: a second scroll box inside the tab's (the plan's sticky profile, left out of the
+   test build). The Publications and Citing my work come after the tracks, the page's whole width (pubwide,
+   MJT 2026-12-14): the Publications' item pane (people-ipane.ts) goes under the list by the page's width
+   (.wv-pp-main[data-wv-pp-record] is the container). The main track stays a container of its own for what it holds. */
+/* Two halves since ppcols140 (MJT 2026-12-20 15:26, "The two parts should occupy around half of the width, with an
+   option to resize"): the profile and the main track share the width as two fractions, 500 / 500 by default
+   (weavero.people.split, per mille of the profile's part), each with a floor so neither collapses (WV_PP_SPLIT_MIN);
+   between them the 16-px gap is the drag handle's own column (lib/split-handle.ts), no room more. One track under
+   900 px, the handle gone. */
+.wv-pp-tracks { display: grid; grid-template-columns: minmax(${WV_PP_SPLIT_MIN.profile}px, var(--wv-pp-split-a, 1fr)) 16px minmax(${WV_PP_SPLIT_MIN.main}px, var(--wv-pp-split-b, 1fr)); gap: 16px 0; align-items: start; }
+.wv-pp-track-profile { min-width: 0; }
+.wv-pp-track-main { min-width: 0; container-type: inline-size; }
+.wv-pp-track-profile > .wv-pp-cols { grid-template-columns: minmax(0, 1fr); }
+.wv-pp-track-main > .wv-pp-sec, .wv-pp-track-profile > .wv-pp-sec { margin-top: 10px; }
+/* The subtitle at the head of the profile track (MJT 2026-12-22 07:57): the main track's first card level with it. */
+.wv-pp-tracks[data-wv-pp-hsub] > .wv-pp-track-main > :first-child { margin-top: 2px; }
+/* The left column folded (colfold140, _wvPeopleSplitFoldSet): the affiliation's line across, the main track under it at
+   the full width; the handle in the page's start padding (18 px), its grip only, to drag or double-click the column back.
+   In one track (under 900 px) the same fold: the profile's cards go, the main track comes up under the line. */
+.wv-pp-tracks[data-wv-pp-colfold] { grid-template-columns: 0 minmax(0, 1fr); gap: 0; }
+.wv-pp-tracks[data-wv-pp-colfold] > .wv-pp-track-profile { grid-area: 1 / 1 / 2 / 3; }
+.wv-pp-tracks[data-wv-pp-colfold] > .wv-pp-track-profile > :not(.wv-pp-hsub) { display: none; }
+.wv-pp-tracks[data-wv-pp-colfold] > .wv-pp-track-main { grid-area: 2 / 2 / 3 / 3; }
+.wv-pp-tracks[data-wv-pp-colfold][data-wv-pp-hsub] > .wv-pp-track-main > :first-child { margin-top: 10px; }
+.wv-pp-tracks[data-wv-pp-colfold] > .wv-split { grid-area: 2 / 1 / 3 / 2; width: 16px; margin-inline-start: -17px; }
+.wv-pp-tracks[data-wv-pp-colfold] > .wv-split:not(:hover, [data-wv-split-drag])::before { content: none; }
+@container (max-width: 900px) { .wv-pp-tracks { grid-template-columns: minmax(0, 1fr); gap: 16px; } .wv-pp-tracks > .wv-split { display: none; } }
+${WV_SPLIT_CSS}
+/* The view mode's fixed split (psplit140, MJT 2026-12-20 21:48, "Fixed split (Recommended)"): the page is two parts,
+   one above the other, each scrolling on its own -- above, everything but the Publications (the header, the two
+   tracks, Citing my work); below, the Publications and the pane's other tabs (their head, the toolbar, the table scrolling inside,
+   its item pane) always in view -- and between them a row handle (lib/split-handle.ts), Zotero's splitter: its 1-px
+   line is the track, its band hangs over the part below.
+   The parts share the height as two fractions (weavero.people.psplit), each over its floor; the page itself scrolls
+   only when the tab is shorter than both floors. The edit mode keeps the one long page.
+   The control on the line (.wv-pp-pctl) folds the lower part (data-wv-pp-pstate="fold": its row of tabs only, the cards
+   take the rest) or gives it the page (="max": the cards folded away, the page's header kept); the split
+   itself stays as kept, for the way back (MJT 2026-12-20 22:20, "Is there an easy way to collapse or expand the
+   Publications pane?"). */
+.wv-pp-main[data-wv-pp-psplit] { display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(${WV_PP_PSPLIT_MIN_EM.top}em, var(--wv-pp-psplit-a, 1fr)) 1px minmax(var(--wv-pp-psplit-min, ${WV_PP_PSPLIT_MIN_EM.pubs}em), var(--wv-pp-psplit-b, 1fr));
+  padding: 0; overflow: auto; }
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-pstate="fold"] { grid-template-rows: auto minmax(${WV_PP_PSPLIT_MIN_EM.top}em, 1fr) 1px auto; }
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-pstate="max"] { grid-template-rows: auto auto 1px minmax(var(--wv-pp-psplit-min, ${WV_PP_PSPLIT_MIN_EM.pubs}em), 1fr); }
+/* "max": of the part above, the affiliation's line stays under the name (colfold140), the handle too, to bring the part
+   back (a double-click or a drag down); the left column's toggle goes, its column being away already. */
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-pstate="max"] > .wv-pp-ptop { padding-block: 0 8px; overflow: hidden; }
+/* Every tab of the lower part in a window of its own (people-ptabs.ts): its head and one line, no handle, no control. */
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-psplit-bare] { grid-template-rows: auto minmax(${WV_PP_PSPLIT_MIN_EM.top}em, 1fr) 0 auto; }
+.wv-pp-main[data-wv-pp-psplit-bare] > .wv-split,
+.wv-pp-main[data-wv-pp-psplit-bare] > .wv-pp-pctl,
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-pstate="max"] > .wv-pp-ptop > :not(.wv-pp-tracks, .wv-pp-hsub),
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-pstate="max"] .wv-pp-tracks > :not(.wv-pp-track-profile),
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-pstate="max"] .wv-pp-track-profile > :not(.wv-pp-hsub),
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-pstate="max"] .wv-pp-tb-toggle-profile,
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-pstate="fold"] > .wv-pp-sec.wv-pp-bpane > :not(.wv-pp-sectitle) { display: none; }
+.wv-pp-main[data-wv-pp-psplit][data-wv-pp-pstate="fold"] > .wv-pp-sec.wv-pp-bpane > .wv-pp-sectitle { margin-bottom: 0; }
+/* The cards' heads, a Zotero section's head (scss/elements/_collapsibleSection.scss; pane-lock.ts's heads): a click (not
+   on its buttons) folds or unfolds; the twisty BEFORE the title (MJT's brief), Zotero's chevron, turned to the inline
+   end when folded (left-tabs-lock.ts's twisty). The lower part has none: it is a pane, not a section (MJT 2026-12-22
+   15:11), the control on its line folds it. */
+.wv-pp-main[data-wv-pp-psplit] :is(.wv-pp-phead, [data-wv-pp-cardhead]) { cursor: default; user-select: none; }
+.wv-pp-main[data-wv-pp-psplit] [data-wv-pp-cardhead]:focus-visible { outline: var(--focus-border, 2px solid AccentColor); outline-offset: -2px; border-radius: 5px; }
+.wv-pp-ptwisty { flex: none; align-self: center; width: 16px; height: 16px; padding: 2px; box-sizing: border-box; margin-inline-end: -4px;
+  background: url("chrome://zotero/skin/16/universal/chevron-12.svg") content-box no-repeat center / 12px;
+  -moz-context-properties: fill, fill-opacity; fill: var(--fill-secondary, currentColor); transition: transform .1s; }
+:is([aria-expanded="false"] > .wv-pp-ptwisty, .wv-pp-ptwisty[aria-expanded="false"]) { transform: rotate(-90deg); }
+:is([aria-expanded="false"] > .wv-pp-ptwisty, .wv-pp-ptwisty[aria-expanded="false"]):-moz-locale-dir(rtl) { transform: rotate(90deg); }
+/* Every card of the page folds as a Zotero section (MJT 2026-12-22 08:06, "I need a way to quickly collapse and expand
+   these panes. Make a design that feels similar to Zotero and/or Weavero"; _wvPeopleCardFoldPlace): folded, the card
+   keeps its head only, the head's line under it gone. */
+.wv-pp-sec[data-wv-pp-folded] > :not([data-wv-pp-foldhead]) { display: none; }
+.wv-pp-sec[data-wv-pp-folded] > [data-wv-pp-foldhead], .wv-pp-sec[data-wv-pp-folded] [data-wv-pp-cardhead] { margin-bottom: 0; border-bottom-color: transparent; }
+/* The one control on the line between the two parts (pillarrow140, MJT 2026-12-22 15:11; three small buttons, MJT
+   2026-12-23 21:43-21:46: "keep the arrows, each arrow collapsing to the top or bottom, and a click on the middle button
+   puts it in the middle"; _wvPeoplePsplitPill): an up arrow, the Tag Selector's pill (constants.ts .wv-ts-handle), a down
+   arrow. The pill is always there; the arrows come under the pointer or the keyboard's focus -- of the control or of the
+   line -- and stay while a part is folded. Zotero's small chevron in 16 x 16 px, its toolbar buttons' hover fill; the arrow
+   whose end the line is at already is faint, in its place. 16 px high, 8 each side of the line, inside the upper part's
+   bottom padding and the lower's top one, so over no line of text at the end of the upper part and no tab; over the page's
+   own background, so that a text scrolled behind does not show through. The pill is the page's middle; the arrows hang at
+   its sides, move nothing, and take no press while they are not seen. */
+.wv-pp-main[data-wv-pp-psplit] > .wv-pp-pctl { grid-row: 3; grid-column: 1; align-self: start; justify-self: center; position: relative; z-index: 3; box-sizing: border-box;
+  width: 48px; height: 16px; margin-block: -8px; touch-action: none; user-select: none; cursor: ns-resize; }
+.wv-pp-phandle, .wv-pp-parr { appearance: none; position: absolute; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0; border: none; border-radius: 4px; }
+.wv-pp-phandle { inset: 0; width: 100%; height: 100%; background: none; cursor: inherit; }
+.wv-pp-phandle::before { content: ""; width: 32px; height: 4px; border-radius: 2px; background: linear-gradient(var(--fill-tertiary) 0 0), var(--material-background, Canvas); }
+.wv-pp-pctl:is(:hover, [data-wv-split-drag]) > .wv-pp-phandle::before { background: linear-gradient(var(--fill-secondary) 0 0), var(--material-background, Canvas); }
+.wv-pp-parr { top: 0; width: 16px; height: 16px; cursor: default; background: var(--material-background, Canvas); opacity: 0; pointer-events: none; }
+.wv-pp-parr[data-wv-pp-pview="max"] { inset-inline-end: 100%; }
+.wv-pp-parr[data-wv-pp-pview="fold"] { inset-inline-start: 100%; }
+.wv-pp-parr::before { content: ""; width: 8px; height: 8px; background: url("chrome://zotero/skin/8/universal/chevron-8.svg") center / 8px no-repeat; -moz-context-properties: fill; fill: var(--fill-secondary, currentColor); }
+.wv-pp-parr[data-wv-pp-pview="max"]::before { transform: rotate(180deg); }
+.wv-pp-pctl:is(:hover, :focus-within, [data-wv-split-drag]) > .wv-pp-parr, .wv-pp-pctl:has(+ .wv-split:hover) > .wv-pp-parr,
+.wv-pp-main[data-wv-pp-pstate] > .wv-pp-pctl > .wv-pp-parr { opacity: 1; pointer-events: auto; }
+.wv-pp-parr[aria-disabled="true"]::before { opacity: 0.35; }
+.wv-pp-parr:not([aria-disabled="true"]):hover { background: linear-gradient(var(--fill-quinary, rgba(127,127,127,.15)) 0 0), var(--material-background, Canvas); }
+.wv-pp-parr:not([aria-disabled="true"]):active { background: linear-gradient(var(--fill-quarternary, rgba(127,127,127,.25)) 0 0), var(--material-background, Canvas); }
+:is(.wv-pp-phandle, .wv-pp-parr):focus-visible { outline: var(--focus-border, 2px solid AccentColor); outline-offset: -1px; }
+/* The pill is this line's grip: the splitter's own goes. The line in Zotero's accent under the pill's press too. */
+.wv-pp-main[data-wv-pp-psplit] > .wv-split::after { content: none; }
+.wv-pp-pctl:is([data-wv-split-drag], :hover:not(:has(> .wv-pp-parr:hover))) + .wv-split::before { background: var(--color-accent, AccentColor); }
+.wv-pp-main[data-wv-pp-psplit] > .wv-pp-sec.wv-pp-bpane { position: relative; }
+.wv-pp-main[data-wv-pp-psplit] > .wv-pp-head { grid-row: 1; padding: 12px 18px 6px; }
+.wv-pp-main[data-wv-pp-psplit] > .wv-pp-ptop { grid-row: 2; }
+.wv-pp-main[data-wv-pp-psplit] > .wv-split { grid-row: 3; grid-column: 1; }
+.wv-pp-main[data-wv-pp-psplit] > .wv-pp-sec.wv-pp-bpane { grid-row: 4; }
+.wv-pp-ptop { min-height: 0; min-width: 0; overflow: auto; padding: 6px 18px 12px; box-sizing: border-box; }
+.wv-pp-main[data-wv-pp-record][data-wv-pp-psplit] > .wv-pp-sec.wv-pp-bpane { margin: 0; padding: 8px 18px 10px; border-top: none; min-height: 0; min-width: 0;
+  display: flex; flex-direction: column; overflow: clip; box-sizing: border-box; }
+.wv-pp-main[data-wv-pp-psplit] > .wv-pp-sec.wv-pp-bpane > .wv-pp-sectitle { flex: none; }
+.wv-pp-main[data-wv-pp-psplit] .wv-pp-wgrid { flex: 1 1 0; min-height: 0; grid-template-rows: ${WV_PP_WROWS}; }
+.wv-pp-main[data-wv-pp-psplit] .wv-pp-wtable { height: auto; min-height: 0; align-self: stretch; }
+.wv-pp-main[data-wv-pp-psplit] .wv-pp-wlist:not(.wv-pp-wtable) { align-self: stretch; min-height: 0; overflow: auto; }
+@container (max-width: 760px) { .wv-pp-main[data-wv-pp-psplit] .wv-pp-wgrid { grid-template-rows: ${WV_PP_LOWROWS}; } }
 .wv-pp-main[data-wv-pp-mode="view"] .wv-pp-cols { gap: 8px; margin-top: 8px; }
 .wv-pp-main[data-wv-pp-mode="view"] .wv-pp-col { gap: 8px; }
 .wv-pp-main[data-wv-pp-mode="view"] .wv-pp-col > .wv-pp-sec { padding: 5px 10px 6px; }
-.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-sectitle { font-size: 0.92em; margin-bottom: 3px; padding-bottom: 0; color: var(--fill-secondary, GrayText); }
+/* A researcher's page: one look for every section head, in both modes (MJT 2026-12-14 22:05, "Make the section
+   titles easier to identify and read"; until pubwide.1 the view mode's were 0.92 em in the secondary grey, the
+   edit mode's 1.05 em underlined). The page is a whole page, as Zotero's Settings: its section heading
+   (scss/preferences.scss "groupbox > label > h2": 15 px on Settings' 13-px text, 600, the text colour), at
+   Zotero's font size (15 / 13 of the page's em). The side pane keeps the item pane's heads (people-pane.ts,
+   scss/elements/_collapsibleSection.scss .title). What follows the name in a head -- counts, figures, buttons --
+   keeps its own size (its em scaled back by 13 / 15) and the normal weight. The full-width sections under the
+   tracks start with Zotero's line between sections (_collapsibleSection.scss: 1 px, --fill-quinary). */
+.wv-pp-main[data-wv-pp-record] .wv-pp-sectitle { font-size: calc(1em * 15 / 13); font-weight: 600; color: var(--fill-primary, CanvasText);
+  margin: 0 0 6px; padding-bottom: 0; border-bottom: none; }
+.wv-pp-main[data-wv-pp-record] .wv-pp-sectitle > :is(.wv-pp-muted, .wv-pp-metrics, .wv-pp-btn) { font-size: calc(0.92em * 13 / 15); font-weight: normal; }
+.wv-pp-main[data-wv-pp-record] .wv-pp-sectitle > .wv-pp-vbtn { font-size: calc(0.85em * 13 / 15); font-weight: normal; }
+.wv-pp-main[data-wv-pp-record] > .wv-pp-sec[data-wv-pp-sec] { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--fill-quinary, rgba(127,127,127,.3)); }
 .wv-pp-main[data-wv-pp-mode="view"] .wv-pp-facts { row-gap: 1px; column-gap: 12px; }
-.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-flabel { padding-top: 0; }
 .wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals { gap: 0; }
 .wv-pp-main[data-wv-pp-mode="view"] .wv-pp-val { padding: 0; background: transparent; border: none; border-radius: 0; }
+/* A field's many values on the page's cards (add. 1, MJT 2026-12-20 21:48 "These are taking too much space. Optimize";
+   _wvPeopleFvalsCap): on one line that wraps, a muted middle dot between plain values; a person is a chip, the
+   co-authors' (people-pane.ts .wv-pp-cochip); past 5, a "+N" shows the rest in place. The text stays selectable,
+   the links take the focus (tabindex). */
+.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals[data-wv-pp-inline] { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 0; }
+.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals[data-wv-pp-inline] > .wv-pp-val { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals[data-wv-pp-inline] .wv-pp-vtext { flex: 0 1 auto; }
+.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals[data-wv-pp-inline] > .wv-pp-val:not(.wv-pp-vchip):has(~ .wv-pp-val:not([hidden]):not(.wv-pp-vchip))::after {
+  content: "·"; margin-inline: -2px 6px; color: var(--fill-secondary, GrayText); }
+/* The value's own column gap (8px) already stands before the dot: 6px each side. */
+.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals[data-wv-pp-inline] > .wv-pp-val.wv-pp-vchip { display: inline-flex; align-items: baseline; gap: 4px; margin: 1px 4px 1px 0;
+  padding: 1px 6px; border-radius: 10px; font-size: 0.92em; background: var(--fill-quinary, rgba(127,127,127,.12)); }
+.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals[data-wv-pp-inline] > .wv-pp-val.wv-pp-vchip:hover { background: var(--fill-quarternary, rgba(127,127,127,.2)); }
+.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals[data-wv-pp-inline] > .wv-pp-vchip > .wv-pp-avatar { align-self: center; margin-block: -4px; width: 1.8em; height: 1.8em; font-size: 0.75em; margin-inline-start: -4px; }
+.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals[data-wv-pp-inline] > .wv-pp-vchip > .wv-pp-vtext[role="link"] { color: inherit; }
+.wv-pp-fvals[data-wv-pp-inline] .wv-pp-vtext[role="link"]:focus-visible { outline: var(--focus-border, 2px solid AccentColor); outline-offset: 1px; border-radius: 3px; }
+/* "+N" and "Show fewer", one look on the page, the family card's and the overview's too: a line of text high, so their row is as high as a
+   plain one (rowalign140; Zotero's button is taller than the text); a click counts 4 px around them. */
+:is(.wv-pp-fmore, .wv-pp-ffewer, .wv-pp-lt-summore, .wv-pp-wkplus, .wv-pp-wkfewer) { appearance: none; position: relative; align-self: baseline; margin: 0; padding: 0 7px; border: none; border-radius: 8px;
+  line-height: 16px; min-height: 0; height: 16px; color: var(--fill-secondary, GrayText); background: var(--fill-quinary, rgba(127,127,127,.12)); }
+.wv-pp-fmore, .wv-pp-ffewer { margin-inline-start: 4px; }
+:is(.wv-pp-fmore, .wv-pp-ffewer, .wv-pp-lt-summore, .wv-pp-wkplus, .wv-pp-wkfewer)::after { content: ""; position: absolute; inset: -4px; }
+:is(.wv-pp-fmore, .wv-pp-ffewer, .wv-pp-lt-summore, .wv-pp-wkplus, .wv-pp-wkfewer):hover { color: var(--fill-primary, CanvasText); background: var(--fill-quarternary, rgba(127,127,127,.2)); }
+:is(.wv-pp-fmore, .wv-pp-ffewer, .wv-pp-lt-summore, .wv-pp-wkplus, .wv-pp-wkfewer):hover:active { background: var(--fill-tertiary, rgba(127,127,127,.3)); }
+:is(.wv-pp-fmore, .wv-pp-ffewer, .wv-pp-lt-summore, .wv-pp-wkplus, .wv-pp-wkfewer):focus-visible { outline: var(--focus-border, 2px solid AccentColor); outline-offset: 1px; }
+@media (forced-colors) { :is(.wv-pp-fmore, .wv-pp-ffewer, .wv-pp-lt-summore, .wv-pp-wkplus, .wv-pp-wkfewer) { color: ButtonText; background: ButtonFace; border: 1px solid ButtonBorder; line-height: 14px; } }
+/* After the chips' display: a value past the cap stays hidden until its "+N". */
+.wv-pp-main[data-wv-pp-mode="view"] .wv-pp-fvals[data-wv-pp-inline] > .wv-pp-val[hidden] { display: none; }
 .wv-pp-main[data-wv-pp-mode="view"] .wv-pp-ev { padding: 1px 0; }
 .wv-pp-queuebtn[aria-pressed="true"] { font-weight: 600; }
 .wv-pp-dateissues { margin: 8px 0; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--accent-orange, #e66b00); }
@@ -345,6 +690,22 @@ ${WV_PP_TABLE_CSS}
    under Zotero's smallest text (11 px) as two letters in a circle, a mark, not a line to read. */
 .wv-pp-avatar { flex: none; width: ${wvPpEm(26)}; height: ${wvPpEm(26)}; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8em; font-weight: 600; color: #fff; background: hsl(var(--wv-pp-hue, 210), 45%, 45%); }
 .wv-pp-metrics { margin-inline-start: auto; font-weight: normal; font-size: 0.92em; color: var(--fill-secondary, GrayText); }
+/* The figures as stat tiles (psplit140, MJT 2026-12-20 22:00; the dataviz skill's stat tile): the value semibold in the
+   text's ink, the label under it muted, the source line after them; one group, wrapping as one. */
+.wv-pp-sectitle:has(> .wv-pp-stats) { flex-wrap: wrap; row-gap: 4px; align-items: center; }
+:is(.wv-pp-sectitle, .wv-pp-winfo) > .wv-pp-stats { display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; color: inherit; }
+.wv-pp-stat { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; cursor: default; }
+.wv-pp-stat-v { font-weight: 600; font-size: 1.2em; color: var(--fill-primary, CanvasText); font-variant-numeric: tabular-nums; }
+.wv-pp-stat-l { font-size: 0.9em; color: var(--fill-secondary, GrayText); }
+.wv-pp-stat-src { font-size: 0.9em; color: var(--fill-secondary, GrayText); align-self: flex-end; white-space: nowrap; }
+.wv-pp-stat-src[role="link"] { cursor: pointer; }
+.wv-pp-stat-src[role="link"]:hover { text-decoration: underline; }
+.wv-pp-stat-src[role="link"]:focus-visible { outline: var(--focus-border, 2px solid AccentColor); outline-offset: 1px; border-radius: 2px; }
+/* Another source's: the whole group is the link to its profile. */
+.wv-pp-stats[role="link"], .wv-pp-stats[role="link"] > .wv-pp-stat { cursor: pointer; }
+.wv-pp-stats[role="link"]:hover > .wv-pp-stat-src { text-decoration: underline; }
+.wv-pp-stats[role="link"]:focus-visible { outline: var(--focus-border, 2px solid AccentColor); outline-offset: 1px; border-radius: 2px; }
+.wv-pp-metrics ~ .wv-pp-metrics { margin-inline-start: 0; }
 .wv-pp-wcited { align-self: baseline; white-space: nowrap; font-size: 0.85em; color: var(--fill-secondary, GrayText); font-variant-numeric: tabular-nums; }
 .wv-pp-ev { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; padding: 3px 6px; border-radius: 5px; }
 .wv-pp-ev:hover, .wv-pp-ev:focus-within { background: var(--fill-quinary, rgba(127,127,127,.12)); }
@@ -355,9 +716,15 @@ ${WV_PP_TABLE_CSS}
 .wv-pp-evlink:hover { text-decoration: underline; }
 .wv-pp-evnote { display: block; font-size: 0.92em; color: var(--fill-secondary, GrayText); white-space: pre-wrap; }
 .wv-pp-ev .wv-pp-vbtns, .wv-pp-val .wv-pp-vbtns { visibility: hidden; }
-.wv-pp-val:hover .wv-pp-vbtns, .wv-pp-val:focus-within .wv-pp-vbtns { visibility: visible; }
-.wv-pp-ev:hover .wv-pp-vbtns, .wv-pp-ev:focus-within .wv-pp-vbtns { visibility: visible; }
-.wv-pp-evform { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; align-items: center; margin-top: 6px; padding: 6px; border-radius: 6px; border: 1px solid var(--fill-quinary, rgba(127,127,127,.35)); }
+.wv-pp-val:hover .wv-pp-vbtns, .wv-pp-val:focus-within .wv-pp-vbtns { visibility: inherit; }
+/* "2 sources agree" and "2 values" give their place to the buttons while they show: no empty line kept for the hidden
+   buttons, whatever the width (rowalign140). */
+.wv-pp-vend { flex: 1 1 auto; display: grid; align-items: baseline; }
+.wv-pp-vend > * { grid-area: 1 / 1; }
+.wv-pp-vnote { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.wv-pp-val:is(:hover, :focus-within) .wv-pp-vend > .wv-pp-vnote { visibility: hidden; }
+.wv-pp-ev:hover .wv-pp-vbtns, .wv-pp-ev:focus-within .wv-pp-vbtns { visibility: inherit; }
+.wv-pp-evform { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; align-items: baseline; margin-top: 6px; padding: 6px; border-radius: 6px; border: 1px solid var(--fill-quinary, rgba(127,127,127,.35)); }
 .wv-pp-evform input, .wv-pp-evform textarea { font: inherit; margin: 0; min-width: 0; }
 .wv-pp-evform textarea { min-height: 2.6em; resize: vertical; }
 .wv-pp-evsugg { grid-column: 2; display: flex; flex-wrap: wrap; gap: 3px; }
@@ -386,15 +753,66 @@ ${WV_LT_CSS}
 /* The publications' toolbar: the search field, then the chips (show, sort, type, journal). */
 .wv-pp-wtools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 8px; }
 .wv-pp-wsearch { flex: 1 1 14em; min-width: 8em; max-width: 26em; margin: 0; font: inherit; }
+/* The Publications' toolbar (psplit140, MJT 2026-12-20 21:57): the Researchers table's toolbar row (people-table.ts
+   .wv-pp-tb / .wv-pp-tbrow / .wv-pp-search: Zotero's 28-px row, its search-textbox 146 px wide) without its band
+   (a section's toolbar, not the tab's), its height its content's so the buttons may wrap. The acting buttons at the
+   start; the field and the funnel at the end, together: the field shrinks to its 60-px floor before the buttons wrap
+   (the pair's basis is its floor). It grows as the library's does (MJT 2026-12-20 22:22, "Search box is too small.
+   Should be same as in the library tab"): Zotero's quick-search-textbox (scss/elements/_quickSearchTextbox.scss)
+   is 146 px wide, grows (flex-grow 1) up to max-width 300 px, 28 px high, and shrinks below 146 when squeezed;
+   measured in his Zotero: #zotero-tb-search 300 px. The pair has no cap of its own: it grows, the field stops at its
+   300 px and the two sit packed at the end. A cap of 300 + 2 + 28 px assumed the funnel's 28 px, which is its
+   contents' (its padding, icon and Zotero's dropmarker) and not 28 on Zotero 10: the field came out 296 there
+   (psplit140, people-psplit's "grown to its 300 px" on Z10 since dev.44). Then the chip bar, the items list's
+   (.wv-filter-bar, PLUGIN_CSS), flush with the toolbar's edges. */
+.wv-pp-works > .wv-pp-wtools { height: auto; min-height: 32px; padding: 0; margin: 0 0 4px; }
+.wv-pp-wtools > .wv-pp-tbrow { flex-wrap: wrap; row-gap: 4px; column-gap: 8px; height: auto; }
+/* Zotero 11 pulls a first items toolbar 4 px to the start, for its icon buttons' padding (_toolbar.scss, by class since
+   11, with the id's weight: hence the id here). This row starts with bordered buttons: on the list's edge, as on
+   Zotero 10 -- in the Publications window the 4 px were cut off (seen 2026-12-22). */
+.wv-pp-wtools > :is(#zotero-items-toolbar, .wv-pp-tbrow).wv-pp-tbrow { margin-inline-start: 0; }
+.wv-pp-wsgroup { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex: 1 0 auto; margin-inline-start: auto; min-width: 0; }
+.wv-pp-wsgroup > .wv-pp-search { flex: 1 1 auto; width: 150px; min-width: 60px; max-width: 300px; height: 28px; margin: 0; box-sizing: border-box; }
+@container (max-width: 600px) { .wv-pp-wsgroup > .wv-pp-search { max-width: none; } }
+/* On the page's bottom pane, whose head holds the tabs alone (ptablook140): the counts and the figures start this line,
+   the field and the funnel end it, on the list's column. All of it is two lines of words high, as a figure over its
+   label: the two counts, the source and its date. The field gives way first, to its floor (the pair's basis, above);
+   where even that does not fit, it takes a line of its own. The other sources' figures come after OpenAlex's, in the same
+   form (MJT 2026-12-23 21:44: they were over the item pane), under them where they do not fit. Zotero's .toolbar is 41 px
+   high whatever it holds (scss/components/_toolbar.scss, !important): a second line went under the table. */
+.wv-pp-wgrid > .wv-pp-works > .wv-pp-wtools:has(> .wv-pp-tbrow > .wv-pp-winfo) { height: auto !important; }
+.wv-pp-wtools > .wv-pp-tbrow { min-width: 0; }
+/* Its groups are the toolbar's own items: the field stands beside the last of them where the figures take two lines. */
+.wv-pp-winfo { display: contents; }
+/* Counts too long for their place wrap: nothing runs out of the line. */
+/* On the page the chips of the choice of papers say them (people-scope.ts): only the You record has one left. */
+.wv-pp-wcounts:empty { display: none; }
+.wv-pp-wcounts:not(:empty) { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; gap: 0 12px; flex: 0 1 auto; min-width: 6em; line-height: 1.2; }
+.wv-pp-winfo > .wv-pp-stats { flex: 0 1 auto; min-width: min-content; margin: 0; margin-inline-end: 14px; }
+.wv-pp-winfo > .wv-pp-stats > .wv-pp-stat { flex: none; }
+/* How far the list was read (people-rest.ts): two short lines as the figures', at any width -- in one it took the field's room. */
+.wv-pp-wtools .wv-pp-wread { flex-wrap: nowrap; }
+.wv-pp-wtools .wv-pp-wread > .wv-pp-wread-text { max-width: 18em; }
+/* Two lines, broken in the text itself: as wide as its words, whatever the toolbar's line counts with. */
+.wv-pp-winfo > .wv-pp-stats > .wv-pp-stat-src { white-space: pre; flex: none; line-height: 1.15; align-self: center; }
+.wv-pp-works > .wv-pp-wfbar { margin: 0 0 6px; padding: 4px 0; }
+.wv-pp-works > .wv-pp-wfbar[hidden] { display: none; }
 .wv-pp-wlist { display: flex; flex-direction: column; gap: 4px; }
 /* The item type's icon: Zotero's .icon-item-type rules draw it; an empty slot keeps the titles aligned. */
-.wv-pp-wicon { flex: none; width: 16px; height: 16px; align-self: center; }
+/* The mark and the icon sit on the year's line, the row's first: a row is two lines or more (the title, then
+   the authors and the journal), and centred on it they fell between the lines, under the year (1.4.0-rtab.7
+   measured: the mark's top 3 to 39 px below the year's text; MJT 2026-12-14 22:04, the dots marked against the
+   years). 1lh = the row's line height (Firefox 120+, Zotero 10 and 11). */
+.wv-pp-wicon { flex: none; width: 16px; height: 16px; align-self: flex-start; margin-top: calc((1lh - 16px) / 2); }
 .wv-pp-wmore { align-self: flex-start; margin-top: 4px; }
 /* The References' marks (refs.ts drawMark, markColorCSS): green dot, blue dot, grey ring. */
-.wv-pp-wmark { flex: none; width: 10px; height: 10px; align-self: center; display: inline-flex; }
+.wv-pp-wmark { flex: none; width: 10px; height: 10px; align-self: flex-start; margin-top: calc((1lh - 10px) / 2); display: inline-flex; }
 .wv-pp-wmark > svg, ${FP} .wv-pp-fmark > svg { width: 10px; height: 10px; display: block; }
 ${FP} .wv-pp-fmark { flex: none; display: inline-flex; }
 ${wvRefsMarkColorCSS(".wv-pp-wmark")}
+${wvRefsMarkColorCSS(".wv-pp-scmark")}
+${wvRefsMarkColorCSS(".wv-tip-mark")}
+${wvRefsLibBadgeCSS(".wv-pp-wmark")}
 ${wvRefsMarkColorCSS(FP + " .wv-pp-fmark")}
 /* A publication's References card (refs.ts _wvRefsCardOf), in the look of the funnel's popup;
    the card's own box as in its menu (refs.ts CARD_CSS: 420 px, its padding). */
@@ -402,6 +820,7 @@ ${wvRefsMarkColorCSS(FP + " .wv-pp-fmark")}
   background-color: var(--material-sidepane, Canvas); background-image: linear-gradient(var(--material-menu, transparent), var(--material-menu, transparent));
   border: 1px solid var(--material-panedivider, rgba(127,127,127,0.4)); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.18);
   color: var(--fill-primary, CanvasText); font: message-box; }
+.wv-pp-whfoot { margin-top: 4px; color: var(--fill-secondary, GrayText); font-size: 0.92em; }
 .wv-pp-whcard > .wv-refs-card { box-sizing: border-box; width: 420px; max-width: 100%; padding: 6px 9px 7px; display: flex; flex-direction: column; gap: 1px; white-space: normal; cursor: default; font-size: ${wvPpEm(13)}; }
 .wv-pp-wbody { flex: 1 1 auto; min-width: 0; }
 /* Text links in Weavero's link blue (lib/links.ts WV_LINK_PALETTE, switched with the theme): Zotero's
@@ -409,10 +828,26 @@ ${wvRefsMarkColorCSS(FP + " .wv-pp-fmark")}
    4.51:1 on white (MJT 2026-11-23: "The blue you are using in Researchers is difficult to read"). */
 .wv-pp-wtitle { color: var(--wv-link-http, LinkText); cursor: pointer; overflow-wrap: anywhere; }
 .wv-pp-wtitle:hover { text-decoration: underline; }
-.wv-pp-notes { width: 100%; box-sizing: border-box; min-height: 6em; font: inherit; resize: vertical; }
 .wv-pp-hint { color: var(--fill-secondary, GrayText); padding: 24px 4px; }
 ${WV_PP_PANE_CSS}
+${WV_PP_DS_CSS}
+${WV_PP_GSQ_CSS}
+${WV_PP_IL_CSS}
 ${WV_PP_TAGS_CSS}
+${WV_PP_GT_CSS}
+${WV_PP_PLACES_CSS}
+${WV_PP_IP_CSS}
+${WV_PP_IPF_CSS}
+${WV_PP_WT_CSS}${WV_PA_CSS}${WV_PP_WKIDS_CSS}
+${WV_PP_WF_CSS}
+${WV_PP_POP_CSS}
+${WV_PP_PTAB_CSS}
+${WV_PP_SCOPE_CSS}
+${WV_PP_REST_CSS}
+${WV_PP_SRCF_CSS}
+${WV_PP_VALUES_CSS}
+${WV_PP_NOTE_CSS}
+${WV_RICH_TIP_CSS}
 #tab-bar-container .tab-icon.icon-item-type[data-item-type="${WV_PP_TAB_TYPE}"],
 #zotero-tabs-menu-list .tab-icon.icon-item-type[data-item-type="${WV_PP_TAB_TYPE}"],
 .wv-tsplit-icon[data-item-type="${WV_PP_TAB_TYPE}"] {
@@ -426,13 +861,32 @@ ${WV_PP_TAGS_CSS}
 interface WvPpView {
     tabID: string;
     sel: string | null;
+    /** The publication selected in the record's Publications list (people-ipane.ts), kept across
+     *  its redraws; per window, not saved. */
+    wsel?: { rec: string; id: string; ids?: string[]; sub?: number; up?: number } | null;
+    /** The Grants tab: its search, its funders, its groups opened or closed (people-gtable.ts), for the researcher shown. */
+    grants?: WvPpGtView | null;
+    /** What of the Publications had the keys when a redraw took it out: given back once the list is there again
+     *  (_wvPeopleWorksFocusBack). `own`: in the Publications' own window. */
+    wfocus?: { rec: string; own: boolean; on: "table" | "search"; s?: number | null; e?: number | null } | null;
+    /** Where the list was before a redraw, in the window (_wvPeopleWorksFocusBack). */
+    wlist?: { rec: string; own: boolean; top: number; at: number } | null;
+    /** The tabs the user chose, or this page was opened on, in the bottom pane and in the upper right column
+     *  (people-ptabs.ts). Not saved. */
+    ptab?: WvPpPtabChoice | null;
+    utab?: WvPpUtabChoice | null;
+    /** The tab's "In your libraries" chart (the side pane's block in the view mode): its observer and draw. */
+    tabChart?: { paneRO?: { disconnect(): void } | null; paneDraw?: (() => void) | null };
+    /** Citing My Work without a You record: the table draws how to choose one until the user does something in the tab
+     *  (citing.ts _wvCitingNotice); `q`: the search when it was asked. Not saved. */
+    choose?: { q: string } | null;
     filter: "check" | "followed" | "all";
     /** The list's filters that are on (Browse by in the left pane); started
      *  from the prefs, written back to them at each change. */
     ff: WvPpFilters;
     /** A view of the left pane's "Fix and manage" over every researcher:
      *  Sources disagree, Without ORCID (people-table.ts). */
-    fix?: "conflict" | "noOrcid" | null;
+    fix?: "conflict" | "noOrcid" | "notes" | null;
     /** The table's checked rows (record ids), and the one checked last (the
      *  start of a Shift+click range); the Browse groups open. Per window, not saved. */
     checked?: Set<string>;
@@ -441,6 +895,9 @@ interface WvPpView {
     /** The table's selected row (one click, the arrow keys): the right pane
      *  shows it (people-pane.ts); the table stays. */
     paneSel?: string | null;
+    /** The field an input method is composing in (_wvPeopleImeWatch); `imeDraw`: a redraw waits for its end. */
+    ime?: Element | null;
+    imeDraw?: boolean;
     /** What the right pane's "N more" buttons have opened for the researcher
      *  it shows (`id`): the links whose every name is drawn; another
      *  researcher starts capped again. Not saved. */
@@ -466,6 +923,12 @@ interface WvPpView {
      *  weavero.people.pane when the tab opens, written back there as the
      *  default for the next tab or window. */
     paneSt?: { c: boolean; s: boolean } | null;
+    /** The tab too narrow for the details pane beside the list (people-pane.ts _wvPeoplePaneFit): "away", it has stepped
+     *  aside; "hand", the user opened it there. Null in a tab with room. Not saved, and never written to `paneSt`. */
+    paneAway?: "away" | "hand" | null;
+    /** The left pane's width IN THIS WINDOW, px (people-table.ts _wvPeopleSideW): seeded from
+     *  weavero.people.sideW, written back there as the default for the next tab or window. */
+    sideW?: number | null;
     /** What is typed in a tag field and not added yet: the researcher, which
      *  field (`pane`: the right pane's, else the page's edit mode) and the
      *  text. The tab is drawn again under the field at every save (a build's
@@ -484,7 +947,13 @@ interface WvPpView {
      *  2026-11-25: "For the publications part, add some sorting and filtering
      *  options"); per window, kept across a redraw, not saved. */
     wk: WvPpWorksView;
-    editing: { fact: string; value: string | null; ref?: WvPpRef } | null;
+    /** The record `wk`'s researcher-bound filters were set on (WORKS_FILTERS_BOUND), and the year chart's last
+     *  clicked year (Shift+click's range start, people-wfilter.ts). */
+    wkFor?: string | null;
+    wfAnchor?: string | null;
+    /** The value being edited (null: a new one); `text` as typed, kept across a redraw (draft140); `begun`: its field had
+     *  the keyboard once, a redraw leaves the caret alone. */
+    editing: { fact: string; value: string | null; ref?: WvPpRef; text?: string; was?: string; begun?: boolean } | null;
     works: Map<string, { key: string; inLib: Map<string, number[]> | null }>;
     /** Add a Link's kind and typed name, kept across a re-render (a lookup
      *  finishing redraws the tab while the user types). */
@@ -499,6 +968,14 @@ interface WvPpView {
      *  another one opens in the view mode. */
     pageEdit?: boolean;
     pageEditFor?: string | null;
+    /** The view mode's upper part, where it was scrolled when the edit mode was turned on. */
+    topAt?: number;
+    /** The Data Sources page open over the researcher's page (people-sources-page.ts); per window, not saved. */
+    src?: WvDsView | null;
+    /** The page's sources of data chosen or hidden (people-srcfilter.ts), for the researcher `rec` alone; per window, not
+     *  saved, dropped with the page. */
+    srcf?: WvSfState | null;
+    srcfDismiss?: () => void;
     /** What the centre pane shows with no researcher open: the table, the
      *  "Suggested links" queue or the possible duplicates. A page opened from
      *  one goes back to it. */
@@ -517,35 +994,94 @@ interface WvPpView {
     evForm?: { rec: string; fact: string; value: string; ref?: WvPpRef; link: string; quote: string; err: string } | null;
 }
 /** The publications list's controls: `q` words to find in the title, the
- *  authors or the journal; `sort` (WORKS_SORTS); `inc` / `exc` the funnel's
- *  included and excluded values per filter (WORKS_FILTERS; "kind": the
- *  References' marks, pdf / nopdf / web); `limit` how many rows are drawn. */
-interface WvPpWorksView { q: string; sort: string; inc: Record<string, string[]>; exc: Record<string, string[]>; limit: number; }
-const WORKS_SORTS = ["new", "old", "cited", "title", "venue"];
+ *  authors or the journal; `inc` / `exc` the funnel's included and excluded
+ *  values per filter (WORKS_FILTERS; "kind": the References' marks, pdf /
+ *  nopdf / web). The order is the table's columns' (people-wtable.ts
+ *  wvPpWtSortOf, kept in weavero.people.workColumns; ppcols140 part 7). */
+interface WvPpWorksView { q: string; inc: Record<string, string[]>; exc: Record<string, string[]>; }
 /** The funnel's filters (MJT 2026-11-25: "The filters should follow the Weavero
  *  filters design, with the Alt+Click option to exclude"): an on/off tile, then a
  *  section per value filter, any of its values (the group tint). */
-const WORKS_FILTERS = ["kind", "type", "venue", "decade"];
-const MENU_WSORT = "wv-pp-wsort-menu";
+const WORKS_FILTERS = ["kind", "khasfile", "knote", "ann", "acolor", "atype", "acomment", "atag", "aauthor", "kfile", "type", "venue", "decade", "year", "coauthor", "coll"];
+/** The filters the page's overview sets (people-wfilter.ts, ppcols140 part 10): the funnel shows their values only
+ *  while one is chosen (a section per co-author or year would bury the others). */
+const WORKS_FILTERS_OVERVIEW = ["year", "coauthor", "coll"];
+/** The filters whose values are one researcher's (their years, co-authors, collections, journals): cleared when
+ *  another researcher's page opens (_wvPeopleRenderMain). */
+const WORKS_FILTERS_BOUND = ["year", "coauthor", "coll", "venue", "atag", "aauthor"];
 const WORKS_FUNNEL_ID = "wv-pp-wfilter-popup";
-const worksViewNew = (): WvPpWorksView => ({ q: "", sort: "new", inc: {}, exc: {}, limit: WORKS_SHOWN });
+const WORKS_FUNNEL_ESC = "lazy:pp-wfilter-esc";
+/** How long the Publications wait for a library Zotero has not loaded, before they show without it. */
+const WORKS_LOAD_MS = 500;
+const worksViewNew = (): WvPpWorksView => ({ q: "", inc: {}, exc: {} });
+/** The list a publications' funnel button is of: what its popup is opened with, or follows after a redraw. */
+interface WvPpWfList { rows: WvPpWorkRow[]; wk: WvPpWorksView; changed: () => void }
+type WvPpWfButton = HTMLElement & { _wvList?: WvPpWfList };
+type WvPpWfPopup = HTMLElement & { _wvAnchor?: HTMLElement; _wvRec?: string; _wvFill?: () => void; _wvFollow?: (f: HTMLElement, l: WvPpWfList) => void };
 /** A publication's value for a funnel filter ("" = Unknown). */
 const worksValue = (r: WvPpWorkRow, key: string): string =>
     key === "kind" ? r.kind : key === "type" ? r.type : key === "venue" ? r.venue
     : key === "decade" ? (r.w.year ? String(Math.floor(r.w.year / 10) * 10) : "") : "";
+/** Whether publication `r` has `value` for the filter `key`. The overview's filters (part 10): `year` its year;
+ *  `venue` its journal, folded (the overview names a journal as your items write it); `coauthor` "Last, First", one
+ *  of its authors by name (initials too, and "Meilan" for "Mei Lan": lib/people-works.ts wvPwNameFits, the rule the
+ *  co-author chips are counted by), OpenAlex's or its copies' in your libraries; `coll` a collection id holding one of its copies. */
+const worksHas = (r: WvPpWorkRow, key: string, value: string): boolean => {
+    if (key === "year") return (r.w.year ? String(r.w.year) : "") === value;
+    if (key === "venue") return wvPpFold(r.venue) === wvPpFold(value);
+    if (key === "ann") return !!r.ann;
+    if (key === "coauthor") {
+        // As the overview tells the co-authors apart (people-scope.ts), so a chip shows the number it says; a name chosen
+        // before the papers were read again, by the name.
+        if (r.co && (r.co.has(value) || (r.coKeys && r.coKeys.has(value)))) return r.co.has(value);
+        const want = wvPpSplitName(value);
+        const fits = (last: string, first: string) => !!last && wvPwNameFits(last, first, want.last, want.first);
+        if ((r.w.authors || []).some((a) => { const n = wvPpSplitName(a); return fits(n.last, n.first); })) return true;
+        for (const id of r.ids || []) {
+            try {
+                const it = Zotero.Items.get(id);
+                if (it && (it.getCreators() || []).some((c: { lastName?: string; firstName?: string }) => fits(String(c.lastName || ""), String(c.firstName || "")))) return true;
+            } catch (e) {}
+        }
+        return false;
+    }
+    if (key === "coll") {
+        const cid = Number(value);
+        return (r.ids || []).some((id) => { try { const it = Zotero.Items.get(id); return !!it && (it.getCollections() || []).map(Number).includes(cid); } catch (e) { return false; } });
+    }
+    return worksValue(r, key) === value;
+};
 /** How many filter values are on, included and excluded: the funnel's dot. */
 const worksFiltersOn = (wk: WvPpWorksView): number =>
     WORKS_FILTERS.reduce((n, k) => n + ((wk.inc && wk.inc[k]) || []).length + ((wk.exc && wk.exc[k]) || []).length, 0);
 /** One publication as its row shows it: the work, and where it is in a
  *  library, its first item, whose type and citation fields win (they are the
  *  user's); else what OpenAlex gave. */
+/** The window a publication opens from (ZoteroPane: Zotero's items list's own double-click path). */
+type WvPpOpenWin = Window & { ZoteroPane?: { viewItems?(items: unknown[], e: Event): unknown; selectItem(id: number): unknown } };
+/** What a publication's open calls on the plugin (lib/keys.ts open rules, open-target.ts). */
+interface WvPpOpenHost {
+    _wvOpenWhere(e: MouseEvent | KeyboardEvent): string | null;
+    _wvOpenTarget(win: Window, t: { item: unknown }, where: string, el: Element | null): Promise<boolean> | boolean;
+    _launchURL(url: string): void;
+    _wvPpIdsPending(ids: readonly number[]): number[];
+    _wvPpLibsReady(libs: readonly number[]): Promise<void>;
+    _wvPeopleWorkOpen(win: WvPpOpenWin, r: WvPpWtRow, e: MouseEvent | KeyboardEvent, el: Element | null): void;
+}
 interface WvPpWorkRow {
+    /** What is below it, once read (people-wkfunnel.ts). */
+    pk?: WvPkRow[];
     w: WvPpWork;
     ids: number[] | null;
     item: any;
     /** The References' mark (refs.ts, MJT 2026-11-20): in your library with a
      *  PDF or EPUB the reader opens, without one, or not in your libraries. */
-    kind: WvRefsMarkKind;
+    kind: WvPpMarkKind;
+    /** One of its copies in your libraries has an annotation (people-wannots.ts _wvPaCount): the funnel's Has Annotations. */
+    ann?: boolean;
+    /** How many, and how many attachments and notes: the table's count and twisty. */
+    annN?: number;
+    kidN?: number;
     /** Zotero's item type (the Type filter) and the icon to draw ("" none). */
     type: string;
     icon: string;
@@ -557,18 +1093,45 @@ interface WvPpWorkRow {
     url: string;
     /** The You record's works only (citing.ts): counted as your paper, and whose. */
     own?: { on: boolean; rec: string };
+    /** The co-authors the overview counts it under, and all of those it counts (people-scope.ts). */
+    co?: Set<string>;
+    coKeys?: Set<string>;
+    /** Your library's copy found by the author's name (_wvPeopleWorksByName), or Europe PMC's work: of no OpenAlex work. */
+    noOa?: boolean;
+    /** That copy is older than the works read of OpenAlex's list (`read`, the newest, of `total`): it may be there. */
+    unread?: { read: number; total: number };
+    /** What Europe PMC has of it (people-epmc.ts). */
+    epmc?: WvPpEpmcRow;
 }
+/** Item `id`, null when Zotero does not have it or has not loaded it (then Zotero.Items.get throws). */
+const itemLoaded = (id: number): any => { try { return Zotero.Items.get(id) || null; } catch (e) { return null; } };
+/** The Researchers tab each window was given back (_wvPeopleTabsRestoreAll), by its id: one opened there since is the user's. */
+const tabGiven: WeakMap<object, string> = new WeakMap();
 /** Each main window's People view: kept off the window (nothing for the
  *  wiring snapshot, nothing that outlives it). */
+/** The links the page's Mentors and Trainees card draws as chips (people-lineage.ts UP_LINKS and the students). */
+const WV_PP_TREE_LINKS: readonly string[] = ["link.advisor", "link.coadvisor", "link.postdoc", "link.student"];
 const views = new WeakMap<any, WvPpView>();
+/** Merges and removals, one after the other: each reads and writes files between its first look at the records and its last,
+ *  and a second one confirmed meanwhile took away a researcher it was not about (pplrev141c, 2026-12-23). */
+let turn: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(f: () => Promise<T>): Promise<T> => { const p = turn.then(f); turn = p.catch(() => {}); return p; };
 /** A window's view gone: the publications' funnel popup, the name edit, the
  *  Suggested links screen's width observer and the table (React's root
  *  unmounted) too. */
 function dropView(win: any) {
     const v = views.get(win);
-    if (v) { wvDismissOff(v, "wfunnelDismiss"); v.nameEdit = null; queueUnwatch(v); }
-    try { const p = win && win.document && win.document.getElementById("wv-pp-wfilter-popup"); if (p) p.remove(); } catch (e) {}
+    if (v) { wvDismissOff(v, "wfunnelDismiss"); wvDismissOff(v, "srcfDismiss"); v.nameEdit = null; queueUnwatch(v); }
+    try { for (const id of ["wv-pp-wfilter-popup", "wv-pp-srcf-popup"]) { const p = win && win.document && win.document.getElementById(id); if (p) p.remove(); } } catch (e) {}
     try { wvPpTableDrop(win); } catch (e) {}
+    try { wvPpWtableDrop(win); } catch (e) {}
+    try { wvPpGtableDrop(win); } catch (e) {}
+    try { wvPpWfSetDraw(win, null); } catch (e) {}
+    // Its Publications window (people-popwin.ts) goes with the tab.
+    try { wvPpPopDrop(win); } catch (e) {}
+    // Its family tree's window (people-lineage.ts), the bottom pane's other tab, too.
+    try { wvLtWinDrop(win); } catch (e) {}
+    try { wvRichTipDrop(win); } catch (e) {}
     try { if (win && win.document) wvUnlisten(win.document, NAME_EDIT_KEY); } catch (e) {}
     views.delete(win);
 }
@@ -581,6 +1144,28 @@ function queueUnwatch(v: WvPpView) {
 }
 
 const live = () => wvLivePlugin();
+
+/** What MenuManager hands an item-pane row's entries (itemBox.js: fieldName "creator-N-…"). */
+interface PpMenuCtx {
+    fieldName?: string;
+    items?: Zotero.Item[];
+    menuElem?: Element | null;
+    setVisible?: (on: boolean) => void;
+    setEnabled?: (on: boolean) => void;
+}
+
+/** The item a record came from (its DOI finds the person's profile through the paper). */
+function ppFromItem(item: Zotero.Item): WvPpRecord["from"] | undefined {
+    try {
+        let title = "";
+        try { title = String(item.getDisplayTitle() || ""); } catch (e) {}
+        const from: NonNullable<WvPpRecord["from"]> = { lib: item.libraryID, key: item.key, title };
+        const d = doiOf(item);
+        if (d) from.doi = d;
+        return from;
+    }
+    catch (e) { return undefined; }
+}
 const tabIn =(win: any, id: any): any => {
     try { return win && win.Zotero_Tabs && id ? win.Zotero_Tabs._tabs.find((t: any) => t && t.id === id) || null : null; } catch (e) { return null; }
 };
@@ -631,17 +1216,189 @@ function doiOf(item: any): string {
     return d.replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").trim().toLowerCase();
 }
 
-/** A short, plain text for a failed request. */
+/** A short, plain text for a failed request. Never the OpenAlex key nor the Semantic Scholar one (lib/openalex.ts
+ *  wvOaRedact): they travel in a header, not in a URL, but a failure's words are shown and logged. */
 function errText(e: any): string {
     try {
         if (e && e.status) return "HTTP " + e.status;
         if (e && e.name === "BrowserOfflineException") return String(e.message || e.name);
-        return String((e && (e.message || e)) || "").split("\n")[0].slice(0, 160);
+        return wvOaRedact(wvOaRedact(String((e && (e.message || e)) || "").split("\n")[0], wvOaKey()), wvS2Key()).slice(0, 160);
     } catch (er) { return "?"; }
 }
 
+/** The user's OpenAlex key (Settings > Weavero > Researchers; oakey140), "" for none or one that cannot be a key. */
+function wvOaKey(): string {
+    try { return wvOaKeyClean(Zotero.Prefs.get(WV_OA_KEY_PREF)); } catch (e) { return ""; }
+}
+
+/** The user's Semantic Scholar key (the same place; srcauto140), "" for none or one that cannot be a key. */
+function wvS2Key(): string {
+    try { return wvOaKeyClean(Zotero.Prefs.get(WV_S2_KEY_PREF)); } catch (e) { return ""; }
+}
+
+/** The queue of the requests to Semantic Scholar with a key (lib/s2-key.ts). */
+const s2Take = wvS2Queue(() => Date.now(), wvSleep);
+/** Semantic Scholar refused for now (429, 503): no request with that key (its tag) leaves before `until`. */
+let s2Pause = { until: 0, tag: "" };
+/** The APS meeting sites' queue (aps140): the last request's end, and when the next may start. */
+let apsTail: Promise<void> = Promise.resolve();
+let apsNext = 0;
+
+/** The rest of a list read in part (people-rest.ts). */
+const restOf = (p: unknown) => p as { _wvPeopleRestRead(id: string, ask?: WvPpRestAsk): Promise<void>; _wvPeopleRestStop(id: string): void; _wvPeopleRestShown(id: string): boolean; _wvPeopleRestLine(win: Window, host: HTMLElement, id: string, cut: WvPpCut | null, kind?: WvPpRestKind): HTMLElement };
+/** The keys' own part of the plugin (key-check.ts). */
+const keysOf = (p: unknown) => p as { _wvKeyNote(s: WvKeyService, key: string, state: WvKeyState): void; _wvKeyRefusedText(s: WvKeyService): string; _wvKeyLink(parent: Element, s: WvKeyService, focus?: string): HTMLElement; _wvKeyOpen(s: WvKeyService): void };
+
+/** A failed request's JSON body (Zotero.HTTP.UnexpectedStatusException's request; OpenAlex's 429 names its reason
+ *  there), or null. */
+function wvPpErrBody(e: unknown): unknown {
+    try {
+        const x = e && typeof e === "object" ? (e as { xmlhttp?: { response?: unknown; responseText?: unknown } }).xmlhttp : null;
+        if (!x) return null;
+        if (x.response && typeof x.response === "object") return x.response;
+        const t = typeof x.response === "string" ? x.response : (typeof x.responseText === "string" ? x.responseText : "");
+        return t ? JSON.parse(t) : null;
+    } catch (er) { return null; }
+}
+
+/** OpenAlex's refusal standing for this session (oakey140): what it was, whether a key was sent, which key (its tag,
+ *  lib/openalex.ts wvOaKeyTag: a new key in Settings ends it), until when (a budget: its reset; a refused key: until
+ *  the key changes). Kept on the plugin (`_wvOaHold`), read by every surface that shows OpenAlex's data. */
+export interface WvOaHold { kind: WvOaRefusal; keyed: boolean; tag: string; until: number }
+
+/** The live plugin as the OpenAlex path reads it (`_wvOaGet`, `_wvOaHoldNow`). */
+interface WvOaHost {
+    _wvOaHold?: WvOaHold | null;
+    _wvOaHoldNow(): WvOaHold | null;
+    _wvPeopleGetPolite(url: string, final?: (e: unknown) => boolean): Promise<unknown>;
+    _wvPeopleRenderAll(): void;
+}
+
+/** A source that refuses for now (HTTP 429, too many requests): said "try again later". Other failures keep their
+ *  code in the words (a 503 is "could not be reached: HTTP 503", people.spec.js). */
+function wvPpBusyErr(t: string): boolean { return /\bHTTP 429\b/.test(t); }
+
+/** Where a researcher's figures come from (_wvPeopleMetricsSource). */
+export interface WvPpMetricsSource { source: "openalex" | "works"; url: string; fetchedAt: string }
+
+/** How many of a researcher's works tell their Semantic Scholar record. */
+const WV_PP_S2_WORKS = 100;
+/** A redraw that moves the Publications' list by less (px) added or took a line over it; by more, the page was laid out anew. */
+const WV_PP_LIST_SHIFT = 60;
+
+/** What a lookup did (_wvPeopleRefresh). */
+export interface WvPpLookup {
+    added: number;
+    /** `until`: the source refuses until then (ms), and is not asked before (`_wvHostGet`). */
+    errors: Array<{ source: string; error: string; oa?: WvOaRefusal; keyed?: boolean; until?: number }>;
+    candidates: WvPpCandidate[] | null;
+    notes: string[];
+    date: string;
+    /** The sources that answered: the day, and whether each knew the person. */
+    asked: Record<string, { date: string; found: boolean }>;
+    /** OpenAlex has older works than those read: the oldest year of these (people-rest.ts reads on from there). */
+    rest?: number;
+}
+
+/** What Semantic Scholar was asked for (_wvPeopleS2Fetch): `why` it gave no figures ("nodoi", "nomatch", "busy",
+ *  "error"), and of the abstracts asked for how many it gave. */
+/** What reading talk pages gave (aps140): how many were read, how many gave an abstract, how many are left and why
+ *  ("stopped" by the user, "refused" by the site, "failed": it could not be reached), "" at the end of the list. */
+export interface WvPpTalksResult { asked: number; got: number; left: number; why: "" | "stopped" | "refused" | "failed"; error?: string }
+/** What to ask Semantic Scholar for; `short`: give up soon (WV_PP_RETRY_SHORT). */
+export interface WvPpS2What { figures?: boolean; abstracts?: boolean; short?: boolean }
+
+export interface WvPpS2Result { ok: boolean; why?: string; error?: string; abs: { asked: number; got: number } }
+
+/** A researcher's cache as the figures read it (the parts used here). */
+interface WvPpCacheLike {
+    date?: string;
+    worksDate?: string;
+    works?: WvPpWork[];
+    worksCount?: number;
+    worksFrom?: number;
+    epmc?: WvPpEpmcList;
+    raw?: { openalex?: Record<string, unknown> };
+    s2?: { h?: number; cites?: number; date?: string; url?: string };
+    scholar?: { user?: string; h?: number; i10?: number; cites?: number; date?: string };
+}
+
+function wvPpMetricsSource(mx: { from: "openalex" | "works" }, oaIds: string[], date: string): WvPpMetricsSource {
+    return { source: mx.from, url: oaIds.length ? WV_PP_WEB.openalex(oaIds[0]) : "", fetchedAt: date };
+}
+
+/** A failed request's HTTP status: Zotero.HTTP.UnexpectedStatusException's `status`, else "HTTP nnn" in its words. */
+function wvPpHttpStatus(e: unknown): number {
+    const s = e && typeof e === "object" ? Number((e as { status?: unknown }).status) : NaN;
+    if (Number.isFinite(s) && s > 0) return s;
+    const m = /\bHTTP (\d{3})\b/.exec(errText(e));
+    return m ? Number(m[1]) : 0;
+}
+
+/** A failed request's Retry-After as the server wrote it, null without one. */
+function wvPpRetryAfterText(e: unknown): string | null {
+    try {
+        const x = e && typeof e === "object" ? (e as { xmlhttp?: { getResponseHeader?(n: string): string | null } }).xmlhttp : null;
+        return (x && x.getResponseHeader && x.getResponseHeader("Retry-After")) || null;
+    } catch (er) { return null; }
+}
+
+/** A failed request's Retry-After in seconds (Zotero's _getRetryAfter: an integer, else none). */
+function wvPpRetryAfter(e: unknown): number | null {
+    const v = wvPpRetryAfterText(e);
+    if (v === null || String(v).trim() === "") return null;
+    const n = Number(String(v).trim());
+    return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+/** Until when the host of a failed request is left alone (`_wvHostGet`), 0 when it is not. */
+const untilOf = (e: unknown): number => Number(e && typeof e === "object" ? (e as { wvUntil?: number }).wvUntil : 0) || 0;
+
+/** The User-Agent Zotero itself sends (its VersionHeader adds "Firefox/N" on the way: xpcom/zotero.js). */
+const zoteroAgent = (): string => String(Components.classes["@mozilla.org/network/protocol;1?name=http"].getService(Components.interfaces.nsIHttpProtocolHandler).userAgent);
+
+/** The last Wikidata query under way: the next waits for it (`_wvHostGet`). */
+let wdLast: Promise<void> = Promise.resolve();
+
+/** The live plugin as `_wvHostGet` reads it. */
+interface WvHostGetter { _wvHostHold?: Record<string, WvHostHold>; _wvPeopleGet(url: string): Promise<unknown> }
+
+/** A `topics` value as written: one zbMATH Open gives in the interface's language, any other in its source's words. */
+const topicText = (rec: WvPpRecord, value: string): string => (rec.lines.some((l) => l.fact === "topics" && l.source === "zbmath" && l.value === value) ? wvPpTopicName(value) : value);
+
 /** The interface's language, for country names and sorting. */
 const uiLocale = (): string => { try { return String(Zotero.locale || "en-US"); } catch (e) { return "en-US"; } };
+
+/** A figure of the Publications' toolbar, in full and as its tile has it. */
+const statWords = {
+    full: (n: number): string => { try { return new Intl.NumberFormat(uiLocale()).format(n); } catch (e) { return String(n); } },
+    compact: (n: number): string => {
+        if (n < 10000) return statWords.full(n);
+        try { return new Intl.NumberFormat(uiLocale(), { notation: "compact", maximumFractionDigits: 1 }).format(n); } catch (e) { return statWords.full(n); }
+    },
+};
+/** One figure over its name in the group `grp`. */
+function statTile(grp: HTMLElement, k: "h" | "i10" | "cites", v: number, more = ""): HTMLElement {
+    const doc = grp.ownerDocument, t: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-stat", undefined, grp);
+    t.setAttribute("data-wv-pp-stat", k);
+    wvHtmlEl(doc, "div", "wv-pp-stat-v", statWords.compact(v) + more, t);
+    wvHtmlEl(doc, "div", "wv-pp-stat-l", wvStr("weavero-people-stat-" + k, null, null), t);
+    return t;
+}
+/** "From <source> · <date>", on the page's toolbar on two short lines. */
+const statSrcWords = (words: string, bar: boolean): string => words.replace(" · ", "\u00a0·" + (bar ? "\n" : " "));
+/** Another source's figures after OpenAlex's in `host`, in the same form; `name` says them to a screen reader. The group is
+ *  one link: its address and its tooltip are the caller's. */
+function statOther(host: HTMLElement, source: "s2" | "scholar", figs: Array<["h" | "i10" | "cites", unknown]>, date: string, name: string): HTMLElement {
+    const doc = host.ownerDocument, grp: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-metrics wv-pp-stats " + (source === "s2" ? "wv-pp-s2" : "wv-pp-gs"), undefined, host);
+    grp.setAttribute("role", "link");
+    grp.setAttribute("tabindex", "0");
+    grp.setAttribute("aria-label", name);
+    for (const [k, v] of figs) if (typeof v === "number") statTile(grp, k, v);
+    wvHtmlEl(doc, "span", "wv-pp-stat-src", statSrcWords(wvStr("weavero-people-stat-src", { from: source, works: 0, date }, null), host.classList.contains("wv-pp-winfo")), grp);
+    wvPpSrcOffNote(doc, [source], grp);
+    return grp;
+}
 const isToggle = (k: string) => (WV_PP_TOGGLES as readonly string[]).includes(k);
 const isMenu = (k: string) => (WV_PP_MENUS as readonly string[]).includes(k);
 
@@ -649,21 +1406,12 @@ const isMenu = (k: string) => (WV_PP_MENUS as readonly string[]).includes(k);
  *  ("1960s"), or the value itself (people-table.ts). */
 const filterValueLabel = (key: string, value: string): string => wvPpFilterValueLabel(key, value);
 
-/** The chevron of a chip that opens a menu. */
-function caretEl(doc: any, parent: any): any {
-    const caret = wvHtmlEl(doc, "span", "wv-pp-caret", undefined, parent);
-    caret.setAttribute("aria-hidden", "true");
-    const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 8 8", width: 8, height: 8 }, caret);
-    wvSvgEl(doc, "path", { d: CHEVRON_PATH }, svg);
-    return caret;
-}
-
-const srcName = (s: WvPpSource) => (s === "me" ? wvStr("weavero-people-source-me", null, null)
-    : s === "items" ? wvStr("weavero-people-source-items", null, null)
-    : s === "radar" ? wvStr("weavero-people-source-radar", null, null) : WV_PP_SOURCES[s].name);
+const srcName = (s: WvPpSource): string => wvPpSrcName(s);
 const factLabel = (fact: string) => {
     const d = wvPpFact(fact);
-    if (d && d.id) return WV_PP_SOURCES[fact as WvPpSource] ? WV_PP_SOURCES[fact as WvPpSource].name : fact;
+    const pf = wvPpProfile(fact);
+    if (pf) return pf.name;
+    if (d && d.id && !FACT_L10N[fact]) return WV_PP_SOURCES[fact as WvPpSource] ? WV_PP_SOURCES[fact as WvPpSource].name : fact;
     return wvStr(FACT_L10N[fact] || fact, null, null);
 };
 const idWeb = (fact: string, v: string): string | null => {
@@ -671,8 +1419,31 @@ const idWeb = (fact: string, v: string): string | null => {
     if (fact === "openalex") return WV_PP_WEB.openalex(v);
     if (fact === "idref") return WV_PP_WEB.idref(v);
     if (fact === "wikidata") return WV_PP_WEB.wikidata(v);
-    return null;
+    if (fact === "inspire") return wvPpInspireWeb(v);
+    const pf = wvPpProfile(fact);
+    return pf ? pf.web(v) : null;
 };
+/** Whether the web page `url` of `rec` is one of the profiles its Identifiers show (master 2026-12-22 13:29: the ResearchGate
+ *  page twice, as an identifier and as a web page). */
+const webIsShownId = (rec: WvPpRecord, url: string): boolean => {
+    const p = wvPpProfileRead(url);
+    return WV_PP_ID_ROWS.some((k) => wvPpShown(rec, k).some((s) => (p && p.key === k ? wvPpSame(k, s.value, p.id) : wvPpSame("web", idWeb(k, s.value) || "", url))));
+};
+
+/** The notes' windows (people-notewin.ts). */
+interface PpNotewin { _wvPpNotewinDestroy(): void; _wvPpNotewinCloseAll(): void; _wvPpNotewinSync(): void; _wvPpNotewinRecord(): { notes: string[]; run: number } | null; _wvPpNotewinRestore(r: unknown): Promise<void> }
+/** The timer of the tab restore that the getState filter's wiring schedules (ptab140). */
+interface WvPpTabsTimerHost { _wvPpTabsRestoreT: unknown; _wvPpTabsRestoreAt?: number; _wvPeopleTabsRestoreAll(): unknown }
+
+/** The page's filter by source, as this file uses it (people-srcfilter.ts). */
+interface SfPage {
+    _wvPeopleSrcfOf(win: Window, id: string): WvSfSel | null;
+    _wvPeopleSrcfKeep(win: Window, id: string | null): void;
+    _wvPeopleSrcfHead(win: Window, head: HTMLElement, acts: HTMLElement, rec: WvPpRecord): void;
+    _wvPeopleSrcfChips(win: Window, host: HTMLElement, before: Element | null, id: string): void;
+    _wvPeopleSrcfMissing(win: Window, host: HTMLElement, sel: WvSfSel, full: (into: HTMLElement) => void): void;
+    _wvPeopleSrcfNoPapers(win: Window, id: string, sel: WvSfSel, body: HTMLElement): void;
+}
 
 class _PeopleMixin {
     [k: string]: any;
@@ -702,6 +1473,8 @@ class _PeopleMixin {
             this._wvPeopleUnregisterMenu();
             try { this._wvCitingUnregisterMenu(); } catch (e) {}
             for (const w of wvMainWins()) { try { this._wvPeopleTabClose(w); } catch (e) {} }
+            // The notes' windows, their last words kept (safe140, 2026-12-22).
+            try { this._wvPpNotewinCloseAll(); } catch (e) {}
             // The researchers strips (people-strip.ts) go too.
             try { this._wvPsDestroy(); } catch (e) {}
         }
@@ -741,6 +1514,10 @@ class _PeopleMixin {
                     try { const lp: any = live(); if (lp && lp._wvWireTag() === tag) lp._wvPeopleRenderAll(); } catch (e) {}
                 }));
             }
+            // Zotero's View As: the head of the Publications' item pane (people-iphead.ts).
+            for (const k of WV_IP_HEAD_PREFS) g._wvPeoplePrefObs.push(Zotero.Prefs.registerObserver(k, () => {
+                try { const lp: any = live(); if (lp && lp._wvWireTag() === tag) lp._wvPpIfHeads(); } catch (e) {}
+            }));
             // The collections toolbar's button (people-toolbar.ts): its right-click's Hide
             // and Settings' box show or hide it in every main window, live.
             g._wvPeoplePrefObs.push(Zotero.Prefs.registerObserver("weavero.peopleToolbarButton", () => {
@@ -759,7 +1536,10 @@ class _PeopleMixin {
         wvClearTimeout(P._wvPeoplePrefT); P._wvPeoplePrefT = null;
         wvClearTimeout(P._wvPpTabsPersistT); P._wvPpTabsPersistT = null;
         wvClearTimeout(P._wvPpTabsRestoreT); P._wvPpTabsRestoreT = null;
-        wvClearTimeout(P._wvPpSaveT); P._wvPpSaveT = null;
+        // Notes typed in the last moments are written, the note editors saved and gone (people-notes.ts), their windows too.
+        try { (this as unknown as PpNotewin)._wvPpNotewinDestroy(); } catch (e) {}
+        try { this._wvPpNoteDestroy(); } catch (e) {}
+        try { (this as unknown as { _wvNtDestroy(): void })._wvNtDestroy(); } catch (e) {}
         try {
             const g: any = Zotero;
             for (const s of g._wvPeoplePrefObs || []) { try { Zotero.Prefs.unregisterObserver(s); } catch (e) {} }
@@ -768,12 +1548,16 @@ class _PeopleMixin {
         if (P._wvPpObserverID) { try { Zotero.Notifier.unregisterObserver(P._wvPpObserverID); } catch (e) {} P._wvPpObserverID = null; }
         if (P._wvPpItemObsID) { try { Zotero.Notifier.unregisterObserver(P._wvPpItemObsID); } catch (e) {} P._wvPpItemObsID = null; }
         wvClearTimeout(P._wvPpLibT); P._wvPpLibT = null;
-        P._wvPpLibIx = null; P._wvPpLibMemo = null; P._wvPpInfoMemo = null; P._wvPpAdvMemo = null; P._wvPpWorksMemo = null;
+        P._wvPpLibIx = null; P._wvPpLibDirty = null; P._wvPpLibMemo = null; P._wvPpInfoMemo = null; P._wvPpAdvMemo = null; P._wvPpWorksMemo = null;
         P._wvPpWorksLoading = null; P._wvPpWorksLoadFailed = null;
         this._wvPeopleUnregisterMenu();
         try { this._wvCitingTeardown(); } catch (e) {}
         try { this._wvPsDestroy(); } catch (e) {}
         try { this._wvPpCmarkDestroy(); } catch (e) {}
+        // The Academic Family Tree's windows (people-lineage.ts _wvLtOpenWindow).
+        try { this._wvLtDestroy(); } catch (e) {}
+        // The Publications' windows (people-popwin.ts _wvPpPopOpen).
+        try { (this as unknown as { _wvPpPopDestroy(): void })._wvPpPopDestroy(); } catch (e) {}
         if (P._wvPpBuild) P._wvPpBuild.stop = true;
         let quitting = false;
         try { quitting = !!Services.startup.shuttingDown || !!P._wvQuitting; } catch (e) {}
@@ -795,19 +1579,25 @@ class _PeopleMixin {
 
     /** The records, read once (concurrent callers share the read). A file
      *  that cannot be read now is KEPT and the store stays read-only (lib/
-     *  store.ts "io-error"): a write would replace the user's records. */
+     *  store.ts "io-error"): a write would replace the user's records. So is
+     *  one a newer Weavero wrote (trees plan B0, lib/people-store.ts): read and
+     *  shown, never written over; the tab says so (`roWhy`, the notice). */
     async _wvPeopleLoad(): Promise<WvPpRecord[]> {
         const P: any = this;
         if (P._wvPeopleDB) return P._wvPeopleDB.people;
         if (!P._wvPeopleLoading) {
             P._wvPeopleLoading = (async () => {
-                const r = await wvStoreRead(this._wvPeoplePath());
+                // Behind the startup gate only while it holds this file (a staged restore, or
+                // until the update backup has copied it, store.ts `gate: "file"`): the page's
+                // data with its tab at a reload (ptab140).
+                const r = await wvStoreRead(this._wvPeoplePath(), { gate: "file" });
                 const people: WvPpRecord[] = [];
                 if (r.status === "ok" && r.doc && Array.isArray(r.doc.people)) {
                     for (const x of r.doc.people) { const rec = wvPpNormalizeRecord(x); if (rec && !people.some((p) => p.id === rec.id)) people.push(rec); }
                 }
                 // The coloured tags (people-tags.ts): the store's own list, beside the records.
-                P._wvPeopleDB = { people, readOnly: r.status === "io-error", tagColors: wvPpTagColorsNorm(r.status === "ok" && r.doc ? r.doc.tagColors : null) };
+                const roWhy = wvPpStoreReadOnly(r);
+                P._wvPeopleDB = { people, readOnly: !!roWhy, roWhy, tagColors:wvPpTagColorsNorm(r.status === "ok" && r.doc ? r.doc.tagColors : null) };
                 return people;
             })().finally(() => { P._wvPeopleLoading = null; });
         }
@@ -826,21 +1616,24 @@ class _PeopleMixin {
     }
 
     /** Write the records (atomic, through the store's chain); every People
-     *  tab drawn again. `touch`: the records whose modified date moves. */
-    async _wvPeopleSave(touch?: WvPpRecord[]): Promise<void> {
+     *  tab drawn again. `touch`: the records whose modified date moves.
+     *  Resolves true when people.json was written, false when it was not (no
+     *  records read, a read-only store, or a write the OS refused after the
+     *  store's retries): the Feeds move rolls back on false (DEC-48). */
+    async _wvPeopleSave(touch?: WvPpRecord[]): Promise<boolean> {
         const P: any = this;
         const db = P._wvPeopleDB;
-        if (!db) return;
+        if (!db) return false;
         const now = new Date().toISOString();
         for (const r of touch || []) r.modified = now;
-        if (db.readOnly) { Zotero.debug("[Weavero] people: people.json could not be read; nothing written"); return; }
-        const doc: any = { v: 1, people: db.people };
-        if (Array.isArray(db.tagColors) && db.tagColors.length) doc.tagColors = db.tagColors;
-        const p = wvStoreWrite(this._wvPeoplePath(), doc, { pretty: 1 });
+        if (db.readOnly) { Zotero.debug("[Weavero] people: people.json is read-only (" + db.roWhy + "); nothing written"); return false; }
+        const p = this._wvPeopleWrite(db);
         this._wvPeopleRenderAll();
         // The authors marked in the Info sections follow the records (people-cmark.ts).
         try { this._wvPpCmarkAll(); } catch (e) {}
-        await p;
+        // The feeds' ranking reads the ★ records and This Is Me (DEC-48, feeds.ts).
+        try { if (typeof P._wvFdPeopleChanged === "function") P._wvFdPeopleChanged(); } catch (e) {}
+        return (await p).ok;
     }
 
     _wvPeopleNewID(): string {
@@ -860,8 +1653,8 @@ class _PeopleMixin {
             let m = wvPpNameMatch(rec.last, rec.first, last, first);
             // The other forms of the name (people4; the legacy variants among
             // them) are read whenever the record's own name is not an EXACT fit
-            // -- an initials fit too (MJT 2026-11-23: "A. L. Yarin", variant
-            // "Alexander L. Yarin", and the author "Yarin, Alexander L." still
+            // -- an initials fit too (MJT 2026-11-23: "A. L. Yarvell", variant
+            // "Alaric L. Yarvell", and the author "Yarvell, Alaric L." still
             // got Add beside Show: the variants were read only when the name
             // did not fit at all). A rejected form is never read.
             if (m !== "exact") {
@@ -899,23 +1692,21 @@ class _PeopleMixin {
         return null;
     }
 
-    /** A new record (To check), saved. `ref`: ids it starts with (a link's
-     *  other person, a followed author), suggested from `source`. */
-    async _wvPeopleCreate(last: string, first: string, opts?: { ref?: WvPpRef; source?: WvPpSource; url?: string; from?: WvPpRecord["from"]; followed?: boolean; aft?: string }): Promise<WvPpRecord> {
+    /** A new record (To check), saved. `ref`: ids it starts with (a followed
+     *  author's), from `source`; a link's other person's from the sources of
+     *  its lines `link`. */
+    async _wvPeopleCreate(last: string, first: string, opts?: { ref?: WvPpRef; source?: WvPpSource; link?: readonly WvPpLine[]; url?: string; from?: WvPpRecord["from"]; followed?: boolean; aft?: string }): Promise<WvPpRecord> {
         await this._wvPeopleLoad();
         const o = opts || {};
         const rec = wvPpNewRecord(this._wvPeopleNewID(), last, first);
         if (o.from) rec.from = o.from;
         if (o.followed) rec.followed = true;
         if (o.aft) rec.aft = String(o.aft);
-        const lines: WvPpLine[] = [];
-        for (const k of WV_PP_ID_KEYS) {
-            const v = o.ref && o.ref[k];
-            if (!v) continue;
-            const l: WvPpLine = { fact: k, value: v, source: o.source || "me", status: "suggested" };
-            const u = o.url || idWeb(k, v);
+        const lines = wvPpRefLines(o.ref, o.link || []);
+        for (const l of lines) {
+            if (o.source) l.source = o.source;
+            const u = o.url || idWeb(l.fact, l.value);
             if (u) l.url = u;
-            lines.push(l);
         }
         if (lines.length) wvPpMerge(rec, lines, wvPpToday());
         (this as any)._wvPeopleDB.people.push(rec);
@@ -923,18 +1714,81 @@ class _PeopleMixin {
         return rec;
     }
 
-    async _wvPeopleRemove(id: string): Promise<boolean> {
+    _wvPeopleRemove(id: string): Promise<boolean> { return inTurn(() => this._wvPeopleRemoveNow(id)); }
+
+    /** Inside the turn only. */
+    async _wvPeopleRemoveNow(id: string): Promise<boolean> {
         await this._wvPeopleLoad();
         const db = (this as any)._wvPeopleDB;
         const i = db.people.findIndex((p: WvPpRecord) => p.id === id);
         if (i < 0) return false;
+        // people.json cannot be written: they would be back after a restart, without the files removed below.
+        if (db.readOnly) return false;
+        this._wvPpNoteKeepAll();
+        const rec: WvPpRecord = db.people[i];
+        const shown = wvMainWins().map((w: Window) => views.get(w)).filter((v: WvPpView | undefined): v is WvPpView => !!v && v.sel === id);
         db.people.splice(i, 1);
-        for (const w of wvMainWins()) { const v = views.get(w); if (v && v.sel === id) v.sel = null; }
-        await this._wvPeopleSave();
+        for (const v of shown) v.sel = null;
+        if (!(await this._wvPeopleSave())) {
+            if (!db.people.includes(rec)) db.people.splice(Math.min(i, db.people.length), 0, rec);
+            for (const v of shown) if (!v.sel) v.sel = id;
+            this._wvPeopleRenderAll();
+            return false;
+        }
         await wvStoreRemove(this._wvPeopleCachePath(id));
         // Its Citing my work store too (citing.ts).
         try { await this._wvCitingStoreRemove(id); } catch (e) {}
+        this._wvLtPersonGone(id, null);
         return true;
+    }
+
+    /** No view left selected on a record that is gone (Remove above; the Feeds move's Undo,
+     *  feeds.ts _wvFdMoveUndo). */
+    _wvPeopleUnselect(ids: string[]) {
+        for (const w of wvMainWins()) { const v = views.get(w); if (v && v.sel && ids.includes(v.sel)) v.sel = null; }
+        for (const id of ids) this._wvLtPersonGone(id, null);
+    }
+
+    /** "Which one?" on a candidate's card (DEC-48 Q3, MJT 2026-12-11 14:51, "Follow none, ask
+     *  me"; master 2026-12-16 04:3x, point B2): one line per typed name the Feeds move could not
+     *  place, while it is unanswered -- Follow This One (★ on this record) or None of Them. The
+     *  one renderer, for the page and the side pane. No buttons when people.json cannot be
+     *  written (they could not work); the answer's failure is said on the line. */
+    _wvPeopleWhichOne(win: { document: Document }, parent: HTMLElement, rec: WvPpRecord) {
+        const P = this as unknown as { _wvFdAskFor?: (id: string) => { names: string[]; canWrite: boolean } };
+        if (typeof P._wvFdAskFor !== "function") return;
+        const ask = P._wvFdAskFor(rec.id);
+        const doc = win.document;
+        for (const name of ask.names) {
+            const row = wvHtmlEl(doc, "div", "wv-pp-which", undefined, parent);
+            row.setAttribute("data-wv-pp-which", name);
+            const text = wvHtmlEl(doc, "span", "wv-pp-which-text", wvStr("weavero-people-which-one", { name }, null), row);
+            if (!ask.canWrite) continue;
+            const btn = (act: string, l10n: string, pick: string | null) => {
+                const b = wvHtmlEl(doc, "button", "wv-pp-btn", wvStr(l10n, null, null), row);
+                b.setAttribute("type", "button");
+                b.setAttribute("data-wv-pp-act", act);
+                b.addEventListener("click", () => {
+                    const lp = live() as unknown as { _wvFdAskAnswer?: (n: string, pick: string | null) => Promise<void> } | null;
+                    if (!lp || typeof lp._wvFdAskAnswer !== "function") return;
+                    for (const x of Array.from(row.querySelectorAll("button")) as HTMLButtonElement[]) x.disabled = true;
+                    lp._wvFdAskAnswer(name, pick).catch((e: unknown) => {
+                        const r = wvFdRefusalOf(e);
+                        Zotero.debug("[Weavero] people which one err: " + wvPrErrText(e));
+                        const says = r ? wvStr("weavero-pref-feeds-refused", r, null) : wvStr("weavero-pref-feeds-failed", { error: wvPrErrText(e) }, null);
+                        text.textContent = says;
+                        // A write that failed drew the page again (feeds.ts _wvFdPeopleCommit): said on the line drawn now.
+                        if (!row.isConnected) for (const x of Array.from(doc.querySelectorAll("[data-wv-pp-which]"))) {
+                            const t = x.getAttribute("data-wv-pp-which") === name ? x.querySelector(".wv-pp-which-text") : null;
+                            if (t) t.textContent = says;
+                        }
+                        for (const x of Array.from(row.querySelectorAll("button")) as HTMLButtonElement[]) x.disabled = false;
+                    });
+                });
+            };
+            btn("which-this", "weavero-people-which-this", rec.id);
+            btn("which-none", "weavero-people-which-none", null);
+        }
     }
 
     // ---- the cache (raw source records, publication lists) ---------------------
@@ -951,27 +1805,50 @@ class _PeopleMixin {
         let doc: any = null;
         try {
             const r = await wvStoreRead(this._wvPeopleCachePath(id), { retries: 0, decompress: true });
-            doc = r.status === "ok" ? r.doc : null;
+            doc = r.status === "ok" ? wvPpCacheOwn(r.doc) : null;
         } catch (e) { doc = null; }
-        if (P._wvPpCacheMem.size > 50) P._wvPpCacheMem.clear();
+        // Written or held while the file was read: that one is newer.
+        if (P._wvPpCacheMem.has(id)) return P._wvPpCacheMem.get(id);
+        // Not what no file has yet (the pages of a reading under way): dropped here, they would be lost (worksall141b).
+        if (P._wvPpCacheMem.size > 50) for (const k of P._wvPpCacheMem.keys()) if (!(P._wvPpCacheHeld && P._wvPpCacheHeld.has(k))) P._wvPpCacheMem.delete(k);
         P._wvPpCacheMem.set(id, doc);
         return doc;
     }
 
-    async _wvPeopleCacheWrite(id: string, doc: any): Promise<void> {
+    /** `doc` is what `id`'s cache holds now, its file written later (people-rest.ts, page after page). */
+    _wvPeopleCacheHold(id: string, doc: object) {
         const P: any = this;
         if (!P._wvPpCacheMem) P._wvPpCacheMem = new Map();
         P._wvPpCacheMem.set(id, doc);
+        (P._wvPpCacheHeld || (P._wvPpCacheHeld = new Set())).add(id);
+    }
+
+    async _wvPeopleCacheWrite(id: string, doc: any): Promise<void> {
+        const P: any = this;
+        // Held until its file is there.
+        this._wvPeopleCacheHold(id, doc);
+        // Cited by's index of the Cited column's figures reads it again (cited-by.ts _wvCbOaKey).
+        P._wvPpCacheGen = (P._wvPpCacheGen || 0) + 1;
         await wvStoreWrite(this._wvPeopleCachePath(id), doc, { pretty: null, compress: true });
+        // Another one came meanwhile: that one's own writing lets it go.
+        if (P._wvPpCacheMem.get(id) === doc) P._wvPpCacheHeld.delete(id);
     }
 
     // ---- the network, on a click ----------------------------------------------
 
-    /** THE one request path: GET JSON, no cookies (`anon`), no key, no
-     *  address of the user's; Zotero's own User-Agent. The specs stub this. */
+    /** THE one JSON request path, through the gate every request passes (lib/net-gate.ts: a service turned off in
+     *  Settings, its pause, the day's count): GET JSON, no cookies (`anon`), no address of the
+     *  user's; Zotero's own User-Agent. To OpenAlex's API alone, the user's own
+     *  key when Settings has one (oakey140): in the Authorization header, never
+     *  in the URL (lib/openalex.ts says why); to Semantic Scholar's alone, theirs
+     *  (srcauto140, lib/s2-key.ts); to Wikidata alone, Weavero's name after
+     *  Zotero's (wdpolite140, lib/host-hold.ts). The specs stub this. */
     async _wvPeopleGet(url: string): Promise<any> {
-        const xhr = await Zotero.HTTP.request("GET", url, {
-            headers: { Accept: "application/json" },
+        const key = await this._wvS2Wait(url);
+        const xhr = await wvNetRequest("GET", url, {
+            headers: wvS2Headers(url, key, wvOaHeaders(url, wvOaKey(), { Accept: "application/json", ...(wvNamesItself(url) ? { "User-Agent": wvNamedAgent(zoteroAgent(), String((this as unknown as { _version?: string })._version || "")) } : {}) })),
+            // The key goes to Semantic Scholar alone: not where a redirect would take it.
+            ...(key ? { followRedirects: false } : {}),
             responseType: "json",
             anon: true,
             timeout: 20000,
@@ -980,32 +1857,207 @@ class _PeopleMixin {
         return xhr && xhr.response;
     }
 
+    /** `_wvPeopleGet` for the hosts whose refusals are remembered (wdpolite140, lib/host-hold.ts): a 429 or a 503 is remembered for the
+     *  time the host asks, and until then every call to that host, for any researcher and from any window, fails at once
+     *  with the same refusal, without the network -- never asked again by itself. The failure carries `wvUntil`, for the
+     *  user's words. Two Wikidata queries are never under way at once, the mirror's included. Another host: as it is. */
+    async _wvHostGet(url: string): Promise<unknown> {
+        const lp = (live() || this) as unknown as WvHostGetter;
+        const host = wvHoldHost(url);
+        if (!host) return lp._wvPeopleGet(url);
+        const holds = lp._wvHostHold || (lp._wvHostHold = {});
+        const ask = async () => {
+            const h = holds[host];
+            if (h && Date.now() < h.until) throw Object.assign(new Error("HTTP " + h.status), { status: h.status, wvUntil: h.until });
+            delete holds[host];
+            try { return await lp._wvPeopleGet(url); }
+            catch (e) {
+                const status = wvPpHttpStatus(e), until = wvHoldUntil(status, wvPpRetryAfterText(e), Date.now(), wvHoldLeast(url));
+                if (!until) throw e;
+                holds[host] = { status, until };
+                throw Object.assign(new Error(errText(e)), { status, wvUntil: until });
+            }
+        };
+        if (!wvIsWikidata(url)) return ask();
+        const turn = wdLast.then(ask);
+        wdLast = turn.then(() => {}, () => {});
+        return turn;
+    }
+
+    /** The Semantic Scholar key for `url`, "" for another host or none; with one, the request's turn waited for: one queue
+     *  for every caller, a second at least between two sends (srcauto140), none before the pause after a refusal is over (keycheck140). */
+    async _wvS2Wait(url: string): Promise<string> {
+        if (!wvS2IsApi(url)) return "";
+        if (!wvS2Key()) return "";
+        // Refused meanwhile, or another key: read again after each wait.
+        await s2Take(() => { const key = wvS2Key(); return key ? (s2Pause.tag === wvOaKeyTag(key) ? s2Pause.until : 0) : null; });
+        return wvS2Key();
+    }
+
+    /** Semantic Scholar refused for now: every request with the key waits `ms` (keycheck140; without a key, nothing). */
+    _wvS2PauseFor(ms: number) {
+        const key = wvS2Key();
+        if (key) s2Pause = { until: Date.now() + ms, tag: wvOaKeyTag(key) };
+    }
+
+    /** `_wvPeopleGet` for a service that throttles (Semantic Scholar's keyless pool; psplit140, MJT 2026-12-20 21:59, a
+     *  screenshot of "Semantic Scholar did not answer: HTTP 429"): a 429 or a 503 is asked again, by Zotero.HTTP's own
+     *  rule (xpcom/http.js _retryOnServerError: the Retry-After honoured, at least 1 s, else a backoff; the waits share
+     *  one budget) -- at most 3 tries in about a minute (lib/people-sources.ts WV_PP_RETRY); then the last failure goes up to the caller.
+     *  `final`: a refusal that asking again cannot help (OpenAlex's spent daily budget, oakey140), thrown at once. */
+    async _wvPeopleGetPolite(url: string, final?: (e: unknown) => boolean, onWait?: (ms: number) => void, rule?: typeof WV_PP_RETRY_SHORT, stopped?: () => boolean): Promise<unknown> {
+        return this._wvPeoplePolite(() => { const lp = live() || this; return lp._wvPeopleGet(url); }, final, onWait, rule, stopped);
+    }
+
+    /** `ask` asked again by that rule (lib/people-sources.ts wvPpRetryWait); `onWait` is told each wait (ms), for a
+     *  progress line; `rule`: how long to insist (WV_PP_RETRY_SHORT), else about a minute; `stopped`: looked at while it
+     *  waits, ends it (the failure then carries `wvStopped`). */
+    async _wvPeoplePolite(ask: () => Promise<unknown>, final?: (e: unknown) => boolean, onWait?: (ms: number) => void, rule?: typeof WV_PP_RETRY_SHORT, stopped?: () => boolean): Promise<unknown> {
+        let waited = 0;
+        for (let i = 0; ; i++) {
+            try { return await ask(); }
+            catch (e) {
+                const ms = final && final(e) ? null : wvPpRetryWait(wvPpHttpStatus(e), wvPpRetryAfter(e), i, waited, rule);
+                if (ms === null || (this as unknown as { _wvDestroyed?: boolean })._wvDestroyed) throw e;
+                waited += ms;
+                if (onWait) onWait(ms);
+                const end = Date.now() + ms;
+                for (let left = ms; left > 0; left = end - Date.now()) {
+                    await new Promise<void>((r) => { wvTimeout(r, stopped ? Math.min(left, 200) : left); });
+                    if (stopped && stopped()) throw Object.assign(new Error("stopped"), { wvStopped: true });
+                }
+            }
+        }
+    }
+
+    /** `_wvPeopleGet`'s twin for a service that takes its question in the body (Semantic Scholar's batch): POST JSON, no
+     *  cookies, nothing of the user's but their own key. The specs stub this. */
+    async _wvPeoplePost(url: string, body: unknown): Promise<unknown> {
+        const key = await this._wvS2Wait(url);
+        const xhr = await wvNetRequest("POST", url, {
+            headers: wvS2Headers(url, key, { "Accept": "application/json", "Content-Type": "application/json" }),
+            ...(key ? { followRedirects: false } : {}),
+            body: JSON.stringify(body),
+            responseType: "json",
+            anon: true,
+            timeout: 30000,
+            errorDelayMax: 0,
+        });
+        return xhr && xhr.response;
+    }
+
+    /** THE OpenAlex request (oakey140; Refresh, Build, and the surfaces that ask OpenAlex themselves -- Latest works,
+     *  Citing Papers -- use it): `_wvPeopleGet` (the user's key added there), asked again on a per-second refusal by
+     *  the polite rule (`_wvPeopleGetPolite`: Retry-After honoured, 3 tries in about a minute). A spent daily budget or
+     *  a refused key is kept (`_wvOaHold`) and every later call fails at once, without the network, until the reset or
+     *  a new key -- no retry storm through a Build. The failure carries `wvOa` (its kind) for the caller's words; a
+     *  success ends a hold. */
+    async _wvOaGet(url: string): Promise<unknown> {
+        const lp = (live() || this) as unknown as WvOaHost;
+        const held: WvOaHold | null = lp._wvOaHoldNow();
+        if (held && wvOaIsApi(url)) throw Object.assign(new Error("OpenAlex " + held.kind), { wvOa: held.kind });
+        try {
+            const out = await lp._wvPeopleGetPolite(url, (e: unknown) => wvOaIsApi(url) && wvOaRefusal(wvPpHttpStatus(e), wvPpErrBody(e), wvPpRetryAfter(e)) === "budget");
+            if (wvOaIsApi(url)) lp._wvOaHold = null;
+            return out;
+        }
+        catch (e) {
+            const key = wvOaKey();
+            const kind = wvOaIsApi(url) ? wvOaRefusal(wvPpHttpStatus(e), wvPpErrBody(e), wvPpRetryAfter(e), !!key) : null;
+            if (kind === "budget" || kind === "key") {
+                if (kind === "key" && key) keysOf(this)._wvKeyNote("openalex", key, "refused");
+                lp._wvOaHold = { kind, keyed: !!key, tag: wvOaKeyTag(key), until: kind === "budget" ? Date.now() + wvOaHoldMs(wvPpRetryAfter(e)) : Infinity };
+                lp._wvPeopleRenderAll();
+            }
+            if (kind && e && typeof e === "object") { try { (e as { wvOa?: string }).wvOa = kind; } catch (er) {} }
+            throw e;
+        }
+    }
+
+    /** Is a key of the user's sent to OpenAlex? */
+    _wvOaKeyed(): boolean { return !!wvOaKey(); }
+
+    /** OpenAlex's refusal that still stands (`_wvOaGet`), or null: a budget past its reset, or a hold for another key
+     *  than the one in Settings now, has ended. */
+    _wvOaHoldNow(): WvOaHold | null {
+        const lp = (live() || this) as unknown as WvOaHost;
+        const h: WvOaHold | null = lp._wvOaHold || null;
+        if (!h) return null;
+        if (Date.now() >= h.until || h.tag !== wvOaKeyTag(wvOaKey())) { lp._wvOaHold = null; return null; }
+        return h;
+    }
+
+    /** The words for OpenAlex's refusal `kind` (`keyed`: a key was sent): the daily limit -- where to add a key, or
+     *  that the key's own budget is spent -- or the key refused. */
+    _wvOaLimitText(kind: WvOaRefusal, keyed: boolean): string {
+        return kind === "key" ? keysOf(this)._wvKeyRefusedText("openalex")
+            : wvStr("weavero-openalex-limit", { keyed: keyed ? "yes" : "no" }, null);
+    }
+
+    /** The one muted line a surface showing OpenAlex's data puts where its rows would be while OpenAlex refuses
+     *  (oakey140: the researcher page's Publications; Latest works and Citing Papers call it too), in `parent`; null
+     *  (nothing added) when no refusal stands. */
+    _wvOaLimitLine(doc: Document, parent: Element): HTMLElement | null {
+        const h = this._wvOaHoldNow();
+        if (!h) return null;
+        const el: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-muted wv-oa-limit", this._wvOaLimitText(h.kind, h.keyed), parent);
+        el.setAttribute("data-wv-oa-limit", h.kind);
+        el.setAttribute("data-wv-oa-keyed", String(h.keyed));
+        if (h.kind === "key") keysOf(this)._wvKeyLink(el, "openalex");
+        return el;
+    }
+
     /** Look person `id` up -- on a click only. `pick`: the OpenAlex profile
-     *  the user picked among homonyms. `stop`: a Build's stop flag. Returns
-     *  what the tab says next. */
-    async _wvPeopleRefresh(id: string, opts?: { pick?: string; stop?: { stop: boolean } }): Promise<{ added: number; errors: Array<{ source: string; error: string }>; candidates: WvPpCandidate[] | null; notes: string[]; date: string }> {
+     *  the user picked among homonyms. `stop`: a Build's stop flag. `on`: told
+     *  each source as it is asked (its key), for a progress line. Returns what
+     *  the tab says next, `asked` the sources that answered (whether each knew
+     *  the person): the cache keeps it (lib/people-srcstat.ts wvPsAsked). */
+    async _wvPeopleRefresh(id: string, opts?: { pick?: string; stop?: { stop: boolean }; on?: (source: string) => void }): Promise<WvPpLookup> {
         const P: any = this;
         const o = opts || {};
         const date = wvPpToday();
-        const res = { added: 0, errors: [] as Array<{ source: string; error: string }>, candidates: null as WvPpCandidate[] | null, notes: [] as string[], date };
-        await this._wvPeopleLoad();
-        const rec = this._wvPeopleGetRec(id);
-        if (!rec) return res;
+        const res = { added: 0, errors: [] as WvPpLookup["errors"], candidates: null as WvPpCandidate[] | null, notes: [] as string[], date, asked: {} as WvPpLookup["asked"], rest: undefined as number | undefined };
+        const on = (source: string) => { if (o.on && wvNetOn(source)) { try { o.on(source); } catch (e) {} } };
+        const answered = (source: string, found: boolean) => { res.asked[source] = { date, found: found || !!(res.asked[source] && res.asked[source].found) }; };
+        // Busy BEFORE the first await, and the page drawn so (MJT 2026-12-20 15:42, "Pressing the refresh button
+        // does not do anything": the busy state came only after the store's load). Guard: test/people-lookup.spec.js.
         if (!P._wvPeopleBusy) P._wvPeopleBusy = new Set();
         if (P._wvPeopleBusy.has(id)) return res;
         P._wvPeopleBusy.add(id);
+        // The rest of the list being read: this look-up begins it again.
+        restOf(this)._wvPeopleRestStop(id);
         this._wvPeopleRenderAll();
         const stopped = () => !!(o.stop && o.stop.stop) || !!P._wvDestroyed;
         try {
+            await this._wvPeopleLoad();
+            const rec = this._wvPeopleGetRec(id);
+            if (!rec) return res;
             const name = wvPpDisplayName(rec);
             const incoming: WvPpLine[] = [];
-            const ownKey = wvPpFold(rec.last) + "|" + wvPpFold(rec.first);
+            const ownKey = wvPpNameKey(rec.last, rec.first);
             const notOwnName = (ls: WvPpLine[]) => ls.filter((l) => l.fact !== WV_PP_NAME_FACT || wvPpFormKey(l.value) !== ownKey);
             const raw: any = {};
-            const get = async (source: string, url: string) => {
-                if (stopped()) return null;
-                try { const lp: any = live() || P; return await lp._wvPeopleGet(url); }
-                catch (e) { res.errors.push({ source, error: errText(e) }); return null; }
+            let epmc: ((was: WvPpEpmcList | null) => WvPpEpmcList | null) | null = null, awards: ReturnType<typeof wvPpAwardsRead> = null;
+            // OpenAlex through its own path (oakey140, `_wvOaGet`: the key, the per-second retries, a spent budget
+            // said once and not asked again); one failure said per source and kind.
+            // `nobody`: a service whose 404 says it knows nobody by that id: an answer, empty.
+            // One turned off in Settings is not asked (netset141): what it gave before stays, and nothing is said of it.
+            const get = async (source: string, url: string, nobody?: boolean) => {
+                if (stopped() || wvNetOffUrl(url)) return null;
+                try {
+                    const lp: any = live() || P;
+                    return wvOaIsApi(url) ? await lp._wvOaGet(url) : await lp._wvHostGet(url);
+                }
+                catch (e) {
+                    if (wvNetOffOf(e)) return null;
+                    if (nobody && wvPpHttpStatus(e) === 404) return {};
+                    const oa: WvOaRefusal | undefined = e && typeof e === "object" ? (e as { wvOa?: WvOaRefusal }).wvOa : undefined;
+                    const error = errText(e);
+                    const until = untilOf(e);
+                    if (!oa) res.errors.push({ source, error, ...(until ? { until } : {}) });
+                    else if (!res.errors.some((x) => x.oa === oa)) res.errors.push({ source, error, oa, keyed: !!wvOaKey() });
+                    return null;
+                }
             };
             if (o.pick) {
                 const pid = o.pick.toUpperCase();
@@ -1023,22 +2075,28 @@ class _PeopleMixin {
             }
             catch (e) { Zotero.debug("[Weavero] people item forms err: " + e); }
             const one = (fact: string) => { const s = wvPpShown(rec, fact)[0]; return s ? s.value : ""; };
+            // An id the user said is not theirs: found again by another id, nothing is taken from it.
+            const not = (fact: string, value: string) => rec.lines.some((l) => l.fact === fact && l.status === "rejected" && wvPpSame(fact, l.value, value));
             let oa = wvPpIds(rec, "openalex");
             let orcid = one("orcid");
             let ppn = one("idref");
             let qid = one("wikidata");
+            on("openalex");
             // No OpenAlex profile yet: the one carrying the ORCID iD, else the
             // one that wrote the paper the person was added from (an id
             // reached through the paper).
             if (!oa.length && orcid) {
                 const a = await get("OpenAlex", WV_PP_API.openalexAuthor("orcid:" + orcid));
-                const got = a ? wvPpFromOpenAlexAuthor(a) : null;
+                let got = a ? wvPpFromOpenAlexAuthor(a) : null;
+                // One the user said is not them is not read by.
+                if (got && got.lines.length && not("openalex", got.lines[0].value)) got = null;
+                if (a) answered("openalex", !!(got && got.lines.length));
                 if (got && got.lines.length) { incoming.push(...got.lines); oa = [got.lines[0].value]; raw.openalex = { [oa[0]]: a }; }
             }
             if (!oa.length && !orcid && !ppn && !qid && rec.from && rec.from.doi) {
                 const w = await get("OpenAlex", WV_PP_API.openalexWork(rec.from.doi));
                 const au = w ? wvPpAuthorOfWork(w, rec.last, rec.first) : null;
-                if (au && au.id) {
+                if (au && au.id && !not("openalex", au.id)) {
                     incoming.push({ fact: "openalex", value: au.id, source: "openalex", url: WV_PP_WEB.openalex(au.work || au.id), status: "suggested" });
                     oa = [au.id];
                 }
@@ -1046,17 +2104,27 @@ class _PeopleMixin {
             // Still nothing to go by: the profiles carrying the name, for the user to pick.
             if (!oa.length && !orcid && !ppn && !qid) {
                 const s = await get("OpenAlex", WV_PP_API.openalexSearch(name));
+                // The only one that can be asked by a name: said, not "0 new values" (netset141).
+                if (!wvNetOn("openalex")) res.notes.push("openalex-off");
                 res.candidates = s ? wvPpCandidates(s) : null;
+                if (res.candidates && !res.candidates.length) {
+                    answered("openalex", false);
+                    const was = (await this._wvPeopleCacheRead(id)) || { v: 1 };
+                    await this._wvPeopleCacheWrite(id, Object.assign({}, was, { asked: Object.assign({}, was.asked || {}, res.asked) }));
+                }
                 if (incoming.length || itemForms.length) res.added = wvPpMerge(rec, notOwnName(incoming.concat(itemForms)), date);
                 await this._wvPeopleSave([rec]);
                 return res;
             }
             raw.openalex = raw.openalex || {};
+            // The sources that answered all they have of the person (wvPpAge).
+            const whole: WvPpSource[] = oa.length && oa.length <= MAX_PROFILES ? ["openalex"] : [];
             for (const aid of oa.slice(0, MAX_PROFILES)) {
                 if (raw.openalex[aid]) continue;
                 const a = await get("OpenAlex", WV_PP_API.openalexAuthor(aid));
-                if (!a) continue;
+                if (!a) { whole.length = 0; continue; }
                 raw.openalex[aid] = a;
+                answered("openalex", true);
                 incoming.push(...wvPpFromOpenAlexAuthor(a).lines);
             }
             if (!orcid) {
@@ -1067,69 +2135,219 @@ class _PeopleMixin {
             // A work titled by its DOI alone (a supplementary file) is left out of the
             // list and of the count; on pages not fetched (past MAX_WORK_PAGES) it
             // cannot be seen and stays in OpenAlex's count.
-            let works: WvPpWork[] | null = null, worksCount = 0, hidden = 0, seen = 0;
+            let works: WvPpWork[] | null = null, worksCount = 0, hidden = 0, seen = 0, atEnd = false, short = false;
+            const pages: unknown[] = [];
             if (oa.length) {
                 for (let page = 1; page <= MAX_WORK_PAGES; page++) {
                     const w = await get("OpenAlex", WV_PP_API.openalexWorks(oa.slice(0, MAX_PROFILES), page));
-                    if (!w) break;
-                    const ws = wvPpWorks(w);
-                    const got = ((w && w.results) || []).length;
+                    // Something else than a list of works is no answer: it takes nothing away.
+                    if (!w || !Array.isArray(w.results)) { short = page > 1; break; }
+                    const ws = wvPpWorks(w, oa);
+                    pages.push(w);
+                    const got = w.results.length;
                     seen += got;
                     hidden += wvPpWorksHidden(w);
                     works = (works || []).concat(ws);
-                    const total = wvPpWorksCount(w) || seen;
-                    worksCount = Math.max(works.length, total - hidden);
-                    if (got < 200 || seen >= total) break;
+                    // An answer without its count: the last one when it is not a full page; else as many as the profiles say.
+                    const said = wvPpWorksCount(w), total = said || oa.slice(0, MAX_PROFILES).reduce((n, a) => n + (Number((raw.openalex[a] || {}).works_count) || 0), 0);
+                    atEnd = said ? seen >= said : got < WV_PP_WORKS_PAGE;
+                    worksCount = total > seen || atEnd ? Math.max(works.length, total - hidden) : 0;
+                    if (got < WV_PP_WORKS_PAGE || atEnd) break;
                 }
             }
             if (orcid) {
+                on("orcid");
                 const r = await get("ORCID", WV_PP_API.orcidRecord(orcid));
-                if (r) { raw.orcid = r; incoming.push(...wvPpFromOrcid(r, orcid)); }
-            }
-            // theses.fr by the IdRef id; with none, a person of that name whose
-            // IdRef record carries this ORCID (an id match, never the name).
-            let idref: { orcid: string; wikidata: string } | undefined;
-            if (!ppn && orcid) {
-                const s = await get("theses.fr", WV_PP_API.thesesSearch(name));
-                if (s) {
-                    for (const c of wvPpThesesCandidates(s, rec.last, rec.first).slice(0, MAX_THESES_CANDIDATES)) {
-                        const ids = wvPpIdrefIds(await get("IdRef", WV_PP_API.idref2id(c)));
-                        if (ids.orcid && ids.orcid === orcid) { ppn = c; idref = ids; break; }
-                    }
-                    if (!ppn) res.notes.push("theses-none");
+                if (r) { raw.orcid = r; whole.push("orcid"); incoming.push(...wvPpFromOrcid(r, orcid)); answered("orcid", true); }
+                // HAL's author reference: their IdHAL and IdRef, by the same iD (ids140).
+                on("hal");
+                const h = await get("HAL", WV_PP_API.halAuthor(orcid));
+                if (h) { raw.hal = h; const ls = wvPpFromHal(h, orcid); incoming.push(...ls); answered("hal", !!ls.length); }
+                // Europe PMC's publications that carry the iD (srcmore140): one request, for the one researcher the user
+                // clicked for, never in a Build.
+                if (!o.stop) {
+                    on("epmc");
+                    const e = await get("Europe PMC", wvPpEpmcListUrl(orcid));
+                    const first = e ? wvPpEpmcFirst(e, null, { date, by: orcid }) : null;
+                    if (e && !first) res.errors.push({ source: "Europe PMC", error: "unexpected answer" });
+                    if (first) { answered("epmc", !!first.works.length); epmc = (was) => wvPpEpmcFirst(e, was, { date, by: orcid }); }
                 }
             }
-            else if (ppn) {
-                const j = await get("IdRef", WV_PP_API.idref2id(ppn));
-                if (j) { raw.idref = j; idref = wvPpIdrefIds(j); }
+            // The grants OpenAlex says they hold (srcmore140), for the one researcher the user clicked for, never in a Build.
+            // Then whose the ones their papers name are (nsfc140, lib/people-holder.ts and people-ack.ts).
+            let named: WvPpPaperGrant[] | null = null, heldAll: WvPpLine[] | null = null;
+            if ((oa.length || orcid) && !o.stop) {
+                on("openalex");
+                const byProfile = oa.length ? await get("OpenAlex", WV_PP_API.openalexAwards(oa.slice(0, MAX_PROFILES))) : null;
+                // Those that carry their iD and that it links to no profile (grantrev141); not asked of a source that just did not answer.
+                const byOrcid = orcid && (byProfile || !oa.length) ? await get("OpenAlex", WV_PP_API.openalexAwardsByOrcid(orcid)) : null;
+                const w = byProfile || byOrcid ? wvGhAwards(byProfile, byOrcid, rec, incoming) : null;
+                if (w) incoming.push(...wvPpGrantsFromAwards(w, [...wvPpLiveLines(rec), ...incoming].filter((l) => l.fact === "grant" && l.source !== "openalex" && l.source !== "anr")));
+                // Both answers whole: a grant in neither is held by no profile left.
+                if (w && byProfile && (byOrcid || !orcid) && oa.length <= MAX_PROFILES && wvPpAwardsWhole([byProfile, byOrcid])) heldAll = wvPpGrantsFromAwards(w, []);
+                // How many of them these are: a page of 200 each (awardscut141).
+                awards = wvPpAwardsRead([wvPpAwardsJoin([byProfile]), wvPpAwardsJoin([byOrcid])], { date: date.slice(0, 10), oa: byProfile ? oa.slice(0, MAX_PROFILES) : [], orcid: byOrcid ? orcid : "" });
+                if (w) named = await wvGhRead(rec, incoming, oa, orcid, pages, (url) => get("OpenAlex", url));
+                // What an earlier look-up told first: a paper's word must find OpenAlex's on the holder, also when this one got no answer.
+                if (pages.length) named = await (this as unknown as GrantsHost)._wvPeopleGrantsSaid(rec, wvGhCarry(named || wvPpGrantsOfWorks(pages, oa.slice(0, MAX_PROFILES)), (wvPpCacheOf(rec, await this._wvPeopleCacheRead(id)) || {}).grants));
+            }
+            // zbMATH Open's author record, by the id the user kept, else by the ORCID iD (srcmore140): one request, for the one
+            // researcher the user clicked for, never in a Build (a list), and never by the name.
+            const kept = rec.lines.find((l) => l.fact === "zbmath" && l.status === "chosen");
+            if (!o.stop && (kept || orcid)) {
+                on("zbmath");
+                const z = await get("zbMATH Open", kept ? WV_PP_API.zbmathAuthor(kept.value) : WV_PP_API.zbmathByOrcid(orcid), true);
+                if (z) {
+                    raw.zbmath = z;
+                    const ls = wvPpFromZbmath(z, { orcid, code: kept && kept.value, not: rec.lines.filter((l) => l.fact === "zbmath" && l.status === "rejected").map((l) => l.value) });
+                    incoming.push(...ls);
+                    answered("zbmath", !!ls.length);
+                }
+            }
+            // IdRef: the person's number by the ORCID iD (srcmore140: never by the name), then their notice. Building the
+            // list (`stop`) reads no notice of somebody found so: two requests start 5 s apart.
+            // A number another source only suggests is looked for by the iD first too; read all the same, it stays a suggestion
+            // with all it brings, unless the notice carries their iD (r3-lineage.md 5).
+            let byOrcid = false, nobody = false, sure = rec.lines.some((l) => l.fact === "idref" && (l.status === "chosen" || l.status === "confirmed") && wvPpSame("idref", l.value, ppn));
+            const unsure = (ls: WvPpLine[]) => (sure ? ls : ls.map((l) => ({ ...l, unsure: true as const })));
+            if (orcid && (!ppn || (!sure && !o.stop))) {
+                on("idref");
+                const j = await get("IdRef", WV_PP_API.idrefByOrcid(orcid));
+                const id = j ? wvPpIdrefOf(j) : "";
+                if (id && !rec.lines.some((l) => l.fact === "idref" && l.status === "rejected" && wvPpSame("idref", l.value, id))) { ppn = id; byOrcid = sure = true; }
+                if (j) { answered("idref", byOrcid); nobody = !byOrcid; }
             }
             if (ppn) {
+                let ls: WvPpLine[] = [], whose = "";
+                if (!byOrcid || !o.stop) {
+                    on("idref");
+                    const n = await get("IdRef", WV_PP_API.idrefNotice(ppn), true);
+                    whose = wvPpIdrefWhose(n, orcid ? [orcid, ...wvPpIds(rec, "orcid")] : []);
+                    if (whose === "theirs") sure = true;
+                    ls = whose === "other" ? [] : unsure(wvPpFromIdref(n, ppn));
+                    if (ls.length) raw.idref = n;
+                    if (n) answered("idref", !!ls.length);
+                }
+                // Somebody else's: theses.fr is not asked by it, unless the user or a sure source gave it.
+                if (whose === "other" && !sure) ppn = "";
+                if (!ls.length && byOrcid) ls = [{ fact: "idref", value: ppn, source: "idref", url: WV_PP_WEB.idref(ppn), status: "confirmed" }];
+                incoming.push(...ls);
+                if (!qid) { const w = ls.find((l) => l.fact === "wikidata"); if (w && !not("wikidata", w.value)) qid = w.value; }
+            }
+            // theses.fr by that number. Without one, somebody of that name there, theirs or not, is a sign of France
+            // (wvPpFranceSign): counted, never taken.
+            let hits = 0;
+            if (ppn || orcid) on("thesesfr");
+            if (ppn) {
                 const p = await get("theses.fr", WV_PP_API.thesesPerson(ppn));
-                if (p) { raw.thesesfr = p; incoming.push(...wvPpFromThesesPerson(p, ppn, idref)); }
+                if (p) { raw.thesesfr = p; const ls = unsure(wvPpFromThesesPerson(p, ppn)); incoming.push(...ls); answered("thesesfr", ls.some((l) => l.source === "thesesfr")); }
+            }
+            else if (orcid) {
+                const s = await get("theses.fr", WV_PP_API.thesesSearch(name));
+                if (s) hits = wvPpThesesCandidates(s, rec.last, rec.first).length;
+                if (s && nobody) { res.notes.push("theses-none"); answered("thesesfr", false); }
             }
             // Wikidata: the advisors and students it records, by the person's
             // item, else by the ORCID iD. One query; the mirror when the
             // endpoint refuses (research doc 3.7).
-            if (!qid && idref && idref.wikidata) qid = idref.wikidata;
             const q = wvPpWikidataQuery({ qid, orcid });
-            if (q && !stopped()) {
+            if (q && !stopped() && wvNetOn("wikidata")) {
+                on("wikidata");
                 let wd: any = null;
-                try { const lp: any = live() || P; wd = await lp._wvPeopleGet(WV_PP_API.wikidata(q)); }
+                try { const lp: any = live() || P; wd = await lp._wvHostGet(WV_PP_API.wikidata(q)); }
                 catch (e) {
-                    try { const lp: any = live() || P; wd = await lp._wvPeopleGet(WV_PP_API.wikidataMirror(q)); }
-                    catch (e2) { res.errors.push({ source: "Wikidata", error: errText(e2) }); }
+                    // The endpoint's own failure is the one said (its 429 was lost behind the mirror's, ppcols140);
+                    // the mirror answering is said too, as a note, not an error.
+                    const first = errText(e), t1 = untilOf(e);
+                    try { const lp: any = live() || P; wd = await lp._wvHostGet(WV_PP_API.wikidataMirror(q)); if (wd) res.notes.push("wikidata-mirror:" + first); }
+                    catch (e2) {
+                        // Asking again helps from the first of the two times: either one answers the question.
+                        const t2 = untilOf(e2), until = Math.min(t1 || Infinity, t2 || Infinity);
+                        res.errors.push({ source: "Wikidata", error: t1 || wvPpBusyErr(first) ? first : errText(e2), ...(Number.isFinite(until) ? { until } : {}) });
+                    }
                 }
-                const got = wd ? wvPpFromWikidata(wd) : null;
-                if (wd) raw.wikidata = wd;
+                let got = wd ? wvPpFromWikidata(wd) : null;
+                if (got && got.lines.some((l) => l.fact === "wikidata" && not("wikidata", l.value))) { got = null; wd = null; answered("wikidata", false); }
+                if (wd) { raw.wikidata = wd; answered("wikidata", !!got); }
                 if (got) incoming.push(...got.lines);
+            }
+            // The ANR's grants (anr141): by the ORCID iD, then by the name for the ones it has without an iD, with what the others just
+            // told of the person as the second sign; for the one researcher the user clicked for, never in a Build.
+            if (!o.stop && wvNetOn("anr")) {
+                on("anr");
+                const known = { ...rec, lines: [...wvPpLiveLines(rec), ...incoming] };
+                const ls = await wvAnrRead({ last: rec.last, first: rec.first, orcids: orcid ? [orcid, ...wvPpIds(rec, "orcid")] : [] }, {
+                    // Those of the papers too, never shown: but not one that a single paper gives them, which can be a co-author's,
+                    // and the grant a namesake's (placesure141).
+                    places: wvPpPlaceNames(known, wvPpPlacesOf(known, { raw, works }, new Date().getFullYear())),
+                    numbers: (named || wvPpGrantsOfWorks(pages, oa.slice(0, MAX_PROFILES))).map((g) => wvPpGrantNo(g.no, g.by)),
+                    coauthors: wvAnrCoauthors(pages, oa),
+                }, rec.lines, (url) => get("ANR", url));
+                if (ls) { incoming.push(...ls); answered("anr", !!ls.length); }
+            }
+            // INSPIRE-HEP's author record, by the id the user kept, else by the ORCID iD (srcmore140): one request, for the one
+            // researcher the user clicked for, never in a Build, and never by the name. The last one: its short names of
+            // institutions are taken only where nobody else names one.
+            const hep = rec.lines.find((l) => l.fact === "inspire" && l.status === "chosen");
+            if (!o.stop && (hep || orcid)) {
+                on("inspire");
+                const h = wvPpInspireKept(await get("INSPIRE-HEP", wvPpInspireUrl(hep ? hep.value : orcid)));
+                if (h) {
+                    const ls = wvPpFromInspire(h, { orcid, bai: hep && hep.value, not: rec.lines.filter((l) => l.fact === "inspire" && l.status === "rejected").map((l) => l.value) });
+                    raw.inspire = h;
+                    incoming.push(...ls);
+                    answered("inspire", !!ls.length);
+                }
             }
             if (stopped()) return res;
             // The sources' names are forms of the name ("name.other" lines, people4);
             // the record's own name is never one, nor ever replaced by them.
-            res.added = wvPpMerge(rec, notOwnName(incoming.concat(itemForms)), date);
             const prev = await this._wvPeopleCacheRead(id);
-            const cache: any = Object.assign({ v: 1 }, prev || {}, { date, raw: Object.assign({}, (prev && prev.raw) || {}, raw) });
-            if (works) { cache.works = works; cache.worksCount = worksCount; }
+            wvPpOldTaken(rec, prev);
+            const all = notOwnName(incoming.concat(itemForms));
+            // Each is judged by the record as this look-up leaves it, not by an institution it is about to take away (pplrev141c).
+            const end: WvPpRecord = JSON.parse(JSON.stringify(rec));
+            wvPpMerge(end, all, date);
+            wvPpAge(end, incoming, whole);
+            const stand = wvPpLiveLines(end), now = (ls: readonly WvPpLine[]) => (raw.inspire ? wvPpInspireFills(ls, stand) : ls.slice());
+            res.added = wvPpMerge(rec, now(all), date);
+            rec.lines = now(rec.lines);
+            wvPpAge(rec, incoming, whole);
+            if (heldAll) wvPpGrantsLost(rec, heldAll);
+            const cache: any = Object.assign({ v: 1 }, prev || {}, { date, raw: Object.assign({}, (prev && prev.raw) || {}, raw),
+                asked: Object.assign({}, (prev && prev.asked) || {}, res.asked) });
+            if (res.asked.thesesfr) cache.thesesHits = hits;
+            // Semantic Scholar's figures of before this: chosen by the works read then, not by those of a profile found now.
+            if (cache.s2 && !cache.s2.by && prev && Array.isArray(prev.worksBy)) cache.s2 = { ...cache.s2, by: prev.worksBy };
+            // A profile OpenAlex did not give this time: the one read before stays, and the figures bear its day (pplrev141).
+            const was = (prev && prev.raw && prev.raw.openalex) || {};
+            const stay = oa.filter((a) => !raw.openalex[a] && was[a]);
+            for (const a of stay) cache.raw.openalex[a] = was[a];
+            if (stay.length) cache.profilesDate = wvPpFiguresDate(prev, { from: "openalex" }); else delete cache.profilesDate;
+            // The newest works; the ones of before that are older stay until they are read again (lib/people-rest.ts): a page
+            // that did not come, Stop or a Build's 600 take nothing away. Without what a rejected profile brought.
+            const profiles = oa.slice(0, MAX_PROFILES), before = prev ? wvPpCacheOf(rec, prev) : null, by: unknown = prev && prev.worksBy;
+            const list = works && wvPpWorksFirst(works, { total: worksCount, whole: atEnd, short, was: before, same: Array.isArray(by) && profiles.every((a) => by.includes(a)), wasYear: Number(wvPpWorksDate(prev).slice(0, 4)) || 0, who: profiles, ids: oa });
+            // Kept, some or all as no page came at all: they bear the day they were read, not today's.
+            if (list && !list.older) delete cache.worksDate;
+            else if (Array.isArray(cache.works)) cache.worksDate = wvPpWorksDate(prev);
+            // Every OpenAlex profile found was somebody else's, the user says: what was read of them is taken for nothing. Their works
+            // and the grants those name stay in the file, not shown (wvPpCacheOf): the profile restored, they are back.
+            if (!oa.length && rec.lines.some((l) => l.fact === "openalex" && l.status === "rejected")) cache.raw.openalex = {};
+            // `links`: these works carry their own link where it is a talk's page (aps140).
+            if (list) {
+                cache.works = wvPpKeepAbstracts(list.works, prev && prev.works); cache.worksCount = list.worksCount; cache.worksFrom = list.worksFrom;
+                cache.worksBy = list.worksBy || profiles; cache.links = 1;
+                if (list.worksBack) cache.worksBack = list.worksBack; else delete cache.worksBack;
+                const was = (before && before.grants) || [];
+                cache.grants = wvPpGrantsOver([...wvGhCarry(named || wvPpGrantsOfWorks(pages, profiles), was), ...(list.older ? was : [])], cache.works, cache.worksBy);
+                wvPpPaperGrantsSet(id, cache);
+                // Past the profiles asked for at once, the others are read after them.
+                if (list.start || oa.length > MAX_PROFILES) res.rest = list.start || WV_PP_YEAR_NONE;
+            }
+            if (epmc) cache.epmc = epmc(prev && prev.epmc);
+            if (awards) { cache.awards = wvPpAwardsNext(prev && prev.awards, awards); wvPpPaperGrantsSet(id, cache); }
+            wvPpPlacesSet(rec, cache);
             await this._wvPeopleCacheWrite(id, cache);
             for (const w of wvMainWins()) { const v = views.get(w); if (v) v.works.delete(id); }
             await this._wvPeopleSave([rec]);
@@ -1160,8 +2378,11 @@ class _PeopleMixin {
                 radar = r.status === "ok" ? r.doc : null;
             } catch (e) {}
         }
+        // The typed names to follow: all of them before the Feeds move; after it only those it never
+        // reviewed (typed later by an older Weavero or an import) -- the ★ is the one list then, and
+        // a researcher unfollowed since is not followed again (review of c59cfad9, Minor 8).
         let feeds: string[] = [];
-        try { const s = typeof P._wvFdSettingsGet === "function" ? await P._wvFdSettingsGet() : null; feeds = (s && s.followed) || []; } catch (e) {}
+        try { feeds = typeof P._wvFdBuildNames === "function" ? await P._wvFdBuildNames() : []; } catch (e) {}
         const entries = wvPpFollowEntries(radar, feeds);
         const out = { added: 0, followed: 0, queued: 0 };
         const fresh: WvPpRecord[] = [];
@@ -1251,6 +2472,15 @@ class _PeopleMixin {
     async _wvPeopleLibIndexBuild(): Promise<WvPpLibIndex | null> {
         const P: any = this;
         if (P._wvPpLibBuilding) return P._wvPpLibBuilding;
+        // Given once the index is read, before the counts (people-libcount.ts _wvPpLibIndexSoon).
+        let soon: (ix: WvPpLibIndex | null) => void = () => {};
+        P._wvPpLibIxSoon = new Promise<WvPpLibIndex | null>((r) => { soon = r; });
+        // The items changed from here on are the next read's; the observer first, or one changed during the very first
+        // read is missed.
+        const dirty = new Set<number>(P._wvPpLibDirty || []);
+        P._wvPpLibDirty = new Set<number>();
+        let kept = false, old = false;
+        if (!P._wvDestroyed) this._wvPeopleLibWire();
         P._wvPpLibBuilding = (async (): Promise<WvPpLibIndex | null> => {
             const ix = wvPpLibIndexNew();
             const feeds = new Set<number>();
@@ -1271,6 +2501,7 @@ class _PeopleMixin {
                 return primary.get(t) as number;
             };
             // Stale before the read: an item changed while it runs reads again.
+            old = !!P._wvPpLibStale;
             P._wvPpLibStale = false;
             await Zotero.DB.queryAsync("SELECT creatorID, lastName, firstName FROM creators /* wv-people-lib */", [], {
                 onRow: (row: any) => { wvPpLibIndexCreator(ix, Number(row.getResultByIndex(0)), String(row.getResultByIndex(1) || ""), String(row.getResultByIndex(2) || "")); },
@@ -1286,23 +2517,38 @@ class _PeopleMixin {
                 },
             });
             if (P._wvDestroyed) return null;
-            P._wvPpLibIx = { ix, ver: (P._wvPpLibIx ? P._wvPpLibIx.ver : 0) + 1 };
-            P._wvPpLibMemo = new Map();
+            soon(ix);
+            // The researchers' papers counted before the list gets the index (people-libcount.ts).
+            const cur: WvPpLibCur = { ix, ver: (P._wvPpLibIx ? P._wvPpLibIx.ver : 0) + 1, idents: new Map() };
+            const memo = new Map();
+            // (The index serves more than these counts: it does not fall with them.)
+            await this._wvPpLibCountAll(cur, memo, P._wvPpLibIx ? P._wvPpLibIx.idents : undefined, dirty).catch((e: Error) => { Zotero.debug("[Weavero] people library count err: " + e.message); });
+            if (P._wvDestroyed) return null;
+            P._wvPpLibIx = cur;
+            kept = true;
+            P._wvPpLibMemo = memo;
             // The right pane's works (people-pane.ts _wvPeoplePaneWorks) follow the
             // index; a library whose items failed to load is tried again.
             P._wvPpWorksMemo = null;
             P._wvPpWorksLoadFailed = null;
-            this._wvPeopleLibWire();
             return ix;
         })().catch((e: any) => { Zotero.debug("[Weavero] people library index err: " + e); return null; })
-            .finally(() => { P._wvPpLibBuilding = null; });
+            .finally(() => {
+                P._wvPpLibBuilding = null;
+                // Not read: what had changed is still to be read again, and what is there is as old as before (pplrev141d).
+                if (!kept && P._wvPpLibDirty) for (const id of dirty) P._wvPpLibDirty.add(id);
+                if (!kept && old) P._wvPpLibStale = true;
+                soon(null);
+                P._wvPpLibIxSoon = null;
+            });
         const ix = await P._wvPpLibBuilding;
         if (ix) this._wvPeopleRenderAll();
         return ix;
     }
 
     /** Items changed: the index is read again LIB_REBUILD_MS later -- at once
-     *  when a People tab is open, else at its next draw. Feed items aside. */
+     *  when a People tab is on screen, else when one comes back. Feed items and
+     *  annotations aside. */
     _wvPeopleLibWire() {
         const P: any = this;
         if (P._wvPpItemObsID) return;
@@ -1311,7 +2557,7 @@ class _PeopleMixin {
                 notify: (event: string, type: string, ids: any[], extra: any) => {
                     try {
                         const lp: any = live();
-                        if (!lp || type !== "item" || !lp._wvPpLibIx || !/^(add|modify|delete|trash|restore|move|refresh)$/.test(String(event))) return;
+                        if (!lp || type !== "item" || !(lp._wvPpLibIx || lp._wvPpLibBuilding) || !/^(add|modify|delete|trash|restore|move|refresh)$/.test(String(event))) return;
                         let feeds: Set<number> | null = null;
                         try { feeds = new Set(Zotero.Libraries.getAll().filter((l: any) => l.libraryType === "feed").map((l: any) => l.libraryID)); } catch (e) { feeds = null; }
                         if (feeds && feeds.size && (ids || []).length) {
@@ -1322,13 +2568,18 @@ class _PeopleMixin {
                             };
                             if ((ids || []).every((id: any) => feeds!.has(libOf(id)))) return;
                         }
+                        lp._wvPaChanged(event, ids || []);
+                        // Annotations and notes' texts alone change nothing the index holds (annrows140, attrows140): the lists' own rows only.
+                        if (wvPaAnnotsOnly(event, ids || [])) return;
                         lp._wvPpLibStale = true;
+                        for (const id of ids || []) (lp._wvPpLibDirty || (lp._wvPpLibDirty = new Set<number>())).add(Number(id));
                         wvClearTimeout(lp._wvPpLibT);
                         lp._wvPpLibT = wvTimeout(() => {
                             const lp2: any = live();
                             if (!lp2) return;
                             lp2._wvPpLibT = null;
-                            if (wvMainWins().some((w: any) => lp2._wvPeopleTabOf(w))) lp2._wvPeopleLibIndexBuild().catch(() => {});
+                            // On screen in none: when it is again (_wvPeopleShownAgain).
+                            if (wvMainWins().some((w: any) => lp2._wvPeopleShown(w))) lp2._wvPeopleLibIndexBuild().catch(() => {});
                         }, LIB_REBUILD_MS);
                     } catch (e) {}
                 },
@@ -1336,24 +2587,24 @@ class _PeopleMixin {
         } catch (e) { Zotero.debug("[Weavero] people library observer err: " + e); }
     }
 
-    /** Each researcher's items in your libraries (authored, theses), from the
-     *  index -- per researcher remembered until their name or the index
+    /** Each researcher's papers in your libraries, each once (lib/people-list.ts
+     *  WvPpLibStat), from the index -- per researcher remembered until their name or the index
      *  changes. Null before the first read (which this starts). */
     _wvPeopleLibStats(): Map<string, WvPpLibStat> | null {
         const P: any = this;
         const cur = P._wvPpLibIx;
-        if ((!cur || (P._wvPpLibStale && !P._wvPpLibT)) && !P._wvPpLibBuilding && !P._wvDestroyed) this._wvPeopleLibIndexBuild().catch(() => {});
+        if ((!cur || (P._wvPpLibStale && !P._wvPpLibT && wvMainWins().some((w: any) => this._wvPeopleShown(w)))) && !P._wvPpLibBuilding && !P._wvDestroyed) this._wvPeopleLibIndexBuild().catch(() => {});
         if (!cur) return null;
         if (!P._wvPpLibMemo) P._wvPpLibMemo = new Map();
         const memo: Map<string, { sig: string; stat: WvPpLibStat }> = P._wvPpLibMemo;
-        const out = new Map<string, WvPpLibStat>();
+        const out = new Map<string, WvPpLibStat>(), missing = new Set<number>();
         for (const r of this._wvPeopleAllSync()) {
-            // The name, its other forms and the ones rejected decide the matches (people4).
-            const sig = cur.ver + "|" + r.last + "|" + r.first + "|" + wvPpNameForms(r).join("\u0001") + "|" + wvPpRejectedForms(r).join("\u0001");
+            const sig = wvPpLibSig(r, cur.ver);
             let m = memo.get(r.id);
-            if (!m || m.sig !== sig) { const s = wvPpLibStatOf(r, cur.ix); m = { sig, stat: { n: s.n, thesis: s.thesis, mine: s.mine, groups: s.groups } }; memo.set(r.id, m); }
+            if (!m || m.sig !== sig) { m = { sig, stat: wvPpLibCountOf(r, cur, missing) }; if (!m.stat.counting) memo.set(r.id, m); }
             out.set(r.id, m.stat);
         }
+        this._wvPpLibCountMore(cur, missing);
         return out;
     }
 
@@ -1374,12 +2625,18 @@ class _PeopleMixin {
     /** Items of every library but feeds with an author whose name fits
      *  (offline; a name match, labelled so), any role. From the library
      *  index (read first when there is none yet); the database itself only
-     *  when the index cannot be read. */
-    async _wvPeopleItemsByName(last: string, first: string, rec?: WvPpRecord): Promise<number[]> {
+     *  when the index cannot be read. The index kept may be older than the last
+     *  changes: it is read again by itself, a moment later, only while a
+     *  Researchers tab is open. The page's draws take it as it is, being drawn
+     *  again then; `now`: a click that is answered once has it read again first
+     *  (feedswhy140, 2026-12-22: the papers of a feed item's author, empty). */
+    async _wvPeopleItemsByName(last: string, first: string, rec?: WvPpRecord, now = false): Promise<number[]> {
         const P: any = this;
         // The researcher's record: its other forms count too, its rejected ones never (people4).
         const who = rec || { last, first };
-        const ix: WvPpLibIndex | null = P._wvPpLibIx ? P._wvPpLibIx.ix : await this._wvPeopleLibIndexBuild();
+        // A read under way may have begun before the last change: waited for, then judged.
+        if (now && P._wvPpLibBuilding) await P._wvPpLibBuilding;
+        const ix: WvPpLibIndex | null = P._wvPpLibIx && !(now && P._wvPpLibStale) ? P._wvPpLibIx.ix : await this._wvPeopleLibIndexBuild();
         if (ix) return wvPpLibStatOf(who, ix, true).items || [];
         const rows = await Zotero.DB.queryAsync("SELECT creatorID, firstName, lastName FROM creators /* wv-people-lib */");
         const names = [{ last, first }, ...(rec ? wvPpNameForms(rec).map(wvPpSplitName) : [])];
@@ -1388,7 +2645,7 @@ class _PeopleMixin {
         for (const r of rows || []) {
             try {
                 const cl = String(r.lastName || ""), cf = String(r.firstName || "");
-                if (refused.has(wvPpFold(cl) + "|" + wvPpFold(cf))) continue;
+                if (refused.has(wvPpNameKey(cl, cf))) continue;
                 if (names.some((n) => wvPpNameMatch(cl, cf, n.last, n.first))) cids.push(Number(r.creatorID));
             }
             catch (e) {}
@@ -1413,14 +2670,47 @@ class _PeopleMixin {
         const P: any = this;
         const ix = typeof P._wvRefsIndexEnsure === "function" ? await P._wvRefsIndexEnsure() : null;
         if (!ix) return out;
+        let t0 = Date.now();
         for (const w of works) {
-            const text = [w.authors.join(", "), w.year ? "(" + w.year + ")" : "", w.title, w.venue, w.doi ? "https://doi.org/" + w.doi : ""].filter(Boolean).join(". ");
+            // A researcher of a thousand works, matched again after a library change: a pause every 20 ms of it, so
+            // nothing else waits.
+            if (Date.now() - t0 > 20) { await wvSleep(0); t0 = Date.now(); }
+            const text = wvPpRefText(w);
             try {
                 const hit = P._wvRefsMatchText(ix, text, { ids: [], dois: [], cts: [] }, null);
-                if (hit && hit.ids && hit.ids.length) out.set(w.id, hit.ids.slice());
+                // Doubtful, as in References: several of your papers could be this one.
+                if (hit && hit.ids && hit.ids.length && hit.amb) wvPpMatchAmb.set(w.id, hit.amb.slice());
+                else wvPpMatchAmb.delete(w.id);
+                if (hit && hit.ids && hit.ids.length) {
+                    out.set(w.id, hit.ids.slice());
+                    // The item pane's "Matched by" line (people-ipane.ts).
+                    if (hit.how) wvPpMatchHow.set(w.id, String(hit.how));
+                }
             } catch (e) {}
         }
         return out;
+    }
+
+    /** _wvPeopleWorksInLib for researcher `recId`'s works, kept in the view (`memo`): the one answer the Publications,
+     *  Latest publications and the Data Sources page share. Kept for these works (how many, the day they were read) AND
+     *  for the libraries as they are (the References index's state): a paper saved in any way while the page is open is
+     *  matched at the next drawing. Until citehead140 the libraries were not in the key, and a paper saved by another way
+     *  than Weavero's Add showed twice, once "not in your libraries" and once "Not in OpenAlex". */
+    async _wvPeopleWorksMatched(memo: Map<string, { key: string; inLib: Map<string, number[]> | null }> | null | undefined, recId: string, works: WvPpWork[], date: string): Promise<Map<string, number[]>> {
+        const P = this as unknown as { _wvRefsFlush?(): Promise<number>; _wvRefsIndexEnsure?(): Promise<{ seq: number; items: { size: number } } | null> };
+        // Saved a moment ago: read now, not at the index's own next turn.
+        try { if (typeof P._wvRefsFlush === "function") await P._wvRefsFlush(); } catch (e) {}
+        const ix = typeof P._wvRefsIndexEnsure === "function" ? await P._wvRefsIndexEnsure() : null;
+        const base = date + ":" + refsIxKey(ix), key = works.length + ":" + base;
+        const had: { key: string; inLib: Map<string, number[]> | null; base?: string; done?: Set<string> } | undefined = memo ? memo.get(recId) : undefined;
+        if (had && had.key === key && had.inLib) return had.inLib;
+        // The list grew by a page (people-rest.ts): its new works alone.
+        const done = had && had.inLib && had.base === base ? had.done : undefined;
+        const got = await this._wvPeopleWorksInLib(done ? works.filter((w) => !done.has(w.id)) : works);
+        const inLib = done && had && had.inLib ? new Map([...had.inLib, ...got]) : got;
+        const now = { key, inLib, base, done: new Set(works.map((w) => w.id)) };
+        if (memo) memo.set(recId, now);
+        return inLib;
     }
 
     // ---- the author rows' right-click entries ---------------------------------
@@ -1455,6 +2745,7 @@ class _PeopleMixin {
             // First/Last, Fix Case, Move Up / Down).
             { menuType: "menuitem", l10nID: "weavero-people-menu-show", onShowing: showing("show"), onCommand: command("show") },
             { menuType: "menuitem", l10nID: "weavero-people-menu-add", onShowing: showing("add"), onCommand: command("add") },
+            ...this._wvPeopleFollowMenus(),
         ];
         try {
             const id = wvMMRegister(MM, { menuID: MM_ROW_ID, pluginID: "weavero@mjthoraval", target: "itemPane/info/row", menus });
@@ -1489,12 +2780,161 @@ class _PeopleMixin {
     _wvPeopleUnregisterMenu() {
         try {
             const MM: any = (Zotero as any).MenuManager;
-            if (this._wvPeopleMenuID && MM && typeof MM.unregisterMenu === "function") MM.unregisterMenu(this._wvPeopleMenuID);
-            if (this._wvPeopleTabMenuID && MM && typeof MM.unregisterMenu === "function") MM.unregisterMenu(this._wvPeopleTabMenuID);
+            if (this._wvPeopleMenuID && MM && typeof MM.unregisterMenu === "function") wvMMUnregister(MM, this._wvPeopleMenuID);
+            if (this._wvPeopleTabMenuID && MM && typeof MM.unregisterMenu === "function") wvMMUnregister(MM, this._wvPeopleTabMenuID);
         } catch (e) {}
         this._wvPeopleMenuID = null;
         this._wvPeopleTabMenuID = null;
         (this as any)._wvPeopleMenus = null;
+    }
+
+    /** Follow on an author's right-click (DEC-48, page states FA1 / FA2; MJT's Q7): ONE entry,
+     *  Follow / Unfollow, in the Researchers row menu's words, when the name is one record or
+     *  none (none: Follow makes a record, To check, and follows it; no tab opened). Several
+     *  records: Follow ▸ instead, one checkbox entry per record with what tells it apart (its
+     *  institution, else To check), then New Researcher…, as Zotero's Add to Collection ▸. The
+     *  decision is lib/feeds-follow.ts wvFdAuthorFollow: a name matched by initials only is never
+     *  followed on a guess. MenuManager submenus are static, so Follow ▸ holds FOLLOW_SLOTS
+     *  entries, each shown for the record at its place. */
+    _wvPeopleFollowMenus(): Array<Record<string, unknown>> {
+        const FOLLOW_SLOTS = 6;
+        const vis = (ctx: PpMenuCtx, on: boolean) => { try { if (ctx.setVisible) ctx.setVisible(on); } catch (e) {} };
+        /** What the menu decides for the author it was opened on, or null when it shows nothing. */
+        const decide = (ctx: PpMenuCtx): { c: { item: Zotero.Item; last: string; first: string }; d: WvFdAuthorFollow } | null => {
+            const lp = live();
+            if (!lp || !lp._wvPeopleOn() || !/^creator-\d+-/.test(String((ctx && ctx.fieldName) || ""))) return null;
+            const c = lp._wvPeopleMenuCreator(ctx);
+            if (!c || !c.last) return null;
+            // The records are read at the first open; until then, nothing (a Follow there would double a record).
+            if (!lp._wvPeopleDB) { lp._wvPeopleLoad().catch(() => {}); return null; }
+            return { c, d: wvFdAuthorFollow(lp._wvPeopleFindByName(c.last, c.first)) };
+        };
+        const winOfCtx = (ctx: PpMenuCtx) => {
+            let win: Window | null = null;
+            try { win = (ctx.menuElem && ctx.menuElem.ownerDocument.defaultView) || null; } catch (e) {}
+            return win && (win as unknown as { Zotero_Tabs?: unknown }).Zotero_Tabs ? win : Zotero.getMainWindow();
+        };
+        const follow = {
+            menuType: "menuitem",
+            l10nID: "weavero-people-row-menu",
+            onShowing: (_ev: unknown, ctx: PpMenuCtx) => {
+                try {
+                    const r = decide(ctx);
+                    const el = ctx && ctx.menuElem;
+                    if (!r || !el || r.d.kind === "pick") { vis(ctx, false); return; }
+                    vis(ctx, true);
+                    el.id = "wv-pp-mi-follow";
+                    wvL10n(el, "weavero-people-row-menu", { act: r.d.kind === "toggle" && r.d.followed ? "unfollow" : "follow" });
+                }
+                catch (e) { vis(ctx, false); }
+            },
+            onCommand: (_ev: unknown, ctx: PpMenuCtx) => {
+                const lp = live();
+                return lp ? lp._wvPeopleFollowFromMenu(ctx, null).catch((e: unknown) => Zotero.debug("[Weavero] people follow err: " + wvPrErrText(e))) : undefined;
+            },
+        };
+        const slot = (i: number) => ({
+            menuType: "menuitem",
+            l10nID: "weavero-people-menu-follow-pick",
+            onShowing: (_ev: unknown, ctx: PpMenuCtx) => {
+                try {
+                    const r = decide(ctx);
+                    const lp = live();
+                    const el = ctx && ctx.menuElem;
+                    const id = r && r.d.kind === "pick" ? r.d.ids[i] : null;
+                    const rec = id && lp ? lp._wvPeopleGetRec(id) : null;
+                    if (!rec || !el) { vis(ctx, false); return; }
+                    vis(ctx, true);
+                    el.id = "wv-pp-mi-follow-pick-" + i;
+                    el.setAttribute("type", "checkbox");
+                    wvSetBoolAttr(el, "checked", rec.followed === true);
+                    const inst = wvPpShown(rec, "institution")[0];
+                    const detail = inst && inst.value ? String(inst.value) : rec.check ? wvStr("weavero-people-chip-check", null, null) : "none";
+                    wvL10n(el, "weavero-people-menu-follow-pick", { name: [rec.last, rec.first].filter(Boolean).join(", "), detail });
+                }
+                catch (e) { vis(ctx, false); }
+            },
+            onCommand: (_ev: unknown, ctx: PpMenuCtx) => {
+                const lp = live();
+                const r = decide(ctx);
+                const id = r && r.d.kind === "pick" ? r.d.ids[i] : null;
+                const rec = id && lp ? lp._wvPeopleGetRec(id) : null;
+                return lp && rec ? lp._wvPeopleSetFlag(rec.id, "followed", !rec.followed).catch((e: unknown) => Zotero.debug("[Weavero] people follow err: " + wvPrErrText(e))) : undefined;
+            },
+        });
+        const slots: Array<Record<string, unknown>> = [];
+        for (let i = 0; i < FOLLOW_SLOTS; i++) slots.push(slot(i));
+        // More records than slots (a common family name matched by initials): the rest are not
+        // dropped unseen -- "Show N More" opens Researchers searched on that name, where the
+        // right one can be followed before New Researcher… makes a double.
+        const more = {
+            menuType: "menuitem",
+            l10nID: "weavero-menu-refs-more",
+            onShowing: (_ev: unknown, ctx: PpMenuCtx) => {
+                try {
+                    const r = decide(ctx);
+                    const el = ctx && ctx.menuElem;
+                    const n = r && r.d.kind === "pick" ? r.d.ids.length - FOLLOW_SLOTS : 0;
+                    if (!el || n <= 0) { vis(ctx, false); return; }
+                    vis(ctx, true);
+                    el.id = "wv-pp-mi-follow-more";
+                    wvL10n(el, "weavero-menu-refs-more", { count: n });
+                }
+                catch (e) { vis(ctx, false); }
+            },
+            onCommand: (_ev: unknown, ctx: PpMenuCtx) => {
+                const lp = live();
+                const c = lp ? lp._wvPeopleMenuCreator(ctx) : null;
+                if (lp && c && c.last) lp._wvPeopleTabSearch(winOfCtx(ctx), c.last);
+            },
+        };
+        slots.push(more);
+        const pick = {
+            menuType: "submenu",
+            l10nID: "weavero-people-row-menu",
+            onShowing: (_ev: unknown, ctx: PpMenuCtx) => {
+                try {
+                    const r = decide(ctx);
+                    const el = ctx && ctx.menuElem;
+                    if (!r || !el || r.d.kind !== "pick") { vis(ctx, false); return; }
+                    vis(ctx, true);
+                    el.id = "wv-pp-mi-follow-pick";
+                    wvL10n(el, "weavero-people-row-menu", { act: "follow" });
+                }
+                catch (e) { vis(ctx, false); }
+            },
+            menus: [
+                ...slots,
+                { menuType: "separator" },
+                {
+                    menuType: "menuitem",
+                    l10nID: "weavero-people-menu-follow-new",
+                    onShowing: (_ev: unknown, ctx: PpMenuCtx) => { try { if (ctx.menuElem) ctx.menuElem.id = "wv-pp-mi-follow-new"; wvL10n(ctx.menuElem, "weavero-people-menu-follow-new"); } catch (e) {} },
+                    onCommand: (_ev: unknown, ctx: PpMenuCtx) => {
+                        const lp = live();
+                        return lp ? lp._wvPeopleFollowFromMenu(ctx, winOfCtx(ctx)).catch((e: unknown) => Zotero.debug("[Weavero] people follow err: " + wvPrErrText(e))) : undefined;
+                    },
+                },
+            ],
+        };
+        return [follow, pick];
+    }
+
+    /** Follow / Unfollow from an author's right-click, decided again once the records are read.
+     *  `editIn` set (New Researcher…): always a new record, followed, opened in Researchers to
+     *  edit in that window. Otherwise one record of that name: its ★ toggled; none: a record
+     *  made, To check and followed, no tab; several: nothing (Follow ▸ picks). */
+    async _wvPeopleFollowFromMenu(ctx: PpMenuCtx, editIn: Window | null): Promise<void> {
+        const c = this._wvPeopleMenuCreator(ctx);
+        if (!c || !c.last) return;
+        await this._wvPeopleLoad();
+        if (!editIn) {
+            const d = wvFdAuthorFollow(this._wvPeopleFindByName(c.last, c.first));
+            if (d.kind === "toggle") { await this._wvPeopleSetFlag(d.id, "followed", !d.followed); return; }
+            if (d.kind === "pick") return;
+        }
+        const rec = await this._wvPeopleCreate(c.last, c.first, { from: ppFromItem(c.item), followed: true });
+        if (editIn) this._wvPeopleTabOpen(editIn, { personID: rec.id, edit: true });
     }
 
     /** The author a right-click menu was opened on (itemBox.js fills
@@ -1531,15 +2971,7 @@ class _PeopleMixin {
         await this._wvPeopleLoad();
         const have = this._wvPeopleFindByName(last, first).find((m) => m.match === "exact");
         if (have) { this._wvPeopleTabOpen(win, { personID: have.rec.id }); return have.rec; }
-        let from: WvPpRecord["from"] | undefined;
-        try {
-            let title = "";
-            try { title = String(item.getDisplayTitle() || ""); } catch (e) {}
-            from = { lib: item.libraryID, key: item.key, title };
-            const d = doiOf(item);
-            if (d) from.doi = d;
-        } catch (e) {}
-        const rec = await this._wvPeopleCreate(last, first, { from });
+        const rec = await this._wvPeopleCreate(last, first, { from: ppFromItem(item) });
         this._wvPeopleTabOpen(win, { personID: rec.id });
         this._wvPeopleRefreshFromTab(win, rec.id);
         return rec;
@@ -1551,7 +2983,13 @@ class _PeopleMixin {
         try { return (win.Zotero_Tabs._tabs || []).find((t: any) => t && baseType(t) === WV_PP_TAB_TYPE) || null; } catch (e) { return null; }
     }
 
-    _wvPeopleViewOf(win: any): WvPpView | null { return views.get(win) || null; }
+    /** `win`'s People view; a Publications window's is its main window's (people-popwin.ts: one state, both ways). */
+    _wvPeopleViewOf(win: any): WvPpView | null {
+        const v = views.get(win);
+        if (v) return v;
+        const m = wvPpPopMainOf(win);
+        return (m && views.get(m)) || null;
+    }
 
     /** The window's People tab -- made the first time, at `index` -- selected
      *  unless `select` is false, on person `personID` when given. */
@@ -1569,7 +3007,9 @@ class _PeopleMixin {
                 const index = typeof o.index === "number" && o.index >= 0 ? Math.min(o.index, Z._tabs.length) : undefined;
                 // `data.icon`: what the tab bar draws (tabs.js _update keeps it;
                 // tabBar.jsx CSSItemTypeIcon) -- the person, from the sheet.
-                const r = Z.add({ type: WV_PP_TAB_TYPE, title: wvStr("weavero-people-tab-title", null, null), data: { icon: WV_PP_TAB_TYPE }, index, select: false });
+                const r = Z.add({ type: WV_PP_TAB_TYPE, title: wvStr("weavero-people-tab-title", null, null), data: { icon: WV_PP_TAB_TYPE }, index, select: false,
+                    // Zotero takes the tab's content out right after (tabs.js close): the note editor saves first.
+                    onClose: () => { const lp: any = live(); if (lp) { lp._wvPpNoteDrop(win); lp._wvPpNoteFlush(); } } });
                 t = tabIn(win, r && r.id);
                 if (!t) return null;
                 const box = r.container || doc.getElementById(r.id);
@@ -1581,16 +3021,47 @@ class _PeopleMixin {
             this._wvPeopleWireSelect(win);
             const v = views.get(win) as WvPpView;
             if (v) v.tabID = t.id;
-            if (o.personID && v) { v.sel = o.personID; v.editing = null; }
+            // Their page, not the Data Sources left open for them before (as from the list: people-table.ts).
+            if (o.personID && v) { v.sel = o.personID; v.editing = null; v.src = null; }
             // `edit`: the page in its edit mode (the specs, the table's pencil).
             if (o.personID && v && o.edit) { v.pageEdit = true; v.pageEditFor = o.personID; }
             this._wvPeopleTabRender(win);
-            this._wvPeopleLoad().then(() => { const lp: any = live(); if (lp) lp._wvPeopleTabRender(win); }).catch(() => {});
+            this._wvPeopleLoad().then(() => { const lp: any = live(); if (lp) { lp._wvPeopleTabRender(win); return lp._wvPeoplePlacesSweep(); } }).catch(() => {});
             if (o.select !== false && Z.selectedID !== t.id) Z.select(t.id);
             else if (o.select !== false) this._wvPeoplePaneOff(win);
             this._wvPeopleTabsPersistSoon();
             return t;
         } catch (e) { Zotero.debug("[Weavero] people tab open err: " + e); return null; }
+    }
+
+    /** Researchers in `win`, its list searched on `q` with every researcher in it (not only
+     *  To check or Followed), no page open: Follow ▸'s "Show N More" (DEC-48). The view's own
+     *  value filters stay as the user set them; the saved To check / Followed choice is not
+     *  changed. */
+    _wvPeopleTabSearch(win: Window, q: string): void {
+        try {
+            if (!this._wvPeopleTabOpen(win, {})) return;
+            const v = views.get(win);
+            if (!v) return;
+            v.q = q;
+            v.filter = "all";
+            v.fix = null;
+            v.sel = null;
+            v.view = "table";
+            this._wvPeopleTabRender(win);
+        } catch (e) { Zotero.debug("[Weavero] people tab search err: " + wvPrErrText(e)); }
+    }
+
+    /** Ctrl+Shift+T on a closed People tab (Zotero's undoClose hook for "wvpeople",
+     *  lib/tab-session.ts): the window's People tab again at `index`, not selected --
+     *  Zotero selects the last tab it reopened. False when the feature is off or the
+     *  window already has its People tab (one per window): nothing was opened. */
+    async _wvPeopleTabReopen(win: Window, index: number): Promise<boolean> {
+        try {
+            if (!this._wvPeopleOn() || this._wvPeopleTabOf(win)) return false;
+            return !!this._wvPeopleTabOpen(win, { index, select: false });
+        }
+        catch (e) { return false; }
     }
 
     _wvPeopleTabClose(win: any) {
@@ -1691,7 +3162,7 @@ class _PeopleMixin {
         const locale = String(Zotero.locale || "en-US");
         return {
             fact: (fact) => factLabel(fact),
-            source: (s) => srcName(s),
+            source: (s) => wvPpSrcMark(s, srcName(s)),
             value: (fact, value) => (WV_PP_COUNTRY_FACTS.includes(fact) ? wvPpCountryName(value, locale) || value : value),
             one: (value, sources, isNew) => wvStr("weavero-people-disagree-value", { new: isNew ? "yes" : "no", value, sources }, null),
             line: (fact, values) => wvStr("weavero-people-disagree-fact", { fact, values }, null),
@@ -1710,7 +3181,8 @@ class _PeopleMixin {
      *  record changes (_wvPeopleInfos hands out a new map then). */
     _wvPeopleDisagreeTexts(): Map<string, string> {
         const infos: Map<string, WvPpInfo> = this._wvPeopleInfos();
-        const locale = String(Zotero.locale || "");
+        // The words carry the marks of the services turned off (netset141).
+        const locale = [String(Zotero.locale || ""), ...wvNetOffIds()].join(" ");
         const memo: { infos: Map<string, WvPpInfo>; locale: string; texts: Map<string, string> } | null = this._wvPpDisMemo;
         if (memo && memo.infos === infos && memo.locale === locale) return memo.texts;
         const words = this._wvPeopleDisagreeWords();
@@ -1726,17 +3198,15 @@ class _PeopleMixin {
     }
 
     /** A row activated in "Sources disagree" or on its Disagreement cell
-     *  (people-table.ts _wvPeopleRowActivate): the researcher's page in its edit mode --
-     *  the mode that shows every value, its sources, the conflict mark and
-     *  Keep / Reject --, at the first fact marked. */
+     *  (people-table.ts _wvPeopleRowActivate): the researcher's page on its tab of
+     *  that name, at the first fact (people-values.ts), so why they are listed is
+     *  what one sees. */
     _wvPeopleDisagreeOpen(win: Window, id: string) {
-        this._wvPeopleTableOpen(win, id, true);
-        try {
-            const r: Element | null = this._wvPeopleRootOf(win);
-            const mark = r ? r.querySelector(".wv-pp-main .wv-pp-conflict") : null;
-            if (mark) mark.scrollIntoView({ block: "center" });
-        }
-        catch (e) {}
+        const rec = this._wvPeopleGetRec(id);
+        const first = rec ? wvPpConflicts(rec)[0] : undefined;
+        if (first) this._wvPeopleUtabOnce(win, id, "disagree");
+        this._wvPeopleTableOpen(win, id, false);
+        if (first) this._wvPpDecideGo(win, first.fact, false);
     }
 
     _wvPeopleSaveFilters(win: any, ff: WvPpFilters) {
@@ -1771,7 +3241,10 @@ class _PeopleMixin {
                     if (!lp || lp._wvDestroyed) return;
                     const t = lp._wvPeopleTabOf(win);
                     if (t && win.Zotero_Tabs.selectedID === t.id) lp._wvPeoplePaneOff(win);
-                    else lp._wvPeoplePaneMark(win, false);
+                    else {
+                        lp._wvPeoplePaneMark(win, false);
+                        lp._wvCitingChooseEnd(win, lp._wvPeopleViewOf(win));
+                    }
                 } catch (er) {}
             }, true, (this as any)._wvWireTag());
         } catch (e) { Zotero.debug("[Weavero] people select wire err: " + e); }
@@ -1841,6 +3314,7 @@ class _PeopleMixin {
                                 const t = lp._wvPeopleTabOf(w);
                                 if (t && w.Zotero_Tabs.selectedID === t.id) w.setTimeout(() => { const lp2: any = live(); if (lp2) lp2._wvPeoplePaneOff(w); }, 0);
                                 else lp._wvPeoplePaneMark(w, false);
+                                lp._wvPeopleShownAgain(w);
                             }
                         }
                         if (action === "close") {
@@ -1886,7 +3360,7 @@ class _PeopleMixin {
                 tabs.push({ w: fingerprintOf(w), i: Z._tabs.indexOf(t), sel: Z.selectedID === t.id, p: (v && v.sel) || null, pin: t.pinned ? true : undefined });
             }
             for (const r of this._wvPeopleTabsPending()) tabs.push(r);
-            const doc = { v: 1, tabs };
+            const doc = { v: 1, tabs, ...(this as unknown as PpNotewin)._wvPpNotewinRecord() };
             const json = JSON.stringify(doc);
             if (json === P._wvPpTabsLast) return;
             P._wvPpTabsLast = json;
@@ -1912,11 +3386,26 @@ class _PeopleMixin {
         const P: any = this;
         if (P._wvPpTabsPending) return;
         P._wvPpTabsPending = [];
-        const r = await wvStoreRead(this._wvPeopleTabsPath(), { retries: 0, onParseError: "keep" });
+        // Behind the startup gate only while it holds THIS file (store.ts `gate: "file"`):
+        // a staged restore holds it to the end; the update backup only until it has copied
+        // it (it copies this file first). At an install the whole gate waits for the copy of
+        // every store (1.6 s on an empty test profile, up to 20 s on real data), and the tab
+        // waited for it (MJT 2026-12-20, "The Researchers tab is taking some time to appear
+        // after a reload of the plugin"). The read also waits for the writes queued on this
+        // file: the record the previous instance's destroy() wrote is read whole.
+        const r = await wvStoreRead(this._wvPeopleTabsPath(), { retries: 0, onParseError: "keep", gate: "file" });
         if (P._wvDestroyed) return;
         const recs = r.status === "ok" && r.doc && Array.isArray(r.doc.tabs) ? r.doc.tabs.filter((x: any) => x && Array.isArray(x.w)) : [];
+        // The page's data read beside it: the tab comes back drawn, not filled a read later.
+        if (recs.length) this._wvPeopleLoad().catch(() => {});
         P._wvPpTabsPending = recs;
-        P._wvPpTabsRead = true;
+        // There but not readable (a lock): never written over this session
+        // (_wvPeopleTabsPersist), its tabs come back at the next start (review 2026-12-23).
+        P._wvPpTabsRead = r.status !== "io-error";
+        if (r.status === "ok" && r.doc && r.doc.notes) {
+            const back = () => { if (live() === P) (this as unknown as PpNotewin)._wvPpNotewinRestore(r.doc).catch((e: unknown) => Zotero.debug("[Weavero] people note windows err: " + (e instanceof Error ? e.message : ""))); };
+            Promise.resolve(Zotero.uiReadyPromise).then(back, back);
+        }
         // Counted from Zotero's UI being ready, the first try: a slow start does not use it up.
         P._wvPpTabsUntil = Infinity;
         if (recs.length) {
@@ -1943,7 +3432,31 @@ class _PeopleMixin {
      *  its saved number). Zotero 11 says so; on Zotero 9 and 10 Weavero itself puts tabs back
      *  by number, and a session switch fills the windows again: the guard is waited for. */
     _wvPeopleStartReady(): boolean {
-        return wvNativeWindows() && !!this._wvStartupGuard && !this._wvTabSessionSwitching && wvSessionRestoreDone(wvZoteroSession());
+        if (!this._wvStartupGuard || this._wvTabSessionSwitching) return false;
+        // A reload, an install, an enable (any reason but APP_STARTUP = 1): no saved window
+        // is being put back -- the windows stayed open -- so the guard holds nothing for this
+        // tab, on any Zotero (ptab140, MJT 2026-12-20: Zotero 10 waited 4-5 s for it). A
+        // restore running in the window still holds it (_wvPeopleTabsRestoreAll).
+        const why = this._wvStartupReason;
+        if (why !== undefined && why !== 1) return true;
+        return wvNativeWindows() && wvSessionRestoreDone(wvZoteroSession());
+    }
+
+    /** Window `win`'s session filter was just put on (window-wiring.ts "tabs-getstate"):
+     *  a recorded tab held for it comes back now, a task later -- out of the wiring entry,
+     *  so nothing the tab's opening wraps is counted as that entry's -- not at the next
+     *  250 ms try (ptab140). */
+    _wvPeopleTabsFilterOn(win: { closed?: boolean }) {
+        const P = this as unknown as WvPpTabsTimerHost;
+        if (!this._wvPeopleTabsPending().length) return;
+        wvClearTimeout(P._wvPpTabsRestoreT);
+        P._wvPpTabsRestoreAt = Date.now();
+        P._wvPpTabsRestoreT = wvTimeout(() => {
+            const lp = live() as unknown as WvPpTabsTimerHost | null;
+            if (!lp) return;
+            lp._wvPpTabsRestoreT = null;
+            if (!win.closed) lp._wvPeopleTabsRestoreAll();
+        }, 0);
     }
 
     /** Window `win`'s session filter is on (tabs.ts _wvPatchTabsGetState): no People tab
@@ -1969,10 +3482,15 @@ class _PeopleMixin {
         return P._wvPpTabsPending;
     }
 
+    /** The next try in `ms`, or at the time already set when that is sooner: a tab's "added" notice, which Zotero
+     *  can deliver late, put the return after the session filter off by a second (2026-12-22). */
     _wvPeopleTabsRestoreSoon(ms: number) {
         const P: any = this;
         if (!this._wvPeopleTabsPending().length) return;
+        const at = Date.now() + ms;
+        if (P._wvPpTabsRestoreT != null && P._wvPpTabsRestoreAt <= at) return;
         wvClearTimeout(P._wvPpTabsRestoreT);
+        P._wvPpTabsRestoreAt = at;
         P._wvPpTabsRestoreT = wvTimeout(() => { const lp: any = live(); if (lp) { lp._wvPpTabsRestoreT = null; lp._wvPeopleTabsRestoreAll(); } }, ms);
     }
 
@@ -1993,9 +3511,11 @@ class _PeopleMixin {
             let made = false;
             for (const rec of recs.slice()) {
                 let best: any = null, bestScore = 0;
+                const given = (w: any) => { const t = this._wvPeopleTabOf(w); return !!t && tabGiven.get(w) === t.id; };
                 for (const w of wins) {
                     const s = fpScore(rec.w, fps.get(w) || []);
-                    if (s > bestScore) { best = w; bestScore = s; }
+                    // Windows that hold the same, a tab in each: one given its own back leaves this one to the next.
+                    if (s > bestScore || (s === bestScore && best && given(best) && !this._wvPeopleTabOf(w))) { best = w; bestScore = s; }
                 }
                 if (!best || bestScore < FP_MIN) continue;
                 const done = () => { const i = recs.indexOf(rec); if (i >= 0) recs.splice(i, 1); };
@@ -2007,6 +3527,7 @@ class _PeopleMixin {
                 // tab that failed to open was lost).
                 if (!this._wvPeopleTabOpen(best, { index: Number(rec.i), select: !!rec.sel, personID: typeof rec.p === "string" ? rec.p : null })) continue;
                 done();
+                tabGiven.set(best, this._wvPeopleTabOf(best)?.id);
                 // Pinned again, at its place among the pins (MJT 2026-11-25: an
                 // install unpinned the Researchers tab he had just pinned).
                 if (rec.pin) {
@@ -2077,6 +3598,27 @@ class _PeopleMixin {
         catch (e) { Zotero.debug("[Weavero] people UI root err: " + (e instanceof Error ? e.message : "")); }
     }
 
+    /** A redraw takes every field out of the page, and Gecko then cancels the composition of an input method in it
+     *  (dom/events/IMEStateManager.cpp, OnRemoveContent): Chinese, Japanese or Korean words could not be typed in the
+     *  search, drawn again at each key (safe140, 2026-12-22). So no redraw while one composes; at its end the field is
+     *  told ("wv-composed": what it holds now), then the redraw asked for meanwhile, `draw`. The Publications window does the
+     *  same (people-popwin.ts). Guard: test/people-table.spec.js, test/people-popwin.spec.js. */
+    _wvPeopleImeWatch(win: Window, root: Element, v: { ime?: Element | null; imeDraw?: boolean }, draw: () => void) {
+        root.addEventListener("compositionstart", (e) => { v.ime = e.target as Element; });
+        root.addEventListener("compositionend", (e) => {
+            const f = e.target as Element;
+            v.ime = null;
+            // After the event: Gecko sends the field's last "input" next.
+            wvTimeout(() => {
+                if (v.ime) return;
+                const held = v.imeDraw;
+                v.imeDraw = false;
+                if (f.isConnected) f.dispatchEvent(new (win as unknown as { Event: typeof Event }).Event("wv-composed"));
+                if (held && !win.closed) draw();
+            }, 0);
+        });
+    }
+
     /** The whole tab: the left pane (people-table.ts), the table or a record in
      *  the centre. The scroll positions and the focus are kept across a redraw
      *  (the table itself is not drawn again: its box moves into the new centre). */
@@ -2087,53 +3629,111 @@ class _PeopleMixin {
         const doc = win.document;
         const box = doc.getElementById(t.id);
         if (!box) return;
+        // Someone is typing in the note at the right of the Publications: drawn once they leave it (people-wannots.ts).
+        if (v.sel && !v.src && (this as unknown as { _wvPaHold(w: Window, rec: string, draw: () => void): boolean })._wvPaHold(win, v.sel, () => { const lp = live(); if (lp) lp._wvPeopleTabRender(win); })) return;
+        // An input method is composing in a field of the tab: drawn when it has done.
+        if (v.ime && v.ime.isConnected) { v.imeDraw = true; return; }
+        v.ime = null;
+        // One of the tab's handles is being dragged: drawn at its release (lib/split-handle.ts).
+        if (wvSplitHold(box, "tab", () => { const lp = live(); if (lp && !win.closed) lp._wvPeopleTabRender(win); })) return;
         box.setAttribute("data-wv-people", "true");
         this._wvPeopleUIRoot(win, box);
-        // The publications' funnel popup belongs to the list the redraw replaces.
-        this._wvPeopleWorksFunnelClose(win);
+        // The publications' funnel popup stays for the same researcher and follows the new list (below); another's page
+        // closes it. A filter's tooltip goes.
+        const pop = doc.getElementById(WORKS_FUNNEL_ID) as WvPpWfPopup | null;
+        if (pop && pop._wvRec !== v.sel) this._wvPeopleWorksFunnelClose(win);
+        try { wvRichTipHide(win); } catch (e) {}
         const rootID = "wv-pp-root-" + t.id;
         let root = doc.getElementById(rootID);
         const keep: any = {};
         if (root) {
-            for (const k of ["wv-pp-nav", "wv-pp-main", "wv-pp-pane"]) { const el = root.querySelector("." + k); if (el) keep[k] = el.scrollTop; }
+            for (const k of ["wv-pp-nav", "wv-pp-main", "wv-pp-pane", "wv-pp-ptop", "wv-pp-dsbody"]) { const el = root.querySelector("." + k); if (el) keep[k] = el.scrollTop; }
             const ae = doc.activeElement;
-            if (ae && root.contains(ae) && ae.getAttribute("data-wv-pp-focus")) keep.focus = { key: ae.getAttribute("data-wv-pp-focus"), s: ae.selectionStart, e: ae.selectionEnd };
+            // Zotero's editable-text (the pane's note) holds its field inside: the key is on the element around.
+            const at = ae && root.contains(ae) ? ae.closest("editable-text[data-wv-pp-focus]") || ae : null;
+            if (at && at.getAttribute("data-wv-pp-focus")) {
+                // A filter's × goes with its filter: the focus then goes to the one in its place, else to the funnel. `ring`: a
+                // click with the mouse shows no focus ring, before the redraw or after it.
+                const bar = at.closest(".wv-pp-factive, .wv-pp-srcf-chips");
+                keep.focus = { key: at.getAttribute("data-wv-pp-focus"), s: ae.selectionStart, e: ae.selectionEnd, ring: ae.matches(":focus-visible"),
+                    bar: bar ? (bar.classList.contains("wv-pp-factive") ? ".wv-pp-factive button" : ".wv-pp-srcf-chips .wv-chip-remove") : null,
+                    pill: bar ? Array.from(bar.querySelectorAll("button, .wv-chip-remove")).indexOf(at) : -1 };
+            }
             // The table had the keys (Space, Escape...): it gets them back.
             else if (ae && root.contains(ae) && ae.closest && ae.closest("#" + WV_PP_TABLE_ID)) keep.table = true;
+            this._wvPeopleWorksFocusKeep(win, root, v);
+            (this as unknown as { _wvCitingFocusKeep(w: Window, root: Element, id: string | null): void })._wvCitingFocusKeep(win, root, v.sel);
             root.remove();
+            // Taking the elements out can run what waits in the microtask queue, another draw of this tab with it (called from
+            // a timer or an observer): its root goes too, or two pages stay, one of them dead.
+            for (let r = doc.getElementById(rootID); r; r = doc.getElementById(rootID)) r.remove();
         }
         root = wvHtmlEl(doc, "div", "wv-pp-root", undefined, box);
         root.id = rootID;
         root.setAttribute("data-wv-tag", (this as any)._wvWireTag());
+        root.addEventListener("keydown", wvAltPress);
+        // An open funnel popup stays after it, as it was opened (moving the popup would take its focus and scroll).
+        if (pop && pop.parentNode === box) box.insertBefore(root, pop);
+        this._wvPeopleImeWatch(win, root, v, () => { const lp = live(); if (lp && views.get(win) === v) lp._wvPeopleTabRender(win); });
         const side = wvHtmlEl(doc, "div", "wv-pp-side", undefined, root);
         const main = wvHtmlEl(doc, "div", "wv-pp-main", undefined, root);
+        // The left pane's width and splitter (people-table.ts): one pane, one width, table and page alike.
+        this._wvPeopleSideSplitPlace(win, root, side, main);
+        // A read-only store says so at the top of every view (trees plan B0):
+        // until then it only logged, and edits looked saved and were lost at
+        // the next start. The page's own status line, its error colour.
+        const db = (this as unknown as { _wvPeopleDB?: { readOnly?: boolean; roWhy?: string } | null })._wvPeopleDB;
+        if (db && db.readOnly) {
+            const ro = wvHtmlEl(doc, "div", "wv-pp-status", wvStr(db.roWhy === "newer" ? "weavero-people-store-newer" : "weavero-people-store-unreadable", null, null), main);
+            ro.setAttribute("data-kind", "error");
+            ro.setAttribute("data-wv-pp-readonly", db.roWhy || "io-error");
+            ro.setAttribute("role", "status");
+        }
         this._wvPeopleRenderNav(win, side, v);
         this._wvPeopleRenderMain(win, main, v);
+        // No researcher open: the Publications' window says so (with one open, the page's line draws it again,
+        // people-popwin.ts _wvPpPopHold).
+        if (!v.sel || !this._wvPeopleGetRec(v.sel)) { try { (this as unknown as { _wvPpPopDraw(w: Window): void })._wvPpPopDraw(win); } catch (e) {} }
+        // Their page left: what was decided on it is no longer to undo there (people-values.ts).
+        if (!v.sel || v.pageEdit) this._wvPpDecideLeave(win);
         // The details pane beside the table (people-pane.ts); a page, the queue
         // and the duplicates take the whole width.
         if (!v.sel && (!v.view || v.view === "table")) this._wvPeopleRenderPaneBox(win, root, v);
         // The left pane's toggle, in that pane's toolbar or, collapsed, at the
         // start of the centre's first row (people-pane.ts).
         this._wvPeopleSideTogglePlace(win, root);
+        // The left pane's minimum, what its entries need (people-table.ts), measured once they are in place.
+        this._wvPeopleSideMinMeasure(win, root, side);
         // An open researchers' filter panel follows the new funnel (people-table.ts).
         this._wvPeopleRFilterSync(win);
-        for (const k of ["wv-pp-nav", "wv-pp-main", "wv-pp-pane"]) { const el = root.querySelector("." + k); if (el && keep[k]) el.scrollTop = keep[k]; }
+        for (const k of ["wv-pp-nav", "wv-pp-main", "wv-pp-pane", "wv-pp-ptop", "wv-pp-dsbody"]) { const el = root.querySelector("." + k); if (el && keep[k]) el.scrollTop = keep[k]; }
         if (keep.focus) {
             // The key may hold a name (a Suggested links card's): escaped. The
             // scroll positions were put back just above: the focus keeps them.
             let el: (HTMLElement & { setSelectionRange?: (s: number, e: number) => void }) | null = null;
             try { el = root.querySelector("[data-wv-pp-focus='" + win.CSS.escape(String(keep.focus.key)) + "']"); } catch (e) {}
-            if (el) { try { el.focus({ preventScroll: true }); if (keep.focus.s != null && typeof el.setSelectionRange === "function") el.setSelectionRange(keep.focus.s, keep.focus.e); } catch (e) {} }
+            if (el && el.localName === "editable-text") el = el.querySelector("textarea, input");
+            if (!el && keep.focus.bar) {
+                const left = root.querySelectorAll(keep.focus.bar);
+                el = left[Math.min(Math.max(keep.focus.pill, 0), left.length - 1)] || root.querySelector("[data-wv-pp-focus='" + (keep.focus.bar.includes("srcf") ? "srcfilter" : "tb-funnel") + "']");
+            }
+            if (el) { try { el.focus({ preventScroll: true, focusVisible: !!keep.focus.ring } as FocusOptions); if (keep.focus.s != null && typeof el.setSelectionRange === "function") el.setSelectionRange(keep.focus.s, keep.focus.e); } catch (e) {} }
         }
         else if (keep.table) {
             const el = root.querySelector("#" + WV_PP_TABLE_ID);
             if (el) { try { el.focus(); } catch (e) {} }
         }
+        // The note editor stands beside the root just drawn: over its place again, or out of sight (people-notes.ts).
+        this._wvPpNotePlace(win);
+        // A page without its Publications (edited, or in their own window) has no funnel for the popup to follow.
+        if (pop && !main.querySelector("[data-wv-pp-sec='works']")) this._wvPeopleWorksFunnelClose(win);
     }
 
     /** "+ Add a researcher": ask for the name; a researcher of exactly that name
      *  opens; else a new one (marked To check) opens and Refresh lists OpenAlex's
-     *  profiles of the name, for the user to pick (`name`: the specs give it). */
+     *  profiles of the name, for the user to pick (`name`: the specs give it).
+     *  A name pasted in two scripts, "Ada Quillfeather (奎艾达)", is two names: the
+     *  first written is the researcher's, the other a name form of theirs. */
     async _wvPeopleAddByName(win: any, name?: string): Promise<WvPpRecord | null> {
         let typed = name;
         if (typed == null) {
@@ -2146,12 +3746,14 @@ class _PeopleMixin {
             if (!ok) return null;
             typed = String(val.value || "");
         }
-        const { last, first } = wvPpSplitName(typed);
+        const names = wvNamesIn(typed);
+        const { last, first } = wvPpSplitName(names[0] || "");
         if (!last) return null;
         await this._wvPeopleLoad();
-        const same = this._wvPeopleFindByName(last, first).find((m) => m.match === "exact");
+        const same = names.map(wvPpSplitName).flatMap((n) => this._wvPeopleFindByName(n.last, n.first)).find((m) => m.match === "exact");
         if (same) { this._wvPeopleTabOpen(win, { personID: same.rec.id }); return same.rec; }
         const rec = await this._wvPeopleCreate(last, first);
+        for (const other of names.slice(1)) wvPpEdit(rec, WV_PP_NAME_FACT, other, wvPpToday());
         rec.check = true;
         await this._wvPeopleSave([rec]);
         this._wvPeopleTabOpen(win, { personID: rec.id });
@@ -2217,12 +3819,17 @@ class _PeopleMixin {
     _wvPeopleRenderMain(win: any, main: any, v: WvPpView) {
         const doc = win.document;
         queueUnwatch(v);
+        (this as unknown as { _wvCitingChooseKeep(w: Window, v: WvPpView): void })._wvCitingChooseKeep(win, v);
         // The Suggested links screen's scroll position is for the way back from
         // a page opened there (view "queue" with a page): anything else drawn
         // drops it (review 2026-12-02: left through the left pane, the screen
         // reopened much later at that old position).
         if (v.view !== "queue") v.queueAt = null;
         const rec = this._wvPeopleGetRec(v.sel);
+        // The Data Sources page is the researcher's it was opened on: any other view closes it.
+        if (v.src && (!rec || v.src.id !== rec.id)) v.src = null;
+        const SF = this as unknown as SfPage;
+        SF._wvPeopleSrcfKeep(win, rec ? rec.id : null);
         if (!rec && v.view !== "queue" && v.view !== "dupes") { this._wvPeopleRenderTable(win, main, v); return; }
         // The table's box is kept aside for the way back.
         this._wvPeopleTableDetach(win);
@@ -2231,23 +3838,169 @@ class _PeopleMixin {
             else this._wvPeopleRenderDupesView(win, main);
             return;
         }
-        main.setAttribute("data-wv-pp-record", rec.id);
         // The edit mode belongs to the record it was turned on for: another
         // record opens in the view mode (it remembers nothing).
         if (v.pageEdit && v.pageEditFor !== rec.id) v.pageEdit = false;
+        if (v.src) {
+            (this as unknown as { _wvPeopleRenderSources(w: Window, m: HTMLElement, r: WvPpRecord, s: WvDsView): void })._wvPeopleRenderSources(win, main, rec, v.src);
+            // A Publications window stays this researcher's (people-popwin.ts).
+            try { (this as unknown as { _wvPpPopDraw(w: Window): void })._wvPpPopDraw(win); } catch (e) {}
+            return;
+        }
+        main.setAttribute("data-wv-pp-record", rec.id);
+        // The Publications' filters that name this researcher's things (a year, a co-author, a collection, a journal:
+        // the overview's, people-wfilter.ts) belong to the page they were set on: another researcher's page opens
+        // with them cleared (review 2026-12-20 17:43: they emptied the next list). The ones that fit any researcher
+        // (In your library, Type, Decade), the search and the sort stay, as the Researchers' list keeps its search
+        // and tag filters across the pages it opens.
+        if (v.wkFor !== rec.id) {
+            if (v.wkFor && v.wk) {
+                for (const k of WORKS_FILTERS_BOUND) { if (v.wk.inc) delete v.wk.inc[k]; if (v.wk.exc) delete v.wk.exc[k]; }
+                v.wfAnchor = null;
+            }
+            v.wkFor = rec.id;
+        }
         main.setAttribute("data-wv-pp-mode", v.pageEdit ? "edit" : "view");
         const P: any = this;
+        const { head, sl } = this._wvPeopleRenderHead(win, main, rec, v);
+        // The page by its sources of data (people-srcfilter.ts): `shown` is the record as the wanted ones tell it, to draw
+        // only. `part` draws into a column, then the titles of what only the others fill, with one line each.
+        const sel = SF._wvPeopleSrcfOf(win, rec.id), shown = wvSfRec(rec, sel);
+        const part = (host: HTMLElement, f: (into: HTMLElement, r: WvPpRecord, s: WvSfSel | null) => void) => {
+            f(host, shown, sel);
+            if (sel) SF._wvPeopleSrcfMissing(win, host, sel, (into) => f(into, rec, null));
+        };
+        // Under the name: the position and the institution shown, each with its sources in its tooltip.
+        const hsub = wvPpSubLine(doc, shown, main);
+        // "Added from: <item>" is on the Data Sources page (ppage140, MJT 2026-12-20 21:50, on that line under the
+        // name: "This is not useful"): people-sources-page.ts.
+        if (!v.pageEdit) this._wvPeopleWhichOne(win, main, rec);
+        const cands: WvPpCandidate[] | null = P._wvPpCands && P._wvPpCands.get(rec.id);
+        if (cands) this._wvPeopleRenderCandidates(win, main, rec, cands);
+        // The Google Contacts design (MJT 2026-11-25): rounded cards in two
+        // columns -- Identifiers and Facts on the left; the academic family
+        // (Links), the Events, then Contact, the custom fields and the Tags on
+        // the right (MJT 2026-12-22, small140: they were under Facts, the right
+        // half empty beside them) -- one column when the side is narrow (a
+        // container query), in that order: the page's, so the keys' too. The tree, the
+        // publications and the notes take the whole width under them.
+        // The view mode in two tracks (DEC-45/46, MJT 2026-12-11, layout E-W: "The tab should always show more
+        // than the researcher pane"): the profile at the start, 340 px, with every section the side pane shows --
+        // Sources disagree too --; the main track with what your libraries hold (the pane's own block, one
+        // builder), the family tree, the Publications with the item pane, Citing my work, the notes. One track
+        // under 900 px of the tab (a container query). The edit mode keeps the page as it was.
+        let prof: HTMLElement = main, mtrack: HTMLElement = main;
+        if (!v.pageEdit) {
+            const tracks = wvHtmlEl(doc, "div", "wv-pp-tracks", undefined, main);
+            prof = wvHtmlEl(doc, "div", "wv-pp-track-profile", undefined, tracks);
+            prof.setAttribute("data-wv-pp-track", "profile");
+            // The subtitle heads the profile track, so the main track starts right under row 1, its first card level
+            // with the subtitle -- no empty band beside it (MJT 2026-12-22 07:57: "I would keep the top line for the
+            // options, but otherwise, there is probably some empty space that I could use better"). Row 1 (Back, the
+            // initials, the name, the options) stays one row. A "Which one?" line or the candidates to pick keep the
+            // whole width under the subtitle, as before.
+            if (hsub && !main.querySelector(":scope > :is(.wv-pp-which, .wv-pp-cands)")) {
+                prof.appendChild(hsub);
+                tracks.setAttribute("data-wv-pp-hsub", "true");
+            }
+            // The handle in the gap between the two (ppcols140, MJT 2026-12-20 15:26).
+            this._wvPeopleSplitPlace(win, tracks);
+            // Its toggle: on the affiliation's line; no affiliation: after the name, never a row of its own.
+            const tg = this._wvPeoplePaneToggleBtn(win, "profile");
+            if (hsub) { hsub.setAttribute("data-wv-pp-coltg", "true"); hsub.insertBefore(tg, hsub.firstChild); }
+            // Before what a look-up said: that line comes and goes, the toggle stays where it is.
+            else head.insertBefore(tg, sl);
+            this._wvPeopleSplitFoldDraw(main, this._wvPeopleSplitFolded(win));
+            mtrack = wvHtmlEl(doc, "div", "wv-pp-track-main", undefined, tracks);
+            mtrack.setAttribute("data-wv-pp-track", "main");
+        }
+        const cols = wvHtmlEl(doc, "div", "wv-pp-cols", undefined, prof);
+        const left = wvHtmlEl(doc, "div", "wv-pp-col", undefined, cols);
+        left.setAttribute("data-wv-pp-col", "left");
+        const right = wvHtmlEl(doc, "div", "wv-pp-col", undefined, cols);
+        right.setAttribute("data-wv-pp-col", "right");
+        // Identifiers, then the other forms of the name (people4: "Other names").
+        part(left, (h, r) => this._wvPeopleRenderFactSec(win, h, r, v, "weavero-people-sec-ids", [...WV_PP_ID_ROWS, WV_PP_NAME_FACT], "ids"));
+        if (v.pageEdit && !WV_PP_ID_ROWS.some((k) => wvPpShown(rec, k).length)) {
+            const ids = left.querySelector("[data-wv-pp-sec='ids']");
+            wvHtmlEl(doc, "div", "wv-pp-muted", wvStr("weavero-people-no-ids", null, null), ids || left);
+        }
+        if (v.pageEdit) this._wvPeopleRenderAddProfile(win, (left.querySelector("[data-wv-pp-sec='ids']") as HTMLElement | null) || left, rec);
+        // Who formed them and whom they formed: with who they are (MJT 2026-12-22 12:46, "The right side seems to fit well
+        // for all the information that will filter the Publications pane. So the Mentors and Trainees would probably fit
+        // better in the left pane?"): the Facts' last two lines (ltpane140), so one section with them for the sources.
+        part(left, (h, r, s) => {
+            this._wvPeopleRenderFactSec(win, h, r, v, "weavero-people-sec-facts", FACTS_SHOWN, "facts");
+            this._wvPeopleRenderFamily(win, h, r, s);
+        });
+        // The grants are a tab of the bottom pane (people-gtable.ts), which the edit mode does not have.
+        if (v.pageEdit) part(left, (h, r) => (this as any)._wvPeopleRenderGrants(win, h, r, v));
+        const reach = (host: HTMLElement) => {
+            part(host, (h, r) => (this as any)._wvPeopleRenderContact(win, h, r));
+            part(host, (h, r) => (this as any)._wvPeopleRenderCustom(win, h, r));
+            (this as any)._wvPeopleRenderTagsSec(win, host, rec, v);
+        };
+        // The view mode is one track (the profile): there they stay after Facts.
+        if (!v.pageEdit) reach(left);
+        part(right, (h, r, s) => this._wvPeopleRenderLinks(win, h, r, v, !s));
+        part(right, (h, r) => this._wvPeopleRenderEvents(win, h, r, v));
+        if (v.pageEdit) reach(right);
+        // What your libraries hold of them: the side pane's block (people-pane.ts), its chart's state apart from the pane's.
+        if (!v.pageEdit) {
+            const tc: { paneRO?: { disconnect(): void } | null; paneDraw?: (() => void) | null } = v.tabChart || (v.tabChart = {});
+            try { if (tc.paneRO) tc.paneRO.disconnect(); } catch (e) {}
+            tc.paneRO = null;
+            tc.paneDraw = null;
+            // The tab's longer lists (DEC-46 Q6): 12 co-authors, 8 venues, 8 collections (the pane: 6, 3, 3).
+            try { this._wvPeoplePaneWorksSec(win, this._wvPeopleUtabPlace(win, main, mtrack, rec), rec, tc, WV_PW_TAB_CAPS); } catch (e) { Zotero.debug("[Weavero] people tab libitems err: " + wvPrErrText(e)); }
+            // Drawn once the tab is filled and in place (its width is the track's); a timer, not a frame: a hidden
+            // window runs no frame (verify skill §4).
+            if (tc.paneDraw) wvTimeout(() => { try { if (tc.paneDraw && mtrack.isConnected) tc.paneDraw(); } catch (e) {} }, 0);
+        }
+        this._wvLtPageDrawn(win, rec.id);
+        // The Publications under both tracks, the page's whole width (MJT 2026-12-14 22:05, "Use the full width for
+        // the Publications section": in the main track the list began at its edge, the space under the profile's last
+        // card left empty); Citing my work and the notes after them, in their order.
+        // The edit mode: nothing of that pane, nor its handle (editpubs140, MJT 2026-12-22 15:17: "When I edit a
+        // researcher, it is probably not relevant to show the publications pane"). What it shows is kept for the way
+        // back -- the tab, the split, the filters, the list and its scroll, the matching --; a Publications window
+        // stays open and this researcher's.
+        if (!v.pageEdit) this._wvPeopleRenderWorks(win, main, rec, v);
+        else { try { (this as unknown as { _wvPpPopDraw(w: Window): void })._wvPpPopDraw(win); } catch (e) {} }
+        // The count chips with the overview, not once the list is read (people-scope.ts).
+        if (!v.pageEdit) (this as unknown as { _wvPeopleScopeSync(w: Window, first: boolean): void })._wvPeopleScopeSync(win, true);
+        // Citing my work (citing.ts): the You record's citing works, after its own.
+        if (rec.self && !v.pageEdit && wvSfPass(sel, ["openalex"])) { try { this._wvCitingRenderSec(win, main, rec); } catch (e) { Zotero.debug("[Weavero] citing sec err: " + wvPrErrText(e)); } }
+        // The notes: a tab of the main track, beside the libraries' block (people-notes.ts, notetop140), in the view mode.
+        // The view mode: the Publications pinned below the rest, a handle between (psplit140).
+        if (!v.pageEdit) {
+            this._wvPeoplePsplitPlace(win, main);
+            this._wvPeopleUtabDraw(win);
+        }
+    }
+
+    /** A researcher's top line, on their page and on everything opened under it (their Data Sources page): Back to the
+     *  list, the initials, the name, the actions, a lookup's result. One drawing, so nothing in it moves between the two
+     *  (srchead140, MJT 2026-12-22 16:35: "it is still below the researcher, so the top line should not be changed. The
+     *  top left arrow should be reserved for going back to the list of researchers"). */
+    _wvPeopleRenderHead(win: Window, main: HTMLElement, rec: WvPpRecord, v: WvPpView): { head: HTMLElement; acts: HTMLElement; sl: HTMLElement } {
+        const P = this as unknown as { _wvPeopleBusy?: Set<string> | null; _wvPpStatus?: Map<string, { kind: string; text: string; key?: boolean }> | null };
+        const doc = win.document;
         const busy = !!(P._wvPeopleBusy && P._wvPeopleBusy.has(rec.id));
         const head = wvHtmlEl(doc, "div", "wv-pp-head", undefined, main);
         // Back to the table (the Google Contacts design, MJT 2026-11-25).
         const back = wvHtmlEl(doc, "button", "wv-pp-back", "\u2190", head);
         back.setAttribute("type", "button");
         back.setAttribute("data-wv-pp-act", "back");
-        back.setAttribute("title", wvStr("weavero-people-back", null, null));
-        back.setAttribute("aria-label", wvStr("weavero-people-back", null, null));
+        const backTip = wvStr("weavero-people-back", { view: v.view || "table" }, null);
+        back.setAttribute("title", backTip);
+        back.setAttribute("aria-label", backTip);
         back.addEventListener("click", () => {
             const lp: any = live(); const vv = views.get(win);
             if (!lp || !vv) return;
+            // To the list they were opened from (the researchers, the Suggested links, the Duplicates: `view`), from
+            // their Data Sources page too: the arrow never means "leave this part of the page" (srchead140).
+            vv.src = null;
             vv.sel = null; vv.editing = null; vv.nameEdit = null; vv.evEdit = null;
             vv.pageEdit = false; vv.evForm = null; vv.linkDraft = null;
             lp._wvPeopleTabRender(win);
@@ -2264,9 +4017,10 @@ class _PeopleMixin {
             nm.setAttribute("role", "button");
             nm.setAttribute("tabindex", "0");
             nm.setAttribute("data-wv-pp-focus", "name-title");
-            nm.setAttribute("title", wvStr("weavero-people-name-edit-tip", null, null));
+            // A name the user typed says so (in the edit mode, the mark beside it).
+            nm.setAttribute("title", [rec.nameBy === "me" && !v.pageEdit ? wvPpFromTipMe() : "", wvStr("weavero-people-name-edit-tip", null, null)].filter(Boolean).join("\n"));
             nm.addEventListener("click", () => { const lp: any = live(); if (lp) lp._wvPeopleNameEditStart(win); });
-            nm.addEventListener("keydown", (e: any) => {
+            nm.addEventListener("keydown", (e: KeyboardEvent) => {
                 if (e.key !== "Enter" && e.key !== " " && e.key !== "F2") return;
                 e.preventDefault(); e.stopPropagation();
                 const lp: any = live(); if (lp) lp._wvPeopleNameEditStart(win);
@@ -2297,61 +4051,597 @@ class _PeopleMixin {
             if (this._wvPeoplePageStaged(win, true)) textBtn("page-cancel", "weavero-common-cancel", () => { const lp: any = live(); if (lp) lp._wvPeoplePageEdit(win, false, "cancel"); });
             textBtn("page-done", "weavero-people-page-done", () => { const lp: any = live(); if (lp) lp._wvPeoplePageEdit(win, false, "done").catch(() => {}); }).classList.add("wv-pp-done");
         } : null);
-        // Under the name: the position and the institution shown.
-        const sub = [wvPpShown(rec, "position")[0], wvPpShown(rec, "institution")[0]].filter(Boolean).map((s: any) => String(s.value || "")).filter(Boolean);
-        if (sub.length) wvHtmlEl(doc, "div", "wv-pp-hsub", sub.join(" · "), main);
-        if (rec.from) {
-            const f = wvHtmlEl(doc, "div", "wv-pp-sub", wvStr("weavero-people-added-from", { title: rec.from.title || rec.from.key }, null), main);
-            f.setAttribute("data-wv-pp-from", rec.from.key);
-        }
+        // The whole page's funnel and its chip (people-srcfilter.ts); the edit mode shows everything.
+        if (!v.pageEdit) (this as unknown as SfPage)._wvPeopleSrcfHead(win, head, acts, rec);
+        // A redraw (the star, a lookup) leaves the keyboard on the button used, and Escape with the page.
+        for (const b of Array.from(acts.querySelectorAll("[data-wv-pp-act]")) as Element[]) b.setAttribute("data-wv-pp-focus", "head-" + b.getAttribute("data-wv-pp-act"));
         const status = P._wvPpStatus && P._wvPpStatus.get(rec.id);
-        const sl = wvHtmlEl(doc, "div", "wv-pp-status", status ? status.text : "", main);
+        // In the header, beside its buttons, where the eye is (ppcols140, MJT 2026-12-20 15:42: it sat at the far
+        // left in small grey); kept until the next lookup.
+        const sl = wvHtmlEl(doc, "div", "wv-pp-status wv-pp-hstatus", status ? status.text : "", undefined);
+        head.insertBefore(sl, acts);
+        sl.setAttribute("role", "status");
         sl.hidden = !status;
+        if (status) sl.setAttribute("title", status.text);
         if (status) sl.setAttribute("data-kind", status.kind);
-        const cands: WvPpCandidate[] | null = P._wvPpCands && P._wvPpCands.get(rec.id);
-        if (cands) this._wvPeopleRenderCandidates(win, main, rec, cands);
-        // The Google Contacts design (MJT 2026-11-25): rounded cards in two
-        // columns -- Identifiers, Career, Contact and the custom fields on the
-        // left; the academic family (Links) and the Events on the right -- one
-        // column when the side is narrow (a container query). The tree, the
-        // publications and the notes take the whole width under them.
-        const cols = wvHtmlEl(doc, "div", "wv-pp-cols", undefined, main);
-        const left = wvHtmlEl(doc, "div", "wv-pp-col", undefined, cols);
-        left.setAttribute("data-wv-pp-col", "left");
-        const right = wvHtmlEl(doc, "div", "wv-pp-col", undefined, cols);
-        right.setAttribute("data-wv-pp-col", "right");
-        // Identifiers, then the other forms of the name (people4: "Other names").
-        this._wvPeopleRenderFactSec(win, left, rec, v, "weavero-people-sec-ids", [...WV_PP_ID_KEYS, WV_PP_NAME_FACT], "ids");
-        if (v.pageEdit && !WV_PP_ID_KEYS.some((k) => wvPpShown(rec, k).length)) {
-            const ids = left.querySelector("[data-wv-pp-sec='ids']");
-            wvHtmlEl(doc, "div", "wv-pp-muted", wvStr("weavero-people-no-ids", null, null), ids || left);
+        if (status && status.key) keysOf(this)._wvKeyLink(sl, "openalex", "status-key");
+        return { head, acts, sl };
+    }
+
+    /** The page's top / bottom split as kept (PREF_PSPLIT: per mille of the height that is the Publications'; the
+     *  default when unset or out of range). */
+    _wvPeoplePsplitGet(): number {
+        let v = WV_PP_PSPLIT_DEF;
+        try { const p = Number(Zotero.Prefs.get(PREF_PSPLIT)); if (Number.isFinite(p) && p >= 50 && p <= 950) v = Math.round(p); } catch (e) {}
+        return v;
+    }
+
+    /** `v` (per mille, the Publications' part) drawn on the page `main`: the two fractions, the handle's value. */
+    _wvPeoplePsplitShow(main: HTMLElement, v: number) {
+        main.style.setProperty("--wv-pp-psplit-a", (1000 - v) + "fr");
+        main.style.setProperty("--wv-pp-psplit-b", v + "fr");
+        main.setAttribute("data-wv-pp-psplit", String(v));
+        const h = main.querySelector(":scope > .wv-split");
+        if (h) h.setAttribute("aria-valuenow", String(Math.round(v / 10)));
+    }
+
+    /** The view mode's fixed split (psplit140, MJT 2026-12-20 21:47 "The filtering by clicking is nice, but too far from
+     *  the Publications. Maybe a fixed position for the Publications part?", 21:48 "Fixed split (Recommended)" and "The
+     *  split between the top and bottom part should be resizable"): what the page drew is put in two parts -- above
+     *  (`.wv-pp-ptop`, scrolling on its own) everything but the Publications, below the Publications section -- with
+     *  a row handle between them, the tracks' gesture (lib/split-handle.ts): a drag moves the split, each part kept
+     *  over its floor (WV_PP_PSPLIT_MIN_EM), the release keeps it for every page; a double-click, or a drag up under
+     *  half the top's floor, folds the part above down to the name and the affiliation ("max"), a drag down under half
+     *  the lower part's floor folds that one to its tabs ("fold"); a double-click then brings the height before back
+     *  (colfold140, as the columns' handle). A filter clicked above changes the list below, in view, nothing scrolled. */
+    _wvPeoplePsplitPlace(win: Window, main: HTMLElement) {
+        const doc = win.document;
+        // The Publications, or their place while they are in a window of their own (people-popwin.ts).
+        const works = main.querySelector<HTMLElement>(":scope > .wv-pp-sec:is([data-wv-pp-sec='works'], [data-wv-pp-sec='works-away'])");
+        // The page's header (Back, the name, the pane toggles) stays above both parts, as a tab's toolbar does.
+        const head = main.querySelector<HTMLElement>(":scope > .wv-pp-head");
+        if (!works) return;
+        works.classList.add("wv-pp-bpane");
+        const top: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-ptop", undefined);
+        top.setAttribute("data-wv-pp-part", "top");
+        for (const c of Array.from(main.childNodes)) if (c !== works && c !== head) top.appendChild(c);
+        main.insertBefore(top, works);
+        this._wvPeopleUtabFit(win, top);
+        works.setAttribute("data-wv-pp-part", "pubs");
+        const h = wvSplitHandle(doc, main, "psplit", wvStr("weavero-people-psplit-label", null, null), true);
+        main.insertBefore(h, works);
+        h.setAttribute("aria-valuemin", "0");
+        h.setAttribute("aria-valuemax", "100");
+        this._wvPeoplePsplitShow(main, this._wvPeoplePsplitGet());
+        // The Publications' floor measured once laid out: their head, toolbar and chips, then the table's column
+        // titles and 3 rows (MJT's brief: "header + 3 rows"); 16 em until then.
+        try { win.requestAnimationFrame(() => { const lp = live(); if (lp) lp._wvPeoplePsplitFloor(win, main); }); } catch (e) {}
+        // Its two tabs, Publications and Academic Family Tree (people-ptabs.ts, treetab140).
+        this._wvPeoplePtabPlace(win, main, works);
+        this._wvPeoplePsplitHead(win, main, works);
+        this._wvPeopleCardFoldPlace(win, main, top);
+        // The grid's track is the handle's 1-px line (lib/split-handle.ts).
+        const HANDLE = 1;
+        const em = (): number => { try { const f = parseFloat(win.getComputedStyle(main).fontSize); if (f > 0) return f; } catch (e) {} return 13; };
+        const avail = () => Math.max(1, top.getBoundingClientRect().height + works.getBoundingClientRect().height);
+        const pubsFloor = () => parseFloat(main.style.getPropertyValue("--wv-pp-psplit-min")) || WV_PP_PSPLIT_MIN_EM.pubs * em();
+        // The part the pointer is under the threshold of: what the release folds.
+        let side: WvPpPstate = "";
+        const driver: WvSplitDriver = {
+            at: (_x, y) => {
+                const r = works.getBoundingClientRect();
+                return Math.round(((r.bottom - y - HANDLE / 2) / avail()) * 1000);
+            },
+            clamp: (v) => {
+                const a = avail(), f = em();
+                const lo = Math.max(50, Math.ceil((pubsFloor() / a) * 1000));
+                const hi = Math.min(950, Math.floor(1000 - ((WV_PP_PSPLIT_MIN_EM.top * f) / a) * 1000));
+                if (lo > hi || lo <= WV_PP_PSPLIT_DEF && hi >= WV_PP_PSPLIT_DEF && (Math.abs(v - WV_PP_PSPLIT_DEF) / 1000) * a <= WV_PP_SPLIT_SNAP) return WV_PP_PSPLIT_DEF;
+                return Math.min(hi, Math.max(lo, v));
+            },
+            show: (v) => { const lp = live(); if (lp) lp._wvPeoplePsplitShow(main, v); },
+            keep: (v) => { try { if (v === WV_PP_PSPLIT_DEF) Zotero.Prefs.clear(PREF_PSPLIT); else Zotero.Prefs.set(PREF_PSPLIT, v); } catch (e) {} },
+            fold: {
+                on: () => main.hasAttribute("data-wv-pp-pstate"),
+                past: (v) => {
+                    side = (1 - v / 1000) * avail() < (WV_PP_PSPLIT_MIN_EM.top / 2) * em() ? "max" : (v / 1000) * avail() < pubsFloor() / 2 ? "fold" : "";
+                    return !!side;
+                },
+                set: (on) => {
+                    const to = on ? side || "max" : "";
+                    side = "";
+                    const lp = live();
+                    if (lp) lp._wvPeoplePsplitSet(win, to);
+                },
+            },
+        };
+        wvSplitWire(h, driver);
+        this._wvPeoplePsplitPill(win, main, h, driver);
+    }
+
+    /** The page's fold state in `win` ("" the split, "fold" the Publications folded to their head, "max" the cards
+     *  folded away): the window's own once set; a window that has none starts from the last one chosen
+     *  (PREF_PSPLIT_STATE, the weavero.people.psplit family; no visible setting). */
+    _wvPeoplePsplitState(win: Window): WvPpPstate {
+        const s = psplitStates.get(win);
+        if (s != null) return s;
+        let p = "";
+        try { p = String(Zotero.Prefs.get(PREF_PSPLIT_STATE) || ""); } catch (e) {}
+        return p === "fold" || p === "max" ? p : "";
+    }
+
+    /** `s` set for `win` and drawn on its page (when one is shown); the split kept as it is, for the way back. */
+    _wvPeoplePsplitSet(win: Window, s: WvPpPstate) {
+        psplitStates.set(win, s);
+        try { if (s) Zotero.Prefs.set(PREF_PSPLIT_STATE, s); else Zotero.Prefs.clear(PREF_PSPLIT_STATE); } catch (e) {}
+        const root: Element | null = this._wvPeopleRootOf(win);
+        const main = root ? root.querySelector<HTMLElement>(".wv-pp-main[data-wv-pp-psplit]") : null;
+        if (!main) return;
+        this._wvPeoplePsplitDraw(main, s);
+        // Unfolded, the Publications' floor is measured again (folded, there was no table to measure).
+        if (s !== "fold") { try { win.requestAnimationFrame(() => { const lp = live(); if (lp) lp._wvPeoplePsplitFloor(win, main); }); } catch (e) {} }
+    }
+
+    /** The state `s` on the page `main`: its attribute, the words of the line's handle, and of its
+     *  control's three buttons, which of them is on and their names (the lower part's is its tab's: _wvPeoplePtabDraw draws
+     *  them again). */
+    _wvPeoplePsplitDraw(main: HTMLElement, s: WvPpPstate) {
+        // Both tabs in their windows: a line is left, nothing to fold.
+        if (main.hasAttribute("data-wv-pp-psplit-bare")) s = "";
+        if (s) main.setAttribute("data-wv-pp-pstate", s);
+        else main.removeAttribute("data-wv-pp-pstate");
+        const sp = main.querySelector(":scope > .wv-split");
+        if (sp) wvSplitTip(sp, s ? "expand" : "collapse");
+        const ctl = main.querySelector<HTMLElement>(":scope > .wv-pp-pctl");
+        if (!ctl) return;
+        const win = main.ownerDocument.defaultView;
+        const tab = win ? wvStr(WV_PP_PTAB_NAMES[this._wvPeoplePtabOf(win)], null, null) : "";
+        for (const b of Array.from(ctl.querySelectorAll<HTMLElement>("[data-wv-pp-pview]"))) {
+            const of = b.getAttribute("data-wv-pp-pview") || "", on = of === (s || "both");
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+            const t = wvStr("weavero-people-psplit-view", { show: of, tab }, null);
+            b.setAttribute("aria-label", t);
+            b.setAttribute("title", of === "both" ? wvStr("weavero-people-psplit-pill", { view: t }, null) : t);
+            // Nothing left to do: faint, and still reached by the keyboard, which would lose its place.
+            if (of !== "both") b.setAttribute("aria-disabled", on ? "true" : "false");
         }
-        this._wvPeopleRenderFactSec(win, left, rec, v, "weavero-people-sec-facts", FACTS_SHOWN, "facts");
-        (this as any)._wvPeopleRenderContact(win, left, rec);
-        (this as any)._wvPeopleRenderCustom(win, left, rec);
-        (this as any)._wvPeopleRenderTagsSec(win, left, rec, v);
-        this._wvPeopleRenderLinks(win, right, rec, v);
-        this._wvPeopleRenderEvents(win, right, rec, v);
-        this._wvPeopleRenderTree(win, main, rec);
-        this._wvPeopleRenderWorks(win, main, rec, v);
-        // Citing my work (citing.ts): the You record's citing works, after its own.
-        if (rec.self) { try { this._wvCitingRenderSec(win, main, rec); } catch (e) { Zotero.debug("[Weavero] citing sec err: " + wvPrErrText(e)); } }
-        // Notes.
-        const ns = wvHtmlEl(doc, "div", "wv-pp-sec", undefined, main);
-        ns.setAttribute("data-wv-pp-sec", "notes");
-        wvHtmlEl(doc, "div", "wv-pp-sectitle", wvStr("weavero-people-sec-notes", null, null), ns);
-        const ta = wvHtmlEl(doc, "textarea", "wv-pp-notes", undefined, ns);
-        ta.setAttribute("data-wv-pp-focus", "notes");
-        ta.setAttribute("placeholder", wvStr("weavero-people-notes", null, "placeholder"));
-        ta.value = rec.notes;
-        ta.addEventListener("input", () => {
-            const lp: any = live();
+    }
+
+    /** The lower part's head, its row of tabs (people-ptabs.ts): its right-click menu, Zotero's "Collapse Other Sections"
+     *  (the cards folded away: the pane gets the page) and "Expand All Sections" (the split back). It folds nothing
+     *  itself (MJT 2026-12-22 15:11: the twisty "is confusing, because it reads similar to the down arrow of a section,
+     *  while it applies to a pane"): the control on the line does (_wvPeoplePsplitPill). */
+    _wvPeoplePsplitHead(win: Window, _main: HTMLElement, works: HTMLElement) {
+        const head = works.querySelector<HTMLElement>(":scope > .wv-pp-sectitle");
+        if (!head) return;
+        head.classList.add("wv-pp-phead");
+        head.setAttribute("data-wv-pp-phead", "true");
+        const own = (t: EventTarget | null): boolean => {
+            const el = t as Element | null;
+            return !!(el && typeof el.closest === "function" && el.closest("button, a, input, [role='link'], .wv-pp-btn, .wv-pp-vbtn, toolbarbutton, menupopup, .wv-pp-stats") && el !== head);
+        };
+        head.addEventListener("contextmenu", (e: MouseEvent) => {
+            const tab = e.target as Element | null;
+            if (own(e.target) && !(tab && tab.closest && tab.closest(".wv-pp-ptab"))) return;
+            e.preventDefault();
+            const lp = live();
+            if (lp) lp._wvPeoplePsplitMenu(win, e.screenX, e.screenY);
+        });
+    }
+
+    /** The Publications' head's menu at screen (x, y): Zotero's section menu's two words that fit two parts. */
+    _wvPeoplePsplitMenu(win: Window, x: number, y: number): XULPopupElement | null {
+        try {
+            const doc = win.document;
+            const id = "wv-pp-psplit-menu";
+            const old = doc.getElementById(id) as unknown as XULPopupElement | null;
+            if (old) { try { old.hidePopup(); } catch (e) {} old.remove(); }
+            const pop = doc.createXULElement("menupopup") as unknown as XULPopupElement;
+            pop.id = id;
+            const s = this._wvPeoplePsplitState(win);
+            const set = (to: WvPpPstate) => () => { const lp = live(); if (lp) lp._wvPeoplePsplitSet(win, to); };
+            wvMenuItem(doc, { l10n: { id: "collapse-other-sections" }, disabled: s === "max", attrs: { "data-wv-pp-pmenu": "max" }, onCommand: set("max") }, pop);
+            const f = this._wvPeopleCardsFolded();
+            const anyFolded = f.size > 0 || this._wvPeopleSplitFolded(win);
+            wvMenuItem(doc, { l10n: { id: "expand-all-sections" }, disabled: s === "" && !anyFolded, attrs: { "data-wv-pp-pmenu": "split" },
+                onCommand: () => { const lp = live(); if (lp) { lp._wvPeopleCardsFoldSet(win, new Set()); lp._wvPeopleSplitFoldSet(win, false); lp._wvPeoplePsplitSet(win, ""); } } }, pop);
+            // Zotero's tab menu's "Move to New Window" (tabs.js), after Zotero's section entries (people-popwin.ts).
+            pop.appendChild(doc.createXULElement("menuseparator"));
+            wvMenuItem(doc, {
+                l10n: { id: "weavero-people-pubs-window-menu" },
+                attrs: { id: "wv-pp-pmenu-window", "data-wv-pp-pmenu": "window" },
+                // The tab shown (people-ptabs.ts); in its window already: nothing to move.
+                disabled: this._wvPeoplePtabOf(win) === "grants" || (this._wvPeoplePtabOf(win) === "tree" ? !!wvLtWinOf(win) : !!wvPpPopOf(win)),
+                onCommand: () => { const lp = live(); if (lp) lp._wvPeoplePtabMove(win); },
+            }, pop);
+            wvPopupHost(doc).appendChild(pop);
+            pop.addEventListener("popuphidden", (e: Event) => { if (e.target === pop) { try { pop.remove(); } catch (er) {} } });
+            pop.openPopupAtScreen(x, y, true);
+            return pop;
+        }
+        catch (e) { Zotero.debug("[Weavero] people psplit menu err: " + wvPrErrText(e)); return null; }
+    }
+
+    /** The line in the middle: both parts, at the default height, kept. */
+    _wvPeoplePsplitMiddle(win: Window) {
+        try { Zotero.Prefs.clear(PREF_PSPLIT); } catch (e) {}
+        const root: Element | null = this._wvPeopleRootOf(win);
+        const main = root ? root.querySelector<HTMLElement>(".wv-pp-main[data-wv-pp-psplit]") : null;
+        if (main) this._wvPeoplePsplitShow(main, WV_PP_PSPLIT_DEF);
+        this._wvPeoplePsplitSet(win, "");
+    }
+
+    /** The one control on the line between the page's two parts, three small buttons side by side (MJT 2026-12-23 21:43, "3
+     *  small buttons clearly illustrating the 3 possible configurations"; 21:46, "keep the arrows, each arrow collapsing to
+     *  the top or bottom, and a click on the middle button puts it in the middle"): the up arrow takes the line to the top
+     *  (the lower part alone), the down arrow to the bottom (the details alone), each from anywhere in one click; between
+     *  them the Tag Selector's pill (pane.ts _wvApplyTagSelectorHandle), dragged as the line itself (`driver`, the line's
+     *  own) or clicked, which puts the line in the middle. Toggle buttons, the state shown pressed. On the pill the Up and
+     *  Down keys move the line, past a part's floor to that end, and back from it. On the line in the three states, before
+     *  `line` in the page's order: the keyboard comes to it between the cards and the tabs. */
+    _wvPeoplePsplitPill(win: Window, main: HTMLElement, line: HTMLElement, driver: WvSplitDriver) {
+        const doc = win.document;
+        const ctl: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-pctl", undefined);
+        ctl.setAttribute("role", "group");
+        ctl.setAttribute("aria-label", wvStr("weavero-people-psplit-views", null, null));
+        const button = (of: "max" | "both" | "fold", cls: string): HTMLButtonElement => {
+            const b = wvHtmlEl(doc, "button", cls, undefined, ctl) as HTMLButtonElement;
+            b.type = "button";
+            b.setAttribute("data-wv-pp-pview", of);
+            // The page drawn again under the keyboard: _wvPeopleTabRender gives the focus back by this key.
+            b.setAttribute("data-wv-pp-focus", "psplit-" + of);
+            return b;
+        };
+        const arrow = (of: "max" | "fold") => {
+            const b = button(of, "wv-pp-parr");
+            // The press is a button's, not the drag's; the mouse does not take the focus (Zotero's toolbar buttons).
+            b.addEventListener("pointerdown", (e: PointerEvent) => { e.stopPropagation(); });
+            b.addEventListener("mousedown", (e: MouseEvent) => { if (e.button === 0) e.preventDefault(); });
+            b.addEventListener("click", (e: MouseEvent) => {
+                e.stopPropagation();
+                const lp = live();
+                if (e.button === 0 && lp && lp._wvPeoplePsplitState(win) !== of) lp._wvPeoplePsplitSet(win, of);
+            });
+        };
+        arrow("max");
+        const pill = button("both", "wv-pp-phandle");
+        pill.setAttribute("data-wv-pp-phandle", "true");
+        arrow("fold");
+        pill.addEventListener("keydown", (e: KeyboardEvent) => {
+            const up = e.key === "ArrowUp", lp = live();
+            if (!lp || !up && e.key !== "ArrowDown" || e.altKey || e.shiftKey || wvAccelAny(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const s = lp._wvPeoplePsplitState(win), end: WvPpPstate = up ? "max" : "fold";
+            if (s) { if (s !== end) lp._wvPeoplePsplitSet(win, ""); return; }
+            const at = lp._wvPeoplePsplitGet(), step = driver.at(0, 0) - driver.at(0, WV_PP_PILL_KEY);
+            const v = driver.clamp(at + (up ? step : -step));
+            if (up ? v <= at : v >= at) { lp._wvPeoplePsplitSet(win, end); return; }
+            driver.show(v);
+            driver.keep(v);
+        });
+        main.insertBefore(ctl, line);
+        const wasDrag = wvSplitWire(ctl, Object.assign({}, driver, { slop: WV_PP_PILL_SLOP }));
+        // On the control, not on the pill: it holds the pointer during the press, and may be the click's target.
+        ctl.addEventListener("click", (e: MouseEvent) => {
+            if (e.button !== 0 || wasDrag()) return;
+            const lp = live();
+            if (lp) lp._wvPeoplePsplitMiddle(win);
+        });
+        this._wvPeoplePsplitDraw(main, this._wvPeoplePsplitState(win));
+    }
+
+    /** The folded cards (PREF_CARDS_FOLDED). */
+    _wvPeopleCardsFolded(): Set<string> {
+        let p = "";
+        try { p = String(Zotero.Prefs.get(PREF_CARDS_FOLDED) || ""); } catch (e) {}
+        // "tree": the family card at its old place, in the main track (until treetab140); a fold kept there says nothing of
+        // the Mentors and Trainees card. The Grants: a card until grantstab141, a tab of the bottom pane since.
+        return new Set(p.split(",").map((k) => k.trim()).filter((k) => k && !["tree", "grants", "papergrants", "papergrants-open"].includes(k)));
+    }
+
+    /** `keys` kept as the folded cards and drawn on `win`'s page. */
+    _wvPeopleCardsFoldSet(win: Window, keys: Set<string>) {
+        const root: Element | null = this._wvPeopleRootOf(win);
+        const main = root ? root.querySelector<HTMLElement>(".wv-pp-main[data-wv-pp-psplit]") : null;
+        const kept = Array.from(keys);
+        try { if (kept.length) Zotero.Prefs.set(PREF_CARDS_FOLDED, kept.sort().join(",")); else Zotero.Prefs.clear(PREF_CARDS_FOLDED); } catch (e) {}
+        if (main) this._wvPeopleCardFoldDecorate(win, main);
+    }
+
+    /** The cards of the page `main` (every section above the Publications, both tracks and below them:
+     *  Identifiers, Facts, Mentors and Trainees, Links, Events, Contact, In your libraries, Citing my work,
+     *  Notes) made Zotero item-pane sections (MJT 2026-12-22 08:06, "I need a way to quickly collapse and expand these
+     *  panes. Make a design that feels similar to Zotero and/or Weavero"; collapsibleSection.js,
+     *  scss/elements/_collapsibleSection.scss), as pane-lock.ts's heads are: the twisty
+     *  before the title, a click on the head (not on its buttons) folds or unfolds, Enter / Space too, ArrowLeft /
+     *  ArrowRight close / open, the mouse does not move the focus, aria-expanded; the right-click menu Zotero's "Collapse
+     *  Other Sections" and "Expand All Sections" (Pin and the reordering do not apply here), the Publications counted
+     *  among the sections. The state is kept per card for every page (PREF_CARDS_FOLDED). The cards are drawn by several
+     *  builders and some redraw themselves (the tree, the libraries' block): the heads are marked again whenever the top
+     *  part changes (a MutationObserver), and the gestures are the top part's, delegated. Row 1 is not a card. */
+    _wvPeopleCardFoldPlace(win: Window, main: HTMLElement, top: HTMLElement) {
+        this._wvPeopleCardFoldDecorate(win, main);
+        try {
+            const mo = new win.MutationObserver(() => { const lp = live(); if (lp && main.isConnected) lp._wvPeopleCardFoldDecorate(win, main); });
+            mo.observe(top, { childList: true, subtree: true });
+        }
+        catch (e) {}
+        const headOf = (t: EventTarget | null): HTMLElement | null => {
+            const el = t as Element | null;
+            if (!el || typeof el.closest !== "function") return null;
+            const h = el.closest<HTMLElement>("[data-wv-pp-cardhead]");
+            if (!h || !top.contains(h)) return null;
+            // Its own buttons, links and fields keep their clicks.
+            const own = el.closest("button, a, input, textarea, select, [role='link'], .wv-pp-btn, .wv-pp-vbtn, toolbarbutton, menupopup, .wv-pp-stats");
+            return own && own !== h && h.contains(own) ? null : h;
+        };
+        const flip = (h: HTMLElement, open?: boolean) => {
+            const lp = live();
             if (!lp) return;
-            rec.notes = ta.value;
-            wvClearTimeout(lp._wvPpSaveT);
-            // Saved a moment after the typing stops, without a redraw (the
-            // text being typed stays as it is).
-            lp._wvPpSaveT = wvTimeout(() => { const lp2: any = live(); if (lp2) { lp2._wvPpSaveT = null; lp2._wvPeopleSaveQuiet([rec]); } }, 600);
+            const key = h.getAttribute("data-wv-pp-cardhead") || "";
+            const f: Set<string> = lp._wvPeopleCardsFolded();
+            const shut = open == null ? !f.has(key) : !open;
+            if (shut === f.has(key)) return;
+            if (shut) f.add(key); else f.delete(key);
+            lp._wvPeopleCardsFoldSet(win, f);
+        };
+        top.addEventListener("mousedown", (e: MouseEvent) => { if (e.button === 0 && headOf(e.target)) e.preventDefault(); });
+        top.addEventListener("click", (e: MouseEvent) => { const h = e.button === 0 ? headOf(e.target) : null; if (h) flip(h); });
+        top.addEventListener("keydown", (e: KeyboardEvent) => {
+            const h = e.target as HTMLElement;
+            if (!h || !h.hasAttribute || !h.hasAttribute("data-wv-pp-cardhead") || e.altKey || wvAccelAny(e)) return;
+            if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); flip(h); }
+            else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                e.preventDefault();
+                e.stopPropagation();
+                flip(h, e.key === (wvSplitRtl(h) ? "ArrowLeft" : "ArrowRight"));
+            }
+        });
+        top.addEventListener("contextmenu", (e: MouseEvent) => {
+            const h = headOf(e.target);
+            if (!h) return;
+            e.preventDefault();
+            const lp = live();
+            if (lp) lp._wvPeopleCardMenu(win, h.getAttribute("data-wv-pp-cardhead") || "", e.screenX, e.screenY);
+        });
+    }
+
+    /** The cards of the page `main`, by key, with their heads (the first title of each section of the top part that is
+     *  not inside another section; the Publications apart). */
+    _wvPeopleCardsOf(main: HTMLElement): { key: string; sec: HTMLElement; head: HTMLElement }[] {
+        const out: { key: string; sec: HTMLElement; head: HTMLElement }[] = [];
+        for (const sec of Array.from(main.querySelectorAll<HTMLElement>(":scope > .wv-pp-ptop .wv-pp-sec[data-wv-pp-sec]"))) {
+            if (sec.parentElement && sec.parentElement.closest(".wv-pp-sec")) continue;
+            const key = sec.getAttribute("data-wv-pp-sec") || "";
+            if (!key || key === "works" || key === "works-away" || out.some((c) => c.key === key)) continue;
+            const head = Array.from(sec.querySelectorAll<HTMLElement>(".wv-pp-sectitle")).find((t) => t.closest(".wv-pp-sec") === sec);
+            if (head) out.push({ key, sec, head });
+        }
+        return out;
+    }
+
+    /** The heads of the page `main` marked as section heads, and each card drawn folded or open as kept. Idempotent: what
+     *  is already there is left (the observer calls it again after its own changes). */
+    _wvPeopleCardFoldDecorate(win: Window, main: HTMLElement) {
+        const doc = win.document;
+        const folded = this._wvPeopleCardsFolded();
+        for (const { key, sec, head } of this._wvPeopleCardsOf(main)) {
+            let row: HTMLElement = head;
+            while (row.parentElement && row.parentElement !== sec) row = row.parentElement;
+            if (!row.hasAttribute("data-wv-pp-foldhead")) row.setAttribute("data-wv-pp-foldhead", "true");
+            if (head.getAttribute("data-wv-pp-cardhead") !== key) {
+                head.setAttribute("data-wv-pp-cardhead", key);
+                head.setAttribute("role", "button");
+                head.setAttribute("tabindex", "0");
+            }
+            let tw = head.querySelector<HTMLElement>(":scope > .wv-pp-ptwisty");
+            if (!tw) {
+                tw = wvHtmlEl(doc, "span", "wv-pp-ptwisty", undefined);
+                tw.setAttribute("aria-hidden", "true");
+                head.insertBefore(tw, head.firstChild);
+            }
+            const shut = folded.has(key);
+            if (sec.hasAttribute("data-wv-pp-folded") !== shut) { if (shut) sec.setAttribute("data-wv-pp-folded", "true"); else sec.removeAttribute("data-wv-pp-folded"); }
+            const exp = shut ? "false" : "true";
+            if (head.getAttribute("aria-expanded") !== exp) head.setAttribute("aria-expanded", exp);
+            // Zotero's twisty's words (zotero.ftl section-button-collapse / -expand), the card's title in them.
+            const name = String(head.textContent || "").trim();
+            const t = wvZoteroText("section-button-" + (shut ? "expand" : "collapse"), { section: name });
+            if (t && tw.getAttribute("title") !== t) tw.setAttribute("title", t);
+        }
+    }
+
+    /** A card head's menu at screen (x, y): Zotero's section menu (collapsibleSection.js), its two entries that apply
+     *  here -- "Collapse Other Sections" (every other card and the Publications folded) and "Expand All Sections" (every
+     *  card and the Publications open) --, disabled as Zotero's when there is nothing to do. */
+    _wvPeopleCardMenu(win: Window, key: string, x: number, y: number): XULPopupElement | null {
+        try {
+            const doc = win.document;
+            const id = "wv-pp-card-menu";
+            const old = doc.getElementById(id) as unknown as XULPopupElement | null;
+            if (old) { try { old.hidePopup(); } catch (e) {} old.remove(); }
+            const root: Element | null = this._wvPeopleRootOf(win);
+            const main = root ? root.querySelector<HTMLElement>(".wv-pp-main[data-wv-pp-psplit]") : null;
+            if (!main) return null;
+            const keys = this._wvPeopleCardsOf(main).map((c) => c.key);
+            const f = this._wvPeopleCardsFolded();
+            const ps = this._wvPeoplePsplitState(win);
+            const pop = doc.createXULElement("menupopup") as unknown as XULPopupElement;
+            pop.id = id;
+            const others = keys.filter((k) => k !== key);
+            wvMenuItem(doc, { l10n: { id: "collapse-other-sections" }, disabled: others.every((k) => f.has(k)) && ps === "fold", attrs: { "data-wv-pp-cmenu": "others" },
+                onCommand: () => {
+                    const lp = live();
+                    if (!lp) return;
+                    const keep = lp._wvPeopleCardsFolded();
+                    for (const k of others) keep.add(k);
+                    keep.delete(key);
+                    lp._wvPeopleCardsFoldSet(win, keep);
+                    lp._wvPeoplePsplitSet(win, "fold");
+                } }, pop);
+            wvMenuItem(doc, { l10n: { id: "expand-all-sections" }, disabled: !keys.some((k) => f.has(k)) && ps === "" && !this._wvPeopleSplitFolded(win), attrs: { "data-wv-pp-cmenu": "all" },
+                onCommand: () => { const lp = live(); if (lp) { lp._wvPeopleCardsFoldSet(win, new Set()); lp._wvPeopleSplitFoldSet(win, false); lp._wvPeoplePsplitSet(win, ""); } } }, pop);
+            wvPopupHost(doc).appendChild(pop);
+            pop.addEventListener("popuphidden", (e: Event) => { if (e.target === pop) { try { pop.remove(); } catch (er) {} } });
+            pop.openPopupAtScreen(x, y, true);
+            return pop;
+        }
+        catch (e) { Zotero.debug("[Weavero] people card menu err: " + wvPrErrText(e)); return null; }
+    }
+
+    /** The Publications' floor on the page `main` (px, `--wv-pp-psplit-min`): the part's height less the table's, plus
+     *  the table's column titles and 3 rows -- a row as drawn, else Zotero's row of 1.9 em. Measured again when the
+     *  chips come or go (they take a line). The item pane under the table (one column) counts for its least height, not
+     *  for the one it has: that one follows the part's. */
+    _wvPeoplePsplitFloor(win: Window, main: HTMLElement, tries = 0) {
+        if (!main.isConnected || !main.hasAttribute("data-wv-pp-psplit")) return;
+        const works = main.querySelector<HTMLElement>(":scope > .wv-pp-bpane");
+        // The Family Tree's tab shown, or the list in its window: no table to measure, the floor stays as it was.
+        if (works && (works.getAttribute("data-wv-pp-ptab") !== "works" || works.getAttribute("data-wv-pp-sec") !== "works")) return;
+        const tbl = works && works.querySelector<HTMLElement>(".wv-pp-wtable");
+        const hh = tbl && tbl.querySelector(".virtualized-table-header");
+        const row = tbl && tbl.querySelector(".row");
+        // The works are drawn after the page (their cache read) and React draws the table's rows a frame later:
+        // measured once a title row and a row are there (up to ~1 s of frames), never on a guessed row.
+        if (!works || !tbl || !tbl.getClientRects().length || !hh || !row) {
+            if (tries < 60) { try { win.requestAnimationFrame(() => { const lp = live(); if (lp) lp._wvPeoplePsplitFloor(win, main, tries + 1); }); } catch (e) {} }
+            return;
+        }
+        // A part that was folded, or behind the Family Tree: its table's own heights, now that it is laid out.
+        const lp = live(); if (lp) lp._wvPeopleWtSize(win);
+        let f = 13;
+        try { f = parseFloat(win.getComputedStyle(main).fontSize) || 13; } catch (e) {}
+        const head = hh.getBoundingClientRect().height;
+        const rh = row.getBoundingClientRect().height;
+        let rest = works.getBoundingClientRect().height - tbl.getBoundingClientRect().height;
+        const ip = works.querySelector<HTMLElement>(".wv-pp-ip"), at = ip && ip.getBoundingClientRect();
+        if (at && at.top >= tbl.getBoundingClientRect().bottom) rest += wvPpIpLeast(f) - at.height;
+        // The table's least height is its grid's own row (people-wtable.ts _wvPeopleWtSize): less here, and the pane pays.
+        const grid = tbl.closest<HTMLElement>(".wv-pp-wgrid"), least = (grid && parseFloat(grid.style.getPropertyValue("--wv-pp-wt3"))) || 0;
+        const px = Math.ceil(rest + Math.max(least, head + 4 + 3 * rh));
+        if (px > 0 && Number.isFinite(px)) main.style.setProperty("--wv-pp-psplit-min", Math.max(px, 8 * f) + "px");
+    }
+
+    /** The tracks' split as kept (PREF_SPLIT, per mille of the profile's part; the default when unset or out of
+     *  range). */
+    _wvPeopleSplitGet(): number {
+        let v = WV_PP_SPLIT_DEF;
+        try { const p = Number(Zotero.Prefs.get(PREF_SPLIT)); if (Number.isFinite(p) && p >= 50 && p <= 950) v = Math.round(p); } catch (e) {}
+        return v;
+    }
+
+    /** `v` (per mille) drawn on `tracks`: the two fractions, the handle's value for a screen reader. */
+    _wvPeopleSplitShow(tracks: HTMLElement, v: number) {
+        tracks.style.setProperty("--wv-pp-split-a", v + "fr");
+        tracks.style.setProperty("--wv-pp-split-b", (1000 - v) + "fr");
+        tracks.setAttribute("data-wv-pp-split", String(v));
+        const h = tracks.querySelector(":scope > .wv-split");
+        if (h) h.setAttribute("aria-valuenow", String(Math.round(v / 10)));
+    }
+
+    /** Whether the page's left column is folded in `win`: the window's own once set, else the last one chosen
+     *  (PREF_SPLIT_STATE; no visible setting). */
+    _wvPeopleSplitFolded(win: Window): boolean {
+        const s = splitFolds.get(win);
+        if (s != null) return s;
+        try { return Zotero.Prefs.get(PREF_SPLIT_STATE) === "fold"; } catch (e) { return false; }
+    }
+
+    /** The left column folded (`on`) or brought back in `win`, drawn on its page when one is shown. */
+    _wvPeopleSplitFoldSet(win: Window, on: boolean) {
+        splitFolds.set(win, on);
+        try { if (on) Zotero.Prefs.set(PREF_SPLIT_STATE, "fold"); else Zotero.Prefs.clear(PREF_SPLIT_STATE); } catch (e) {}
+        const root: Element | null = this._wvPeopleRootOf(win);
+        const main = root ? root.querySelector<HTMLElement>(".wv-pp-main[data-wv-pp-record]") : null;
+        if (main) this._wvPeopleSplitFoldDraw(main, on);
+    }
+
+    /** The fold on the page `main`: the tracks' attribute, the toggle's state and words, the handle's tooltip. */
+    _wvPeopleSplitFoldDraw(main: HTMLElement, on: boolean) {
+        const tracks = main.querySelector(".wv-pp-tracks");
+        if (!tracks) return;
+        if (on) tracks.setAttribute("data-wv-pp-colfold", "true"); else tracks.removeAttribute("data-wv-pp-colfold");
+        const h = tracks.querySelector(":scope > .wv-split");
+        if (h) wvSplitTip(h, on ? "expand" : "collapse");
+        const b = main.querySelector("[data-wv-pp-act='profile-toggle']");
+        if (!b) return;
+        const tip = wvStr("weavero-people-pane-toggle", { state: on ? "closed" : "open" }, null);
+        b.setAttribute("aria-expanded", on ? "false" : "true");
+        b.setAttribute("tooltiptext", tip);
+        b.setAttribute("aria-label", tip);
+    }
+
+    /** The researcher page's split handle (ppcols140, MJT 2026-12-20 15:26: "The two parts should occupy around
+     *  half of the width, with an option to resize"), appended to `tracks` after the profile: the Researchers
+     *  splitter's gesture (lib/split-handle.ts) -- a drag moves the split, each track kept over its floor
+     *  (WV_PP_SPLIT_MIN), the release keeps it for every page; a double-click, or a drag under WV_PP_SPLIT_FOLD, folds
+     *  the left column, a second one (or a drag out) brings its width back, as the Researchers tab's details pane and
+     *  Zotero's item pane (colfold140; until then the double-click put the halves back). */
+    _wvPeopleSplitPlace(win: Window, tracks: HTMLElement) {
+        const h = wvSplitHandle(win.document, tracks, "tracks", wvStr("weavero-people-split-label", null, null));
+        h.setAttribute("aria-valuemin", "0");
+        h.setAttribute("aria-valuemax", "100");
+        this._wvPeopleSplitShow(tracks, this._wvPeopleSplitGet());
+        const GAP = 16;
+        const avail = () => Math.max(1, tracks.getBoundingClientRect().width - GAP);
+        wvSplitWire(h, {
+            at: (x) => {
+                const r = tracks.getBoundingClientRect();
+                const off = wvSplitRtl(tracks) ? r.right - x : x - r.left;
+                return Math.round(((off - GAP / 2) / avail()) * 1000);
+            },
+            clamp: (v) => {
+                const a = avail();
+                const lo = Math.max(50, Math.ceil((WV_PP_SPLIT_MIN.profile / a) * 1000));
+                const hi = Math.min(950, Math.floor(1000 - (WV_PP_SPLIT_MIN.main / a) * 1000));
+                if (lo > hi || lo <= WV_PP_SPLIT_DEF && hi >= WV_PP_SPLIT_DEF && (Math.abs(v - WV_PP_SPLIT_DEF) / 1000) * a <= WV_PP_SPLIT_SNAP) return WV_PP_SPLIT_DEF;
+                return Math.min(hi, Math.max(lo, v));
+            },
+            show: (v) => { const lp = live(); if (lp) lp._wvPeopleSplitShow(tracks, v); },
+            keep: (v) => { try { if (v === WV_PP_SPLIT_DEF) Zotero.Prefs.clear(PREF_SPLIT); else Zotero.Prefs.set(PREF_SPLIT, v); } catch (e) {} },
+            fold: {
+                on: () => tracks.hasAttribute("data-wv-pp-colfold"),
+                past: (v) => (v / 1000) * avail() < WV_PP_SPLIT_FOLD,
+                set: (on) => { const lp = live(); if (lp) lp._wvPeopleSplitFoldSet(win, on); },
+            },
+        });
+    }
+
+    /** The Publications' item pane width as kept (WV_PP_IPANE_PREF, px; the default when unset or 0). */
+    _wvPeopleIpaneWGet(): number {
+        let v = WV_PP_IPANE_DEF;
+        try { const p = Number(Zotero.Prefs.get(WV_PP_IPANE_PREF)); if (Number.isFinite(p) && p >= WV_PP_IPANE_MIN) v = Math.round(p); } catch (e) {}
+        return v;
+    }
+
+    /** The Publications' item pane width handle (ppcols140 part 3, MJT 2026-12-20 15:30: "The item pane of the
+     *  researcher card should also get the option to resize its width"), appended to `grid` after the list: the
+     *  same handle and gesture as the tracks' (_wvPeopleSplitPlace); the pane over its floor, the list over its
+     *  own (WV_PP_WLIST_MIN); one width for every page; a double-click puts the default back. */
+    _wvPeopleIpaneSplitPlace(win: Window, grid: HTMLElement) {
+        const h = wvSplitHandle(win.document, grid, "ipane", wvStr("weavero-people-ip-split-label", null, null));
+        const GAP = 14;
+        const show = (v: number) => {
+            (grid.parentElement || grid).style.setProperty("--wv-pp-ipw", v + "px");
+            grid.setAttribute("data-wv-pp-ipw", String(v));
+        };
+        show(this._wvPeopleIpaneWGet());
+        wvSplitWire(h, {
+            at: (x) => {
+                const r = grid.getBoundingClientRect();
+                return Math.round((wvSplitRtl(grid) ? x - r.left : r.right - x) - GAP / 2);
+            },
+            clamp: (v) => {
+                const hi = Math.max(WV_PP_IPANE_MIN, Math.floor(grid.getBoundingClientRect().width - GAP - WV_PP_WLIST_MIN));
+                return Math.min(hi, Math.max(WV_PP_IPANE_MIN, v));
+            },
+            show,
+            keep: (v) => { try { Zotero.Prefs.set(WV_PP_IPANE_PREF, v); } catch (e) {} },
+            reset: () => {
+                try { Zotero.Prefs.clear(WV_PP_IPANE_PREF); } catch (e) {}
+                show(WV_PP_IPANE_DEF);
+            },
         });
     }
 
@@ -2371,12 +4661,57 @@ class _PeopleMixin {
             b.addEventListener("click", () => { try { fn(b); } catch (e) {} });
             return b;
         };
-        icon("follow", rec.followed ? "★" : "☆", wvStr("weavero-people-row-act", { act: rec.followed ? "unfollow" : "follow" }, null),
-            () => { const lp: any = live(); if (lp) lp._wvPeopleSetFlag(rec.id, "followed", !rec.followed).catch(() => {}); }, !!rec.followed).classList.add("wv-pp-star");
+        const star = icon("follow", "", wvStr("weavero-people-row-act", { act: rec.followed ? "unfollow" : "follow" }, null),
+            () => { const lp: any = live(); if (lp) lp._wvPeopleSetFlag(rec.id, "followed", !rec.followed).catch(() => {}); }, !!rec.followed);
+        star.classList.add("wv-pp-star");
+        star.appendChild(wvStarGlyphEl(doc, !!rec.followed));
         // The Edit pencil (MJT 2026-11-25, "Edit pencil in the header"): every
         // field, the empty ones with their Add, the sources, every control.
         if (mid) mid();
         else icon("page-edit", "✎", wvStr("weavero-people-row-act", { act: "edit" }, null), () => { try { onEdit(); } catch (e) {} }, false).classList.add("wv-pp-pencil");
+        // Look Up Online Again, one click away (DEC-46 R1, MJT 2026-12-11): Zotero's refresh drawing; the
+        // tooltip says what it does and when it was done last; under way it is busy and greyed, and the
+        // status line under the header gives the result after (_wvPeopleRefreshFromTab).
+        const lookLabel = wvStr("weavero-people-row-menu", { act: "refresh" }, "label");
+        let looked = "";
+        const lookedLine = () => looked ? wvStr("weavero-people-looked-up", { date: looked }, null) : wvStr("weavero-people-looked-never", null, null);
+        // The sources on a line of their own (ppcols140 part 12, MJT 2026-12-20 15:42: "Put the online search targets on a third line").
+        const sourcesLine = () => wvPpLookNames().join(", ");
+        const rb = icon("lookup", "", busy ? wvStr("weavero-people-refreshing", null, null) : lookLabel,
+            () => { if (busy) return; const lp: any = live(); if (lp) lp._wvPeopleRefreshFromTab(win, rec.id); });
+        rb.classList.add("wv-pp-lookup");
+        const rimg = wvHtmlEl(doc, "img", "wv-pp-lookup-img", undefined, rb);
+        rimg.setAttribute("src", "chrome://zotero/skin/16/universal/refresh.svg");
+        rimg.setAttribute("alt", "");
+        if (busy) {
+            rb.setAttribute("data-wv-pp-busy", "true");
+            rb.setAttribute("aria-busy", "true");
+            rb.setAttribute("aria-disabled", "true");
+        }
+        else {
+            const tipOf = (cache: { date?: unknown } | null) => {
+                looked = cache && typeof cache.date === "string" ? cache.date.slice(0, 10) : "";
+                rb.setAttribute("data-wv-pp-looked", looked);
+                rb.setAttribute("title", [lookLabel, lookedLine(), sourcesLine()].filter(Boolean).join("\n"));
+            };
+            const mem: Map<string, { date?: unknown } | null> | undefined = this._wvPpCacheMem;
+            if (mem && mem.has(rec.id)) tipOf(mem.get(rec.id) || null);
+            else this._wvPeopleCacheRead(rec.id).then((c: { date?: unknown } | null) => { if (rb.isConnected) tipOf(c); }).catch(() => {});
+        }
+        // Data Sources (ppage140, MJT 2026-12-20 21:50: "Just to say where the data is from. Maybe hidden in a
+        // information icon at the top right?"): Zotero's 16-px info drawing in its siblings' box, as the refresh
+        // button's; it opens the Data Sources page (srcpage140, MJT 2026-12-22: "The top right info button is too small
+        // to give useful information"; people-sources-page.ts).
+        // Pressed while that page is open; a click then closes it (srchead140).
+        const srcOn = () => { const vv = views.get(win); return !!(vv && vv.src && vv.src.id === rec.id); };
+        const ib = icon("sources", "", wvStr("weavero-people-src-button", null, null), () => {
+            const lp = live() as unknown as { _wvPeopleSourcesOpen(w: Window, id: string): void; _wvPeopleSourcesClose(w: Window): void } | null;
+            if (lp) { if (srcOn()) lp._wvPeopleSourcesClose(win); else lp._wvPeopleSourcesOpen(win, rec.id); }
+        }, srcOn());
+        ib.classList.add("wv-pp-lookup", "wv-pp-info");
+        const iimg = wvHtmlEl(doc, "img", "wv-pp-lookup-img", undefined, ib);
+        iimg.setAttribute("src", "chrome://zotero/skin/16/universal/info.svg");
+        iimg.setAttribute("alt", "");
         const more = icon("more", "⋮", wvStr("weavero-people-row-act", { act: "more" }, null), (b) => {
             const lp: any = live(); if (!lp) return;
             lp._wvPeopleMenuAt(win, "wv-pp-pagemenu", b, 0, 0, (pop: any) => {
@@ -2384,9 +4719,13 @@ class _PeopleMixin {
                     onCommand: () => { try { fn(); } catch (e) {} } }, pop);
                 const r = add("refresh", () => { const lp2: any = live(); if (lp2) lp2._wvPeopleRefreshFromTab(win, rec.id); });
                 if (busy) wvSetBoolAttr(r, "disabled", true);
+                // What it sends and when it was done last (DEC-46: the unused weavero-people-refresh-tip, now shown).
+                r.setAttribute("tooltiptext", wvStr("weavero-people-refresh-tip", { sources: wvPpAndList(wvPpLookNames()) }, null) + "\n" + lookedLine());
                 add(rec.check ? "checked" : "check", () => { const lp2 = live(); if (lp2) lp2._wvPeopleSetFlag(rec.id, "check", !rec.check).catch(() => {}); });
                 // Citing my work (citing.ts): which record is you.
                 add(rec.self ? "notself" : "self", () => { const lp2 = live(); if (lp2) lp2._wvPeopleSetFlag(rec.id, "self", !rec.self).catch(() => {}); });
+                // The guide's section on filtering from the Overview (until notetop140 an ⓘ of its own beside the tabs).
+                add("guide", () => { const lp2 = live() as unknown as { _launchURL?(u: string): void } | null; if (lp2 && lp2._launchURL) lp2._launchURL(WV_PP_WF_DOC); });
                 pop.appendChild(doc.createXULElement("menuseparator"));
                 add("remove", () => { const lp2 = live(); if (lp2) lp2._wvPeopleRemoveAsk(win, rec.id); });
             });
@@ -2411,6 +4750,8 @@ class _PeopleMixin {
         const f = v.evForm;
         if (f && (open || f.link.trim() || f.quote.trim())) return true;
         if (v.linkDraft && String(v.linkDraft.text || "").trim()) return true;
+        const a = profAsk.get(win);
+        if (a && a.at === "ids" && (open || a.text.trim())) return true;
         const c = (this as any)._wvPeopleCardEdit(win);
         return !!(c && (open || c.id || String(c.value || "").trim() || String(c.custom || "").trim() || (c.card === "custom" && String(c.label || "").trim())));
     }
@@ -2422,20 +4763,27 @@ class _PeopleMixin {
     async _wvPeoplePageEdit(win: any, on: boolean, how?: "done" | "cancel"): Promise<boolean> {
         const v = views.get(win);
         if (!v) return false;
+        const top = (): HTMLElement | null => { const r: HTMLElement | null = this._wvPeopleRootOf(win); return r ? r.querySelector<HTMLElement>(".wv-pp-ptop") : null; };
         if (on) {
+            // Where the upper part was scrolled: the edit mode is one column of cards of its own.
+            const t = top();
+            v.topAt = t ? t.scrollTop : 0;
+            v.src = null;
             v.pageEdit = true;
             v.pageEditFor = v.sel;
             this._wvPeopleTabRender(win);
             return true;
         }
         const P: any = this;
+        // Done or Cancel on the Data Sources page: the form's fields, which Done reads, are on the page under it.
+        if (v.src) { v.src = null; this._wvPeopleTabRender(win); }
         if (how === "done" && this._wvPeoplePageStaged(win)) {
             const rec = this._wvPeopleGetRec(v.sel);
             try {
                 if (rec && v.editing) {
                     const inp = win.document.querySelector("[data-wv-pp-editing] input");
                     const ed = v.editing;
-                    if (inp && inp.value.trim()) await this._wvPeopleFactEdit(win, rec.id, ed.fact, inp.value, ed.value, ed.ref);
+                    if (inp && inp.value.trim() && inp.value !== ed.was) await this._wvPeopleFactEdit(win, rec.id, ed.fact, inp.value, ed.value, ed.ref);
                 }
                 const e = v.evEdit;
                 if (e && (e.id || [e.date, e.what, e.where, e.link, e.note].some((x) => String(x || "").trim()))) {
@@ -2454,6 +4802,9 @@ class _PeopleMixin {
                 if (c && (c.id || String(c.value || "").trim() || String(c.custom || "").trim() || (c.card === "custom" && String(c.label || "").trim()))) {
                     if (!(await P._wvPeopleCardSave(win))) return false;
                 }
+                // Add Profile's form: what was typed there; an address the clipboard gave is its own Save's alone.
+                const a = profAsk.get(win);
+                if (a && a.at === "ids" && a.text.trim() && a.say !== "pasted" && !(await this._wvPeopleProfileSave(win))) return false;
             }
             catch (e) { Zotero.debug("[Weavero] people done err: " + e); return false; }
         }
@@ -2461,8 +4812,18 @@ class _PeopleMixin {
         if (!vv) return false;
         vv.pageEdit = false; vv.pageEditFor = null;
         vv.editing = null; vv.evEdit = null; vv.evForm = null; vv.linkDraft = null;
+        const ask = profAsk.get(win);
+        if (ask && ask.at === "ids") profAsk.delete(win);
         if (P._wvPeopleCardEdit(win)) P._wvPeopleCardSetEdit(win, null);
         this._wvPeopleTabRender(win);
+        const t = top(), at = vv.topAt || 0;
+        vv.topAt = 0;
+        if (t && at) {
+            t.scrollTop = at;
+            // The libraries' chart is drawn a moment later (a timer): a page not tall enough before it goes there then.
+            const got = t.scrollTop;
+            if (got < at - 1) wvTimeout(() => { try { if (t.isConnected && Math.abs(t.scrollTop - got) < 1) t.scrollTop = at; } catch (e) {} }, 60);
+        }
         return true;
     }
 
@@ -2489,14 +4850,14 @@ class _PeopleMixin {
         const doc = win.document;
         main.setAttribute("data-wv-pp-queue", "true");
         const all: WvPpRecord[] = this._wvPeopleAllSync();
-        const items = wvPpLinkQueue(all);
+        const items = wvPpLinkQueue(all, wvLocaleCompare);
         const head = wvHtmlEl(doc, "div", "wv-pp-head", undefined, main);
         const back = wvHtmlEl(doc, "button", "wv-pp-back", "←", head);
         back.setAttribute("type", "button");
         back.setAttribute("data-wv-pp-act", "queue-back");
         back.setAttribute("data-wv-pp-focus", "queue-back");
-        back.setAttribute("title", wvStr("weavero-people-back", null, null));
-        back.setAttribute("aria-label", wvStr("weavero-people-back", null, null));
+        back.setAttribute("title", wvStr("weavero-people-back", { view: "table" }, null));
+        back.setAttribute("aria-label", wvStr("weavero-people-back", { view: "table" }, null));
         back.addEventListener("click", () => {
             const lp: any = live(); const vv = views.get(win);
             if (!lp || !vv) return;
@@ -2584,7 +4945,7 @@ class _PeopleMixin {
                 card.setAttribute("title", wvStr("weavero-people-queue-card-tip", null, null));
                 const srcs = wvHtmlEl(doc, "span", "wv-pp-srcs", undefined, c.foot);
                 for (const l of it.lines) {
-                    const chip = wvHtmlEl(doc, "span", "wv-pp-src", srcName(l.source), srcs);
+                    const chip = wvHtmlEl(doc, "span", "wv-pp-src", wvPpSrcMark(l.source, srcName(l.source), true), srcs);
                     chip.setAttribute("data-source", l.source);
                     chip.setAttribute("data-status", l.status);
                     this._wvPeopleLinkTip(chip, l.url || null, { text: wvStr("weavero-people-status-" + l.status, null, null) + (l.date ? " · " + l.date : "") });
@@ -2677,10 +5038,10 @@ class _PeopleMixin {
                 wvHtmlEl(doc, "div", "wv-pp-evwhat", wvPpNameAs(r, order) || r.last, c);
                 const inst = wvPpShown(r, "institution")[0];
                 if (inst) wvHtmlEl(doc, "div", "wv-pp-muted", String(inst.value), c);
-                const idl = WV_PP_ID_KEYS.map((k) => { const s = wvPpShown(r, k)[0]; return s ? WV_PP_SOURCES[k as WvPpSource] ? WV_PP_SOURCES[k as WvPpSource].name + " " + s.value : s.value : ""; }).filter(Boolean);
+                const idl = WV_PP_ID_ROWS.map((k) => { const s = wvPpShown(r, k)[0]; return s ? factLabel(k) + " " + s.value : ""; }).filter(Boolean);
                 if (idl.length) wvHtmlEl(doc, "div", "wv-pp-muted wv-pp-dupeids", idl.join(" · "), c);
                 const st = libStats && libStats.get(r.id);
-                wvHtmlEl(doc, "div", "wv-pp-muted", wvStr("weavero-people-dupe-items", { count: st ? st.n : 0 }, null), c);
+                wvHtmlEl(doc, "div", "wv-pp-muted", wvStr("weavero-people-dupe-items", { count: st ? st.copies : 0 }, null), c);
             }
             const reasons = wvHtmlEl(doc, "div", "wv-pp-srcs wv-pp-dupereasons", undefined, row);
             for (const rs of d.reasons) wvHtmlEl(doc, "span", "wv-pp-src", wvStr("weavero-people-dupe-reason", { reason: rs }, null), reasons).setAttribute("data-reason", rs);
@@ -2709,19 +5070,84 @@ class _PeopleMixin {
             ok = Services.prompt.confirm(win, wvStr("weavero-people-dupe-confirm-title", null, null),
                 wvStr("weavero-people-dupe-confirm", { keep: wvPpDisplayName(keep) || keep.last, drop: wvPpDisplayName(drop) || drop.last }, null));
         } catch (e) {}
-        if (ok) this._wvPeopleMerge(keepID, dropID).catch((e: any) => Zotero.debug("[Weavero] people merge err: " + e));
+        if (ok) this._wvPeopleMergeDo(win, keepID, dropID).catch((e: any) => Zotero.debug("[Weavero] people merge err: " + e));
+    }
+
+    /** The merge the user confirmed; refused, it says why. */
+    async _wvPeopleMergeDo(win: Window, keepID: string, dropID: string): Promise<void> {
+        this._wvPeopleTold(win, await this._wvPeopleMerge(keepID, dropID), "weavero-people-dupe-confirm-title", [keepID, dropID]);
+    }
+
+    /** A merge or a removal the user confirmed and that was refused says why, until clicked (pplrev141b): both put
+     *  everything back, so without a word the press looked lost. `ids`: the records it was about, the merged one last.
+     *  Done at the next try: the notice of the one before goes. */
+    _wvPeopleTold(win: Window, done: boolean, titleID: string, ids: string[]) {
+        const id = "wv-pp-notdone-toast", old = win.document.getElementById(id);
+        if (old) wvNoticeClose(old);
+        // Gone meanwhile (removed in another window): nothing was refused.
+        if (done || ids.some((x) => !this._wvPeopleGetRec(x))) return;
+        const P = this as unknown as { _wvPeopleDB: { readOnly: boolean; roWhy: string }; _wvToast(title: string, messages: string[], opts: { win: Window; id: string }): unknown };
+        const held = this._wvCitingHeld, drop = ids.length > 1 ? this._wvPeopleGetRec(ids[ids.length - 1]) : null;
+        const why = drop && drop.self && held ? ids.map((x) => held.get(x)).find(Boolean) : undefined;
+        const text = P._wvPeopleDB.readOnly ? wvStr(P._wvPeopleDB.roWhy === "newer" ? "weavero-people-store-newer" : "weavero-people-store-unreadable", null, null)
+            : why ? wvStr("weavero-people-merge-held", { why }, null) : wvUnsavedText("undone");
+        P._wvToast(wvStr(titleID, null, null), [text], { win, id });
     }
 
     /** Merge record `dropID` into `keepID` (lib wvPpMergeInto), save, then remove
      *  the merged one; a window that showed it shows the one kept. */
-    async _wvPeopleMerge(keepID: string, dropID: string): Promise<boolean> {
+    _wvPeopleMerge(keepID: string, dropID: string): Promise<boolean> { return inTurn(() => this._wvPeopleMergeNow(keepID, dropID)); }
+
+    /** Inside the turn only. */
+    async _wvPeopleMergeNow(keepID: string, dropID: string): Promise<boolean> {
         await this._wvPeopleLoad();
         const keep = this._wvPeopleGetRec(keepID), drop = this._wvPeopleGetRec(dropID);
-        if (!keep || !drop || keep === drop) return false;
+        const db = (this as any)._wvPeopleDB;
+        if (!keep || !drop || keep === drop || db.readOnly) return false;
+        // Its cache goes with it: what only that knows of the user's word.
+        wvPpOldTaken(drop, await this._wvPeopleCacheRead(dropID));
+        // This Is Me: what was seen of Citing my work goes with it, before anything looks at the kept record's own.
+        const [from, to] = drop.self ? [await this._wvCitingStoreRead(dropID), await this._wvCitingStoreRead(keepID)] : [null, null];
+        // One of the two files cannot be read now, or is a newer Weavero's: no merge, or what it holds would be lost.
+        const held = this._wvCitingHeld;
+        if (drop.self && held && (held.has(dropID) || held.has(keepID))) return false;
+        const moved = !!from && !!to && !!from.base;
+        const back = async () => { if (moved) { if (to.base) await this._wvCitingStoreWrite(keepID, to); else await this._wvCitingStoreRemove(keepID); } };
+        // Not written: no merge, the only copy would go with the merged one (pplrev141c).
+        if (moved && !(await this._wvCitingStoreWrite(keepID, wvCtMerged(from, to)))) { await back(); return false; }
+        // One of the two went while the files were read and written (the Feeds move undone).
+        const at = db.people.indexOf(drop);
+        if (at < 0 || this._wvPeopleGetRec(keepID) !== keep || this._wvPeopleGetRec(dropID) !== drop) {
+            if (this._wvPeopleGetRec(keepID)) await back(); else if (moved) await this._wvCitingStoreRemove(keepID);
+            return false;
+        }
+        // From here to the write nothing waits. The last words of both notes are in the records before they become one; the
+        // editors on it then follow.
+        this._wvPpNoteKeepAll();
+        const had = wvPpHasNotes(keep);
+        const was: WvPpRecord = JSON.parse(JSON.stringify(keep));
         wvPpMergeInto(keep, drop);
-        for (const w of wvMainWins()) { const v = views.get(w); if (v && v.sel === dropID) v.sel = keepID; }
-        await this._wvPeopleSave([keep]);
-        await this._wvPeopleRemove(dropID);
+        this._wvPpNoteChanged(keep, null, had);
+        const shown = wvMainWins().map((w: Window) => views.get(w)).filter((v: WvPpView | undefined): v is WvPpView => !!v && v.sel === dropID);
+        for (const v of shown) v.sel = keepID;
+        // Both changes in one write: refused, both records are as they were.
+        db.people.splice(at, 1);
+        if (!(await this._wvPeopleSave([keep]))) {
+            const now = wvPpHasNotes(keep);
+            for (const k of Object.keys(keep)) delete (keep as any)[k];
+            Object.assign(keep, was);
+            if (!db.people.includes(drop)) db.people.splice(Math.min(at, db.people.length), 0, drop);
+            this._wvPpNoteChanged(keep, null, now);
+            for (const v of shown) if (v.sel === keepID) v.sel = dropID;
+            await back();
+            this._wvPeopleRenderAll();
+            return false;
+        }
+        // After the write only: refused, the other's note keeps its own plain addresses.
+        await (this as unknown as { _wvPaMove(from: string, to: string): Promise<void> })._wvPaMove(dropID, keepID);
+        await wvStoreRemove(this._wvPeopleCachePath(dropID));
+        try { await this._wvCitingStoreRemove(dropID); } catch (e) {}
+        this._wvLtPersonGone(dropID, keepID);
         this._wvPeopleRenderAll();
         return true;
     }
@@ -2785,13 +5211,24 @@ class _PeopleMixin {
         return h;
     }
 
-    /** A save that draws nothing again (the notes being typed). */
-    async _wvPeopleSaveQuiet(touch: WvPpRecord[]) {
+    /** A save that draws nothing again (the notes being typed). False: not written. */
+    async _wvPeopleSaveQuiet(touch: WvPpRecord[]): Promise<boolean> {
         const db = (this as any)._wvPeopleDB;
-        if (!db || db.readOnly) return;
+        if (!db || db.readOnly) return false;
         const now = new Date().toISOString();
         for (const r of touch) r.modified = now;
-        await wvStoreWrite(this._wvPeoplePath(), { v: 1, people: db.people }, { pretty: 1 });
+        return (await this._wvPeopleWrite(db)).ok;
+    }
+
+    /** people.json written, by its one serializer. Before the first write of a formatted note (lib/people-note.ts), the
+     *  file as it was stays beside it, people.json.bak. */
+    _wvPeopleWrite(db: { people: WvPpRecord[]; tagColors: unknown[] | null; noted?: boolean }): Promise<{ ok: boolean }> {
+        const first = !db.noted && db.people.some((r) => r.notesHtml);
+        const w = wvStoreWrite(this._wvPeoplePath(), wvPpStoreDoc(db.people, db.tagColors), { pretty: 1, report: true,
+            rotateBak: first ? (prev) => !!prev && !(prev.people || []).some((r: WvPpRecord | null) => r && r.notesHtml) : undefined });
+        if (first) void w.then((o) => { if (o.ok) db.noted = true; });
+        try { (this as unknown as PpNotewin)._wvPpNotewinSync(); } catch (e) {}
+        return w;
     }
 
     // ---- the name, edited (people4) -------------------------------------------------
@@ -2961,20 +5398,26 @@ class _PeopleMixin {
         await this._wvPeopleSave([rec]);
     }
 
+    /** The removal the user confirmed; refused, it says why. */
+    async _wvPeopleRemoveDo(win: Window, id: string): Promise<void> {
+        this._wvPeopleTold(win, await this._wvPeopleRemove(id), "weavero-people-remove-title", [id]);
+    }
+
     _wvPeopleRemoveAsk(win: any, id: string) {
         const rec = this._wvPeopleGetRec(id);
         if (!rec) return;
         let ok = false;
         try { ok = Services.prompt.confirm(win, wvStr("weavero-people-remove-title", null, null), wvStr("weavero-people-remove-confirm", { name: wvPpNameAs(rec, this._wvPeopleNameOrder("title")) }, null)); } catch (e) {}
-        if (ok) this._wvPeopleRemove(id).catch((e: any) => Zotero.debug("[Weavero] people remove err: " + e));
+        if (ok) this._wvPeopleRemoveDo(win, id).catch((e: any) => Zotero.debug("[Weavero] people remove err: " + e));
     }
 
     /** Refresh from the tab: the tab says it is looking, then what came back
      *  -- new values, failures in plain words, profiles to pick from. */
-    async _wvPeopleRefreshFromTab(win: any, id: string, pick?: string) {
+    async _wvPeopleRefreshFromTab(_win: any, id: string, pick?: string) {
         const P: any = this;
         if (!P._wvPpStatus) P._wvPpStatus = new Map();
         if (!P._wvPpCands) P._wvPpCands = new Map();
+        const page = restOf(this)._wvPeopleRestShown(id);
         P._wvPpStatus.set(id, { kind: "busy", text: wvStr("weavero-people-refreshing", null, null) });
         P._wvPpCands.delete(id);
         let res: any = null;
@@ -2982,14 +5425,28 @@ class _PeopleMixin {
         catch (e) { res = { added: 0, errors: [{ source: "Weavero", error: errText(e) }], candidates: null, notes: [], date: wvPpToday() }; }
         const lp: any = live() || P;
         const lines: string[] = [];
-        for (const er of res.errors || []) lines.push(wvStr("weavero-people-error", { source: er.source, error: er.error }, null));
+        // A failed source named in plain words (ppcols140: "Wikidata: too many requests, try again later").
+        // OpenAlex's spent budget or refused key: its own line, saying where a key goes (oakey140).
+        for (const er of res.errors || []) lines.push(er.oa === "budget" || er.oa === "key" ? lp._wvOaLimitText(er.oa, !!er.keyed)
+            : er.until ? wvStr("weavero-people-error-until", { source: er.source, why: wvPpBusyErr(er.error) ? "busy" : "down", time: wvHoldTime(er.until, Date.now(), uiLocale()) }, null)
+            : wvPpBusyErr(er.error) ? wvStr("weavero-people-error-busy", { source: er.source }, null)
+            : wvStr("weavero-people-error", { source: er.source, error: er.error }, null));
+        for (const n of res.notes || []) {
+            if (n.startsWith("wikidata-mirror:")) lines.push(wvStr("weavero-people-mirror", { source: "Wikidata", why: wvPpBusyErr(n) ? "busy" : "other" }, null));
+        }
         if (res.notes && res.notes.includes("theses-none")) lines.push(wvStr("weavero-people-theses-none", null, null));
-        if (!res.candidates) lines.unshift(wvStr("weavero-people-refreshed", { count: res.added, date: res.date }, null));
+        if (res.notes && res.notes.includes("openalex-off")) lines.unshift(wvStr("weavero-people-openalex-off", null, null));
+        else if (!res.candidates) lines.unshift(wvStr("weavero-people-refreshed", { count: res.added, date: res.date }, null));
         if (!lp._wvPpStatus) lp._wvPpStatus = new Map();
         if (!lp._wvPpCands) lp._wvPpCands = new Map();
-        lp._wvPpStatus.set(id, { kind: (res.errors || []).length ? "error" : "info", text: lines.join(" ") });
+        lp._wvPpStatus.set(id, { kind: (res.errors || []).length ? "error" : "info", text: lines.join(" "), key: (res.errors || []).some((er) => er.oa === "key") });
         if (res.candidates) lp._wvPpCands.set(id, res.candidates);
         lp._wvPeopleRenderAll();
+        // The older publications, page after page, for this one researcher.
+        const rest = res.rest ? restOf(lp)._wvPeopleRestRead(id, { start: res.rest, fresh: true, page }).catch((e: unknown) => Zotero.debug("[Weavero] people rest err: " + errText(e))) : null;
+        // The Google Scholar profile it gave: is it theirs (people-scholar.ts).
+        try { await lp._wvPeopleScholarArrived(id); } catch (e) { Zotero.debug("[Weavero] people scholar check err: " + errText(e)); }
+        await rest;
         return res;
     }
 
@@ -3024,32 +5481,107 @@ class _PeopleMixin {
         sec.setAttribute("data-wv-pp-sec", key);
         wvHtmlEl(doc, "div", "wv-pp-sectitle", wvStr(titleID, null, null), sec);
         const grid = wvHtmlEl(doc, "div", "wv-pp-facts", undefined, sec);
-        for (const fact of facts) this._wvPeopleRenderFact(win, grid, rec, v, fact);
+        for (const fact of facts) this._wvPeopleRenderFact(win, grid, rec, v, fact, { inline: true });
+        // The Identifiers and Profiles: what their lines hold besides the ids (people-idlines.ts), which can come alone,
+        // the cache once read. Not where the page only looks which cards the other sources would fill (people-srcfilter.ts).
+        if (key === "ids" && sec.closest(".wv-pp-main")) {
+            if (!grid.firstChild && !v.pageEdit) sec.hidden = true;
+            (this as unknown as ScholarHost)._wvPeopleIdLines(win, sec, rec, v);
+            if (!sec.hidden || !(this as unknown as SfPage)._wvPeopleSrcfOf(win, rec.id)) return;
+        }
         // Nothing known: out of the edit mode, no card (as Google Contacts hides
         // empty fields); in it, a word (the Identifiers say so in their own words).
         if (!grid.firstChild && !v.pageEdit) { sec.remove(); return; }
         if (!grid.firstChild && key !== "ids") wvHtmlEl(doc, "div", "wv-pp-muted", wvStr("weavero-people-sec-empty", null, null), sec);
     }
 
-    _wvPeopleRenderFact(win: any, grid: any, rec: WvPpRecord, v: WvPpView, fact: string, opts?: { limit?: number; onMore?: () => void }) {
+    /** A value's link (`role="link"`) reachable from the keyboard: Tab stops on it, Enter opens it (add. 1). */
+    _wvPeopleVtextKeys(vt: HTMLElement) {
+        vt.setAttribute("tabindex", "0");
+        vt.addEventListener("keydown", (e: KeyboardEvent) => {
+            if (e.key !== "Enter" || e.altKey || e.shiftKey || wvAccelAny(e)) return;
+            e.preventDefault();
+            vt.click();
+        });
+    }
+
+    /** The value row `row` of a person drawn as a chip (the co-authors' and the family tree's, people-pane.ts
+     *  .wv-pp-cochip): their avatar first when they are in Researchers (`who`); its text keeps the link (a click, or
+     *  Enter, opens their page) and stays selectable. */
+    _wvPeopleVchip(win: Window, row: HTMLElement, vt: HTMLElement, who: WvPpRecord | null | undefined) {
+        row.classList.add("wv-pp-vchip");
+        if (!who) return;
+        const av: HTMLElement = wvHtmlEl(win.document, "span", "wv-pp-avatar", wvPpInitials(who.last, who.first), undefined);
+        av.setAttribute("aria-hidden", "true");
+        try { av.style.setProperty("--wv-pp-hue", String(this._wvPeopleHue(who.last + " " + who.first))); } catch (e) {}
+        row.insertBefore(av, vt);
+    }
+
+    /** The page's one rule for a field with many values (add. 1, MJT 2026-12-20 21:48 "These are taking too much space.
+     *  Optimize"; Facts, Identifiers, Links): the values `vals` flow on a line and wrap (CSS,
+     *  [data-wv-pp-inline]); past WV_PP_FACT_CAP the rest is hidden behind a "+N" that shows it in place -- no
+     *  redraw -- with "Show fewer" back, and the field stays open for the view (`key`). The two buttons are the family
+     *  tree's under Trainees (people-lineage.ts _wvLtSumFill), as every "+N" of the page: one look, one way back
+     *  (pwmore140; until then this one was rounder and could not be closed again). */
+    _wvPeopleFvalsCap(win: Window, vals: HTMLElement, v: WvPpView, key: string) {
+        vals.setAttribute("data-wv-pp-inline", "true");
+        const rows = Array.from(vals.querySelectorAll<HTMLElement>(":scope > .wv-pp-val"));
+        const c = wvPpCapped(rows.length, WV_PP_FACT_CAP);
+        if (!c.more) return;
+        const more = wvStr("weavero-people-works-more", { count: c.more }, null);
+        const draw = (open: boolean, focus: boolean) => {
+            for (const b of Array.from(vals.querySelectorAll(":scope > .wv-pp-fmore, :scope > .wv-pp-ffewer"))) b.remove();
+            for (const r of rows.slice(c.shown)) {
+                r.hidden = !open;
+                if (open) r.removeAttribute("data-wv-pp-capped"); else r.setAttribute("data-wv-pp-capped", "true");
+            }
+            const b = wvHtmlEl(win.document, "button", open ? "wv-pp-vbtn wv-pp-ffewer" : "wv-pp-vbtn wv-pp-fmore",
+                open ? wvStr("weavero-people-lt-fewer", null, null) : "+" + c.more, vals) as HTMLButtonElement;
+            b.type = "button";
+            b.setAttribute(open ? "data-wv-pp-ffewer" : "data-wv-pp-fmore", key);
+            b.setAttribute("aria-expanded", open ? "true" : "false");
+            if (!open) b.setAttribute("title", more);
+            b.addEventListener("click", () => {
+                let s = factOpen.get(v);
+                if (!s) { s = new Set(); factOpen.set(v, s); }
+                if (open) s.delete(key); else s.add(key);
+                draw(!open, true);
+            });
+            // The keyboard stays where it was, on the other button (as under Trainees).
+            if (focus) b.focus();
+        };
+        const was = factOpen.get(v);
+        draw(!!(was && was.has(key)), false);
+    }
+
+    _wvPeopleRenderFact(win: any, grid: any, rec: WvPpRecord, v: WvPpView, fact: string, opts?: { limit?: number; onMore?: () => void; inline?: boolean; noPlaces?: boolean }) {
         const doc = win.document;
         const d = wvPpFact(fact);
         if (!d) return;
+        // Institution and Country: the history of their affiliations stands for them (affdates140, people-places.ts).
+        if ((fact === "institution" || fact === "country") && !(opts && opts.noPlaces) && (this as unknown as PlacesHost)._wvPeopleRenderPlaces(win, grid, rec, v, fact, opts)) return;
         // The name itself is never one of its other forms (a form a source gave
         // before the user renamed the researcher to it).
-        const ownKey = wvPpFold(rec.last) + "|" + wvPpFold(rec.first);
+        const ownKey = wvPpNameKey(rec.last, rec.first);
         let groups = wvPpGroups(rec, fact).filter((g) => !d.forms || wvPpFormKey(g[0].value) !== ownKey);
         const shown = wvPpShown(rec, fact);
-        const shownOf = (g: WvPpLine[]) => shown.find((s) => wvPpSame(fact, s.value, g[0].value, s.ref, g[0].ref)) || null;
+        const shownOf = (g: WvPpLine[]) => shown.find((s) => g.some((l) => wvPpSame(fact, s.value, l.value, s.ref, l.ref))) || null;
         // The view and edit modes (MJT 2026-11-26, "Reserve the more advanced
         // sources and edit buttons to the edit mode"): out of the edit mode, the
         // values shown only, one line each -- no alternative or rejected value,
-        // no source, no agreement or disagreement, no button. A field with no
-        // value shows only in the edit mode, or while its value is being typed.
+        // no source, no button but the mark of a fact whose sources differ
+        // (people-values.ts). A field with no value shows only in the edit mode,
+        // or while its value is being typed.
         const edit = !!v.pageEdit;
         const typing = !!(v.editing && v.editing.fact === fact);
-        if (!edit) groups = groups.filter((g) => !!shownOf(g) && !g.every((l) => l.status === "rejected"));
+        // Google Scholar profiles nobody confirmed: every one is asked about on the page, so each has its line.
+        const asked = fact === "scholar" && grid.closest(".wv-pp-main") ? wvPpScholarLinks(rec).map((l) => l.user) : [];
+        if (!edit) groups = groups.filter((g) => (!!shownOf(g) || asked.includes(g[0].value)) && !g.every((l) => l.status === "rejected"));
+        if (!edit && fact === "web") groups = groups.filter((g) => g.some((l) => l.isNew) || !webIsShownId(rec, g[0].value));
         if (!groups.length && !edit && !typing) return;
+        // A profile elsewhere has no empty row in the edit mode either: Add Profile gives any of them (ids140).
+        const profile = WV_PP_PROFILE_KEYS.includes(fact);
+        if (profile && !groups.length && !typing) return;
         const lab = wvHtmlEl(doc, "div", "wv-pp-flabel", factLabel(fact), grid);
         lab.setAttribute("data-wv-pp-flabel", fact);
         const vals = wvHtmlEl(doc, "div", "wv-pp-fvals", undefined, grid);
@@ -3061,60 +5593,72 @@ class _PeopleMixin {
             return g.every((l) => l.status === "rejected") ? 200 : 100;
         };
         groups.sort((a, b) => order(a) - order(b));
-        if (edit && shown[0] && shown[0].conflict) {
-            const c = wvHtmlEl(doc, "span", "wv-pp-conflict", wvStr(shown[0].isNew ? "weavero-people-conflict-new" : "weavero-people-conflict", { count: shown[0].values }, null), vals);
-            c.setAttribute("data-wv-pp-conflict", shown[0].isNew ? "new" : "values");
-        }
         // The first `limit` values, then "N more", a button whose click hands the
         // rest to `onMore` (the right pane, people-pane.ts; the page caps nothing).
         const cap = opts && opts.limit && !edit ? wvPpCapped(groups.length, opts.limit) : null;
+        // The page's cards out of the edit mode (add. 1): the values flow on a line and wrap, capped (_wvPeopleFvalsCap).
+        const inline = !!(opts && opts.inline) && !edit;
         const more = cap ? cap.more : 0;
         if (cap && more) groups = groups.slice(0, cap.shown);
+        let drawn = false;
         for (const g of groups) {
             const s = shownOf(g);
             const rejected = g.every((l) => l.status === "rejected");
             const status = rejected ? "rejected" : g.some((l) => l.status === "chosen") ? "chosen" : s ? (s.why === "confirmed" ? "confirmed" : "suggested") : "alternative";
-            const value = g[0].value;
+            // An institution written two ways: as the source that decides it writes it.
+            const value = s && !d.multi ? s.value : g[0].value;
             const ref = s && s.ref ? s.ref : g[0].ref;
             const isEditing = v.editing && v.editing.fact === fact && v.editing.value != null && wvPpSame(fact, v.editing.value, value, v.editing.ref, ref);
-            if (isEditing) { this._wvPeopleRenderEditor(win, vals, rec, fact, value, ref, (s && s.years) || g[0].years); continue; }
+            if (isEditing) { drawn = true; this._wvPeopleRenderEditor(win, vals, rec, fact, value, ref, s ? s.years : g[0].years); continue; }
             const row = wvHtmlEl(doc, "div", "wv-pp-val", undefined, vals);
             row.setAttribute("data-value", value);
             row.setAttribute("data-status", status);
             row.setAttribute("data-shown", s ? "true" : "false");
-            const years = (s && s.years) || (g.find((l) => l.years) || {} as any).years;
+            const years = s ? s.years : (g.find((l) => l.years) || {} as any).years;
             // A link's person written as the Links rows write names (their record's
             // name when they are in Researchers, else the source's, split); a
             // country by its name. The value itself stays the source's (data-value).
             const target = d.link ? this._wvPeopleFindByRef(value, ref) : null;
             const lOrder = this._wvPeopleNameOrder("links");
             const shownText = d.link ? (target ? wvPpNameAs(target, lOrder) : wvPpNameTextAs(value, lOrder)) || value
-                : WV_PP_COUNTRY_FACTS.includes(fact) ? wvPpCountryName(value, uiLocale()) : value;
+                : WV_PP_COUNTRY_FACTS.includes(fact) ? wvPpCountryName(value, uiLocale()) : d.forms ? wvHanShown(wvPpNameTidy(value)) : fact === "topics" ? topicText(rec, value) : value;
             const text = shownText + (years ? " (" + years + ")" : "");
             const vt = wvHtmlEl(doc, "span", "wv-pp-vtext", text, row);
-            const web = d.id ? idWeb(fact, value) : (fact === "web" && /^https?:\/\//i.test(value) ? value : null);
+            // Where it comes from, on hover (srctip140, MJT 2026-12-22 12:30); the edit mode shows it on the row.
+            const from = edit ? "" : wvPpFromTipOf(g, years);
+            if (from) vt.setAttribute("title", from);
+            const web = d.id ? idWeb(fact, value) || (g.find((l) => l.page) || { page: null }).page || null : (fact === "web" && /^https?:\/\//i.test(value) ? value : null);
             if (web) {
                 vt.setAttribute("role", "link");
                 vt.setAttribute("data-wv-url", web);
-                this._wvPeopleLinkTip(vt, web);
+                const ck = g.find((l) => l.check);
+                this._wvPeopleLinkTip(vt, web, { from, text: ck ? wvPpScholarWhy(ck.check!) : undefined });
                 vt.addEventListener("click", () => { const lp: any = live(); if (lp) lp._launchURL(web); });
+                if (inline) this._wvPeopleVtextKeys(vt);
             }
             else if (d.link) {
                 vt.setAttribute("role", "link");
                 vt.setAttribute("data-wv-pp-target", target ? target.id : "");
-                vt.setAttribute("title", wvStr(target ? "weavero-people-open-person" : "weavero-people-add-person", { name: shownText }, null));
-                vt.addEventListener("click", () => { const lp: any = live(); if (lp) lp._wvPeopleOpenOrAdd(win, value, ref); });
+                vt.setAttribute("title", [from, wvStr(target ? "weavero-people-open-person" : "weavero-people-add-person", { name: shownText }, null)].filter(Boolean).join("\n"));
+                vt.addEventListener("click", () => { const lp: any = live(); if (lp) lp._wvPeopleOpenOrAdd(win, value, ref, g); });
+                if (inline) this._wvPeopleVtextKeys(vt);
+                // A person on the page's cards: a chip, their avatar when they are in Researchers (add. 1).
+                if (inline) this._wvPeopleVchip(win, row, vt, target);
             }
-            const srcs = edit ? wvHtmlEl(doc, "span", "wv-pp-srcs", undefined, row) : null;
+            // The edit mode's chips say it themselves.
+            if (!edit) wvPpSrcOffNote(doc, g.map((l) => l.source), row);
+            const side = edit ? wvHtmlEl(doc, "span", "wv-pp-vside", undefined, row) : null;
+            const srcs = side ? wvHtmlEl(doc, "span", "wv-pp-srcs", undefined, side) : null;
             for (const l of srcs ? g : []) {
                 // A short label; its date in the tooltip (the Google Contacts design,
                 // MJT 2026-11-25: "short source labels (dates in tooltips)").
-                const chip = wvHtmlEl(doc, "span", "wv-pp-src", srcName(l.source), srcs);
+                const chip = wvHtmlEl(doc, "span", "wv-pp-src", wvPpSrcMark(l.source, srcName(l.source), true), srcs);
                 chip.setAttribute("data-source", l.source);
                 chip.setAttribute("data-status", l.status);
                 if (l.date) chip.setAttribute("data-date", l.date);
                 this._wvPeopleLinkTip(chip, l.url || null, { text: wvStr("weavero-people-status-" + l.status, null, null) + (l.date && l.source !== "me" ? " · " + l.date : "") });
                 if (l.url) { const u = l.url; chip.setAttribute("data-wv-url", u); chip.addEventListener("click", () => { const lp: any = live(); if (lp) lp._launchURL(u); }); }
+                if (l.check) this._wvPeopleLinkTip(chip, l.url || null, { text: [wvStr("weavero-people-status-" + l.status, null, null), wvPpScholarWhy(l.check)].join(" · ") });
                 // The user's value with its evidence (the Nodus study's idea 4): the
                 // chip opens the item at its page; the tooltip says where and the quote.
                 if (l.source === "me" && l.ev) {
@@ -3127,12 +5671,15 @@ class _PeopleMixin {
                 }
                 if (l.isNew) wvHtmlEl(doc, "span", "wv-pp-new", wvStr("weavero-people-new", null, null), srcs);
             }
-            if (edit && s && s.sources.length >= 2) {
-                const a = wvHtmlEl(doc, "span", "wv-pp-agree", "✓ " + wvStr("weavero-people-agree", { count: s.sources.length }, null), row);
+            // What the sources agree on, the mark of the values that differ (people-values.ts), then the buttons in its place.
+            const end = side ? wvHtmlEl(doc, "span", "wv-pp-vend", undefined, side) : null;
+            const note = end ? wvHtmlEl(doc, "span", "wv-pp-vnote", undefined, end) : null;
+            if (note && s && s.sources.length >= 2) {
+                const a = wvHtmlEl(doc, "span", "wv-pp-agree", "✓ " + wvStr("weavero-people-agree", { count: s.sources.length }, null), note);
                 a.setAttribute("data-wv-pp-agree", String(s.sources.length));
             }
             // The buttons in the edit mode only; a right-click offers the same in both.
-            const bs = edit ? wvHtmlEl(doc, "span", "wv-pp-vbtns", undefined, row) : null;
+            const bs = end ? wvHtmlEl(doc, "span", "wv-pp-vbtns", undefined, end) : null;
             const vb = (act: string, id: string) => {
                 const b = wvHtmlEl(doc, "button", "wv-pp-vbtn", wvStr(id, null, null), bs);
                 b.setAttribute("type", "button");
@@ -3166,6 +5713,7 @@ class _PeopleMixin {
             });
             if (v.evForm && v.evForm.rec === rec.id && v.evForm.fact === fact && v.evForm.value === value) this._wvPeopleRenderEvidenceForm(win, vals, rec);
         }
+        if (inline) this._wvPeopleFvalsCap(win, vals, v, fact);
         if (more) {
             // The publications list's "N more" (wv-pp-wmore), the same button.
             const mb = wvHtmlEl(doc, "button", "wv-pp-vbtn wv-pp-wmore wv-pp-more", wvStr("weavero-people-works-more", { count: more }, null), vals);
@@ -3173,8 +5721,10 @@ class _PeopleMixin {
             mb.setAttribute("data-wv-pp-more", fact);
             mb.addEventListener("click", () => { try { if (opts && opts.onMore) opts.onMore(); } catch (e) {} });
         }
-        if (v.editing && v.editing.fact === fact && v.editing.value == null) this._wvPeopleRenderEditor(win, vals, rec, fact, null, undefined, undefined);
-        else if (edit && (d.multi || !groups.some((g) => g.some((l) => l.status !== "rejected")))) {
+        if (asked.length < 2) this._wvPpValuesMark(win, vals, rec, fact, edit);
+        // A new value; or one a look-up took away while it was being edited: what is typed stays (draft140).
+        if (v.editing && v.editing.fact === fact && !drawn) this._wvPeopleRenderEditor(win, vals, rec, fact, v.editing.value, v.editing.ref, undefined);
+        else if (edit && !profile && (d.multi || !groups.some((g) => g.some((l) => l.status !== "rejected")))) {
             const add = wvHtmlEl(doc, "button", "wv-pp-vbtn", wvStr("weavero-people-add-value", null, null), vals);
             add.setAttribute("type", "button");
             add.setAttribute("data-wv-pp-do", "add");
@@ -3193,7 +5743,7 @@ class _PeopleMixin {
             const top = it && it.parentItem ? it.parentItem : it;
             if (top) title = String(top.getDisplayTitle() || title);
         } catch (e) {}
-        return wvStr("weavero-people-ev-tip", { title, page: ev.page || "none", quote: ev.quote || "none" }, null);
+        return wvStr("weavero-people-ev-tip", { title: wvTitlePlain(title), page: ev.page || "none", quote: ev.quote || "none" }, null);
     }
 
     /** The evidence form under one of the user's own values (the Nodus study's
@@ -3228,7 +5778,7 @@ class _PeopleMixin {
                 try { page = String(((reader._internalReader._state || {}).primaryViewStats || {}).pageLabel || ""); } catch (e) {}
                 const group = it.library && it.library.isGroup ? Zotero.Groups.getGroupIDFromLibraryID(it.libraryID) : null;
                 const ln = wvPpEvidenceLink({ group, key: it.key, page: page || undefined });
-                const b = wvHtmlEl(doc, "button", undefined, wvStr("weavero-people-ev-tab", { title: String(t.title || it.getDisplayTitle() || ""), page: page || "none" }, null), tabs);
+                const b = wvHtmlEl(doc, "button", undefined, wvStr("weavero-people-ev-tab", { title: wvTitlePlain(String(t.title || it.getDisplayTitle() || "")), page: page || "none" }, null), tabs);
                 b.setAttribute("type", "button");
                 b.setAttribute("data-wv-pp-evlink", ln);
                 b.addEventListener("mousedown", (e: any) => e.preventDefault());
@@ -3239,6 +5789,7 @@ class _PeopleMixin {
         wvHtmlEl(doc, "label", "wv-pp-flabel", wvStr("weavero-people-ev-field", { field: "quote" }, null), form);
         const quote = wvHtmlEl(doc, "textarea", undefined, undefined, form);
         quote.setAttribute("data-wv-pp-evf", "quote");
+        quote.setAttribute("data-wv-pp-focus", "ev-quote");
         quote.value = f.quote;
         quote.addEventListener("input", () => { const vv = views.get(win); if (vv && vv.evForm) vv.evForm.quote = quote.value; });
         const btns = wvHtmlEl(doc, "div", "wv-pp-evbtns", undefined, form);
@@ -3294,8 +5845,16 @@ class _PeopleMixin {
         inp.setAttribute("data-wv-pp-focus", "edit");
         const d = wvPpFact(fact);
         // A country is edited by its name (saved as its code, _wvPeopleFactEdit).
-        const shown = value != null && WV_PP_COUNTRY_FACTS.includes(fact) ? wvPpCountryName(value, uiLocale()) : value;
-        inp.value = shown != null ? shown + (years && d && d.years && !d.id ? " (" + years + ")" : "") : "";
+        const shown = value != null && WV_PP_COUNTRY_FACTS.includes(fact) ? wvPpCountryName(value, uiLocale())
+            : value != null && fact === "topics" ? topicText(rec, value) : value;
+        const v = views.get(win), ed = v && v.editing;
+        const first = shown != null ? shown + (years && d && d.years && !d.id ? " (" + years + ")" : "") : "";
+        inp.value = ed && ed.text != null ? ed.text : first;
+        // What it opened with: left so, Done writes nothing.
+        if (ed && ed.was == null) ed.was = first;
+        // Kept as typed: a look-up draws the page again under the user's hands (draft140).
+        const keep = () => { if (ed) ed.text = inp.value; };
+        inp.addEventListener("input", keep);
         const save = () => {
             const lp: any = live();
             if (!lp) return;
@@ -3306,6 +5865,8 @@ class _PeopleMixin {
             if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); save(); }
             else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); }
         });
+        if (wvPpProfile(fact)) this._wvPeopleProfilePaste(inp, fact, keep);
+        if (fact === "scholar") this._wvPeopleScholarFind(win, box, inp, rec);
         const sb = wvHtmlEl(doc, "button", "wv-pp-vbtn", wvStr("weavero-people-save", null, null), box);
         sb.setAttribute("type", "button");
         sb.setAttribute("data-wv-pp-do", "save");
@@ -3314,7 +5875,9 @@ class _PeopleMixin {
         cb.setAttribute("type", "button");
         cb.setAttribute("data-wv-pp-do", "cancel");
         cb.addEventListener("click", cancel);
-        win.setTimeout(() => { try { if (inp.isConnected) { inp.focus(); inp.select(); } } catch (e) {} }, 0);
+        // Once, as it opens: a redraw gives the keyboard and the caret back itself (_wvPeopleTabRender), or leaves them where
+        // the user put them since.
+        if (!ed || !ed.begun) win.setTimeout(() => { try { if (inp.isConnected) { if (ed) ed.begun = true; inp.focus(); inp.select(); } } catch (e) {} }, 0);
     }
 
     /** Keep / Reject / Restore / Edit on a value: written at once. */
@@ -3336,6 +5899,11 @@ class _PeopleMixin {
             this._wvPeopleTabRender(win);
             return;
         }
+        // The user's word on a Google Scholar profile, as its question takes it: the figures its page gave come with it.
+        if (fact === "scholar" && act !== "restore") { await (this as unknown as ScholarHost)._wvPeopleScholarSay(id, value, act === "keep"); return; }
+        // An older line does not say that the profile left gives it too: the look-up kept tells.
+        const kept = fact === "openalex" && act !== "keep" ? await this._wvPeopleCacheRead(id) : null;
+        if (kept && act === "reject") wvPpOldTaken(rec, kept);
         if (!wvPpAct(rec, fact, value, act as any, ref)) return;
         await this._wvPeopleSave([rec]);
     }
@@ -3348,11 +5916,21 @@ class _PeopleMixin {
         if (!rec) return;
         const d = wvPpFact(fact);
         let value = String(text || "").trim();
+        // A Google Scholar profile: its page is looked at first, in the form that says what it found (gscheck140).
+        const gs = fact === "scholar" ? wvPpScholarId(value) : "";
+        if (gs && v && gs !== replace) {
+            profAsk.set(win, { id, at: v.pageEdit ? "ids" : "gs", text: WV_PP_API.scholarProfile(gs), say: "", focus: false });
+            await this._wvPeopleProfileSave(win);
+            return;
+        }
         // A country typed by its name or its code is kept as its code; one the
         // platform does not name stays as typed.
         if (WV_PP_COUNTRY_FACTS.includes(fact) && value) value = wvPpCountryCode(value, uiLocale()) || value;
+        // A topic saved as it was shown is the one it was (topicText).
+        if (fact === "topics" && replace != null && value === topicText(rec, replace)) value = replace;
         let years: string | undefined;
         if (d && d.years && !d.id) {
+            years = "";
             const ym = value.match(/\s*\(([^()]*\d{4}[^()]*)\)\s*$/);
             if (ym) { years = ym[1].trim(); value = value.slice(0, ym.index).trim(); }
         }
@@ -3369,12 +5947,12 @@ class _PeopleMixin {
 
     /** A link's person: their record when it is in People, else a new one
      *  with the link's ids (To check) -- nothing fetched until Refresh. */
-    async _wvPeopleOpenOrAdd(win: any, name: string, ref?: WvPpRef) {
+    async _wvPeopleOpenOrAdd(win: any, name: string, ref?: WvPpRef, link: readonly WvPpLine[] = []) {
         await this._wvPeopleLoad();
         let rec = this._wvPeopleFindByRef(name, ref);
         if (!rec) {
             const n = wvPpSplitName(name);
-            rec = await this._wvPeopleCreate(n.last, n.first, { ref, source: "me" });
+            rec = await this._wvPeopleCreate(n.last, n.first, { ref, link });
         }
         this._wvPeopleTabOpen(win, { personID: rec.id });
     }
@@ -3383,7 +5961,7 @@ class _PeopleMixin {
      *  students also from the other side -- People whose advisor is this
      *  person -- and Add a Link. */
     /** Dated events (MJT 2026-11-25: "add information for researchers on some
-     *  dated events, such as giving a seminar in LadHyX, with the link to the
+     *  dated events, such as giving a seminar in MarFlo, with the link to the
      *  seminar announcement"; approved as proposed 22:10): newest first, each a
      *  date, what, where, the announcement's link (its address in the tooltip)
      *  and a note; Edit and Remove on the row under the mouse; "Add an event"
@@ -3410,13 +5988,14 @@ class _PeopleMixin {
             const d = wvHtmlEl(doc, "span", "wv-pp-evdate", wvPpEventDate(e.date, locale), row);
             d.setAttribute("title", e.date);
             const body = wvHtmlEl(doc, "span", "wv-pp-evbody", undefined, row);
+            body.setAttribute("title", wvPpFromTipMe());
             wvHtmlEl(doc, "span", "wv-pp-evwhat", e.what, body);
             if (e.where) wvHtmlEl(doc, "span", "wv-pp-evwhere", " " + wvStr("weavero-people-event-at", { where: e.where }, null), body);
             if (e.link) {
                 const a = wvHtmlEl(doc, "span", "wv-pp-evlink", wvStr("weavero-people-event-announcement", null, null), body);
                 a.setAttribute("role", "link");
                 a.setAttribute("tabindex", "0");
-                this._wvPeopleLinkTip(a, e.link);
+                this._wvPeopleLinkTip(a, e.link, { from: wvPpFromTipMe() });
                 a.setAttribute("data-wv-url", e.link);
                 const u = e.link;
                 const go = () => { const lp: any = live(); if (lp) lp._launchURL(u); };
@@ -3570,19 +6149,25 @@ class _PeopleMixin {
         return true;
     }
 
-    _wvPeopleRenderLinks(win: any, main: any, rec: WvPpRecord, v: WvPpView) {
+    _wvPeopleRenderLinks(win: any, main: any, rec: WvPpRecord, v: WvPpView, dates = true) {
         const doc = win.document;
         const sec = wvHtmlEl(doc, "div", "wv-pp-sec", undefined, main);
         sec.setAttribute("data-wv-pp-sec", "links");
         wvHtmlEl(doc, "div", "wv-pp-sectitle", wvStr("weavero-people-sec-links", null, null), sec);
         const grid = wvHtmlEl(doc, "div", "wv-pp-facts", undefined, sec);
+        // The advisors, co-advisors, postdoc hosts and students are the Academic Family Tree section's chips, merged
+        // with its own (ppage140 cut 4, MJT 2026-12-20 22:34, this card beside that one: "I feel that they should be
+        // consolidated"; people-lineage.ts _wvLtSummary): out of view here; the edit mode keeps them (Keep, Reject, Edit).
+        // One a source gave since is decided in the Sources disagree tab (people-values.ts).
+        const inTree = (f: string) => !v.pageEdit && WV_PP_TREE_LINKS.includes(f);
         for (const fact of WV_PP_LINKS) {
+            if (inTree(fact)) continue;
             if (!wvPpGroups(rec, fact).length && !(v.editing && v.editing.fact === fact)) continue;
-            this._wvPeopleRenderFact(win, grid, rec, v, fact);
+            this._wvPeopleRenderFact(win, grid, rec, v, fact, { inline: true });
         }
         // Students seen from their own record.
         const rev = this._wvPeopleStudentsOf(rec).filter((x) => x.fromRecord);
-        if (rev.length) {
+        if (rev.length && !inTree("link.student")) {
             wvHtmlEl(doc, "div", "wv-pp-flabel", wvStr("weavero-people-link-student", null, null), grid).setAttribute("data-wv-pp-flabel", "reverse");
             const vals = wvHtmlEl(doc, "div", "wv-pp-fvals", undefined, grid);
             vals.setAttribute("data-wv-pp-fact", "reverse");
@@ -3598,11 +6183,14 @@ class _PeopleMixin {
                 vt.setAttribute("data-wv-pp-target", s.id || "");
                 const sid = s.id;
                 vt.addEventListener("click", () => { const lp: any = live(); if (lp && sid) lp._wvPeopleTabOpen(win, { personID: sid }); });
+                if (!v.pageEdit) { this._wvPeopleVtextKeys(vt); this._wvPeopleVchip(win, row, vt, sr); }
                 // Where it comes from: in the edit mode (the sources are there).
-                if (v.pageEdit) wvHtmlEl(doc, "span", "wv-pp-muted", wvStr("weavero-people-from-record", { name: s.name }, null), row);
+                if (v.pageEdit) wvHtmlEl(doc, "span", "wv-pp-vside wv-pp-muted", wvStr("weavero-people-from-record", { name: s.name }, null), row);
             }
+            if (!v.pageEdit) this._wvPeopleFvalsCap(win, vals, v, "reverse");
         }
-        const issues = wvPpDateChecks(this._wvPeopleAllSync()).filter((i) => i.rec.id === rec.id || (i.other && i.other.id === rec.id));
+        // Not on a page filtered by source: they compare what several of them gave (`dates` false).
+        const issues = !dates ? [] : wvPpDateChecks(this._wvPeopleAllSync()).filter((i) => i.rec.id === rec.id || (i.other && i.other.id === rec.id));
         // Out of the edit mode (MJT 2026-11-26): the links only -- no card
         // without one, no add-link row.
         if (!v.pageEdit && !grid.firstChild && !issues.length) { sec.remove(); return; }
@@ -3614,6 +6202,7 @@ class _PeopleMixin {
         const add = wvHtmlEl(doc, "div", "wv-pp-linkadd", undefined, sec);
         const sel = wvHtmlEl(doc, "select", undefined, undefined, add);
         sel.setAttribute("data-wv-pp-linktype", "true");
+        sel.setAttribute("data-wv-pp-focus", "linktype");
         for (const f of WV_PP_LINKS) {
             const opt = wvHtmlEl(doc, "option", undefined, factLabel(f), sel);
             opt.setAttribute("value", f);
@@ -3642,10 +6231,11 @@ class _PeopleMixin {
         let opts: Array<{ el: any; p: WvPpRecord }> = [];
         let active = -1;
         const keepDraft = () => { const vv = views.get(win); if (vv) vv.linkDraft = inp.value || sel.value !== WV_PP_LINKS[0] ? { fact: sel.value, text: inp.value } : null; };
-        const close = () => { pick.hidden = true; active = -1; inp.setAttribute("aria-expanded", "false"); };
+        const close = () => { pick.hidden = true; active = -1; inp.setAttribute("aria-expanded", "false"); wvActiveOption(inp, pick, null); };
         const setActive = (i: number) => {
             active = i;
             opts.forEach((o, j) => o.el.setAttribute("aria-selected", j === i ? "true" : "false"));
+            wvActiveOption(inp, pick, opts[i] ? opts[i].el : null);
             try { if (opts[i]) opts[i].el.scrollIntoView({ block: "nearest" }); } catch (e) {}
         };
         const choose = (p: WvPpRecord) => {
@@ -3685,12 +6275,13 @@ class _PeopleMixin {
             pick.textContent = "";
             opts = [];
             active = -1;
+            wvActiveOption(inp, pick, null);
             const fq = wvPpFold(inp.value);
             const toks = fq ? fq.split(" ") : [];
             const lOrder = this._wvPeopleNameOrder("links");
             for (const p of others) {
-                // Both orders: "Sauret, Alban" typed as the list writes it finds him too.
-                const all = wvPpFold(wvPpDisplayName(p) + " " + p.last + " " + p.first + " " + wvPpNameForms(p).join(" "));
+                // Both orders: "Saubrel, Aldwin" typed as the list writes it finds him too.
+                const all = wvPpFold(wvPpDisplayName(p) + " " + p.last + " " + p.first + " " + wvPpNameForms(p, true).join(" "));
                 const words = all.split(" ");
                 // Any order, each word a prefix ("thor sig"), or a plain substring.
                 if (fq && !all.includes(fq) && !toks.every((t) => words.some((w) => w.startsWith(t)))) continue;
@@ -3804,178 +6395,604 @@ class _PeopleMixin {
      *  an author of this name. */
     _wvPeopleRenderWorks(win: any, main: any, rec: WvPpRecord, v: WvPpView) {
         const doc = win.document;
+        // In a window of their own (people-popwin.ts, popwin140): the page holds their place, the window draws them.
+        const popped = !wvPpPopMainOf(win) && !!wvPpPopOf(win);
+        if (popped) { (this as unknown as { _wvPpPopHold(w: Window, m: HTMLElement): void })._wvPpPopHold(win, main); return; }
         const sec = wvHtmlEl(doc, "div", "wv-pp-sec", undefined, main);
         sec.setAttribute("data-wv-pp-sec", "works");
         const title = wvHtmlEl(doc, "div", "wv-pp-sectitle", wvStr("weavero-people-sec-works", null, null), sec);
-        const body = wvHtmlEl(doc, "div", "wv-pp-works", undefined, sec);
+        // "Move to New Window" at the head's end, on the page (the window has its Bring Back there).
+        if (!wvPpPopMainOf(win)) (this as unknown as { _wvPpPopButton(w: Window, t: HTMLElement): void })._wvPpPopButton(win, title);
+        // The figures at the start of the list's toolbar, on the page and in the window; the counts before them on the page,
+        // whose head is the tabs' (people-ptabs.ts, ptablook140), and in the window in the head.
+        const winfo: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-winfo", undefined);
+        const info: HTMLElement = !wvPpPopMainOf(win) ? wvHtmlEl(doc, "div", "wv-pp-wcounts", undefined, winfo) : title;
+        // The list and, at its right, the item pane (people-ipane.ts; DEC-46, MJT 2026-12-11).
+        const grid = wvHtmlEl(doc, "div", "wv-pp-wgrid", undefined, sec);
+        const body = wvHtmlEl(doc, "div", "wv-pp-works", undefined, grid);
+        // Between the list and the pane, the pane's width handle (ppcols140 part 3, MJT 2026-12-20 15:30).
+        this._wvPeopleIpaneSplitPlace(win, grid);
+        const ip = wvHtmlEl(doc, "div", "wv-pp-ip", undefined, grid);
         const P: any = this;
+        P._wvPeopleIpFill(win, ip, null);
+        // The page's sources of data (people-srcfilter.ts): the publications the wanted ones give. In a window of their
+        // own the list says it itself, the page's chip being elsewhere.
+        const pageWin: Window = wvPpPopMainOf(win) || win, SF = this as unknown as SfPage;
+        const sel = v.pageEdit ? null : SF._wvPeopleSrcfOf(pageWin, rec.id);
+        if (sel && pageWin !== win) SF._wvPeopleSrcfChips(pageWin, title, null, rec.id);
         (async () => {
-            const cache = await this._wvPeopleCacheRead(rec.id);
+            const cache = wvPpCacheOf(rec, await this._wvPeopleCacheRead(rec.id));
             const lp: any = live() || P;
             if (!body.isConnected) return;
             // A work titled by its DOI alone is never shown nor counted (a cache
             // written before 1.3.0-peoplenet.15 still holds them).
             const cached: WvPpWork[] | null = cache && Array.isArray(cache.works) ? cache.works : null;
             const works: WvPpWork[] | null = cached ? cached.filter((w) => w && !wvPpWorkIsDoiOnly(w)) : null;
-            const dropped = cached && works ? cached.length - works.length : 0;
             if (!works) {
-                const ids = await lp._wvPeopleItemsByName(rec.last, rec.first, rec);
+                lp._wvPeopleWorksFunnelClose(win);
+                lp._wvPeopleWorksFocusBack(win, sec, rec.id, v);
+                const ids = wvSfPass(sel, ["items"]) ? await lp._wvPeopleItemsByName(rec.last, rec.first, rec) : [];
+                await lp._wvPeoplePaneWorksReady(rec);
                 if (!body.isConnected) return;
-                wvHtmlEl(doc, "div", "wv-pp-muted", wvStr(ids.length ? "weavero-people-works-offline" : "weavero-people-works-none", null, null), body);
+                // Nothing to choose: the overview counts your libraries' items of that name.
+                await lp._wvPeopleScopeSet(wvPpPopMainOf(win) || win, rec, null);
+                lp._wvPeopleScopeSync(wvPpPopMainOf(win) || win);
+                if (sel && !ids.length) { SF._wvPeopleSrcfNoPapers(pageWin, rec.id, sel, body); body.setAttribute("data-wv-pp-works", "offline"); return; }
+                // OpenAlex refusing (its daily limit, a refused key: oakey140): that line instead of "Look Up Online
+                // lists...", which would not; your items of that name still follow, under their own words.
+                const held = lp._wvOaLimitLine(doc, body);
+                if (!held || ids.length) wvHtmlEl(doc, "div", "wv-pp-muted", wvStr(ids.length ? "weavero-people-works-offline" : wvNetOn("openalex") ? "weavero-people-works-none" : "weavero-people-works-openalex-off", null, null), body);
                 body.setAttribute("data-wv-pp-works", "offline");
+                const olist = wvHtmlEl(doc, "div", "wv-pp-wlist", undefined, body);
+                lp._wvPeopleWorksListWire(win, olist);
                 for (const iid of ids.slice(0, WORKS_SHOWN)) {
-                    const it = Zotero.Items.get(iid);
+                    const it = itemLoaded(iid);
                     if (!it) continue;
                     let y: any = "";
                     try { y = Zotero.Date.multipartToSQL(it.getField("date", true, true)).slice(0, 4); } catch (e) {}
                     const w0: WvPpWork = { id: "item-" + iid, doi: doiOf(it), title: String(it.getDisplayTitle() || ""), year: Number(y) || null, venue: "", authors: [], nAuthors: 0 };
-                    lp._wvPeopleWorkRow(win, body, lp._wvPeopleWorkInfo(w0, [iid]));
+                    lp._wvPeopleWorkRow(win, olist, lp._wvPeopleWorkInfo(w0, [iid]));
                 }
+                lp._wvPeopleWorksSelRestore(win, olist);
                 return;
             }
             body.setAttribute("data-wv-pp-works", "openalex");
-            const key = works.length + ":" + (cache.date || "");
-            let st = v.works.get(rec.id);
-            if (!st || st.key !== key) { st = { key, inLib: null }; v.works.set(rec.id, st); }
-            if (!st.inLib) {
-                wvHtmlEl(doc, "div", "wv-pp-muted", "…", body);
-                const m = await lp._wvPeopleWorksInLib(works);
-                const cur = v.works.get(rec.id);
-                if (cur && cur.key === key) cur.inLib = m;
-                if (!body.isConnected) return;
-                body.textContent = "";
-                st = cur || st;
-            }
-            const inLib = (st && st.inLib) || new Map();
-            const rows: WvPpWorkRow[] = works.map((w) => lp._wvPeopleWorkInfo(w, inLib.get(w.id) || null));
-            const nIn = rows.filter((r) => r.ids).length;
-            wvHtmlEl(doc, "span", "wv-pp-muted", wvStr("weavero-people-works-count", { inlib: nIn, total: Math.max(works.length, (Number(cache.worksCount) || cached.length) - dropped) }, null), title)
-                .setAttribute("data-wv-pp-inlib", String(nIn));
-            // The You record (citing.ts): how many count as your papers, each row's
-            // toggle, and one Refresh asked when the cache predates OpenAlex's type.
-            if (rec.self) {
-                for (const r of rows) r.own = { on: wvCtCounted(r.w, rec.own), rec: rec.id };
-                const nOwn = rows.filter((r) => r.own && r.own.on).length;
-                const c = wvHtmlEl(doc, "span", "wv-pp-muted", wvStr("weavero-citing-counted", { counted: nOwn, total: works.length }, null), title);
-                c.setAttribute("data-wv-pp-counted", String(nOwn));
-                if (wvCtNeedsRefresh(works)) wvHtmlEl(doc, "span", "wv-pp-muted", wvStr("weavero-citing-refresh-hint", null, null), title).setAttribute("data-wv-pp-ownhint", "true");
-            }
+            if (!v.works.get(rec.id)) wvHtmlEl(doc, "div", "wv-pp-muted", "…", body);
+            // What the list holds and counts, as the cache is now: read again when more of OpenAlex's was (people-rest.ts).
+            const read = async (cache: WvPpCacheLike) => {
+                const lp = live() || P;
+                const cached = cache.works || [], works = cached.filter((w) => w && !wvPpWorkIsDoiOnly(w)), dropped = cached.length - works.length;
+                const inLib: Map<string, number[]> = await lp._wvPeopleWorksMatched(v.works, rec.id, works, wvPpWorksDate(cache));
+                if (!body.isConnected) return null;
+                // The rows read the copies: a group library Zotero has not loaded yet is loaded first, while it is quick; else
+                // the list shows without it and is filled when it is there (`late` below).
+                const libs = [...new Set([...lp._wvPpIdsPending([...inLib.values()].flat()), ...lp._wvPeoplePaneWorksPending(rec)])];
+                if (libs.length) await Promise.race([lp._wvPpLibsReady(libs), wvSleep(WORKS_LOAD_MS)]);
+                if (!body.isConnected) return null;
+                let rows: WvPpWorkRow[] = works.map((w) => lp._wvPeopleWorkInfo(w, inLib.get(w.id) || null));
+                // Your items by this author's name that OpenAlex lacks, after its works (MJT 2026-12-22 08:03, "Wildcard:
+                // Publications gets all").
+                const cut = wvSfPass(sel, ["openalex"]) ? wvPpCutOf(cache) : null;
+                // Before them, what Europe PMC adds to each and its own works (people-epmc.ts).
+                const epmc: { on: Map<string, WvPpEpmcRow>; rows: WvPpWorkRow[] } = await lp._wvPeopleEpmcRows(rec, cache, works, v.works, cut);
+                for (const r of rows) r.epmc = epmc.on.get(r.w.id);
+                let own = epmc.rows, byName: WvPpWorkRow[] = await lp._wvPeopleWorksByName(rec, rows.concat(own), cut, false);
+                const pending: number[] = [...new Set<number>([...lp._wvPpIdsPending(rows.concat(own).flatMap((r) => r.ids || [])), ...lp._wvPeoplePaneWorksPending(rec)])];
+                if (sel) { const by = (r: WvPpWorkRow) => wvSfPass(sel, wvSfRowSources(r)); rows = rows.filter(by); own = own.filter(by); byName = byName.filter(by); }
+                const extra = own.concat(byName);
+                await lp._wvPaCount([...rows, ...extra]);
+                if (!body.isConnected) return null;
+                const nIn = rows.filter((r) => r.ids).length;
+                // Of a list read in part, the share is of what was read; how much that is, the line says (people-rest.ts).
+                const nums = { inlib: nIn, total: sel || cut ? rows.length : Math.max(works.length, (Number(cache.worksCount) || cached.length) - dropped) };
+                // The You record (citing.ts): how many count as your papers, each row's
+                // toggle, and one Refresh asked when the cache predates OpenAlex's type.
+                if (rec.self) for (const r of rows) r.own = { on: wvCtCounted(r.w, rec.own, rec.hiddenWorks), rec: rec.id };
+                const oa = rows.length, counted = rows.filter((r) => r.own && r.own.on).length;
+                // After the You record's toggles: a paper OpenAlex lacks is not one of the works it counts.
+                for (const r of extra) rows.push(r);
+                return { pending, cache, works, rows, oa, counted, own, byName, nIn, nums, cut, more: wvSfPass(sel, ["epmc"]) ? wvPpEpmcCut((wvPpCacheOf(rec, cache) || cache).epmc) : null };
+            };
+            const g = await read(cache);
+            if (!g) return;
+            body.textContent = "";
+            // The head's words stand before this, whenever they are written again.
+            const at = info.appendChild(doc.createComment(""));
+            const said: Element[] = [];
+            const counts = (g: NonNullable<Awaited<ReturnType<typeof read>>>) => {
+                for (const el of said.splice(0)) el.remove();
+                const put = (text: string, tip?: string): HTMLElement => { const x: HTMLElement = wvHtmlEl(doc, "span", "wv-pp-muted", text, undefined); if (tip) wvPpTipStop(x, tip); info.insertBefore(x, at); said.push(x); return x; };
+                // Where they come from is in the tooltip, also when only the newest works were read.
+                const tipOf = (from: "epmc" | "name") => wvStr(cut ? "weavero-people-works-part-tip" : from === "epmc" ? "weavero-people-works-epmc-tip" : "weavero-people-works-extra-tip", cut ? { from } : null, null);
+                const { own, byName, nIn, nums, cut } = g;
+                sec.setAttribute("data-wv-pp-inlib", String(nIn));
+                sec.setAttribute("data-wv-pp-nooa", String(own.length + byName.length));
+                // The counts: on the page the chips of the choice of papers say them, over the overview (people-scope.ts); in
+                // the list's own window and in the edit mode, which have no overview, the head does.
+                if (info === title) {
+                    put(wvStr("weavero-people-works-count", nums, null), wvPpFromTipOa(wvPpWorksDate(g.cache))).setAttribute("data-wv-pp-inlib", String(nIn));
+                    // The head says what the list holds besides OpenAlex's works.
+                    if (byName.length) {
+                        const x = put(cut ? wvStr("weavero-people-works-extra-part", { count: byName.length, read: cut.read }, null) : wvStr("weavero-people-works-extra", { count: byName.length }, null), tipOf("name"));
+                        x.setAttribute("data-wv-pp-nooa", String(byName.length));
+                    }
+                }
+                // What the list holds besides OpenAlex's works is said, on the page too: no chip names Europe PMC.
+                if (own.length && wvSfPass(sel, ["epmc"])) {
+                    const x = put(cut ? wvStr("weavero-people-works-epmc-part", { count: own.length, read: cut.read }, null) : wvStr("weavero-people-works-epmc", { count: own.length }, null), tipOf("epmc"));
+                    x.setAttribute("data-wv-pp-epmc", String(own.length));
+                }
+                if (rec.self) {
+                    put(wvStr("weavero-citing-counted", { counted: g.counted, total: g.oa }, null)).setAttribute("data-wv-pp-counted", String(g.counted));
+                    if (wvCtNeedsRefresh(g.works)) put(wvStr("weavero-citing-refresh-hint", null, null)).setAttribute("data-wv-pp-ownhint", "true");
+                }
+            };
+            counts(g);
+            const rows = g.rows;
+            // The page's overview counts these rows (people-scope.ts), its co-authors told apart before the list is filtered.
+            await lp._wvPeopleScopeSet(wvPpPopMainOf(win) || win, rec, rows, g.cut);
+            if (!body.isConnected) return;
             // The citation figures, with their source and date (MJT 2026-11-25:
             // "citation counts ... and also H-index for researchers"): OpenAlex's
             // own for one profile, else computed from the works listed.
-            const oaIds = wvPpIds(rec, "openalex");
-            const authors = oaIds.map((a) => cache.raw && cache.raw.openalex && cache.raw.openalex[a]).filter(Boolean);
-            const mx = wvPpMetrics(authors, works);
-            const dateText = cache.date ? String(cache.date).slice(0, 10) : "";
-            sec.setAttribute("data-wv-pp-date", dateText);
-            if (mx) {
-                const ms = wvHtmlEl(doc, "span", "wv-pp-metrics", wvStr("weavero-people-metrics", { h: mx.h, i10: mx.i10, cites: mx.cites }, null), title);
-                ms.setAttribute("data-wv-pp-metrics", mx.from);
-                ms.setAttribute("data-h", String(mx.h));
-                ms.setAttribute("title", wvStr("weavero-people-metrics-tip", { from: mx.from, date: dateText, works: mx.works, profiles: mx.profiles }, null));
-            }
-            // Semantic Scholar's figures, asked for on a click (the survey's step 5:
-            // a second opinion, on demand only; its keyless pool refuses often).
-            lp._wvPeopleRenderS2(win, title, rec, cache, works);
-            lp._wvPeopleRenderScholar(win, title, rec, cache);
-            lp._wvPeopleWorksTools(win, body, v, rows);
+            const oaIds = wvPpIds(rec, "openalex"), host: HTMLElement = winfo;
+            // By source: OpenAlex's figures with OpenAlex, the others' in their tooltip with theirs.
+            const cacheOf = (cache: WvPpCacheLike) => (!sel ? cache : { ...cache, s2: wvSfPass(sel, ["s2"]) ? cache.s2 : null, scholar: wvSfPass(sel, ["scholar"]) ? cache.scholar : null });
+            const figures = (cache: WvPpCacheLike, works: WvPpWork[], before: Element | null) => {
+                const mx = wvPpMetrics(oaIds.map((a) => cache.raw && cache.raw.openalex && cache.raw.openalex[a]), works);
+                sec.setAttribute("data-wv-pp-date", wvPpWorksDate(cache).slice(0, 10));
+                const old = host.querySelector(":scope > [data-wv-pp-metrics]");
+                if (old) { before = old.nextElementSibling; old.remove(); }
+                if (!mx || !wvSfPass(sel, ["openalex"])) return;
+                lp._wvPeopleStatTiles(win, host, rec, cacheOf(cache), mx, oaIds, wvPpFiguresDate(cache, mx).slice(0, 10));
+                const el = host.querySelector(":scope > [data-wv-pp-metrics]");
+                if (el && before) host.insertBefore(el, before);
+            };
+            figures(cache, g.works, null);
+            // Semantic Scholar's and Google Scholar's after them. What asks for them is on their lines of the Identifiers and
+            // Profiles (gsqrow141).
+            if (wvSfPass(sel, ["s2"])) lp._wvPeopleRenderS2(win, host, rec, cache);
+            if (wvSfPass(sel, ["scholar"])) lp._wvPeopleRenderScholar(win, host, rec, cache);
+            // How far the list was read, and the rest of it (people-rest.ts): after the figures.
+            const line = wvSfPass(sel, ["openalex"]) ? restOf(lp)._wvPeopleRestLine(win, host, rec.id, g.cut) : null;
+            // Europe PMC's list, when it is longer than one answer.
+            if (g.more) restOf(lp)._wvPeopleRestLine(win, host, rec.id, g.more, "epmc");
+            const swap: (next: WvPpWorkRow[]) => Promise<void> = lp._wvPeopleWorksTools(win, body, v, rows, winfo);
+            lp._wvPeopleWorksFunnelFollow(win, rec.id);
+            lp._wvPeopleWorksFocusBack(win, sec, rec.id, v);
+            if (sel && !rows.length) SF._wvPeopleSrcfNoPapers(pageWin, rec.id, sel, body);
+            // More of OpenAlex's list was read: it grows where it stands, the page is not drawn again.
+            (body as WvPpWorksBox)._wvWorksMore = async () => {
+                const lp = live();
+                const cache: WvPpCacheLike | null = lp && body.isConnected ? wvPpCacheOf(rec, await lp._wvPeopleCacheRead(rec.id)) : null;
+                const g = cache && Array.isArray(cache.works) ? await read(cache) : null;
+                if (!g) return;
+                await lp._wvPeopleScopeSet(wvPpPopMainOf(win) || win, rec, g.rows, g.cut);
+                if (!body.isConnected) return;
+                counts(g);
+                figures(g.cache, g.works, host.querySelector(":scope > .wv-pp-metrics") || (line && line.parentElement === host ? line : null));
+                await swap(g.rows);
+                late(g.pending);
+            };
+            // The libraries not loaded in time: the list again once they are. A failed load is marked, never waited for twice.
+            const late = (libs: number[]) => {
+                if (!libs.length) return;
+                lp._wvPpLibsReady(libs).then(() => { const more = (body as WvPpWorksBox)._wvWorksMore; return more && body.isConnected ? more() : undefined; })
+                    .catch((e: unknown) => Zotero.debug("[Weavero] people works late err: " + (e instanceof Error ? e.message : "")));
+            };
+            late(g.pending);
         })().catch((e: any) => Zotero.debug("[Weavero] people works err: " + e));
     }
 
-    /** Semantic Scholar's figures in the Publications title: the ones read last
-     *  (a link to the profile, the date in the tooltip), else a button that
-     *  asks -- the network only on that click. */
-    _wvPeopleRenderS2(win: any, title: any, rec: WvPpRecord, cache: any, works: WvPpWork[]) {
-        const doc = win.document;
-        const P: any = this;
-        const st = P._wvPpS2Status && P._wvPpS2Status.get(rec.id);
-        const s2 = cache && cache.s2;
-        if (s2 && typeof s2.h === "number") {
-            const el = wvHtmlEl(doc, "span", "wv-pp-metrics wv-pp-s2", wvStr("weavero-people-s2-figures", { h: s2.h, cites: s2.cites }, null), title);
-            el.setAttribute("role", "link");
-            el.setAttribute("tabindex", "0");
-            el.setAttribute("data-wv-pp-s2", String(s2.h));
-            el.setAttribute("title", wvStr("weavero-people-s2-tip", { date: String(s2.date || ""), url: String(s2.url || "") }, null));
-            const u = String(s2.url || "");
-            el.addEventListener("click", () => { const lp: any = live(); if (lp && u) lp._launchURL(u); });
-        }
-        if (!works.some((w) => w.doi)) return;
-        const b = wvHtmlEl(doc, "button", "wv-pp-vbtn", wvStr(st && st.busy ? "weavero-people-s2-busy" : s2 ? "weavero-people-s2-again" : "weavero-people-s2-ask", null, null), title);
-        b.setAttribute("type", "button");
-        b.setAttribute("data-wv-pp-act", "s2");
-        b.setAttribute("title", wvStr("weavero-people-s2-ask-tip", null, null));
-        b.disabled = !!(st && st.busy);
-        b.addEventListener("click", () => { const lp: any = live(); if (lp) lp._wvPeopleS2FromTab(rec.id); });
-        if (st && st.msg) wvHtmlEl(doc, "span", "wv-pp-muted wv-pp-s2msg", st.msg, title).setAttribute("role", "status");
+    /** Before a redraw takes `root` out: whether the Publications' table or their search field has the keys. A redraw
+     *  comes by itself 2 s after any item is saved (LIB_REBUILD_MS), and the list only once its cache is read: the
+     *  arrows and Enter then went nowhere (2026-12-23). One still waiting from the redraw before stays, unless the
+     *  user has put the keys elsewhere. Guard: test/people-works-focus.spec.js. */
+    _wvPeopleWorksFocusKeep(win: Window, root: Element, v: WvPpView) {
+        const ae = win.document.activeElement as HTMLElement | null, own = !!wvPpPopMainOf(win);
+        const list = root.querySelector(".wv-pp-wtable .virtualized-table-body");
+        // The edit mode has no list: back from it, the list is where it was by its own scroll.
+        if (v.pageEdit) v.wlist = null;
+        else if (list && v.sel) v.wlist = { rec: v.sel, own, top: list.getBoundingClientRect().top, at: Date.now() };
+        if (!ae || ae.contains(root)) return;
+        // Elsewhere in this window; what their own window is owed is not the page's to drop, nor the reverse.
+        if (v.wfocus && v.wfocus.own === own) v.wfocus = null;
+        if (!v.sel || !root.contains(ae)) return;
+        const field = ae.closest<HTMLInputElement>("[data-wv-pp-wsearch]");
+        if (field) v.wfocus = { rec: v.sel, own, on: "search", s: field.selectionStart, e: field.selectionEnd };
+        else if (ae.closest(".wv-pp-wtable")) v.wfocus = { rec: v.sel, own, on: "table" };
     }
+
+    /** The Publications `sec` of researcher `id` are drawn: the keys back where _wvPeopleWorksFocusKeep found them, if
+     *  they are nowhere since. */
+    _wvPeopleWorksFocusBack(win: Window, sec: HTMLElement, id: string, v: WvPpView) {
+        // What came over the list meanwhile (a source's figures, on a line of their own in a narrow page) moved it: what the
+        // user reads stays where it was. Not at the top, where the first row would be cut.
+        const was = v.wlist;
+        if (was && was.own === !!wvPpPopMainOf(win)) {
+            v.wlist = null;
+            // Drawn right after that redraw: not a list left for the tree or another page, and come back to.
+            const list = was.rec === id && Date.now() - was.at < 3000 ? sec.querySelector(".wv-pp-wtable .virtualized-table-body") : null;
+            const by = list ? list.getBoundingClientRect().top - was.top : 0;
+            if (list && list.scrollTop > 0 && by && Math.abs(by) < WV_PP_LIST_SHIFT) list.scrollTop += by;
+        }
+        const f = v.wfocus;
+        if (!f || f.own !== !!wvPpPopMainOf(win)) return;
+        v.wfocus = null;
+        const ae = win.document.activeElement;
+        if (f.rec !== id || (ae && !ae.contains(sec))) return;
+        try {
+            const el = sec.querySelector<HTMLInputElement>(f.on === "search" ? "[data-wv-pp-wsearch]" : ".wv-pp-wtable .virtualized-table");
+            if (!el) return;
+            el.focus({ preventScroll: true });
+            if (f.on === "search" && f.s != null) el.setSelectionRange(f.s, f.e == null ? f.s : f.e);
+        }
+        catch (e) {}
+    }
+
+    /** The researcher's figures as stat tiles at the head of the Publications (psplit140, MJT 2026-12-20 22:00 "These
+     *  should be better displayed, with a clear way to know where the information is from"; the dataviz skill's stat
+     *  tile: a label, the value semibold and compact, text inks only -- no colour carries anything here): h-index,
+     *  i10-index, citations, one group that wraps as one, then the source line ("From OpenAlex · date", a link to the
+     *  record). Each tile's tooltip: its name and the figure in full, then what it means, then the other sources' values when they were asked
+     *  (Semantic Scholar, Google Scholar). The figures: OpenAlex's own for one profile (all the works it gives that
+     *  profile, not only those in the libraries), else computed from the works listed (wvPpMetrics). */
+    _wvPeopleStatTiles(win: Window, title: HTMLElement, rec: WvPpRecord, cache: WvPpCacheLike, mx: NonNullable<ReturnType<typeof wvPpMetrics>>, oaIds: string[], dateText: string) {
+        const doc = win.document;
+        const grp = wvHtmlEl(doc, "div", "wv-pp-metrics wv-pp-stats", undefined, title);
+        grp.setAttribute("data-wv-pp-metrics", mx.from);
+        grp.setAttribute("data-h", String(mx.h));
+        grp.setAttribute("role", "group");
+        grp.setAttribute("aria-label", wvStr("weavero-people-stat-group", null, null));
+        const { full } = statWords;
+        const s2 = cache && cache.s2 && typeof cache.s2.h === "number" ? cache.s2 : null;
+        const gsId = wvPpScholarOf(rec);
+        const gs = cache && cache.scholar && gsId && cache.scholar.user === gsId && typeof cache.scholar.h === "number" ? cache.scholar : null;
+        const other = (k: "h" | "i10" | "cites"): string[] => {
+            const out: string[] = [];
+            if (s2 && k !== "i10" && typeof s2[k] === "number") out.push(wvStr("weavero-people-stat-other", { source: "Semantic Scholar", value: full(Number(s2[k])), date: String(s2.date || "") }, null));
+            if (gs && typeof gs[k] === "number") out.push(wvStr("weavero-people-stat-other", { source: "Google Scholar", value: full(Number(gs[k])), date: String(gs.date || "") }, null));
+            return out;
+        };
+        for (const [k, v] of [["h", mx.h], ["i10", mx.i10], ["cites", mx.cites]] as Array<["h" | "i10" | "cites", number]>) {
+            // Computed from a list read in part: at least that.
+            const t = statTile(grp, k, v, mx.from === "works" && wvPpCutOf(cache) ? "+" : "");
+            // What it means; where it comes from; the other sources' figures.
+            const from = mx.from === "openalex" ? wvPpFromTipOa(dateText)
+                : wvStr("weavero-people-metrics-tip", { from: mx.from, date: dateText, works: mx.works, profiles: mx.profiles }, null);
+            wvRichTipSet(t, { head: wvRichTipHead(wvStr("weavero-people-stat-" + k, null, null)), count: full(v), info: [wvStr("weavero-people-stat-" + k + "-tip", { value: full(v) }, null)], notes: [from].concat(other(k)) });
+        }
+        // They are of all their works whatever part the page shows: said while one is chosen (people-scope.ts).
+        wvHtmlEl(doc, "span", "wv-pp-stat-career", wvStr("weavero-people-scope-career", null, null), grp);
+        const src = wvPpMetricsSource(mx, oaIds, wvPpFiguresDate(cache, mx));
+        // On the page's toolbar the source and its date alone, on two short lines, whichever way the figures were made; that
+        // they were computed from the works listed is in the tooltip (ptablook140).
+        const bar = title.classList.contains("wv-pp-winfo");
+        const words = wvStr("weavero-people-stat-src", { from: bar ? "openalex" : mx.from, works: mx.works, date: dateText }, null);
+        const line = wvHtmlEl(doc, "span", "wv-pp-stat-src", statSrcWords(words, bar), grp);
+        line.setAttribute("data-wv-pp-stat-src", mx.from);
+        wvPpSrcOffNote(doc, ["openalex"], grp);
+        line.setAttribute("title", wvStr("weavero-people-metrics-tip", { from: mx.from, date: dateText, works: mx.works, profiles: mx.profiles }, null));
+        if (src && src.url) {
+            line.setAttribute("role", "link");
+            line.setAttribute("tabindex", "0");
+            line.setAttribute("data-wv-pp-href", src.url);
+            const go = () => { const lp = live(); if (lp) lp._launchURL(src.url); };
+            line.addEventListener("click", go);
+            line.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+        }
+    }
+
+    /** Where researcher `id`'s figures come from, for the page's Data Sources (ppage140's popup; psplit140, MJT
+     *  2026-12-20 22:00): `source` ("openalex": OpenAlex's own figures; "works": computed from the OpenAlex works
+     *  listed), `url` (the OpenAlex record; the first one when there are several), `fetchedAt` (the last Refresh, ISO).
+     *  null: no figures yet. */
+    async _wvPeopleMetricsSource(id: string): Promise<WvPpMetricsSource | null> {
+        const rec = this._wvPeopleGetRec(id);
+        if (!rec) return null;
+        const cache: WvPpCacheLike | null = wvPpCacheOf(rec, await this._wvPeopleCacheRead(id));
+        if (!cache) return null;
+        const works = (Array.isArray(cache.works) ? cache.works : []).filter((w: WvPpWork) => w && !wvPpWorkIsDoiOnly(w));
+        const oaIds = wvPpIds(rec, "openalex");
+        const authors = oaIds.map((a) => cache.raw && cache.raw.openalex && cache.raw.openalex[a]);
+        const mx = wvPpMetrics(authors, works);
+        return mx ? wvPpMetricsSource(mx, oaIds, wvPpFiguresDate(cache, mx)) : null;
+    }
+
+    /** Semantic Scholar's figures over the Publications: the ones read last, a link to the profile, the date in the
+     *  tooltip. Asking is on its line of the Identifiers and Profiles (people-idlines.ts, gsqrow141). */
+    _wvPeopleRenderS2(_win: Window, title: HTMLElement, _rec: WvPpRecord, cache: WvPpCacheLike) {
+        const s2 = cache && cache.s2;
+        if (!s2 || typeof s2.h !== "number") return;
+        const el = statOther(title, "s2", [["h", s2.h], ["cites", s2.cites]], String(s2.date || ""), wvStr("weavero-people-s2-figures", { h: s2.h, cites: s2.cites }, null));
+        el.setAttribute("data-wv-pp-s2", String(s2.h));
+        const u = String(s2.url || "");
+        el.setAttribute("title", wvStr("weavero-people-s2-tip", { date: String(s2.date || ""), url: u }, null));
+        const go = () => { const lp = live(); if (lp && u) lp._launchURL(u); };
+        el.addEventListener("click", go);
+        el.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+    }
+
+    /** Stop, after the words of a wait: Semantic Scholar is not asked again (keycheck140). `focus`: as _wvPeopleS2KeyLink's. */
+    _wvPeopleS2StopButton(parent: HTMLElement, id: string, focus?: string): HTMLElement {
+        parent.append(" ");
+        const b: HTMLElement = wvHtmlEl(parent.ownerDocument, "button", "wv-pp-vbtn", wvStr("weavero-people-build-stop", null, null), parent);
+        b.setAttribute("type", "button");
+        b.setAttribute("data-wv-pp-act", "s2-stop");
+        if (focus) b.setAttribute("data-wv-pp-focus", focus);
+        b.addEventListener("click", (e: Event) => {
+            e.stopPropagation();
+            const lp: any = live(), st = lp && lp._wvPpS2Status && lp._wvPpS2Status.get(id);
+            if (st && st.busy) st.stop = true;
+        });
+        return b;
+    }
+
+    /** After "Semantic Scholar refuses most requests made without a key." (MJT 2026-12-22 14:58: "Add Semantic Scholar has
+     *  never worked for me. Why?"), and after a refused key: the link to its field (key-check.ts _wvKeyLink). */
+    _wvPeopleS2KeyLink(parent: HTMLElement, focus?: string): HTMLElement {
+        const a = keysOf(this)._wvKeyLink(parent, "s2", focus);
+        a.setAttribute("data-wv-pp-s2key", "");
+        return a;
+    }
+
+    /** The user has a key of their own there. */
+    _wvPeopleS2Keyed(): boolean { return !!wvS2Key(); }
 
     /** Google Scholar (MJT 2026-11-25: "Yes, add the Google Scholar page"): the
-     *  researcher's public profile, which the user gives, read on a click only --
-     *  its first page, the one robots.txt allows. Its figures with the day and a
-     *  link to the profile; a refusal (Scholar asks to prove one is not a robot)
-     *  is said as such. */
-    _wvPeopleRenderScholar(win: any, title: any, rec: WvPpRecord, cache: any) {
-        const doc = win.document;
-        const P: any = this;
-        const st = P._wvPpGsStatus && P._wvPpGsStatus.get(rec.id);
+     *  researcher's public profile -- the fact "scholar", from ORCID or Wikidata at
+     *  an update, or given by the user in the form below --, read on a click only:
+     *  its first page, the one robots.txt allows. Here its figures with the day and a
+     *  link to the profile, over the Publications; the rest is on its line of the
+     *  Identifiers and Profiles (people-idlines.ts). */
+    _wvPeopleRenderScholar(_win: Window, title: HTMLElement, rec: WvPpRecord, cache: any) {
         const gs = cache && cache.scholar;
-        const btn = (act: string, id: string, tip: string, fn: () => void) => {
-            const b = wvHtmlEl(doc, "button", "wv-pp-vbtn", wvStr(id, null, null), title);
-            b.setAttribute("type", "button");
-            b.setAttribute("data-wv-pp-act", act);
-            if (tip) b.setAttribute("title", wvStr(tip, null, null));
-            b.addEventListener("click", () => { try { fn(); } catch (e) {} });
-            return b;
-        };
-        if (!rec.scholar) {
-            btn("gs-add", "weavero-people-gs-add", "weavero-people-gs-add-tip", () => { const lp: any = live(); if (lp) lp._wvPeopleScholarAsk(win, rec.id); });
-            if (st && st.msg) wvHtmlEl(doc, "span", "wv-pp-muted wv-pp-gsmsg", st.msg, title).setAttribute("role", "status");
+        const user = wvPpScholarOf(rec);
+        // Given by a source, sure to nobody: its figures come with the answer (gscheck140).
+        if (!user || wvPpScholarLinks(rec).length || !gs || gs.user !== user || typeof gs.h !== "number") return;
+        const url = WV_PP_API.scholarProfile(user);
+        const el = statOther(title, "scholar", [["h", gs.h], ["i10", gs.i10], ["cites", gs.cites]], String(gs.date || ""), wvStr("weavero-people-gs-figures", { h: gs.h, i10: gs.i10, cites: gs.cites }, null));
+        el.setAttribute("data-wv-pp-gs", String(gs.h));
+        const ck = rec.lines.find((l) => l.fact === "scholar" && l.value === user && l.check);
+        el.setAttribute("title", wvStr("weavero-people-gs-tip", { date: String(gs.date || ""), url }, null) + (ck ? "\n" + wvPpScholarWhy(ck.check!) : ""));
+        const go = () => { const lp: any = live(); if (lp) lp._launchURL(url); };
+        el.addEventListener("click", go);
+        el.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+    }
+
+    /** Open the form that asks for a profile's address (null: close it), one at a time in a window. Until ids140 a modal
+     *  prompt asked for the Google Scholar one, which closed the way to the browser where the profile is found. */
+    _wvPeopleProfileAsk(win: Window, what: { id: string; at: "gs" | "ids" } | null) {
+        const was = profAsk.get(win);
+        const st = (this as unknown as { _wvPpGsStatus?: Map<string, unknown> })._wvPpGsStatus;
+        if (what && st) st.delete(what.id);
+        if (what) profAsk.set(win, { ...what, text: "", say: "", focus: true });
+        else profAsk.delete(win);
+        // From the Data Sources page: the form is on the researcher's page.
+        const H = this as unknown as ScholarHost, v = views.get(win);
+        if (what && what.at === "gs" && v && v.src) H._wvPeopleSourcesClose(win);
+        for (const id of new Set([was && was.id, what && what.id])) if (id) this._wvPeopleScholarRedraw(id);
+        if (what && what.at === "gs" && v && !v.pageEdit) H._wvPeopleIdLinesReveal(win);
+    }
+
+    /** The form at `at` for `rec`, when it is the one open, in `parent`: false when it is not. */
+    _wvPeopleProfileFormAt(win: Window, parent: HTMLElement, rec: WvPpRecord, at: "gs" | "ids"): boolean {
+        const a = profAsk.get(win);
+        if (!a || a.id !== rec.id || a.at !== at) return false;
+        this._wvPeopleProfileForm(win, parent, rec, a);
+        return true;
+    }
+
+    /** Add Profile, under the Identifiers in the edit mode: one button for every site, and its form in its place. */
+    _wvPeopleRenderAddProfile(win: Window, sec: HTMLElement, rec: WvPpRecord) {
+        const ask = profAsk.get(win);
+        // Google Scholar's field left open on its line, which the edit mode has not: it goes on here with what was typed
+        // (editpubs140).
+        if (ask && ask.id === rec.id && ask.at === "gs") {
+            const id = wvPpProfileRead(ask.text) ? "" : wvPpScholarId(ask.text);
+            if (id) ask.text = WV_PP_API.scholarProfile(id);
+            ask.at = "ids";
+            ask.focus = true;
+        }
+        if (this._wvPeopleProfileFormAt(win, sec, rec, "ids")) return;
+        const b: HTMLButtonElement = wvHtmlEl(win.document, "button", "wv-pp-vbtn wv-pp-profadd", wvStr("weavero-people-prof-add", null, null), sec);
+        b.type = "button";
+        b.setAttribute("data-wv-pp-act", "prof-add");
+        b.setAttribute("title", wvStr("weavero-people-prof-add-tip", null, null));
+        b.addEventListener("click", () => { const lp = live() as unknown as _PeopleMixin | null; if (lp) lp._wvPeopleProfileAsk(win, { id: rec.id, at: "ids" }); });
+    }
+
+    /** The form: the address, filled in from the clipboard when it holds one, what it was read as, Save, Cancel; for
+     *  Google Scholar, its search in the user's browser. Nothing is asked of any of these sites. The inline editor of a
+     *  value (_wvPeopleRenderEditor), its keys: Enter saves, Escape leaves. */
+    _wvPeopleProfileForm(win: Window, parent: HTMLElement, rec: WvPpRecord, a: WvPpAsk) {
+        const doc = win.document;
+        const gs = a.at === "gs";
+        const form: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-gsask", undefined, parent);
+        form.setAttribute("data-wv-pp-ask", a.at);
+        const c = a.check;
+        if (c) {
+            const P = this as unknown as ScholarHost;
+            const end = (what: "yes" | "no" | "cancel") => () => {
+                const lp = live() as unknown as (_PeopleMixin & ScholarHost) | null;
+                if (!lp) return;
+                profAsk.delete(win);
+                if (what === "cancel") { lp._wvPeopleScholarRedraw(a.id); return; }
+                (what === "yes" ? lp._wvPeopleScholarTake(a.id, c.user, c, true).then(() => lp._wvPeopleScholarRedraw(a.id)) : lp._wvPeopleScholarSay(a.id, c.user, false))
+                    .catch((e: unknown) => Zotero.debug("[Weavero] people scholar say err: " + wvPrErrText(e)));
+            };
+            const box: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-gsq-row", undefined, form);
+            wvHtmlEl(doc, "span", "wv-pp-gsq-ask", wvStr("weavero-people-gsq-ask", null, null), box);
+            P._wvPeopleScholarLine(win, box, rec, { user: c.user, url: "https://scholar.google.com/citations?user=" + c.user, sources: [], check: c }, { form: { yes: end("yes"), no: end("no"), cancel: end("cancel"), focus: a.focus } });
+            a.focus = false;
             return;
         }
-        const url = WV_PP_API.scholarProfile(rec.scholar);
-        if (gs && gs.user === rec.scholar && typeof gs.h === "number") {
-            const el = wvHtmlEl(doc, "span", "wv-pp-metrics wv-pp-gs", wvStr("weavero-people-gs-figures", { h: gs.h, i10: gs.i10, cites: gs.cites }, null), title);
-            el.setAttribute("role", "link");
-            el.setAttribute("tabindex", "0");
-            el.setAttribute("data-wv-pp-gs", String(gs.h));
-            el.setAttribute("title", wvStr("weavero-people-gs-tip", { date: String(gs.date || ""), url }, null));
-            el.addEventListener("click", () => { const lp: any = live(); if (lp) lp._launchURL(url); });
+        const lab: HTMLElement = wvHtmlEl(doc, "label", "wv-pp-muted", gs ? wvStr("weavero-people-gs-add-prompt", null, null)
+            : wvStr("weavero-people-prof-prompt", { sites: WV_PP_PROFILES.map((d) => d.name).join(", ") }, null), form);
+        const box: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-edit", undefined, form);
+        const inp: HTMLInputElement = wvHtmlEl(doc, "input", undefined, undefined, box);
+        inp.type = "text";
+        inp.id = "wv-pp-ask-" + a.at;
+        lab.setAttribute("for", inp.id);
+        inp.setAttribute("data-wv-pp-focus", "ask-" + a.at);
+        inp.value = a.text;
+        const say: HTMLElement = wvHtmlEl(doc, "div", undefined, undefined, form);
+        say.setAttribute("role", "status");
+        say.setAttribute("data-wv-pp-asksay", "true");
+        const tell = () => {
+            const r = profAskRead(a), d = r ? wvPpProfile(r.key) : null;
+            const words: string[] = [];
+            if (a.busy) words.push(wvStr("weavero-people-gsq-busy", null, null));
+            else if (a.say === "bad") words.push(gs ? wvStr("weavero-people-gs-bad", null, null) : wvStr("weavero-people-prof-bad", { site: d ? d.name : "none" }, null));
+            else {
+                if (!gs && r && r.id && d) words.push(d.name + " · " + r.id);
+                if (a.say === "pasted") words.push(wvStr("weavero-people-gs-pasted", null, null));
+            }
+            say.className = a.say === "bad" ? "wv-pp-everr" : "wv-pp-muted";
+            say.textContent = words.join(" · ");
+            say.hidden = !words.length;
+        };
+        tell();
+        inp.addEventListener("input", () => { a.text = inp.value; a.say = ""; tell(); });
+        const leave = () => { const lp = live() as unknown as _PeopleMixin | null; if (lp) lp._wvPeopleProfileAsk(win, null); };
+        const save = () => {
+            const lp = live() as unknown as _PeopleMixin | null;
+            if (!lp) return;
+            a.text = inp.value;
+            // No profile's address: said here at once, the caret where it was.
+            const r = profAskRead(a);
+            if (!r || !r.id) { a.say = "bad"; tell(); inp.focus(); return; }
+            lp._wvPeopleProfileSave(win).catch((e: unknown) => Zotero.debug("[Weavero] people profile save err: " + wvPrErrText(e)));
+        };
+        inp.addEventListener("keydown", (e: KeyboardEvent) => {
+            if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); save(); }
+            else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); }
+        });
+        this._wvPeopleProfilePaste(inp, gs ? "scholar" : null, () => { a.text = inp.value; a.say = "pasted"; tell(); });
+        // Google Scholar's search, also in Add Profile while theirs is not known: the Publications' own button is not
+        // there while the researcher is edited.
+        if (gs || !wvPpScholarOf(rec)) this._wvPeopleScholarFind(win, box, inp, rec);
+        const button = (act: string, id: string, fn: () => void) => {
+            const b: HTMLButtonElement = wvHtmlEl(doc, "button", "wv-pp-vbtn", wvStr(id, null, null), box);
+            b.type = "button";
+            b.setAttribute("data-wv-pp-do", act);
+            b.addEventListener("click", fn);
+        };
+        button("save", "weavero-people-save", save);
+        button("cancel", "weavero-common-cancel", leave);
+        if (a.busy) {
+            inp.disabled = true;
+            for (const b of Array.from(box.querySelectorAll("button"))) if (b.getAttribute("data-wv-pp-do") !== "cancel") (b as HTMLButtonElement).disabled = true;
         }
-        btn("gs-read", st && st.busy ? "weavero-people-gs-busy" : "weavero-people-gs-read", "weavero-people-gs-read-tip", () => { const lp: any = live(); if (lp) lp._wvPeopleScholarRead(rec.id); }).disabled = !!(st && st.busy);
-        btn("gs-forget", "weavero-people-gs-forget", "weavero-people-gs-forget-tip", () => { const lp: any = live(); if (lp) lp._wvPeopleScholarSet(rec.id, ""); });
-        if (st && st.msg) wvHtmlEl(doc, "span", "wv-pp-muted wv-pp-gsmsg", st.msg, title).setAttribute("role", "status");
+        if (a.focus) { a.focus = false; win.setTimeout(() => { try { if (inp.isConnected) inp.focus(); } catch (e) {} }, 0); }
     }
 
-    /** Ask for the profile's address; keep its user id. */
-    _wvPeopleScholarAsk(win: any, id: string) {
-        const P: any = this;
-        const val: any = { value: "" };
-        let ok = false;
-        try { ok = Services.prompt.prompt(win, wvStr("weavero-people-gs-add", null, null), wvStr("weavero-people-gs-add-prompt", null, null), val, null, {}); } catch (e) {}
-        if (!ok) return;
-        const user = wvPpScholarId(String(val.value || ""));
-        if (!P._wvPpGsStatus) P._wvPpGsStatus = new Map();
-        if (!user) { P._wvPpGsStatus.set(id, { busy: false, msg: wvStr("weavero-people-gs-bad", null, null) }); this._wvPeopleRenderAll(); return; }
-        P._wvPpGsStatus.delete(id);
-        this._wvPeopleScholarSet(id, user).catch((e: any) => Zotero.debug("[Weavero] people scholar set err: " + e));
+    /** Save the address in the open form: false, the form kept with its reason, when it is no profile's. */
+    async _wvPeopleProfileSave(win: Window): Promise<boolean> {
+        const a = profAsk.get(win);
+        if (!a) return true;
+        const r = profAskRead(a);
+        if (!r || !r.id) {
+            a.say = "bad";
+            a.focus = true;
+            this._wvPeopleScholarRedraw(a.id);
+            return false;
+        }
+        if (r.key === "scholar") return this._wvPeopleScholarGiven(win, a, r.id);
+        profAsk.delete(win);
+        return this._wvPeopleProfileSet(a.id, r.key, r.id);
     }
 
-    /** Keep (`user`) or forget ("") a researcher's Scholar profile. */
-    async _wvPeopleScholarSet(id: string, user: string): Promise<boolean> {
-        const rec = this._wvPeopleGetRec(id);
-        if (!rec) return false;
-        if (user) rec.scholar = user;
-        else delete rec.scholar;
-        await this._wvPeopleSave([rec]);
+    /** Save, on a Google Scholar profile's address: its first page read once and compared with their publications
+     *  (people-scholar.ts). Sure: saved. Not sure: what was found and a question, in the form, before it is saved; false
+     *  meanwhile. The user pasted it on purpose: their Yes is enough, whatever was found. */
+    async _wvPeopleScholarGiven(win: Window, a: WvPpAsk, user: string): Promise<boolean> {
+        if (a.busy || a.check) return false;
+        const P = this as unknown as ScholarHost;
+        const rec = this._wvPeopleGetRec(a.id);
+        // The one they already chose: nothing to ask.
+        if (rec && rec.lines.some((l) => l.fact === "scholar" && l.value === user && l.status === "chosen")) { profAsk.delete(win); this._wvPeopleScholarRedraw(a.id); return true; }
+        // Google Scholar is off in Settings: their word is taken, nothing is read.
+        if (!wvNetOn("scholar")) { profAsk.delete(win); return this._wvPeopleProfileSet(a.id, "scholar", user); }
+        a.busy = true;
+        this._wvPeopleScholarRedraw(a.id);
+        const r = await P._wvPeopleScholarCheck(a.id, user);
+        // Cancelled meanwhile, or another form opened.
+        if (profAsk.get(win) !== a) return false;
+        a.busy = false;
+        if (!r) { profAsk.delete(win); return true; }
+        const lp = (live() || this) as unknown as _PeopleMixin & ScholarHost;
+        if (wvPpScholarVerdict(r.check) !== "sure") {
+            a.check = r.check;
+            a.focus = true;
+            lp._wvPeopleScholarRedraw(a.id);
+            return false;
+        }
+        profAsk.delete(win);
+        await lp._wvPeopleScholarTake(a.id, user, r.check, true);
+        lp._wvPeopleScholarRedraw(a.id);
+        return true;
+    }
+
+    /** `inp` empty and focused -- as its form opens, and when the user comes back from the browser -- takes the address of
+     *  a profile (of site `key`, or of any) from the clipboard; Save alone keeps it. */
+    _wvPeopleProfilePaste(inp: HTMLInputElement, key: string | null, pasted?: () => void) {
+        inp.addEventListener("focus", () => {
+            try {
+                if (inp.value) return;
+                const lp = live() as unknown as _PeopleMixin | null;
+                const t = lp ? lp._wvPeopleClipText().trim() : "";
+                const r = wvPpProfileRead(t);
+                if (!r || !r.id || (key && r.key !== key)) return;
+                inp.value = t;
+                inp.select();
+                if (pasted) pasted();
+            }
+            catch (e) {}
+        });
+    }
+
+    /** The button that searches the name on Google Scholar in the user's own browser, in the form above and in the
+     *  Identifiers' editor of that row (edit mode). */
+    _wvPeopleScholarFind(win: Window, box: HTMLElement, inp: HTMLInputElement, rec: WvPpRecord) {
+        const url = wvPpScholarFindURL(rec.first, rec.last);
+        const b: HTMLButtonElement = wvHtmlEl(win.document, "button", "wv-pp-vbtn", wvStr("weavero-people-gs-find", null, null), box);
+        b.type = "button";
+        b.setAttribute("data-wv-pp-act", "gs-find");
+        b.setAttribute("title", wvStr("weavero-people-gs-find-tip", { name: wvPpScholarFindName(rec.first, rec.last) }, null));
+        b.addEventListener("click", () => {
+            const lp = live() as unknown as _PeopleMixin | null;
+            if (lp) lp._launchURL(url);
+            // The focus back in the field: the way back from the browser fills it.
+            inp.focus();
+        });
+    }
+
+    /** The clipboard's text ("" for none). The specs stub this. */
+    _wvPeopleClipText(): string { return String(Zotero.Utilities.Internal.getClipboard("text/plain") || ""); }
+
+    /** Every place that shows researcher `id`'s Publications drawn again. */
+    _wvPeopleScholarRedraw(id: string) {
         for (const w of wvMainWins()) { const v = views.get(w); if (v) v.works.delete(id); }
         this._wvPeopleRenderAll();
+    }
+
+    /** Give a researcher's profile `key` (`value`: the user's own word) or forget the one shown (""), which no update
+     *  brings back. */
+    async _wvPeopleProfileSet(id: string, key: string, value: string): Promise<boolean> {
+        const rec = this._wvPeopleGetRec(id);
+        if (!rec) return false;
+        if (value) wvPpEdit(rec, key, value, wvPpToday());
+        else { const s = wvPpShown(rec, key)[0]; if (s) wvPpAct(rec, key, s.value, "reject"); }
+        await this._wvPeopleSave([rec]);
+        this._wvPeopleScholarRedraw(id);
         return true;
     }
 
     /** THE request path for a page's HTML (Google Scholar's profile): no
      *  cookies (`anon`), Zotero's own User-Agent. The specs stub this. */
     async _wvPeopleGetText(url: string): Promise<string> {
-        const xhr = await Zotero.HTTP.request("GET", url, { responseType: "text", anon: true, timeout: 20000, errorDelayMax: 0 });
+        const xhr = await wvNetRequest("GET", url, { responseType: "text", anon: true, timeout: 20000, errorDelayMax: 0 });
         return xhr ? String(xhr.response || "") : "";
     }
 
@@ -3983,27 +7000,18 @@ class _PeopleMixin {
     async _wvPeopleScholarRead(id: string): Promise<boolean> {
         const P: any = this;
         const rec = this._wvPeopleGetRec(id);
-        if (!rec || !rec.scholar) return false;
+        const user = rec ? wvPpScholarOf(rec) : "";
+        // Never the page of a profile nobody confirmed: it can be someone else's (srcauto140).
+        if (!user || wvPpScholarLinks(rec as WvPpRecord).length) return false;
         if (!P._wvPpGsStatus) P._wvPpGsStatus = new Map();
         if (P._wvPpGsStatus.get(id) && P._wvPpGsStatus.get(id).busy) return false;
         P._wvPpGsStatus.set(id, { busy: true, msg: "" });
         this._wvPeopleRenderAll();
-        let msg = "", ok = false;
-        try {
-            const html = await (live() || P)._wvPeopleGetText(WV_PP_API.scholarProfile(rec.scholar));
-            const fig = wvPpScholarFigures(html, rec.scholar, wvPpToday());
-            if (!fig) msg = wvStr("weavero-people-gs-failed", { why: "refused", error: "" }, null);
-            else {
-                const lp: any = live() || P;
-                const cur = (await lp._wvPeopleCacheRead(id)) || { v: 1 };
-                await lp._wvPeopleCacheWrite(id, Object.assign({}, cur, { scholar: fig }));
-                ok = true;
-            }
-        }
-        catch (e) {
-            const t = errText(e);
-            msg = wvStr("weavero-people-gs-failed", { why: /\b(429|403)\b/.test(t) ? "refused" : "error", error: t }, null);
-        }
+        // Its figures, and whether the page speaks against it being theirs (people-scholar.ts).
+        const r = await (this as unknown as ScholarHost)._wvPeopleScholarCheck(id, user);
+        const ok = !!(r && r.check.fig);
+        if (r && ok) await ((live() || this) as unknown as ScholarHost)._wvPeopleScholarTake(id, user, r.check, false);
+        const msg = ok || !r ? "" : wvStr("weavero-people-gs-failed", { why: r.check.none === "error" ? "error" : "refused", error: r.error }, null);
         const lp: any = live() || P;
         if (!lp._wvPpGsStatus) lp._wvPpGsStatus = new Map();
         lp._wvPpGsStatus.set(id, { busy: false, msg });
@@ -4012,68 +7020,266 @@ class _PeopleMixin {
         return ok;
     }
 
-    async _wvPeopleS2FromTab(id: string) {
+    /** Asked from the page: busy meanwhile, then what came back. `what`: its figures (the button's), or abstracts. A wait
+     *  of a busy Semantic Scholar is said there with a Stop (keycheck140), or told to `onWait`; Stop (`stop`), another
+     *  researcher shown or the tab closed ends it. */
+    async _wvPeopleS2FromTab(id: string, what?: WvPpS2What, onWait?: (ms: number) => void, stop?: () => boolean): Promise<WvPpS2Result | null> {
         const P: any = this;
         if (!P._wvPpS2Status) P._wvPpS2Status = new Map();
-        if (P._wvPpS2Status.get(id) && P._wvPpS2Status.get(id).busy) return;
-        P._wvPpS2Status.set(id, { busy: true, msg: "" });
+        if (P._wvPpS2Status.get(id) && P._wvPpS2Status.get(id).busy) return null;
+        const now = { busy: true, msg: "", waits: false, stop: false };
+        P._wvPpS2Status.set(id, now);
         this._wvPeopleRenderAll();
-        const r = await this._wvPeopleS2Fetch(id);
+        const said = onWait || ((ms: number) => {
+            now.waits = true;
+            now.msg = wvStr("weavero-people-ds-asking", { source: "Semantic Scholar", wait: "yes", seconds: Math.round(ms / 1000) }, null);
+            (live() || this)._wvPeopleRenderAll();
+        });
+        const shown = () => wvMainWins().some((w) => { const v = views.get(w); return !!v && v.sel === id && !!this._wvPeopleRootOf(w); });
+        const r = await this._wvPeopleS2Fetch(id, what, said, () => now.stop || !!(stop && stop()) || !live() || !shown());
         const lp: any = live() || P;
         if (!lp._wvPpS2Status) lp._wvPpS2Status = new Map();
-        lp._wvPpS2Status.set(id, { busy: false, msg: r.ok ? "" : wvStr("weavero-people-s2-failed", { why: r.why || "error", error: r.error || "" }, null) });
+        lp._wvPpS2Status.set(id, { busy: false, noKey: r.why === "busyNoKey" || r.why === "key", msg: r.ok || r.why === "stopped" ? "" : r.why === "key" ? keysOf(this)._wvKeyRefusedText("s2") : wvStr("weavero-people-s2-failed", { why: r.why || "error", error: r.error || "" }, null),
+            tip: !r.ok && r.why !== "stopped" && r.error ? wvStr("weavero-people-s2-failed-tip", { error: r.error }, null) : "" });
         for (const w of wvMainWins()) { const v = views.get(w); if (v) v.works.delete(id); }
         lp._wvPeopleRenderAll();
+        return r;
     }
 
-    /** Ask Semantic Scholar for researcher `id`: their author id through the
-     *  first of their papers with a DOI (at most three tried) whose authors hold
-     *  exactly one name that fits, then that author's figures; kept in the
-     *  cache with the day. `why`: "nodoi", "nomatch" or "error". */
-    async _wvPeopleS2Fetch(id: string): Promise<{ ok: boolean; why?: string; error?: string }> {
+    /** The Publications of `id` to be read again from the cache, in every window. */
+    _wvPeopleWorksForget(id: string) {
+        for (const w of wvMainWins()) { const v = views.get(w); if (v) v.works.delete(id); }
+    }
+
+    /** Ask Semantic Scholar for researcher `id` (srcauto140): one batch request with the DOIs of their OpenAlex works,
+     *  then, for `figures`, the record that shares the most of them (lib/people-sources.ts wvPpS2Pick) and its figures;
+     *  for `abstracts`, the abstracts of the works OpenAlex has none for -- the cache's works take them, marked with
+     *  their source, and `s2abs.none` keeps the DOIs it has none for (asked again after WV_PS_OLD_DAYS). Everything stays in the
+     *  cache; no library item is touched. `onWait`: told each wait of a busy service; `stopped`: ends such a wait. */
+    async _wvPeopleS2Fetch(id: string, what: WvPpS2What = { figures: true }, onWait?: (ms: number) => void, stopped?: () => boolean): Promise<WvPpS2Result> {
         const P: any = this;
+        const abs = { asked: 0, got: 0 }, rule = what.short ? WV_PP_RETRY_SHORT : wvS2Key() ? WV_PP_RETRY_KEY : undefined;
+        const wait = (ms: number) => { this._wvS2PauseFor(ms); if (onWait) onWait(ms); };
         const rec = this._wvPeopleGetRec(id);
-        if (!rec) return { ok: false, why: "error" };
-        const cache = await this._wvPeopleCacheRead(id);
+        if (!rec) return { ok: false, why: "error", abs };
+        const cache = wvPpCacheOf(rec, await this._wvPeopleCacheRead(id));
         const works: WvPpWork[] = (cache && Array.isArray(cache.works) ? cache.works : []).filter((w: WvPpWork) => w && w.doi && !wvPpWorkIsDoiOnly(w));
-        if (!works.length) return { ok: false, why: "nodoi" };
-        try {
-            let author = "";
-            for (const w of works.slice(0, 3)) {
-                const lp: any = live() || P;
-                let p: any = null;
-                try { p = await lp._wvPeopleGet(WV_PP_API.s2Paper(w.doi)); }
-                catch (e) { if (/\b429\b/.test(errText(e))) throw e; continue; }
-                author = wvPpS2AuthorOf(p, rec.last, rec.first);
-                if (author) break;
-            }
-            if (!author) return { ok: false, why: "nomatch" };
+        if (!works.length) return { ok: false, why: "nodoi", abs };
+        const today = wvPpToday();
+        const no = new Set(wvPsS2None(cache, today));
+        const want = what.abstracts ? works.filter((w) => !w.abstract && !no.has(w.doi.toLowerCase())).map((w) => w.doi) : [];
+        // The record: their newest works (a hundred are plenty to tell a main record from a split-off one).
+        const known = what.figures ? works.map((w) => w.doi).slice(0, WV_PP_S2_WORKS) : [];
+        const dois = [...new Set(known.concat(want))];
+        const keep = async (more: Record<string, unknown>) => {
             const lp: any = live() || P;
-            const fig = wvPpS2Figures(await lp._wvPeopleGet(WV_PP_API.s2Author(author)), wvPpToday());
-            if (!fig) return { ok: false, why: "nomatch" };
             const cur = (await lp._wvPeopleCacheRead(id)) || { v: 1 };
-            await lp._wvPeopleCacheWrite(id, Object.assign({}, cur, { s2: fig }));
-            return { ok: true };
+            await lp._wvPeopleCacheWrite(id, Object.assign({}, cur, more, { asked: Object.assign({}, cur.asked || {}, more.asked || {}) }));
+        };
+        try {
+            const papers: Array<WvPpS2Paper | null> = [];
+            const fields = ["externalIds"].concat(what.figures ? ["authors"] : [], what.abstracts ? ["abstract"] : []).join(",");
+            for (let k = 0; k < dois.length; k += WV_PP_S2_BATCH) {
+                const part = dois.slice(k, k + WV_PP_S2_BATCH);
+                const got = await this._wvPeoplePolite(() => { const lp: any = live() || P; return lp._wvPeoplePost(WV_PP_API.s2Batch(fields), { ids: part.map((d) => "DOI:" + d) }); }, undefined, wait, rule, stopped);
+                // In the order asked, null for a paper it does not know; anything else is no answer.
+                if (!Array.isArray(got) || got.length !== part.length) throw new Error("unexpected answer");
+                papers.push(...got as Array<WvPpS2Paper | null>);
+            }
+            if (want.length) {
+                const texts = wvPpS2Abstracts(papers, dois);
+                const asked = new Set(want.map((d) => d.toLowerCase()));
+                abs.asked = asked.size;
+                const lp: any = live() || P;
+                const cur = (await lp._wvPeopleCacheRead(id)) || {};
+                const now = ((cur.works || []) as WvPpWork[]).map((w) => {
+                    const t = w && w.doi && !w.abstract && asked.has(w.doi.toLowerCase()) ? texts.get(w.doi.toLowerCase()) : undefined;
+                    return t ? Object.assign({}, w, { abstract: t, absSrc: "s2" as const, absDate: today }) : w;
+                });
+                abs.got = [...asked].filter((d) => texts.has(d)).length;
+                await keep({ works: now, s2abs: { date: today, none: [...no, ...[...asked].filter((d) => !texts.has(d))] } });
+            }
+            if (!what.figures) return { ok: true, abs };
+            const off = wvPpS2Off(rec, cache).map((o) => o.id);
+            const { id: author, shared, of, others } = wvPpS2Pick(papers, rec.last, rec.first, off);
+            const read = author ? wvPpS2Figures(await (live() || P)._wvPeopleGetPolite(WV_PP_API.s2Author(author), undefined, wait, rule, stopped), today) : null;
+            const fig = read && { ...read, shared, of, others, by: wvPpS2By(papers, dois, works, author, wvPpIds(rec, "openalex")) };
+            await keep(fig ? { s2: fig, asked: { s2: { date: today, found: true } } } : { asked: { s2: { date: today, found: false } } });
+            return fig ? { ok: true, abs } : { ok: false, why: "nomatch", abs };
         }
-        catch (e) { return { ok: false, why: "error", error: errText(e) }; }
+        catch (e) {
+            // Still refused after the tries: "busy", or "busyNoKey" (without a key it refuses most requests); the user's key refused: "key"; anything else: "could not be reached". The answer's code goes to
+            // the message's tooltip, not its words (psplit140, MJT 2026-12-20 21:59).
+            if (e && (e as { wvStopped?: boolean }).wvStopped) return { ok: false, why: "stopped", abs };
+            const why = wvS2Why(wvPpHttpStatus(e), !!wvS2Key());
+            if (why === "key") keysOf(this)._wvKeyNote("s2", wvS2Key(), "refused");
+            // Without an HTTP code it said nothing: no tooltip, the reason (in English) to the log.
+            const code = wvPpHttpStatus(e);
+            if (!code) Zotero.debug("[Weavero] people Semantic Scholar err: " + errText(e));
+            return { ok: false, why: why === "busy" && !wvS2Key() ? "busyNoKey" : why, error: code ? errText(e) : "", abs };
+        }
+    }
+
+    /** One request to the APS meeting sites (aps140): Zotero's own client and User-Agent, no cookies, no redirect followed
+     *  by itself, any status given back. The specs stub this. */
+    async _wvPeopleApsGet(url: string): Promise<{ status: number; location: string; html: string }> {
+        const xhr = await wvNetRequest("GET", url, { responseType: "text", anon: true, timeout: 20000, errorDelayMax: 0, followRedirects: false, successCodes: false });
+        const status = Number(xhr && xhr.status) || 0;
+        return { status, location: status >= 300 && status < 400 ? String(xhr.getResponseHeader("Location") || "") : "", html: status === 200 ? String(xhr.response || "") : "" };
+    }
+
+    /** `_wvPeopleApsGet` in turn: one request at a time for the whole plugin, WV_APS_GAP_MS after the last one ended.
+     *  null: `stopped` meanwhile. */
+    async _wvPeopleApsTurn(url: string, stopped: () => boolean): Promise<{ status: number; location: string; html: string } | null> {
+        const before = apsTail;
+        let free = () => {};
+        apsTail = new Promise<void>((r) => { free = r; });
+        try {
+            await before;
+            while (!stopped() && Date.now() < apsNext) await new Promise<void>((r) => { wvTimeout(r, Math.min(200, Math.max(1, apsNext - Date.now()))); });
+            if (stopped()) return null;
+            const lp = live() || this;
+            try { return await lp._wvPeopleApsGet(url); }
+            finally { apsNext = Date.now() + lp._wvPeopleApsGap(); }
+        }
+        finally { free(); }
+    }
+
+    /** The pause between two requests (the specs shorten it). */
+    _wvPeopleApsGap(): number { return WV_APS_GAP_MS; }
+
+    /** Read the abstracts of the talks `ids` (OpenAlex ids of researcher `id`'s works) on their pages at the APS meeting
+     *  sites (aps140, MJT 2026-12-22 13:18): only from Look Up What Is Missing. Only the page's own abstract, as text,
+     *  and only when the page's title is the work's (lib/aps-talk.ts); kept in the cache with its source and day, never
+     *  written to an item. A page without one is not asked again for WV_PS_OLD_DAYS. The site refusing (403, 429, 503)
+     *  ends it at once; so do WV_APS_FAILS failures in a row, and `stopped`. `on`: told each talk's number. */
+    async _wvPeopleTalksRead(win: Window, id: string, ids: readonly string[], on: (k: number, of: number) => void, stopped: () => boolean): Promise<WvPpTalksResult> {
+        const res: WvPpTalksResult = { asked: 0, got: 0, left: ids.length, why: "" };
+        const P: any = this;
+        const today = wvPpToday();
+        const cache = await this._wvPeopleCacheRead(id);
+        const works = new Map<string, WvPpWork>(((cache && cache.works) || []).map((w: WvPpWork) => [w.id, w]));
+        const texts = new Map<string, string>(), none = new Set<string>();
+        const keep = async () => {
+            const lp: any = live() || P;
+            const cur = await lp._wvPeopleCacheRead(id);
+            // The researcher deleted meanwhile: nothing to keep.
+            if (!cur || !lp._wvPeopleGetRec(id)) return;
+            const now = ((cur.works || []) as WvPpWork[]).map((w) => {
+                const t = w && !w.abstract ? texts.get(w.id) : undefined;
+                return t ? Object.assign({}, w, { abstract: t, absSrc: "aps" as const, absDate: today }) : w;
+            });
+            const had = wvPsTalksNone(cur, today).filter((x) => !texts.has(x));
+            await lp._wvPeopleCacheWrite(id, Object.assign({}, cur, { works: now, aps: { date: today, none: [...new Set([...had, ...none])] },
+                asked: Object.assign({}, cur.asked || {}, { aps: { date: today, found: now.some((w) => w && w.absSrc === "aps") } }) }));
+        };
+        let fails = 0;
+        for (let k = 0; k < ids.length && !res.why; k++) {
+            if (stopped()) { res.why = "stopped"; break; }
+            on(k + 1, ids.length);
+            const w = works.get(ids[k]);
+            let url = w && !w.abstract ? wvApsTalkURL(w.page) : "";
+            let end: "" | "text" | "none" | "failed" = w && url ? "" : "none";
+            for (let hop = 0; !end && !res.why; hop++) {
+                try {
+                    const a = await this._wvPeopleApsTurn(url, stopped);
+                    if (!a) { res.why = "stopped"; break; }
+                    const what = wvApsAnswer(a.status);
+                    if (what === "refused") { res.why = "refused"; res.error = "HTTP " + a.status; }
+                    else if (what === "moved") {
+                        url = wvApsTalkURL(a.location, url);
+                        if (!url || hop >= WV_APS_HOPS) end = "failed";
+                    }
+                    else if (what === "gone") end = "none";
+                    else if (what === "failed") { end = "failed"; res.error = "HTTP " + a.status; }
+                    else {
+                        const DP = (win as unknown as { DOMParser: typeof DOMParser }).DOMParser;
+                        const t = wvApsTalk(new DP().parseFromString(a.html, "text/html"), (w as WvPpWork).title);
+                        end = t.found;
+                        if (t.found === "text") texts.set((w as WvPpWork).id, t.abstract);
+                        else if (t.found === "failed") res.error = "no talk on the page";
+                    }
+                }
+                catch (e) { end = "failed"; res.error = errText(e); }
+            }
+            if (!end) break;
+            res.asked++; res.left--;
+            if (end === "text") res.got++;
+            else if (end === "none") none.add(ids[k]);
+            fails = end === "failed" ? fails + 1 : 0;
+            if (fails >= WV_APS_FAILS) res.why = "failed";
+            if (res.asked % WV_APS_KEEP_EVERY === 0) await keep();
+        }
+        if (texts.size || none.size) await keep();
+        if (res.why === "") delete res.error;
+        for (const x of wvMainWins()) { const v = views.get(x); if (v) v.works.delete(id); }
+        return res;
+    }
+
+    /** The researcher's items in your libraries found by the author's name -- the set the "In your libraries, by
+     *  author name" card counts (lib/people-list.ts wvPpLibStatOf, through _wvPeopleItemsByName) -- that no OpenAlex
+     *  work of `rows` holds: one row per paper (its copies, the same DOI or else the same title and year, in one
+     *  row), marked `noOa` ("Not in OpenAlex" in the table). popwin140 cut 2, MJT 2026-12-22 08:03: "Wildcard:
+     *  Publications gets all" (the page's Show All in the Items List removed: "the search seem too general to be
+     *  useful for names like Zhang"). Their libraries are loaded first: until then Zotero.Items.get throws for a group
+     *  library's items, and the Publications stayed blank (safe140, 2026-12-22). `part`: OpenAlex has more works than were
+     *  read, the newest: a paper as old as OpenAlex's oldest of `rows`, or without a year, may be among the others (`unread`).
+     *  `wait` false: an item not loaded is left out, the caller loads its library. */
+    async _wvPeopleWorksByName(rec: WvPpRecord, rows: WvPpWorkRow[], part?: WvPpCut | null, wait = true): Promise<WvPpWorkRow[]> {
+        const seen = new Set<number>();
+        for (const r of rows) for (const i of r.ids || []) seen.add(Number(i));
+        let ids: number[] = [];
+        try { ids = await this._wvPeopleItemsByName(rec.last, rec.first, rec); } catch (e) { return []; }
+        if (wait) await (this as unknown as { _wvPeoplePaneWorksReady(r: WvPpRecord): Promise<void> })._wvPeoplePaneWorksReady(rec);
+        const groups = new Map<string, { w: WvPpWork; ids: number[] }>();
+        for (const iid of ids) {
+            if (seen.has(Number(iid))) continue;
+            const it = itemLoaded(iid);
+            if (!it) continue;
+            const f = (k: string): string => { try { return String(it.getField(k, false, true) || "").trim(); } catch (e) { return ""; } };
+            let year: number | null = null;
+            try { year = Number(Zotero.Date.multipartToSQL(it.getField("date", true, true)).slice(0, 4)) || null; } catch (e) {}
+            const title = String(it.getDisplayTitle() || "");
+            const doi = doiOf(it);
+            const key = doi ? "doi:" + doi.toLowerCase() : "t:" + wvPpFold(title) + "|" + (year || "");
+            const g = groups.get(key);
+            if (g) { g.ids.push(Number(iid)); continue; }
+            let authors: string[] = [];
+            try {
+                authors = (it.getCreators() || []).map((c: { firstName?: string; lastName?: string }) => wvPpNameAs({ last: c.lastName || "", first: c.firstName || "" }, "first")).filter(Boolean);
+            }
+            catch (e) {}
+            const w: WvPpWork = { id: "item-" + iid, doi, title, year, venue: f("publicationTitle"), authors, nAuthors: authors.length,
+                volume: f("volume"), issue: f("issue"), pages: f("pages") };
+            groups.set(key, { w, ids: [Number(iid)] });
+        }
+        const out: WvPpWorkRow[] = [];
+        for (const g of groups.values()) { const r = this._wvPeopleWorkInfo(g.w, g.ids); r.noOa = true; if (part && !wvPpYearRead(g.w.year, part)) r.unread = part; out.push(r); }
+        return out;
     }
 
     /** One publication as its row shows it (WvPpWorkRow): in a library, its
      *  first item's type, icon and citation fields (publicationTitle with its
      *  base-mapped proceedings/book titles, volume, issue, pages), each falling
-     *  back to OpenAlex's; else OpenAlex's alone. */
+     *  back to OpenAlex's; else OpenAlex's alone. A copy Zotero has not loaded (Zotero.Items.get throws) is still a copy:
+     *  the mark "lib", never "without a file". */
     _wvPeopleWorkInfo(w: WvPpWork, ids: number[] | null): WvPpWorkRow {
         let item: any = null;
-        try { item = ids && ids.length ? Zotero.Items.get(ids[0]) || null : null; } catch (e) {}
+        let unread = false;
+        for (const id of ids || []) {
+            try { item = Zotero.Items.get(id) || null; } catch (e) { unread = true; continue; }
+            break;
+        }
         const f = (name: string): string => { try { return item ? String(item.getField(name, false, true) || "").trim() : ""; } catch (e) { return ""; } };
-        let type = w.type || "", icon = w.type || "";
+        let type = wvPpWorkListType(w), icon = type;
         if (item) {
             try { type = String(Zotero.ItemTypes.getName(item.itemTypeID) || type); } catch (e) {}
             try { icon = String(item.getItemTypeIconName() || type); } catch (e) {}
         }
         let url = "";
         if (item) { try { url = String((this as any)._buildSelectLink(item) || ""); } catch (e) {} }
-        else url = w.doi ? "https://doi.org/" + w.doi : (/^W\d+$/.test(w.id) ? "https://openalex.org/" + w.id : "");
+        // A talk without a DOI: its own page (aps140), before OpenAlex's.
+        else url = w.doi ? wvDoiUrl(w.doi) : w.page ? w.page : (/^W\d+$/.test(w.id) ? "https://openalex.org/" + w.id : "");
         // The References' rule (refs.ts _wvRefsRead): a copy with a child file,
         // not a linked URL, of a type the reader opens (PDF, EPUB), not deleted.
         let linkedURL = 3;
@@ -4088,9 +7294,9 @@ class _PeopleMixin {
                 if (!it) return false;
                 if (it.isAttachment && it.isAttachment()) return isDoc(it);
                 return (it.getAttachments ? it.getAttachments(false) : []).some((a: number) => isDoc(Zotero.Items.get(a)));
-            } catch (e) { return false; }
+            } catch (e) { unread = true; return false; }
         };
-        const kind: WvRefsMarkKind = !ids || !ids.length ? "web" : ids.some(hasDoc) ? "pdf" : "nopdf";
+        const kind: WvPpMarkKind = !ids || !ids.length ? "web" : ids.some(hasDoc) ? "pdf" : unread ? "lib" : "nopdf";
         return {
             w, ids, item, type, icon, url, kind,
             venue: f("publicationTitle") || w.venue || "",
@@ -4101,67 +7307,68 @@ class _PeopleMixin {
     }
 
     /** `rows` as the toolbar `wk` keeps and orders them: the words of `q` all
-     *  in the title, the authors, the journal or the DOI (folded); per funnel
+     *  in the title, the authors, the journal or the DOI (folded), or all in
+     *  one of its annotations; per funnel
      *  filter, one of its included values (if any) and none of its excluded
      *  ones. Newest first keeps OpenAlex's order within a year (a stable sort). */
     _wvPeopleWorksFilter(rows: WvPpWorkRow[], wk: WvPpWorksView): WvPpWorkRow[] {
         const words = wvPpFold(wk.q).split(" ").filter(Boolean);
         const out = rows.filter((r) => {
+            // What is asked of its attachments, notes and annotations (people-wkfunnel.ts).
+            if (!wvPaKept(wk, r)) return false;
             for (const k of WORKS_FILTERS) {
-                const v = worksValue(r, k);
+                if (wvPkIs(k)) continue;
                 const inc = (wk.inc && wk.inc[k]) || [], exc = (wk.exc && wk.exc[k]) || [];
-                if (inc.length && !inc.includes(v)) return false;
-                if (exc.includes(v)) return false;
+                if (k === "kind") { if (!wvScPass({ inc, exc }, r.kind)) return false; continue; }
+                if (inc.length && !inc.some((x) => worksHas(r, k, x))) return false;
+                if (exc.some((x) => worksHas(r, k, x))) return false;
             }
             if (words.length) {
-                const hay = wvPpFold([r.w.title, r.w.authors.join(" "), r.venue, r.w.doi].join(" "));
-                if (!words.every((x) => hay.includes(x))) return false;
+                const hay = wvPpFold([r.w.title, r.w.authors.join(" "), (r.w.more || []).join(" "), r.venue, r.w.doi].join(" "));
+                // Its own words, else one of its annotations' (people-wannots.ts).
+                if (!words.every((x) => hay.includes(x)) && !wvPaHit(wk, r)) return false;
             }
             return true;
         });
-        const year = (r: WvPpWorkRow) => r.w.year || 0;
-        const cmp = (a: string, b: string): number => {
-            try { if (typeof Zotero.localeCompare === "function") return Zotero.localeCompare(a, b); } catch (e) {}
-            return a.localeCompare(b);
-        };
-        if (wk.sort === "old") out.sort((a, b) => (year(a) || 99999) - (year(b) || 99999));
-        else if (wk.sort === "title") out.sort((a, b) => cmp(a.w.title || "", b.w.title || ""));
-        // Without a journal: last.
-        else if (wk.sort === "venue") out.sort((a, b) => (a.venue ? 0 : 1) - (b.venue ? 0 : 1) || cmp(a.venue, b.venue) || year(b) - year(a));
-        // Most cited first; a work with no count (a cache from before the counts) last.
-        else if (wk.sort === "cited") out.sort((a, b) => (typeof b.w.cited === "number" ? b.w.cited : -1) - (typeof a.w.cited === "number" ? a.w.cited : -1) || year(b) - year(a));
-        else out.sort((a, b) => year(b) - year(a));
-        return out;
+        // The order the table's titles hold (people-wtable.ts; ppcols140 part 7): newest first by default.
+        return wvPpWtSortRows(out, wvPpWtSortOf(), wvLocaleCompare);
     }
 
-    /** The publications' toolbar and list, as the researchers' list above
-     *  them: a search field (the words in the title, authors, journal or DOI),
-     *  "Sort:" and its menu, and the funnel -- Weavero's filter popup
-     *  (`_wvPeopleWorksFunnelOpen`: tri-state tiles, Alt+click excludes). Then
-     *  the rows, and "N more" for the next ones. A change redraws the list
-     *  alone (the search field keeps the focus). */
-    _wvPeopleWorksTools(win: any, body: any, v: WvPpView, rows: WvPpWorkRow[]) {
+    /** The publications' toolbar and table, as the researchers' list above
+     *  them: a search field (the words in the title, authors, journal or DOI)
+     *  and the funnel -- Weavero's filter popup (`_wvPeopleWorksFunnelOpen`:
+     *  tri-state tiles, Alt+click excludes). Then the table (people-wtable.ts,
+     *  ppcols140 part 7: its titles sort, MJT 2026-12-20 15:33 "make columns so
+     *  that the papers can be sorted more easily"), every work a row. A change
+     *  redraws the rows alone (the search field keeps the focus). Returns what
+     *  puts other rows in the place of these, the list staying where it is. */
+    _wvPeopleWorksTools(win: any, body: any, v: WvPpView, rows: WvPpWorkRow[], info?: HTMLElement | null): (next: WvPpWorkRow[]) => Promise<void> {
         const doc = win.document;
         const wk = v.wk || (v.wk = worksViewNew());
         if (!wk.inc) wk.inc = {};
         if (!wk.exc) wk.exc = {};
-        const bar = wvHtmlEl(doc, "div", "wv-pp-wtools", undefined, body);
-        const search = wvHtmlEl(doc, "input", "wv-pp-wsearch", undefined, bar);
-        search.setAttribute("type", "search");
+        // The toolbar as Zotero's items toolbar, the Researchers table's own (people-table.ts _wvPeopleRenderTable;
+        // psplit140, MJT 2026-12-20 21:57 "Make the position of the search box and funnel consistent with the position
+        // above the items tree of the library tab"): Zotero's search-textbox and Weavero's funnel right after it at the END
+        // (elements/libraryView.js; design skill §3.1, §3.8). One row while it fits: the field shrinks first (to its
+        // floor), then the buttons wrap; the field and its funnel stay together (`.wv-pp-wsgroup`). `info`: the counts
+        // and figures of the page's bottom pane, at the line's start.
+        const tb = wvHtmlEl(doc, "div", "toolbar wv-pp-tb wv-pp-wtools", undefined, body);
+        const bar = wvHtmlEl(doc, "div", "zotero-items-toolbar wv-pp-tbrow", undefined, tb);
+        if (info) bar.appendChild(info);
+        // How far each list was read (people-rest.ts: OpenAlex's, Europe PMC's): beside the figures while there is room,
+        // else under them. All of them: a line left among the figures, which never wrap, runs into them (awardscut141).
+        for (const read of info ? Array.from(info.querySelectorAll(":scope > .wv-pp-wread")) : []) bar.appendChild(read);
+        const grp = wvHtmlEl(doc, "div", "wv-pp-wsgroup", undefined, bar);
+        const search = doc.createXULElement("search-textbox") as XULElement & { value: string };
+        search.className = "wv-pp-search";
         search.setAttribute("data-wv-pp-wsearch", "true");
         search.setAttribute("placeholder", wvStr("weavero-people-works-search", null, "placeholder"));
-        search.value = wk.q;
-        const tools = wvHtmlEl(doc, "div", "wv-pp-tools", undefined, bar);
-        wvHtmlEl(doc, "span", "wv-pp-sortlab", wvStr("weavero-people-sort-label", null, null), tools);
-        const sort = wvHtmlEl(doc, "button", "wv-pp-chip wv-pp-sortchip", undefined, tools);
-        sort.setAttribute("type", "button");
-        sort.setAttribute("aria-haspopup", "menu");
-        sort.setAttribute("aria-expanded", "false");
-        sort.setAttribute("data-wv-pp-wsort", "true");
-        sort.setAttribute("title", wvStr("weavero-people-works-sort-tip", null, null));
-        const sortLab = wvHtmlEl(doc, "span", "wv-pp-chiplab", "", sort);
-        caretEl(doc, sort);
-        const f = wvHtmlEl(doc, "button", "wv-pp-funnel", undefined, tools);
+        search.setAttribute("aria-label", wvStr("weavero-people-works-search", null, "placeholder"));
+        if (wk.q) search.setAttribute("value", wk.q);
+        grp.appendChild(search);
+        try { if (wk.q && search.value !== wk.q) search.value = wk.q; } catch (e) {}
+        const f = wvHtmlEl(doc, "button", "wv-pp-funnel", undefined, grp);
         f.setAttribute("type", "button");
         f.setAttribute("data-wv-pp-wfunnel", "true");
         f.setAttribute("aria-haspopup", "dialog");
@@ -4177,67 +7384,233 @@ class _PeopleMixin {
         const mark = doc.createXULElement("image") as XULElement;
         mark.className = "toolbarbutton-menu-dropmarker";
         f.appendChild(mark);
-        const list = wvHtmlEl(doc, "div", "wv-pp-wlist", undefined, body);
+        // The filters on, under the toolbar, as the items list's chip bar under its toolbar (psplit140, MJT 2026-12-20
+        // 21:56 "Show filter reset buttons, similar to the Weavero funnel above the items tree"): its chips
+        // (lib/filter-chip.ts, the one builder: Field | is / is not | values | x, a click on the chip opens the funnel)
+        // and its Clear all (`.wv-filter-clear`, weavero-filter-bar-clear-all) -- what the overview above (a year, a
+        // co-author, a journal, a collection) or the funnel chose, next to the list it filters.
+        const act = wvHtmlEl(doc, "div", "wv-filter-bar wv-pp-wfbar", undefined, body);
+        act.setAttribute("data-wv-pp-wfactive", "true");
+        const none = wvHtmlEl(doc, "div", "wv-pp-muted wv-pp-wnone", wvStr("weavero-people-works-nomatch", null, null), body);
+        const main = body.closest ? body.closest("[data-wv-pp-record]") : null;
+        const recId = main ? String(main.getAttribute("data-wv-pp-record") || "") : "";
+        // The page's main window: the list's own, or the one a Publications window belongs to (people-popwin.ts) --
+        // where its opens act (a double-click raises it, as Zotero's other windows open in the main one), whose
+        // overview filters this list and is marked by it.
+        const mw: Window = wvPpPopMainOf(win) || win;
+        const open = (r: WvPpWtRow, e: MouseEvent | KeyboardEvent, el: Element | null) => {
+            const lp = (live() || this) as unknown as WvPpOpenHost;
+            lp._wvPeopleWorkOpen(mw, r, e, el);
+            if (mw !== win && e && (e.type === "dblclick" || e.type === "keydown")) { try { mw.focus(); } catch (er) {} }
+        };
+        const changed = () => {
+            draw();
+            try { const pop = doc.getElementById(WORKS_FUNNEL_ID) as (HTMLElement & { _wvFill?: () => void }) | null; if (pop && pop._wvFill) pop._wvFill(); } catch (e) {}
+        };
+        const typeName = (x: string): string => { try { const t = Zotero.ItemTypes.getLocalizedString(x); if (t) return String(t); } catch (e) {} return x; };
+        const valueLabel = (key: string, x: string): string => {
+            if (!x) return wvStr("weavero-people-filter-unknown", null, null);
+            if (key === "type") return typeName(x);
+            if (key === "decade") return filterValueLabel("phd", x);
+            if (key === "coauthor") return wvPpNameTextAs(x, "first") || x;
+            if (key === "coll") { try { const c = Zotero.Collections.get(Number(x)); if (c) return String(c.name || x); } catch (e) {} }
+            return x;
+        };
+        /** The marks in the words of the choice over the overview ("In Your Libraries"), a mark alone in its own. */
+        const kindNames = (vals: string[]): string[] => {
+            const n: Record<string, number> = {};
+            for (const r of rows) n[r.kind] = (n[r.kind] || 0) + 1;
+            return wvScNames(vals, n).map((x) => ("part" in x ? wvStr("weavero-people-scope-part", { part: x.part }, null) : wvStr("weavero-people-works-mark", { kind: x.kind }, null)));
+        };
+        /** The years as spans ("2012–2014, 2009"), newest first. */
+        const yearsText = (ys: string[]): string => {
+            const n = Array.from(new Set(ys.map(Number).filter((x) => isFinite(x)))).sort((x, y) => y - x);
+            const out: string[] = [];
+            for (let i = 0; i < n.length;) {
+                let j = i;
+                while (j + 1 < n.length && n[j + 1] === n[j] - 1) j++;
+                out.push(j === i ? String(n[i]) : n[j] + "–" + n[i]);
+                i = j + 1;
+            }
+            return out.join(", ");
+        };
+        const pills = () => {
+            const refocus = wvChipFocusKeep(act, () => f);
+            act.textContent = "";
+            // One chip per filter and side, as the items list's bar (a list of values in one chip), in the funnel's order.
+            for (const [side, exclude] of [[wk.inc, false], [wk.exc, true]] as Array<[Record<string, string[]>, boolean]>) {
+                for (const k of WORKS_FILTERS) {
+                    const vals = (side[k] || []).map(String);
+                    if (!vals.length) continue;
+                    const own = wvPkIs(k) ? (live() || this)._wvPkChip(k, vals, exclude) : null;
+                    const chip = wvFilterChipEl(doc, {
+                        // Has Annotations: the items list's own chip, "is" / "is not" and no value (filter.ts _buildDimChip).
+                        field: own ? own.field : k === "ann" ? wvStr("weavero-filter-dim-has-annotations") : wvStr("weavero-people-works-filter", { filter: k }, null),
+                        op: own ? own.op : wvStr(exclude ? "weavero-filter-chip-op-is-not" : "weavero-filter-chip-op-is"),
+                        fillValue: (seg) => {
+                            if (own) { own.fill(doc, seg); return; }
+                            seg.textContent = k === "ann" ? "" : k === "year" ? yearsText(vals)
+                                : k === "kind" ? kindNames(vals).join(", ") : vals.map((x) => valueLabel(k, x)).join(", ");
+                        },
+                        tip: wvStr("weavero-people-works-funnel-tip", null, null),
+                        removeTip: wvStr("weavero-filter-chip-remove-tip"),
+                        keys: true,
+                        remove: () => { delete side[k]; changed(); },
+                        edit: () => { const lp = live() || this; if (!doc.getElementById(WORKS_FUNNEL_ID)) lp._wvPeopleWorksFunnelOpen(win, f, rows, wk, () => changed()); },
+                    });
+                    chip.setAttribute("data-wv-pp-wfkey", k);
+                    chip.setAttribute("data-state", exclude ? "out" : "in");
+                    act.appendChild(chip);
+                }
+            }
+            if (act.firstChild) {
+                const c = wvHtmlEl(doc, "button", "wv-filter-clear", wvStr("weavero-filter-bar-clear-all"), act);
+                c.setAttribute("type", "button");
+                c.setAttribute("data-wv-pp-wfclear-all", "true");
+                c.title = wvStr("weavero-filter-bar-clear-all-tip");
+                c.addEventListener("click", (e: Event) => { e.stopPropagation(); wk.inc = {}; wk.exc = {}; changed(); });
+            }
+            act.hidden = !act.firstChild;
+            refocus();
+        };
+        let drawn = false;
         const draw = () => {
+            // A read that ends once this page was drawn again (people-wannots.ts _wvPaReload, _wvPaSearch) calls the old
+            // page's: the table is one per window, so it would leave the new page for the removed one (safe141).
+            if (drawn && !body.isConnected) return;
+            drawn = true;
             const lp: any = live() || this;
-            sortLab.textContent = wvStr("weavero-people-works-sort", { sort: wk.sort }, null);
             const on = worksFiltersOn(wk) > 0;
+            pills();
             f.classList.toggle("wv-pp-funnel-active", on);
             if (on) f.setAttribute("data-wv-pp-active", "true"); else f.removeAttribute("data-wv-pp-active");
-            list.textContent = "";
+            lp._wvPkApply(wk, rows, draw);
             const shown: WvPpWorkRow[] = lp._wvPeopleWorksFilter(rows, wk);
-            list.setAttribute("data-wv-pp-wshown", String(shown.length));
-            if (!shown.length) { wvHtmlEl(doc, "div", "wv-pp-muted", wvStr("weavero-people-works-nomatch", null, null), list); return; }
-            for (const r of shown.slice(0, wk.limit)) lp._wvPeopleWorkRow(win, list, r);
-            if (shown.length > wk.limit) {
-                const more = wvHtmlEl(doc, "button", "wv-pp-vbtn wv-pp-wmore", wvStr("weavero-people-works-more", { count: shown.length - wk.limit }, null), list);
-                more.setAttribute("type", "button");
-                more.setAttribute("data-wv-pp-wmore", "true");
-                more.addEventListener("click", () => { wk.limit += WORKS_SHOWN; draw(); });
-            }
+            none.hidden = shown.length > 0;
+            lp._wvPeopleWtableShow(win, body, recId, shown, open, draw, wk);
+            // The empty item pane's count follows the list (people-ipane.ts _wvPeopleIpFill).
+            try { const ip = body.parentElement ? body.parentElement.querySelector(":scope > .wv-pp-ip[data-wv-pp-ip='none']") : null; if (ip) lp._wvPeopleIpFill(win, ip, null); } catch (e) {}
+            // The chips take a line or give it back: the split's floor measured again (psplit140).
+            try {
+                win.requestAnimationFrame(() => {
+                    const m = body.closest(".wv-pp-main[data-wv-pp-psplit]"), lp2 = live();
+                    if (!lp2) return;
+                    if (m) lp2._wvPeoplePsplitFloor(win, m as HTMLElement);
+                    // Then the rows for the height it has now (people-wtable.ts).
+                    lp2._wvPeopleWtRoom(win);
+                });
+            } catch (e) {}
+            // The page's overview filters this list too (people-wfilter.ts, part 10): its redraw, and the parts marked.
+            wvPpWfSetDraw(mw, draw);
+            // It counts the papers chosen, and shows the choice (people-scope.ts).
+            lp._wvPeopleScopeSync(mw);
+            lp._wvPeopleWfMark(mw);
         };
-        sort.addEventListener("click", (e: any) => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            const lp: any = live() || this;
-            lp._wvPeopleOpenMenu(win, sort, MENU_WSORT, (pop: any) => {
-                for (const s of WORKS_SORTS) {
-                    const mi = wvMenuItem(doc, {
-                        l10n: { id: "weavero-people-works-sort", args: { sort: s } },
-                        attrs: { type: "checkbox", autocheck: "false", "data-wv-pp-wsort": s },
-                        onCommand: () => { wk.sort = s; wk.limit = WORKS_SHOWN; draw(); },
-                    }, pop);
-                    wvSetBoolAttr(mi, "checked", s === wk.sort);
-                    if (s === "new") mi.setAttribute("acceltext", wvStr("weavero-menu-default-hint", null, null));
-                }
-            });
-        });
+        (f as WvPpWfButton)._wvList = { rows, wk, changed: () => draw() };
         f.addEventListener("click", (e: any) => {
             if (e.button !== 0) return;
             e.preventDefault();
             const lp: any = live() || this;
-            if (doc.getElementById(WORKS_FUNNEL_ID)) lp._wvPeopleWorksFunnelClose(win);
-            else lp._wvPeopleWorksFunnelOpen(win, f, rows, wk, () => { wk.limit = WORKS_SHOWN; draw(); });
+            if (doc.getElementById(WORKS_FUNNEL_ID)) lp._wvPeopleWorksFunnelClose(win, true);
+            else lp._wvPeopleWorksFunnelOpen(win, f, rows, wk, () => draw());
         });
-        search.addEventListener("input", () => { wk.q = search.value; wk.limit = WORKS_SHOWN; draw(); });
+        // Typing filters at once; Escape and the clear icon send a command (search-textbox).
+        const onSearch = () => { const q = String(search.value || ""); if (q === wk.q) return; wk.q = q; const lp = live() || this; lp._wvPaSearch(mw, wk, rows, q, draw); draw(); };
+        search.addEventListener("input", onSearch);
+        search.addEventListener("command", onSearch);
         draw();
+        // Under the works: what this list shows of it read (again) once it is drawn, and when some changes.
+        const pa = live() || this;
+        if (wk.q) pa._wvPaSearch(mw, wk, rows, wk.q, draw);
+        void pa._wvPaReload(mw, wk, rows, draw);
+        wvPaRefresher(win, () => {
+            const lp = live();
+            if (!lp || !body.isConnected) return;
+            void (async () => {
+                await lp._wvPaCount(rows);
+                // The funnel's values too, where they were read.
+                const pk = rows.some((r) => r.pk);
+                if (pk) await lp._wvPkRead(rows);
+                if (!body.isConnected) return;
+                if (pk) changed(); else draw();
+                await lp._wvPaReload(mw, wk, rows, draw);
+            })().catch((e: unknown) => Zotero.debug("[Weavero] people children refresh err: " + wvPpWtErr(e)));
+        }, () => rows.flatMap((r) => r.ids || []));
+        return async (next: WvPpWorkRow[]) => {
+            const lp = live();
+            if (!lp) return;
+            // The funnel's values too, where they were read.
+            if (rows.some((r) => r.pk)) await lp._wvPkRead(next);
+            if (!body.isConnected) return;
+            const back: () => void = lp._wvPeopleWtAnchor(win);
+            rows.length = 0;
+            for (const r of next) rows.push(r);
+            changed();
+            back();
+            if (wk.q) lp._wvPaSearch(mw, wk, rows, wk.q, draw);
+            await lp._wvPaReload(mw, wk, rows, draw);
+        };
+    }
+
+    /** A publication opened (a double-click, Enter, a middle-click on its row):
+     *  in your library, a double-click or Enter views it as Zotero's items list
+     *  does (its file, else its page); a middle-click goes through Weavero's
+     *  open rules (open-where.ts: in the background); a paper you lack, its
+     *  page. `el` the row, for where the open rule places it. */
+    _wvPeopleWorkOpen(win: WvPpOpenWin, r: WvPpWtRow, e: MouseEvent | KeyboardEvent, el: Element | null) {
+        const lp = (live() || this) as unknown as WvPpOpenHost;
+        const ids = r.ids;
+        if (ids && ids.length) {
+            let item: Zotero.Item | null = null, unread = false;
+            for (const id of ids) {
+                try { item = Zotero.Items.get(id) || null; } catch (e) { unread = true; continue; }
+                break;
+            }
+            // In a library Zotero has not loaded yet: loaded, then opened; when it cannot be, the paper's page.
+            if (!item && unread) {
+                const libs = lp._wvPpIdsPending(ids);
+                if (libs.length) lp._wvPpLibsReady(libs).then(() => { const p = live() as unknown as WvPpOpenHost | null; if (p && !win.closed) p._wvPeopleWorkOpen(win, r, e, el); }).catch((er: unknown) => Zotero.debug("[Weavero] people work load err: " + wvPpWtErr(er)));
+                else if (r.url) lp._launchURL(r.url);
+                return;
+            }
+            if (!item) return;
+            // A double-click or Enter: Zotero's items list's own (ppcols140 part 9a, MJT 2026-12-20 15:36: "A double
+            // click on an item in the references should open the attachment file when possible, to match the
+            // behaviour in Zotero's item tree"): ZoteroPane.viewItems from the row's window -- its best attachment,
+            // else its URL or DOI (zoteroPane.js viewItems), with the event's modifiers. A middle-click keeps
+            // Weavero's open rules below.
+            const zp = win && win.ZoteroPane;
+            if (e && (e.type === "dblclick" || e.type === "keydown") && zp && typeof zp.viewItems === "function") {
+                // Attachments and notes under a work (attrows140): all of those selected.
+                const all = r.sub ? ids.map(itemLoaded).filter(Boolean) : [item];
+                Promise.resolve(zp.viewItems(all, e)).catch((er: unknown) => Zotero.debug("[Weavero] people work view err: " + wvPpWtErr(er)));
+                return;
+            }
+            const where = lp._wvOpenWhere(e) || "here";
+            Promise.resolve(where === "here" ? false : lp._wvOpenTarget(win, { item }, where, el)).then((done: boolean) => {
+                if (!done && win.ZoteroPane) win.ZoteroPane.selectItem(item.id);
+            }).catch(() => {});
+        }
+        else if (r.url) lp._launchURL(r.url);
     }
 
     /** The publications' funnel popup, Weavero's filter popup (the tabs menu's,
      *  the reader's): "Alt+click to exclude", Clear,
-     *  Clear and Close; the on/off "In your library" tile; then Type (Zotero's
-     *  item type icons), Journal and Decade, each value with how many
-     *  publications have it, Unknown last. A tile click includes (or clears),
+     *  Clear and Close; the library's marks, Has Annotations and Type (Zotero's item type
+     *  icons), one icon each, as in the items filter (funicon140); Journal and
+     *  Decade, each value with how many publications have it, Unknown last. A tile click includes (or clears),
      *  Alt+click excludes (or clears); `changed` redraws the list. It lives in
-     *  the tab's own box under the funnel; a press outside, Escape or a redraw
-     *  of the tab closes it. */
-    _wvPeopleWorksFunnelOpen(win: any, anchor: any, rows: WvPpWorkRow[], wk: WvPpWorksView, changed: () => void) {
+     *  the tab's own box under the funnel; a press outside, Escape or another
+     *  researcher's page closes it; a redraw of the tab keeps it (_wvPeopleWorksFunnelFollow). `at`: the section shown
+     *  first, the keyboard on its first tile. */
+    _wvPeopleWorksFunnelOpen(win: any, anchor: any, rows: WvPpWorkRow[], wk: WvPpWorksView, changed: () => void, at = "") {
         const P: any = this;
         try {
             const doc = win.document;
-            const t = this._wvPeopleTabOf(win);
-            const box = t ? doc.getElementById(t.id) : null;
-            const v = views.get(win);
+            // In a Publications window (people-popwin.ts) the popup lives in its root; else in the tab's box.
+            const t = wvPpPopMainOf(win) ? null : this._wvPeopleTabOf(win);
+            const box = wvPpPopMainOf(win) ? doc.getElementById("wv-pp-pop-root") : t ? doc.getElementById(t.id) : null;
+            const v = this._wvPeopleViewOf(win);
             if (!box || !v) return;
             this._wvPeopleWorksFunnelClose(win);
             const p = wvHtmlEl(doc, "div", undefined, undefined, box);
@@ -4245,10 +7618,10 @@ class _PeopleMixin {
             p.setAttribute("data-wv-tag", P._wvWireTag());
             p.setAttribute("role", "dialog");
             p.setAttribute("aria-label", wvStr("weavero-people-works-funnel-tip", null, null));
-            p.addEventListener("keydown", (e: any) => {
-                if (e.key !== "Escape") return;
-                e.preventDefault(); e.stopPropagation();
-                const lp: any = live(); if (lp) lp._wvPeopleWorksFunnelClose(win, true);
+            wvPopupKeys({
+                win, key: WORKS_FUNNEL_ESC, panel: p, tag: String(P._wvWireTag()),
+                active: () => { const lp: any = live(); return !!lp && (!!wvPpPopMainOf(win) || lp._wvPeopleTabSelected(win)); },
+                close: () => { const lp: any = live(); if (lp) lp._wvPeopleWorksFunnelClose(win, true); },
             });
             anchor.setAttribute("aria-expanded", "true");
             anchor.removeAttribute("title");
@@ -4257,10 +7630,16 @@ class _PeopleMixin {
                 keep: () => [anchor],
                 onOutside: () => { const lp: any = live(); if (lp) lp._wvPeopleWorksFunnelClose(win); },
             });
-            (p as any)._wvAnchor = anchor;
+            (p as WvPpWfPopup)._wvAnchor = anchor;
+            (p as WvPpWfPopup)._wvRec = v.sel || "";
             const fill = () => {
                 const scroll = p.scrollTop;
+                const refocus = wvFilterTileFocus(p, ["data-wv-pp-wfkey", "data-wv-pp-wfval"]);
                 p.textContent = "";
+                // The Library's and the Type's tiles count what a click gives, as the page's buttons do (people-scope.ts):
+                // each among the papers the other lets through.
+                const pick = (key: string) => ({ inc: wk.inc[key] || [], exc: wk.exc[key] || [] });
+                const choice = { ...pick("kind"), types: pick("type") }, perKind = wvScCounts({ papers: rows }, choice);
                 const on = worksFiltersOn(wk) > 0;
                 const top = wvHtmlEl(doc, "div", "wv-filter-top-bar", undefined, p);
                 wvHtmlEl(doc, "span", "wv-filter-top-hint", wvStr("weavero-people-filter-hint", null, null), top);
@@ -4279,9 +7658,16 @@ class _PeopleMixin {
                     const lp: any = live(); if (lp) lp._wvPeopleWorksFunnelClose(win, true);
                 });
                 if (!on) { clear.style.visibility = "hidden"; close.style.visibility = "hidden"; }
-                const tile = (parent: any, key: string, value: string, label: string, count: number, iconType?: string, mark?: WvRefsMarkKind) => {
+                // An item type and a library state are the items filter's icon tile (lib/filter-tile.ts): the name and the
+                // count in its tooltip, what is on in the chips under the toolbar. A value that is only words keeps them.
+                const tile = (parent: any, key: string, value: string, label: string, count: number, iconType?: string, mark?: (into: HTMLElement) => void) => {
                     const inc = (wk.inc[key] || []).includes(value), exc = (wk.exc[key] || []).includes(value);
-                    const b = wvHtmlEl(doc, "button", "wv-filter-opt wv-pp-fchip", undefined, parent);
+                    const tip = wvStr("weavero-people-filter-tile-tip", { value: label, count }, null);   // facts only (psplit140 cut 6)
+                    const icon = !!(iconType || mark);
+                    const b: HTMLElement = icon ? wvFilterIconTile(doc, parent, {
+                        type: iconType, tip, cls: "wv-pp-fchip", name: iconType && wvTypeIconNamed(iconType) ? label : undefined,
+                        draw: mark,
+                    }) : wvHtmlEl(doc, "button", "wv-filter-opt wv-pp-fchip", undefined, parent);
                     b.setAttribute("type", "button");
                     b.setAttribute("data-wv-pp-wfkey", key);
                     b.setAttribute("data-wv-pp-wfval", value);
@@ -4289,14 +7675,11 @@ class _PeopleMixin {
                     if (exc) b.dataset.excluded = "true";
                     b.setAttribute("aria-pressed", inc ? "true" : exc ? "mixed" : "false");
                     if (!count) b.setAttribute("data-wv-pp-zero", "true");
-                    if (iconType) {
-                        const i = wvHtmlEl(doc, "span", "icon icon-css icon-item-type", undefined, b);
-                        i.setAttribute("data-item-type", iconType);
+                    if (!icon) {
+                        wvHtmlEl(doc, "span", "wv-pp-flab", label, b);
+                        wvHtmlEl(doc, "span", "wv-pp-fn", String(count), b);
+                        b.setAttribute("title", tip);
                     }
-                    if (mark) wvRefsDrawMark(doc, wvHtmlEl(doc, "span", "wv-pp-fmark", undefined, b), mark, { width: 10, height: 10 }, null);
-                    wvHtmlEl(doc, "span", "wv-pp-flab", label, b);
-                    wvHtmlEl(doc, "span", "wv-pp-fn", String(count), b);
-                    b.setAttribute("title", wvStr("weavero-people-filter-value-tip", { value: label, count }, null));
                     b.addEventListener("click", (e: any) => {
                         try { e.stopPropagation(); } catch (er) {}
                         // Weavero's tri-state tile (lib/people-list.ts wvPpFilterClick):
@@ -4316,14 +7699,32 @@ class _PeopleMixin {
                 };
                 // The References' marks first (refs.ts _wvRefsSecChips: green dot,
                 // blue dot, grey ring), any of them; a kind none has is left out.
-                const ks = wvHtmlEl(doc, "div", "wv-pp-fsec wv-filter-or-group", undefined, p);
+                const line = wvHtmlEl(doc, "div", "wv-pp-fline", undefined, p);
+                const ks = wvHtmlEl(doc, "div", "wv-pp-fsec wv-filter-or-group", undefined, line);
                 ks.setAttribute("data-wv-pp-fsec", "kind");
                 const krow = wvHtmlEl(doc, "div", "wv-filter-options", undefined, ks);
                 for (const k of ["pdf", "nopdf", "web"] as WvRefsMarkKind[]) {
-                    const n = rows.filter((r) => r.kind === k).length;
-                    if (!n && !(wk.inc.kind || []).includes(k) && !(wk.exc.kind || []).includes(k)) continue;
-                    tile(krow, "kind", k, wvStr("weavero-people-works-mark", { kind: k }, null), n, undefined, k);
+                    if (!rows.some((r) => r.kind === k) && !(wk.inc.kind || []).includes(k) && !(wk.exc.kind || []).includes(k)) continue;
+                    tile(krow, "kind", k, wvStr("weavero-people-works-mark", { kind: k }, null), perKind[k] || 0, undefined,
+                        (el) => { wvRefsDrawMark(doc, wvHtmlEl(doc, "span", "wv-pp-fmark", undefined, el), k, { width: 10, height: 10 }, null); });
                 }
+                P._wvPkLine(doc, line, rows, wk, tile);
+                // Has Annotations beside them, a filter of its own (MJT 2026-12-22 13:35: "Also add a funnel option to see
+                // only the papers with annotations"): the items filter's tile, its icon and colour (filter.ts
+                // _renderHasAnnotationsSection). Left out like the marks when no paper has one.
+                const nAnn = rows.filter((r) => r.ann).length;
+                if (nAnn || wk.inc.ann || wk.exc.ann) {
+                    const as = wvHtmlEl(doc, "div", "wv-pp-fsec", undefined, line);
+                    as.setAttribute("data-wv-pp-fsec", "ann");
+                    tile(wvHtmlEl(doc, "div", "wv-filter-options", undefined, as), "ann", "yes", wvStr("weavero-filter-dim-has-annotations"), nAnn, undefined, (el) => {
+                        const i = wvHtmlEl(doc, "img", "wv-filter-svg", undefined, el);
+                        i.setAttribute("src", "chrome://zotero/skin/16/universal/attachment-annotations.svg");
+                        i.setAttribute("alt", "");
+                        i.style.color = "var(--tag-purple)";
+                    });
+                }
+                // What is below the papers (people-wkfunnel.ts): the annotations' section, the attachments' file types.
+                P._wvPkSections(doc, p, rows, wk, tile);
                 const typeName = (x: string): string => {
                     try { const s = Zotero.ItemTypes.getLocalizedString(x); if (s) return String(s); } catch (e) {}
                     return x;
@@ -4332,9 +7733,11 @@ class _PeopleMixin {
                     const counts = new Map<string, number>();
                     for (const r of rows) { const x = worksValue(r, key); counts.set(x, (counts.get(x) || 0) + 1); }
                     // A value chosen before that no publication has now stays offered (0).
-                    for (const x of [...(wk.inc[key] || []), ...(wk.exc[key] || [])]) if (!counts.has(x)) counts.set(x, 0);
-                    const vals = [...counts.entries()];
-                    if (key === "decade") vals.sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || Number(b[0]) - Number(a[0]));
+                    // A journal chosen in the page's overview (part 10) counts as its folded name finds it.
+                    for (const x of [...(wk.inc[key] || []), ...(wk.exc[key] || [])]) if (!counts.has(x)) counts.set(x, rows.filter((r) => worksHas(r, key, x)).length);
+                    const vals: Array<[string, number]> = key === "type" ? wvScTypes(rows, choice).map((t) => [t.type, t.n]) : [...counts.entries()];
+                    if (key === "type") { /* the buttons' order */ }
+                    else if (key === "decade") vals.sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || Number(b[0]) - Number(a[0]));
                     else vals.sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || b[1] - a[1] || a[0].localeCompare(b[0]));
                     if (vals.length < 2 && !(wk.inc[key] || wk.exc[key])) continue;
                     const sec = wvHtmlEl(doc, "div", "wv-pp-fsec wv-filter-or-group", undefined, p);
@@ -4348,27 +7751,99 @@ class _PeopleMixin {
                         tile(opts, key, x, label, n, key === "type" && x ? x : undefined);
                     }
                 }
+                // The overview's filters (part 10): the values chosen there, so the funnel shows and clears them.
+                for (const key of WORKS_FILTERS_OVERVIEW) {
+                    const vals = [...(wk.inc[key] || []), ...(wk.exc[key] || [])];
+                    if (!vals.length) continue;
+                    const sec = wvHtmlEl(doc, "div", "wv-pp-fsec wv-filter-or-group", undefined, p);
+                    sec.setAttribute("data-wv-pp-fsec", key);
+                    const h = wvHtmlEl(doc, "div", "wv-pp-fhead", undefined, sec);
+                    wvHtmlEl(doc, "span", undefined, wvStr("weavero-people-works-filter", { filter: key }, null), h);
+                    const opts = wvHtmlEl(doc, "div", "wv-filter-options", undefined, sec);
+                    const sorted = key === "year" ? vals.slice().sort((a, b) => Number(b) - Number(a)) : vals;
+                    for (const x of sorted) {
+                        let label = x;
+                        if (key === "coauthor") label = wvPpNameTextAs(x, "first");
+                        else if (key === "coll") { try { const c = Zotero.Collections.get(Number(x)); label = c ? String(c.name || x) : x; } catch (e) {} }
+                        tile(opts, key, x, label, rows.filter((r) => worksHas(r, key, x)).length);
+                    }
+                }
                 p.scrollTop = scroll;
+                refocus();
+                if (aim) toSection(aim);
             };
+            // Until what is below the papers is read, which adds sections above it (`read`).
+            let aim = at;
+            const toSection = (key: string) => {
+                const sec: HTMLElement | null = p.querySelector("[data-wv-pp-fsec='" + key + "']"), top: Element | null = p.querySelector(".wv-filter-top-bar");
+                if (!sec) return;
+                const held = sec.contains(doc.activeElement);
+                p.scrollTop += sec.getBoundingClientRect().top - (top ? top.getBoundingClientRect().bottom : p.getBoundingClientRect().top) - 4;
+                const first: HTMLElement | null = held ? null : sec.querySelector("[data-wv-pp-wfkey]");
+                if (first) first.focus({ preventScroll: true });
+            };
+            (p as HTMLElement & { _wvFill?: () => void })._wvFill = fill;
             fill();
+            // What is below the papers is read when the funnel opens, once for all of them.
+            const read = (then: () => void) => {
+                const of = rows;
+                if (of.some((r) => !r.pk)) void P._wvPkRead(of).then(() => { if (p.isConnected && rows === of) then(); }).catch((e: unknown) => Zotero.debug("[Weavero] people funnel read err: " + wvPpWtErr(e)));
+            };
+            read(() => { fill(); aim = ""; });
             // Under the funnel, inside the tab's box (reads, then writes).
-            const fr = anchor.getBoundingClientRect(), br = box.getBoundingClientRect();
-            const w = p.getBoundingClientRect().width || 330;
-            const left = Math.max(8, Math.min(fr.left - br.left, br.width - w - 8));
-            const top = fr.bottom - br.top + 4;
-            p.style.left = Math.round(left) + "px";
-            p.style.top = Math.round(top) + "px";
-            p.style.maxHeight = Math.max(120, Math.round(br.height - top - 8)) + "px";
+            const place = () => {
+                const fr = anchor.getBoundingClientRect(), br = box.getBoundingClientRect();
+                const w = p.getBoundingClientRect().width || 330;
+                const left = Math.max(8, Math.min(fr.left - br.left, br.width - w - 8));
+                const top = fr.bottom - br.top + 4;
+                p.style.left = Math.round(left) + "px";
+                p.style.top = Math.round(top) + "px";
+                p.style.maxHeight = Math.max(120, Math.round(br.height - top - 8)) + "px";
+            };
+            place();
+            wvPopupFocus(p);
+            if (aim) toSection(aim);
+            if (rows.every((r) => r.pk)) aim = "";
+            // The list drawn again (_wvPeopleWorksFunnelFollow): the popup is of the new one, its tiles as they were until
+            // what is below the new list's papers is read.
+            (p as WvPpWfPopup)._wvFollow = (f, l) => {
+                anchor = f; rows = l.rows; wk = l.wk; changed = l.changed;
+                (p as WvPpWfPopup)._wvAnchor = f;
+                f.setAttribute("aria-expanded", "true");
+                f.removeAttribute("title");
+                place();
+                // Again once the page's split has its new floor (a frame later): the funnel can move with it.
+                win.requestAnimationFrame(() => { if (p.isConnected && f.isConnected) place(); });
+                if (rows.every((r) => r.pk)) { fill(); return; }
+                read(fill);
+            };
         } catch (e) { Zotero.debug("[Weavero] people works funnel err: " + e); }
+    }
+
+    /** The funnel of the Publications list in the window `win` opened at its section `sec`. */
+    _wvPeopleWorksFunnelAt(win: Window, sec: string) {
+        const f = win.document.querySelector<WvPpWfButton>("[data-wv-pp-wfunnel]"), l = f && f._wvList;
+        if (f && l) this._wvPeopleWorksFunnelOpen(win, f, l.rows, l.wk, l.changed, sec);
+    }
+
+    /** The Publications of researcher `rec` drawn again, in the page or in their window: an open funnel popup, which the
+     *  redraw left where it was with its scroll and focus, is now this list's. */
+    _wvPeopleWorksFunnelFollow(win: Window, rec: string) {
+        const p = win.document.getElementById(WORKS_FUNNEL_ID) as WvPpWfPopup | null;
+        if (!p) return;
+        const f = win.document.querySelector<WvPpWfButton>("[data-wv-pp-wfunnel]");
+        if (f && f._wvList && p._wvFollow && p._wvRec === rec) p._wvFollow(f, f._wvList);
+        else this._wvPeopleWorksFunnelClose(win);
     }
 
     /** The publications' funnel popup closed; its funnel gets its tooltip back. */
     _wvPeopleWorksFunnelClose(win: any, focus?: boolean) {
         try {
-            const v: any = views.get(win);
+            const v: any = this._wvPeopleViewOf(win);
             if (v) wvDismissOff(v, "wfunnelDismiss");
             const p = win.document.getElementById(WORKS_FUNNEL_ID);
             const a = p && (p as any)._wvAnchor;
+            wvPopupKeysOff(win, WORKS_FUNNEL_ESC);
             if (p) p.remove();
             if (a && a.isConnected) {
                 a.setAttribute("aria-expanded", "false");
@@ -4392,10 +7867,16 @@ class _PeopleMixin {
         const row = wvHtmlEl(doc, "div", "wv-pp-work", undefined, body);
         row.setAttribute("data-wv-pp-work", w.id);
         row.setAttribute("data-in", ids ? "true" : "false");
+        // An option of the list (people-ipane.ts): a click selects, a double-click or Enter opens.
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", "false");
+        row.setAttribute("tabindex", "-1");
         if (r.type) row.setAttribute("data-wv-pp-wtype", r.type);
         const mk = wvHtmlEl(doc, "span", "wv-pp-wmark", undefined, row);
-        wvRefsDrawMark(doc, mk, r.kind, { width: 10, height: 10 }, null);
-        mk.setAttribute("title", wvStr("weavero-people-works-mark", { kind: r.kind }, null));
+        wvPpMarkDraw(doc, mk, r);
+        // What a double-click or Enter opens, as the Publications table's rows say it.
+        const openTip = wvOpenTip(wvOpenHow(r));
+        if (openTip) row.setAttribute("title", openTip);
         wvHtmlEl(doc, "span", "wv-pp-wyear", w.year ? String(w.year) : "", row);
         const ic = wvHtmlEl(doc, "span", r.icon ? "icon icon-css icon-item-type wv-pp-wicon" : "wv-pp-wicon", undefined, row);
         if (r.icon) {
@@ -4403,10 +7884,9 @@ class _PeopleMixin {
             try { ic.setAttribute("title", Zotero.ItemTypes.getLocalizedString(r.type) || r.type); } catch (e) {}
         }
         const b = wvHtmlEl(doc, "div", "wv-pp-wbody", undefined, row);
-        const t = wvHtmlEl(doc, "span", "wv-pp-wtitle", w.title || w.doi || w.id, b);
-        t.setAttribute("role", "link");
-        // In your library: the row's card (below) says it, the title carries no tooltip.
-        if (r.url) { t.setAttribute("data-wv-url", r.url); if (!(ids && ids.length)) this._wvPeopleLinkTip(t, r.url); }
+        const t = wvTitleInto(wvHtmlEl(doc, "span", "wv-pp-wtitle", undefined, b) as HTMLElement, w.title || w.doi || w.id);
+        // No hover card nor link tooltip on a row (DEC-46 gesture): the item pane shows the work.
+        if (r.url) t.setAttribute("data-wv-url", r.url);
         // The citation: "Journal 12 (3), 45–67".
         let cite = r.venue;
         if (r.volume) cite += (cite ? " " : "") + r.volume;
@@ -4423,9 +7903,8 @@ class _PeopleMixin {
             c.setAttribute("data-wv-pp-cited", String(w.cited));
             let date = "";
             try { const s0 = body.closest("[data-wv-pp-date]"); date = s0 ? s0.getAttribute("data-wv-pp-date") || "" : ""; } catch (e) {}
-            c.setAttribute("title", wvStr("weavero-people-work-cited-tip", { date }, null));
+            c.setAttribute("title", wvPpFromTipOa(date));
         }
-        if (ids && ids.length) this._wvPeopleLinkTip(row, r.url || null, { items: ids });
         // Count as My Paper (citing.ts), on the You record's rows.
         if (r.own) {
             const own = r.own;
@@ -4442,21 +7921,23 @@ class _PeopleMixin {
                 if (lp) lp._wvCitingOwnToggle(own.rec, w, !own.on).catch((er: unknown) => Zotero.debug("[Weavero] citing own err: " + wvPrErrText(er)));
             });
         }
-        const open = (e: any) => {
-            const lp: any = live();
-            if (!lp) return;
-            if (ids && ids.length) {
-                const item = Zotero.Items.get(ids[0]);
-                if (!item) return;
-                const where = lp._wvOpenWhere(e) || "here";
-                Promise.resolve(where === "here" ? false : lp._wvOpenTarget(win, { item }, where, t)).then((done: boolean) => {
-                    if (!done && win.ZoteroPane) win.ZoteroPane.selectItem(item.id);
-                }).catch(() => {});
-            }
-            else if (r.url) lp._launchURL(r.url);
-        };
-        t.addEventListener("click", open);
-        t.addEventListener("auxclick", (e: any) => { if (e.button === 1) open(e); });
+        const open = (e: MouseEvent | KeyboardEvent) => { const lp = live() as unknown as WvPpOpenHost | null; if (lp) lp._wvPeopleWorkOpen(win, r, e, t); };
+        wvPpWorkRowOf.set(row, { r, open });
+        const isOwn = (e: MouseEvent) => { const tg = e.target as Element | null; return !!(tg && tg.closest && tg.closest(".wv-pp-wown")); };
+        row.addEventListener("mousedown", (e: MouseEvent) => {
+            // Zotero's items list selects on the press, the right button included (its menu then acts on that row).
+            if ((e.button !== 0 && e.button !== 2) || isOwn(e)) return;
+            const lp = live();
+            if (lp) lp._wvPeopleWorkSelect(win, row, { focus: true });
+        });
+        row.addEventListener("dblclick", (e: MouseEvent) => { if (e.button === 0 && !isOwn(e)) open(e); });
+        row.addEventListener("auxclick", (e: MouseEvent) => { if (e.button === 1 && !isOwn(e)) open(e); });
+        row.addEventListener("contextmenu", (e: MouseEvent) => {
+            if (isOwn(e)) return;
+            e.preventDefault();
+            const lp = live();
+            if (lp) lp._wvPeopleWorkMenu(win, row, [e.screenX, e.screenY]);
+        });
     }
 
     /** What a link of the tab shows under the pointer, the one rule for every
@@ -4470,12 +7951,13 @@ class _PeopleMixin {
      *  - any other link: its address, as Weavero's URL tip writes one (reader.ts
      *    _wvExtTipRender) and as MJT asked of these links on 2026-11-25
      *    ("must show the link in the tooltip"), after what the link says about
-     *    itself (`text`). Through Gecko's `title`: the tab has no dwell tip, and
+     *    itself (`text`), then where the value comes from (`from`, people-srctip.ts).
+     *    Through Gecko's `title`: the tab has no dwell tip, and
      *    the two dwell engines are bound to their surfaces (the reader's frames,
      *    reader.ts _wvExtTip*; the items list's count cells, count-popups.ts) --
      *    a third engine is what the design rules forbid (Tooltips).
      *  The rule itself: lib/people-list.ts wvPpLinkTip. */
-    _wvPeopleLinkTip(el: Element, url: string | null, opts?: { items?: number[] | null; text?: string }) {
+    _wvPeopleLinkTip(el: Element, url: string | null, opts?: { items?: number[] | null; text?: string; from?: string; foot?: string }) {
         try {
             let ids: number[] = (opts && opts.items) || [];
             if (!ids.length && url) { const id = this._wvPeopleLinkItemID(url); if (id != null) ids = [id]; }
@@ -4483,9 +7965,9 @@ class _PeopleMixin {
             if (tip.card) {
                 el.removeAttribute("title");
                 const win = el.ownerDocument.defaultView;
-                if (win) this._wvPeopleWorkCardWire(win, el, ids);
+                if (win) this._wvPeopleWorkCardWire(win, el, ids, opts && opts.foot);
             }
-            else if (tip.title) el.setAttribute("title", tip.title);
+            else if (tip.title || (opts && opts.from)) el.setAttribute("title", [tip.title, opts && opts.from].filter(Boolean).join("\n"));
         }
         catch (e) { Zotero.debug("[Weavero] people link tip err: " + (e instanceof Error ? e.message : "")); }
     }
@@ -4512,7 +7994,7 @@ class _PeopleMixin {
      *  row, beside it; gone 250 ms after the pointer leaves row and card, so it
      *  can cross into the card (its abstract's More, its libraries' names --
      *  a click shows that copy in its library). One card per window. */
-    _wvPeopleWorkCardWire(win: any, row: any, ids: number[]) {
+    _wvPeopleWorkCardWire(win: any, row: any, ids: number[], foot?: string) {
         const st = (): any => { const v: any = views.get(win); if (!v) return null; return v.whc || (v.whc = { box: null, key: "", showT: null, hideT: null }); };
         // MJT 2026-12-07 "Only on a real mouse move": armed by the first real move, not by an enter (lib/hover.ts).
         wvOnRealHover(row, () => {
@@ -4524,7 +8006,7 @@ class _PeopleMixin {
                 s.showT = win.setTimeout(() => {
                     s.showT = null;
                     const lp: any = live();
-                    if (lp && row.isConnected) lp._wvPeopleWorkCardShow(win, row, ids);
+                    if (lp && row.isConnected) lp._wvPeopleWorkCardShow(win, row, ids, foot);
                 }, 450);
             } catch (e) {}
         });
@@ -4539,7 +8021,7 @@ class _PeopleMixin {
         });
     }
 
-    _wvPeopleWorkCardShow(win: any, row: any, ids: number[]) {
+    _wvPeopleWorkCardShow(win: any, row: any, ids: number[], foot?: string) {
         try {
             const v: any = views.get(win);
             const t = this._wvPeopleTabOf(win);
@@ -4551,16 +8033,34 @@ class _PeopleMixin {
             if (s.box && s.box.isConnected && s.key === key) return;
             this._wvPeopleWorkCardHide(win, true);
             const items = ids.map((id) => Zotero.Items.get(id)).filter(Boolean);
-            const card = (this as any)._wvRefsCardOf(doc, items, (copy: any) => {
-                const lp: any = live();
-                if (!lp) return;
-                lp._wvPeopleWorkCardHide(win, true);
-                return lp._wvRefsShowInLibrary(copy, win);
-            });
+            // The card without its library line, the item pane's button line right under the reference instead
+            // (people-ipane.ts _wvPeopleIpLib): the same card and the same buttons on every surface (cardbtn140,
+            // MJT 2026-12-20 20:11, "Make sure that the design always stays consistent").
+            const card = (this as any)._wvRefsCardOf(doc, items, undefined, { noLib: true });
             if (!card) return;
             const box = wvHtmlEl(doc, "div", "wv-pp-whcard", undefined, box0);
             box.setAttribute("data-wv-pp-whcard", key);
             box.appendChild(card);
+            const P = this as unknown as {
+                _wvPeopleIpCtx(w: Window): unknown;
+                _wvPeopleIpButtons(w: Window, ip: HTMLElement, ctx: unknown, best: Zotero.Item, items: Zotero.Item[], grid: Zotero.Item | null): HTMLElement | null;
+                _wvRefsChildren(it: Zotero.Item): { grid: Zotero.Item | null } | null;
+            };
+            try {
+                const kids = P._wvRefsChildren(items[0]);
+                const line = P._wvPeopleIpButtons(win, card, P._wvPeopleIpCtx(win), items[0], items, kids ? kids.grid : null);
+                if (line) {
+                    refsCardPutRow(card, line);
+                    // A button that acts (not one that drops a menu) takes the card away, as its library names did.
+                    line.addEventListener("click", (e: MouseEvent) => {
+                        const t = e.target as Element | null;
+                        const b = t && typeof t.closest === "function" ? t.closest("[data-wv-pp-ip-act]") : null;
+                        if (e.button === 0 && b && !b.hasAttribute("aria-haspopup")) this._wvPeopleWorkCardHide(win, true);
+                    });
+                }
+            } catch (e) { Zotero.debug("[Weavero] people work card buttons err: " + (e instanceof Error ? e.message : JSON.stringify(e))); }
+            // What a double-click on the row opens (its tooltip is this card).
+            if (foot) wvHtmlEl(doc, "div", "wv-pp-whfoot", foot, card).setAttribute("data-wv-pp-whfoot", "true");
             // Beside the row, under its title; above it when there is no room below
             // (reads, then writes).
             const br = box0.getBoundingClientRect(), rr = row.getBoundingClientRect();
@@ -4592,7 +8092,16 @@ class _PeopleMixin {
             const go = () => { try { box.remove(); } catch (e) {} if (s.box === box) { s.box = null; s.key = ""; } };
             if (s.hideT) { win.clearTimeout(s.hideT); s.hideT = null; }
             if (now) { go(); return; }
-            s.hideT = win.setTimeout(() => { s.hideT = null; go(); }, 250);
+            // Held while a menu of its buttons is open (Copy As ▾, "+N ▾": the pointer is in the menu), and while
+            // the pointer is back on it: the References card's rule (DEC-23).
+            const later = () => {
+                s.hideT = win.setTimeout(() => {
+                    s.hideT = null;
+                    if (box.isConnected && (box.querySelector('[aria-expanded="true"]') || box.matches(":hover"))) later();
+                    else go();
+                }, 250);
+            };
+            later();
         } catch (e) {}
     }
 

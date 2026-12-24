@@ -188,7 +188,7 @@ const JFM2 = list([
     "Liow, J.-L. & Cole, D. E. 2007 Bubble entrapment mechanisms during the impact of a water drop. In 16th Australasian Fluid Mech. Conf.",
     "Mani, M., Mandre, S. & Brenner, M. P. 2010 Events before droplet splashing on a solid surface. J. Fluid Mech. 647, 163–185.",
     "Scheid, B., Zawala, J. & Dorbolo, S. 2014 Gas dissolution in antibubble dynamics. Soft Matt. 10, 7096–7102.",
-    "Thoraval, M.-J. & Thoroddsen, S. T. 2013 Contraction of an air disk caught between two different liquids. Phys. Rev. E 88, 061001.",
+    "Thoranel, M.-J. & Thoroddsen, S. T. 2013 Contraction of an air disk caught between two different liquids. Phys. Rev. E 88, 061001.",
     "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2003 Air entrapment under an impacting drop. J. Fluid Mech. 478, 125–134.",
     "Thoroddsen, S. T., Etoh, T. G. & Takehara, K. 2008 High-speed imaging of drops and bubbles. Annu. Rev. Fluid Mech. 40, 257–285.",
     "Tran, T., Staat, H. J. J., Prosperetti, A., Sun, C. & Lohse, D. 2013 Drop impact on superheated surfaces. Phys. Rev. Lett. 108, 036101.",
@@ -243,6 +243,14 @@ describe("cite-find: the document's citation style, decided once", function () {
 });
 
 // ---------------------------------------------------------------- case 1
+
+describe("cite-find: a numbered list with works read from endnotes after it (endnotes140)", function () {
+    it("stays numbered, however many the endnotes add", function () {
+        const list: WvCfEntry[] = [1, 2, 3].map((n) => ({ text: "[" + n + "] A. Author, Title " + n + " (2001).", label: "[" + n + "]", rects: [[9, 50, 100, 400, 110]] }));
+        const notes: WvCfEntry[] = [1, 2, 3, 4, 5].map((n) => ({ text: "B. Other, Book " + n + " (London: Reed, 2002).", rects: [[n, 50, 100, 400, 110]], endnote: true }));
+        expect(wvCfStyle(list.concat(notes)).kind).to.equal("bracket");
+    });
+});
 
 describe("cite-find: case 1, Billingham & King 2005 (JFM, author-year, no links)", function () {
     const lines = [
@@ -365,9 +373,9 @@ describe("cite-find: case 4, Bartolo, Josserand & Bonn 2006 (PRL, [n])", functio
 
 // ---------------------------------------------------------------- cases 5, 6
 
-describe("cite-find: case 5, Jian, Deng & Thoraval 2020 (names black, only the year a link)", function () {
+describe("cite-find: case 5, Jian, Deng & Thoranel 2020 (names black, only the year a link)", function () {
     const lines = [
-        "bouncing on a thin film (Couder et al. 2005; Thoraval & Thoroddsen 2013;",
+        "bouncing on a thin film (Couder et al. 2005; Thoranel & Thoroddsen 2013;",
         "Tran et al. 2013) or a bath (Dorbolo, Caps &",
         "Vandewalle 2003; Scheid, Zawala & Dorbolo 2014; Debrégeas, de Gennes &",
         "Brochard-Wyart 1998).",
@@ -376,7 +384,7 @@ describe("cite-find: case 5, Jian, Deng & Thoraval 2020 (names black, only the y
         return [
             citation(box(chars, "Couder et al. 2005"), [JFM2[ix(JFM2, "Couder")].text]),
             citation(box(chars, "Tran et al. 2013"), [JFM2[ix(JFM2, "Tran")].text]),
-            link(box(chars, "2013;"), destOf(ix(JFM2, "Thoraval, M.-J."))),
+            link(box(chars, "2013;"), destOf(ix(JFM2, "Thoranel, M.-J."))),
             link(box(chars, "2003;"), destOf(ix(JFM2, "Dorbolo"))),
             link(box(chars, "2014;"), destOf(ix(JFM2, "Scheid"))),
             link(box(chars, "1998)"), destOf(ix(JFM2, "Debrégeas"))),
@@ -386,7 +394,7 @@ describe("cite-find: case 5, Jian, Deng & Thoraval 2020 (names black, only the y
         const chars = page(lines);
         const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovsOf(chars));
         expect(adds(res)).to.deep.equal([
-            ["Thoraval & Thoroddsen 2013", [ix(JFM2, "Thoraval, M.-J.")]],
+            ["Thoranel & Thoroddsen 2013", [ix(JFM2, "Thoranel, M.-J.")]],
             ["Dorbolo, Caps & Vandewalle 2003", [ix(JFM2, "Dorbolo")]],
             ["Scheid, Zawala & Dorbolo 2014", [ix(JFM2, "Scheid")]],
             ["Debrégeas, de Gennes & Brochard-Wyart 1998", [ix(JFM2, "Debrégeas")]],
@@ -398,7 +406,7 @@ describe("cite-find: case 5, Jian, Deng & Thoraval 2020 (names black, only the y
         const chars = page(lines);
         const ovs = ovsOf(chars).filter((o) => o.type === "citation");
         const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovs);
-        expect(res.add.map((a) => a.text)).to.deep.equal(["Thoraval & Thoroddsen 2013", "Dorbolo, Caps & Vandewalle 2003", "Scheid, Zawala & Dorbolo 2014", "Debrégeas, de Gennes & Brochard-Wyart 1998"]);
+        expect(res.add.map((a) => a.text)).to.deep.equal(["Thoranel & Thoroddsen 2013", "Dorbolo, Caps & Vandewalle 2003", "Scheid, Zawala & Dorbolo 2014", "Debrégeas, de Gennes & Brochard-Wyart 1998"]);
         expect(res.add.every((a) => a.anchor === "text")).to.equal(true);
     });
     it("a year link whose entry the names disagree with adds nothing", function () {
@@ -411,7 +419,7 @@ describe("cite-find: case 5, Jian, Deng & Thoraval 2020 (names black, only the y
     });
 });
 
-describe("cite-find: case 6, Zhang, Thoraval, Thoroddsen & Taborek 2015 p. 210", function () {
+describe("cite-find: case 6, Zhang, Thoranel, Thoroddsen & Taborek 2015 p. 210", function () {
     it("the five black-named citations, not the neighbours Zotero found", function () {
         const lines = [
             "a liquid thread pinches off (Williams 1973) and drops form (Eggers 1997;",
@@ -516,7 +524,7 @@ describe("cite-find: case 7, figure / equation / section references", function (
 
 // ---------------------------------------------------------------- case 8
 
-describe("cite-find: case 8, Thoraval et al. 2013 p. 234 (blue years are no links)", function () {
+describe("cite-find: case 8, Thoranel et al. 2013 p. 234 (blue years are no links)", function () {
     it("the seven citations Zotero missed, by the text alone", function () {
         const lines = [
             "impact on a liquid pool (Yarin 2006; Thoroddsen, Etoh & Takehara 2003;",
@@ -628,6 +636,51 @@ describe("cite-find: author-year forms (B4, B5) and refusals", function () {
     });
 });
 
+describe("cite-find: an initial with an accent (É., Š., Ö., Å.) is a given name, composed or decomposed (cite1 F1)", function () {
+    // The text layer keeps "É" decomposed (E + U+0301): "É." read as a surname "e", so
+    // "REYSSAT, É. & QUÉRÉ, D." had three authors and "Reyssat & Quéré (2006)" was refused.
+    const ENTRIES = [
+        "REYSSAT, É. & QUÉRÉ, D. 2006 Bursting of a fluid film in a viscous environment. Europhys. Lett. 76, 236–242.",
+        "ŠIKALO, Š., WILHELM, H.-D., ROISMAN, I. V. & TROPEA, C. 2005 Dynamic contact angle of spreading droplets. Phys. Fluids 17, 062103.",
+        "Özyurt, Ö. & Baki, A. 2013 Integration into mathematics classrooms. Comput. Educ. 61, 1–10.",
+        "Carlsson, M. & Nordlund, Å. 2004 Observational manifestations of solar magnetoconvection. Astrophys. J. 610, L137.",
+    ];
+    const TEXT = ["as shown by Reyssat & Quéré (2006) and Šikalo et al. (2005), then (Özyurt & Baki 2013;", "Carlsson & Nordlund 2004) for the last."];
+    for (const form of ["NFC", "NFD"] as const) {
+        it(`the four entries in the ${form === "NFC" ? "composed" : "decomposed"} form: two authors each, every citation tied`, function () {
+            const es = list(ENTRIES.map((t) => t.normalize(form)));
+            const doc = wvCfPrepare(es, wvCfStyle(es));
+            expect(doc.parsed.map((p) => p.authors)).to.deep.equal([
+                ["reyssat", "quere"],
+                ["sikalo", "wilhelm", "roisman", "tropea"],
+                ["ozyurt", "baki"],
+                ["carlsson", "nordlund"],
+            ]);
+            const { res } = run(TEXT.map((t) => t.normalize(form)), es);
+            expect(adds(res).map(([t, e]) => [t.normalize("NFC"), e])).to.deep.equal([
+                ["Reyssat & Quéré (2006)", [0]],
+                ["Šikalo et al. (2005)", [1]],
+                ["Özyurt & Baki 2013", [2]],
+                ["Carlsson & Nordlund 2004", [3]],
+            ]);
+        });
+    }
+    it("an OCR'd accent after the initial's stop (\"Ö\" as \"O.̈\") is still the initial", function () {
+        const es = list(["Özyurt, O.̈ & Baki, A. 2013 Integration into mathematics classrooms. Comput. Educ. 61, 1–10."]);
+        expect(wvCfPrepare(es, wvCfStyle(es)).parsed[0].authors).to.deep.equal(["ozyurt", "baki"]);
+    });
+    it("a name in capitals cut by a spacing accent keeps its last letter (\"BAGU É\", \"QU ÉR É\"): no initial there", function () {
+        const es = list([
+            "BAGU É, A., ZALESKI, S. & JOSSERAND, C. 2007 Droplet formation at the edge of a liquid sheet. In Proc. 6th Int. Conf. Multiphase Flow.",
+            "DORBOLO, S., REYSSAT, E., VANDEWALLE, N. & QU ÉR É, D. 2005 Aging of an antibubble. Europhys. Lett. 69, 966–970.",
+        ]);
+        expect(wvCfPrepare(es, wvCfStyle(es)).parsed.map((p) => p.authors)).to.deep.equal([
+            ["bague", "zaleski", "josserand"],
+            ["dorbolo", "reyssat", "vandewalle", "quere"],
+        ]);
+    });
+});
+
 // ---------------------------------------------------------------- numbered: refusals and locators
 
 describe("cite-find: numbered rules (B4, B6)", function () {
@@ -670,6 +723,76 @@ describe("cite-find: numbered rules (B4, B6)", function () {
         const es = list(["(1) A. Smith, J. Fluid Mech. 1 (2001) 1.", "(2) B. Jones, J. Fluid Mech. 2 (2002) 2.", "(3) C. Brown, J. Fluid Mech. 3 (2003) 3."]);
         const { res } = run(["the flow (3) is steady, as Smith (3) and Ref. (2) say;", "earlier work (1, 3) and (1–2) agrees."], es);
         expect(adds(res)).to.deep.equal([["(2)", [1]], ["(1, 3)", [0, 2]], ["(1–2)", [0, 1]]]);
+    });
+});
+
+// ---------------------------------------------------------------- "n)" papers (citeparen)
+
+/** A list labelled "1)" as Weavero reads Akao et al. 1980 (Trans. ISIJ, an OCR scan): `n` entries. */
+function closeList(n: number): WvCfEntry[] {
+    const names = ["A. Moriyama", "A. Moriyama", "A. Moriyama and K. Araki", "K. Araki, K. Kobayashi, F. Akao", "L. H. J. Wachters, H. Bonne",
+        "K. J. Baumeister, T. D. Hamill", "P. Savic and G. J. Boult", "L. H. J. Wachters and N. A. J. Westerling", "S. Toda", "V. Levich", "B. S. Gottfried"];
+    return Array.from({ length: n }, (_, k) => ({ text: (k + 1) + ") " + names[k % names.length] + ": Trans. ISIJ, 14 (1974), " + (285 + k) + ".",
+        label: (k + 1) + ")", rects: [[LIST_PAGE, 50, 700 - 30 * k, 500, 710 - 30 * k]] }));
+}
+
+describe("cite-find: \"n)\" papers, the number after the word raised or not (Akao et al. 1980, MJT 2026-12-11)", function () {
+    const AKAO = closeList(11);
+    it("a list labelled \"n)\" cites \"n)\"; one labelled \"(n)\" does not", function () {
+        expect(wvCfStyle(AKAO).closeParen).to.equal(true);
+        expect(wvCfStyle(AKAO).kind).to.equal("paren");
+        expect(wvCfStyle(list(["(1) A. Smith, J. Fluid Mech. 1 (2001) 1.", "(2) B. Jones, J. Fluid Mech. 2 (2002) 2."])).closeParen).to.equal(false);
+        expect(wvCfStyle(SIAM).closeParen).to.equal(false);
+    });
+    it("page 1 of the scan: the OCR layer's \"n)\", one digit raised, \"l\" read for 1", function () {
+        const { res } = run([
+            "the a uthors have been hith erto concerned.l - ^{4} ) In the",
+            "well recognized, 5,6) there is a conspicuous lack of",
+            "papers by Savic and Boult,7) Wachters a nd Westerl-",
+            "ing,S) Toda,9) and Moriyama and Araki.^{3} )",
+        ], AKAO);
+        expect(adds(res)).to.deep.equal([["l - 4 )", [0, 1, 2, 3]], ["5,6)", [4, 5]], ["7)", [6]], ["9)", [8]], ["3 )", [2]]]);
+    });
+    it("never inside an open bracket, a decimal, an enumeration, after a symbol or an object word", function () {
+        const { res } = run([
+            "as follows: 1) the size, 2) the speed and 3) the time of",
+            "the term (x + 2) and f(3) and a ratio of 0.5) here, (see Fig. 3) and",
+            "1) The first item at a line's start",
+            "with {m:x}2) and Re = 3) and Fig. 4) and 40) as no entry",
+        ], AKAO);
+        expect(adds(res)).to.deep.equal([]);
+    });
+    it("a list in running text, its first item after a word and a space, is no citation (merge review 2026-12-11)", function () {
+        const { res } = run([
+            "The effects of 1) gas flow, 2) temperature and 3) pressure were studied",
+            "in two steps 1) heating and 2) quenching of the drop.",
+        ], AKAO);
+        expect(adds(res)).to.deep.equal([]);
+    });
+    it("a \"(n)\" or \"[n]\" paper reads no bare \"n)\"", function () {
+        const es = list(["(1) A. Smith, J. Fluid Mech. 1 (2001) 1.", "(2) B. Jones, J. Fluid Mech. 2 (2002) 2.", "(3) C. Brown, J. Fluid Mech. 3 (2003) 3."]);
+        expect(run(["papers by Savic and Boult,2) Wachters and Toda,3) here."], es).res.add).to.deep.equal([]);
+        expect(run(["papers by Savic and Boult,2) Wachters and Toda,3) here."], SIAM).res.add).to.deep.equal([]);
+    });
+    it("a list with a space around its comma or its dash is read whole", function () {
+        const { res } = run([
+            "papers by Savic and Boult,1, 2) Wachters and Toda,1 - 3) and",
+            "by Levich,4 , 5) and by Araki.6 7 ) here.",
+        ], AKAO);
+        expect(adds(res)).to.deep.equal([["1, 2)", [0, 1]], ["1 - 3)", [0, 1, 2]], ["4 , 5)", [3, 4]]]);
+    });
+    it("a row of numbers with no \")\" after it costs nothing (review 2026-12-18: the time doubled at each space)", function () {
+        // 23 numbers, not more: the old expression took about 0.3 s here and would not have
+        // come back at all for a table's 40.
+        const row = (n: number) => Array.from({ length: n }, (_, k) => String(10 + k)).join(" ");
+        const ms = (line: string) => {
+            const t0 = performance.now();
+            expect(adds(run([line], AKAO).res)).to.deep.equal([]);
+            return performance.now() - t0;
+        };
+        ms(row(5));
+        expect(ms(row(23)), "23 numbers, ms").to.be.below(50);
+        expect(ms(row(400)), "400 numbers, ms").to.be.below(50);
     });
 });
 
@@ -791,7 +914,7 @@ describe("cite-find: superscript papers, what is no citation (review F6, scorer 
     it("a byline on a later page, names in another script, a name's particle: nothing (re-score 2026-12-04)", function () {
         const lines = [
             "Leonardo Gordillo,^{1} Gilou Agbaglah,^{2} Laurent Duchemin,^{3} and Christophe Josserand^{2}",
-            "Xurui Zhang (张旭瑞),^{1,a)} Zhen Jian (菅振),^{1} and Marie-Jean Thoraval (陶益壮)^{1,2,b)}",
+            "Xurui Zhang (张旭瑞),^{1,a)} Zhen Jian (菅振),^{1} and Mette-Jane Thoranel (奎艾达)^{1,2,b)}",
             "Julie L. Broussard^{5,6}, Caroline Dutil^{1,7}, Bruno G. G. da Costa ^{8},",
             "Hugues Sampasa-Kanyinga^{1,9} and Kenneth Smith^{2}",
             "Drops splash on rough surfaces, as earlier work^{3} shows.",
@@ -1537,5 +1660,239 @@ describe("cite-find: a supplementary or Extended Data figure is its own series",
         expect(doc2.map((f) => [f.kind, f.key])).to.deep.equal([["figure", "S:1"], ["figure", "ED:2"], ["table", "S:1"], ["figure", "3"]]);
         const viaOpts = wvCfFindTargets([], { captions: [{ text: "Extended Data Fig. 2 | Phase", pageIndex: 10, rects: [[52, 482, 297, 491]] }] });
         expect([viaOpts.figure.has("2"), viaOpts.figure.has("ED:2")]).to.deep.equal([false, true]);
+    });
+});
+
+describe("cite-find: bare words Zotero links to a reference list it cut in the wrong places (citefp, MJT 2026-12-20 22:30)", function () {
+    // A synthetic AIP-style list, labels glued to the names. Zotero 11 cut such a list (Wu et al.
+    // 2026, Phys. Fluids) between the wrong places: each of its "references" the tail of entry k
+    // and the head of k + 1, so its text matcher linked title words ("Reynolds", "University",
+    // "Phys") and volume numbers ("14", "Ref. 48") to those cuts.
+    const texts = [
+        "1 M. Rein, “Phenomena of liquid drop impact on solid and liquid surfaces,” Fluid Dyn. Res. 12, 61 (1993).",
+        "2 C. Josserand and S. T. Thoroddsen, “Drop impact on a solid surface,” Annu. Rev. Fluid Mech. 48, 365 (2016).",
+        "3 C. Josserand and S. Zaleski, “Droplet splashing on a thin liquid film,” Phys. Fluids 15, 1650 (2003).",
+        "4 G. Agbaglah, S. T. Thoroddsen, and K. Fezzaa, “Early dynamics of a drop impact on a deep pool,” Phys. Fluids 22, 1 (2010).",
+        "5 P. A. Davidson, An Introduction to Magnetohydrodynamics (Cambridge University Press, 2017), Vol. 55.",
+        "6 M.-J. Ni, R. Munipalli, and N. B. Morley, “A current density conservative scheme for incompressible MHD flows at a low magnetic Reynolds number. Part I,” J. Comput. Phys. 227, 174 (2007).",
+        "7 J. Zhang and M.-J. Ni, “Direct simulation of multi-phase MHD flows on an unstructured grid,” J. Comput. Phys. 270, 345 (2014).",
+        "8 O. Worthington, “On the forms assumed by drops of liquids,” Proc. R. Soc. Manchester 14, 1874 (1875).",
+        "9 J.-B. Zhu, Z.-H. Wan, and X.-C. Wang, “Modeling of sea spray droplets in a turbulent boundary layer,” J. Fluid Mech. 900, 1 (2020).",
+        "10 X. Yang, F. Chen, and N. Miljkovic, “Droplet jumping: effects of droplet size and surface structure,” Phys. Rev. Fluids 5, 2 (2020).",
+        "11 S. Chen, L. Wu, and P. Liu, “Wave patterns behind a drop impacting a pool,” J. Fluid Mech. 950, 3 (2022).",
+        "12 L. V. Zhang, J. Toole, and K. Fezzaa, “Splashing from drops impacting a bath,” J. Fluid Mech. 703, 402 (2012).",
+    ];
+    const es = list(texts, { labelKind: "glued" });
+    const zf = { raised: 9, square: 0 };
+    const body = (t: string) => t.replace(/^\d+ /, "");
+    const lab = (k: number) => texts[k].split(" ")[0];
+    /** Zotero's cut: the tail of entry k from `from`, then entry k + 1's label glued to its head. */
+    const cut = (k: number, from: string) => texts[k].slice(texts[k].indexOf(from)) + lab(k + 1) + body(texts[k + 1]).slice(0, 70);
+    const doc = () => wvCfPrepare(es, wvCfStyle(es, zf));
+    it("the style is numbered", function () {
+        expect(doc().style.numbered).to.equal(true);
+    });
+    it("\"Reynolds\" of \"a wide range of Reynolds numbers\", \"University\" in an address, \"Phys\" of \"Cite as: Phys. Fluids\": hidden", function () {
+        const chars = page([
+            "^{1}School of Energy, Changzhou University, Changzhou 213164, China",
+            "Cite as: Phys. Fluids 38, 112107 (2026); doi: 10.1063/5.0000000",
+            "We consider a wide range of Reynolds numbers (Re = 2700) here.",
+        ]);
+        const ovs = [
+            citation(box(chars, "Changzhou University", "University"), [cut(4, "University")]),
+            citation(box(chars, "Cite as: Phys.", "Phys"), [cut(5, "Phys.")]),
+            citation(box(chars, "of Reynolds numbers", "Reynolds"), [cut(5, "Reynolds")]),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, doc(), ovs);
+        expect(res.hide).to.deep.equal([0, 1, 2]);
+        expect(adds(res)).to.deep.equal([]);
+    });
+    it("\"Chen et al.^{11}\" sent to a cut of entries 3 / 4 or of 10 / 11: hidden, the raised 11 added; to entry 11's own text: kept", function () {
+        const chars = page(["dyed water drop. Recently, Chen et al.^{11} conducted experiments."]);
+        // A cut of entry 10's tail and entry 11's head names 11, but Zotero's popup would show
+        // the cut and land on entry 10: hidden too, the raised 11 added to its one entry.
+        const ovs = [citation(box(chars, "Chen et al."), [cut(9, "F. Chen")])];
+        const named = wvCfMatchPage({ pageIndex: 1, chars }, doc(), ovs);
+        expect(named.hide).to.deep.equal([0]);
+        expect(adds(named)).to.deep.equal([["11", [10]]]);
+        const own = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Chen et al."), [texts[10]])]);
+        expect(own.hide).to.deep.equal([]);
+        const wrong = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Chen et al."), [cut(2, "Phys. Fluids 15")])]);
+        expect(wrong.hide).to.deep.equal([0]);
+        expect(adds(wrong)).to.deep.equal([["11", [10]]]);
+    });
+    it("a raised 12 sent to a cut of entries 8 / 9, \"Ref. 11\" to one of entries 2 / 3: hidden; Weavero's own added", function () {
+        const chars = page(["combustion engines,^{12} and pesticide spraying. While our previous work (Ref. 11) focused"]);
+        const ovs = [
+            citation(box(chars, "engines,12", "12"), [cut(7, "Manchester 14")]),
+            citation(box(chars, "(Ref. 11)", "11"), [cut(1, "Rev. Fluid Mech. 48")]),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), ovs);
+        expect(res.hide).to.deep.equal([0, 1]);
+        expect(adds(res)).to.deep.equal([["12", [11]], ["11", [10]]]);
+    });
+    it("\"Refs. 3 and 4\", \"Refs. 5-7\", \"Ref. 12\": added in a raised-number paper; \"Ref. 99\" (no entry 99) and a raised \"Ref.^{2}\" are not", function () {
+        const chars = page(["as in Refs. 3 and 4, also Refs. 5-7 and Ref. 12. Not Ref. 99 nor Ref.^{2} here."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), []);
+        expect(adds(res)).to.deep.equal([["3 and 4", [2, 3]], ["5-7", [4, 5, 6]], ["12", [11]], ["2", [1]]]);
+    });
+    it("a cut that holds the cited entry among others (\"^{3}\" sent to entries 2 / 3): hidden, Weavero's 3 added to entry 3; its own text: kept", function () {
+        const chars = page(["the splash of a drop on a film,^{3} as seen before."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "film,3", "3"), [cut(1, "Annu. Rev.")])]);
+        expect(res.hide).to.deep.equal([0]);
+        expect(adds(res)).to.deep.equal([["3", [2]]]);
+        const own = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "film,3", "3"), [texts[2]])]);
+        expect([own.hide, adds(own)]).to.deep.equal([[], []]);
+    });
+    it("in a caption (text the finder skips): Zotero's \"Phys\" and its number sent to a piece hidden, its own entry's citation kept, nothing added", function () {
+        const lines = ["Detailed information can be found in Ref. 2. The background is reproduced", "with permission from Wu et al., Phys. Fluids 37, 022101 (2025), as in Ref. 3 here."];
+        const chars = page(lines, { 1: "auxiliary" });
+        const ovs = [
+            citation(box(chars, "et al., Phys.", "Phys"), [cut(5, "Phys.")]),
+            citation(box(chars, "in Ref. 3", "3"), [cut(1, "Annu. Rev.")]),
+            citation(box(chars, "in Ref. 3", "3"), [texts[2]]),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), ovs);
+        expect(res.hide).to.deep.equal([0, 1]);
+        expect(adds(res)).to.deep.equal([["2", [1]]]);
+    });
+    it("a name with no number after it is hidden, \"Hand et al. [7]\" stays (B7)", function () {
+        const chars = page(["as Hand et al. [7] showed, and as Lawrie also found"]);
+        const ovs = [citation(box(chars, "Hand et al."), [SIAM[6].text]), citation(box(chars, "Lawrie also", "Lawrie"), [SIAM[5].text])];
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), ovs);
+        expect(res.hide).to.deep.equal([1]);
+    });
+});
+
+describe("cite-find: author-year, a Zotero citation on a bare word is no author (citefp, MJT 2026-12-20 22:30)", function () {
+    const AY = list(BK.map((e) => e.text).concat([
+        "Ni, M.-J., Munipalli, R. & Morley, N. B. 2007 A current density conservative scheme for incompressible MHD flows at a low magnetic Reynolds number. J. Comput. Phys. 227, 174–204.",
+    ]));
+    const ni = AY[AY.length - 1].text;
+    const keller = AY[ix(AY, "Keller, J. B. & Miksis")].text;
+    const doc = () => wvCfPrepare(AY, wvCfStyle(AY));
+    it("the style is author-year", function () {
+        expect(doc().style.authorYear).to.equal(true);
+    });
+    it("\"Reynolds\" of \"at a high Reynolds number\": hidden (no year after it)", function () {
+        const chars = page(["the flow at a high Reynolds number is unstable."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Reynolds"), [ni])]);
+        expect(res.hide).to.deep.equal([0]);
+    });
+    it("\"Reynolds (1883)\" sent to an entry it is a title word of: hidden", function () {
+        const chars = page(["as first shown by Reynolds (1883) for pipes."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Reynolds"), [ni])]);
+        expect(res.hide).to.deep.equal([0]);
+    });
+    it("\"Keller &\" / \"Miksis (1983)\" sent to Keller & Miksis: no bare word; Weavero's whole citation, the same entry, replaces it (citefp cut 3)", function () {
+        const chars = page(["the contact line. Following Keller &", "Miksis (1983), several studies examined it."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Keller &", "Keller"), [keller])]);
+        expect(res.hide).to.deep.equal([0]);
+        expect(adds(res)).to.deep.equal([["Keller & Miksis (1983)", [ix(AY, "Keller, J. B. & Miksis")]]]);
+    });
+});
+
+describe("cite-find: author-year, the year in square brackets, a name with no year (refrev141)", function () {
+    const AR = list([
+        "Driscoll MM, Stevens CS, Nagel SR. 2010. Thin film formation during splashing of viscous liquids. Phys. Rev. E 82:036302",
+        "Driscoll MM, Nagel SR. 2011. Ultrafast interference imaging of air in splashing dynamics. Phys. Rev. Lett. 107:154502",
+        "Kolinski JM, Rubinstein SM, Mandre S, Brenner MP, Weitz DA, Mahadevan L. 2012. Skating on a film of air: drops impacting on a surface. Phys. Rev. Lett. 108:074503",
+        "Liu Y, Tan P, Xu L. 2013. Compressible air entrapment in high-speed drop impacts on solid surfaces at low Reynolds number. J. Fluid Mech. 716:R9",
+        "Thoroddsen ST, Etoh TG, Takehara K. 2003. Air entrapment under an impacting drop. J. Fluid Mech. 478:125-34",
+    ]);
+    const doc = () => wvCfPrepare(AR, wvCfStyle(AR));
+    it("\"Kolinski et al. [2012]\", Zotero's citation on the name: replaced by the whole one, never only removed", function () {
+        const chars = page(["The film was seen by Kolinski et al. [2012] with light."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Kolinski et al.", "Kolinski"), [AR[2].text])]);
+        expect(adds(res)).to.deep.equal([["Kolinski et al. [2012]", [2]]]);
+        expect(res.hide).to.deep.equal([0]);
+    });
+    it("\"Driscoll and Nagel [2011]\" with no citation of Zotero's", function () {
+        const chars = page(["as Driscoll and Nagel [2011] and Liu's group [Liu et al. 2013] found."]);
+        expect(adds(wvCfMatchPage({ pageIndex: 1, chars }, doc(), []))).to.deep.equal([["Driscoll and Nagel [2011]", [1]], ["Liu et al. 2013", [3]]]);
+    });
+    it("the year in square brackets of a name no entry has: Zotero's own citation of an author stays", function () {
+        const chars = page(["as Kolinski et al. [2019] also found."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Kolinski et al.", "Kolinski"), [AR[2].text])]);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("\"Kolinski et al. showed\", \"Kolinski et al. (in press)\": an author before \"et al.\" is no title word, Zotero's citation stays", function () {
+        for (const l of ["Later Kolinski et al. showed the same.", "Later Kolinski et al. (in press) did the same."]) {
+            const chars = page([l]);
+            const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Kolinski et al.", "Kolinski"), [AR[2].text])]);
+            expect(res.hide, l).to.deep.equal([]);
+        }
+    });
+    it("an unlisted work of an author (\"Name et al., Slow drops in a jar, manuscript\"): Zotero's list of their other works is wrong, hidden", function () {
+        for (const l of ["a jar (Kolinski et al., Slow drops in a jar, manuscript in preparation) is.", "a jar (Kolinski et al., unpublished data) is.", "a jar (Kolinski et al., submitted) is.", "a jar (Kolinski et al., personal communication) is."]) {
+            const chars = page([l]);
+            const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Kolinski et al.", "Kolinski"), [AR[2].text])]);
+            expect(res.hide, l).to.deep.equal([0]);
+        }
+    });
+    it("a comma after \"et al.\" in a sentence: Zotero's citation stays", function () {
+        for (const l of ["As shown by Kolinski et al., the film is thin.", "Later Kolinski et al., Liu et al. and others saw it."]) {
+            const chars = page([l]);
+            const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Kolinski et al.", "Kolinski"), [AR[2].text])]);
+            expect(res.hide, l).to.deep.equal([]);
+        }
+    });
+    it("\"Etoh et al.\", an author who is first in none of the entries: hidden", function () {
+        const chars = page(["Later Etoh et al. showed the same."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Etoh et al.", "Etoh"), [AR[4].text])]);
+        expect(res.hide).to.deep.equal([0]);
+    });
+    it("a title word before \"et al.\", or an author's name with nothing after it, is still hidden", function () {
+        for (const [l, w, e] of [["as Reynolds et al. showed.", "Reynolds", 3], ["the Kolinski film is thin.", "Kolinski", 2]] as Array<[string, string, number]>) {
+            const chars = page([l]);
+            const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, w), [AR[e].text])]);
+            expect(res.hide, l).to.deep.equal([0]);
+        }
+    });
+});
+
+describe("cite-find: author-year, a name and its year are one citation; a citation of two or three authors starts at the first (citefp cut 3, MJT 2026-12-20 23:02)", function () {
+    // Annual Review of Fluid Mechanics' list: Vancouver initials, the last one before the stop
+    // that ends the authors ("Nagel SR. 2011."). The text is the quoted sentences of
+    // Josserand & Thoroddsen 2016 (the PDF itself is not used).
+    const AR = list([
+        "Driscoll MM, Stevens CS, Nagel SR. 2010. Thin film formation during splashing of viscous liquids. Phys. Rev. E 82:036302",
+        "Driscoll MM, Nagel SR. 2011. Ultrafast interference imaging of air in splashing dynamics. Phys. Rev. Lett. 107:154502",
+        "Kolinski JM, Rubinstein SM, Mandre S, Brenner MP, Weitz DA, Mahadevan L. 2012. Skating on a film of air: drops impacting on a surface. Phys. Rev. Lett. 108:074503",
+        "Kolinski JM, Mahadevan L, Rubinstein SM. 2014a. Drops can bounce from perfectly hydrophilic surfaces. Europhys. Lett. 108:24001",
+        "Kolinski JM, Mahadevan L, Rubinstein SM. 2014b. Lift-off instability during the impact of a drop on a solid surface. Phys. Rev. Lett. 112:134501",
+        "Liu Y, Tan P, Xu L. 2013. Compressible air entrapment in high-speed drop impacts on solid surfaces. J. Fluid Mech. 716:R9",
+        "Thoroddsen ST, Etoh TG, Takehara K. 2003. Air entrapment under an impacting drop. J. Fluid Mech. 478:125-34",
+    ]);
+    const doc = () => wvCfPrepare(AR, wvCfStyle(AR));
+    const L = ["Kolinski et al. (2012) used total internal reflection to see the film.",
+        "The air layer was imaged (Driscoll et al. 2010, Driscoll & Nagel 2011, Liu et al. 2013) in detail."];
+    it("the style is author-year", function () {
+        expect(doc().style.authorYear).to.equal(true);
+    });
+    it("no Zotero citations: \"Kolinski et al. (2012)\" is the 2012 entry alone; \"Driscoll & Nagel 2011\" is found from \"Driscoll\"", function () {
+        const chars = page(L);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), []);
+        expect(adds(res)).to.deep.equal([["Kolinski et al. (2012)", [2]], ["Driscoll et al. 2010", [0]], ["Driscoll & Nagel 2011", [1]], ["Liu et al. 2013", [5]]]);
+    });
+    it("Zotero's \"Kolinski\" sent to all three Kolinski entries and its \"Nagel 2011\": hidden, Weavero's whole citations replace them", function () {
+        const chars = page(L);
+        const ovs = [citation(box(chars, "Kolinski et al.", "Kolinski"), [AR[2].text, AR[3].text, AR[4].text]), citation(box(chars, "Nagel 2011"), [AR[1].text])];
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), ovs);
+        expect(res.hide).to.deep.equal([0, 1]);
+        expect(adds(res)).to.deep.equal([["Kolinski et al. (2012)", [2]], ["Driscoll et al. 2010", [0]], ["Driscoll & Nagel 2011", [1]], ["Liu et al. 2013", [5]]]);
+    });
+    it("\"A and B (YEAR)\" and \"A, B & C YEAR\": the span starts at the first author", function () {
+        const chars = page(["as Driscoll and Nagel (2011) showed, and as seen before (Thoroddsen, Etoh & Takehara 2003)."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Nagel (2011)", "Nagel"), [AR[1].text]), citation(box(chars, "Takehara 2003"), [AR[6].text])]);
+        expect(res.hide).to.deep.equal([0, 1]);
+        expect(adds(res)).to.deep.equal([["Driscoll and Nagel (2011)", [1]], ["Thoroddsen, Etoh & Takehara 2003", [6]]]);
+    });
+    it("Zotero's citation already whole, or sent elsewhere than Weavero reads: kept", function () {
+        const chars = page(L);
+        const ovs = [citation(box(chars, "Kolinski et al. (2012)"), [AR[2].text]), citation(box(chars, "Nagel 2011"), [AR[5].text])];
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), ovs);
+        expect(res.hide).to.deep.equal([]);
+        expect(adds(res)).to.deep.equal([["Driscoll et al. 2010", [0]], ["Liu et al. 2013", [5]]]);
     });
 });

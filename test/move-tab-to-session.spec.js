@@ -107,7 +107,7 @@ describe("Weavero — Move to Session", function () {
         for (const it of items) { try { await wvT.erase(it); } catch (e) {} }
     });
 
-    const alerts = () => { prompts = []; wv._wvPromptOverride = { alert(w, title, text) { prompts.push(text); } }; };
+    const alerts = () => { prompts = []; wv._wvPromptOverride = { alert(_w, _title, text) { prompts.push(text); } }; };
     const str = id => wvT.lib().wvStr(id);
 
     it("Move Tab lists the other sessions last, in the session order, without the current one or the auto slot", async () => {
@@ -164,7 +164,12 @@ describe("Weavero — Move to Session", function () {
         dropMenus();
         assert.isOk(buildMenu([t.id]).menu, "on again");
         dropMenus();
+        // As the Pin Tab command does (tabs.ts, its onCommand): the pin, then the apply,
+        // which hands it to Zotero where Zotero pins tabs (11). Without the apply only a
+        // tab move woke the strip's observer, and a tab already in the pinned slot stayed
+        // unpinned (setg5k, Zotero 11, 9 Dec: "pinned: expected null").
         wv._pinTabByCommand(win, items[0]);
+        wv._applyPinnedTabs(win);
         assert.isOk(await wvT.waitFor(() => wv._wvTabIsPinned(win, tabOf(win, items[0].id)), 5000), "pinned");
         assert.isNull(buildMenu([tabOf(win, items[0].id).id]).menu, "a pinned tab never leaves its window");
     });
@@ -211,7 +216,7 @@ describe("Weavero — Move to Session", function () {
 
     it("the selected tabs move together in tab-bar order; pinned and People tabs stay", async () => {
         await store([S("here", "Here"), S("target", "Target")], "here");
-        const a = await openDoc(items[0]), b = await openDoc(items[1]), c = await openDoc(items[2]);
+        const a = await openDoc(items[0]); await openDoc(items[1]); const c = await openDoc(items[2]);
         wv._pinTabByCommand(win, items[1]);
         await wvT.waitFor(() => wv._wvTabIsPinned(win, tabOf(win, items[1].id)), 5000);
         const people = win.Zotero_Tabs._tabs.find(t => /^wvpeople(-|$)/.test(String(t.type || "")));
@@ -221,7 +226,7 @@ describe("Weavero — Move to Session", function () {
         assert.deepEqual(keysOf(sess("target")), [items[0].key, items[2].key], "tab-bar order, whatever the order asked");
         assert.isOk(tabOf(win, items[1].id), "the pinned tab stayed");
         if (people) assert.isOk(win.Zotero_Tabs._tabs.some(t => t.id === people.id), "the People tab stayed");
-        await wvT.waitFor(() => !tabOf(win, items[0].id) && !tabOf(win, items[2].id), 5000);
+        assert.isOk(await wvT.waitFor(() => !tabOf(win, items[0].id) && !tabOf(win, items[2].id), 5000), "the moved tabs closed here");
     });
 
     it("a grouped tab leaves its group and lands loose", async () => {
@@ -397,6 +402,36 @@ describe("Weavero — Move to Session", function () {
         }
     });
 
+    it("a saved window's Move Window to too, in List All Tabs (8488aeefe)", async () => {
+        await store([S("here", "Here"), S("zed", "Zed"), S("alpha", "Alpha"), S("mid", "Mid"), S(AUTO, "auto")], "here");
+        Zotero.Prefs.set("weavero.sessionSort", "name");
+        Zotero.Prefs.set("weavero.sessionSortReverse", false);
+        const box = doc.createElement("div");
+        doc.documentElement.append(box);
+        // One saved window of the current session, its box drawn as List All Tabs' renderer draws one.
+        wv._wvSavedWindowsSections = () => [{ label: "WV-TEST saved", savedId: "wv-test-saved" }];
+        wv._wvTabsMenuRenderSections = (d, into) => {
+            const scope = d.createElement("div"), head = d.createElement("div");
+            scope.className = "wv-savedwin-scope"; head.className = "wv-savedwin-winhdr";
+            scope.append(head); into.append(scope);
+        };
+        try {
+            wv._wvSavedWindowsRenderInto(doc, box, {}, "here", "wv-test");
+            box.querySelector(".wv-savedwin-winhdr").dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
+            const pop = doc.getElementById("wv-savedwin-context");
+            assert.isOk(pop, "the saved window's menu");
+            const mv = [...pop.children].find(c => c.getAttribute("data-l10n-id") === "weavero-menu-window-move-to");
+            assert.isOk(mv, "Move Window to");
+            assert.deepEqual([...mv.querySelectorAll("menuitem")].map(mi => mi.getAttribute("label")), ["Alpha", "Mid", "Zed"], "by name, as every session list");
+        }
+        finally {
+            delete wv._wvSavedWindowsSections; delete wv._wvTabsMenuRenderSections;
+            const pop = doc.getElementById("wv-savedwin-context");
+            if (pop) { try { pop.hidePopup(); } catch (e) {} pop.remove(); }
+            box.remove();
+        }
+    });
+
     it("a target session with no window gets one", async () => {
         await store([S("here", "Here"), S("empty", "Empty", { windows: [] })], "here");
         const t = await openDoc(items[0]);
@@ -447,7 +482,7 @@ describe("Weavero — Move to Session", function () {
         const before = native() ? Z.Session.getLastClosed() : null;
         const hist = Array.isArray(win.Zotero_Tabs._history) ? win.Zotero_Tabs._history.length : -1;
         await wv._wvMoveTabsToSession(win, [t.id], "target");
-        await wvT.waitFor(() => !tabOf(win, items[0].id), 5000);
+        assert.isOk(await wvT.waitFor(() => !tabOf(win, items[0].id), 5000), "the moved tab closed here");
         if (native()) assert.strictEqual(Z.Session.getLastClosed(), before, "nothing in Zotero's reopen list");
         else {
             // Zotero 9/10: Zotero_Tabs keeps its own history (Weavero trims what the close pushed).
@@ -556,6 +591,43 @@ describe("Weavero — Move to Session", function () {
             assert.deepEqual(pushes, [], "not in Reopen Closed Window");
             assert.deepEqual(series, [], "not in the closed-in-series buffer (a quit would bring it back)");
             assert.deepEqual(keysOf(sess("target")), [items[2].key]);
+        });
+
+        // safe140 (review140 4.2, 2026-12-22): the switch closed them as a user does, and the list of 25 filled with them.
+        it("switching session: the windows of the session left are not in Recently Closed, nor in what a quit brings back", async function () {
+            this.timeout(120000);
+            if (native()) this.skip();   // version: there the switch has Zotero's own quiet close
+            await store([S("target", "Target")], null);
+            const w2 = await wvT.openMainWindow();
+            assert.isOk(w2, "a second main window");
+            rw = await readerWindow(items[1]);
+            const pushes = [], kept = [], series = [];
+            wv._wvClosedPush = (e) => { pushes.push(e.kind); };
+            wv._wvRcAdd = (kind) => { kept.push(kind); return null; };
+            wv._wvWindowStoreNoteClosingWindow = (e) => { series.push(e && e.kind); };
+            try {
+                await wv._wvTabSessionSwitch("target");
+                assert.isOk(await wvT.waitFor(() => (rw.closed && w2.closed) || null, 15000), "both windows closed by the switch");
+                await wvT.sleep(300);   // fixed-wait: the unload handlers' pushes would land after the close
+                assert.deepEqual({ pushes, kept, series }, { pushes: [], kept: [], series: [] });
+            }
+            finally { delete wv._wvRcAdd; }
+        });
+
+        // safe140 (review140 area 5, minor, 2026-12-22): only its class went at a disable; after an update a second one came.
+        it("Weavero disabled: the Move to Tab button leaves the reader window's toolbar", async function () {
+            if (native()) this.skip();   // version: a reader window has no such button there
+            rw = await readerWindow(items[0]);
+            const r = /** @type {any} */ (Zotero.Reader)._readers.find((x) => x._window === rw);
+            const d = r._iframeWindow.document;
+            wv._getCompactTitleBarReader = () => false;
+            try {
+                const btn = await wvT.waitFor(() => { wv._wvSyncReaderMoveButton(r); return d.querySelector(".wv-reader-to-tab"); }, 10000, 100);
+                assert.isOk(btn, "fixture: the button, with no strip");
+                wv._wvReaderTeardownPanels(r, d);
+                assert.isFalse(btn.isConnected, "gone");
+            }
+            finally { delete wv._getCompactTitleBarReader; }
         });
     });
 });

@@ -93,9 +93,9 @@ describe("Weavero — Alt-reveal menubar: one machine for the three window types
     it("the three window types wire the one machine and keep none of their own", () => {
         for (const m of ["_applyCompactTitleBar", "_applyReaderCompactMenubar", "_wvWireNoteMenubarAltReveal"]) {
             const s = String(wv[m]);
-            assert.include(s, "wvAltReveal(", m + " uses the machine");
+            assert.match(s, wvT.code("wvAltReveal("), m + " uses the machine");
             assert.notInclude(s, "mAccessKeyDown", m + " keeps no machine of its own");
-            assert.notInclude(s, 'e.key === "Alt"', m + " tests no Alt key itself");
+            assert.notMatch(s, wvT.code('e.key === "Alt"'), m + " tests no Alt key itself");
         }
     });
 });

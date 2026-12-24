@@ -5,7 +5,7 @@ description: "Connect your whole Zotero library for easier navigation in your re
 ---
 
 [![Zotero Plugins grade](https://zoteroplugins.org/badge/weavero.svg)](https://zoteroplugins.org/p/weavero)
-[![Tested on](https://img.shields.io/badge/Tested-Zotero%2011%20beta%20%C2%B7%2010.0-blue?logo=zotero&logoColor=red)](https://www.zotero.org/support/dev/zotero_11_for_developers/)
+[![Tested on](https://img.shields.io/badge/Tested-Zotero%2011%20%C2%B7%2010-blue?logo=zotero&logoColor=red)](https://www.zotero.org/support/dev/zotero_11_for_developers/)
 [![CI](https://img.shields.io/github/actions/workflow/status/mjthoraval/Weavero/test.yml?branch=main&label=CI&logo=github)](https://github.com/mjthoraval/Weavero/actions/workflows/test.yml)
 
 [![Latest release](https://img.shields.io/github/v/release/mjthoraval/Weavero?label=Release&color=blue)](https://github.com/mjthoraval/Weavero/releases/latest)
@@ -22,7 +22,7 @@ Why Weavero works the way it does: [Weavero's philosophy](https://mjthoraval.git
 
 ## References and citations
 
-In a PDF, every entry of the paper's reference list gets a mark: a green dot for a reference you have with its PDF, a blue dot for one without, a gray ring for one you do not have; a click on a ring opens the reference with a link to find it online. Zotero's citation popup carries the same marks and opens the references you have in a new tab, beside the paper or in a new window. A **References** section lists everything the paper cites, with where each one is cited in the text; **Citing Papers** lists the papers in your libraries that cite it. [More](https://mjthoraval.github.io/Weavero/features/references)
+In a PDF, every entry of the paper's reference list gets a mark: a green dot for a reference you have with its PDF, a blue dot for one without, a gray ring for one you do not have; a click on a ring opens the reference, with buttons to add the paper to your library or find it online. Zotero's citation popup carries the same marks and opens the references you have in a new tab, beside the paper or in a new window. A **References** section lists everything the paper cites, with where each one is cited in the text; **Citing Papers** lists the papers that cite it, those in your libraries and those only OpenAlex knows, in one list. [More](https://mjthoraval.github.io/Weavero/features/references)
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/8-references-in-pdf-dark.png"><img src="screenshots/readme/8-references-in-pdf.png" width="729" alt="A paper's reference list in Zotero's reader: a green or blue dot beside each reference in the library, a gray ring beside the others, and one ring's card with Open in Browser"></picture>
 
@@ -48,13 +48,13 @@ The **Bookmarks Toolbar** at the top of the collections pane jumps to My Library
 
 ## Tabs and windows
 
-Pinned tabs, named and colored tab groups, **Split View** (two tabs side by side; **Lock Tab** keeps one on its side), tab sessions, and reader windows with tabs of their own. A PDF moves to another window without reloading. [More](https://mjthoraval.github.io/Weavero/features/tabs-and-windows)
+Pinned tabs, named and colored tab groups, **Split View** (two tabs side by side; **Lock Tab** keeps one on its side), tab sessions, and reader windows with tabs of their own. A PDF moves to another window without reloading. *List all tabs* finds a tab by title, author, year or tag, and reopens the windows and groups you closed. [More](https://mjthoraval.github.io/Weavero/features/tabs-and-windows)
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/7-tabs-split-view-dark.png"><img src="screenshots/readme/7-tabs-split-view.png" width="880" alt="Zotero's main window with pinned tabs, a tab group and two PDFs in a split view"></picture>
 
 ## And more
 
-- **[Feeds](https://mjthoraval.github.io/Weavero/features/feeds)**: a Relevance column and sort, with why each item is relevant, and an In Library column.
+- **[Feeds](https://mjthoraval.github.io/Weavero/features/feeds)**: a Relevance column and sort, with why each item is relevant, and an In Your Libraries column.
 - **[Researchers](https://mjthoraval.github.io/Weavero/features/researchers)**: records of the researchers you follow, from ORCID, OpenAlex and other sources, with their academic family tree; **Citing My Work** lists the papers in your libraries that cite yours.
 - **[Notes](https://mjthoraval.github.io/Weavero/features/notes)**: an outline beside a note, fold arrows on headings and lists, links to a heading.
 - **[Default attachment](https://mjthoraval.github.io/Weavero/features/default-attachment)**: choose what a double-click on an item opens; stored as a tag, so it syncs.

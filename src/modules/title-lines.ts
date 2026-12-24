@@ -223,10 +223,10 @@ function rowText(row: any): string | null {
 class _TitleLinesMixin {
     [k: string]: any;
 
-    /** "off", "fixed" or "adaptive": off too while Visual Extras is off. */
+    /** "off", "fixed" or "adaptive": off too while its switch (titleLines) is off. */
     _wvTitleLinesMode(): string {
         try {
-            if (!this._getEnableVisualExtras()) return "off";
+            if (!this._wvPref("titleLines")) return "off";
             const m = Zotero.Prefs.get("weavero.titleLinesMode");
             return m === "fixed" || m === "adaptive" ? m : "off";
         }

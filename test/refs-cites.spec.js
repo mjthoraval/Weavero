@@ -4,10 +4,12 @@
 // study work/backrefs-feasibility-2026-12-02.md): lib/ref-cites.ts reads Zotero's `backRefs`
 // (document-worker apply-refs.js Phase 2: on each block a citation links to, the paths of the
 // text nodes that cite it), lib/ref-list.ts carries the places on each entry (`cites`), and
-// refs.ts shows them -- the References section's "Cited N times" under a row, which opens the
-// list of the places (page, sentence, the citation bold; a click shows it in the PDF and marks
-// it, _wvRefsShowEntry), and in a reference's menu a column of the places beside its card
-// (_wvRefsCardCites, plan row AC), or "Cited on p. ..." in a menu without a card (_wvRefsMenuCites).
+// refs.ts shows them in a reference's menu: a column of the places beside its card
+// (_wvRefsCardCites, plan row AC), or "Cited on p. ..." in a menu without a card
+// (_wvRefsMenuCites); a place's entry shows it in the PDF and marks it (_wvRefsShowEntry).
+// The References section draws no line of them (MJT 2026-12-20 16:11: "This Cited in the text
+// does not belong to the References sections of the item pane"); its found-places job (R4)
+// still fills the entries' `cites`, which the menus read.
 //
 // Two kinds of structure:
 //   - built here, in the shape Zotero's has (as test/unit/ref-cites.unit.ts builds it, and
@@ -21,7 +23,6 @@
 
 describe("Weavero — references: where the paper cites each entry (backRefs)", function () {
     this.timeout(180000);
-    const Cu = Components.utils;
     const made = [];
     let wv, win, reader, citing, citingAtt, packBackRefs = -1;
     const shown = [];
@@ -96,8 +97,8 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         content.push(ref("[2] Davis, M. 2019 Bubble entrapment beneath falling droplets of viscous oil. Phys. Rev. Test 4, 053601.", [[2, 1]]));
         content.push(ref("[3] Foster, R. 2021 Thin films on soft substrates and their slow drainage dynamics. Annu. Rev. Test 53, 33-58.", []));
         content.push(ref("[4] Barenblatt, G. I. 1996 Scaling, self-similarity, and intermediate asymptotics. Cambridge University Press.",
-            kids.map((k, i) => [3, i]).filter((p, i) => i % 2 === 1)));
-        content.push(ref("[5] Garcia, S. 2018 Splashing of ethanol drops on smooth glass surfaces. Exp. Test Fluids 59, 77.", p5.map((p, i) => [4 + i, 1])));
+            kids.map((_k, i) => [3, i]).filter((_p, i) => i % 2 === 1)));
+        content.push(ref("[5] Garcia, S. 2018 Splashing of ethanol drops on smooth glass surfaces. Exp. Test Fluids 59, 77.", p5.map((_p, i) => [4 + i, 1])));
         const pages = [];
         for (let i = 0; i < 30; i++) pages.push({ label: String(775 + i) });
         return { s: { content, catalog: { pages } }, refsAt: at };
@@ -117,15 +118,13 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         try { wv._wvRefsSecDestroy({ body }); } catch (e) {}
         body.remove();
     }
-    const togglesOf = (body) => Array.from(body.querySelectorAll(".wv-refs-sec-cites"));
-    const placesOf = (tg) => { const n = tg.nextElementSibling; return n && n.classList.contains("wv-refs-sec-places") ? Array.from(n.querySelectorAll(".wv-refs-sec-place")) : []; };
-    const click = (el) => el.dispatchEvent(new (el.ownerDocument.defaultView).MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
-    const key = (el, k) => el.dispatchEvent(new (el.ownerDocument.defaultView).KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    /** How many entries of `es` have places (`cites`): what the found-places job fills. */
+    const citedOf = (es) => es.filter(e => Array.isArray(e.cites) && e.cites.length).length;
 
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
-        for (const m of ["_wvRefsWalk", "_wvRefsEntries", "_wvRefsSecInit", "_wvRefsSecDestroy", "_wvRefsSecBuild", "_wvRefsSecCites", "_wvRefsMenuCites", "_wvRefsWebMenu", "_wvRefsShowEntry"]) wvT.method(m);
+        for (const m of ["_wvRefsWalk", "_wvRefsEntries", "_wvRefsSecInit", "_wvRefsSecDestroy", "_wvRefsSecBuild", "_wvRefsMenuCites", "_wvRefsWebMenu", "_wvRefsShowEntry"]) wvT.method(m);
         win = Zotero.getMainWindow();
         citing = new Zotero.Item("journalArticle");
         citing.setField("title", "WV-TEST backrefs fixture");
@@ -148,6 +147,12 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
             } catch (e) { return false; }
         }, 30000, 50);
         assert.ok(ready, "the PDF's pages are up");
+        // And its own list: the reader reads it in the background and writes it in _wvRefsEntriesNow at the end, over
+        // the made-up list R4's cases put there as the paper's. Written between the first R4 case's two draws, the
+        // second draw went on with the reader's list and the made-up one waited for nothing (4 runs of 256, 2026-12-20
+        // to 24). Known, it is not written again.
+        assert.isTrue(await wv._wvRefsPrepare(reader), "the reader's own list read");
+        assert.equal((wv._wvRefsEntriesNow.get(citingAtt.id) || []).length, ENTRIES.length, "its entries");
     });
 
     after(async function () {
@@ -184,140 +189,385 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         assert.equal(es[4].cites.length, 14, "[5] on 14 pages");
     });
 
-    it("C: \"Cited N times in the text\" under a row ([1] variant \"Cited once\"), nothing under an entry without a place -- no \"0\", no \"not cited\"", async function () {
-        wvT.method("_wvRefsSecBuild");
+    // Removed (MJT 2026-12-20 16:11): "Cited N times in the text" under a row (its words, twisty and
+    // layout) -- the section draws no line; the guard below and the menus' cases replace it.
+    it("MJT 2026-12-20 16:11, \"This Cited in the text does not belong to the References sections of the item pane\": a section of cited entries draws no line and no places under its rows, its rows drawn", function () {
         const es = wv._wvRefsWalk(builtPaper().s);
+        assert.equal(citedOf(es), 3, "fixture: [1], [2] and [5] cited");
         const body = sectionOf(es);
         try {
-            const tgs = togglesOf(body);
-            // "in the text": the places in this paper, never read as OpenAlex's "Cited N times"
-            // (People) or the section's "Times cited" sort (review 2026-12-02).
-            assert.deepEqual(tgs.map(t => [t.getAttribute("data-wv-refs-cites"), t.textContent]),
-                [["0", "Cited 3 times in the text"], ["1", "Cited once in the text"], ["4", "Cited 14 times in the text"]]);
-            for (const tg of tgs) {
-                const row = body.querySelector('.wv-refs-sec-row[data-wv-refs-entry="' + tg.getAttribute("data-wv-refs-cites") + '"]');
-                assert.equal(row.nextElementSibling, tg, "right under its own row");
-                assert.equal(tg.getAttribute("role"), "button");
-                // No Tab stop of its own, as the rows (none): Up / Down reach it. Tab went through
-                // every cited entry's line before leaving the section (review 2026-12-02).
-                assert.equal(tg.getAttribute("tabindex"), "-1", "in the rows' Up / Down walk, no Tab stop");
-                assert.equal(row.getAttribute("tabindex"), null, "the rows have none either");
-                assert.equal(tg.getAttribute("aria-expanded"), "false", "closed at first");
-                assert.equal(tg.getAttribute("title"), "Show or hide the places in the text that Zotero links to this reference", "names the action and the source");
-            }
-            // The fold mark: Zotero's tree twisty (chevron-8, turned -90deg while shut), as the
-            // Bookmarks pane and the note outline draw it -- not a text ▸ (review 2026-12-02).
-            const mk = win.getComputedStyle(tgs[0], "::before");
-            assert.include(mk.backgroundImage, "chrome://zotero/skin/8/universal/chevron-8.svg", "Zotero's chevron");
-            assert.equal(mk.content, "\"\"", "no text glyph");
-            assert.notEqual(mk.transform, "none", "turned while shut: " + mk.transform);
-            assert.equal(win.getComputedStyle(tgs[0]).borderTopLeftRadius, "5px", "the row's 5-px corners");
-            const ok = await win.fetch("chrome://zotero/skin/8/universal/chevron-8.svg").then(r => r.ok, () => false);
-            assert.ok(ok, "the chevron's file loads");
-            assert.notMatch(body.textContent, /\b0 times\b|not cited|Cited 0/i, "no 0 anywhere");
-            const cs = win.getComputedStyle(tgs[0]);
-            assert.notEqual(cs.color, win.getComputedStyle(body.querySelector(".wv-refs-sec-text")).color, "muted against the entry's text");
-            assert.equal(win.getComputedStyle(tgs[0]).getPropertyValue("contain").includes("inline-size"), true, "never widens the pane");
-            // Its words on one line: contained and only as wide as its words, it had no room
-            // for them, and "Cited once" broke after every word (light and dark shots, 2026-12-02).
-            for (const tg of tgs) {
-                const range = win.document.createRange();
-                range.selectNodeContents(tg);
-                const lines = new Set(Array.from(range.getClientRects()).filter(r => r.width > 0).map(r => Math.round(r.top)));
-                assert.equal(lines.size, 1, "\"" + tg.textContent + "\" on one line (tops " + Array.from(lines).join(", ") + ")");
-                const ls = win.getComputedStyle(tg.parentNode);
-                const inner = tg.parentNode.clientWidth - parseFloat(ls.paddingLeft) - parseFloat(ls.paddingRight);
-                assert.isAbove(tg.getBoundingClientRect().width, inner - 2, "the list's whole width, as Backlinks' \"N more…\"");
-            }
+            assert.equal(body.querySelectorAll(".wv-refs-sec-row[data-wv-refs-entry]").length, es.length, "every row drawn");
+            assert.equal(body.querySelectorAll(".wv-refs-sec-cites").length, 0, "no \"Cited N times\" line");
+            assert.equal(body.querySelectorAll(".wv-refs-sec-places, .wv-refs-sec-place").length, 0, "no places box");
+            assert.equal(body.querySelectorAll("[data-wv-refs-cites]").length, 0, "nothing keyed on an entry's places");
+            assert.notMatch(body.textContent, /Cited (once|\d+ times) in the text/, "not in its words either");
+            // The places stay with the entries: the menus read them ("Cited on", the card's column).
+            assert.deepEqual(es.map(e => (e.cites || []).length), [3, 1, 0, 0, 14], "the entries keep their places");
         }
         finally { dropSection(body); }
     });
 
-    it("C: a click opens the places in place -- page, sentence, the citation bold, in document order; a click on one shows it in the PDF", function () {
-        const es = wv._wvRefsWalk(builtPaper().s);
-        const body = sectionOf(es);
-        recordShows();
+    // Removed (MJT 2026-12-20 16:11): "a click opens the places in place" (the section's places
+    // box, its keys, a click to the PDF) -- the places are the menus' now: "the menu: Cited on p.",
+    // the card's column cases, and the last case's mark in the PDF.
+
+    /** A made-up author-year paper: page 577 "Lee (2001)" and "Smith (1990)" in prose (no link),
+     *  Zotero's own citation "(Lee 2001)" (linked); page 578 "Lee (2001)" again, then the list.
+     *  Zotero knows one place (Lee's); Weavero's matcher finds three more (Lee twice, Smith). */
+    function ayPaper() {
+        const ayRun = (text, page, y, x0 = 0) => run(text, page, y, x0);
+        const ayRef = (text, backRefs, page, y) => ({ type: "listitem", reference: true, content: [ayRun(text, page, y)], backRefs, anchor: { pageRects: [[page, 50, y, 500, y + 10]] } });
+        return {
+            content: [
+                para(ayRun("Introduction", 0, 400)),
+                para(ayRun("As Lee (2001) showed, drops were first filmed by Smith (1990) and later by others.", 0, 300)),
+                para(ayRun("Others ", 0, 280, 0), Object.assign(ayRun("(Lee 2001)", 0, 280, 40), { refs: [[5]] }), ayRun(" disagree with this.", 0, 280, 100)),
+                para(ayRun("Here Lee (2001) is cited again.", 1, 500)),
+                { type: "heading", content: [ayRun("References", 1, 400)] },
+                ayRef("Lee, C. 2001. The sound of rain. J. Acoust. Soc. Am. 9: 30-40", [[2, 1]], 1, 360),
+                ayRef("Smith, D. 1990. Drops on water. Phys. Fluids 3: 50-60", [], 1, 340),
+            ],
+            catalog: { pages: [{ label: "577" }, { label: "578" }] },
+        };
+    }
+
+    it("R4: the section opens at once with Zotero's places; Weavero's found places fill the entries in afterwards, in slices, the section's rows untouched; stopped while not wanted", async function () {
+        for (const m of ["_wvRefsFoundSoon", "_wvRefsFoundRun", "_wvRefsFoundWanted", "_wvRefsFoundInfo"]) wvT.method(m);
+        const es = wv._wvRefsWalk(ayPaper());
+        assert.equal(es.length, 2, "two entries");
+        const iLee = es.findIndex(e => e.text.startsWith("Lee")), iSmith = es.findIndex(e => e.text.startsWith("Smith"));
+        const counts = () => [(es[iLee].cites || []).length, (es[iSmith].cites || []).length];
+        // The walk (the opening path) adds nothing of Weavero's: Zotero's place alone.
+        assert.deepEqual(counts(), [1, 0], "Zotero's places only after the walk (Lee, Smith)");
+        const now = wv._wvRefsEntriesNow || (wv._wvRefsEntriesNow = new Map());
+        const had = now.get(reader.itemID);
+        let want = false;
+        wv._wvRefsFoundWanted = function () { return want; };
+        // A stop lets the structure go; the next draw reads it again -- from the PDF's structure
+        // cache, which a made-up paper has not: the read gives it, counted.
+        let reads = 0;
+        wv._wvRefsFoundRead = async function () { reads++; return ayPaper(); };
+        now.set(reader.itemID, es);
+        let body = null;
         try {
-            const tg = togglesOf(body)[0];
-            click(tg);
-            assert.equal(tg.getAttribute("aria-expanded"), "true", "open");
-            const pls = placesOf(tg);
-            assert.equal(pls.length, 3, "three places");
-            assert.deepEqual(pls.map(p => p.querySelector(".wv-refs-sec-place-page").textContent), ["p. 776", "p. 777", "p. 779"], "the page as Backlinks writes it");
-            assert.deepEqual(pls.map(p => p.querySelector(".wv-refs-sec-place-text > b").textContent), ["[1]", "Adams et al. [1]", "[1]"], "the citation bold");
-            assert.isAtLeast(parseInt(win.getComputedStyle(pls[0].querySelector("b")).fontWeight, 10), 600);
-            assert.equal(pls[0].querySelector(".wv-refs-sec-place-text").textContent, "Drop impact on hot plates was described by [1] first.");
-            for (const p of pls) assert.equal(p.getAttribute("tabindex"), "-1", "a place: Up / Down, no Tab stop");
-            // A long sentence (up to 2 x 140 characters) is clamped as the entry's text is, the
-            // whole of it in the tooltip (review 2026-12-02).
-            assert.equal(win.getComputedStyle(pls[0].querySelector(".wv-refs-sec-place-text")).getPropertyValue("-webkit-line-clamp"), "4", "4 lines at most");
-            assert.equal(pls[0].getAttribute("title"), "Drop impact on hot plates was described by [1] first.", "the whole sentence as its tooltip");
-            const box = pls[0].parentNode;
-            const indent = box.getBoundingClientRect().left - tg.getBoundingClientRect().left;
-            assert.approximately(indent, 16, 1, "one level in, 16 px");
-            click(pls[1]);
-            assert.equal(shown.length, 1, "a click shows the place");
-            assert.equal(shown[0].r, reader, "in this reader");
-            assert.equal(shown[0].rects, JSON.stringify(es[0].cites[1].rects), "at the citation's own boxes");
-            key(pls[2], " ");
-            assert.equal(shown.length, 2, "Space on a place shows it too");
-            assert.equal(shown[1].rects, JSON.stringify(es[0].cites[2].rects));
-            // Enter through the list's own keys (list-filter.ts _wvLfListKeys): a click on the line.
-            key(tg, "Enter");
-            assert.equal(tg.getAttribute("aria-expanded"), "false", "Enter closes it again");
-            assert.equal(placesOf(tg).length, 0, "the places gone");
-            key(tg, " ");
-            assert.equal(tg.getAttribute("aria-expanded"), "true", "Space opens it");
-            assert.equal(win.getComputedStyle(tg, "::before").transform, "none", "the chevron points down while open");
-            // Left closes, Right opens, as on Zotero's tree twisties; a second Right changes nothing.
-            key(tg, "ArrowLeft");
-            assert.equal(tg.getAttribute("aria-expanded"), "false", "Left closes it");
-            key(tg, "ArrowLeft");
-            assert.equal(tg.getAttribute("aria-expanded"), "false", "Left on a closed line leaves it closed");
-            key(tg, "ArrowRight");
-            assert.equal(tg.getAttribute("aria-expanded"), "true", "Right opens it");
-            key(tg, "ArrowRight");
-            assert.equal(tg.getAttribute("aria-expanded"), "true", "Right on an open line leaves it open");
-            // A rebuild of the section keeps it open (another filter, the index changed...).
-            const host = body.querySelector(".wv-refs-sec");
-            host.removeAttribute("data-wv-refs-sig");
+            body = sectionOf(es);
+            // Drawn at once, with Zotero's places (Lee's one); the job not started yet (it waits
+            // for the section's paint).
+            assert.deepEqual(counts(), [1, 0], "the draw adds nothing");
+            assert.isFalse(wv._wvRefsFoundInfo(es).started, "nothing of the found places before the paint");
+            // Not wanted (the section folded, another item...): the runner stops quietly, nothing changes.
+            const stopped = await wvT.waitFor(() => { const f = wv._wvRefsFoundInfo(es); return f.started && !f.run; }, 5000, 20);
+            assert.ok(stopped, "the runner stopped: " + JSON.stringify(wv._wvRefsFoundInfo(es)));
+            assert.equal(wv._wvRefsFoundInfo(es).slices, 0, "no slice run while not wanted");
+            assert.isFalse(wv._wvRefsFoundInfo(es).kept, "stopped: the structure let go");
+            assert.equal(citedOf(es), 1, "nothing added");
+            // Wanted again and drawn again: the job goes on and fills the entries.
+            want = true;
             wv._wvRefsSecBuild(body, win.document, reader, { rows: es.map((entry, i) => ({ i, entry, hit: null, shown: true })), have: 0, total: es.length });
-            const tg2 = togglesOf(body)[0];
-            assert.notEqual(tg2, tg, "drawn again");
-            assert.equal(tg2.getAttribute("aria-expanded"), "true", "still open");
-            assert.equal(placesOf(tg2).length, 3);
+            // Lee's row as drawn, to compare: the job writes the entries, never the section.
+            const leeRow = body.querySelector('.wv-refs-sec-row[data-wv-refs-entry="' + iLee + '"]');
+            assert.ok(leeRow, "fixture: Lee's row");
+            const done = await wvT.waitFor(() => wv._wvRefsFoundInfo(es).done && citedOf(es) === 2, 10000, 20);
+            const info = wv._wvRefsFoundInfo(es);
+            assert.ok(done, "filled: " + JSON.stringify(info) + ", places " + JSON.stringify(counts()));
+            assert.equal(info.added, 3, "Lee twice and Smith once found");
+            assert.equal(reads, 1, "the structure read again once, for the second draw");
+            assert.isFalse(info.kept, "the structure let go once done");
+            assert.isFalse(info.job, "the job let go once done");
+            assert.deepEqual(counts(), [3, 1], "Lee 3 places, Smith 1");
+            assert.deepEqual(es[iLee].cites.map(c => c.cite), ["Lee (2001)", "(Lee 2001)", "Lee (2001)"], "in reading order, Zotero's among them");
+            assert.equal(body.querySelector('.wv-refs-sec-row[data-wv-refs-entry="' + iLee + '"]'), leeRow, "the row itself kept: no list rebuilt");
+            assert.equal(body.querySelectorAll(".wv-refs-sec-cites, .wv-refs-sec-places").length, 0, "nothing of the places drawn in the section (MJT 2026-12-20 16:11)");
+            // Once per list: another draw starts nothing.
+            wv._wvRefsSecBuild(body, win.document, reader, { rows: es.map((entry, i) => ({ i, entry, hit: null, shown: true })), have: 0, total: es.length });
+            assert.isFalse(wv._wvRefsFoundInfo(es).run, "done: no second run");
         }
-        finally { realShows(); dropSection(body); }
+        finally {
+            delete wv._wvRefsFoundWanted;
+            delete wv._wvRefsFoundRead;
+            if (had) now.set(reader.itemID, had); else now.delete(reader.itemID);
+            if (body) dropSection(body);
+        }
+        // The real check: a section outside an item pane (this fixture's) is never one that wants it.
+        assert.isFalse(wv._wvRefsFoundWanted(reader.itemID, es), "not wanted outside an item pane, nor once the list is not the paper's");
     });
 
-    it("C: in the narrowest pane a long sentence keeps its citation in view -- the text before it cut short, the whole in the tooltip", function () {
-        // The fix round's narrow shot (2026-12-02): clamped from its start, a place showed
-        // 3 lines of its sentence and not "(Yarin & Weiss 1995)".
-        const long = "Numerical simulations of the crown, of its rim and of the fingers that grow on it reproduce these thresholds ";
-        const s = { content: [
-            para(plain(long + long), run("[1]", 1, 300, 40), plain(" when the gas around the drop and under it is resolved down to the scale of the thin film under the drop.")),
-            { type: "heading", content: [plain("References")] },
-            ref("[1] Adams, J. 2016 Drop impact on a heated plate in a vacuum chamber. J. Test Mech. 812, 101-120.", [[0, 1]]),
-        ], catalog: { pages: [{ label: "1" }, { label: "2" }] } };
-        const es = wv._wvRefsWalk(s);
-        const body = sectionOf(es);
+    // ---- R4 in Zotero's own item panes: the real section, the real checks -----------------
+    // Review of r4cites (2026-12-17), findings 1, 2 and 5: the list must not jump when the found
+    // places arrive, a stop lets the job and the structure go, and the stops are the real ones
+    // (_wvRefsFoundWanted as it is).
+
+    const NAMES = ["Adler", "Baker", "Carter", "Dalton", "Ellis", "Fisher", "Grant", "Hughes", "Irwin", "Jensen", "Keller", "Lowell", "Morton", "Norris",
+        "Osborne", "Parker", "Quinn", "Rhodes", "Sutton", "Turner", "Upton", "Vaughn", "Walker", "Xavier", "Young", "Zimmer", "Abbott", "Barlow",
+        "Chandler", "Dorsey", "Emerson", "Fowler", "Gibson", "Harper", "Ingram", "Jarvis", "Kimball", "Lambert", "Mercer", "Nolan"];
+    const yearOf = (k) => 1961 + k;
+    /** A made-up author-year paper of 40 entries on its last page ("Adler, A. 1961. ..."): page
+     *  0 cites the first `n` in prose (Weavero's matcher finds them, Zotero links none) and the
+     *  last one twice, in prose first, then through Zotero's link (which settles the style).
+     *  `filler`: pages of plain text before the list, so that the job takes many slices (120: 14
+     *  slices of 8 ms, 116 ms in Node). `again`: the last one cited once more in prose after
+     *  Zotero's link, so that a found place also comes after Zotero's. */
+    function longPaper(n = 10, filler = 0, again = false) {
+        const last = NAMES.length - 1;
+        const content = [para(run("Introduction", 0, 780))];
+        content.push(para(run("As " + NAMES[last] + " (" + yearOf(last) + ") said first, drops differ.", 0, 760)));
+        for (let k = 0; k < n; k++) content.push(para(run("As " + NAMES[k] + " (" + yearOf(k) + ") showed, drops differ in case " + k + ".", 0, 740 - k * 14)));
+        const linked = content.length;
+        content.push(para(run("Others ", 0, 560, 0), run("(" + NAMES[last] + " " + yearOf(last) + ")", 0, 560, 40), run(" disagree.", 0, 560, 160)));
+        if (again) content.push(para(run("Later " + NAMES[last] + " (" + yearOf(last) + ") came back to it.", 0, 540)));
+        for (let p = 1; p <= filler; p++) {
+            const kids = [];
+            for (let l = 0; l < 50; l++) kids.push(run("Plain words of filler line " + l + " on page " + p + " with nothing cited at all.", p, 760 - l * 14));
+            content.push(para(...kids));
+        }
+        const listPage = filler + 1;
+        content.push({ type: "heading", content: [run("References", listPage, 780)] });
+        const at = content.length;
+        NAMES.forEach((nm, k) => content.push({
+            type: "listitem", reference: true, backRefs: k === last ? [[linked, 1]] : [],
+            content: [run(nm + ", " + nm[0] + ". " + yearOf(k) + ". Drops of kind " + k + ". J. Test Fluids " + (k + 1) + ": 1-9", listPage, 760 - k * 15)],
+            anchor: { pageRects: [[listPage, 50, 760 - k * 15, 500, 770 - k * 15]] },
+        }));
+        content[linked].content[1].refs = [[at + last]];
+        const pages = [];
+        for (let i = 0; i <= listPage; i++) pages.push({ label: String(301 + i) });
+        return { content, catalog: { pages } };
+    }
+    const rowsData = (es) => ({ rows: es.map((entry, i) => ({ i, entry, hit: null, shown: true })), have: 0, total: es.length });
+    const infoOf = (es) => wv._wvRefsFoundInfo(es) || {};
+    /** `es` as the paper's list (the one its sections read); the function returned gives the
+     *  list before back. */
+    function asPaperList(es) {
+        const now = wv._wvRefsEntriesNow || (wv._wvRefsEntriesNow = new Map());
+        const had = now.get(citingAtt.id);
+        now.set(citingAtt.id, es);
+        return () => { const m = wv._wvRefsEntriesNow; if (m) { if (had) m.set(citingAtt.id, had); else m.delete(citingAtt.id); } };
+    }
+    /** The structure read again after a stop (RefsFound): a made-up paper has no structure
+     *  cache, so the read gives it `make()`; counted. Taken off by `delete wv._wvRefsFoundRead`. */
+    function readGives(make) { const r = { n: 0 }; wv._wvRefsFoundRead = async function () { r.n++; return make(); }; return r; }
+
+    const ctxDet = () => win.document.querySelector('#zotero-context-pane item-details[data-tab-id="' + reader.tabID + '"]');
+    const ctxSec = () => { const d = ctxDet(); return d && wv._wvRefsSecKey ? d.querySelector('item-pane-custom-section[data-pane$="weavero-references"]') : null; };
+    /** The reader tab's References section: open, scrolled into view, drawn; its body. */
+    async function readerSection() {
+        win.Zotero_Tabs.select(reader.tabID);
+        win.ZoteroContextPane.collapsed = false;
+        const d = await wvT.waitFor(() => ctxDet(), 10000, 100);
+        assert.ok(d, "the reader tab's item pane");
+        const sec = await wvT.waitFor(() => ctxSec(), 10000, 100);
+        assert.ok(sec, "its References section (" + wv._wvRefsSecKey + ")");
+        const cs = sec.querySelector("collapsible-section");
+        if (!cs.open) cs.open = true;
+        const pp = d._paneParent;
+        // Zotero renders a section once it is scrolled to (its own scroll, as refs.spec.js's
+        // showSection): a scroll by hand left the rows with no box (runs r4w6a/r4w6r, 2026-12-17).
+        try { await d.scrollToPane(wv._wvRefsSecKey, "instant"); } catch (e) {}
+        const body = await wvT.waitFor(() => { const h = sec.querySelector(".wv-refs-sec"); return h ? h.parentNode : null; }, 10000, 100);
+        assert.ok(body, "the section drawn");
+        const laid = await wvT.waitFor(() => { const r = body.querySelector(".wv-refs-sec-row"); return !!r && r.getBoundingClientRect().height > 0; }, 10000, 100);
+        assert.ok(laid, "its rows laid out: " + boxless(body.querySelector(".wv-refs-sec-row"), pp));
+        // As a scroll by hand leaves it: no pinned section, no spacer (refs.spec.js's chip case).
+        try { d.pinnedPane = ""; } catch (e) {}
+        d._minScrollHeight = 0;
+        return { d, pp, sec, cs, body };
+    }
+    /** Why an element has no box: its ancestors up to `stop` drawn as nothing. */
+    function boxless(el, stop) {
+        const out = [];
+        for (let n = el; n && n !== stop; n = n.parentElement) {
+            const st = win.getComputedStyle(n), h = n.getBoundingClientRect().height;
+            if (st.display === "none" || n.hidden || !h) out.push(n.localName + "." + String(n.className || "").split(" ")[0] + "[display " + st.display + ", hidden " + !!n.hidden + ", open " + n.open + ", h " + Math.round(h) + "]");
+        }
+        return out.slice(-4).join(" < ") || "(all have boxes)";
+    }
+    /** The pane drawn again from the paper's real list. */
+    async function readerSectionBack(d) {
+        try { if (d) d._minScrollHeight = 0; } catch (e) {}
+        const sec = ctxSec();
+        const cs = sec && sec.querySelector("collapsible-section");
+        if (cs && !cs.open) cs.open = true;
+        wv._wvRefsSecRefreshFor(null);
+        await wvT.sleep(200);   // fixed-wait: the redraw lands before the next case reads the pane
+    }
+
+    // Removed (MJT 2026-12-20 16:11), three cases on the section's drawn places: "the rows in view
+    // stay where they are when found places arrive above them", "the place read in an open box
+    // stays where it is", "focus on one of the places stays on that place; a section still showing
+    // an older list is left as it is" -- the section draws no place, so the found places move
+    // nothing in it; the cases below observe the entries' `cites`. The last one's check on the
+    // JOB stays (master's review of ppside140-cd, 2026-12-20 17:38): the older list's entries
+    // never get the new list's places.
+
+    it("R4: a section still showing an older list of the paper: the new list's found places never reach the older list's entries", async function () {
+        const { d, body } = await readerSection();
+        // The list read again since: the pane's own section shows the new list and wants the job;
+        // a second section of the paper, beside it, still shows the older one.
+        const older = wv._wvRefsWalk(longPaper(10));
+        const newer = wv._wvRefsWalk(longPaper(10));
+        const back = asPaperList(newer);
+        let oldBody = null;
         try {
-            body.style.width = "220px";
-            const tg = togglesOf(body)[0];
-            click(tg);
-            const pl = placesOf(tg)[0];
-            const tx = pl.querySelector(".wv-refs-sec-place-text");
-            const b = tx.querySelector("b");
-            assert.equal(b.textContent, "[1]");
-            assert.isAtMost(b.getBoundingClientRect().bottom, tx.getBoundingClientRect().bottom + 0.5,
-                "the citation inside the clamped lines (citation bottom " + b.getBoundingClientRect().bottom + ", text box bottom " + tx.getBoundingClientRect().bottom + ")");
-            assert.match(tx.textContent, /^…\S/, "the text before it cut at a word, marked");
-            assert.include(pl.getAttribute("title"), "Numerical simulations of the crown", "the whole sentence in the tooltip");
+            oldBody = sectionOf(older);
+            wv._wvRefsSecBuild(body, win.document, reader, rowsData(newer));
+            const done = await wvT.waitFor(() => infoOf(newer).done && citedOf(newer) === 11, 10000, 20);
+            assert.ok(done, "the new list's places found: " + JSON.stringify(infoOf(newer)) + ", " + citedOf(newer) + " entries cited");
+            assert.equal((older[0].cites || []).length, 0, "the older list untouched");
+            assert.isAtMost(citedOf(older), 1, "the older list: at most Zotero's own place (" + citedOf(older) + ")");
         }
-        finally { dropSection(body); }
+        finally { back(); if (oldBody) dropSection(oldBody); await readerSectionBack(d); }
     });
 
-    it("the menu: \"Cited on p. 776, 777, 779\", each page an entry that shows its first place; 12 pages at most, then \"…\"", async function () {
+    it("R4, a real stop: folded mid-run, the job and the structure let go; unfolded, the structure read again and the job done in slices of about a frame", async function () {
+        const { d, cs, body } = await readerSection();
+        const es = wv._wvRefsWalk(longPaper(10, 120));
+        const back = asPaperList(es);
+        const reads = readGives(() => longPaper(10, 120));
+        try {
+            wv._wvRefsSecBuild(body, win.document, reader, rowsData(es));
+            const going = await wvT.waitFor(() => infoOf(es).job && infoOf(es).slices >= 1, 10000, 2);
+            assert.ok(going, "fixture: the job under way: " + JSON.stringify(infoOf(es)));
+            cs.open = false;
+            const stopped = await wvT.waitFor(() => !infoOf(es).run, 5000, 20);
+            const f = infoOf(es);
+            assert.ok(stopped && f.stops === 1 && !f.done, "stopped by the fold: " + JSON.stringify(f));
+            assert.isFalse(f.job, "the job let go");
+            assert.isFalse(f.kept, "the structure let go");
+            assert.equal(citedOf(es), 1, "nothing written: Zotero's one place alone");
+            assert.equal(reads.n, 0, "fixture: the walk's structure used at first");
+            // The unfold alone starts it again: Zotero draws a plugin's section at no unfold, and a
+            // redraw that happened to come (the library's probe) hid that (fl140f1, 2026-12-18).
+            wv._wvRefsSecRefreshFor = () => {};
+            cs.open = true;
+            const ok = await wvT.waitFor(() => infoOf(es).done && citedOf(es) === 11, 15000, 20);
+            const g = infoOf(es);
+            assert.ok(ok, "unfolded: filled: " + JSON.stringify(g) + ", " + citedOf(es) + " entries cited");
+            assert.equal(reads.n, 1, "the structure read again, once, for the unfold");
+            assert.equal(g.added, 11);
+            assert.isFalse(g.job, "done: the job let go");
+            assert.isFalse(g.kept, "done: the structure let go");
+        }
+        finally { delete wv._wvRefsSecRefreshFor; delete wv._wvRefsFoundRead; back(); await readerSectionBack(d); }
+    });
+
+    it("R4: a long paper's found places come in slices of about a frame, never in one block", async function () {
+        // One pause of the engine inside a slice (275 ms of 467, on an idle machine: uo3,
+        // 2026-12-18) is no block of the job's: a step too long is there in every run, so the
+        // best of three runs is measured.
+        const share = (g) => g.longestMs / g.busyMs, seen = [];
+        for (let n = 0; n < 3 && !seen.some(g => g.slices >= 5 && share(g) <= 1 / 3); n++) {
+            const { d, body } = await readerSection();
+            const es = wv._wvRefsWalk(longPaper(10, 120));
+            const back = asPaperList(es);
+            try {
+                wv._wvRefsSecBuild(body, win.document, reader, rowsData(es));
+                const ok = await wvT.waitFor(() => infoOf(es).done && citedOf(es) === 11, 15000, 20);
+                seen.push(infoOf(es));
+                assert.ok(ok, "filled: " + JSON.stringify(infoOf(es)) + ", " + citedOf(es) + " entries cited");
+            }
+            finally { back(); await readerSectionBack(d); }
+        }
+        const g = seen.sort((a, b) => share(a) - share(b))[0];
+        // One block would be a single slice of the whole job (116 ms in Node). A slice ends at
+        // the first step past 8 ms. Measured against the whole job on THIS machine, never a
+        // fixed number of ms: a slow or loaded runner stretches both (review of tworefs,
+        // 2026-12-17, finding 6).
+        assert.isAtLeast(g.slices, 5, "in slices: " + JSON.stringify(seen));
+        assert.isAtMost(g.longestMs, g.busyMs / 3, "no slice a large share of the whole job: " + JSON.stringify(seen));
+    });
+
+    it("R4, the real stops: another item selected, the section's window closed, References off -- each stops the job and lets it go", async function () {
+        // Only this case's library panes may want the list: the reader tab's section shows another
+        // paper meanwhile (folding it would fold the library pane's too -- Zotero keeps one open
+        // state per window, `panes.<pane>.open` -- and nothing would want the job: run r4w6a).
+        //
+        // First the library pane's look at the paper (_wvRefsLibProbe), settled with all it does
+        // at its end (the list prepared, the sections drawn), before this case's list stands for
+        // the paper. Until the probe has found the PDF's structure cache, the library pane's
+        // section has no "reader" and is hidden, and only the probe's own _wvRefsSecRefreshFor
+        // shows it -- the call this case holds back below. When the first look ran inside the
+        // case (no earlier spec or case had shown the paper in the library pane), the section
+        // stayed hidden and the case never reached its stops: red alone and in some full orders
+        // on 58e7ffd2f, both Zotero versions (2026-12-20, run f1404d1: no probe of the paper at
+        // the case's start, the probe still busy after the select, the cache already there).
+        // Settled after the case's list was set, the probe's end started the list's job early
+        // and it ended before the first stop (run f1404f2): here, as in the green orders, the
+        // look is over before the case begins.
+        // _wvRefsLibCtx first: its call is what starts the probe.
+        const probed = await wvT.waitFor(() => { const ctx = wv._wvRefsLibCtx(citing, win); const m = wv._wvRefsLibProbes, r = m && m.get(citing.id); return !!ctx && !!r && !r.busy; }, 20000, 50);
+        assert.ok(probed, "fixture: the library pane's probe found the paper's PDF: " + JSON.stringify(wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(citing.id)));
+        // Its end awaits the list's prepare, then draws the sections: a prepare asked now runs
+        // after that one (_wvRefsPrepare chains them per reader), and the draw comes before it.
+        await wv._wvRefsPrepare(wv._wvRefsLibCtx(citing, win));
+        await wvT.sleep(200);   // fixed-wait: the probe's draw of the sections lands before the case's list is set (readerSectionBack waits so too)
+        const { d, body } = await readerSection();
+        try { wv._wvRefsSecBuild(body, win.document, { itemID: -1, _window: win, tabID: reader.tabID, type: "pdf" }, { rows: [], have: 0, total: 0 }); } catch (e) {}
+        const es = wv._wvRefsWalk(longPaper(10, 120));
+        const back = asPaperList(es);
+        const reads = readGives(() => longPaper(10, 120));
+        const other = await wvT.createItem("journalArticle", { title: "WV-TEST R4 another item" });
+        let w2 = null;
+        const libSecOf = (w) => { const det = Array.from(w.document.querySelectorAll("item-details")).find(x => (x.tabType === "library" || x.closest("#zotero-item-pane")) && x.getBoundingClientRect().width > 0); return det ? det.querySelector('item-pane-custom-section[data-pane$="weavero-references"]') : null; };
+        const runningIn = async (w, what) => {
+            const ok = await wvT.waitFor(() => { const s = libSecOf(w); return !!s && s.querySelectorAll(".wv-refs-sec-row").length === 40 && infoOf(es).job && infoOf(es).slices >= 1; }, 20000, 2);
+            const s = libSecOf(w);
+            assert.ok(ok, "fixture (" + what + "): the citing paper's list in the library pane, the job under way: " + JSON.stringify(infoOf(es))
+                + "; section " + (s ? "hidden " + !!s.hidden + ", open " + (s.querySelector("collapsible-section") || {}).open + ", rows " + s.querySelectorAll(".wv-refs-sec-row").length : "none"));
+        };
+        const stoppedBy = async (what, n) => {
+            const ok = await wvT.waitFor(() => !infoOf(es).run, 5000, 20);
+            const f = infoOf(es);
+            assert.ok(ok && f.stops === n && !f.done, "stopped by " + what + ": " + JSON.stringify(f));
+            assert.isFalse(f.job, what + ": the job let go");
+            assert.isFalse(f.kept, what + ": the structure let go");
+        };
+        try {
+            // No redraw from Weavero until the last stop: the flush after the item made above, when
+            // it lands while the other item is selected, has Zotero forget what the section shows,
+            // so that coming back draws it; landing earlier it does not (uo3, 2026-12-18).
+            wv._wvRefsSecRefreshFor = () => {};
+            win.Zotero_Tabs.select("zotero-pane");
+            await win.ZoteroPane.selectItem(citing.id);
+            await runningIn(win, "another item");
+            await win.ZoteroPane.selectItem(other.id);
+            await stoppedBy("another item", 1);
+            // A second main window shows it; closed mid-run.
+            await win.ZoteroPane.selectItem(other.id);
+            w2 = await wvT.openMainWindow();
+            assert.ok(w2, "fixture: a second main window");
+            await w2.ZoteroPane.selectItem(citing.id);
+            await runningIn(w2, "window closed");
+            w2.close();
+            await wvT.waitFor(() => w2.closed, 8000);
+            await stoppedBy("the window closed", 2);
+            win.focus();
+            // Back on the paper: the section is still drawn for it (the item between has no list, its
+            // section hidden, never drawn), so Zotero draws it no more. The coming back alone starts
+            // the search again.
+            await win.ZoteroPane.selectItem(citing.id);
+            await runningIn(win, "back on the paper");
+            delete wv._wvRefsSecRefreshFor;
+            // References turned off mid-run.
+            await wvT.withPref("weavero.enableReferences", false, async () => {
+                await stoppedBy("References off", 3);
+            });
+            assert.isAtLeast(reads.n, 2, "each new run after a stop read the structure again (" + reads.n + ")");
+        }
+        finally {
+            delete wv._wvRefsSecRefreshFor;
+            delete wv._wvRefsFoundRead;
+            try { if (w2 && !w2.closed) { w2.close(); await wvT.waitFor(() => w2.closed, 8000); } } catch (e) {}
+            back();
+            await wvT.erase(other);
+            win.Zotero_Tabs.select(reader.tabID);
+            await readerSectionBack(d);
+        }
+    });
+
+    // Removed (MJT 2026-12-20 16:11): "in the narrowest pane a long sentence keeps its citation in
+    // view" -- the section's places box is gone; the card's column cases hold the menus' places.
+
+    it("the menu: \"Cited on p. 776, 777, 779\", each page an entry that shows its first place; 12 pages at most, then \"N more…\", a submenu of every place", async function () {
         const es = wv._wvRefsWalk(builtPaper().s);
         recordShows();
         const doc = win.document;
@@ -348,7 +598,19 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
                 assert.equal(many.length, 12, "12 pages at most");
                 assert.equal(many[11].getAttribute("label"), "796");
                 const tail = Array.from(pop.querySelector("menugroup.wv-refs-cites-row").children).slice(-3);
-                assert.deepEqual([tail[0].localName, tail[1].className, tail[2].className], ["menuitem", "wv-refs-cites-sep", "wv-refs-cites-more"], "the last page, a comma, then …");
+                assert.deepEqual([tail[0].localName, tail[1].className, tail[2].localName], ["menuitem", "wv-refs-cites-sep", "menu"], "the last page, a comma, then a submenu");
+                const rest = tail[2];
+                assert.isTrue(rest.classList.contains("wv-refs-cites-more"), "the \"more\" submenu");
+                assert.equal(rest.getAttribute("data-wv-refs-act"), "cites-more");
+                assert.equal(rest.getAttribute("label"), "2 more…", "two pages left out: pp. 797 and 798");
+                const sub = rest.querySelector(":scope > menupopup.wv-refs-cites-more-pop");
+                assert.ok(sub, "its popup");
+                const left = Array.from(sub.querySelectorAll(":scope > menuitem[data-wv-refs-act='cited-at']"));
+                // EVERY place, each its page and its sentence (MJT 2026-12-20 16:35, "Submenu in the ⋯
+                // menu (Recommended)").
+                assert.deepEqual(left.map(m => [pageOf(m), m.getAttribute("data-wv-refs-place")]), es[4].cites.map((c, i) => ["p. " + c.label, String(i)]), "every place, in the paper's order");
+                left.forEach((m, i) => assert.include(String(m.getAttribute("label")), " · ", "page, then sentence (" + i + ")"));
+                left.forEach((m, i) => assert.include(String(m.getAttribute("label")).split(" · ")[1], es[4].cites[i].cite, "the sentence holds its citation (" + i + ")"));
             }
             finally { pop.remove(); }
             // In a real menu (a reference in none of your libraries: the grey ring's card), opened.
@@ -423,6 +685,8 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         if (m) { try { m.hidePopup(); } catch (e) {} await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 30); }
     }
     const colOf = (menu) => menu.querySelector(":scope > menugroup.wv-refs-top > menugroup.wv-refs-cites-col");
+    /** A place's page in "N more…"'s submenu, its label's first part ("p. 790 (2) · <sentence>"). */
+    const pageOf = (m) => String(m.getAttribute("label")).split(" · ")[0];
     const placeItems = (menu) => Array.from(menu.querySelectorAll("menugroup.wv-refs-cites-col > menuitem[data-wv-refs-act='cited-at']"));
     /** A trusted key in the main window (the popup manager takes no scripted key). */
     function press(k) {
@@ -446,8 +710,8 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
             assert.equal(menu.firstElementChild, top, "first in the menu");
             const main = top.querySelector(":scope > menugroup.wv-refs-top-main");
             const card = main && main.querySelector(":scope > .wv-refs-card");
-            const btns = main && main.querySelector(":scope > menugroup.wv-refs-btn-row");
-            assert.ok(card && btns, "the card and its buttons in its start half");
+            const btns = card && card.querySelector(":scope > menugroup.wv-refs-btn-row");
+            assert.ok(card && btns, "the card and its buttons (in the card since cardbtn140) in its start half");
             const col = colOf(menu);
             assert.ok(col, "the column in its end half");
             assert.isNull(menu.querySelector("menugroup.wv-refs-cites-row"), "no \"Cited on p.\" line besides");
@@ -530,35 +794,34 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         finally { await closeCardMenu(); realShows(); }
     });
 
-    it("the card's column: six places, then \"N more…\" to the References section; the second place on a page is \"(2)\"; no place, no column", async function () {
-        for (const m of ["_wvRefsMenu", "_wvRefsCardCites", "_wvRefsGoToCites"]) wvT.method(m);
+    it("the card's column: six places, then \"N more…\", a submenu of every place; the second place on a page is \"(2)\"; no place, no column", async function () {
+        // Until MJT 2026-12-20 16:11 "N more…" opened the places in the References section
+        // (_wvRefsGoToCites); the section draws none now, and the rest are a submenu.
+        for (const m of ["_wvRefsMenu", "_wvRefsCardCites", "_wvRefsCitesMoreMenu"]) wvT.method(m);
         const es = wv._wvRefsWalk(builtPaper().s);
-        const went = [];
-        wv._wvRefsGoToCites = async (r, e) => { went.push([r, e]); return true; };
         try {
             let menu = await openCardMenu(es[4]);
             const pls = placeItems(menu);
             assert.deepEqual(pls.map(p => p.getAttribute("label")), ["p. 785", "p. 786", "p. 787", "p. 788", "p. 789", "p. 790"], "the first six of fourteen");
-            const more = colOf(menu).querySelector(":scope > menuitem[data-wv-refs-act='cites-more']");
-            assert.ok(more, "then a line for the rest");
+            const more = colOf(menu).querySelector(":scope > menu[data-wv-refs-act='cites-more']");
+            assert.ok(more, "then a submenu for the rest");
+            assert.isTrue(more.classList.contains("wv-refs-cites-more"));
             assert.equal(more.getAttribute("label"), "8 more…");
-            assert.equal(more.getAttribute("tooltiptext"), "Show all 14 places in the References section");
             assert.equal(colOf(menu).lastElementChild, more, "last in the column");
-            more.doCommand();
-            assert.ok(await wvT.waitFor(() => went.length === 1, 3000, 30), "it goes to the References section");
-            assert.equal(went[0][0], reader, "of this reader");
-            assert.equal(went[0][1], es[4], "for this entry");
+            const left = Array.from(more.querySelectorAll(":scope > menupopup.wv-refs-cites-more-pop > menuitem[data-wv-refs-act='cited-at']"));
+            assert.deepEqual(left.map(pageOf), ["p. 785", "p. 786", "p. 787", "p. 788", "p. 789", "p. 790", "p. 791", "p. 792", "p. 793", "p. 794", "p. 795", "p. 796", "p. 797", "p. 798"], "every place, the column's six too, in the paper's order (MJT 16:35)");
+            assert.deepEqual(left.map(m => m.getAttribute("data-wv-refs-place")), es[4].cites.map((_c, i) => String(i)), "each the entry's own place");
             await closeCardMenu();
             // No place: the card alone at the menu's top, as before the column.
             menu = await openCardMenu(es[2]);
             assert.isNull(menu.querySelector("menugroup.wv-refs-top"), "no row, no column");
             const card = menu.querySelector(":scope > .wv-refs-card");
             assert.ok(card, "the card is the menu's own child");
-            assert.ok(menu.querySelector(":scope > menugroup.wv-refs-btn-row"), "and so is its button row");
+            assert.ok(card.querySelector(":scope > menugroup.wv-refs-btn-row"), "and its button row in it (cardbtn140)");
             assert.isAtMost(menu.getBoundingClientRect().width, card.getBoundingClientRect().width + 16, "the menu no wider than the card");
             await closeCardMenu();
         }
-        finally { delete wv._wvRefsGoToCites; await closeCardMenu(); }
+        finally { await closeCardMenu(); }
         // Two places on one page, built on a scratch menu (no opening needed for the labels).
         const doc = win.document;
         const pop = doc.createXULElement("menupopup");
@@ -571,6 +834,18 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
             assert.isTrue(wv._wvRefsCardCites(doc, pop, reader, { text: es[0].text, rects: [], cites: [c[0], c[0], c[1], c[0]] }, card, row));
             assert.deepEqual(Array.from(pop.querySelectorAll("menugroup.wv-refs-cites-col > menuitem")).map(m => m.getAttribute("label")),
                 ["p. 776", "p. 776 (2)", "p. 777", "p. 776 (3)"], "each place of a page counted in the paper's order");
+            assert.isNull(pop.querySelector("menu.wv-refs-cites-more"), "four places: no submenu");
+            while (pop.firstChild) pop.firstChild.remove();
+            // Eight places on two pages: the submenu's places counted on from the column's.
+            const cardM = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+            const rowM = doc.createXULElement("menugroup");
+            pop.append(cardM, rowM);
+            assert.isTrue(wv._wvRefsCardCites(doc, pop, reader, { text: es[0].text, rects: [], cites: [c[0], c[1], c[0], c[1], c[0], c[1], c[0], c[1]] }, cardM, rowM));
+            assert.deepEqual(Array.from(pop.querySelectorAll("menugroup.wv-refs-cites-col > menuitem")).map(m => m.getAttribute("label")),
+                ["p. 776", "p. 777", "p. 776 (2)", "p. 777 (2)", "p. 776 (3)", "p. 777 (3)"], "the column's six");
+            const moreM = pop.querySelector("menugroup.wv-refs-cites-col > menu.wv-refs-cites-more");
+            assert.equal(moreM && moreM.getAttribute("label"), "2 more…");
+            assert.deepEqual(Array.from(moreM.querySelectorAll("menupopup > menuitem")).map(pageOf), ["p. 776", "p. 777", "p. 776 (2)", "p. 777 (2)", "p. 776 (3)", "p. 777 (3)", "p. 776 (4)", "p. 777 (4)"], "every place, each page's count in the paper's order");
             while (pop.firstChild) pop.firstChild.remove();
             const card2 = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
             const row2 = doc.createXULElement("menugroup");
@@ -612,28 +887,105 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         finally { await closeCardMenu(); realShows(); }
     });
 
-    it("\"N more…\" in the References section: the entry's places opened under its row, its line focused", async function () {
-        wvT.method("_wvRefsGoToCites");
+    // Converted (MJT 2026-12-20 16:11): "\"N more…\" in the References section: the entry's places
+    // opened under its row" -- the section draws no places; "N more…" is a submenu of every place
+    // with its sentence; each entry goes to the place and shows its picture as the column's do.
+    // MJT 2026-12-20 20:13: "No cited on option when the reference is not in the library?" A row the
+    // References section draws for a reference in none of your libraries: the globe and ⋯, which
+    // opens the grey ring's card with its column of places (_wvRefsWebMenu), as the ring's click does.
+    it("a reference not in your library: its section row has the globe; its dot opens the grey ring's card with its column of places, no report entry (the right-click keeps it), Open in Browser marks the row's globe", async function () {
+        for (const m of ["_wvRefsWebMenu", "_wvRefsCardCites"]) wvT.method(m);
         const es = wv._wvRefsWalk(builtPaper().s);
+        assert.isAbove(es[0].cites.length, 0, "fixture: [1] has places");
         const body = sectionOf(es);
-        // The section's rows are the built paper's: the reader's own rows answer for them.
-        wv._wvRefsDocRows = () => ({ rows: es.map((entry, i) => ({ i, entry, hit: null, shown: true })), have: 0, total: es.length });
         try {
-            const tg = togglesOf(body).find(t => t.getAttribute("data-wv-refs-cites") === "4");
-            assert.ok(tg, "[5]'s line");
-            assert.equal(tg.getAttribute("aria-expanded"), "false", "closed at first");
-            assert.isTrue(await wv._wvRefsGoToCites(reader, es[4]), "found its section");
-            assert.equal(tg.getAttribute("aria-expanded"), "true", "opened");
-            assert.equal(placesOf(tg).length, 14, "all fourteen places");
-            assert.equal(win.document.activeElement, tg, "its line focused, for the keys");
-            assert.isFalse(await wv._wvRefsGoToCites(reader, { text: "not in the list", rects: [] }), "an entry not in the list: nothing");
+            const row = body.querySelector('.wv-refs-sec-row[data-wv-refs-entry="0"]') || body.querySelectorAll(".wv-refs-sec-row[data-wv-refs-entry]")[0];
+            // No ⋯: the dot opens the menu the ⋯ opened (MJT 2026-12-20 22:33, "the ⋯ goes, a click on
+            // the dot opens the reference menu, as on the paper").
+            // CHANGED ON PURPOSE (refmulti140 cut 4, MJT 2026-12-20 23:05 "Where is the button to add to my
+            // library?"): Add before the globe, a DOI or not.
+            assert.deepEqual(Array.from(row.querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act")), ["add", "web"], "Add, the globe");
+            const dot = row.querySelector(".wv-refs-mark");
+            dot.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            const menu = await wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 50);
+            assert.ok(menu, "the dot opens the menu");
+            assert.ok(menu.querySelector(".wv-refs-card"), "the grey ring's card");
+            assert.ok(colOf(menu), "its column of places");
+            assert.deepEqual(placeItems(menu).map(p => p.getAttribute("label")), ["p. 776", "p. 777", "p. 779"], "[1]'s places");
+            // No report entry on the dot's menu: the right-click's alone (DEC-43 Q2, MJT 2026-12-20 12:14 "Right-click menus only").
+            assert.isNull(menu.querySelector("menuitem[data-wv-refs-act='report']"), "the dot: no Report a Problem");
+            // Open in Browser from the dot's menu marks the ROW's globe busy (the anchor is the dot).
+            const wo = wv._wvRefsWebOpen;
+            let busyOn;
+            wv._wvRefsWebOpen = async (_r, _e, b) => { busyOn = b; return null; };
+            try {
+                menu.querySelector(":scope > menuitem[data-wv-refs-act='web']").doCommand();
+                assert.ok(await wvT.waitFor(() => busyOn !== undefined || null, 3000, 20), "Open in Browser ran");
+                assert.strictEqual(busyOn, row.querySelector('.wv-refs-btn[data-wv-refs-act="web"]'), "the row's globe takes the busy mark");
+            }
+            finally { wv._wvRefsWebOpen = wo; }
+            await closeCardMenu();
+            // The row's right-click keeps the report entry.
+            row.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: win.screenX + 200, screenY: win.screenY + 200 }));
+            const rc = await wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 50);
+            assert.ok(rc, "the right-click menu");
+            assert.ok(rc.querySelector("menuitem[data-wv-refs-act='report']"), "right-click: Report a Problem kept");
         }
-        finally { delete wv._wvRefsDocRows; dropSection(body); }
+        finally { await closeCardMenu(); dropSection(body); }
+    });
+
+    it("\"N more…\"'s places: each goes to its place in the PDF; its highlight shows the place's picture beside the submenu, at the menu's quick pace", async function () {
+        wvT.method("_wvRefsCitesMoreMenu");
+        const es = wv._wvRefsWalk(builtPaper().s);
+        const doc = win.document;
+        const pop = doc.createXULElement("menupopup");
+        doc.documentElement.appendChild(pop);
+        recordShows();
+        const entered = [];
+        const enter = wv._wvCpEnter, ownEnter = Object.prototype.hasOwnProperty.call(wv, "_wvCpEnter");
+        wv._wvCpEnter = function (anchor, r, cites, k, menu, pace) { entered.push({ anchor, r, cites, k, menu, pace }); };
+        try {
+            const more = wv._wvRefsCitesMoreMenu(doc, pop, reader, es[4].cites, 8);
+            assert.equal(more.parentNode, pop, "put into its parent");
+            assert.equal(more.getAttribute("label"), "8 more…");
+            const sub = more.querySelector(":scope > menupopup.wv-refs-cites-more-pop");
+            const left = Array.from(sub.querySelectorAll(":scope > menuitem[data-wv-refs-act='cited-at']"));
+            assert.equal(left.length, 14, "every place");
+            assert.deepEqual(left.map(m => m.getAttribute("tooltiptext")).slice(0, 2), ["Show p. 785 in the PDF", "Show p. 786 in the PDF"], "each tooltip names the action");
+            // A menu entry's command arrives after doCommand returns (as the column's, above).
+            left[2].doCommand();
+            assert.ok(await wvT.waitFor(() => shown.length === 1, 3000, 30), "the place's command shows it (" + shown.length + ")");
+            assert.equal(shown[0].r, reader, "in this reader");
+            assert.equal(shown[0].rects, JSON.stringify(es[4].cites[2].rects), "the 3rd place, p. 787");
+            left[1].dispatchEvent(new win.Event("DOMMenuItemActive", { bubbles: true }));
+            assert.equal(entered.length, 1, "its highlight asks for the picture");
+            assert.equal(entered[0].anchor, left[1]);
+            assert.equal(entered[0].r, reader);
+            assert.equal(entered[0].cites, es[4].cites, "the entry's places");
+            assert.equal(entered[0].k, 1, "its own place");
+            assert.equal(entered[0].menu, sub, "beside the submenu");
+            assert.equal(entered[0].pace, "quick", "the menus' ~100 ms (DEC-51)");
+        }
+        finally { if (ownEnter) wv._wvCpEnter = enter; else delete wv._wvCpEnter; realShows(); pop.remove(); }
     });
 
     // The study's Zotero 10 question (section 3): Zotero 10's document-worker has the same Phase 2,
     // not checked live. Printed on each run, whatever the answer; the next test checks the places
     // when the pack has backRefs.
+    it("a pack read in steps, one chunk at a time (lib/sdt.ts wvSdtMaterializeSteps), is the structure Zotero's own module materializes", async function () {
+        // Review of tworefs (2026-12-17), finding 1: the read R4 pays again after a stop is made in
+        // steps; it must give the same structure, with this Zotero's pack module.
+        const L = wvT.lib();
+        if (!L || typeof L.wvSdtMaterializeSteps !== "function") wvT.absent("lib.wvSdtMaterializeSteps");
+        const rd = await L.wvSdtReader(citingAtt.id);
+        assert.ok(rd && typeof rd.materialize === "function" && typeof rd.getBlocks === "function", "the fixture's pack, read by chunks");
+        const one = await rd.materialize();
+        let pauses = 0;
+        const steps = await L.wvSdtMaterializeSteps(rd, async () => { pauses++; }, () => false, 0);
+        assert.deepEqual(JSON.parse(JSON.stringify(steps)), JSON.parse(JSON.stringify(one)), "the same structure");
+        assert.isAtLeast(pauses, 1, "a pause after each chunk at a 0-ms step");
+    });
+
     it("backrefs probe: does this Zotero's pack carry backRefs for the fixture? (printed)", async function () {
         const L = wvT.lib();
         assert.ok(L && typeof L.wvSdtReader === "function", "lib.wvSdtReader");
@@ -660,14 +1012,14 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         assert.isNumber(n, line);
     });
 
-    it("the fixture, read by Zotero: [1] cited on p. 1 twice; a click on a place marks the citation in the PDF", async function () {
+    it("the fixture, read by Zotero: [1] cited on p. 1 twice; showing a place marks the citation in the PDF", async function () {
         const entries = await wv._wvRefsEntries(citingAtt.id, reader);
         assert.equal(entries.length, 4, "four entries");
         if (packBackRefs === 0) {
             // A Zotero whose pack has no backRefs: no place anywhere, and so nothing drawn.
             for (const e of entries) assert.notProperty(e, "cites", "no backRefs, no places");
             const body = sectionOf(entries);
-            try { assert.equal(togglesOf(body).length, 0, "no line under any row"); }
+            try { assert.equal(body.querySelectorAll(".wv-refs-sec-cites").length, 0, "no line under any row"); }
             finally { dropSection(body); }
             return;
         }
@@ -685,25 +1037,24 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         assert.isAbove(r[2], 680);
         assert.isBelow(r[2], 720);
         for (const e of entries) if (e.cites) for (const c of e.cites) assert.ok(c.rects.length && c.label, "every place has a box and a page");
-        // The real click: the PDF's mark (_wvRefsShowEntry's layer) on the citation's boxes.
+        // The PDF's mark (_wvRefsShowEntry's layer) on the citation's boxes, by the call a place of
+        // a reference's menu makes (refs.ts _wvRefsMenuCites / _wvRefsCardCites onCommand). Until
+        // MJT 2026-12-20 16:11 a click on the place in the References section made it; the section
+        // draws no place now.
         const body = sectionOf(entries);
         try {
-            const tg = togglesOf(body).find(t => t.getAttribute("data-wv-refs-cites") === "0");
-            assert.ok(tg, "[1]'s line");
-            assert.equal(tg.textContent, "Cited 2 times in the text");
-            click(tg);
-            const pls = placesOf(tg);
-            assert.equal(pls.length, 2);
-            click(pls[0]);
-            const v = wv._wvRefsViewOf(reader);
-            const vdoc = v && v._iframeWindow && v._iframeWindow.document;
-            const layer = await wvT.waitFor(() => vdoc && vdoc.querySelector(".wv-refs-entryhl"), 5000, 50);
-            assert.ok(layer, "the citation marked in the PDF");
-            assert.equal(layer.querySelectorAll(".wv-refs-entryhl-box").length, c1[0].rects.length, "one box per line of the citation");
-            const pg = layer.querySelector(".wv-refs-entryhl-page");
-            const pageDiv = v._iframeWindow.PDFViewerApplication.pdfViewer._pages[0].div;
-            assert.equal(pg.style.top, pageDiv.offsetTop + "px", "on page 1");
+            assert.equal(body.querySelectorAll(".wv-refs-sec-cites, .wv-refs-sec-places").length, 0, "no line under any row (MJT 2026-12-20 16:11)");
+            assert.equal(body.querySelectorAll(".wv-refs-sec-row[data-wv-refs-entry]").length, entries.length, "its rows drawn");
         }
         finally { dropSection(body); }
+        assert.ok(wv._wvRefsShowEntry(reader, { text: c1[0].cite, rects: c1[0].rects, cite: true }), "shown");
+        const v = wv._wvRefsViewOf(reader);
+        const vdoc = v && v._iframeWindow && v._iframeWindow.document;
+        const layer = await wvT.waitFor(() => vdoc && vdoc.querySelector(".wv-refs-entryhl"), 5000, 50);
+        assert.ok(layer, "the citation marked in the PDF");
+        assert.equal(layer.querySelectorAll(".wv-refs-entryhl-box").length, c1[0].rects.length, "one box per line of the citation");
+        const pg = layer.querySelector(".wv-refs-entryhl-page");
+        const pageDiv = v._iframeWindow.PDFViewerApplication.pdfViewer._pages[0].div;
+        assert.equal(pg.style.top, pageDiv.offsetTop + "px", "on page 1");
     });
 });

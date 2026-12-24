@@ -34,8 +34,11 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via
 // defineProperties.
 
-import { winOf, wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvWithin, wvHtmlEl } from "../lib/dom";
-import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
+import { wvFilterChipEl } from "../lib/filter-chip";
+import { winOf, wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvHtmlEl } from "../lib/dom";
+import { wvFilterIconTile } from "../lib/filter-tile";
+import { wvOutsideClick } from "../lib/dismiss";
+import { wvAltPress } from "../lib/popup-keys";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
@@ -43,16 +46,14 @@ import { wvTraceFilePush } from "../lib/trace-file";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLibraryViews, wvMainWins, wvNativeWindows, wvViewEl, wvViewEls } from "../lib/windows";
 import { wvSvgEl } from "../lib/svg";
-import { wvDataColor } from "../lib/style";
+import { wvDataColor, wvTagPaint } from "../lib/style";
 import { wvExternalLinkGlyphEl } from "../lib/link-glyph";
 import { wvStr, wvL10n } from "../lib/l10n";
 import { WV_BL_ICON_CONTEXT } from "./backlinks";
 import { WV_LK_ICON_CONTEXT } from "./links";
 import { WV_FILTER_DIMS, wvDimSet, wvDimDefaults, wvDimLevels, wvDimChildFields, wvDimNoFeed, wvDimNoFeedDefaults } from "./filter-facets";
 import type { WvDim } from "./filter-facets";
-import { URL_SCHEMES } from "./url";
 import {
-    BTN_CLASS, BTN_TREE_CLASS, BTN_PANE_CLASS, BTN_POPUP_CLASS,
     wvRibbonEl, WV_FUNNEL_PATH, wvFunnelStemEl,
 } from "./constants";
 
@@ -89,7 +90,7 @@ function dbg(...args: any[]) {
 // (survey 2026-10-06 step 4): fixed inputs first, then what each phase
 // publishes for the next. `_applyItemsListFilterInner` is the driver.
 interface WvFilterApplyCtx {
-    win: any; itemsView: any; rp: any; isV9: boolean; cascade: boolean;
+    win: any; itemsView: any; rp: any; cascade: boolean;
     state: any; active: boolean;
     perf: any; perfNow: () => number; perfT0: number; mark: (k: string) => void;
     // phase 2
@@ -103,6 +104,21 @@ interface WvFilterApplyCtx {
     keep: number[] | null; keepHash: number; keepRowsLen: number;
 }
 
+// The items one source holds (`_FilterMixin._wvCollSetSrcCache`): a collection,
+// or a saved search's last result. `gen`: the data generation it was read at.
+interface WvSrcSet { set: Set<number> | null; at: number; gen: number; pending?: Promise<void> | null; again?: boolean }
+
+/** The top-level item an item sits in (itself when it has no parent). */
+function wvTopItem(item: Zotero.Item): Zotero.Item {
+    let top = item;
+    while (top && top.parentItemID) {
+        const p = Zotero.Items.get(top.parentItemID);
+        if (!p) break;
+        top = p;
+    }
+    return top;
+}
+
 // The flags of one WINDOW's apply cycle (`_FilterMixin._wvApplyWinStOf`).
 interface WvApplyWinSt {
     suppressUntil: number;            // `_suppressTreeObserverUntil`
@@ -110,7 +126,6 @@ interface WvApplyWinSt {
     applyingTimer: any;               // its 80 ms reset
     swapping: boolean;                // `_collectionSwapping`
     swapApplied: boolean;             // the rebuild's own re-apply ran during this swap
-    skipObserverRefreshUntil: number; // `_wvSkipObserverRefreshUntil` (Zotero 9)
     lastApplyMs: number;              // how long this window's last apply held the main thread
 }
 
@@ -346,17 +361,17 @@ interface WvDimTest {
     ready?: (p: any) => boolean;
 }
 const WV_DIM_TESTS: Record<string, WvDimTest> = {
-    annotationColor: { val: (p, it) => it.annotationColor },
-    annotationType: { val: (p, it) => it.annotationType },
+    annotationColor: { val: (_p, it) => it.annotationColor },
+    annotationType: { val: (_p, it) => it.annotationType },
     annotationHasComment: {
-        has: (p, it) => { const t = it.annotationComment; return !!(t && String(t).trim().length); },
+        has: (_p, it) => { const t = it.annotationComment; return !!(t && String(t).trim().length); },
     },
     // Embedded in the PDF (`annotationIsExternal`) vs made in Zotero Reader.
-    annotationSource: { has: (p, it) => !!it.annotationIsExternal },
+    annotationSource: { has: (_p, it) => !!it.annotationIsExternal },
     // ALL picked authors (creators are multi-valued; an annotation has one
     // author, so only a single pick can match it). Excludes: any of them.
     annotationAuthor: { vals: (p, it) => p._getItemAuthors(it) },
-    itemType: { val: (p, it) => it.itemType },
+    itemType: { val: (_p, it) => it.itemType },
     attachmentFileType: {
         inc: (p, it, l) => p._attachmentMatchesFileTypeList(it, l),
         exc: (p, it, l) => !p._attachmentMatchesFileTypeList(it, l),
@@ -376,14 +391,14 @@ const WV_DIM_TESTS: Record<string, WvDimTest> = {
         exc: (p, it, l) => !p._outlineMatchesList(it, l),
     },
     hasAbstract: {
-        has: (p, it) => !!(it.getField && String(it.getField("abstractNote") || "").trim().length),
+        has: (_p, it) => !!(it.getField && String(it.getField("abstractNote") || "").trim().length),
     },
-    hasDOI: { has: (p, it) => wvItemFieldNonEmpty(it, "DOI", "doi") },
-    hasPMID: { has: (p, it) => wvItemHasPubmedId(it, "PMID", WV_PMID_RE) },
-    hasPMCID: { has: (p, it) => wvItemHasPubmedId(it, "PMCID", WV_PMCID_RE) },
-    retracted: { has: (p, it) => wvItemIsRetracted(it) },
-    hasURL: { has: (p, it) => wvItemFieldNonEmpty(it, "url", "url") },
-    hasAttachment: { has: (p, it) => wvItemHasFileAttachment(it) },
+    hasDOI: { has: (_p, it) => wvItemFieldNonEmpty(it, "DOI", "doi") },
+    hasPMID: { has: (_p, it) => wvItemHasPubmedId(it, "PMID", WV_PMID_RE) },
+    hasPMCID: { has: (_p, it) => wvItemHasPubmedId(it, "PMCID", WV_PMCID_RE) },
+    retracted: { has: (_p, it) => wvItemIsRetracted(it) },
+    hasURL: { has: (_p, it) => wvItemFieldNonEmpty(it, "url", "url") },
+    hasAttachment: { has: (_p, it) => wvItemHasFileAttachment(it) },
     // Source-aware: while the Source chip is set, only annotations of that
     // source count -- Source=Zotero + Has Annotations=No means "no
     // annotations I made in Zotero" even when embedded ones exist.
@@ -392,11 +407,11 @@ const WV_DIM_TESTS: Record<string, WvDimTest> = {
     },
     // Attachment-level only: deliberately NOT source-scoped.
     hasEmbeddedAnnotations: {
-        has: (p, it) => (it.getAnnotations() || []).some((a: any) => !!a.annotationIsExternal),
+        has: (_p, it) => (it.getAnnotations() || []).some((a: any) => !!a.annotationIsExternal),
     },
     hasOutline: { has: (p, it) => p._wvHasCuratedOutline(it) },
     // Publication: case-sensitive by design (CLAUDE.md invariant).
-    publication: { val: (p, it) => (it.getField && it.getField("publicationTitle")) || "" },
+    publication: { val: (_p, it) => (it.getField && it.getField("publicationTitle")) || "" },
     readStatus: { val: (p, it) => p._wvReadStatusOf(it) },
     // Via the precomputed linked-relations cache; a COLD cache passes rows
     // through (degraded, never wrong-way filtering).
@@ -597,35 +612,24 @@ const wvChipLabels = (list: any[], defs: { value: string; label: string }[]) =>
 const wvChipOpAll = (list: any, x: boolean) => wvStr(x ? "weavero-filter-chip-op-excludes-any"
     : (list.length > 1 ? "weavero-filter-chip-op-includes-all" : "weavero-filter-chip-op-includes"));
 const wvChipOpAny = (_list: any, x: boolean) => wvStr(x ? "weavero-filter-chip-op-excludes-any" : "weavero-filter-chip-op-includes-any");
-/** The order of a chip's three boxes in the UI's language: the message
- *  places $field, $op and $value, and only their order is read (English:
- *  field, op, value; any other text in it is not shown). Unreadable -> the
- *  English order. */
-function wvChipOrder(): ("field" | "op" | "value")[] {
-    const keys: ("field" | "op" | "value")[] = ["field", "op", "value"];
-    const marks = { field: "", op: "", value: "" };
-    const s = wvStr("weavero-filter-chip-order", marks, null);
-    if (keys.some(k => s.indexOf(marks[k]) < 0)) return keys;
-    return keys.slice().sort((a, b) => s.indexOf(marks[a]) - s.indexOf(marks[b]));
-}
 const WV_CHIPS: Record<string, WvChipSpec> = {
     annotationColor: {
         fill: (p, doc, seg, l) => {
             // Native rounded-square swatch, chip-sized (12px), then the names.
             for (const c of l!) seg.appendChild(p._wvNativeColorSwatch(doc, c, 12));
-            const label = wvHtmlEl(doc, "span", undefined, wvChipLabels(l!, p._ANNOTATION_COLORS).join(", "), seg);
+            wvHtmlEl(doc, "span", undefined, wvChipLabels(l!, p._ANNOTATION_COLORS).join(", "), seg);
         },
     },
-    annotationType: { fill: (p, doc, seg, l) => { seg.textContent = wvChipLabels(l!, p._ANNOTATION_TYPES).join(", "); } },
+    annotationType: { fill: (p, _doc, seg, l) => { seg.textContent = wvChipLabels(l!, p._ANNOTATION_TYPES).join(", "); } },
     annotationSource: {
         op: () => wvStr("weavero-filter-chip-op-is"),
-        fill: (p, doc, seg, l, x, v) => { seg.textContent = wvStr(v ? "weavero-filter-chip-source-embedded" : "weavero-filter-chip-source-zotero"); },
+        fill: (_p, _doc, seg, _l, _x, v) => { seg.textContent = wvStr(v ? "weavero-filter-chip-source-embedded" : "weavero-filter-chip-source-zotero"); },
     },
     annotationTag: { op: wvChipOpAll },
     annotationAuthor: { op: wvChipOpAll },
     // Item-type icons, no names: the icon conveys the type and saves width.
     itemType: {
-        fill: (p, doc, seg, l) => {
+        fill: (_p, doc, seg, l) => {
             for (const t of l!) {
                 const icon = wvHtmlEl(doc, "span");
                 icon.className = "icon icon-css icon-item-type";
@@ -637,14 +641,14 @@ const WV_CHIPS: Record<string, WvChipSpec> = {
             }
         },
     },
-    attachmentFileType: { fill: (p, doc, seg, l) => { seg.textContent = wvChipLabels(l!, p._ATTACHMENT_FILE_TYPES).join(", "); } },
-    outlineClass: { fill: (p, doc, seg, l) => { seg.textContent = wvChipLabels(l!, p._wvOutlineClassCatalogue()).join(", "); } },
+    attachmentFileType: { fill: (p, _doc, seg, l) => { seg.textContent = wvChipLabels(l!, p._ATTACHMENT_FILE_TYPES).join(", "); } },
+    outlineClass: { fill: (p, _doc, seg, l) => { seg.textContent = wvChipLabels(l!, p._wvOutlineClassCatalogue()).join(", "); } },
     // Include is AND ("has all"); exclude is has-any -> hide.
     outlineFlags: {
-        op: (l, x) => wvStr(x ? "weavero-filter-chip-op-has-none-of" : "weavero-filter-chip-op-has"),
-        fill: (p, doc, seg, l, x) => { seg.textContent = wvChipLabels(l!, p._wvOutlineClassCatalogue()).join(x ? ", " : " + "); },
+        op: (_l, x) => wvStr(x ? "weavero-filter-chip-op-has-none-of" : "weavero-filter-chip-op-has"),
+        fill: (p, _doc, seg, l, x) => { seg.textContent = wvChipLabels(l!, p._wvOutlineClassCatalogue()).join(x ? ", " : " + "); },
     },
-    outlineVerdict: { fill: (p, doc, seg, l) => { seg.textContent = wvChipLabels(l!, p._wvOutlineVerdictCatalogue()).join(", "); } },
+    outlineVerdict: { fill: (p, _doc, seg, l) => { seg.textContent = wvChipLabels(l!, p._wvOutlineVerdictCatalogue()).join(", "); } },
     // Per-user coloured pills -- the palette of the annotation badge and the
     // Added By column -- unless Added By colours are off.
     addedBy: {
@@ -668,7 +672,7 @@ const WV_CHIPS: Record<string, WvChipSpec> = {
     publication: { op: wvChipOpAny },
     readStatus: {
         op: wvChipOpAny,
-        fill: (p, doc, seg, l) => {
+        fill: (p, _doc, seg, l) => {
             const icons: Record<string, string> = {};
             try { for (const st of p._wvReadStatuses()) icons[st.name] = st.icon; } catch (e) {}
             // A status NAME is Zotero Reading List's stored value, shown as
@@ -724,7 +728,7 @@ const WV_ATT_KIND_FOLD: Record<string, string> = {
     attachmentVideoLink: "attachmentVideo",
     attachmentLink: "attachmentFile",
 };
-function wvAttachmentFileKind(item: any): string {
+export function wvAttachmentFileKind(item: any): string {
     try {
         const k = String((item && item.getItemTypeIconName && item.getItemTypeIconName()) || "");
         return WV_ATT_KIND_FOLD[k] || k;
@@ -760,7 +764,18 @@ const _ATTACHMENT_FILE_TYPES_DATA = [
     // the LIGHT item-type file showed a white-filled page on the dark
     // popup (MJT 2026-09-09, "the transparent page icon, same as Zotero,
     // with the link glyph"). Guard: test/filter-icons.spec.js.
+    // This monochrome copy is for rows of monochrome tiles (the items
+    // filter's Has Annotations row; the items filter's file-type strip
+    // leaves Linked File out). The tabs funnel's strip of Zotero's
+    // item-type artwork (main window and reader: one builder) draws
+    // `itemType` through Zotero's own `.icon-item-type[data-item-type]`
+    // rules instead: its
+    // light / dark linked-file files, at their opacity (the dark one's
+    // page and badge are white at 0.6). In currentColor this copy painted
+    // full white beside the neighbours' 60 % in the dark tabs funnel
+    // (MJT 2026-12-11, "Why so bright?"). Guard: test/tabs-menu-popups.spec.js.
     { value: "attachmentLinkedFile", get label() { return wvStr("weavero-filter-file-type-linked-file"); },
+      itemType: "attachmentLink",
       icon: "data:image/svg+xml;utf8,"
         + "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'>"
         + "<path opacity='0.3' fill='context-fill' d='M10 1.70697V5H13.293L10 1.70697Z'/>"
@@ -789,6 +804,34 @@ interface WvSelRows {
     expandToItem?: (id: number) => void;
 }
 interface WvSelView extends WvSelRows { rowProvider?: WvSelRows; }
+
+/** The Item Note tile's drawing (_renderNotesSection), the Publications funnel's too (people-wkfunnel.ts). */
+export const WV_ITEM_NOTE_ICON = "data:image/svg+xml;utf8,"
+    + "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'"
+    // stroke-width=1 matches Zotero's 1-pixel outline
+    // weight (their stock icons are filled paths simulating
+    // a 1-px border — see note.svg's outer/inner rect
+    // pattern). Paths are anchored on .5-pixel offsets so a
+    // 1-px stroke centered there paints exactly one pixel
+    // row/column for every horizontal and vertical segment.
+    + " fill='none' stroke='context-stroke' stroke-width='1'"
+    + " shape-rendering='geometricPrecision'>"
+    // L-branch: vertical at column 1 from row 0 to row 7,
+    // then horizontal across row 7 to the note's left edge.
+    + "<path d='M1.5 0.5 V7.5 H4.5'/>"
+    // Note outline: cols 4..14, rows 1..14, with a 4-px
+    // folded-corner diagonal at bottom-right.
+    + "<path d='M4.5 1.5 H14.5 V10.5 L10.5 14.5 H4.5 Z'/>"
+    // Inner horizontal line just below the top edge —
+    // mirrors the "title bar" hairline in Zotero's stock
+    // note.svg (the small `M3 1 H14 V2 H3 V1` subpath).
+    // Sits in the inner area (1-px inset from the outline)
+    // at row y=3, with a 1-px gap to the top outline at
+    // row y=1.
+    + "<path d='M5.5 3.5 H13.5'/>"
+    // Folded bottom-right corner (inner L of the cut).
+    + "<path d='M14.5 10.5 H10.5 V14.5'/>"
+    + "</svg>";
 
 class _FilterMixin {
     [k: string]: any;
@@ -876,8 +919,7 @@ class _FilterMixin {
     // applied last (measured 2026-11-11; guard per-window-apply-state.spec.js).
     //
     // Per WINDOW (`_wvApplyWinStOf`): `_suppressTreeObserverUntil`,
-    // `_filterApplying` and its reset timer, `_collectionSwapping`,
-    // `_wvSkipObserverRefreshUntil`. Per VIEW (`_wvApplyViewStOf`, keyed by the
+    // `_filterApplying` and its reset timer, `_collectionSwapping`. Per VIEW (`_wvApplyViewStOf`, keyed by the
     // row provider): the no-op memo (`_wvLastApplySig`, `_wvLastApplyRawRows`,
     // `_wvLastKeepHash`, `_wvLastPrimaryIDs`), the reveal scope and sets
     // (`_wvRevealScopeKey`, `_wvFilterWasActive`, `_userOpenedIDs`,
@@ -906,7 +948,7 @@ class _FilterMixin {
         const key = win || self;
         let st = m.get(key);
         if (!st) {
-            st = { suppressUntil: 0, applying: false, applyingTimer: null, swapping: false, swapApplied: false, skipObserverRefreshUntil: 0, lastApplyMs: 0 };
+            st = { suppressUntil: 0, applying: false, applyingTimer: null, swapping: false, swapApplied: false, lastApplyMs: 0 };
             m.set(key, st);
         }
         return st;
@@ -1037,8 +1079,6 @@ class _FilterMixin {
     set _filterApplying(v) { this._wvApplyWinSt().applying = v; }
     get _collectionSwapping() { return this._wvApplyWinSt().swapping; }
     set _collectionSwapping(v) { this._wvApplyWinSt().swapping = v; }
-    get _wvSkipObserverRefreshUntil() { return this._wvApplyWinSt().skipObserverRefreshUntil; }
-    set _wvSkipObserverRefreshUntil(v) { this._wvApplyWinSt().skipObserverRefreshUntil = v; }
     // The memo is void after `_wvApplyMemoInvalidate` (a data change), in every view.
     get _wvLastApplySig() { const s = this._wvApplyViewSt(); return s.memoGen === ((this as any)._wvApplyMemoGen || 0) ? s.lastApplySig : null; }
     set _wvLastApplySig(v) { const s = this._wvApplyViewSt(); s.lastApplySig = v; s.memoGen = (this as any)._wvApplyMemoGen || 0; }
@@ -1208,8 +1248,7 @@ class _FilterMixin {
     }
 
     /** Install the filter's row-provider translation ONCE per instance
-     *  (lib/wrap.ts layers: "filter"; Zotero 9's null-safe probes as
-     *  "v9safe"). The wrappers read the per-apply VIEW `rp._wvFilterView`
+     *  (lib/wrap.ts layers: "filter"). The wrappers read the per-apply VIEW `rp._wvFilterView`
      *  ({keep, keepRowsLen}; absent = pass through) on every call instead
      *  of closing over one apply's `keep` -- so an apply publishes a new
      *  view object and installs nothing, and the item-pane count getter
@@ -1224,7 +1263,7 @@ class _FilterMixin {
      *  (keep[realIdx]) and the toggle operates on the wrong row. The flag is
      *  set during calls into the original toggleOpenState / expandRows /
      *  collapseRows, so any nested data access falls through raw. */
-    _wvFilterPatchInstall(rp: any, itemsView: any, isV9: boolean) {
+    _wvFilterPatchInstall(rp: any, itemsView: any) {
         const tag = this._wvWireTag();
         if (rp._wvFilterPatchTag === tag) return;
         const SELF = "_wvFilterSelfCall";
@@ -1244,9 +1283,6 @@ class _FilterMixin {
         // wrong row. Always walk to the PROTOTYPE-defined method, not
         // whatever's currently on the instance (a stale own-prop wrapper
         // would otherwise be saved as "the original").
-        // V9-COMPAT: Zotero 9 defines `isContainer` / `getRow` / etc. as
-        // arrow-function class fields (OWN properties); accept those when no
-        // prototype method exists so v9 has originals to wrap.
         const findProtoMethod = (obj, name) => {
             let p = Object.getPrototypeOf(obj);
             while (p) {
@@ -1255,10 +1291,6 @@ class _FilterMixin {
                     return p[name];
                 }
                 p = Object.getPrototypeOf(p);
-            }
-            if (Object.prototype.hasOwnProperty.call(obj, name)
-                && typeof obj[name] === "function") {
-                return obj[name];
             }
             return null;
         };
@@ -1279,19 +1311,9 @@ class _FilterMixin {
             const rpCollapse = findProtoMethod(rp, "collapseRows");
             const rpExpandAll = findProtoMethod(rp, "expandAllRows");
             const rpCollapseAll = findProtoMethod(rp, "collapseAllRows");
-            const rpExpandToItem = isV9 ? null : findProtoMethod(rp, "expandToItem");
+            const rpExpandToItem = findProtoMethod(rp, "expandToItem");
             rp._wvOrigGetRow = (rpGetRow || rp.getRow).bind(rp);
-            // Zotero 9 has no `getRowCount` method — the count comes from
-            // `_rows.length`. Synthesise one so the rest is uniform.
-            if (rpGetRowCount) {
-                rp._wvOrigGetRowCount = rpGetRowCount.bind(rp);
-            } else if (typeof rp.getRowCount === "function") {
-                rp._wvOrigGetRowCount = rp.getRowCount.bind(rp);
-            } else {
-                rp._wvOrigGetRowCount = function () {
-                    return (rp._rows && rp._rows.length) || 0;
-                };
-            }
+            rp._wvOrigGetRowCount = (rpGetRowCount || rp.getRowCount).bind(rp);
             if (rpGetLevel) rp._wvOrigGetLevel = rpGetLevel.bind(rp);
             if (rpIsContainer) rp._wvOrigIsContainer = rpIsContainer.bind(rp);
             if (rpIsContainerOpen) rp._wvOrigIsContainerOpen = rpIsContainerOpen.bind(rp);
@@ -1302,38 +1324,6 @@ class _FilterMixin {
             if (rpExpandAll) rp._wvOrigExpandAllRows = rpExpandAll.bind(rp);
             if (rpCollapseAll) rp._wvOrigCollapseAllRows = rpCollapseAll.bind(rp);
             if (rpExpandToItem) rp._wvOrigExpandToItem = rpExpandToItem.bind(rp);
-        }
-
-        // V9-COMPAT: Zotero 9's `isContainer` / `isContainerOpen` are
-        // instance-field arrow functions that do `getRow(i).ref` /
-        // `getRow(i).isOpen` UNCONDITIONALLY. The cascade opens containers
-        // (on v9, single `toggleOpenState` calls), each of which mutates
-        // `_rows` and fires a re-render that calls these probes while the
-        // view is not published yet -- a transient out-of-range index hands
-        // back `undefined` and `.ref`/`.isOpen` crashes the whole window
-        // via `Zotero.crash()` (itemTree.js:2290 / :2295). Null-safe
-        // probes (inner layer; the "filter" layer above calls the saved
-        // native directly) make a bad index return false instead.
-        if (isV9) {
-            wvWrap(rp, "isContainer", "v9safe", tag, () => function (index) {
-                const r = rp.getRow(index);
-                if (!r || !r.ref) return false;
-                try {
-                    return !!(r.ref.isRegularItem
-                        && (r.ref.isRegularItem() || r.ref.isFileAttachment()));
-                } catch (e) { return false; }
-            });
-            if (typeof rp.isContainerOpen === "function") {
-                wvWrap(rp, "isContainerOpen", "v9safe", tag, () => function (index) {
-                    const r = rp.getRow(index);
-                    return !!(r && r.isOpen);
-                });
-            }
-            // Re-apply after Zotero's own refreshes (e.g. the
-            // hideContextAnnotationRows pref observer) so the toggle's
-            // expanded view isn't left collapsed. v10 gets this from the
-            // rowProvider._refresh wrap; v9 needs it on the itemsView.
-            try { this._patchV9RefreshReapply(itemsView); } catch (e) {}
         }
 
         // ---- the translation, reading the view ----
@@ -1358,9 +1348,7 @@ class _FilterMixin {
             if (r >= rp._rows.length) return -1;
             return r;
         };
-        // V9-COMPAT: Zotero 9 calls `getRow(index).ref` / `.isOpen`
-        // UNCONDITIONALLY in several places, so the patched getRow must
-        // NEVER return undefined there -- clamp every lookup to a valid row.
+        // A TRANSLATED lookup never returns undefined: clamp it to a valid row.
         const safeRaw = function (i) {
             const len = rp._rows.length;
             if (!len) return rp._wvOrigGetRow(0);
@@ -1373,12 +1361,10 @@ class _FilterMixin {
         // rowProvider directly (itemTree.jsx:1362); patching
         // `itemsView.getRow` alone would miss it.
         wvWrap(rp, "getRow", "filter", tag, () => function (this: any, idx) {
-            // The SELF / stale branches differ between versions ONLY for
-            // out-of-range indices: v9 must never see `undefined` (its
-            // probes deref it and crash the window), v10 tolerated it and
-            // is left as it was to avoid any phantom-row flash.
-            if (this[SELF]) return isV9 ? safeRaw(idx) : rp._wvOrigGetRow(idx);
-            if (stale()) return isV9 ? safeRaw(idx) : rp._wvOrigGetRow(idx);
+            // The SELF / stale branches pass out-of-range indices through
+            // as they are (no phantom-row flash).
+            if (this[SELF]) return rp._wvOrigGetRow(idx);
+            if (stale()) return rp._wvOrigGetRow(idx);
             const r = safeReal(idx);
             if (r < 0) return safeRaw(idx);
             return safeRaw(r);
@@ -1387,13 +1373,7 @@ class _FilterMixin {
             if (this[SELF] || stale()) return rp._wvOrigGetRowCount();
             return rp._wvFilterView.keep.length;
         };
-        if (typeof rp.getRowCount === "function") {
-            wvWrap(rp, "getRowCount", "filter", tag, () => countWrapper);
-        } else {
-            // V9: no such method -- a plain own function, removed with the rest.
-            rp.getRowCount = countWrapper;
-            rp._wvFilterSynthGetRowCount = true;
-        }
+        wvWrap(rp, "getRowCount", "filter", tag, () => countWrapper);
         // The item pane's "N items in this view" message reads
         // `itemsView.objectRowCount` (itemPane.js), which reduces over
         // `this._rows` DIRECTLY -- it never goes through getRow /
@@ -1467,9 +1447,7 @@ class _FilterMixin {
                 finally { this[SELF] = wasFlag; }
             };
         };
-        // `orig` is the layer below: the native on v10, the null-safe probe
-        // on v9 (which reads through the translating getRow with SELF set,
-        // so it clamps instead of dereferencing undefined).
+        // `orig` is the layer below: the native.
         if (rp._wvOrigIsContainer) wvWrap(rp, "isContainer", "filter", tag, (orig: any) => wrapProbe(orig, false));
         if (rp._wvOrigIsContainerOpen) wvWrap(rp, "isContainerOpen", "filter", tag, (orig: any) => wrapProbe(orig, false));
         if (rp._wvOrigIsContainerEmpty) wvWrap(rp, "isContainerEmpty", "filter", tag, (orig: any) => wrapProbe(orig, true));
@@ -1585,8 +1563,7 @@ class _FilterMixin {
         };
         const runQueued = function (this: any, origFn, callArgs, realIdxs) {
             for (const r of realIdxs) noteUserToggle(r);
-            // Zotero 9's toggles are async (their rows change after this returns): left as they were.
-            const before = isV9 ? null : selBefore();
+            const before = selBefore();
             const wasFlag = this[SELF];
             this[SELF] = true;
             const queued = [];
@@ -1610,8 +1587,7 @@ class _FilterMixin {
             // Pass-through goes to `orig` (the layer below: the manual-expand
             // tracker), so a toggle in a stale window is still tracked. The
             // translated call goes to the NATIVE: this layer records the
-            // toggle itself, and the tracker's v9 context-hide splice must
-            // not run on filter-driven opens (the pre-layer wrapper replaced
+            // toggle itself (the pre-layer wrapper replaced
             // the tracker outright, so that is the behaviour kept).
             wvWrap(rp, "toggleOpenState", "filter", tag, (orig: any) => function (this: any, filteredIdx, skipRowMapRefresh) {
                 if (this[SELF] || stale()) return orig.call(this, filteredIdx, skipRowMapRefresh);
@@ -1668,87 +1644,26 @@ class _FilterMixin {
         if (v.keep[sel.pivot] !== undefined) sel.pivot = v.keep[sel.pivot];
     }
 
-    /** V9-COMPAT: Zotero 9's virtualized-table React props are captured
-     *  at render time as bound closures (`getRowCount` is hardwired to
-     *  `() => this._rows.length`) and the WindowedList captures
-     *  `getItemCount` at construction, before the plugin loads. Rebind
-     *  the live props once and the windowed list's reference on EVERY
-     *  apply (robust to its re-construction). */
-    _wvFilterPatchV9Props(itemsView: any, rp: any) {
-        if (!itemsView || !itemsView.tree || !itemsView.tree.props) return;
-        const tp: any = itemsView.tree.props;
-        if (!tp._wvV9PropsPatched) {
-            tp._wvOrigGetRowCount = tp.getRowCount;
-            tp.getRowCount = () => (rp.getRowCount ? rp.getRowCount() : rp._rows.length);
-            tp._wvOrigIsContainer = tp.isContainer;
-            tp.isContainer = (idx) => rp.isContainer(idx);
-            tp._wvOrigIsContainerOpen = tp.isContainerOpen;
-            tp.isContainerOpen = (idx) => rp.isContainerOpen(idx);
-            tp._wvOrigIsContainerEmpty = tp.isContainerEmpty;
-            tp.isContainerEmpty = (idx) => rp.isContainerEmpty(idx);
-            tp._wvOrigToggleOpenState = tp.toggleOpenState;
-            tp.toggleOpenState = (idx, skip) => rp.toggleOpenState(idx, skip);
-            tp._wvV9PropsPatched = true;
-        }
-        const jsWin: any = itemsView.tree._jsWindow;
-        if (jsWin && jsWin.getItemCount !== tp.getRowCount) {
-            jsWin._wvOrigGetItemCount = jsWin._wvOrigGetItemCount || jsWin.getItemCount;
-            jsWin.getItemCount = tp.getRowCount;
-            if (typeof jsWin._getItemCount === "function") {
-                try { jsWin._getItemCount(); } catch (e) {}
-            }
-        }
-    }
-
-    /** Remove the translation: every "filter" / "v9safe" layer, the saved
-     *  natives, the count getter, v9's rebound props, the view and the
+    /** Remove the translation: every "filter" layer, the saved
+     *  natives, the count getter, the view and the
      *  watermark. The user-open tracker (its own layer) survives. */
     _wvFilterPatchRemove(rp: any, itemsView: any) {
         try {
             this._wvSelectionOffFilter(rp, itemsView);
             // A pre-layer build's own-prop wrappers (saved natives, no tag):
-            // v9's natives are own arrow fields, so the saved one goes back;
-            // v10's live on the prototype, so the own property goes.
+            // the natives live on the prototype, so the own property goes.
             const legacy = !rp._wvFilterPatchTag;
-            const isV9 = !!itemsView && !itemsView.rowProvider;
             for (const [m, k] of WV_FILTER_RP_MEMBERS) {
                 wvUnwrap(rp, m, "filter");
-                wvUnwrap(rp, m, "v9safe");
                 if (legacy && rp[k] && Object.prototype.hasOwnProperty.call(rp, m)
                         && !(rp._wvWraps && rp._wvWraps[m])) {
-                    try { if (isV9) rp[m] = rp[k]; else delete rp[m]; } catch (e) {}
+                    try { delete rp[m]; } catch (e) {}
                 }
                 delete rp[k];
-            }
-            if (rp._wvFilterSynthGetRowCount) {
-                delete rp.getRowCount;
-                delete rp._wvFilterSynthGetRowCount;
             }
             if (rp._wvObjRowCountHost) {
                 try { delete rp._wvObjRowCountHost.objectRowCount; } catch (e) {}
                 delete rp._wvObjRowCountHost;
-            }
-            const tp: any = itemsView && itemsView.tree && itemsView.tree.props;
-            if (tp && tp._wvV9PropsPatched) {
-                if (tp._wvOrigGetRowCount) tp.getRowCount = tp._wvOrigGetRowCount;
-                if (tp._wvOrigIsContainer) tp.isContainer = tp._wvOrigIsContainer;
-                if (tp._wvOrigIsContainerOpen) tp.isContainerOpen = tp._wvOrigIsContainerOpen;
-                if (tp._wvOrigIsContainerEmpty) tp.isContainerEmpty = tp._wvOrigIsContainerEmpty;
-                if (tp._wvOrigToggleOpenState) tp.toggleOpenState = tp._wvOrigToggleOpenState;
-                delete tp._wvOrigGetRowCount;
-                delete tp._wvOrigIsContainer;
-                delete tp._wvOrigIsContainerOpen;
-                delete tp._wvOrigIsContainerEmpty;
-                delete tp._wvOrigToggleOpenState;
-                delete tp._wvV9PropsPatched;
-                const jsWin: any = itemsView.tree._jsWindow;
-                if (jsWin && jsWin._wvOrigGetItemCount) {
-                    jsWin.getItemCount = jsWin._wvOrigGetItemCount;
-                    delete jsWin._wvOrigGetItemCount;
-                    if (typeof jsWin._getItemCount === "function") {
-                        try { jsWin._getItemCount(); } catch (e) {}
-                    }
-                }
             }
             delete rp._wvFilterSelfCall;
             // The watermark describes a TRANSLATED view; with the translation
@@ -1812,16 +1727,9 @@ class _FilterMixin {
             const win = this._wvFilterTargetWin();
             const itemsView = win && win.ZoteroPane && win.ZoteroPane.itemsView;
             if (!itemsView) return;
-            // V9-COMPAT: Zotero 10 has `rowProvider._expandMatchParents`;
-            // Zotero 9 has `itemsView.expandMatchParents` (no underscore,
-            // no rowProvider). Find whichever exists.
-            const rp: any = itemsView.rowProvider || itemsView;
-            const methodName = (typeof rp._expandMatchParents === "function")
-                ? "_expandMatchParents"
-                : (typeof rp.expandMatchParents === "function"
-                    ? "expandMatchParents"
-                    : null);
-            if (!methodName) return;
+            const rp: any = itemsView.rowProvider;
+            const methodName = "_expandMatchParents";
+            if (!rp || typeof rp[methodName] !== "function") return;
             // Tag-keyed both ways: "upstream-fixed@<tag>" and plain <tag>.
             // A stale stamp (another build, or the boolean era) peels the
             // wrapper first so the source sniff below reads ZOTERO's
@@ -1833,12 +1741,9 @@ class _FilterMixin {
             if (rp._wvExpandMatchParentsPatched) delete rp[methodName];
             const orig = rp[methodName];
             const src = String(orig);
-            // V9-COMPAT: Zotero 9's expandMatchParents takes
-            // searchParentIDs as an argument (no `rowsToOpen` bug);
-            // bail without patching — the user-closed-respect feature
-            // is a v10 nicety scoped out of basic v9 filter support.
-            if (methodName === "expandMatchParents"
-                || !src.includes("rowsToOpen")) {
+            // Zotero 10.0.0 and later ship the fix (no `rowsToOpen` in the
+            // 10.0.0 tag's collectionViewItemTree.jsx): only the stamp is set.
+            if (!src.includes("rowsToOpen")) {
                 rp._wvExpandMatchParentsPatched = "upstream-fixed@" + wireTag;
                 return;
             }
@@ -2242,7 +2147,7 @@ class _FilterMixin {
                         }
                         try { iv.tree && iv.tree.invalidate(); }
                         catch (e) {}
-                    })).catch((err: any) => {
+                    })).catch((_err: any) => {
                     });
                 }
                 try {
@@ -2285,14 +2190,12 @@ class _FilterMixin {
      *
      *  Zotero 10.0-beta.22 added `itemTreeRow.isObjectRow` (upstream
      *  `85a33e158`, "Don't treat library header and spacer rows as items") as
-     *  the supported test, and it covers structural row types added later —
-     *  which the hard-coded `type` strings never will. Those strings still
-     *  exist, so they stay as the Zotero 9 / pre-beta.22 fallback. */
+     *  the supported test, and it covers structural row types added later --
+     *  which hard-coded `type` strings never would. Every row of Zotero
+     *  10.0.0 and 11 has it (ItemTreeRow's getter). */
     _wvIsStructuralRow(row: any): boolean {
         try {
-            if (!row) return false;
-            if (typeof row.isObjectRow === "boolean") return !row.isObjectRow;
-            return row.type === "library-header" || row.type === "spacer";
+            return !!row && row.isObjectRow === false;
         } catch (e) { return false; }
     }
 
@@ -2312,11 +2215,9 @@ class _FilterMixin {
             // getter returning only the FIRST row). Reading the old name
             // returned undefined, so this whole hook early-returned and the
             // reveal patch silently stopped installing on beta.21+
-            // (caught 2026-07-31). Keep the singular as the Zotero 9 /
-            // pre-beta.21 fallback.
+            // (caught 2026-07-31).
             const ctrs: any[] = (rp && Array.isArray(rp.collectionTreeRows))
-                ? rp.collectionTreeRows
-                : (rp && rp.collectionTreeRow ? [rp.collectionTreeRow] : []);
+                ? rp.collectionTreeRows : [];
             for (const ctr of ctrs) this._patchOneCtrGetItems(ctr, win);
             this._patchRefreshForChevrons(rp, win);
             this._patchNotifyForFilter(rp, win);
@@ -2657,17 +2558,6 @@ class _FilterMixin {
                 const origRefresh = rp._refresh;
                 rp._wvOrigRefreshForChevronCompute = origRefresh;
                 rp._refresh = async function (...args) {
-                    // Capture caller stack so we can see who fired
-                    // this refresh — useful when chasing why _rows
-                    // changes when we didn't expect it.
-                    let callerHint = "?";
-                    try {
-                        const stk = new Error().stack || "";
-                        // Skip our own wrap frame; grab the next
-                        // non-internal frame as the caller.
-                        const lines = stk.split("\n").slice(1, 6);
-                        callerHint = lines.join(" | ").substring(0, 200);
-                    } catch (e) {}
                     // Drop reveal AND manual-expand state on any
                     // refresh that wasn't triggered by a chev click
                     // — search/filter change, collection switch,
@@ -2759,7 +2649,6 @@ class _FilterMixin {
                             const stack: any[] = [];
                             const kept: any[] = [];
                             const droppedDetails: any[] = [];
-                            const beforeLen = this._rows.length;
                             for (let rowIdx = 0;
                                 rowIdx < this._rows.length;
                                 rowIdx++) {
@@ -2838,18 +2727,6 @@ class _FilterMixin {
                                 stack.push({id, level: lvl});
                             }
                             if (droppedDetails.length) {
-                                // Log each dropped row so we can see
-                                // exactly which got dropped and why.
-                                // First 20 only; if there are more
-                                // it's probably the same pattern and
-                                // logs get noisy.
-                                const cap = Math.min(
-                                    droppedDetails.length, 20);
-                                for (let k = 0; k < cap; k++) {
-                                    const d = droppedDetails[k];
-                                }
-                                if (droppedDetails.length > cap) {
-                                }
                                 this._rows = kept;
                                 if (typeof this.refreshRowMap === "function") {
                                     try { this.refreshRowMap(); }
@@ -3089,9 +2966,7 @@ class _FilterMixin {
      *  was dead from the first filter clear until a reload.) */
     _wvInstallUserOpenTracking(itemsView: any) {
         try {
-            // V9-COMPAT: Zotero 10 puts `toggleOpenState` on `rowProvider`;
-            // Zotero 9 keeps it on the itemsView (an async arrow field).
-            const rp: any = itemsView.rowProvider || itemsView;
+            const rp: any = itemsView.rowProvider;
             if (!rp || typeof rp.toggleOpenState !== "function") return;
             // A pre-layer build's own-prop wrapper: restore its saved
             // original so the layer table captures Zotero's native.
@@ -3100,26 +2975,14 @@ class _FilterMixin {
             }
             delete rp._wvUserOpenTrackingOrig;
             delete rp._wvUserOpenTrackingPatched;
-            // V9-COMPAT: the post-toggle splice below only runs on v9. On
-            // v10 the equivalent filtering is done upstream via
-            // `_patchHideContextAttachments` on row classes.
-            const isV9Toggle = !itemsView.rowProvider;
             wvWrap(rp, "toggleOpenState", "userOpenTracking", this._wvWireTag(), (orig: any) => function (this: unknown, idx, skipRowMapRefresh) {
-                let wasOpenBeforeOrig = false;
-                let parentLevel = 0;
                 try {
-                    // V9-COMPAT: skip tracking when the toggle is
-                    // invoked from Zotero's own auto-expand-on-search
-                    // path. On v9, `expandMatchParents` calls
-                    // `this.toggleOpenState(i, true)` for each parent
-                    // of a search match — that lands in our wrapper
-                    // and would otherwise be recorded as a "user open",
-                    // accumulating forever across search cycles and
-                    // turning the manual-expand-reveals-children rule
-                    // into "every search-touched parent reveals
-                    // everything." Heuristic: track only calls with
-                    // `skipRowMapRefresh=false` (== arity 1, manual
-                    // twisty/keyboard) and skip internal `(i, true)`.
+                    // Track only calls with `skipRowMapRefresh=false`
+                    // (manual twisty / keyboard) and skip internal
+                    // `(i, true)` calls: recorded as "user opens", they
+                    // would accumulate across search cycles and turn the
+                    // manual-expand-reveals-children rule into "every
+                    // search-touched parent reveals everything".
                     const lp: any = wvLivePlugin();
                     if (lp && !skipRowMapRefresh) {
                         const row = rp._rows[idx];
@@ -3144,65 +3007,8 @@ class _FilterMixin {
                             }
                         }
                     }
-                    if (isV9Toggle) {
-                        const r = rp._rows[idx];
-                        wasOpenBeforeOrig = !!(r && r.isOpen);
-                        parentLevel = (r && r.level) || 0;
-                    }
                 } catch (e) {}
-                const result = orig.call(this, idx, skipRowMapRefresh);
-                // V9-COMPAT: replicate v10's `_patchHideContextAttachments`
-                // by post-splicing non-matching attachment/note rows
-                // out of `_rows`. Only when:
-                // - we're on v9 (the patch on row classes doesn't apply)
-                // - the toggle was an OPEN (added rows)
-                // - the call came from Zotero's internal search-expand
-                //   (`skipRowMapRefresh=true`) OR our cascade
-                // - the user has the pref off
-                // - Zotero's quick-search is active
-                try {
-                    if (isV9Toggle && skipRowMapRefresh && !wasOpenBeforeOrig
-                        && !Zotero.Prefs.get(
-                            "weavero.showContextAttachmentRows")
-                        && rp._searchMode && rp._searchItemIDs) {
-                        const sIDs = rp._searchItemIDs;
-                        const sParents = rp._searchParentIDs;
-                        const toSplice: number[] = [];
-                        for (let k = idx + 1; k < rp._rows.length; k++) {
-                            const kr = rp._rows[k];
-                            if (!kr) break;
-                            const kLvl = kr.level || 0;
-                            if (kLvl <= parentLevel) break;
-                            if (kLvl !== parentLevel + 1) continue;
-                            const cItem = kr.ref;
-                            if (!cItem) continue;
-                            // Only target attachments + notes — leave
-                            // annotations alone (Zotero already
-                            // handles those via its own pref).
-                            const isAtt = cItem.isAttachment
-                                && cItem.isAttachment();
-                            const isNote = cItem.isNote
-                                && cItem.isNote();
-                            if (!isAtt && !isNote) continue;
-                            // Keep if it's a direct match or has a
-                            // match in its subtree (annotation under
-                            // a file attachment, for instance).
-                            if (sIDs.has(cItem.id)) continue;
-                            if (sParents && sParents.has(cItem.id)) {
-                                continue;
-                            }
-                            toSplice.push(k);
-                        }
-                        // Splice in reverse to keep earlier indices valid.
-                        for (let i = toSplice.length - 1; i >= 0; i--) {
-                            rp._rows.splice(toSplice[i], 1);
-                        }
-                    }
-                } catch (e) {
-                    Zotero.debug(
-                        "[Weavero] post-toggle context-hide err: " + e);
-                }
-                return result;
+                return orig.call(this, idx, skipRowMapRefresh);
             });
         } catch (e) {
             Zotero.debug("[Weavero] _wvInstallUserOpenTracking err: " + e);
@@ -3535,15 +3341,8 @@ class _FilterMixin {
                             && w.ZoteroPane.itemsView.rowProvider;
                         if (ivRp) {
                             liveSM = !!ivRp.searchMode;
-                            // V9-COMPAT: Zotero 10 exposes these as
-                            // public on the rowProvider; Zotero 9
-                            // keeps them private (`_searchItemIDs`)
-                            // on itemsView. Fall back when the public
-                            // name is undefined.
-                            liveSIDs = ivRp.searchItemIDs
-                                || ivRp._searchItemIDs;
-                            liveParents = ivRp.searchParentIDs
-                                || ivRp._searchParentIDs;
+                            liveSIDs = ivRp.searchItemIDs;
+                            liveParents = ivRp.searchParentIDs;
                         }
                     } catch (e) {}
                     // Fall back to a search-box check so we still
@@ -3805,7 +3604,7 @@ class _FilterMixin {
                 // namespace; both seen 2026-08-04). Direct DOM construction
                 // involves no parser and no sanitizer.
                 const svg = wvSvgEl(span.ownerDocument, "svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" });
-                const path = wvSvgEl(span.ownerDocument, "path", { d: PATHS }, svg);
+                wvSvgEl(span.ownerDocument, "path", { d: PATHS }, svg);
                 chev.appendChild(svg);
                 chev.setAttribute("data-wv-item-id", String(parentID));
                 chev.title = revealed
@@ -3875,7 +3674,6 @@ class _FilterMixin {
      *  ZoteroItemTreeRow wrapper does (align review 2026-11-11; guard
      *  per-window-state.spec.js). */
     _patchFileItemTreeRow(FIRProto, win?: any) {
-        const self = this;
         const hostWin = win;
         // (1) isContainerEmpty
         const peelOurs = (key, marker) => {
@@ -4011,7 +3809,7 @@ class _FilterMixin {
             };
             // Outside an expansion pass (WV_GCI_CTX, which an apply bound to
             // its window parks), bind THIS row class's window.
-            const wGCI: any = function (this: any, opts) {
+            const wGCI: any = function (this: any, _opts) {
                 const plugin: any = (Zotero as any).Weavero
                     && (Zotero as any).Weavero.plugin;
                 const ownWin: any = (hostWin && !hostWin.closed) ? hostWin : null;
@@ -4181,12 +3979,31 @@ class _FilterMixin {
         // to the scope but not here, so an Apply-to dropdown with only
         // Notes unticked never activated the group and did nothing
         // (found writing the scope x mode live cases, 2026-09-10).
-        if (group.quickSearchScope
-            && (group.quickSearchScope.annotation === false
-                || group.quickSearchScope.attachment === false
-                || group.quickSearchScope.note === false
-                || group.quickSearchScope.parent === false)) return true;
-        return false;
+        // And only while a quick search is typed: the matching code applies the
+        // scope to a search alone, so a group counted active without one matched
+        // no row and the whole list went empty (G-20261220-13). It stays stored,
+        // and counts again at the next search.
+        // Guard: test/filter-qs-scope.spec.js.
+        return this._wvQsScopeNarrowed(group) && this._wvQsTyped();
+    }
+
+    /** True when `group`'s quick-search scope leaves a row kind out. */
+    _wvQsScopeNarrowed(group: { quickSearchScope?: { [kind: string]: boolean | undefined } | null } | null | undefined): boolean {
+        const sc = group && group.quickSearchScope;
+        return !!sc && (sc.annotation === false || sc.attachment === false
+            || sc.note === false || sc.parent === false);
+    }
+
+    /** True when the target window's quick search has text: the apply's snapshot,
+     *  else the box itself (a search just typed, its apply still to come). */
+    _wvQsTyped(): boolean {
+        if (this._currentQuickSearchValue) return true;
+        try {
+            const win = this._wvFilterTargetWin();
+            const sb = win && win.document
+                && wvViewEl(win.document, "zotero-tb-search") as unknown as { value?: string } | null;
+            return !!(sb && String(sb.value || "").trim());
+        } catch (e) { return false; }
     }
 
     /** Returns true iff any group has any active condition or any
@@ -4579,64 +4396,117 @@ class _FilterMixin {
     /** One source's top-level item ids, or null while a saved search's
      *  first run is pending. Collection: its items, plus its sub-
      *  collections' when Zotero shows them (_wvCollFilterIds) -- the
-     *  same set Zotero lists; trashed items left out. Saved search: its
-     *  hits lifted to their top-level items, run async and cached (a
-     *  stale entry keeps serving while a refresh runs; a changed result
-     *  re-applies and re-renders the header). Memoised briefly: the
-     *  header re-renders on every scroll. */
+     *  same set Zotero lists; trashed items left out. Saved search:
+     *  `_wvSavedSearchSet`, run again after 3 s too. Memoised briefly (the
+     *  header re-renders on every scroll), never across a data change
+     *  (`_wvFilterDataGen`): the pass after an edit judged against the
+     *  sources of before it (rev-filters 4, 2026-12-23). */
     _wvCollSetSourceSet(src: number | string): Set<number> | null {
-        const cache: Map<string, any> = this._wvCollSetSrcCache || (this._wvCollSetSrcCache = new Map());
+        if (typeof src === "string") return this._wvSavedSearchSet(src, 3000);
+        const cache = this._wvCollSetSrcCache || (this._wvCollSetSrcCache = new Map<string, WvSrcSet>());
         const rec = Zotero.Prefs.get("recursiveCollections") ? 1 : 0;
-        const key = typeof src === "string" ? src : "C" + src + "|" + rec;
+        const key = "C" + src + "|" + rec;
+        const gen = this._wvFilterDataGen || 0;
         const hit = cache.get(key);
-        const fresh = hit && Date.now() - hit.at < (typeof src === "string" ? 3000 : 1500);
-        if (typeof src !== "string") {
-            if (fresh) return hit.set;
-            const s = new Set<number>();
-            for (const c of this._wvCollFilterIds([src])) {
-                try {
-                    const col = Zotero.Collections.get(c);
-                    for (const id of (col ? col.getChildItems(true, false) : [])) s.add(id);
-                } catch (e) {}
-            }
-            cache.set(key, { set: s, at: Date.now() });
-            return s;
+        if (hit && hit.gen === gen && Date.now() - hit.at < 1500) return hit.set;
+        const s = new Set<number>();
+        for (const c of this._wvCollFilterIds([src])) {
+            try {
+                const col = Zotero.Collections.get(c);
+                for (const id of (col ? col.getChildItems(true, false) : [])) s.add(id);
+            } catch (e) {}
         }
-        if (!fresh && !(hit && hit.pending)) this._wvCollSetFetchSearch(key);
+        cache.set(key, { set: s, at: Date.now(), gen });
+        return s;
+    }
+
+    /** What a saved search finds, as top-level item ids: a search on a file
+     *  type, a note's text or an annotation returns the CHILD items only, and
+     *  a filter on a saved search keeps whole trees, as the Collection one.
+     *  `key` is "S<searchID>". ONE result per search, for every window and for
+     *  both users of it (the Saved Search filter, the ∩ mode): two
+     *  plugin-wide result sets, one per filter kind, held the last window's
+     *  picks, and another window's list was judged with them (rev-filters 1).
+     *  Run async: null until its first run ends; after a data change the old
+     *  result serves until the new one lands (`_wvCollSetFetchSearch`, which
+     *  re-applies the lists it changes). `maxAge` (ms): run again after it
+     *  even with no data change. */
+    _wvSavedSearchSet(key: string, maxAge?: number): Set<number> | null {
+        const cache = this._wvCollSetSrcCache || (this._wvCollSetSrcCache = new Map<string, WvSrcSet>());
+        const hit = cache.get(key);
+        const gen = this._wvFilterDataGen || 0;
+        if (hit && hit.pending) {
+            // Asked for after a change the running search may not have seen.
+            if (hit.gen !== gen) hit.again = true;
+        }
+        else if (!hit || hit.gen !== gen || (maxAge && Date.now() - hit.at >= maxAge)) this._wvCollSetFetchSearch(key);
         return hit ? hit.set : null;
     }
 
-    async _wvCollSetFetchSearch(key: string) {
-        const cache: Map<string, any> = this._wvCollSetSrcCache;
-        const prev = cache.get(key);
-        cache.set(key, { set: prev ? prev.set : null, at: prev ? prev.at : 0, pending: true });
-        let set: Set<number> | null = null;
-        try {
-            const search: any = Zotero.Searches.get(Number(key.slice(1)));
-            if (search) {
-                set = new Set<number>();
-                for (const id of await search.search()) {
-                    let it: any = Zotero.Items.get(id);
-                    while (it && it.parentItemID) it = Zotero.Items.get(it.parentItemID);
-                    if (it && !it.deleted) set.add(it.id);
-                }
-            }
-        } catch (e) { dbg("[Weavero][filter] collset search err: " + e); }
-        cache.set(key, { set: set || new Set(), at: Date.now() });
-        const old: Set<number> | null = prev ? prev.set : null;
-        const same = !!old && !!set && old.size === set.size && [...set].every((i) => old.has(i));
-        if (same) return;
-        const p: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-        if (!p || p._wvDestroyed) return;
-        for (const w of Zotero.getMainWindows()) {
+    /** Run a saved search ("S<id>") and store its result; one run at a time per
+     *  search, and once more when data changed meanwhile. A changed result
+     *  voids the row verdicts taken from the old one (they are cached under a
+     *  key that does not name it, rev-filters 4) and re-applies the filter in
+     *  every main window that uses this search -- but `except`, whose caller
+     *  applies itself. A search that is gone or fails keeps what it last
+     *  found. */
+    _wvCollSetFetchSearch(key: string, except?: Window | null): Promise<void> {
+        const cache = this._wvCollSetSrcCache || (this._wvCollSetSrcCache = new Map<string, WvSrcSet>());
+        const cur = cache.get(key);
+        if (cur && cur.pending) {
+            if (cur.gen !== (this._wvFilterDataGen || 0)) cur.again = true;
+            return cur.pending;
+        }
+        const e: WvSrcSet = { set: cur ? cur.set : null, at: cur ? cur.at : 0, gen: this._wvFilterDataGen || 0 };
+        cache.set(key, e);
+        const run = async () => {
+            // Asked for from the middle of an apply: never answered inside it.
+            await Promise.resolve();
+            do {
+                e.again = false;
+                e.gen = this._wvFilterDataGen || 0;
+                let set: Set<number> | null = null;
+                try {
+                    const search = Zotero.Searches.get(Number(key.slice(1)));
+                    if (search) {
+                        const found = new Set<number>();
+                        for (const id of (await search.search()) || []) {
+                            const hit = Zotero.Items.get(id);
+                            const top = hit && wvTopItem(hit);
+                            if (top && !top.deleted) found.add(top.id);
+                        }
+                        set = found;
+                    }
+                } catch (err) { dbg("[Weavero][filter] saved search " + key + " run err: " + err); }
+                const old = e.set;
+                e.set = set || old || new Set<number>();
+                e.at = Date.now();
+                const now = e.set;
+                if (old && old.size === now.size && [...now].every((i) => old.has(i))) continue;
+                if (!this._wvDestroyed) this._wvSavedSearchChanged(key, except);
+            } while (e.again && !this._wvDestroyed);
+            e.pending = null;
+        };
+        e.pending = run();
+        return e.pending;
+    }
+
+    /** A saved search's result changed: see `_wvCollSetFetchSearch`. */
+    _wvSavedSearchChanged(key: string, except?: Window | null) {
+        this._wvVerdictCache = null;
+        this._wvApplyMemoInvalidate();
+        const sid = Number(key.slice(1));
+        for (const w of wvMainWins()) {
             try {
-                if (!p._wvCollSetGroupsFor(w).size) continue;
-                if (w._wvFilterState && w._wvFilterState.collSetMode) {
-                    const o = p._wvFilterWinOverride;
-                    p._wvFilterWinOverride = w;
-                    try { p._applyItemsListFilter({ cascade: true }); } finally { p._wvFilterWinOverride = o || null; }
+                if (!w || w.closed) continue;
+                const st = w._wvFilterState;
+                const picked = !!st && [st.savedSearches, st.savedSearchesExclude].some((l) => !!l && l.includes(sid));
+                const groups: Map<number, (number | string)[]> = this._wvCollSetGroupsFor(w);
+                const selected = [...groups.values()].some((l) => l.includes(key));
+                if (w !== except && (picked || (selected && st && st.collSetMode))) {
+                    this._wvWithFilterWin(w, () => this._applyItemsListFilter({ cascade: true }));
                 }
-                (w.ZoteroPane.itemsView as any).tree.invalidate();
+                if (selected) w.ZoteroPane.itemsView.tree.invalidate();
             } catch (e) {}
         }
     }
@@ -4724,7 +4594,7 @@ class _FilterMixin {
                 // Inside the button, "∩: 2" (MJT 2026-09-28): the count is
                 // the intersection's in every mode, so toggling never
                 // changes the button's width -- it stays under the mouse.
-                const c = wvHtmlEl(doc, "span", "wv-collset-count", ": " + counts.all, btn);
+                wvHtmlEl(doc, "span", "wv-collset-count", ": " + counts.all, btn);
             }
             // The header row must not take the press (no selection move), and
             // the press must not take FOCUS: a focused list paints Zotero's
@@ -4830,16 +4700,18 @@ class _FilterMixin {
         }
         if ((state.savedSearches && state.savedSearches.length)
             || (state.savedSearchesExclude && state.savedSearchesExclude.length)) {
-            const candidate = owner ? owner.id : item.id;
-            if (state.savedSearches && state.savedSearches.length) {
-                const idSet = this._savedSearchResults;
-                if (!idSet) return false; // not yet computed
-                if (!idSet.has(candidate)) return false;
+            // Several picked searches: the item is found by ALL of them (the
+            // intersection -- MJT 2026-09-28); excluded: by none of them. An
+            // item is found when the search finds it or anything in it
+            // (`_wvSavedSearchSet`). A search not run yet passes nothing.
+            const top = wvTopItem(item);
+            for (const sid of state.savedSearches || []) {
+                const found = this._wvSavedSearchSet("S" + sid);
+                if (!found || !found.has(top.id)) return false;
             }
-            if (state.savedSearchesExclude && state.savedSearchesExclude.length) {
-                const exSet = this._savedSearchExcludeResults;
-                if (!exSet) return false; // not yet computed
-                if (exSet.has(candidate)) return false;
+            for (const sid of state.savedSearchesExclude || []) {
+                const found = this._wvSavedSearchSet("S" + sid);
+                if (!found || found.has(top.id)) return false;
             }
         }
         return true;
@@ -5133,7 +5005,6 @@ class _FilterMixin {
             // switch-off teardown since 1.3.0-beta.2.
             try { this._wvUnpatchFirstColumnMinWidth(iv); } catch (e) {}
             try { if (iv._wvCacheStateWired) { delete iv._cacheState; delete iv._wvCacheStateWired; } } catch (e) {}
-            try { if (iv._wvOrigRefreshV9) { restore(iv, "refresh", iv._wvOrigRefreshV9); delete iv._wvOrigRefreshV9; delete iv._wvV9RefreshWrapped; } } catch (e) {}
             const rp: any = iv.rowProvider || iv;
             try { if (rp._wvOrigNotifyForFilter) { restore(rp, "notify", rp._wvOrigNotifyForFilter); delete rp._wvOrigNotifyForFilter; delete rp._wvNotifyForFilterPatched; } } catch (e) {}
             try { if (rp._wvOrigRefreshForChevronCompute) { restore(rp, "_refresh", rp._wvOrigRefreshForChevronCompute); delete rp._wvOrigRefreshForChevronCompute; delete rp._wvRefreshChevronComputePatched; } } catch (e) {}
@@ -5449,9 +5320,7 @@ class _FilterMixin {
                     const ivRp = win && win.ZoteroPane
                         && win.ZoteroPane.itemsView
                         && win.ZoteroPane.itemsView.rowProvider;
-                    // V9-COMPAT: private fallback.
-                    const sids = ivRp
-                        && (ivRp.searchItemIDs || ivRp._searchItemIDs);
+                    const sids = ivRp && ivRp.searchItemIDs;
                     if (sids) {
                         const scope = group.quickSearchScope;
                         const matchesInScope = (it) => {
@@ -5607,12 +5476,8 @@ class _FilterMixin {
                 const win = this._wvFilterTargetWin();
                 const iv: any = win && win.ZoteroPane
                     && win.ZoteroPane.itemsView;
-                // V9-COMPAT: Zotero 10 exposes the search ids on
-                // `rowProvider`; Zotero 9 has no rowProvider and keeps
-                // them (private) on the itemsView itself.
-                const rp: any = iv && (iv.rowProvider || iv);
-                const sIDs = rp && (rp.searchItemIDs
-                    || rp._searchItemIDs);
+                const rp: any = iv && iv.rowProvider;
+                const sIDs = rp && rp.searchItemIDs;
                 if (sIDs) {
                     directSearchMatch = sIDs.has(item.id);
                     // Path-wide search match in all three directions:
@@ -5883,34 +5748,10 @@ class _FilterMixin {
             const rels = (it.relatedItems && it.relatedItems.length) || 0;
             return (rels > 0) === group.hasRelated;
         };
-        const checkLink = (it, sk) => {
-            if (group.hasLink == null) return true;
-            if (!sk) return true; // not a text-source kind
-            const sc = group.hasLinkScope;
-            if (sc && sc[sk] === false) return true; // out of scope
-            const has = this._itemHasLinks(it);
-            return has === group.hasLink;
-        };
         const checkTag = (it) => {
             if (group.hasTag == null) return true;
             const tags = (it.getTags && it.getTags()) || [];
             return (tags.length > 0) === group.hasTag;
-        };
-        // True iff `row` of kind `k` satisfies ALL scoped chips
-        // whose scope INCLUDES `k`. Chips whose scope EXCLUDES
-        // `k` are no-ops for this row.
-        const rowSatisfiesAt = (row, kindStr) => {
-            if (group.hasRelated != null) {
-                const sc = group.hasRelatedScope
-                    || { annotation: true, attachment: true, parent: true };
-                if (sc[kindStr] !== false && !checkRelated(row)) return false;
-            }
-            if (group.hasTag != null) {
-                const sc = group.hasTagScope
-                    || { annotation: true, attachment: true, parent: true };
-                if (sc[kindStr] !== false && !checkTag(row)) return false;
-            }
-            return true;
         };
 
         // Find the root regular item / standalone note of the
@@ -6688,7 +6529,7 @@ class _FilterMixin {
         // `.wv-rf-active` dot. Always present; shown only when the
         // button carries `.wv-filter-tb-active` (toggled by
         // `_updateFilterToolbarActiveState` on every filter change).
-        const activeDot = wvHtmlEl(doc, "span", "wv-filter-tb-dot", undefined, tbBtn);
+        wvHtmlEl(doc, "span", "wv-filter-tb-dot", undefined, tbBtn);
 
         // The panel must be a CHILD of the toolbar button for
         // type="menu" toggle behaviour. We create it once here and
@@ -6943,6 +6784,7 @@ class _FilterMixin {
         };
         panel.addEventListener("keydown", swallowLoneAlt, true);
         panel.addEventListener("keyup", swallowLoneAlt, true);
+        panel.addEventListener("keydown", wvAltPress);
 
         // Spacebar fix for the panel's HTML search inputs (publication / tag /
         // author / …). They live inside a XUL popup, where the native layer
@@ -6967,10 +6809,18 @@ class _FilterMixin {
                     if (!p || (p.state !== "open" && p.state !== "showing")) return;
                     const sug = this._wvActiveSuggest;
                     if (sug && sug.box && sug.box.style.display !== "none") {
-                        // First Escape: close the open suggestion list, keep panel.
+                        // Zotero's search-box order (elements/searchTextbox.js
+                        // on_keypress -> _clearSearch; MJT Q9, DEC-33): a text in
+                        // the field is cleared first, the list kept; the next
+                        // Escape closes the list; the next one the panel.
                         e.preventDefault();
                         e.stopPropagation();
-                        try { sug.hide(); } catch (er) {}
+                        if (sug.input && String(sug.input.value || "") && typeof sug.clear === "function") {
+                            try { sug.clear(); } catch (er) {}
+                        }
+                        else {
+                            try { sug.hide(); } catch (er) {}
+                        }
                     } else {
                         // No suggestions open → close the whole filter popup.
                         e.preventDefault();
@@ -7263,16 +7113,11 @@ class _FilterMixin {
                                         // opened (to reveal matching annotation
                                         // children) is now closed again. Re-run
                                         // the expansion now to restore them.
-                                        // V9-COMPAT: method name and
-                                        // public-prop both differ.
                                         try {
-                                            const empFn = rp2._expandMatchParents
-                                                || rp2.expandMatchParents;
-                                            const pids = rp2.searchParentIDs
-                                                || rp2._searchParentIDs;
-                                            if (typeof empFn === "function"
+                                            const pids = rp2.searchParentIDs;
+                                            if (typeof rp2._expandMatchParents === "function"
                                                 && pids) {
-                                                empFn.call(rp2, pids);
+                                                rp2._expandMatchParents(pids);
                                             }
                                         } catch (e) {}
                                         try { rp2.refreshRowMap(); } catch (e) {}
@@ -7330,26 +7175,22 @@ class _FilterMixin {
         // translation still installed (its `_refresh` reads `isContainerOpen`,
         // `_refreshContainer` and `_expandMatchParents` through the row
         // provider, and the watermark only notices a CHANGED row count), and
-        // the tree observer applied mid-load. The plural is wrapped where it
-        // exists; Zotero 9, which has only the singular, keeps that one. Guard:
+        // the tree observer applied mid-load. Guard:
         // per-window-apply-state.spec.js.
         try {
             const itemsView = win && win.ZoteroPane && win.ZoteroPane.itemsView;
-            const collKey = !itemsView ? null
-                : (typeof itemsView.changeCollectionTreeRows === "function" ? "changeCollectionTreeRows"
-                    : (typeof itemsView.changeCollectionTreeRow === "function" ? "changeCollectionTreeRow" : null));
+            const collKey = itemsView && typeof itemsView.changeCollectionTreeRows === "function"
+                ? "changeCollectionTreeRows" : null;
             if (collKey && itemsView._wvCollChangeWrapped !== this._wvWireTag()) {
                 // Another build's wrap, on either method (dev.11 and earlier
                 // wrapped the singular): peel both.
                 if (itemsView._wvCollChangeWrapped) this._wvUnwrapCollChange(itemsView);
                 const origChange = itemsView[collKey].bind(itemsView);
-                // On Zotero 10 and later the rebuild's own re-apply (the row
-                // provider's `_refresh` wrap, bound to this window) is the
-                // switch's re-apply; the one below runs only when no rebuild
-                // re-applied (an unchanged selection rebuilds nothing, and the
-                // pause has taken the translation off). Zotero 9 re-applies
-                // after the swap as before.
-                const plural = collKey === "changeCollectionTreeRows";
+                // The rebuild's own re-apply (the row provider's `_refresh`
+                // wrap, bound to this window) is the switch's re-apply; the
+                // one below runs only when no rebuild re-applied (an unchanged
+                // selection rebuilds nothing, and the pause has taken the
+                // translation off).
                 itemsView._wvCollChangeWrapped = this._wvWireTag();
                 itemsView[collKey] = async (treeRow) => {
                     // Critical: un-patch the rowProvider BEFORE
@@ -7389,7 +7230,7 @@ class _FilterMixin {
                         // our re-apply finishing.
                         Promise.resolve().then(() => this._wvWithFilterWin(win, () => {
                             try {
-                                const reapplied = plural && wsC.swapApplied;
+                                const reapplied = wsC.swapApplied;
                                 wsC.swapping = false;
                                 wsC.swapApplied = false;
                                 if (!reapplied) {
@@ -7588,8 +7429,8 @@ class _FilterMixin {
     }
 
     /** Give back the collection-change wrap (`_wvWireItemsFilterViewIn`):
-     *  own properties over the prototype methods, on the plural (Zotero 10+)
-     *  or the singular (Zotero 9, and every build before 1.0.5-dev.12). */
+     *  own properties over the prototype methods, on the plural, or the
+     *  singular (every build before 1.0.5-dev.12). */
     _wvUnwrapCollChange(itemsView: any) {
         try {
             for (const k of ["changeCollectionTreeRow", "changeCollectionTreeRows"]) {
@@ -7856,7 +7697,7 @@ class _FilterMixin {
             const group = groups[gi];
             if (!this._isGroupActive(group)) continue;
             if (!firstActive) {
-                const orSep = wvHtmlEl(doc, "span", "wv-filter-or", wvStr("weavero-filter-bar-or"), bar);
+                wvHtmlEl(doc, "span", "wv-filter-or", wvStr("weavero-filter-bar-or"), bar);
             }
             firstActive = false;
 
@@ -7944,8 +7785,6 @@ class _FilterMixin {
             activeGroupIndex: 0,
         };
         if (collSetMode) this._filterState.collSetMode = collSetMode;
-        this._savedSearchResults = null;
-        this._savedSearchExcludeResults = null;
         // Drop the session "recently added" carry-over too — with
         // no filter active, every item is visible anyway.
         if (this._wvRecentlyAddedItemIDs) {
@@ -7981,37 +7820,21 @@ class _FilterMixin {
     /** Generic chip builder. Each chip is `Field | op | value(s) | ×`,
      *  with click-on-non-× re-opening the value picker. */
     _buildFilterChip(doc, opts) {
-        const chip = wvHtmlEl(doc, "div");
-        chip.className = "wv-filter-chip";
-        chip.title = wvStr("weavero-filter-chip-tip");
-
-        const fieldSeg = wvHtmlEl(doc, "span", "wv-chip-seg wv-chip-field", opts.field);
-
-        const opSeg = wvHtmlEl(doc, "span", "wv-chip-seg wv-chip-op", opts.op);
-
-        const valSeg = wvHtmlEl(doc, "span", "wv-chip-seg wv-chip-value");
-        opts.fillValue(valSeg);
-        // Field, operator and values in the order the UI's language reads
-        // them (weavero-filter-chip-order); the × stays last.
-        const segs = { field: fieldSeg, op: opSeg, value: valSeg };
-        for (const k of wvChipOrder()) chip.appendChild(segs[k]);
-
-        const removeSeg = wvHtmlEl(doc, "span", "wv-chip-seg wv-chip-remove", "×");
-        removeSeg.title = wvStr("weavero-filter-chip-remove-tip");
-        removeSeg.addEventListener("click", (e) => {
-            e.stopPropagation();
-            opts.onRemove();
-            this._renderFilterBar();
-            // Deliberate: a bounce must retry it, not drop it (_wvScheduleCascadeRetry).
-            this._applyItemsListFilter({ deliberate: true });
+        // The one chip builder (lib/filter-chip.ts), the researcher page's Publications' too.
+        return wvFilterChipEl(doc, {
+            field: opts.field,
+            op: opts.op,
+            fillValue: opts.fillValue,
+            tip: wvStr("weavero-filter-chip-tip"),
+            removeTip: wvStr("weavero-filter-chip-remove-tip"),
+            remove: () => {
+                opts.onRemove();
+                this._renderFilterBar();
+                // Deliberate: a bounce must retry it, not drop it (_wvScheduleCascadeRetry).
+                this._applyItemsListFilter({ deliberate: true });
+            },
+            edit: (chip) => opts.onEdit(chip),
         });
-        chip.appendChild(removeSeg);
-
-        chip.addEventListener("click", (e) => {
-            if (e.target === removeSeg) return;
-            opts.onEdit(chip);
-        });
-        return chip;
     }
 
     /** Helper: when a chip's `×` removes the LAST active filter from
@@ -8024,7 +7847,8 @@ class _FilterMixin {
         // Empty = nothing STORED: a group holding only criteria dormant in a
         // feed view keeps them for the library views.
         for (let i = s.groups.length - 1; i > 0; i--) {
-            if (!this._wvGroupActiveEff(s.groups[i])) s.groups.splice(i, 1);
+            // A narrowed quick-search scope is stored, search typed or not.
+            if (!this._wvGroupActiveEff(s.groups[i]) && !this._wvQsScopeNarrowed(s.groups[i])) s.groups.splice(i, 1);
         }
         if (s.activeGroupIndex >= s.groups.length) {
             s.activeGroupIndex = s.groups.length - 1;
@@ -8035,7 +7859,7 @@ class _FilterMixin {
      *  `anchor` arg is accepted for callsite compatibility (some
      *  callers wire this onto a button-click handler) but is unused
      *  — `_openFilterPanel` always anchors to the toolbar button. */
-    _openFilterPanelForGroup(anchor, groupIdx) {
+    _openFilterPanelForGroup(_anchor, groupIdx) {
         this._filterState.activeGroupIndex = groupIdx;
         this._openFilterPanel();
     }
@@ -8064,6 +7888,19 @@ class _FilterMixin {
             },
             onEdit: (anchor) => this._openFilterPanelForGroup(anchor, gi),
         });
+    }
+
+    /** A dimension's chip in words, for a list that builds its own bar (people-wkfunnel.ts): its field, its operator and what
+     *  fills its value; null for an id the table has not. */
+    _wvFilterChipParts(id: string, list: string[], exclude: boolean): { field: string; op: string; fill(doc: Document, seg: HTMLElement): void } | null {
+        const f = WV_FILTER_DIMS.find((d) => d.id === id);
+        if (!f) return null;
+        const spec = WV_CHIPS[id] || {}, tri = f.shape === "tri";
+        return {
+            field: String(f.chip),
+            op: spec.op ? spec.op(tri ? null : list, exclude, !exclude) : wvStr(exclude ? "weavero-filter-chip-op-is-not" : "weavero-filter-chip-op-is"),
+            fill: (doc, seg) => { if (spec.fill) spec.fill(this, doc, seg, tri ? null : list, exclude, !exclude); else if (!tri) seg.textContent = list.join(", "); },
+        };
     }
 
     /** Inline bookmark-ribbon glyph for the "Has Bookmarks" filter tile.
@@ -8172,7 +8009,7 @@ class _FilterMixin {
             glyph.className = "wv-filter-opt-glyph";
             glyph.textContent = st.icon || "";
             btn.appendChild(glyph);
-            const lbl = wvHtmlEl(doc, "span", undefined, st.name || noStatus, btn);
+            wvHtmlEl(doc, "span", undefined, st.name || noStatus, btn);
             btn.addEventListener("click", (e) => {
                 e.stopPropagation();
                 const next = this._toggleIncludeExclude(
@@ -8879,7 +8716,11 @@ class _FilterMixin {
         // so the new home is unambiguous. `renderHeader` (defined above)
         // toggles their visibility in lockstep with `_isFilterActive`.
         const headBar = wvHtmlEl(doc, "div", "wv-filter-popup-headbar");
-        const headTitle = wvHtmlEl(doc, "div", "wv-filter-popup-headtitle", wvStr("weavero-filter-popup-title"), headBar);
+        wvHtmlEl(doc, "div", "wv-filter-popup-headtitle", wvStr("weavero-filter-popup-title"), headBar);
+        // The Alt+click hint, in the top bar since the collections funnel's redesign (MJT Q2,
+        // "Top bar, all funnels", DEC-31; it sat alone at the bottom until then). The reader's
+        // funnels follow later.
+        wvHtmlEl(doc, "span", "wv-filter-head-hint", wvStr("weavero-common-alt-click-exclude"), headBar);
         headBar.appendChild(clearTextBtn);
         headBar.appendChild(clearBtn);
         inner.appendChild(headBar);
@@ -9028,16 +8869,6 @@ class _FilterMixin {
             if (ndSec) { addGroupHeader("Duplicate Items"); inner.appendChild(ndSec); }
         } catch (e) {}
 
-        // Bottom row — just the Alt+Click hint, centered. Clear /
-        // × moved up to the right end of the cross-level row (see
-        // refreshAll below) so they don't push the hint off-center.
-        const bottomBar = wvHtmlEl(doc, "div", "wv-filter-bottom-controls");
-        const hint = wvHtmlEl(doc, "span");
-        hint.className = "wv-filter-bottom-hint";
-        hint.textContent = wvStr("weavero-common-alt-click-exclude");
-        bottomBar.appendChild(hint);
-        inner.appendChild(bottomBar);
-
         // Display-option toggles — sit just below the Alt+Click
         // hint. Both default OFF (= hide). The annotation toggle
         // mirrors Zotero's `hideContextAnnotationRows` pref so it
@@ -9051,14 +8882,6 @@ class _FilterMixin {
             annCb.checked = !Zotero.Prefs.get("hideContextAnnotationRows");
         } catch (e) { annCb.checked = false; }
         annCb.addEventListener("change", () => {
-            // Arm the v9 skip BEFORE the pref change:
-            // `hideContextAnnotationRows` has a Zotero observer that
-            // fires SYNCHRONOUSLY inside `Prefs.set` and calls
-            // `itemsView.refresh()` — a full rebuild that would
-            // collapse the tree. Arming first lets the v9 refresh-wrap
-            // bypass that rebuild (the rows are already loaded) and
-            // just re-key, so the toggle is instant with no flicker.
-            this._armObserverRefreshSkip();
             try {
                 Zotero.Prefs.set(
                     "hideContextAnnotationRows", !annCb.checked);
@@ -9066,7 +8889,7 @@ class _FilterMixin {
             this._refreshForDisplayToggle();
         });
         annOpt.appendChild(annCb);
-        const annLbl = wvHtmlEl(doc, "span", undefined, " " + wvStr("weavero-filter-show-nonmatching-annotations"), annOpt);
+        wvHtmlEl(doc, "span", undefined, " " + wvStr("weavero-filter-show-nonmatching-annotations"), annOpt);
         annOpt.title = wvStr("weavero-filter-show-nonmatching-annotations-tip");
 
         const attOpt = wvHtmlEl(doc, "label", "wv-filter-display-opt");
@@ -9088,7 +8911,7 @@ class _FilterMixin {
             this._refreshForDisplayToggle();
         });
         attOpt.appendChild(attCb);
-        const attLbl = wvHtmlEl(doc, "span", undefined, " " + wvStr("weavero-filter-show-nonmatching-attachments"), attOpt);
+        wvHtmlEl(doc, "span", undefined, " " + wvStr("weavero-filter-show-nonmatching-attachments"), attOpt);
         attOpt.title = wvStr("weavero-filter-show-nonmatching-attachments-tip");
         // Attachment first (higher in the tree), annotation second
         // — matches the convention used by the Selection Target row
@@ -9192,7 +9015,6 @@ class _FilterMixin {
 
         const libraryID = ctx.libraryID;
         const isGroupLibrary = ctx.isGroupLibrary;
-        const panel = ctx.panel;
         // A feed view lists the values of the feeds it shows (`ctx.feedLibs`).
         const feedLibs: number[] | null = ctx.feedLibs || null;
         const fromLibs = async (one: (lid: any) => Promise<any[]>) => {
@@ -9250,7 +9072,9 @@ class _FilterMixin {
                     const c: any = Zotero.Tags.getColor(libraryID, id);
                     if (c && c.color) color = c.color;
                 } catch (e) {}
-                icon.style.color = color;
+                // A coloured tag's token through wvTagPaint, as the chip below
+                // (review 2026-12-12, nit).
+                icon.style.color = wvTagPaint(color) || color;
                 parent.insertBefore(icon, parent.firstChild);
             },
             // Decorate suggestion-list rows so coloured / emoji tags
@@ -9276,7 +9100,7 @@ class _FilterMixin {
                 } catch (e) {}
                 if (color) {
                     btn.classList.add("wv-filter-tag-colored");
-                    btn.style.setProperty("--wv-tag-color", color);
+                    btn.style.setProperty("--wv-tag-color", wvTagPaint(color) || color);
                 }
                 if (isEmoji) btn.classList.add("wv-filter-tag-emoji");
             },
@@ -9323,7 +9147,7 @@ class _FilterMixin {
             // (OR), and an exclusion drops the picks and vice versa --
             // the icon-grid rule (_toggleIncludeExclude).
             anyOf: true,
-            onToggle: (id, sel, altKey) => {
+            onToggle: (id, _sel, altKey) => {
                 const g = this._activeGroup();
                 if (!g) return;
                 const next = this._toggleIncludeExclude(id, g.publication || [], g.publicationExclude || [], altKey);
@@ -9397,7 +9221,7 @@ class _FilterMixin {
                 // One creator per annotation: OR, exclusion clears picks
                 // (see Publication).
                 anyOf: true,
-                onToggle: (id, sel, altKey) => {
+                onToggle: (id, _sel, altKey) => {
                     const g = this._activeGroup();
                     if (!g) return;
                     const next = this._toggleIncludeExclude(id, g.addedBy || [], g.addedByExclude || [], altKey);
@@ -9493,7 +9317,7 @@ class _FilterMixin {
             // chain so the icon picks up the themed blue folder
             // shipped under chrome://zotero/skin/collection-tree/...
             // (same image as the collections pane, theme-aware).
-            renderIcon: (parent, id) => {
+            renderIcon: (parent, _id) => {
                 const icon = wvHtmlEl(parent.ownerDocument, "span");
                 icon.className = "icon icon-css icon-collection";
                 parent.insertBefore(icon, parent.firstChild);
@@ -9549,7 +9373,7 @@ class _FilterMixin {
             // saved-search icon picks up the themed colour from
             // chrome://zotero/skin/collection-tree/... — same as
             // the collections pane.
-            renderIcon: (parent, id) => {
+            renderIcon: (parent, _id) => {
                 const icon = wvHtmlEl(parent.ownerDocument, "span");
                 icon.className = "icon icon-css icon-search";
                 parent.insertBefore(icon, parent.firstChild);
@@ -9566,9 +9390,14 @@ class _FilterMixin {
                 }
                 this._filterState.savedSearches = [...sel];
                 this._filterState.savedSearchesExclude = [...exc];
+                // This window's, whichever has the focus once the search ends.
+                const win = this._wvFilterTargetWin();
                 await this._refreshSavedSearchResults();
-                this._renderFilterBar();
-                this._applyItemsListFilter({ cascade: true });
+                if (this._wvDestroyed || !win || win.closed) return;
+                this._wvWithFilterWin(win, () => {
+                    this._renderFilterBar();
+                    this._applyItemsListFilter({ cascade: true });
+                });
             },
         });
 
@@ -9674,11 +9503,18 @@ class _FilterMixin {
             }
             if (dismissOff) { dismissOff(); dismissOff = null; }
         };
+        // Escape's first step while the field holds a text (the document-capture
+        // handler of _setupItemsListFilter): the text goes, the list stays, rebuilt.
+        const clearText = () => {
+            search.value = "";
+            this[mode.queryField] = "";
+            renderButtons();
+        };
         const showBox = () => {
             // Register this box as the active suggestion list so a document-
             // capture Escape can close it (the XUL popup eats Escape before the
             // input, like it does the spacebar).
-            this._wvActiveSuggest = { box, hide: hideBox };
+            this._wvActiveSuggest = { box, hide: hideBox, input: search, clear: clearText };
             if (box.style.display !== "none") return;
             box.style.display = "";
             if (listStale) { listStale = false; renderButtons(); }
@@ -9771,7 +9607,7 @@ class _FilterMixin {
                     pill.appendChild(modeLbl);
                 }
                 if (!m.pillIconOnly) {
-                    const lbl = wvHtmlEl(doc, "span", "wv-filter-selected-pill-label", label, pill);
+                    wvHtmlEl(doc, "span", "wv-filter-selected-pill-label", label, pill);
                 }
                 // Tag pills get an "Apply to" scope arrow — the Tag
                 // filter is cross-level. Shares `hasTagScope` with
@@ -9899,7 +9735,7 @@ class _FilterMixin {
             for (const ln of lines.values()) {
                 if (!ln.entries.length) continue;
                 const row = wvHtmlEl(doc, "div", "wv-filter-selected-line");
-                const lab = wvHtmlEl(doc, "span", "wv-filter-selected-line-label", ln.label, row);
+                wvHtmlEl(doc, "span", "wv-filter-selected-line-label", ln.label, row);
                 for (const e of ln.entries) buildPill(e.m, e.id, e.isExclude, row, !!e.m.anyOf);
                 selectedList.appendChild(row);
             }
@@ -9982,7 +9818,7 @@ class _FilterMixin {
             }
             for (const v of list) {
                 if (v.separator) {
-                    const sep = wvHtmlEl(doc, "div", "wv-filter-list-separator", undefined, box);
+                    wvHtmlEl(doc, "div", "wv-filter-list-separator", undefined, box);
                     continue;
                 }
                 const id = mode.valueId(v);
@@ -9998,7 +9834,7 @@ class _FilterMixin {
                 // (vertical-list) layout. The default pill layout
                 // already handles ellipsis via `display: inline-block`
                 // on the button, but the span is harmless there.
-                const lblSpan = wvHtmlEl(doc, "span", "wv-filter-opt-label", label, btn);
+                wvHtmlEl(doc, "span", "wv-filter-opt-label", label, btn);
                 if (mode.styleButton) mode.styleButton(btn, id, selected);
                 if (mode.tree) {
                     if (selected.has(id)) btn.dataset.selected = "true";
@@ -10199,7 +10035,7 @@ class _FilterMixin {
      *  excludes (red border + slash). Recently-used types come
      *  first in the list, identical to the previous Item Type
      *  picker in the unified search. */
-    _renderItemTypeRow(doc, section, refreshAll, ctx) {
+    _renderItemTypeRow(doc, section, _refreshAll, ctx) {
         while (section.firstChild) section.removeChild(section.firstChild);
         section.className = "wv-filter-section wv-filter-itype-row";
         const opts = wvHtmlEl(doc, "div", "wv-filter-options wv-filter-options-stacked", undefined, section);
@@ -10441,7 +10277,7 @@ class _FilterMixin {
             }
             for (const v of list) {
                 if (v.separator) {
-                    const sep = wvHtmlEl(doc, "div", "wv-filter-list-separator", undefined, box);
+                    wvHtmlEl(doc, "div", "wv-filter-list-separator", undefined, box);
                     continue;
                 }
                 const btn = wvHtmlEl(doc, "button");
@@ -10452,7 +10288,7 @@ class _FilterMixin {
                 icon.className = "icon icon-css icon-item-type";
                 icon.dataset.itemType = v.id;
                 btn.appendChild(icon);
-                const lbl = wvHtmlEl(doc, "span", "wv-filter-opt-label", v.name, btn);
+                wvHtmlEl(doc, "span", "wv-filter-opt-label", v.name, btn);
                 btn.addEventListener("click", (e) => {
                     e.stopPropagation();
                     const g2 = this._activeGroup();
@@ -10521,18 +10357,12 @@ class _FilterMixin {
                 let label = id;
                 try { label = Zotero.ItemTypes.getLocalizedString(id); }
                 catch (e) {}
-                const btn = wvHtmlEl(doc, "button");
-                btn.type = "button";
-                btn.className = "wv-filter-opt wv-filter-opt-icon wv-itype-mru-tile";
                 // A feed view's tiles are not "recently used": the type's
                 // name, as in the list.
-                btn.title = feedTypes ? label : wvStr("weavero-filter-itype-mru-tip", { type: label });
+                const btn = wvFilterIconTile(doc, null, { type: id, cls: "wv-itype-mru-tile",
+                    tip: feedTypes ? label : wvStr("weavero-filter-itype-mru-tip", { type: label }) });
                 if (sel.has(id)) btn.dataset.selected = "true";
                 else if (exc.has(id)) btn.dataset.excluded = "true";
-                const icon = wvHtmlEl(doc, "span");
-                icon.className = "icon icon-css icon-item-type";
-                icon.dataset.itemType = id;
-                btn.appendChild(icon);
                 btn.addEventListener("click", (e) => {
                     e.stopPropagation();
                     const g2 = this._activeGroup();
@@ -11021,7 +10851,7 @@ class _FilterMixin {
         // since here we're inside a XUL panel that positions itself.
         inner.style.position = "static";
 
-        const heading = wvHtmlEl(doc, "div", "wv-filter-scope-popup-head", wvStr("weavero-filter-scope-apply-to"), inner);
+        wvHtmlEl(doc, "div", "wv-filter-scope-popup-head", wvStr("weavero-filter-scope-apply-to"), inner);
 
         for (const k of kinds) {
             const lbl = wvHtmlEl(doc, "label", "wv-filter-scope-popup-row");
@@ -11040,7 +10870,7 @@ class _FilterMixin {
                 try { refreshAll(); } catch (e) {}
             });
             lbl.appendChild(cb);
-            const txt = wvHtmlEl(doc, "span", undefined, k.label, lbl);
+            wvHtmlEl(doc, "span", undefined, k.label, lbl);
             inner.appendChild(lbl);
         }
 
@@ -11125,7 +10955,7 @@ class _FilterMixin {
         // icon to toggle include/exclude (Alt+click for exclude);
         // click the arrow to choose which row kinds the filter
         // applies to.
-        const buildBtn = (key, scopeKey, kindList, label, iconBuilder, tip, noScope?) => {
+        const buildBtn = (key, scopeKey, kindList, _label, iconBuilder, tip, noScope?) => {
             const slot = wvHtmlEl(doc, "div");
             slot.className = "wv-filter-cross-slot";
 
@@ -11304,7 +11134,7 @@ class _FilterMixin {
         // Anchor stamp read by the toggle check above.
         (pop as any)._wvScopeAnchor = anchor;
 
-        const heading = wvHtmlEl(doc, "div", "wv-filter-scope-popup-head", wvStr("weavero-filter-scope-apply-to"), pop);
+        wvHtmlEl(doc, "div", "wv-filter-scope-popup-head", wvStr("weavero-filter-scope-apply-to"), pop);
 
         for (const k of kinds) {
             const lbl = wvHtmlEl(doc, "label", "wv-filter-scope-popup-row");
@@ -11318,7 +11148,7 @@ class _FilterMixin {
                 refreshAll();
             });
             lbl.appendChild(cb);
-            const txt = wvHtmlEl(doc, "span", undefined, k.label, lbl);
+            wvHtmlEl(doc, "span", undefined, k.label, lbl);
             pop.appendChild(lbl);
         }
 
@@ -11794,7 +11624,7 @@ class _FilterMixin {
         svg.appendChild(bar(4, 11, 1));   svg.appendChild(bar(6, 11, 2));
         // Weavero-source dot, bottom-right, in the panel's own colour.
         // Antialiased on purpose -- crispEdges would step the curve.
-        const dot = wvSvgEl(doc, "circle", { cx: "12", cy: "12", r: "3", fill: "var(--color-accent, #5e6ad2)", "shape-rendering": "geometricPrecision" }, svg);
+        wvSvgEl(doc, "circle", { cx: "12", cy: "12", r: "3", fill: "var(--color-accent, #5e6ad2)", "shape-rendering": "geometricPrecision" }, svg);
         return svg;
     }
 
@@ -11808,7 +11638,7 @@ class _FilterMixin {
      *  rather than scaled. */
     _wvAppendMiniLock(doc, svg) {
         const bar = (x, y, w, h) => {
-            const r = wvSvgEl(doc, "rect", { x, y, width: w, height: h, fill: "currentColor", "shape-rendering": "crispEdges" }, svg);
+            wvSvgEl(doc, "rect", { x, y, width: w, height: h, fill: "currentColor", "shape-rendering": "crispEdges" }, svg);
         };
         // 5x7 overall (badge sizes tried: 6x9 too big, 5x6 too small
         // to read as a padlock -- MJT). The first version was 6x9, which forced a
@@ -11841,12 +11671,12 @@ class _FilterMixin {
     _wvLockKnockoutMask(doc, svg, id) {
         const defs = wvSvgEl(doc, "defs");
         const mask = wvSvgEl(doc, "mask", { id });
-        const keep = wvSvgEl(doc, "rect", { x: "0", y: "0", width: "16", height: "16", fill: "white" }, mask);
+        wvSvgEl(doc, "rect", { x: "0", y: "0", width: "16", height: "16", fill: "white" }, mask);
         // The badge's own footprint plus a 1px margin -- NOT a slab
         // across the corner. The old cut (7x10) removed a fifth of the
         // icon, so the stacked-notes glyph no longer matched its
         // lock-free sibling.
-        const cut = wvSvgEl(doc, "rect", { x: "9", y: "0", width: "7", height: "9", fill: "black", "shape-rendering": "crispEdges" }, mask);
+        wvSvgEl(doc, "rect", { x: "9", y: "0", width: "7", height: "9", fill: "black", "shape-rendering": "crispEdges" }, mask);
         defs.appendChild(mask);
         svg.appendChild(defs);
     }
@@ -11864,7 +11694,7 @@ class _FilterMixin {
         svg.style.color = "var(--tag-purple)";
         svg.style.stroke = "none";
         this._wvLockKnockoutMask(doc, svg, "wv-hasemb-lock-knockout");
-        const notes = wvSvgEl(doc, "path", { "fill-rule": "evenodd", "clip-rule": "evenodd", d: "M3 3V0H16V13H13V15.5V16H12.5H6.5H6.29289L6.14645 15.8536L0.146447 9.85355L0 9.70711V9.5V3.5V3H0.5H3ZM4 3H12.5H13V3.5V12H15V1H4V3ZM1 9V4H12V15H7V9.5V9H6.5H1ZM1.70711 10L6 14.2929V10H1.70711Z", fill: "currentColor", mask: "url(#wv-hasemb-lock-knockout)" }, svg);
+        wvSvgEl(doc, "path", { "fill-rule": "evenodd", "clip-rule": "evenodd", d: "M3 3V0H16V13H13V15.5V16H12.5H6.5H6.29289L6.14645 15.8536L0.146447 9.85355L0 9.70711V9.5V3.5V3H0.5H3ZM4 3H12.5H13V3.5V12H15V1H4V3ZM1 9V4H12V15H7V9.5V9H6.5H1ZM1.70711 10L6 14.2929V10H1.70711Z", fill: "currentColor", mask: "url(#wv-hasemb-lock-knockout)" }, svg);
         this._wvAppendMiniLock(doc, svg);
         return svg;
     }
@@ -11968,7 +11798,7 @@ class _FilterMixin {
         this._wvLockKnockoutMask(doc, svg, "wv-annsrc-lock-knockout");
         // Base: annotate-note.svg path verbatim (fold bottom-left, so
         // the badge corner is clean).
-        const note = wvSvgEl(doc, "path", { d: "M7.5 14.5H14.5V1.5H1.5V8.5M7.5 14.5L1.5 8.5M7.5 14.5V8.5H1.5", stroke: "currentColor", "stroke-width": "1", fill: "none", mask: "url(#wv-annsrc-lock-knockout)" }, svg);
+        wvSvgEl(doc, "path", { d: "M7.5 14.5H14.5V1.5H1.5V8.5M7.5 14.5L1.5 8.5M7.5 14.5V8.5H1.5", stroke: "currentColor", "stroke-width": "1", fill: "none", mask: "url(#wv-annsrc-lock-knockout)" }, svg);
         // Badge: the crisp mini-lock, TOP-RIGHT (MJT 2026-08-18; the
         // note's fold is bottom-left, so both right corners are clean
         // — top-right keeps the fold visible).
@@ -12053,9 +11883,16 @@ class _FilterMixin {
             try { tipW.hidePopup(); } catch (e) {}
             push({ k: "wvhide" });
         };
+        // The titled element INSIDE the panel: `closest` alone went on up to the main window's
+        // own `title`, shown as a tooltip over every untitled spot (G-20261220-14).
+        // Guard: test/filter-tooltip-holder.spec.js.
+        const holderOf = (el: Element | null): Element | null => {
+            const h = el && el.closest ? el.closest("[title]") : null;
+            return h && h !== panel && panel.contains(h) ? h : null;
+        };
         const overP = (ev) => {
             try {
-                const h = ev.target && ev.target.closest && ev.target.closest("[title]");
+                const h = holderOf(ev.target);
                 if (!h || h === curHolder) return;
                 cancel();
                 try { tipW.hidePopup(); } catch (e) {}
@@ -12075,7 +11912,7 @@ class _FilterMixin {
         };
         const outP = (ev) => {
             try {
-                const h = ev.target && ev.target.closest && ev.target.closest("[title]");
+                const h = holderOf(ev.target);
                 if (!h || h !== curHolder) return;
                 const to = ev.relatedTarget;
                 if (to && h.contains(to)) return;
@@ -12128,7 +11965,7 @@ class _FilterMixin {
         // bubble produces a crisp letter. Center (8, 6), radius 2.5,
         // endpoints at (9.5, 4) and (9.5, 8) — the long arc going
         // counter-clockwise leaves the opening on the right.
-        const c = wvSvgEl(doc, "path", { d: "M9.5 4A2.5 2.5 0 1 0 9.5 8", stroke: "currentColor", "stroke-width": "1", "stroke-linecap": "round", fill: "none" }, svg);
+        wvSvgEl(doc, "path", { d: "M9.5 4A2.5 2.5 0 1 0 9.5 8", stroke: "currentColor", "stroke-width": "1", "stroke-linecap": "round", fill: "none" }, svg);
         return svg;
     }
 
@@ -12211,9 +12048,11 @@ class _FilterMixin {
             dbg("[Weavero][filter] creators query err: " + e);
         }
         try {
+            // `createdByUserID` is in `groupItems`, not `items`; a personal library's annotations have no row there.
             const annSql = "SELECT DISTINCT IFNULL(ia.authorName, '') AS authorName, "
-                + "IFNULL(i.createdByUserID, -1) AS createdByUserID "
+                + "IFNULL(gi.createdByUserID, -1) AS createdByUserID "
                 + "FROM items i "
+                + "LEFT JOIN groupItems gi ON gi.itemID = i.itemID "
                 + "LEFT JOIN itemAnnotations ia ON ia.itemID = i.itemID "
                 + "WHERE i.itemTypeID = ("
                 + "  SELECT itemTypeID FROM itemTypes WHERE typeName = 'annotation'"
@@ -12363,32 +12202,7 @@ class _FilterMixin {
         // `-moz-context-properties` rule to currentColor, which is
         // overridden below to `--accent-yellow` for parity with
         // Zotero's note-section colour.
-        inIcon.src = "data:image/svg+xml;utf8,"
-            + "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'"
-            // stroke-width=1 matches Zotero's 1-pixel outline
-            // weight (their stock icons are filled paths simulating
-            // a 1-px border — see note.svg's outer/inner rect
-            // pattern). Paths are anchored on .5-pixel offsets so a
-            // 1-px stroke centered there paints exactly one pixel
-            // row/column for every horizontal and vertical segment.
-            + " fill='none' stroke='context-stroke' stroke-width='1'"
-            + " shape-rendering='geometricPrecision'>"
-            // L-branch: vertical at column 1 from row 0 to row 7,
-            // then horizontal across row 7 to the note's left edge.
-            + "<path d='M1.5 0.5 V7.5 H4.5'/>"
-            // Note outline: cols 4..14, rows 1..14, with a 4-px
-            // folded-corner diagonal at bottom-right.
-            + "<path d='M4.5 1.5 H14.5 V10.5 L10.5 14.5 H4.5 Z'/>"
-            // Inner horizontal line just below the top edge —
-            // mirrors the "title bar" hairline in Zotero's stock
-            // note.svg (the small `M3 1 H14 V2 H3 V1` subpath).
-            // Sits in the inner area (1-px inset from the outline)
-            // at row y=3, with a 1-px gap to the top outline at
-            // row y=1.
-            + "<path d='M5.5 3.5 H13.5'/>"
-            // Folded bottom-right corner (inner L of the cut).
-            + "<path d='M14.5 10.5 H10.5 V14.5'/>"
-            + "</svg>";
+        inIcon.src = WV_ITEM_NOTE_ICON;
         inIcon.alt = wvStr("weavero-filter-dim-item-note");
         // Same `--accent-yellow` Zotero uses for the notes section.
         inIcon.style.color = "var(--accent-yellow)";
@@ -12464,168 +12278,14 @@ class _FilterMixin {
         }
     }
 
-    /** Run every saved search referenced in `_filterState.savedSearches`,
-     *  union the matching item IDs into a Set on `_savedSearchResults`.
-     *  Called from the saved-search button click and from the filter
-     *  apply path (`_applyItemsListFilter`) so the per-row check can
-     *  read it synchronously. */
+    /** Run the saved searches the target window's filter picks or excludes,
+     *  now; that window applies the filter itself afterwards. Later data
+     *  changes run them again from the apply (`_wvSavedSearchSet`). */
     async _refreshSavedSearchResults() {
-        const runOne = async (sid) => {
-            try {
-                const search = Zotero.Searches.get(sid);
-                if (!search) return [];
-                return (await search.search()) || [];
-            } catch (e) {
-                dbg("[Weavero][filter] saved-search "
-                    + sid + " run err: " + e);
-                return [];
-            }
-        };
-        try {
-            const incIds = (this._filterState && this._filterState.savedSearches)
-                || [];
-            const excIds = (this._filterState && this._filterState.savedSearchesExclude)
-                || [];
-            if (!incIds.length) {
-                this._savedSearchResults = null;
-            } else {
-                // Several picked searches: items matching ALL of them (the
-                // intersection -- MJT 2026-09-28). Excludes stay a union.
-                let all: Set<any> | null = null;
-                for (const sid of incIds) {
-                    const matched = new Set(await runOne(sid));
-                    all = all == null ? matched : new Set([...all].filter((x) => matched.has(x)));
-                }
-                this._savedSearchResults = all || new Set();
-            }
-            if (!excIds.length) {
-                this._savedSearchExcludeResults = null;
-            } else {
-                const all = new Set();
-                for (const sid of excIds) {
-                    const matched = await runOne(sid);
-                    for (const itemID of matched) all.add(itemID);
-                }
-                this._savedSearchExcludeResults = all;
-            }
-        } catch (e) {
-            dbg("[Weavero][filter] _refreshSavedSearchResults err: " + e);
-            this._savedSearchResults = null;
-            this._savedSearchExcludeResults = null;
-        }
-    }
-
-    /** V9-COMPAT: re-apply the Weavero filter after Zotero rebuilds
-     *  the item rows. Zotero registers an observer on
-     *  `hideContextAnnotationRows` (itemTree.js) that runs
-     *  `await this.refresh(); this.tree.invalidate()` whenever that
-     *  pref changes — and a bare `refresh()` rebuilds `_rows` with
-     *  every container COLLAPSED, wiping the filter's auto-expanded
-     *  view. On v10 our `rowProvider._refresh` wrap re-applies after
-     *  such refreshes; v9 has no rowProvider, so without this the
-     *  "Show Non-Matching Annotations" toggle expands the rows for a
-     *  frame and then Zotero's observer collapses them again with
-     *  nothing to restore the expansion. Wrap the itemsView's own
-     *  `refresh` so OUR cascade apply always runs once Zotero's
-     *  refresh resolves. Idempotent; only the active-filter case
-     *  re-applies, so it's a no-op when no Weavero filter is set
-     *  (and harmless for unrelated refreshes like collection
-     *  changes — same behaviour the v10 wrap already has). */
-    _patchV9RefreshReapply(itemsView) {
-        if (!itemsView || itemsView.rowProvider) return; // v9 only
-        if (typeof itemsView.refresh !== "function") return;
-        // Peel a prior wrap before re-installing. `itemsView` persists
-        // across plugin reloads/upgrades, so a stale `_wvV9RefreshWrapped`
-        // flag would keep an OLD wrapper live and new builds wouldn't
-        // take effect without a Zotero restart. Restore the saved true
-        // original, then wrap fresh.
-        if (itemsView._wvV9RefreshWrapped && itemsView._wvOrigRefreshV9) {
-            try { itemsView.refresh = itemsView._wvOrigRefreshV9; }
-            catch (e) {}
-            delete itemsView._wvOrigRefreshV9;
-            delete itemsView._wvV9RefreshWrapped;
-        }
-        const orig = itemsView.refresh.bind(itemsView);
-        itemsView._wvOrigRefreshV9 = orig;
-        const self = this;
-        // THIS items view's window (Zotero 9 has no row provider: the view is
-        // its own), resolved per call: its skip, its flags, its filter
-        // (align review 2026-11-11, item 3).
-        const ownWin = () => self._wvWinOfRowProvider(itemsView);
-        itemsView.refresh = async function (...args) {
-            // SKIP the redundant observer refresh during a display
-            // toggle. The `hideContextAnnotationRows` pref observer
-            // fires a full `refresh()` (250-550ms row rebuild) on
-            // every change — but with no quick search the rows are
-            // already all in `_rows`, so the rebuild is pure waste
-            // that just collapses then re-expands the tree. When the
-            // toggle armed the skip window, bypass the rebuild and
-            // re-key the existing rows instead (instant, no collapse).
-            // One-shot: cleared on first use so a real refresh right
-            // after (e.g. a collection change) still runs.
-            const w = ownWin();
-            const skipped = self._wvWithFilterWin(w, () => {
-                if (!(self._wvSkipObserverRefreshUntil
-                    && Date.now() < self._wvSkipObserverRefreshUntil)) return false;
-                self._wvSkipObserverRefreshUntil = 0;
-                try {
-                    if (self._isFilterActive(self._filterState)) {
-                        self._suppressTreeObserverUntil = 0;
-                        self._filterApplying = false;
-                        self._applyItemsListFilter({ cascade: true });
-                    }
-                } catch (e) {
-                    Zotero.debug(
-                        "[Weavero] v9 skip-refresh reapply err: " + e);
-                }
-                return true;
-            });
-            if (skipped) return undefined;
-            const result = await orig(...args);
-            try {
-                self._wvWithFilterWin(ownWin(), () => {
-                    if (self._isFilterActive(self._filterState)) {
-                        self._suppressTreeObserverUntil = 0;
-                        self._filterApplying = false;
-                        self._applyItemsListFilter({ cascade: true });
-                    }
-                });
-            } catch (e) {
-                Zotero.debug(
-                    "[Weavero] v9 refresh-reapply err: " + e);
-            }
-            return result;
-        };
-        itemsView._wvV9RefreshWrapped = true;
-    }
-
-    /** Arm the v9 "skip the next observer refresh" window. MUST be
-     *  called BEFORE `Zotero.Prefs.set("hideContextAnnotationRows", …)`:
-     *  that pref's observer fires SYNCHRONOUSLY inside `set()` and
-     *  calls `itemsView.refresh()`, so the window has to already be
-     *  open for the v9 refresh-wrap to bypass the (redundant,
-     *  250-550ms) rebuild and re-key the existing rows instead.
-     *  v9 + no quick search only — with a search the rows really were
-     *  pruned and a real refresh IS needed; v10 has its own
-     *  rowProvider._refresh wrap and doesn't use this. */
-    _armObserverRefreshSkip() {
-        // EVERY main window: the pref is one for all of them, and each
-        // window's items view runs Zotero's refresh on it. Armed per window,
-        // with that window's search and filter (2026-11-11; it armed the
-        // focused window only, from one plugin-wide slot).
-        for (const win of wvMainWins()) {
-            try {
-                const iv: any = win && !win.closed && win.ZoteroPane
-                    && win.ZoteroPane.itemsView;
-                if (!iv || iv.rowProvider) continue; // v9 only
-                const rp: any = iv.rowProvider || iv;
-                if (rp && (rp.searchMode || rp._searchMode)) continue;
-                this._wvWithFilterWin(win, () => {
-                    if (!this._isFilterActive(this._filterState)) return;
-                    this._wvSkipObserverRefreshUntil = Date.now() + 800;
-                });
-            } catch (e) {}
-        }
+        const win = this._wvFilterTargetWin();
+        const st = this._filterState || {};
+        const ids: number[] = [...(st.savedSearches || []), ...(st.savedSearchesExclude || [])];
+        await Promise.all(ids.map((sid) => this._wvCollSetFetchSearch("S" + sid, win)));
     }
 
     /** Re-render the items tree after a "Show Non-Matching
@@ -12647,9 +12307,8 @@ class _FilterMixin {
      *  them; the tree is hidden across the refresh to avoid showing
      *  the brief unfiltered intermediate state.
      *
-     *  V9-COMPAT: `itemsView.rowProvider || itemsView` — v9 has no
-     *  rowProvider; search state and `refresh()` live on the
-     *  itemsView.
+     *  The refresh is the row provider's where it has one (a collection
+     *  view's, Zotero 10.0.0 and 11), else the items view's own.
      *
      *  EVERY main window, each bound to itself (MJT 2026-11-11): the
      *  toggles are prefs, one for every window, and this refreshed the
@@ -12670,9 +12329,9 @@ class _FilterMixin {
     async _wvRefreshForDisplayToggleIn(win: any) {
         const iv: any = win && win.ZoteroPane && win.ZoteroPane.itemsView;
         if (!iv) return;
-        const rp: any = iv.rowProvider || iv;
+        const rp: any = iv.rowProvider;
         const ws = this._wvApplyWinStOf(win);
-        const searchMode = !!(rp && (rp.searchMode || rp._searchMode));
+        const searchMode = !!(rp && rp.searchMode);
         if (!searchMode) {
             // Fast path — re-key the existing rows; no rebuild.
             ws.suppressUntil = 0;
@@ -12684,8 +12343,8 @@ class _FilterMixin {
         // Slow path — search pruned the children from `_rows`, so a
         // full refresh is required to reload them.
         ws.suppressUntil = Date.now() + 1500;
-        // V9-COMPAT element id (see note above) — `iv.id` resolves on
-        // both versions; `item-tree-main` is the v10 fallback.
+        // The tree element: `iv.id` (ItemTree's getter), `item-tree-main`
+        // as the fallback.
         const treeEl = win.document.getElementById(iv.id)
             || win.document.getElementById("item-tree-main");
         let prevVis = "";
@@ -13798,11 +13457,9 @@ class _FilterMixin {
             // shared a signature, letting the no-op-skip wrongly skip a
             // needed reapply (audited 15 Aug 2026). Plural first (also
             // fixes multi-collection selections, which now get distinct
-            // signatures per combination); singular = v9 path.
+            // signatures per combination).
             const ctrs: any[] = (itemsView && Array.isArray(itemsView.collectionTreeRows))
-                ? itemsView.collectionTreeRows
-                : ((itemsView && itemsView.collectionTreeRow)
-                    ? [itemsView.collectionTreeRow] : []);
+                ? itemsView.collectionTreeRows : [];
             const view = ctrs.length
                 ? ctrs.map((c: any) => (c && c.id != null) ? c.id : (c && c.type))
                     .join(",")
@@ -13918,6 +13575,9 @@ class _FilterMixin {
                         // 2026-11-11): nulling `_wvLastApplySig` reached
                         // the focused window's alone.
                         if (lp) {
+                            // The sources' and saved searches' results are of
+                            // before this change (a repaint changes nothing).
+                            if (_ev !== "redraw") lp._wvFilterDataGen = (lp._wvFilterDataGen || 0) + 1;
                             lp._wvVerdictCache = null;
                             if (typeof lp._wvApplyMemoInvalidate === "function") lp._wvApplyMemoInvalidate();
                             else lp._wvLastApplySig = null;
@@ -14181,9 +13841,10 @@ class _FilterMixin {
     /** Is the tiered item-pane count enabled? Default ON; the pref only
      *  exists so a user who prefers Zotero's single number can have it. */
     _wvCountBreakdownEnabled(): boolean {
-        // A child of Sort and Filters (prefs.html gates it there); it ran with
-        // the master off (survey 2026-10-06).
-        try { return this._getEnableFilters() && Zotero.Prefs.get("weavero.itemCountBreakdown") !== false; }
+        // Its own switch alone since the G5 Settings (the Sort and Filters section
+        // switch is no longer read; the migration writes this one off where that
+        // section was off). Guard: item-count-card.spec.js.
+        try { return Zotero.Prefs.get("weavero.itemCountBreakdown") !== false; }
         catch (e) { return true; }
     }
 
@@ -14728,7 +14389,7 @@ class _FilterMixin {
         // IDs are library-scoped — a filter set in library A makes
         // every row fail the global check in library B (none of the
         // items in B belong to A's collections). Detect the switch
-        // and reset both filters + the saved-search results cache.
+        // and reset both filters, picks and exclusions.
         // Per WINDOW: a plugin-global "last library" wiped a window's
         // collection filter whenever applies alternated between two
         // windows on different libraries (#10).
@@ -14737,15 +14398,12 @@ class _FilterMixin {
             if (win._wvLastLibraryID !== undefined
                 && win._wvLastLibraryID !== curLib
                 && this._filterState) {
-                if (this._filterState.collections
-                    && this._filterState.collections.length) {
-                    this._filterState.collections = [];
+                // The excluded ones too: their chips named the library left.
+                // Guard: test/filter-saved-search.spec.js.
+                for (const k of ["collections", "savedSearches", "collectionsExclude", "savedSearchesExclude"] as const) {
+                    const l = this._filterState[k];
+                    if (l && l.length) this._filterState[k] = [];
                 }
-                if (this._filterState.savedSearches
-                    && this._filterState.savedSearches.length) {
-                    this._filterState.savedSearches = [];
-                }
-                this._savedSearchResults = null;
                 try { this._renderFilterBar(); } catch (e) {}
             }
             win._wvLastLibraryID = curLib;
@@ -14753,22 +14411,10 @@ class _FilterMixin {
             dbg("[Weavero][filter] library-change check err: " + e);
         }
 
-        // V9-COMPAT: Zotero 10 beta added a `rowProvider`
-        // abstraction; Zotero 9 keeps the row methods directly on
-        // `itemsView`. Resolve once so the patch code below is
-        // version-agnostic. `rp` means "row source".
-        //
-        // Other v9 differences (each tagged at its callsite):
-        // - `_rows.length` instead of `getRowCount()`.
-        // - `_searchItemIDs` / `_searchParentIDs` (underscored,
-        //   private) instead of public `searchItemIDs` /
-        //   `searchParentIDs`.
-        // - `toggleOpenState` is async (no `_toggleOpenState`).
-        // - No `expandRows` / `collapseRows` / `_refreshContainer`
-        //   / `_openContainer` — single-row async operations only.
-        const rp: any = itemsView.rowProvider || itemsView;
+        // The row source: every items view of Zotero 10.0.0 and 11 has one
+        // (ItemTree's constructor makes it).
+        const rp: any = itemsView.rowProvider;
         if (!rp) return null;
-        const isV9 = !itemsView.rowProvider;
 
         // ---- Filter-apply phase timing (always on, ~µs overhead) ----
         // Per-phase ms recorded at each boundary and pushed to the
@@ -14798,8 +14444,15 @@ class _FilterMixin {
         // item cannot match (`_wvFeedState`). Every phase reads `ctx.state`.
         const state = this._wvFeedState(this._filterState);
         const active = this._isFilterActive(state);
+        // A narrowed quick-search scope starts and stops counting with the search
+        // text (`_wvGroupActiveEff`): the chip bar and the funnel's dot follow.
+        try {
+            const bar = this._filterBar;
+            if (bar && state && state.groups && state.groups.some(g => this._wvQsScopeNarrowed(g))
+                && (bar.style.display !== "none") !== this._wvUserFilterActiveEff(state)) this._renderFilterBar();
+        } catch (e) {}
         const ctx: WvFilterApplyCtx = {
-            win, itemsView, rp, isV9, cascade, state, active,
+            win, itemsView, rp, cascade, state, active,
             perf: _perf, perfNow: _perfNow, perfT0: _perfT0, mark: _mark,
             sig: null, wasPatchedAtEntry: false,
             origGetRow: null, origGetRowCount: null,
@@ -14853,7 +14506,7 @@ class _FilterMixin {
         let cleared = false;
         if (rp._wvOrigGetRow) {
             // The translation off whole (layers, natives, count getter,
-            // v9 props, view) -- the manual-expand tracker is its own
+            // view) -- the manual-expand tracker is its own
             // layer and stays: it used to go with the filter's wrapper
             // while its stamp stayed, so the observer's re-install
             // returned early and tracking was dead from the first
@@ -14956,16 +14609,14 @@ class _FilterMixin {
     /** Phase 3: the row-provider translation (once per instance), the native
      *  accessors, and the sig-keyed verdict caches both passes share. */
     _wvFilterApplyPrepare(ctx: WvFilterApplyCtx) {
-        const { itemsView, rp, isV9, state, mark: _mark } = ctx;
+        const { itemsView, rp, state, mark: _mark } = ctx;
         const _sig = ctx.sig;
         // The row-provider translation: installed ONCE per instance
         // (_wvFilterPatchInstall: lib/wrap.ts layers reading the per-apply
         // view `rp._wvFilterView`, published at the end of this apply).
         // Installed before the cascade: with no view yet, or a stale one,
-        // the layers pass through to the natives, and v9's null-safe
-        // probes must be live while the cascade opens containers (a
-        // transient bad index used to crash the window there).
-        this._wvFilterPatchInstall(rp, itemsView, isV9);
+        // the layers pass through to the natives.
+        this._wvFilterPatchInstall(rp, itemsView);
 
         const origGetRow = rp._wvOrigGetRow;
         const origGetRowCount = rp._wvOrigGetRowCount;
@@ -15143,12 +14794,9 @@ class _FilterMixin {
         // activation or color-set change). The MutationObserver and
         // toggle-triggered reapplies skip the cascade — otherwise it
         // would re-open every parent the user just collapsed.
-        // V9-COMPAT: Zotero 10's row objects (`ZoteroItemTreeRow`)
-        // expose `isContainer()` / `isContainerOpen()` as methods.
-        // Zotero 9's row objects are plain `ItemTreeRow` instances
-        // (`{ref, level, isOpen}`) with no such methods — those checks
-        // live on the itemsView itself, indexed by row position. Use a
-        // helper so both shapes work.
+        // Every row class of Zotero 10.0.0 and 11 inherits `isContainer()` /
+        // `isContainerOpen()` from ItemTreeRow; the row provider's probes
+        // stay as the fallback.
         const rowIsContainer = (idx, row) => {
             if (row && typeof row.isContainer === "function") {
                 return !!row.isContainer();
@@ -15161,10 +14809,6 @@ class _FilterMixin {
         const rowIsContainerOpen = (idx, row) => {
             if (row && typeof row.isContainerOpen === "function") {
                 return !!row.isContainerOpen();
-            }
-            // V9-COMPAT: ItemTreeRow exposes `isOpen` directly.
-            if (row && typeof row.isOpen === "boolean") {
-                return row.isOpen;
             }
             if (typeof rp._wvOrigIsContainerOpen === "function") {
                 return !!rp._wvOrigIsContainerOpen(idx);
@@ -15187,11 +14831,10 @@ class _FilterMixin {
         // chevrons, clear-restore) is untouched. Child rows are created
         // with upstream's own recipe (_toggleOpenState's open branch:
         // getChildItems opts + createRow + conditional child sort).
-        // Scope gates per the recorded strategy: pref, v10 rowProvider,
-        // no live quick search; everything else falls back to the cascade.
+        // Scope gates per the recorded strategy: pref, no live quick search;
+        // everything else falls back to the cascade.
         const _buildEligible = cascade
             && !this._wvFilterParentLevelOnly(state)
-            && !!itemsView.rowProvider
             && !this._currentQuickSearchValue
             && (() => {
                 try { return Zotero.Prefs.get("weavero.filterBuildMode") === true; }
@@ -15307,26 +14950,6 @@ class _FilterMixin {
                         catch (e) {
                             dbg("[Weavero][filter] expandRows err: " + e);
                         }
-                    } else if (typeof rp._wvOrigToggleOpenState === "function") {
-                        // V9-COMPAT: Zotero 9 has no batched
-                        // `expandRows` — fall back to single
-                        // `toggleOpenState` calls. CRITICAL: open
-                        // HIGHEST index first. Each open inserts the
-                        // container's child rows immediately AFTER its
-                        // index, shifting every later row down — so
-                        // opening `toOpen` ascending invalidates all
-                        // the still-pending indices (they now point at
-                        // the wrong rows), leaving most matching
-                        // containers collapsed and their annotations
-                        // hidden. Iterating from the bottom up means
-                        // each open only shifts rows BELOW indices
-                        // we've already processed, so the remaining
-                        // indices stay valid.
-                        for (let k = toOpen.length - 1; k >= 0; k--) {
-                            try {
-                                rp._wvOrigToggleOpenState(toOpen[k], true);
-                            } catch (e) {}
-                        }
                     } else {
                         // Last resort — should never hit since we
                         // always capture some open method.
@@ -15350,7 +14973,7 @@ class _FilterMixin {
      *  context rules (non-matching attachments / annotations), the user's
      *  reveals and opens, fresh items, then the quick-search scope gate. */
     _wvFilterApplyKeep(ctx: WvFilterApplyCtx) {
-        const { isV9, state, mark: _mark, origGetRow, origGetRowCount, isPrimary, hasMatch } = ctx;
+        const { state, mark: _mark, origGetRow, origGetRowCount, isPrimary, hasMatch } = ctx;
         // Pass 2 — collect indices to keep: primary matches + every
         // ancestor row that contains them (so the tree shape is
         // preserved). For item-scope-alone matches the entire subtree
@@ -15623,17 +15246,9 @@ class _FilterMixin {
         if (this._userOpenedIDs && this._userOpenedIDs.size) {
             const activeGroups = (state.groups || [])
                 .filter(g => this._isGroupActive(g));
-            // V9-COMPAT: on v10, non-matching attachments / notes are
-            // hidden upstream by our `_patchHideContextAttachments`
-            // patch on FileItemTreeRow/ZoteroItemTreeRow. On v9 those
-            // row classes don't exist, so neutral attachment children
-            // pass through and become visible — defeating the user's
-            // "Show Non-Matching Attachments" toggle. Mirror the
-            // behaviour here: when the pref is off and we're on v9,
-            // require the child to actively match (`hasMatch`), not
-            // just be neutral under `_rowPassesFilters`.
-            const hideContext = isV9
-                && !Zotero.Prefs.get("weavero.showContextAttachmentRows");
+            // Non-matching attachments / notes are hidden upstream by
+            // `_patchHideContextAttachments` on FileItemTreeRow /
+            // ZoteroItemTreeRow (the "Show Non-Matching Attachments" toggle).
             for (let j = 0; j < total; j++) {
                 let row;
                 try { row = origGetRow(j); } catch (e) { continue; }
@@ -15693,24 +15308,6 @@ class _FilterMixin {
                     const ok = activeGroups.some(g =>
                         this._rowPassesFilters(cItem, g));
                     if (!ok) continue;
-                    // V9-COMPAT context-hide gate — scoped to
-                    // ATTACHMENTS / NOTES only. The "Show Non-
-                    // Matching Attachments" toggle must not affect
-                    // annotations (those are governed by Zotero's
-                    // own `hideContextAnnotationRows` pref via the
-                    // separate "Show Non-Matching Annotations"
-                    // toggle). Without this kind-gate, an annotation
-                    // that passes the per-row check but doesn't have
-                    // hasMatch=true would be dropped just because
-                    // the attachment toggle is off.
-                    if (hideContext) {
-                        const isAtt = cItem.isAttachment
-                            && cItem.isAttachment();
-                        const isNote = cItem.isNote
-                            && cItem.isNote();
-                        if ((isAtt || isNote)
-                            && !hasMatch(cItem)) continue;
-                    }
                     pushKeep(k);
                 }
             }
@@ -15963,7 +15560,7 @@ class _FilterMixin {
      *  (unless identical), record perf and the no-op watermarks, hand the
      *  primary ids to the reconcile, refresh the item-pane count. */
     _wvFilterApplyPublish(ctx: WvFilterApplyCtx) {
-        const { win, itemsView, rp, isV9, perf: _perf, perfNow: _perfNow, perfT0: _perfT0, mark: _mark,
+        const { win, itemsView, rp, perf: _perf, perfNow: _perfNow, perfT0: _perfT0, mark: _mark,
             keep, keepRowsLen, primaryIDs: _primaryIDs } = ctx;
         const _sig = ctx.sig, _keepHash = ctx.keepHash, _wasPatchedAtEntry = ctx.wasPatchedAtEntry;
         // Publish THIS apply's view. The translation layers (installed once
@@ -15971,9 +15568,6 @@ class _FilterMixin {
         // on every call; a view whose watermark disagrees with `_rows.length`
         // is stale and they pass through to the natives.
         rp._wvFilterView = { keep, keepRowsLen };
-        // V9-COMPAT: the table's captured props and the windowed list's
-        // count are rebound on every apply (robust to re-construction).
-        if (isV9) this._wvFilterPatchV9Props(itemsView, rp);
 
         _mark("gatePatch");
         // Identical keep + already-patched view => nothing visible can
@@ -16073,15 +15667,7 @@ class _FilterMixin {
             const qs = (sb && sb.value ? String(sb.value).trim() : "");
             if (qs) return;
         } catch (e) {}
-        // V9-COMPAT: Zotero 10 names the unbatched toggle
-        // `_toggleOpenState`; Zotero 9 exposes it as `toggleOpenState`
-        // (no underscore, async arrow field on itemsView). Prefer
-        // whichever exists.
-        const toggle = (rp._toggleOpenState
-                ? rp._toggleOpenState.bind(rp)
-                : (rp.toggleOpenState
-                    ? rp.toggleOpenState.bind(rp)
-                    : null));
+        const toggle = rp._toggleOpenState ? rp._toggleOpenState.bind(rp) : null;
         if (!toggle) return;
         // Fast path (2026-10-22): a clear after a chip that opened nothing
         // still walked every row through isContainer() / isContainerOpen(),
@@ -16094,10 +15680,6 @@ class _FilterMixin {
             if (r && r.isOpen === true) { anyOpen = true; break; }
         }
         if (!anyOpen) return;
-        // V9-COMPAT: row.isContainer() / isContainerOpen() are
-        // v10-only methods on row instances; v9 rows are plain
-        // {ref, level, isOpen} objects. Use rp.isContainer(i) and
-        // row.isOpen as fallbacks.
         const isContainerAt = (i, row) => {
             if (row && typeof row.isContainer === "function") {
                 return !!row.isContainer();
@@ -16111,7 +15693,6 @@ class _FilterMixin {
             if (row && typeof row.isContainerOpen === "function") {
                 return !!row.isContainerOpen();
             }
-            if (row && typeof row.isOpen === "boolean") return row.isOpen;
             if (typeof rp.isContainerOpen === "function") {
                 return !!rp.isContainerOpen(i);
             }
@@ -16135,7 +15716,6 @@ class _FilterMixin {
         // i.e. to its level-0 ancestor (11: `_moveSelection`; 10:
         // `adjustForRowRemoval(index, true)`). Guard:
         // test/filter-clear-collapse.spec.js.
-        const isV9 = !(itemsView && itemsView.rowProvider);
         // THE PROPER WAY (MJT 2026-11-22, "Can you do the proper fix?"): Zotero's
         // own PUBLIC bulk close, `collapseAllRows(acrossAllLevels)` -- exactly
         // "close every open container". Zotero keeps it fast itself: one
@@ -16155,7 +15735,7 @@ class _FilterMixin {
         const carT = Object.prototype.hasOwnProperty.call(rp, "_wvWraps") ? rp._wvWraps : null;
         const carNative: any = (carT && carT.collapseAllRows && carT.collapseAllRows.native)
             || rp._wvOrigCollapseAllRows || rp.collapseAllRows;
-        if (!isV9 && typeof carNative === "function" && /acrossAllLevels/.test(String(carNative))) {
+        if (typeof carNative === "function" && /acrossAllLevels/.test(String(carNative))) {
             const wasSelf = rp._wvFilterSelfCall;
             rp._wvFilterSelfCall = true;
             try {
@@ -16168,7 +15748,7 @@ class _FilterMixin {
             finally { rp._wvFilterSelfCall = wasSelf; }
         }
         const rows0: any[] = rp._rows;
-        if (!isV9 && rows0.length && typeof (rows0[0] && rows0[0].level) === "number") {
+        if (rows0.length && typeof (rows0[0] && rows0[0].level) === "number") {
             const collapse = (move: (fromID: any, toID: any) => void) => {
                 const next: any[] = [];
                 let top: any = null;
@@ -16199,7 +15779,6 @@ class _FilterMixin {
                     const up = new Map<any, any>();
                     collapse((a, b) => up.set(a, b));
                     if (typeof rp.refreshRowMap === "function") rp.refreshRowMap();
-                    else if (typeof rp._refreshRowMap === "function") rp._refreshRowMap();
                     if (before) {
                         const at = (id: any) => (id === undefined ? undefined : rp._rowMap[up.has(id) ? up.get(id) : id]);
                         const s = new Set<number>();
@@ -16218,9 +15797,9 @@ class _FilterMixin {
             }); } catch (e) {}
             return;
         }
-        // Zotero 9 (rows without levels): one container at a time.
-        // Iterating from the bottom keeps indices stable as containers
-        // close.
+        // Last resort (every row of Zotero 10.0.0 and 11 carries its level,
+        // ItemTreeRow's constructor): one container at a time. Iterating
+        // from the bottom keeps indices stable as containers close.
         for (let i = rp._rows.length - 1; i >= 0; i--) {
             const row = rp._rows[i];
             if (!row) continue;
@@ -16230,13 +15809,8 @@ class _FilterMixin {
                 dbg("[Weavero][filter] collapse-on-clear err: " + e);
             }
         }
-        // V9-COMPAT: Zotero 10 renamed `_refreshRowMap` → `refreshRowMap`.
         try {
-            if (typeof rp.refreshRowMap === "function") {
-                rp.refreshRowMap();
-            } else if (typeof rp._refreshRowMap === "function") {
-                rp._refreshRowMap();
-            }
+            if (typeof rp.refreshRowMap === "function") rp.refreshRowMap();
         } catch (e) {}
         try { rp.runListeners && rp.runListeners("update", true, {
             restoreSelection: true,

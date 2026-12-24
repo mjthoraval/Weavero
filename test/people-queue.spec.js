@@ -41,28 +41,28 @@ describe("Weavero — Researchers: the Suggested links queue", function () {
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         wv._wvPeopleDB = null;
         await wv._wvPeopleLoad();
-        recs.A = await wv._wvPeopleCreate("Sauret", "Alban");
+        recs.A = await wv._wvPeopleCreate("Saubrel", "Aldwin");
         recs.A.lines.push(
-            line("link.advisor", "Jacco Snoeijer", "openalex", "suggested", { years: "2008–2011", date: "2026-11-20" }),
-            line("link.advisor", "Jacco Snoeijer", "wikidata", "suggested", { date: "2026-11-21" }),
+            line("link.advisor", "Jarrit Snoevik", "openalex", "suggested", { years: "2008–2011", date: "2026-11-20" }),
+            line("link.advisor", "Jarrit Snoevik", "wikidata", "suggested", { date: "2026-11-21" }),
             // A co-advisor a source confirmed (an invented name): not asked about, drawn beside the suggested advisor.
             line("link.coadvisor", "Ines Vallat", "thesesfr", "confirmed"),
-            line("link.student", "Virgile Thiévenaz", "wikidata", "suggested"));
-        recs.B = await wv._wvPeopleCreate("Lohse", "Detlef");
-        recs.B.lines.push(line("link.advisor", "Siegfried Grossmann", "thesesfr", "confirmed"));
-        recs.C = await wv._wvPeopleCreate("Bird", "James");
-        recs.C.lines.push(line("link.advisor", "Howard Stone", "openalex", "rejected"));
-        recs.D = await wv._wvPeopleCreate("Thoraval", "Marie-Jean");
-        recs.D.lines.push(line("link.lab", "Christophe Josserand", "me", "chosen"));
-        // Dates (idea 2): Sauret's PhD 2005, his advisor's (Snoeijer) 2008 -- not before; the
-        // advisor link's years 2008-2011 do not hold 2005. Snoeijer's own record names Sauret
+            line("link.student", "Virgor Thiévrol", "wikidata", "suggested"));
+        recs.B = await wv._wvPeopleCreate("Lostrel", "Dorvin");
+        recs.B.lines.push(line("link.advisor", "Sievert Grosswind", "thesesfr", "confirmed"));
+        recs.C = await wv._wvPeopleCreate("Birrel", "Jamis");
+        recs.C.lines.push(line("link.advisor", "Hobart Stonnel", "openalex", "rejected"));
+        recs.D = await wv._wvPeopleCreate("Thoranel", "Mette-Jane");
+        recs.D.lines.push(line("link.lab", "Cristan Josserel", "me", "chosen"));
+        // Dates (idea 2): Saubrel's PhD 2005, his advisor's (Snoevik) 2008 -- not before; the
+        // advisor link's years 2008-2011 do not hold 2005. Snoevik's own record names Saubrel
         // as a student (confirmed, so not in the queue): the same pair, one issue.
         recs.A.lines.push(line("phd.year", "2005", "me", "chosen"));
-        recs.E = await wv._wvPeopleCreate("Snoeijer", "Jacco");
-        recs.E.lines.push(line("phd.year", "2008", "me", "chosen"), line("link.student", "Alban Sauret", "thesesfr", "confirmed"));
-        // A rejected link is not checked: Bird (2010) and Stone (2020) would clash.
+        recs.E = await wv._wvPeopleCreate("Snoevik", "Jarrit");
+        recs.E.lines.push(line("phd.year", "2008", "me", "chosen"), line("link.student", "Aldwin Saubrel", "thesesfr", "confirmed"));
+        // A rejected link is not checked: Birrel (2010) and Stonnel (2020) would clash.
         recs.C.lines.push(line("phd.year", "2010", "me", "chosen"));
-        recs.F = await wv._wvPeopleCreate("Stone", "Howard");
+        recs.F = await wv._wvPeopleCreate("Stonnel", "Hobart");
         recs.F.lines.push(line("phd.year", "2020", "me", "chosen"));
         await wv._wvPeopleSave(Object.values(recs));
         wv._wvPeopleTabOpen(win, {});
@@ -83,7 +83,7 @@ describe("Weavero — Researchers: the Suggested links queue", function () {
 
     it("the queue holds the suggested links only: not the confirmed, the chosen or the rejected", function () {
         const items = lib.wvPpLinkQueue(wv._wvPeopleAllSync());
-        assert.deepEqual(items.map((i) => [i.rec.last, i.fact, i.value]), [["Sauret", "link.advisor", "Jacco Snoeijer"], ["Sauret", "link.student", "Virgile Thiévenaz"]]);
+        assert.deepEqual(items.map((i) => [i.rec.last, i.fact, i.value]), [["Saubrel", "link.advisor", "Jarrit Snoevik"], ["Saubrel", "link.student", "Virgor Thiévrol"]]);
         assert.lengthOf(items[0].lines, 2, "both sources of the advisor link");
         assert.strictEqual(items[0].years, "2008–2011");
         assert.strictEqual(q("[data-wv-pp-act='queue']").getAttribute("data-count"), "2", "the count on the button");
@@ -91,7 +91,7 @@ describe("Weavero — Researchers: the Suggested links queue", function () {
 
     it("date checks: an advisor's PhD not before the student's, a link's years without the PhD; a pair once; a rejected link not checked", function () {
         const issues = lib.wvPpDateChecks(wv._wvPeopleAllSync());
-        assert.deepEqual(issues.map((i) => [i.kind, i.rec.last, i.value]).sort(), [["advisor", "Sauret", "Jacco Snoeijer"], ["years", "Sauret", "Jacco Snoeijer"]]);
+        assert.deepEqual(issues.map((i) => [i.kind, i.rec.last, i.value]).sort(), [["advisor", "Saubrel", "Jarrit Snoevik"], ["years", "Saubrel", "Jarrit Snoevik"]]);
         const adv = issues.find((i) => i.kind === "advisor");
         assert.strictEqual(adv.other.id, recs.E.id, "the advisor's record found");
         assert.deepEqual([adv.year, adv.otherYear], [2005, 2008]);
@@ -100,9 +100,9 @@ describe("Weavero — Researchers: the Suggested links queue", function () {
     it("one picture per researcher: the suggested advisor above, the researcher in the middle, the suggested student below", async function () {
         q("[data-wv-pp-act='queue']").click();
         assert.isOk(await wvT.waitFor(() => (cards().length === 2 ? true : null), 4000, 30), "two suggested cards");
-        assert.deepEqual(qa(".wv-pp-sl-group").map((g) => g.getAttribute("data-wv-pp-person")), [recs.A.id], "one picture, Sauret's");
+        assert.deepEqual(qa(".wv-pp-sl-group").map((g) => g.getAttribute("data-wv-pp-person")), [recs.A.id], "one picture, Saubrel's");
         const me = q(".wv-pp-sl-group .wv-pp-lt-card[data-wv-pp-node='self']");
-        const adv = cardOf("Jacco Snoeijer"), stu = cardOf("Virgile Thiévenaz");
+        const adv = cardOf("Jarrit Snoevik"), stu = cardOf("Virgor Thiévrol");
         assert.isOk(me && adv && stu, "the researcher's card and the two suggested ones");
         assert.strictEqual(me.getAttribute("data-wv-pp-person"), recs.A.id);
         assert.deepEqual([adv.getAttribute("data-wv-pp-fact"), adv.getAttribute("data-wv-pp-node")], ["link.advisor", "advisor"]);
@@ -114,8 +114,8 @@ describe("Weavero — Researchers: the Suggested links queue", function () {
         assert.strictEqual(stu.getAttribute("data-people"), "false");
         // The question the list asked is the card's accessible name.
         const name = adv.getAttribute("aria-label");
-        assert.include(name, "Jacco Snoeijer");
-        assert.include(name, "Alban Sauret");
+        assert.include(name, "Jarrit Snoevik");
+        assert.include(name, "Aldwin Saubrel");
         // The kind and the years on the edge, beside the card, as the tree writes them.
         const labelOf = (c) => qa(".wv-pp-sl-pic .wv-pp-lt-elabel").find((t) => t.getAttribute("data-wv-sl-for") === c.getAttribute("data-wv-sl-key"));
         assert.include(labelOf(adv).textContent, "2008–2011");
@@ -155,19 +155,19 @@ describe("Weavero — Researchers: the Suggested links queue", function () {
 
     it("a date issue opens the record; the record's Links card says it too", async function () {
         q("[data-wv-pp-queue] .wv-pp-dateissue[data-kind='advisor']").click();
-        assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + recs.A.id + "']") ? true : null), 4000, 30), "Sauret's page");
+        assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + recs.A.id + "']") ? true : null), 4000, 30), "Saubrel's page");
         assert.isOk(q("[data-wv-pp-sec='links'] .wv-pp-dateissues"), "in his Links card");
         q("[data-wv-pp-act='back']").click();
         assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-queue]") ? true : null), 4000, 30), "back to the queue");
     });
 
     it("Keep: the link is the user's, only its card goes, the count follows", async function () {
-        cardOf("Jacco Snoeijer").querySelector("[data-wv-pp-do='keep']").click();
+        cardOf("Jarrit Snoevik").querySelector("[data-wv-pp-do='keep']").click();
         assert.isOk(await wvT.waitFor(() => (cards().length === 1 ? true : null), 4000, 30), "one suggested card left");
         const st = wv._wvPeopleGetRec(recs.A.id).lines.filter((l) => l.fact === "link.advisor").map((l) => l.status);
         assert.deepEqual(st, ["chosen", "chosen"]);
         assert.strictEqual(q("[data-wv-pp-act='queue']").getAttribute("data-count"), "1");
-        assert.isOk(cardOf("Virgile Thiévenaz"), "the student's card stays");
+        assert.isOk(cardOf("Virgor Thiévrol"), "the student's card stays");
         assert.lengthOf(qa(".wv-pp-sl-group"), 1, "and the researcher's picture with it");
         // No advisor is asked about any more: the settled ones are not drawn beside a student.
         assert.lengthOf(qa(".wv-pp-sl-pic .wv-pp-lt-card[data-wv-pp-sl='kept']"), 0);
@@ -175,7 +175,7 @@ describe("Weavero — Researchers: the Suggested links queue", function () {
 
     it("the researcher's card opens the page; its Back arrow comes back to the queue", async function () {
         q(".wv-pp-sl-group .wv-pp-lt-card[data-wv-pp-node='self']").click();
-        assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + recs.A.id + "']") ? true : null), 4000, 30), "Sauret's page");
+        assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + recs.A.id + "']") ? true : null), 4000, 30), "Saubrel's page");
         q("[data-wv-pp-act='back']").click();
         assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-queue]") && cards().length === 1 ? true : null), 4000, 30), "the queue again");
     });

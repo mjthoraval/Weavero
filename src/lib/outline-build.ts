@@ -126,7 +126,9 @@
 //     YX7EPSV9, Barenblatt: "the Extracted outline is worse than the Embedded
 //     one. Is it possible to prevent this from happening?", and QCTQJ9ZR,
 //     Burke et al.): bookmarks are good when not all one label, fewer than
-//     20 % of them anchor names ("s1", "d3"), at least two with a page, in
+//     20 % of them anchor names ("s1", "d3"), not page or block marks (a
+//     scan's "Page 2", "Page 3" ... or one on every paragraph: no outline at
+//     all, rules 14-15 neither; refkeys K3 2026-12-15), at least two with a page, in
 //     page order (90 % of neighbouring pairs), the first in the document's
 //     first fifth and spanning half of its pages or more. Each sits at the
 //     publisher's destination (its heading's box when Zotero found it); a
@@ -188,11 +190,26 @@ export interface WvOlBlock {
     /** Rule 21: per space of the (whitespace-collapsed) text, the glyph gap before the character after it; null
      *  where that character starts a new text-map line (headings; wvOlSpaceGaps). */
     spaceGaps?: Array<number | null> | null;
+    /** Rule 7: each letter's median advance (headings; wvOlGlyphWidths). */
+    glyphs?: Record<string, number> | null;
 }
 
 /** Rule 14: lead-ins that are never headings -- environment and float labels,
  *  front matter (English, French, German). */
 const RUNIN_STOP = /^\s*(?:proof|preuve|d\u00e9monstration|theorem|th\u00e9or\u00e8me|lemma|lemme|proposition|corollary|corollaire|definition|d\u00e9finition|remark|remarque|example|exemple|examples|note|notes|question|notation|claim|conjecture|assumption|hypothesis|hypoth\u00e8se|problem|probl\u00e8me|exercise|exercice|solution|hint|answer|step|case|cas|recommandation|recommendation|figure|fig|table|tableau|scheme|sch\u00e9ma|chart|graph|equation|eq|abstract|r\u00e9sum\u00e9|summary|keywords?|key words|index terms|mots[- ]cl\u00e9s|title|titre|schl\u00fcsselw\u00f6rter|zusammenfassung|movie|video|supplementary|cite this|ocis|pacs|msc)\b/iu;
+
+/** Rule 4b: a maths label alone is no outline entry, even set as a heading
+ *  (MJT 2026-12-14: "Case 1.", "Proof.", "Lemma 2." are not outline entries).
+ *  Bare, only the words that never title a section (a bare "Definition" or
+ *  "Problems" does, in the keys); numbered, the theorem-like words, with an
+ *  optional name in brackets; "Case 1." and its kind only with their period
+ *  ("Case 1", "Problem 2" title real sections). Section-numbered titles
+ *  ("2.3 Examples"), plurals ("Proofs") and phrases ("Proof of Theorem 1")
+ *  never match (mathlabels, 2026-12-16). */
+const MATH_LABEL = new RegExp("^(?:(?:proof|preuve|démonstration|solution|answer|réponse|hint)\\s*[.:]?"
+    + "|(?:theorem|théorème|lemma|lemme|proposition|corollary|corollaire|definition|définition|remark|remarque|example|exemple"
+    + "|claim|conjecture|assumption|hypothesis|hypothèse|notation|step|étape)\\s+(?:\\d+(?:\\.\\d+)*[a-z]?|[IVX]+|[A-Z])\\.?(?:\\s*\\([^()]{1,60}\\))?\\s*[.:]?"
+    + "|(?:case|cas|problem|problème|exercise|exercice|question)\\s+(?:\\d+(?:\\.\\d+)*[a-z]?|[IVX]+|[A-Z])\\s*\\.)$", "iu");
 
 /** Rule 2.15: a section label at a title's start -- "1.", "2.1", "2.1.", "A.",
  *  "A.1." -- with its parts and the text after it; null without one. A letter
@@ -216,6 +233,17 @@ function runInStopEnv(rest: string): boolean {
     const m = RUNIN_STOP.exec(rest);
     return !!m && /^\s*(?:\d|\(|[.:]?\s*$)/.test(rest.slice(m[0].length));
 }
+
+/** The CRediT contributor roles (NISO Z39.104-2022), set as bold run-ins in an
+ *  "Author Contributions" statement (PLOS: "Data curation: A. B., C. D."). Never
+ *  headings when two or more lead paragraphs of one document (xloop
+ *  2026-12-13, the new set's PLOS and Europe PMC articles); a lone "Formal
+ *  analysis." stays. */
+const CREDIT_ROLE = /^\s*(?:conceptuali[sz]ation|data curation|formal analysis|funding acquisition|investigation|methodology|project administration|resources|software|supervision|validation|visuali[sz]ation|writing\s*[–—-]\s*(?:original draft(?: preparation)?|review\s*(?:&|and)\s*editing))\s*[.:]?\s*$/i;
+
+/** A publisher's badge on the first page, read as a heading ("OPEN ACCESS",
+ *  PLOS); in capitals only, so a section on open access stays. */
+const PUBLISHER_BADGE = /^\s*OPEN\s+ACCESS\s*$/;
 
 /** Rule 2.15 (e): an appendix set as a run-in is a top-level entry, even after a numbered section. */
 const APPENDIX_RUNIN = /^\s*(?:appendix|appendices|annexes?|anhang)\b/i;
@@ -287,6 +315,8 @@ const BACK_MATTER = new Set(["author contributions", "authors contributions", "f
     "informed consent statement", "abbreviations", "supplementary materials", "supplementary material",
     "declaration of competing interest", "credit authorship contribution statement", "competing interests", "author information",
     "code availability", "ethics statement", "acknowledgments", "acknowledgements", "acknowledgment", "acknowledgement"]);
+/** AIP's all-caps "AUTHOR DECLARATIONS" (normalized, wvOlNorm): its mixed-case headings are its sub-headings (outline1 P2). */
+const AUTHOR_DECL = /^author declarations?$/;
 
 /** Page furniture: the texts (lower case, digits out) repeated in the top or
  *  bottom 18 % of a page on >= 30 % of pages (at least 3), or anywhere on
@@ -390,6 +420,44 @@ export function wvOlCharBoxes(b: any, count: number): number[][] | null {
         }
     }
     return left <= 0 && out.length ? out : null;
+}
+
+/** Rule 7 (xloop 2026-12-13): the median advance of each letter of a heading
+ *  ("e" -> 4.9), from its runs' text maps (one item per non-space character,
+ *  as wvOlCharBoxes reads them); null without text maps or when they do not
+ *  cover the text. The same letters set in two headings tell their font sizes
+ *  apart where their line boxes are alike. */
+interface WvOlRunNode { text?: unknown; content?: unknown; anchor?: { textMap?: unknown } | null }
+export function wvOlGlyphWidths(b: unknown): Record<string, number> | null {
+    const runs: Array<WvOlRunNode & { text: string }> = [];
+    const walk = (x: unknown) => {
+        const n = x as WvOlRunNode | null;
+        if (!n || typeof n !== "object") return;
+        if (typeof n.text === "string") { runs.push(n as WvOlRunNode & { text: string }); return; }
+        if (Array.isArray(n.content)) for (const c of n.content) walk(c);
+    };
+    walk(b);
+    const seen: Record<string, number[]> = {};
+    for (const r of runs) {
+        const chars = Array.from(r.text.replace(/\s+/g, ""));
+        if (!chars.length) continue;
+        let tm: unknown = r.anchor && r.anchor.textMap;
+        if (typeof tm === "string") { try { tm = JSON.parse(tm); } catch (_) { return null; } }
+        if (!Array.isArray(tm)) return null;
+        let k = 0;
+        for (const ln of tm) {
+            if (!Array.isArray(ln)) return null;
+            for (const it of ln.slice(6)) {
+                const w = Array.isArray(it) ? Number(it[1]) : Number(it);
+                const ch = chars[k++];
+                if (ch && /\p{L}/u.test(ch) && w > 0) (seen[ch] = seen[ch] || []).push(w);
+            }
+        }
+        if (k !== chars.length) return null;
+    }
+    const out: Record<string, number> = {};
+    for (const ch of Object.keys(seen)) { const v = seen[ch].sort((x, y) => x - y); out[ch] = v[v.length >> 1]; }
+    return Object.keys(out).length ? out : null;
 }
 
 /** Rule 14: the run-in headings among `blocks` (paragraphs only), before
@@ -674,6 +742,11 @@ function tocNeedle(title: string): { nd: string; sig: number } {
     return { nd: sig ? ws.slice(0, k).join(" ") : "", sig };
 }
 
+/** Rule 18: the drift landing runs only when the best constant offset alone
+ *  lands this many entries and this share of the numbered ones (wvOlContents). */
+const DRIFT_MIN_HIT = 3;
+const DRIFT_MIN_SHARE = 0.4;
+
 /** Rule 18: the book's Contents page(s), read from `blocks` (with `items` on
  *  the first pages: lib/outline-sdt.ts) and checked against the pages. */
 export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null {
@@ -867,18 +940,25 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
     // Landing: the page labels, else the best constant offset.
     const byPage = new Map<number, WvOlBlock[]>();
     for (const b of list) { const p = pageOfB(b); if (p < titlePage || p > lastPage) { const a = byPage.get(p); if (a) a.push(b); else byPage.set(p, [b]); } }
+    // Each block's and title's normalised text, once per call: the offset search
+    // below asks for every entry at 121 offsets, and normalising the same page
+    // texts each time was 70 % of a 394-page book's build (outline5, 2026-12-19).
+    const normOf = new Map<WvOlBlock, string>(), fullOf = new Map<WvOlBlock, string>(), needleOf = new Map<string, { nd: string; sig: number }>();
+    const needle = (t: string) => { let n = needleOf.get(t); if (!n) { n = tocNeedle(t); needleOf.set(t, n); } return n; };
+    const normB = (b: WvOlBlock) => { let s = normOf.get(b); if (s === undefined) { s = wvOlNorm(String(b.text || "").replace(TOC_LABEL, "")); normOf.set(b, s); } return s; };
+    const fullB = (b: WvOlBlock) => { let s = fullOf.get(b); if (s === undefined) { s = " " + wvOlNorm(b.text) + " "; fullOf.set(b, s); } return s; };
     const found = (e: WvOlTocEntry, idx: number | null): WvOlBlock | null => {
         if (idx == null || idx < 0 || idx >= pageCount) return null;
-        const n = tocNeedle(e.title);
+        const n = needle(e.title);
         if (!n.nd) return null;
         const on = byPage.get(idx) || [];
         let hit: WvOlBlock | null = null;
         for (const b of on) {
-            const s = wvOlNorm(String(b.text || "").replace(TOC_LABEL, ""));
+            const s = normB(b);
             if (s === n.nd || s.startsWith(n.nd + " ")) { if (b.type === "heading") return b; if (!hit) hit = b; }
         }
         if (hit || n.sig < 3) return hit;
-        for (const b of on) if ((" " + wvOlNorm(b.text) + " ").includes(" " + n.nd + " ")) return b;
+        for (const b of on) if (fullB(b).includes(" " + n.nd + " ")) return b;
         return null;
     };
     const labelIdx = new Map<string, number>();
@@ -908,6 +988,47 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
         else if (b.line && b.line[0] === e.pageIndex && finiteRect(b.line.slice(1))) e.position = { pageIndex: e.pageIndex, rects: [b.line.slice(1, 5)] };
         else if (finiteRect(vr)) e.position = { pageIndex: e.pageIndex, rects: [[vr[0], vr[3], vr[0], vr[3]]] };
         else { e.landed = false; landed--; }
+    }
+    // A book whose offset drifts (plates or blank pages left out of the printed
+    // numbering: r4books-33, 6 in chapter 1, 9 from chapter 4) lands an entry the
+    // best offset missed on a HEADING within 10 pages of where the offset puts
+    // it, the nearest first, never on a running head or a paragraph: its whole
+    // title, or its first four words when they are that many, and the same
+    // section number when both have one (refkeys K3, 2026-12-15).
+    // Only when the best offset stands for something on its own (DRIFT_MIN_HIT
+    // entries and DRIFT_MIN_SHARE of the numbered ones): a Contents whose page
+    // numbers are all wrong has a "best" offset landing one entry by chance, and
+    // landing the rest near it passed the 60 % gate (M23V7W4X's guard, dv21a,
+    // 2026-12-16). Measured on the outline keys, the ztb and OA packs: the
+    // books that drift land 56 % or more on their best offset alone (r4books-33
+    // 28 / 50 the lowest).
+    const numbered = entries.filter((e) => !e.roman).length;
+    if (!useLabels && best.hit >= DRIFT_MIN_HIT && best.hit >= DRIFT_MIN_SHARE * numbered) {
+        for (const e of entries) {
+            if (e.landed || e.roman) continue;
+            const at = Number(e.printed) - 1 + best.off;
+            const n = needle(e.title);
+            const whole = wvOlNorm(e.title.replace(TOC_LABEL, ""));
+            const num = (/^\s*(\d+(?:\.\d+)*)/.exec(e.title) || [])[1] || "";
+            if (!n.nd || !whole) continue;
+            for (let d = 1; d <= 10 && !e.landed; d++) {
+                for (const idx of [at - d, at + d]) {
+                    if (e.landed || idx <= titlePage || idx >= pageCount) continue;
+                    for (const bl of byPage.get(idx) || []) {
+                        if (bl.type !== "heading") continue;
+                        const t = String(bl.text || "");
+                        const s = normB(bl);
+                        if (!(s === whole || (n.sig >= 4 && (s === n.nd || s.startsWith(n.nd + " "))))) continue;
+                        const bn = (/^\s*(\d+(?:\.\d+)*)/.exec(t) || [])[1] || "";
+                        if (num && bn && bn !== num) continue;
+                        const bp = wvOlPosFromPageRects(bl.pageRects, pageCount);
+                        if (!bp || bp.pageIndex !== idx) continue;
+                        e.pageIndex = idx; e.position = bp; e.landed = true; landed++;
+                        break;
+                    }
+                }
+            }
+        }
     }
     return { contentsPage: titlePage, parsed: entries.length, landed, mapping: useLabels ? "page labels" : "offset " + best.off,
         pass: entries.length >= 3 && landed >= 0.6 * entries.length, entries };
@@ -970,6 +1091,65 @@ export function wvOlCloseSpaces(title: string, gaps: Array<number | null> | null
     return out.join(" ");
 }
 
+/** Rule 21b: an OCR's letter swaps in a heading set in capitals ("DISTRICT OP
+ *  COLUMBIA", "ANALYSES FOB PUBLIC SURVEYS", "CAMAS CHEEK", "MTJD LAKE",
+ *  "JEFFEKSON" in a 1925 USGS scan) read back against the words of the
+ *  document's own paragraphs (`vocab`, lower case, 3 letters or more): a
+ *  capital word of 4 letters or more that the paragraphs never use becomes
+ *  the one word they use 3 times or more that is one letter away ("TJ", "IJ"
+ *  for U and "RN" for M count as one letter), the two letters alike in a
+ *  scan (OCR_LOOK: "CONTIGUOUS" never becomes "CONTINUOUS", nor "JOINT"
+ *  "POINT"); two such words, none. The paragraphs' words are read without
+ *  their accents (capitals drop them: "ETUDE" is "étude"). The short function
+ *  words go by a fixed list, in a title in capitals only, never one the
+ *  paragraphs use ("THF", "EOR") nor one before a number or a period
+ *  ("OP. 109"). Mixed-case words stay as they are. `seen` gets each word
+ *  read back by a look-alike (the caller's sign of a scan: wvOutlineBuild
+ *  needs two). (refkeys K3, 2026-12-15; reviewed the same day.) */
+const OCR_SHORT: Record<string, string> = { OP: "OF", FOB: "FOR", EOR: "FOR", TBE: "THE", THF: "THE", ANB: "AND" };
+const OCR_LOOK = ["brpk", "efp", "hmnr", "cgoqd", "iltj", "uv"];
+const OCR_FOLDED = new WeakMap<Map<string, number>, Map<string, number>>();
+/** wvOlOcrWords' title: four letters or more, all capitals. */
+function wvOlCapsTitle(t: string): boolean {
+    const letters = String(t || "").replace(/[^\p{L}]/gu, "");
+    return letters.length >= 4 && letters === letters.toUpperCase();
+}
+export function wvOlOcrWords(title: string, vocab: Map<string, number>, seen?: Set<string>): string {
+    const t = String(title || "");
+    if (!wvOlCapsTitle(t) || !vocab || !vocab.size) return t;
+    let folded = OCR_FOLDED.get(vocab);
+    if (!folded) {
+        folded = new Map<string, number>();
+        for (const [w, n] of vocab) { const f = w.normalize("NFD").replace(/\p{M}/gu, ""); folded.set(f, (folded.get(f) || 0) + n); }
+        OCR_FOLDED.set(vocab, folded);
+    }
+    const fv = folded;
+    const fix = (w: string, z: string, next: string): string => {
+        if (OCR_SHORT[w]) return z || /^\d/.test(next) || fv.get(w.toLowerCase()) ? w : OCR_SHORT[w];
+        if (w.length < 4 || !/^[A-Z]+$/.test(w)) return w;
+        const low = w.toLowerCase();
+        if (fv.get(low)) return w;
+        const cands = new Set<string>();
+        for (let i = 0; i < low.length; i++) {
+            for (const g of OCR_LOOK) {
+                if (!g.includes(low[i])) continue;
+                for (const c of g) if (c !== low[i]) cands.add(low.slice(0, i) + c + low.slice(i + 1));
+            }
+            const two = low.slice(i, i + 2);
+            if (two === "tj" || two === "ij") cands.add(low.slice(0, i) + "u" + low.slice(i + 2));
+            if (two === "rn") cands.add(low.slice(0, i) + "m" + low.slice(i + 2));
+        }
+        const hits = [...cands].filter((c) => (fv.get(c) || 0) >= 3);
+        if (hits.length !== 1) return w;
+        if (seen) seen.add(w);
+        return hits[0].toUpperCase();
+    };
+    // Whole tokens of capitals only, punctuation around them allowed: a token
+    // with a digit in it ("PL0WING") is no word to read back ("WING").
+    const toks = t.split(" ");
+    return toks.map((tok, k) => tok.replace(/^([("'‘“]*)([A-Z]+)([)"'’”,.;:!?]*)$/, (_m, a, w, z) => a + fix(w, z, toks[k + 1] || "") + z)).join(" ");
+}
+
 /** Rule 21: OCR's garbled formula at a title's end ("... over the Residence
  *  Time rrJ'cR 2dt and rrJ'cR2dt , 0 0•", "..., 'c") is cut off when what
  *  follows its first garbled token is not words (fewer than half plain words,
@@ -1029,10 +1209,46 @@ const NO_FILL = /^(?:cover|front ?matter|half ?title( page)?|title( page)?|copyr
 /** Rule 19: a reference list or an index: only appendices and back matter are filled in after it. */
 const REFS_RANGE = /^(?:references.*|bibliography|bibliographie|literatur|further reading|reading list|index|subject index|author index|name index)$/;
 
+/** Rules 15, 19: bookmarks that mark PAGES or TEXT BLOCKS, not sections, are
+ *  no outline (refkeys K3, 2026-12-15): a scan's one bookmark a page named
+ *  after it -- "Page 2", "Page 3", ... (NACA notes) or "jresv38n2p_251",
+ *  "jresv38n2p_252", ... (NBS journal scans) -- found as 80 % of them ending
+ *  in a number that is their page's index plus one same offset, on half of
+ *  the pages or more; or a bookmark on nearly every text block (r4old-41,
+ *  a 1920s Survey paper: 1647 on 60 pages), more than 10 a page on average
+ *  in a file of 10 pages or more. The words before the number are the same
+ *  page word or file name, or nothing: "Figure S1" ... one a page (a
+ *  supplement), "Problem 1" ... (a problem set), "Waves, 45" (a Contents'
+ *  page numbers copied into the bookmarks) are sections, and a poster's 7
+ *  bookmarks on its one page too (review of the K3 rounds, 2026-12-15).
+ *  `pageOf(it)`: a bookmark's page index, or null. */
+const PAGE_WORDS = /^(?:page|pages|p|pp|pg|pag|pagina|página|seite|folio|fol|blatt)$/;
+/** A bookmark as wvOlPageMarkBookmarks reads it: its title, and where it points (the caller's `pageOf`). */
+export interface WvOlMarkItem { title?: string | null; target?: { position?: { pageIndex?: unknown } | null } | null; ref?: unknown; }
+export function wvOlPageMarkBookmarks(flat: WvOlMarkItem[], pageCount: number, pageOf: (it: WvOlMarkItem) => number | null): boolean {
+    if (!Array.isArray(flat) || pageCount <= 0 || flat.length < 3) return false;
+    if (pageCount >= 10 && flat.length > 10 * pageCount) return true;
+    if (flat.length < 0.5 * pageCount) return false;
+    const offs = new Map<string, number>();
+    for (const it of flat) {
+        const t = String((it && it.title) || "").trim();
+        const m = /(\d{1,5})\D{0,3}$/.exec(t);
+        const p = pageOf(it);
+        if (!m || p == null) continue;
+        const stem = t.slice(0, m.index).replace(/[\s_.:,-]+$/, "").trim().toLowerCase();
+        if (stem && !PAGE_WORDS.test(stem) && !(/^\S+$/.test(stem) && /\d/.test(stem))) continue;
+        const o = stem + "|" + (Number(m[1]) - p);
+        offs.set(o, (offs.get(o) || 0) + 1);
+    }
+    let best = 0;
+    for (const n of offs.values()) best = Math.max(best, n);
+    return best >= 0.8 * flat.length;
+}
+
 /** Rule 19: the PDF's own bookmarks are GOOD -- usable (not all one label,
- *  web links aside, at least two with a page), in page order (90 % of
- *  neighbouring pairs), and covering the document: from its first fifth to
- *  half of its pages or more (MJT 2026-11-24, outline2.13). */
+ *  web links aside, at least two with a page; no page or block marks), in
+ *  page order (90 % of neighbouring pairs), and covering the document: from
+ *  its first fifth to half of its pages or more (MJT 2026-11-24, outline2.13). */
 export function wvOlGoodBookmarks(items: any[], pageCount: number, pageOfRef?: (i: number) => number | null): boolean {
     if (!Array.isArray(items) || !items.length || !items.every((it: any) => it && it.source === "native") || pageCount <= 0) return false;
     const flat: any[] = [];
@@ -1049,6 +1265,7 @@ export function wvOlGoodBookmarks(items: any[], pageCount: number, pageOfRef?: (
         if (Number.isInteger(p)) return p;
         return pageOfRef && Array.isArray(it.ref) && Number.isInteger(it.ref[0]) ? pageOfRef(it.ref[0]) : null;
     };
+    if (wvOlPageMarkBookmarks(flat, pageCount, pageOf)) return false;
     const pages = flat.map(pageOf).filter((p) => Number.isInteger(p) && p >= 0 && p < pageCount) as number[];
     if (pages.length < 2) return false;
     let ordered = 0;
@@ -1130,6 +1347,10 @@ export function wvOlBlockText(b: any): string {
 /** Lower case, accents off, letters and digits only, single spaces. */
 export function wvOlNorm(s: string): string {
     let t = String(s == null ? "" : s);
+    // Plain ASCII, the same result by construction: NFKD changes no ASCII
+    // character and leaves no mark, and its letters and digits are a-z0-9 once
+    // lower-cased, so the full path's final collapse has nothing left to do.
+    if (!/[\u0080-￿]/.test(t)) return t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     try { t = t.normalize("NFKD").replace(/\p{M}+/gu, ""); } catch (_) {}
     t = t.toLowerCase();
     try { t = t.replace(/[^\p{L}\p{N}]+/gu, " "); } catch (_) { t = t.replace(/[^a-z0-9]+/g, " "); }
@@ -1165,9 +1386,18 @@ const JOIN_END = new Set(["a", "an", "the", "la", "le", "les", "der", "die", "da
 const CONNECTOR_ONLY = /^(?:or|and|of|the|in|on|for|to|a|an|with|by|at|as|et|ou|und|oder|de|la|le|les|du|des)$/;
 const ROMAN = /^[ivxlcdm]+$/i;
 
-/** Rule 5: "part" / "Fart" before a Roman numeral reads "Part". */
+/** Rule 5: "part" / "Fart" before a Roman numeral reads "Part". And a
+ *  section number the text layer glued to its title ("1.2.2.1Tunica intima",
+ *  "2.1Fluid-structure ...", a thesis' Word export) gets its space back; an
+ *  OCR's doubled period after one ("1.2.. Vérification", an old French scan)
+ *  is one period. Only a number with a dot and a capitalised word of three
+ *  letters or more: "3D", "2.5Ga", "1.2kV" stay as they are (refkeys K3,
+ *  2026-12-15: 25 headings of X9433XXJ, 7 of r5old-158). */
 export function wvOlFixOcr(title: string): string {
-    return String(title).replace(/^(\s*)[pf]art(\s+)([ivxlcdm]+)(?=$|[^a-z])/i, (_m, a, sp, r) => a + "Part" + sp + String(r).toUpperCase());
+    return String(title)
+        .replace(/^(\s*)[pf]art(\s+)([ivxlcdm]+)(?=$|[^a-z])/i, (_m, a, sp, r) => a + "Part" + sp + String(r).toUpperCase())
+        .replace(/^(\s*\d+(?:\.\d+)+\.?)(?=\p{Lu}\p{Ll}{2,})/u, "$1 ")
+        .replace(/^(\s*\d+(?:\.\d+)*)\.\.(?=\s)/, "$1.");
 }
 
 /** The outline number a title starts with ("2.1", "IV", "A"), as its parts; [] without one. */
@@ -1226,16 +1456,32 @@ export function wvOlIsSectionWord(title: string): boolean {
  *  matcher): this module's functions and word list. An edited outline keeps it
  *  with its base (bookmarks.ts _wvOutlineEnsureCurated), so a later extraction
  *  by other code can be told apart from the one the user started from. */
+/** One part of the fingerprint: a function's or a pattern's source, a word
+ *  list's words, a table's contents, a number. */
+function fpPart(x: unknown): string {
+    if (x instanceof Set) return [...x].join(",");
+    if (x instanceof Map) return JSON.stringify([...x]);
+    if (Array.isArray(x)) return x.join(",");
+    if (typeof x === "function" || x instanceof RegExp) return x.toString();
+    if (typeof x === "string" || typeof x === "number" || typeof x === "boolean") return String(x);
+    return JSON.stringify(x) || "";
+}
+// Every function and constant wvOutlineBuild uses, directly or through another
+// helper: test/unit/outline-fp.unit.ts reads this module's source and fails
+// when one is missing (MATH_LABEL, finiteRect, ROMAN, wvOlCapsTitle and the two
+// DRIFT_MIN_* were, until 2026-12-20). Caches are no rule (OCR_FOLDED).
 let buildFp = "";
 export function wvOutlineBuildFp(): string {
     if (buildFp) return buildFp;
     const src = [wvOutlineBuild, wvOlFixOcr, wvOlNumbering, wvOlIsSectionWord, wvOlNorm, wvOlBlockText, wvOlPosFromPageRects, partChapter,
         romanValue, toRoman, caseOfText, labelTok, isSentence, isCitation, VERBS_EN, VERBS_FR, VERBS_DE, wvRefListIsTitle, wvOlLead, wvOlRunIns, wvOlRunningHeaders, wvOlCharBoxes, wvOlLostSpaces, glyphGaps, wvOlRefListStart, KERN_PAIRS,
         wvOlItems, wvOlContents, tocNeedle, tocTree, TOC_TITLES, TOC_END, TOC_LABEL,
-        wvOlGoodBookmarks, wvOlFileLabel, wvOlCleanLabel, wvOlIdLabel, NO_FILL, REFS_RANGE, CONNECTOR_ONLY, [...JOIN_START].join(","), [...JOIN_END].join(","),
-        wvOlSpaceGaps, wvOlCloseSpaces, wvOlCutGarble, [...SHORT_WORDS].join(","),
-        wvOlSectionLabel, runInStopEnv, wvOlRunInChain, APPENDIX_RUNIN]
-        .map((f) => String(f)).join("|") + "|" + [...SECTION_WORDS].join(",") + "|" + [...CONNECTORS].join(",") + "|" + NUM_WORDS.join(",") + "|" + RUNIN_STOP.source + "|" + [...BACK_MATTER].join(",");
+        wvOlGoodBookmarks, wvOlPageMarkBookmarks, PAGE_WORDS, wvOlFileLabel, wvOlCleanLabel, wvOlIdLabel, NO_FILL, REFS_RANGE, CONNECTOR_ONLY, JOIN_START, JOIN_END,
+        wvOlSpaceGaps, wvOlCloseSpaces, wvOlOcrWords, OCR_SHORT, OCR_LOOK, wvOlCutGarble, SHORT_WORDS,
+        wvOlSectionLabel, runInStopEnv, wvOlRunInChain, APPENDIX_RUNIN, CREDIT_ROLE, PUBLISHER_BADGE, wvOlGlyphWidths,
+        SECTION_WORDS, CONNECTORS, NUM_WORDS, RUNIN_STOP, BACK_MATTER, AUTHOR_DECL,
+        MATH_LABEL, finiteRect, ROMAN, wvOlCapsTitle, DRIFT_MIN_HIT, DRIFT_MIN_SHARE]
+        .map(fpPart).join("|");
     let h = 2166136261;
     for (let i = 0; i < src.length; i++) { h ^= src.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
     return (buildFp = "ob:" + h.toString(36) + ":" + src.length.toString(36));
@@ -1389,7 +1635,11 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             let text = b.text;
             const nb = byIdx.get(b.i + 1);
             if (pcb && pcb.kind === "part" && new RegExp("^\\s*\\S+\\s+\\S+\\s*[.:]?\\s*$").test(t) && nb && nb.type === "heading"
-                && !used.has(nb.i) && pageOfBlock(nb.i) === pageOfBlock(b.i) && !partChapter(nb.text)) text = b.text + " " + nb.text;
+                && !used.has(nb.i) && pageOfBlock(nb.i) === pageOfBlock(b.i) && !partChapter(nb.text)) {
+                text = b.text + " " + nb.text;
+                // The title is this entry's: a section word ("INTRODUCTION") came back a second time below.
+                used.add(nb.i);
+            }
             const e = mk(text, b.i, null, null, 0, true);
             if (at < 0) entries.push(e); else entries.splice(at, 0, e);
         }
@@ -1401,7 +1651,14 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     // alike; a single top entry that is the paper's title is its wrapper.
     const ownFlat: Array<{ it: any; depth: number }> = [];
     if (own) { const w = (l: any[], d: number) => { for (const it of l || []) { if (it && typeof it.title === "string") { ownFlat.push({ it, depth: d }); w(it.children, d + 1); } } }; w(items, 0); }
-    const ownUsable = ownFlat.length > 0 && !(ownFlat.length > 1 && ownFlat.every((x) => wvOlNorm(x.it.title) === wvOlNorm(ownFlat[0].it.title)));
+    // Page or block marks are no bookmarks to use (wvOlPageMarkBookmarks, refkeys K3).
+    const ownPageOf = (it: WvOlMarkItem): number | null => {
+        const p = it && it.target && it.target.position && it.target.position.pageIndex;
+        return typeof p === "number" && Number.isInteger(p) ? p : (it && Array.isArray(it.ref) && Number.isInteger(it.ref[0]) ? pageOfBlock(it.ref[0]) : null);
+    };
+    const ownUsable = ownFlat.length > 0 && !(ownFlat.length > 1 && ownFlat.every((x) => wvOlNorm(x.it.title) === wvOlNorm(ownFlat[0].it.title)))
+        && !wvOlPageMarkBookmarks(ownFlat.map((x) => x.it), pageCount, ownPageOf);
+    if (own && ownFlat.length && !ownUsable && wvOlPageMarkBookmarks(ownFlat.map((x) => x.it), pageCount, ownPageOf)) note("bookmarks: " + ownFlat.length + " page or block marks, not used");
     const sameTitle = (a: string, b: string) => { const x = wvOlNorm(a), y = wvOlNorm(b); return !!x && !!y && (x === y || (x.length >= 12 && y.startsWith(x)) || (y.length >= 12 && x.startsWith(y))); };
     const wrapper = own && ownUsable && items.length === 1 && Array.isArray(items[0].children) && items[0].children.length
         && ((meta && meta.title && sameTitle(items[0].title, meta.title)) || entries.some((e) => e.page === 0 && sameTitle(e.title, items[0].title)))
@@ -1425,7 +1682,11 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     for (const e of entries) {
         const b = e.ref == null ? null : byIdx.get(e.ref);
         if (!b || !/(?:^|\s)\p{L}{1,2}(?:\s|$)/u.test(e.title)) continue;
-        const gaps = b.spaceGaps && wvOlFixOcr(String(b.text || "").replace(/\s+/g, " ").trim()) === e.title ? b.spaceGaps : null;
+        // (wvOlFixOcr's one space after a glued number has no gap of its own:
+        // the others keep theirs; review of the K3 rounds.)
+        const bt = String(b.text || "").replace(/\s+/g, " ").trim();
+        const gaps = !b.spaceGaps || wvOlFixOcr(bt) !== e.title ? null
+            : (e.title.split(" ").length === bt.split(" ").length + 1 ? [null as number | null].concat(b.spaceGaps) : b.spaceGaps);
         const t = wvOlCloseSpaces(e.title, gaps, vocabOf());
         if (t !== e.title) { note("closed spaces: " + e.title + " -> " + t); e.title = t; }
     }
@@ -1484,8 +1745,11 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     const bandH = (b: WvOlBlock): number => { const pr = (b.pageRects as any[])[0]; return pr[4] - pr[2]; };
     for (const b of blocks || []) {
         if (!b || !inBand8(b)) continue;
-        const k = wvOlNorm(b.text);
-        if (k) (banded.get(k) || (banded.set(k, new Map()).get(k) as Map<number, number>)).set((b.pageRects as any[])[0][0], bandH(b));
+        // (Keyed as its heading's title reads too: "2.1Fluid-structure ..." is
+        // spaced by wvOlFixOcr; review of the K3 rounds.)
+        for (const k of new Set([wvOlNorm(b.text), wvOlNorm(wvOlFixOcr(String(b.text || "").replace(/\s+/g, " ").trim()))])) {
+            if (k) (banded.get(k) || (banded.set(k, new Map()).get(k) as Map<number, number>)).set((b.pageRects as any[])[0][0], bandH(b));
+        }
     }
     // Repeated within two pages (a running header runs on; a chapter's own
     // "BIBLIOGRAPHICAL NOTES" recurs chapters apart), and not taller than the
@@ -1535,9 +1799,11 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         const letters = e.title.replace(/[^\p{L}\p{N}]/gu, "");
         if ((e as any).joined) e.drop = true;                                 // rule 20
         else if (letters.length <= 1 || CONNECTOR_ONLY.test(wvOlNorm(e.title)) || /^\p{Ll}{2}$/u.test(letters)) e.drop = true;   // rule 4 (and a lone connector, OCR's "kk")
+        else if (MATH_LABEL.test(e.title)) e.drop = true;                     // rule 4b
         else if (bandRepeat(e)) e.drop = true;                                 // a chapter's running header
         else if (isByline(e) || isTitle.has(e)) e.drop = true;                // rules 1, 2
         else if (wrapper && e.page === 0 && sameTitle(e.title, wrapper.title)) e.drop = true;
+        else if (PUBLISHER_BADGE.test(e.title)) e.drop = true;
         else if (running.has(wvOlNorm(e.title).replace(/\d+/g, "").trim())) e.drop = true;
         else if (isSentence(e.title) && (!labeled(e.title) || /^\d+[.,]\d+\p{Ll}/u.test(e.title))) e.drop = true;   // rule 12
         else if (isCitation(e.title) && !wvOlIsSectionWord(e.title) && !partChapter(e.title)) e.drop = true;          // rule 13
@@ -1568,6 +1834,17 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         const pr = b && Array.isArray(b.pageRects) && b.pageRects[0];
         return pr && finiteRect(pr.slice(1)) ? pr[4] - pr[2] : 0;
     };
+    // A smaller font where the line boxes are alike: the letters both headings
+    // set (three or more) are narrower in the child, by their median ratio.
+    // PLOS sets "Materials and methods" and "Parasite culture" in boxes 10.2
+    // high, the second's "a" 4.9 wide against 6.1 (xloop 2026-12-13).
+    const smaller = (c: Entry, p: Entry): boolean => {
+        const bc = c.ref == null ? null : byIdx.get(c.ref), bp = p.ref == null ? null : byIdx.get(p.ref);
+        const gc = bc && bc.glyphs, gp = bp && bp.glyphs;
+        if (!gc || !gp) return false;
+        const r = Object.keys(gc).filter((k) => gp[k] > 0).map((k) => gc[k] / gp[k]).sort((x, y) => x - y);
+        return r.length >= 3 && r[r.length >> 1] < 0.9;
+    };
     const caseOf = caseOfText;
     // Unlabeled: no numbering, and no label-like start either -- a number run
     // into the first word ("4.1.Qualitative Description"), a section sign, a
@@ -1582,7 +1859,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         const hp = height(p), cp = caseOf(p.title);
         const all = hp > 0 && !!cp && kids.every((c) => {
             const hc = height(c);
-            return plain(c.title) && hc > 0 && hc >= hp * 0.95 && caseOf(c.title) === cp;
+            return plain(c.title) && hc > 0 && hc >= hp * 0.95 && caseOf(c.title) === cp && !smaller(c, p);
         });
         if (all) for (const c of kids) c.up = true;
     }
@@ -1741,11 +2018,24 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         if (e.drop) continue;
         let level = Math.max(0, e.depth - removed);
         const pc = partChapter(e.title);
-        const num = wvOlNumbering(e.title);
+        // "1.0 Introduction", "2.0 Methods": the X.0 convention numbers chapters
+        // (spaced by wvOlFixOcr from "1.0Introduction"; review of the K3 rounds).
+        // Two parts only: a French "2.11.0. -- Le canon" is a third level (r5old-158).
+        let num = wvOlNumbering(e.title);
+        if (num.length === 2 && num[1] === "0") num = num.slice(0, 1);
         if (pc) { level = pc.kind === "part" ? 0 : pc.depth + (inPart ? 1 : 0); if (pc.kind === "part") { inPart = true; chapterCase = caseOfText(e.title); } }
         // Rule 11: inside a chapter, under it -- unless in the chapters' case.
         else if (wvOlIsSectionWord(e.title) && num.length < 2) level = inPart && chapterCase && caseOfText(e.title) !== chapterCase ? 1 : 0;
         else if (num.length && (num.length > 1 || /^\d+$/.test(num[0]))) level = num.length - 1 + (inPart ? 1 : 0);
+        else {
+            // Unlabeled: one level under its kept parent at most, never a level
+            // skipped. A parent rule 6 brought to the top as a section word
+            // ("Methods" under PLOS's abstract "Conclusions") left its
+            // sub-headings two levels down (xloop 2026-12-13, PMC8719727).
+            let pe = e.parentE;
+            while (pe && pe.drop) pe = pe.parentE;
+            if (pe && typeof pe.level === "number" && level > pe.level + 1) level = pe.level + 1;
+        }
         // Rule 9: the Roman scheme decides in its documents.
         if (romanScheme && !pc) {
             const sq = seq.get(e);
@@ -1781,8 +2071,14 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     else if (!(own && ownUsable)) {
         const refsAt = entries.find((e) => !e.drop && e.ref != null && wvRefListIsTitle(e.title));
         const used = new Set<number>(entries.filter((e) => e.ref != null).map((e) => e.ref as number));
-        const found = wvOlRunIns(blocks, running, refsAt ? (refsAt.ref as number) : undefined, pages).filter((r) => {
+        const runIns = wvOlRunIns(blocks, running, refsAt ? (refsAt.ref as number) : undefined, pages);
+        // Counted on every lead, one-word roles too ("Conceptualization:"), which
+        // are never run-ins themselves.
+        const credits = (blocks || []).filter((b) => b && b.type === "paragraph" && CREDIT_ROLE.test(String(b.lead || ""))).length;
+        const found = runIns.filter((r) => {
             if (used.has(r.i)) return false;
+            // The contributor roles of a CRediT statement ("Data curation:").
+            if (credits >= 2 && CREDIT_ROLE.test(r.title)) return false;
             // The item's authors (a CRediT statement: "Simon El Ouafa:").
             const toks = wvOlNorm(r.title).split(" ").filter((t) => t.length > 1 && !CONNECTORS.has(t));
             return !(lasts.size && toks.length && toks.some((t) => lasts.has(t)) && toks.every((t) => names.has(t)));
@@ -1845,6 +2141,20 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         }
     }
     const kept = entries.filter((e) => !e.drop);
+    // AIP's declarations (outline1 P2, the narrow form; outlinefix140 B9): the
+    // mixed-case, unlabeled headings right after an all-caps "AUTHOR
+    // DECLARATIONS" ("Conflict of Interest", "Author Contributions") go one
+    // level under it -- rule 9 put every unnumbered heading at the top. The
+    // first all-caps, labeled or references heading ends them.
+    for (let k = 0; k < kept.length; k++) {
+        const d = kept[k];
+        if (!AUTHOR_DECL.test(wvOlNorm(d.title)) || d.title !== d.title.toUpperCase()) continue;
+        for (let j = k + 1; j < kept.length; j++) {
+            const s = kept[j];
+            if (s.level !== d.level || s.runIn || s.title === s.title.toUpperCase() || labeled(s.title) || wvRefListIsTitle(s.title)) break;
+            s.level = d.level + 1;
+        }
+    }
     let prev = -1;
     for (const e of kept) { e.level = Math.max(0, Math.min(e.level, prev + 1)); prev = e.level; }
 
@@ -1877,7 +2187,19 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         const lost = b && Array.isArray(b.lost) ? b.lost : null;
         if (!lost || !lost.length) return e.title;
         const t = e.title;
-        if (t.replace(/\s+/g, "").length !== b!.text.replace(/\s+/g, "").length) return e.title;
+        if (t.replace(/\s+/g, "").length !== b!.text.replace(/\s+/g, "").length) {
+            // wvOlFixOcr dropped a character ("1.2.. Vérificationdu modèle"):
+            // the spaces go into the heading's text, then the same repair
+            // (review of the K3 rounds).
+            let sp = "", k = 0;
+            for (const ch of String(b!.text)) {
+                if (/\s/.test(ch)) { sp += ch; continue; }
+                if (lost.includes(k) && sp && !/\s$/.test(sp)) sp += " ";
+                sp += ch; k++;
+            }
+            const r = wvOlFixOcr(sp.replace(/\s+/g, " ").trim());
+            return r.replace(/\s+/g, "") === t.replace(/\s+/g, "") ? r : t;
+        }
         let out = "", j = 0;
         for (const ch of t) {
             if (/\s/.test(ch)) { out += ch; continue; }
@@ -1886,10 +2208,24 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         }
         return out;
     };
+    for (const e of kept) e.title = respace(e);
+    // Rule 21b: OCR letter swaps in headings set in capitals -- last, on the
+    // titles kept (the drops read the text as printed: a running header, a
+    // byline; rule 17 counts its characters), and only in a document that
+    // shows two different swaps or more: one look-alike alone is no scan's
+    // error ("INTEGRALS OVER CONES", "DDES" in born-digital papers; review of
+    // the K3 rounds, 2026-12-15).
+    const ocrSeen = new Set<string>();
+    // The capitals test first: the word count reads every paragraph of the
+    // document, and wvOlOcrWords returns a mixed-case title unread anyway
+    // (review of the K3 rounds, 2026-12-16).
+    const ocrT = kept.map((e) => (/\p{Lu}{4}/u.test(e.title) && wvOlCapsTitle(e.title) ? wvOlOcrWords(e.title, vocabOf(), ocrSeen) : e.title));
+    if (ocrSeen.size >= 2) {
+        kept.forEach((e, k) => { if (ocrT[k] !== e.title) { note("OCR letters: " + e.title + " -> " + ocrT[k]); e.title = ocrT[k]; } });
+    }
     const root: WvOlNode[] = [];
     const parents: WvOlNode[][] = [root];
     for (const e of kept) {
-        e.title = respace(e);
         const position = posOf(e);
         const node: WvOlNode = { title: e.title, url: position ? null : e.url, position, href: null, items: [] };
         parents.length = e.level + 1;
@@ -1909,7 +2245,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     const good = own && ownUsable && wvOlGoodBookmarks(items, pageCount, pageOfBlock);
     if (good) {
         const base = wrapper ? ownFlat.filter((x) => x.it !== wrapper).map((x) => ({ it: x.it, depth: x.depth - 1 })) : ownFlat;
-        type Sk = { node: WvOlNode; depth: number; page: number; y: number; nofill: string; flat: boolean; after: WvOlNode[]; fill: Array<{ title: string; pos: { pageIndex: number; rects: number[][] }; level: number }> };
+        type Sk = { node: WvOlNode; depth: number; page: number; y: number; at: number | null; nofill: string; flat: boolean; after: WvOlNode[]; fill: Array<{ title: string; pos: { pageIndex: number; rects: number[][] }; level: number }> };
         const sk: Sk[] = [];
         const heads = (blocks || []).filter((b) => b && b.type === "heading");
         const usedHead = new Set<number>();
@@ -1921,6 +2257,36 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             const w = (t: string) => t.split(" ").filter((x) => x.length > 2).slice(0, 3).join(" ");
             return w(a).split(" ").length >= 3 && w(a) === w(b);
         };
+        // A bookmark's own heading block on its page, the only one that says it: its place in the text.
+        const headAt = (title: string, page: number): number | null => {
+            const t = wvOlNorm(title), bare = wvOlNorm(title.replace(TOC_LABEL, ""));
+            const same = heads.filter((b) => pageOfBlock(b.i) === page && !!t && (wvOlNorm(b.text) === t || wvOlNorm(String(b.text || "").replace(TOC_LABEL, "")) === bare));
+            return same.length === 1 ? same[0].i : null;
+        };
+        // Two headings of one page in two columns, the left one first in the text too: is `s` the first? Null for
+        // any other pair (one above the other, a box unknown, the text's order against the columns').
+        const sideBySide = (s: Sk, e: Entry): boolean | null => {
+            if (s.at == null || e.ref == null || s.at === e.ref) return null;
+            const box = (i: number) => { const b = byIdx.get(i); return b && b.pageRects && b.pageRects[0] ? b.pageRects[0] : null; };
+            const a = box(s.at), c = box(e.ref);
+            if (!a || !c) return null;
+            const vr = pages && pages[a[0]] && pages[a[0]].viewRect;
+            if (!vr) return null;
+            const mid = (Number(vr[0]) + Number(vr[2])) / 2;
+            // A block across both columns between them in the text (the title of a boxed abstract): not one flow.
+            for (let i = Math.min(s.at, e.ref) + 1; i < Math.max(s.at, e.ref); i++) {
+                const m = box(i);
+                if (m && m[0] === a[0] && m[1] < mid - 6 && m[3] > mid + 6) return null;
+            }
+            if (a[3] <= mid + 6 && c[1] >= mid - 6 && s.at < e.ref) return true;
+            if (c[3] <= mid + 6 && a[1] >= mid - 6 && e.ref < s.at) return false;
+            return null;
+        };
+        // Before `e` in the text: an earlier page; on the same page the higher of the two -- but in two columns the
+        // left one ("2.1 Samples" at the top of the right column went under "1 Introduction", not under the
+        // "2 Methods" low in the left one; review 2026-12-23).
+        const before = (s: Sk, e: Entry, page: number, y: number): boolean => s.page < page
+            || (s.page === page && (sideBySide(s, e) ?? s.y >= y - 2));
         for (const { it, depth } of base) {
             const ref = Array.isArray(it.ref) && Number.isInteger(it.ref[0]) ? it.ref[0] : null;
             // Its destination, else (Zotero 10.0.8) the heading block Zotero found for it.
@@ -1957,7 +2323,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             const own = wvOlNorm(wvOlFileLabel(it.title) ? wvOlCleanLabel(it.title) : it.title);
             // After back matter (Acknowledgements, References...) what is filled
             // in goes beside it, not under it (YCHBKLJ4's appendices).
-            sk.push({ node, depth, page: p ? p.pageIndex : pos0.pageIndex, y: p && p.rects[0] ? p.rects[0][3] : Infinity,
+            sk.push({ node, depth, page: p ? p.pageIndex : pos0.pageIndex, y: p && p.rects[0] ? p.rects[0][3] : Infinity, at: headAt(title, pos0.pageIndex),
                 nofill: REFS_RANGE.test(own) ? "refs" : NO_FILL.test(own) ? "front" : "", flat: REFS_RANGE.test(own) || BACK_MATTER.has(own), after: [], fill: [] });
         }
         let filled = 0;
@@ -1966,7 +2332,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             if (!p) continue;
             const y = p.rects[0] ? p.rects[0][3] : Infinity;
             let owner = -1;
-            for (let k = 0; k < sk.length; k++) if (sk[k].page < p.pageIndex || (sk[k].page === p.pageIndex && sk[k].y >= y - 2)) owner = k;
+            for (let k = 0; k < sk.length; k++) if (before(sk[k], e, p.pageIndex, y)) owner = k;
             if (owner < 0 || sk[owner].nofill === "front") continue;
             // After References or in an index: an appendix and back matter
             // only, never the list's own lines (YCHBKLJ4's annexes).

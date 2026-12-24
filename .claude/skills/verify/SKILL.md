@@ -25,7 +25,9 @@ none does.**
   The full cycle covers the light commits before it.
 - **Light**: an intermediate commit on a feature or fix branch that hits
   no full trigger. `npm run typecheck` (0 errors), `npm run test:unit`
-  (seconds, no Zotero), and the targeted spec of the touched file only
+  (seconds, no Zotero), `node scripts/check-any.mjs` and `check-lint.mjs`
+  (seconds; the build's ratchets, else a branch of light commits meets
+  them all at the bump, 2026-12-15), and the targeted spec of the touched file only
   when it is quick and goes through the runner queue at once (§5, "One
   machine, one queue"); else say it waits for the full cycle. No bump, no
   build, no install: nothing new runs anywhere.
@@ -48,6 +50,10 @@ none does.**
   line's `-dev.N`.
 - Bump in `src/manifest.json` AND `package.json` (and `package-lock.json` if
   present) — versions must match. Zotero won't reinstall an identical version.
+- Build BEFORE committing a fix and its bump: `npm run typecheck` alone
+  misses the prebuild ratchets (§2: `check:any`, `check:lint`; a new
+  `src/lib` file trips them most often), and a commit made first is left
+  with no build, or with a fix-up commit and a second `-N` after it.
 - Publish ≠ release: squash-pushing dev commits does NOT reset the cycle —
   `-dev.N` continues on the same next-version target; only an actual release
   (bare version + tag) starts a new one.
@@ -58,8 +64,9 @@ none does.**
 npm run build
 ```
 
-`prebuild` runs typecheck — 0 errors is non-negotiable — then `check:features`
-and `check:lint` (the Oxlint ratchet: a file's count for a rule, or of
+`prebuild` runs typecheck — 0 errors is non-negotiable — then `check:features`,
+`check:any` (explicit `any` may not go up) and `check:lint` (the Oxlint
+ratchet: a file's count for a rule, or of
 disable directives, may not go up; `npm run lint` shows the new finding:
 fix it). Lower the baseline with `node scripts/check-lint.mjs --update`;
 CI fails on a stale one. Only a merge that brings in another branch's
@@ -72,9 +79,19 @@ manifest changed, their rules files carry the extra checks.
 
 - First check WHICH profile is running: `PathUtils.profileDir` via
   `zotero_execute_js` — install into the DEV profile, never a real library.
-- Stage `.scaffold/build/weavero.xpi` somewhere stable, then
+- Stage `.scaffold/build/weavero.xpi` somewhere stable ONLY when the build
+  exited 0 (a failed build leaves the previous XPI there, which a copy then
+  stages under the new name), and read the staged XPI's manifest version
+  back before installing or handing it over. Then
   `zotero_plugin_install`, then FORCE-RELOAD past the bytecode cache
   (AddonManager `addon.reload()`), else the old code keeps running.
+  Read the installed version from the add-on itself (AddonManager
+  `addon.version`), never from the profile's `extensions.json`: a swapped
+  XPI can leave the old version string there (2026-12-13).
+- Before replacing a build, read what the installed one is (its version
+  and suffix): a branch or trial build there may carry work the new build
+  lacks, and installing over it removes what the user is trying (a dev
+  build held back from a trial on 2026-12-20). Ask first in that case.
 - Note: an install only persists in the profile that was running; after a
   profile switch, re-install there too.
 
@@ -83,6 +100,12 @@ manifest changed, their rules files carry the extra checks.
 - Verify the actual change via the bridge: DOM state, row counts, computed
   styles, screenshots. Keep evals short; store results on a `Zotero._wv*`
   global before heavy async work so a bridge hiccup doesn't lose them.
+- A visual check of position (marks against text lines, an icon against its
+  siblings) is judged on a crop at 100 % or more of the user's zoom, with
+  positions measured from the DOM where they exist; never on a whole page
+  shrunk to fit, where a few pixels off reads as "on the line" (2026-12-14:
+  16 marks called aligned from a half-scale page; the user's zoom showed
+  marks 12-16 low).
 - No bridge (the test runner, or the user's instance off limits): a temporary
   probe spec, never committed, screenshots the runner's window itself --
   `win.browsingContext.currentWindowGlobal.drawSnapshot(rect|null, 1,
@@ -99,13 +122,11 @@ manifest changed, their rules files carry the extra checks.
   Zotero's overlay popups: scroll first, wait, then open the popup.
 - Timing measurements: beware sampling inside a CSS transition or debounce
   window — a wrong first read cost a false "dimming is broken" alarm once.
-- **A hidden or occluded window suspends `requestAnimationFrame`**, and
-  anything driven by it silently freezes: pdf.js's `pdfViewer._location`
-  stops tracking scroll (programmatic scrollTop "works" while every position
-  read returns the same stale value), and the filter matrix captures no paint
-  timings at all. Check `window.document.hidden` BEFORE trusting any
-  scroll / position / paint measurement, and say so rather than reporting a
-  frozen reading as a result.
+- **A hidden or occluded window suspends `requestAnimationFrame`**: what it
+  drives freezes silently (pdf.js's `pdfViewer._location` stops tracking
+  scroll; the filter matrix captures no paint timing). Check
+  `window.document.hidden` BEFORE trusting a scroll, position or paint
+  reading, and say so rather than report a frozen one.
 - Hot reload leaves stale DOM handlers in open reader tabs — reopen the tab
   before judging reader behaviour.
 - Synthetic clicks/keys are `isTrusted: false`; XUL handlers may ignore them.
@@ -116,7 +137,12 @@ manifest changed, their rules files carry the extra checks.
   spec cannot prove it) and hand that over.
 - Never mutate the user's library for a test when a DOM-only probe works; if
   data must be created, create it, verify, and REMOVE it in the same session
-  (check WHERE a bookmark/item lives before restoring stores).
+  (check WHERE a bookmark/item lives before restoring stores). Created items
+  carry a marker in Extra (`Weavero test example`); before the session ends,
+  and before any install into that profile, search for the marker and remove
+  what is left; before diagnosing "copies" in a real library, read Extra and
+  the DOI (2026-12-21: two invented items left by a mockup 3 days earlier
+  made a real card ask the user to choose, and were first taken for copies).
 
 ## 5. Test suite etiquette
 
@@ -146,7 +172,7 @@ manifest changed, their rules files carry the extra checks.
   `npm run test:pick -- --list` (scripts/pick-specs.mjs) lists the specs that
   name what the diff changed, plus a base set (popups, compat, reader-leak,
   prefs-defaults, option-gates), and prints the `WV_TEST_ENTRIES` value. Run
-  them on Zotero 11 beta and on Zotero 10. It follows the
+  them on Zotero 11 and on Zotero 10. It follows the
   IMPORT GRAPH -- a `src/lib/` change picks the specs of the methods that use
   it, each pick printed with the changed file that led to it. It says "run
   the full suite", with the reason, when `src/index.ts` or the scaffold config
@@ -175,7 +201,7 @@ manifest changed, their rules files carry the extra checks.
   §3): `git diff --stat <tested> <candidate>` lists nothing but
   `src/manifest.json`, `package.json`, `package-lock.json`.
 - **Full runs record their times.** Run them with
-  `WV_TEST_TIMES=D:/tmp/<tag>-times.json` (each spec file's wall time,
+  `WV_TEST_TIMES=<folder>/<tag>-times.json` (each spec file's wall time,
   test/000-helpers.spec.js); after a green full run on each Zotero major,
   `node scripts/spec-times.mjs --json <file>` refreshes `test/spec-times.json`
   -- the table CI's shards are balanced by (`--predict 2,3` shows the parts)
@@ -216,13 +242,23 @@ manifest changed, their rules files carry the extra checks.
   gold set measuring how often a heuristic is right: reference
   identification, outline headings, Cited by matching...) runs that check
   too, and compares with its last value; a heuristic change is kept only if
-  no set gains a wrong answer. The maintainer's coverage table of features x
+  no set gains a wrong answer. Match the two runs' answers by the item's id,
+  not by its text: a text-keyed diff counts one hit whose text changed as
+  one lost and one gained (2026-12-14). The maintainer's coverage table of features x
   review dimensions (when present) says which checks exist; a feature that
   has none gets a line there, so the periodic review can add one.
 - **One machine, one queue.** Every Zotero runner (suite, bench, probe) goes
   through the suite lock, full suites alone; several runs are chained in one
   queued script, never started by several agents at once (parallel starts
   queue behind each other and can hold a release gate for hours).
+- **A second runner, when there is one.** When the maintainer's private
+  conventions name a parallel Linux runner, every full run (and the long
+  targeted batches they name) ALSO runs there, started as soon as the tree is
+  ready, never waiting for the main test machine. Read its reds first and fix
+  them, so the main machine tests a fixed tree; label the reds seen on Linux
+  only. The main machine's full run stays the last check before a release or
+  an install into the user's own Zotero. The runner's own limits (its lock,
+  priority, load guard, disk floor) are in those conventions.
 
 ## 6. Report
 

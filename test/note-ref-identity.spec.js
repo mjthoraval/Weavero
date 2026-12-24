@@ -53,7 +53,6 @@ describe("Weavero — references in an open note resolved by identity (#79, #80)
         return d && d.querySelector(".primary-editor") && (d.body.textContent || "").includes(NEEDLE + " end") ? { tid, iwin, d } : null;
     };
     const rowsOf = () => (wv._wvLkOut(N) || []);
-    const rowFor = (pred) => rowsOf().find((r) => pred(r.entry)) || null;
     const describeRow = (r) => (r ? r.entry.ref + " " + r.entry.url + " nth " + r.entry.nth + (r.entry.joined ? " joined" : "") : "null");
 
     before(async function () {

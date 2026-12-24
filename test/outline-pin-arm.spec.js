@@ -197,4 +197,14 @@ describe("Weavero — flash painter paints each line exactly once", () => {
         wv._wvDomHighlightRange(pv, fakeRange([R(0, 0, 300, 20), R(0, 25, 300, 20), R(0, 50, 200, 20)]));
         assert.equal(doc.querySelectorAll(".wv-dom-heading-flash").length, 3);
     });
+
+    // a33f5edda (MJT 2026-12-04): the same mark lasts the same time everywhere, 5 s; this one went after 2 s.
+    // The PDF's own: test/unit/jump-mark-timers.unit.ts.
+    it("the mark stays 5 s, as every other jump mark", () => {
+        const { pv, doc } = mkPv(), asked = [];
+        /** @type {any} */ (pv._iframeWindow).setTimeout = (_fn, ms) => { asked.push(ms); return 1; };
+        wv._wvDomHighlightRange(pv, fakeRange([R(0, 0, 300, 20)]));
+        assert.equal(doc.querySelectorAll(".wv-dom-heading-flash").length, 1, "drawn");
+        assert.include(asked, 5000, "its end: " + asked.join(", "));
+    });
 });

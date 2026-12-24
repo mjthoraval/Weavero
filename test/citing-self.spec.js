@@ -19,7 +19,6 @@ describe("Weavero — Citing my work: the You record and my papers", function ()
     const storePath = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people.json");
     const root = () => wv._wvPeopleRootOf(win);
     const q = (sel) => { const r = root(); return r ? r.querySelector(sel) : null; };
-    const qa = (sel) => { const r = root(); return r ? Array.from(r.querySelectorAll(sel)) : []; };
     const libCounts = async () => ({
         items: await Zotero.DB.valueQueryAsync("SELECT COUNT(*) FROM items"),
         notes: await Zotero.DB.valueQueryAsync("SELECT COUNT(*) FROM itemNotes"),
@@ -144,7 +143,7 @@ describe("Weavero — Citing my work: the You record and my papers", function ()
         assert.match(row2.querySelector(".wv-pp-tnametext").getAttribute("title") || row2.getAttribute("title") || "", /2/, "the count in the tooltip");
         await wv._wvCitingStoreWrite(A.id, { v: 1, base: t, cited: [], diffs: [], citers: {} });
         wv._wvPeopleTabRender(win);
-        await wvT.waitFor(() => { const r = q("[data-wv-pp-person='" + A.id + "']"); return r && !r.classList.contains("wv-pp-unread"); }, 10000);
+        assert.isOk(await wvT.waitFor(() => { const r = q("[data-wv-pp-person='" + A.id + "']"); return r && !r.classList.contains("wv-pp-unread"); }, 10000), "nothing new: no longer bold");
     });
 
     it("Count as My Paper: the type defaults give 44 counted of 87; a toggle writes `own`", async function () {
@@ -163,7 +162,7 @@ describe("Weavero — Citing my work: the You record and my papers", function ()
         ds.click();
         await wvT.waitFor(() => (wv._wvPeopleGetRec(A.id).own || { add: [] }).add.includes(wid), 10000);
         assert.include(wv._wvPeopleGetRec(A.id).own.add, wid, "own.add");
-        await wvT.waitFor(() => { const c = q("[data-wv-pp-counted]"); return c && c.getAttribute("data-wv-pp-counted") === "45"; }, 10000);
+        assert.isOk(await wvT.waitFor(() => { const c = q("[data-wv-pp-counted]"); return c && c.getAttribute("data-wv-pp-counted") === "45"; }, 10000), "the count shown: 45");
         // And off again: back to the default, nothing kept.
         await wv._wvCitingOwnToggle(A.id, { id: wid, oaType: "dataset" }, false);
         assert.notInclude((wv._wvPeopleGetRec(A.id).own || { add: [] }).add, wid);

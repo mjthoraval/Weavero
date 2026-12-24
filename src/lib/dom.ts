@@ -225,6 +225,23 @@ export function wvHtmlEl(doc: any, tag: string, cls?: string, text?: string, par
     return el;
 }
 
+type TitleRender = { renderItemTitle?(title: string, into?: ParentNode): string };
+
+/** A title's words appended to `el`, its markup drawn as Zotero draws it (<i>, <b>, <sub>, <sup>, small capitals: Utilities.Internal
+ *  .renderItemTitle); anything else, a plain "<" included, as written. Returns `el`. Guard: test/people-titles.spec.js. */
+export function wvTitleInto<T extends Element>(el: T, title: string): T {
+    const had = el.childNodes.length;
+    try { (Zotero.Utilities.Internal as unknown as Required<TitleRender>).renderItemTitle(title, el); }
+    catch (e) { if (el.childNodes.length === had) el.append(title); }
+    return el;
+}
+
+/** A title's words without that markup: a tooltip, a name for a screen reader, a menu's words. */
+export function wvTitlePlain(title: string): string {
+    try { return (Zotero.Utilities.Internal as unknown as Required<TitleRender>).renderItemTitle(title); }
+    catch (e) { return title; }
+}
+
 /** True when `el` takes typed text -- an editable region, an input, a
  *  textarea or a select (keys there belong to the control). Five key
  *  handlers spelled the check out, one of them with `select`, four
@@ -240,6 +257,15 @@ export function wvIsTextEntry(el: any): boolean {
     catch (e) {
         return false;
     }
+}
+
+/** Read a value for its side effect only: a layout property that forces a
+ *  reflow (`offsetWidth`), or a property that throws on a dead wrapper or a
+ *  torn-down object (liveness probe). The argument is evaluated at the call;
+ *  the function does nothing with it. (tidy140: `void expr;` trips oxlint's
+ *  no-meaningless-void-operator, and an unused local trips noUnusedLocals.) */
+export function wvTouch(_value: unknown): void {
+    // nothing: the read happened when the argument was evaluated
 }
 
 export function wvWhenWindowLoaded(w: any, fn: (w: any) => void): void {
@@ -260,4 +286,16 @@ export function wvWhenWindowLoaded(w: any, fn: (w: any) => void): void {
         if (!isBlank() && w.document.readyState === "complete") { fn(w); return; }
         arm();
     } catch (e) {}
+}
+
+let optionIDs = 0;
+
+/** The option `el` of `list` is the one the arrows are on, null for none: the focus stays in `field`, so a screen reader
+ *  reads the option through `aria-activedescendant` (keyrev141). */
+export function wvActiveOption(field: Element, list: Element, el: Element | null): void {
+    if (!list.id) list.id = "wv-options-" + (++optionIDs);
+    field.setAttribute("aria-controls", list.id);
+    if (!el) { field.removeAttribute("aria-activedescendant"); return; }
+    if (!el.id) el.id = "wv-option-" + (++optionIDs);
+    field.setAttribute("aria-activedescendant", el.id);
 }

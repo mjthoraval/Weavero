@@ -21,6 +21,8 @@
 // reverse map answers for each copy.
 
 import { wvRefListIsTitle } from "./ref-list";
+import { wvOaFind, wvOaIsHan, wvOaNotes, wvOaRepeats } from "./ref-other-article";
+import type { WvOaLabel } from "./ref-other-article";
 import { wvRefCompact, wvRefDOIs, wvRefVolPages, wvRefYears, wvRefArxivIds } from "./ref-match";
 
 // ---- long work in steps -----------------------------------------------------------
@@ -60,6 +62,12 @@ export interface WvCbRec {
     g: number;
     /** The matches: [entry index, cited item id, its copies...] per entry. */
     c: number[][];
+    /** The entries (their indexes) that several works of the libraries fit, none chosen by the
+     *  user: the Cited by row says the match is uncertain. Absent: none. */
+    u?: number[];
+    /** The user's choices it was matched with (lib/ref-choices.ts wvRcSig); absent: none. A
+     *  record whose paper has others now is matched again. */
+    k?: string;
 }
 
 export interface WvCbIndex {
@@ -308,6 +316,15 @@ export function wvCbEntryOf(ix: WvCbIndex, att: number, id: number): number {
     return -1;
 }
 
+/** Does `att`'s list cite `id` only through entries that several works fit (WvCbRec.u)? */
+export function wvCbUnsure(ix: WvCbIndex, att: number, id: number): boolean {
+    const r = ix.recs.get(att);
+    if (!r || !r.u || !r.u.length) return false;
+    const u = r.u;
+    const by = (r.c || []).filter((m) => m.indexOf(id, 1) > 0);
+    return by.length > 0 && by.every((m) => u.indexOf(m[0]) >= 0);
+}
+
 /** The store's shard of attachment `att` (the store is cut in `n` files so a
  *  write serialises a small part: cited-by.ts CB_SHARDS). */
 export function wvCbShardOf(att: number, n: number): number {
@@ -331,7 +348,10 @@ export function wvCbShardLoad(ix: WvCbIndex, doc: any, v: number): number {
         const att = Number(k);
         const r = doc.recs[k];
         if (!Number.isFinite(att) || !r || typeof r.s !== "string" || !Array.isArray(r.c)) continue;
-        wvCbPut(ix, att, { s: r.s, src: r.src, p: Number(r.p) || 0, l: Number(r.l) || 0, g: Number(r.g) || 0, c: r.c });
+        const rec: WvCbRec = { s: r.s, src: r.src, p: Number(r.p) || 0, l: Number(r.l) || 0, g: Number(r.g) || 0, c: r.c };
+        if (Array.isArray(r.u)) rec.u = r.u;
+        if (typeof r.k === "string" && r.k) rec.k = r.k;
+        wvCbPut(ix, att, rec);
         n++;
     }
     return n;
@@ -851,7 +871,70 @@ const CB_YEAR = "(?:1[6-9]|20)\\d\\d[a-z]?\\b";
  *  references. In steps: a book's 5 MB are HEAD_STEP_LINES lines a step. */
 export function* wvCbSectionsSteps(text: string): WvCbSteps<{ regions: Array<[number, number]>; how: WvCbSectionHow }> {
     const r = yield* cbSectionsFound(text);
-    return { regions: cbCutAtContents(String(text || ""), r.regions), how: r.how };
+    const t = String(text || "");
+    return { regions: cbCutAtContents(t, cbOwnRegions(t, r.regions)), how: r.how };
+}
+
+/** A bracketed label at a line's start, with the spaces some lists print inside it and with none after it:
+ *  "[ 1 ] SUNG H, ...", "[10]GATEWOOD M O, ..." (Chinese journals, chpdf140 2026-12-22: the lists of three of
+ *  eight papers, 88 references missed or run together). At a line's start only: "[10]and" inside a sentence is
+ *  a citation. Before a lowercase word it is one too ("[64] and the model"), a name's particle and an address
+ *  apart. */
+const LABEL_LOOSE = "\\[[ \\t]{0,3}(\\d{1,4})[ \\t]{0,3}\\](?!\\s*[-–—,;，、\\]])(?!\\s*(?!" + CB_PART + "|d[’']|al-|el-|https?:|www\\.|doi|arxiv)\\p{Ll})";
+const LINE_LABEL = "(?<=^|[\\n\\f])[ \\t]*" + LABEL_LOOSE;
+/** ... and inside a list, where the text ran two entries into one line, after an entry's end ("...:380-384. [ 6 ]"). */
+const ENTRY_LABEL = "(?<=^|[\\n\\f]|[.。)）]\\s)[ \\t]*" + LABEL_LOOSE;
+
+/** What a citation follows, at a line's start too: "... which includes Ref.\n[33]." (Physical Review's notes). */
+const LABEL_CITED = /(?:(?<!\p{L})(?:refs?|references?|eqs?|equations?|figs?|see|also|in|and|of|by|with|from|to|cf|et|dans|voir)\.?|文献)\s*$/iu;
+
+/** The bracketed labels at the lines' starts of t[a, b), each with its page (Zotero's full text puts a form
+ *  feed between two pages). */
+function cbLineLabels(t: string, a: number, b: number): WvOaLabel[] {
+    const rx = new RegExp(LINE_LABEL, "gu");
+    const out: WvOaLabel[] = [];
+    let page = 0, p = 0;
+    const s = t.slice(a, b);
+    for (let i = t.indexOf("\f"); i >= 0 && i < a; i = t.indexOf("\f", i + 1)) page++;
+    for (const m of s.matchAll(rx)) {
+        for (let i = s.indexOf("\f", p); i >= 0 && i < m.index!; i = s.indexOf("\f", i + 1)) page++;
+        p = m.index!;
+        out.push({ n: Number(m[1]), page, at: a + m.index! });
+    }
+    return out;
+}
+
+/** `regions` without another article's list printed on the paper's last page (lib/ref-other-article.ts). The
+ *  text route has no list to show with a doubt beside it: a list that is not surely the paper's is left out
+ *  too, since every entry kept says "this paper cites". Not in a book: a list per chapter there. The last
+ *  heading may be the other article's: the one before it is then the paper's. */
+function cbOwnRegions(t: string, regions: Array<[number, number]>, before?: number): Array<[number, number]> {
+    if (t.length >= LONG_TEXT || regions.length !== 1) return regions;
+    const from = before === undefined ? regions[0][0] : before, to = regions[0][1];
+    const labels = cbLineLabels(t, from, to);
+    if (labels.filter((l) => l.n === 1).length < 2) return regions;
+    const notes = wvOaNotes(t.slice(from, to)).map((n) => ({ kind: n.kind, at: from + n.at, end: from + n.end }));
+    let lastPage = 0;
+    for (let i = t.indexOf("\f"); i >= 0; i = t.indexOf("\f", i + 1)) if (/\S/.test(t.slice(i + 1, i + 200))) lastPage++;
+    const entry = (k: number) => t.slice(labels[k].at, k + 1 < labels.length ? labels[k + 1].at : to);
+    const got = wvOaFind(labels, notes, { lastPage, han: wvOaIsHan(t.slice(0, 60000)), between: (a, b) => t.slice(a, b), entry });
+    if (!got) {
+        // The same list in two languages, under a heading each: both, the second heading's line in neither.
+        const b = labels.findIndex((l, i) => i > 0 && l.n === 1), h = regions[0][0];
+        const es = labels.map((l, i) => ({ n: l.n, text: entry(i) }));
+        if (before === undefined || !wvOaRepeats(es.slice(0, b), es.slice(b))) return regions;
+        const line = Math.max(t.lastIndexOf("\n", h - 1), t.lastIndexOf("\f", h - 1));
+        return [[from, line > labels[b - 1].at && line < labels[b].at ? line : labels[b].at], [labels[b].at, to]];
+    }
+    // The paper's part ends at its "goes on" note, else at the page's end when the other list is on a later page,
+    // else at the other list.
+    const own = labels[got.from - 1], other = labels[got.from];
+    const note = notes.find((n) => n.kind === "to" && n.at > own.at && n.at < other.at);
+    const ff = t.indexOf("\f", own.at);
+    const end = note ? note.at : ff >= 0 && ff < other.at ? ff : other.at;
+    const out: Array<[number, number]> = [[from, end]];
+    if (got.to < labels.length) out.push([labels[got.to].at, to]);
+    return out;
 }
 
 /** Where a journal's volume contents follow an article's references: Annual Reviews
@@ -897,7 +980,15 @@ function* cbSectionsFound(text: string): WvCbSteps<{ regions: Array<[number, num
     if (!heads.length && !long) heads = yield* headsFrom(0);
     let m: RegExpExecArray | null;
     if (heads.length) {
-        if (!long) return { regions: [[heads[heads.length - 1], t.length]], how: "heading" };
+        if (!long) {
+            const last: Array<[number, number]> = [[heads[heads.length - 1], t.length]];
+            // The last heading another article's: the paper's own list is under the one before.
+            if (heads.length > 1) {
+                const own = cbOwnRegions(t, last, heads[heads.length - 2]);
+                if (own !== last) return { regions: own, how: "heading" };
+            }
+            return { regions: last, how: "heading" };
+        }
         const regions: Array<[number, number]> = heads.map((h, i) => [h, i + 1 < heads.length ? Math.min(heads[i + 1], h + REGION_MAX) : t.length] as [number, number]);
         return { regions, how: "heading" };
     }
@@ -921,6 +1012,17 @@ function* cbSectionsFound(text: string): WvCbSteps<{ regions: Array<[number, num
         if (at >= 0 && (best < 0 || at < best)) best = at;
     }
     if (best >= 0) return { regions: [[best, t.length]], how: "numbered" };
+    // A bracketed list whose labels print spaces inside them, or none after (LINE_LABEL): 1, 2 and 3 at their
+    // lines' starts, the first two entries each with a year. The first such list: whether a second one is the
+    // paper's is cbOwnRegions' to say.
+    yield;
+    const labels = cbLineLabels(t, nfrom, t.length);
+    for (let i = 0; i + 2 < labels.length; i++) {
+        const [a, b, c] = [labels[i], labels[i + 1], labels[i + 2]];
+        if (a.n !== 1 || b.n !== 2 || c.n !== 3 || b.at - a.at > HEADLESS_GAP || c.at - b.at > HEADLESS_GAP) continue;
+        if (!REF_YEAR.test(t.slice(a.at, b.at)) || !REF_YEAR.test(t.slice(b.at, c.at))) continue;
+        return { regions: [[a.at, t.length]], how: "numbered" };
+    }
     return { regions: [], how: "none" };
 }
 
@@ -1035,6 +1137,7 @@ export function* wvCbChunksSteps(section: string, win = CHUNK_WINDOW): WvCbSteps
             yield;
         }
     }
+    const tail = /^\s*\[\s*(?!1\s*\])\d{1,4}\s*\]/.test(s);
     const cuts = new Set<number>([0]);
     const add = (rx: RegExp) => scan(rx, (m, at) => { cuts.add(at + (m[1] ? m[1].length : 0)); });
     // A numbering counts when its numbers run 1, 2, 3 ... for the most part (a
@@ -1049,7 +1152,8 @@ export function* wvCbChunksSteps(section: string, win = CHUNK_WINDOW): WvCbSteps
         const ns: number[] = [];
         const at: number[] = [];
         yield* scan(rx, (m, p) => { ns.push(Number(m[1])); at.push(p); });
-        if (ns.length < 3) return false;
+        // The end of a list after another article's (cbOwnRegions) may hold one or two entries only.
+        if (ns.length < (tail ? 1 : 3)) return false;
         let up = 0;
         for (let i = 1; i < ns.length; i++) if (ns[i] === ns[i - 1] + 1) up++;
         if (up < 0.6 * (ns.length - 1)) return false;
@@ -1079,7 +1183,31 @@ export function* wvCbChunksSteps(section: string, win = CHUNK_WINDOW): WvCbSteps
     const rx = (src: string) => new RegExp(src, "gu");
     // A capital, or a particle starting a surname ("16. von Kann", "(19) de Goede").
     const CAP = "(?:\\p{Lu}|" + CB_PART + ")";
-    if (yield* numbered(/\[(\d{1,4})\]\s/g)) yield* add(/(\s*)\[\d{1,4}\]\s/g);
+    // The labels where entries start too, however their spaces are printed (ENTRY_LABEL), each cut when it goes
+    // on from the one before it: "[ 1 ]" to "[ 9 ]" before "[10] ", "[9] ... [10]GATEWOOD ... [11] ...".
+    const line = () => new RegExp(ENTRY_LABEL, "gu");
+    const turn: Array<{ n: number; at: number; end: number }> = [];
+    if (/\[[ \t]{0,3}\d/.test(s)) {
+        const all: Array<{ n: number; at: number; end: number }> = [];
+        yield* scan(line(), (m, p) => { all.push({ n: Number(m[1]), at: p, end: p + m[0].length }); });
+        const next = (i: number, d: number) => { const o = all[i + d]; return !!o && o.n === all[i].n + d; };
+        all.forEach((l, i) => {
+            if (!next(i, -1) && !next(i, 1)) return;
+            // Cited there, or with nothing after it before the next label ("... unstrained volume) [12].").
+            if (LABEL_CITED.test(s.slice(Math.max(0, l.at - 24), l.at))) return;
+            if (s.slice(l.end, i + 1 < all.length ? all[i + 1].at : s.length).trim().length < 10) return;
+            turn.push(l);
+        });
+    }
+    const spaced = yield* numbered(/\[(\d{1,4})\]\s/g);
+    const loose = !spaced && turn.length > 0 && (yield* numbered(line()));
+    if (spaced || loose) for (const l of turn) cuts.add(l.at);
+    // They are the only cuts in a list of the Chinese standard's form (GB/T 7714: "[J]", "[M]") whose labels
+    // miss no number and start it; any other list keeps the other ways' cuts too, so that no entry it had is lost.
+    const whole = loose && !s.slice(0, turn[0].at).slice(200).trim() && turn.every((l, i) => !i || l.n === turn[i - 1].n + 1)
+        && (s.match(/\[\s?[JMCDNSPRZ](?:\/OL)?\s?\]/g) || []).length >= 0.3 * turn.length;
+    if (spaced) yield* add(/(\s*)\[\d{1,4}\]\s/g);
+    else if (whole) { /* cut above */ }
     // ... with a space after the period, or none at all ("(2013). 2.Chaudhury, M. K.",
     // Nature) -- never "maybe one": a book chapter's contents ("1. Introduction
     // 2. Kelvin's ...") then read as its numbering, and its author-year list ran
@@ -1100,7 +1228,7 @@ export function* wvCbChunksSteps(section: string, win = CHUNK_WINDOW): WvCbSteps
     else if (yield* numbered(/(?:^|\n|[.)”"\]]\s)(\d{1,3})\s?\p{Lu}\.(?:\s|\p{Lu}\.|-\p{Lu}\.)/gu)) {
         yield* add(/((?:^|\n|[.)”"\]]\s))\d{1,3}\s?(?=\p{Lu}\.(?:\s|\p{Lu}\.|-\p{Lu}\.))/gu);
         // The numbers run 1, 2, 3: each next one cuts too where the entry does not
-        // start with an initial and a space -- "25H.-R. Liu", "7M.-J. Thoraval",
+        // start with an initial and a space -- "25H.-R. Liu", "7M.-J. Thoranel",
         // "14Fundamentals of Inkjet Printing, edited by", "13Lord Rayleigh" (AIP); in
         // the survey of MJT's library 173 cited works missed in entries run together.
         yield* seq((k) => rx("(?<=^|\\n|[.)”\"!;\\]]\\s)" + k + "\\s?(?=" + CAP + ")"));
@@ -1136,6 +1264,8 @@ export function* wvCbChunksSteps(section: string, win = CHUNK_WINDOW): WvCbSteps
         // initial written in capitals after another ("REDNIKOV, A. YE., RYAZANTSEV").
         yield* add(rx("(?<=^|\\n|[.)]\\s|\\d[a-z]?\\s)(?<!(?:^|[\\s.(-])\\p{Lu}\\.\\s)(?!" + CB_CAPS_JOURNAL + ")(?=\\p{Lu}{2}[\\p{Lu}\\p{M}\\u00b4\\u02c7\\u00a8\\u02dc’' -]*[,.](?:(?!\\p{Ll}{4})[^\\n]){0,160}?\\b" + CB_YEAR + ")"));
     }
+    // A cut right after a label, or after a label and an initial, would part it from its entry ("[54]X. | Chen, ...").
+    if (loose && !whole) for (const l of turn) for (let k = l.at + 1; k <= l.end + 12; k++) if (cuts.has(k) && /^(?:[\s.,-]|\p{Lu}(?!\p{L}))*$/u.test(s.slice(l.end, k))) cuts.delete(k);
     const at = [...cuts].sort((a, b) => a - b);
     const out: string[] = [];
     for (let i = 0; i < at.length && out.length < MAX_TEXT_ENTRIES; i += 200) {

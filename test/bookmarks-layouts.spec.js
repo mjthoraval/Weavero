@@ -329,8 +329,10 @@ describe("Weavero — bookmarks layouts: the contract every layout keeps", funct
     // default's list (classic, collectionsBookmarksPane `masters: [VE]`) went with that master, and a user with
     // Extras off saw the Bookmarks button only. bm-layouts.ts _wvBmLayout shows v125 then, whatever the choice, live.
     // Written 2026-12-06 without a run (no runner on the machine): the master runs it.
-    it("(6) the Extras master off: the v1.2.5 layout whatever the choice (no strip, no list, the Bookmarks button); on again, the choice back", async () => {
-        const VE = "weavero.enableVisualExtras";
+    // G5 Settings (2026-12-09): the layouts answer to their own switch, "bookmarksLayouts"
+    // (the migration turned it off where Extras was off); the old Extras switch is not read.
+    it("(6) the layouts' switch off: the v1.2.5 layout whatever the choice (no strip, no list, the Bookmarks button); on again, the choice back", async () => {
+        const VE = "weavero.bookmarksLayouts";
         const veHad = Services.prefs.getBranch("extensions.zotero.").prefHasUserValue(VE) ? Zotero.Prefs.get(VE) : undefined;
         try {
             for (const id of [undefined, ...IDS]) {
@@ -339,16 +341,16 @@ describe("Weavero — bookmarks layouts: the contract every layout keeps", funct
                 else Zotero.Prefs.set(LAYOUT, id);
                 Zotero.Prefs.set(VE, false);
                 await frame(A);
-                assert.equal(wv._wvBmLayout().id, "v125", at + ", Extras off: v125 shown");
+                assert.equal(wv._wvBmLayout().id, "v125", at + ", switch off: v125 shown");
                 await settle(() => !colPaneOf(A).querySelector(".wv-lt-strip, .wv-bmpane") && !colPaneOf(A).hasAttribute("data-wv-bm-layout"),
-                    at + ", Extras off: no strip, no list, no layout on the column");
-                assert.isFalse(wv._wvBmpOn(), at + ", Extras off: no list");
-                await settle(() => barOf(A).querySelector(":scope > .wv-bm-tb-button"), at + ", Extras off: the Bookmarks button");
+                    at + ", switch off: no strip, no list, no layout on the column");
+                assert.isFalse(wv._wvBmpOn(), at + ", switch off: no list");
+                await settle(() => barOf(A).querySelector(":scope > .wv-bm-tb-button"), at + ", switch off: the Bookmarks button");
                 Zotero.Prefs.set(VE, true);
                 await frame(A);
                 const want = id === undefined ? DEFAULT : id;
-                assert.equal(wv._wvBmLayout().id, want, at + ", Extras on again: the choice shown");
-                if (want === "tabs") await settle(() => colPaneOf(A).querySelector(".wv-lt-strip"), at + ", Extras on again: the strip back");
+                assert.equal(wv._wvBmLayout().id, want, at + ", switch on again: the choice shown");
+                if (want === "tabs") await settle(() => colPaneOf(A).querySelector(".wv-lt-strip"), at + ", switch on again: the strip back");
             }
         }
         finally {

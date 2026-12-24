@@ -35,6 +35,7 @@
 // NEVER point it at a real profile: it creates its own and writes test data.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
@@ -157,14 +158,35 @@ export function vcompare(a, b) {
     return 0;
 }
 
+/** A dead end on this computer for every request of the test's Zoteros: each is refused (502) and its host noted, so
+ *  that nothing of a run reaches a real service, and what a start asks by itself can be read (updlog141).
+ *  @returns {Promise<{ port: number, asked: string[], close: () => void }>} */
+export async function noNet() {
+    const asked = /** @type {string[]} */ ([]);
+    const server = http.createServer((req, res) => {
+        let host = "";
+        try { host = new URL(String(req.url)).hostname; } catch (e) {}
+        asked.push(host || "?");
+        res.writeHead(502).end();
+    });
+    server.on("connect", (req, socket) => {
+        asked.push(String(req.url).replace(/:\d+$/, ""));
+        socket.on("error", () => {});
+        socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+    });
+    await new Promise((r) => { server.listen(0, "127.0.0.1", () => r(null)); });
+    const at = server.address();
+    return { port: at && typeof at === "object" ? at.port : 0, asked, close: () => { server.close(); } };
+}
+
 /** prefs.js of a fresh test profile (the scaffold's test-profile prefs, plus
  *  the driver's plan, Zotero's debug store from the start, no updates, no
  *  network-heavy defaults, no speech, and a connector port of its own).
  *  WV_UPG_PREFS, a JSON object merged last, changes a pref for one run. Not the
  *  scaffold's WV_TEST_PREFS: a gate exports that one with its own connector port.
  *  Guard: test/unit/upgrade-prefs.unit.ts.
- *  @param {string} planPath @param {string} dataDir */
-export function prefsJs(planPath, dataDir) {
+ *  @param {string} planPath @param {string} dataDir @param {number} [proxyPort] noNet's; 0: the network as it is */
+export function prefsJs(planPath, dataDir, proxyPort = 0) {
     const prefs = {
         "extensions.experiments.enabled": true,
         "extensions.autoDisableScopes": 0,
@@ -201,6 +223,11 @@ export function prefsJs(planPath, dataDir) {
         // start. With this pref Gecko answers with fake voices. Not
         // media.webspeech.synth.enabled = false: the reader then never becomes ready.
         "media.webspeech.synth.test": true,
+        ...(proxyPort ? {
+            "network.proxy.type": 1,
+            "network.proxy.http": "127.0.0.1", "network.proxy.http_port": proxyPort,
+            "network.proxy.ssl": "127.0.0.1", "network.proxy.ssl_port": proxyPort,
+        } : {}),
         ...JSON.parse(process.env.WV_UPG_PREFS || "{}"),
     };
     return Object.entries(prefs).map(([k, v]) => "user_pref(" + JSON.stringify(k) + ", " + JSON.stringify(v) + ");").join("\n") + "\n";
@@ -340,7 +367,7 @@ export function requiredChecks(seedRes, phase, toVersion) {
     return [...new Set(req)];
 }
 
-async function runPair(exe, from, toXpi, toVersion, timeoutMs) {
+async function runPair(exe, from, toXpi, toVersion, timeoutMs, net) {
     // "z11-runner", "z10-test"...: the folder naming the Zotero, else the binary's folder.
     const m = exe.replace(/\\/g, "/").match(/\/(z\d+[\w.-]*)\//i);
     const zlabel = (m ? m[1] : path.basename(path.dirname(exe))).replace(/[^A-Za-z0-9._-]/g, "_");
@@ -352,7 +379,7 @@ async function runPair(exe, from, toXpi, toVersion, timeoutMs) {
     copyFileSync(from.xpi, path.join(profile, "extensions", WV_ID + ".xpi"));
     writeFileSync(path.join(profile, "extensions", DRIVER_ID), path.join(here, "driver"));
     const planPath = path.join(work, "plan.json");
-    writeFileSync(path.join(profile, "prefs.js"), prefsJs(planPath, dataDir));
+    writeFileSync(path.join(profile, "prefs.js"), prefsJs(planPath, dataDir, net ? net.port : 0));
     const base = { label, workDir: work, statePath: path.join(work, "state.json"), toXpi: path.resolve(toXpi) };
     const t0 = Date.now();
     const result = { label, zotero: exe, from: from.label, fromVersion: from.version, fromXpi: from.xpi, to: toXpi, toVersion,
@@ -363,6 +390,7 @@ async function runPair(exe, from, toXpi, toVersion, timeoutMs) {
         // Zotero turns debug.store off at each start (debug.js init: a one-shot
         // pref), so it is set again before every session; the last line wins.
         appendFileSync(path.join(profile, "prefs.js"), "user_pref(\"extensions.zotero.debug.store\", true);\n");
+        if (net) net.asked.length = 0;
         const run = await session(exe, profile, dataDir, path.join(work, "zotero-" + s + ".log"), timeoutMs);
         let res = null;
         try { res = JSON.parse(readFileSync(path.join(work, "results-" + s + ".json"), "utf8")); } catch (e) {}
@@ -379,6 +407,12 @@ async function runPair(exe, from, toXpi, toVersion, timeoutMs) {
             + (result.sessions[s].fatal ? ", FATAL " + String(result.sessions[s].fatal).split("\n")[0] : "")
             + " (" + Math.round(run.ms / 1000) + " s" + (run.timedOut ? ", killed at the timeout" : "")
             + (run.code !== 0 && !run.timedOut ? ", Zotero exit code " + run.code : "") + ")");
+        // Told, no failure: the hosts Zotero and Weavero asked, and the check's notes on it.
+        const asked = {};
+        for (const h of net ? net.asked : []) asked[h] = (asked[h] || 0) + 1;
+        result.sessions[s].asked = asked;
+        if (Object.keys(asked).length) console.log("    asked, none let out: " + Object.entries(asked).map(([h, n]) => h + " x" + n).join(", "));
+        for (const n of res ? res.notes.filter((x) => x.includes("told, no failure: ")) : []) console.log("    " + n);
         for (const f of failed) console.log("    FAIL " + f.name + "  " + String(f.detail).slice(0, 600));
         if (!res || result.sessions[s].fatal) break;
     }
@@ -424,15 +458,18 @@ async function main() {
     const timeoutMs = Number(args("--timeout")[0] || 8) * 60000;
     mkdirSync(out, { recursive: true });
     const results = [];
+    // WV_UPG_NET=1: the real network, to see what the services answer.
+    const net = process.env.WV_UPG_NET === "1" ? null : await noNet();
     for (const exe of zoteros) {
         for (const from of froms) {
             console.log("== " + from.label + " (" + from.version + ") -> " + path.basename(toXpi) + " (" + toVersion + ") on " + exe);
-            results.push(await runPair(exe, from, toXpi, toVersion, timeoutMs));
+            results.push(await runPair(exe, from, toXpi, toVersion, timeoutMs, net));
             const r = results[results.length - 1];
             console.log("  => " + (r.ok ? "PASS" : "FAIL") + " in " + Math.round(r.ms / 1000) + " s"
                 + (r.checkCounts ? " (" + r.checkCounts.live + " live + " + r.checkCounts.restart + " restart checks)" : ""));
         }
     }
+    if (net) net.close();
     writeFileSync(path.join(out, "summary.json"), JSON.stringify(results, null, 2));
     console.log("summary: " + path.join(out, "summary.json"));
     for (const r of results) console.log((r.ok ? "PASS " : "FAIL ") + r.label + " (" + Math.round(r.ms / 1000) + " s)");

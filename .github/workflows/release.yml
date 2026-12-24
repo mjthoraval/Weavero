@@ -7,7 +7,8 @@ name: Release
 #
 # To cut a public release (the maintainer's /release skill, step 5):
 #   1. Push main: test.yml runs the suite on Ubuntu, Windows and macOS,
-#      each on Zotero 11 (the release) and on Zotero 10, for that commit.
+#      each on Zotero 11 (the release), Zotero 10 and a newer beta when
+#      there is one, for that commit.
 #   2. Once it is green, push the tag: `git push origin vX.Y.Z`
 #      (a tag push starts no workflow).
 #   3. Run this workflow on the tag (Actions → "Release" → "Run workflow",
@@ -225,9 +226,44 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Whether this release becomes GitHub's "Latest", where the README's download
+  # link leads: not a patch on an older line (1.3.12 after 1.4.0). A job of its
+  # own, on the workflow's own copy of the script: `build` checks out the tag,
+  # and an older line's tag does not hold it; `publish` has no checkout.
+  latest:
+    name: Is it the newest release (read-only)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      latest: ${{ steps.latest.outputs.latest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          package-manager-cache: false
+
+      - name: Compare with the published releases
+        id: latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')"
+          latest="$(node ci/release-latest.mjs "$VERSION" <<< "$tags")"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "v$VERSION becomes GitHub's Latest: $latest" | tee -a "$GITHUB_STEP_SUMMARY"
+
   publish:
     name: Publish the release
-    needs: build
+    needs: [build, latest]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # A required reviewer goes on this environment (repository settings).
@@ -281,6 +317,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
+          LATEST: ${{ needs.latest.outputs.latest }}
           OUT: ${{ runner.temp }}/release-out
         run: |
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || [ "v$VERSION" != "$TAG" ]; then
@@ -295,7 +332,11 @@ jobs:
             fi
             exit 0
           fi
-          kind=(--latest)
+          if ! [[ "$LATEST" =~ ^(true|false)$ ]]; then
+            echo "::error::The latest job gave no answer: $LATEST"
+            exit 1
+          fi
+          kind=("--latest=$LATEST")
           case "$VERSION" in *-*) kind=(--prerelease) ;; esac
           gh release create "$TAG" "$OUT/weavero.xpi" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Release v$VERSION" --notes-file "$OUT/notes.md" "${kind[@]}"

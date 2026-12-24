@@ -1101,42 +1101,48 @@ describe("Weavero — upstream fixes", function () {
         it("a window closed while its list loads gets no intro text, and Zotero stays up", async function () {
             if (!buggy()) this.skip();
             if (!(await emptyLib())) this.skip();   // the intro shows only for an empty My Library with no groups
-            // Zotero 11 opens its own main windows (#6035; Weavero's spawn hands back null there).
-            let w;
-            if (wvT.nativeWindows()) w = await wvT.openMainWindow(25000);
-            else {
-                const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
-                w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
+            const before = mainWins();
+            try {
+                // Zotero 11 opens its own main windows (#6035; Weavero's spawn hands back null there).
+                let w;
+                if (wvT.nativeWindows()) w = await wvT.openMainWindow(25000);
+                else {
+                    const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
+                    w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
+                }
+                assert.isOk(w, "a second main window");
+                // `collectionsView` is false until the items tree is up (macOS, 2026-12-22: selectLibrary is not a function).
+                assert.isOk(await wvT.waitFor(() => wvT.paneViewsReady(w) || null, 20000), "its pane's views");
+                // The new window restores the last view: put it on My Library, the one view whose
+                // intro takes the await.
+                await w.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
+                const iv = await wvT.waitFor(() => (w.ZoteroPane && w.ZoteroPane.itemsView) || null, 10000);
+                await iv.waitForLoad();
+                assert.isOk(await wvT.waitFor(() => iv._introText === true || null, 8000), "the intro shown in the open window first");
+                w._wvSavedParkClose = true;
+                w.close();
+                await wvT.waitFor(() => (w.closed && mainWins().length === 1) || null, 8000);
+                // Count the nodes Zotero's code makes in the closed window's document: unguarded, the
+                // method builds the intro there (#79: such a write, once the document has lost its
+                // window, is the SIGSEGV).
+                const doc = iv._ownerDocument;
+                let made = 0;
+                const ce = doc.createElement;
+                // Only the intro's own nodes: on Zotero 11 the closing window's other code still
+                // renders there meanwhile (23 calls seen, none from the intro, 2026-12-11).
+                doc.createElement = function (...a) {
+                    if (/_updateIntroText/.test(String(new Error().stack))) made++;
+                    return ce.apply(this, a);
+                };
+                let err = null;
+                try { await iv._updateIntroText(); } catch (e) { err = e; }
+                finally { try { delete doc.createElement; } catch (e) {} }
+                assert.isNull(err, "the method ends quietly: " + err);
+                assert.equal(made, 0, "no node made in the closed window's document");
+                assert.isTrue(iv._introText === true, "nothing written after the await: the intro state is still the open window's (" + iv._introText + ")");
+                assert.isTrue(await Zotero.Libraries.userLibrary.hasItems() === false, "Zotero still answers after the call");
             }
-            assert.isOk(w, "a second main window");
-            // The new window restores the last view: put it on My Library, the one view whose
-            // intro takes the await.
-            await w.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
-            const iv = await wvT.waitFor(() => (w.ZoteroPane && w.ZoteroPane.itemsView) || null, 10000);
-            await iv.waitForLoad();
-            await wvT.waitFor(() => iv._introText === true || null, 8000, "the intro shown in the open window first");
-            w._wvSavedParkClose = true;
-            w.close();
-            await wvT.waitFor(() => (w.closed && mainWins().length === 1) || null, 8000);
-            // Count the nodes Zotero's code makes in the closed window's document: unguarded, the
-            // method builds the intro there (#79: such a write, once the document has lost its
-            // window, is the SIGSEGV).
-            const doc = iv._ownerDocument;
-            let made = 0;
-            const ce = doc.createElement;
-            // Only the intro's own nodes: on Zotero 11 the closing window's other code still
-            // renders there meanwhile (23 calls seen, none from the intro, 2026-12-11).
-            doc.createElement = function (...a) {
-                if (/_updateIntroText/.test(String(new Error().stack))) made++;
-                return ce.apply(this, a);
-            };
-            let err = null;
-            try { await iv._updateIntroText(); } catch (e) { err = e; }
-            finally { try { delete doc.createElement; } catch (e) {} }
-            assert.isNull(err, "the method ends quietly: " + err);
-            assert.equal(made, 0, "no node made in the closed window's document");
-            assert.isTrue(iv._introText === true, "nothing written after the await: the intro state is still the open window's (" + iv._introText + ")");
-            assert.isTrue(await Zotero.Libraries.userLibrary.hasItems() === false, "Zotero still answers after the call");
+            finally { await wvT.closeMainWindowsBut(before); }
         });
 
         it("an open window still gets its intro text", async function () {

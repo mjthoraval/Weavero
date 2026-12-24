@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT, Components, Services */
+/* global describe, it, before, after, afterEach, assert, Zotero, wvT, Components, Services */
 // A reader or a window opened and closed is freed (main's full suite on Zotero
 // 10.0.8, 2026-11-12: the test Zotero died at ~4.5 GB, memory climbing with
 // every reader- and window-opening spec; it used to peak near 2-3 GB). Every
@@ -122,6 +122,9 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
     after(async function () {
         await wvT.erase(pdf);
     });
+
+    // A case that failed before its own close().
+    afterEach(() => wvT.closeMainWindowsBut([win]));
 
     it("four reader tabs opened and closed: none stays (no detached reader window, nothing of it in Weavero)", async function () {
         await settle();

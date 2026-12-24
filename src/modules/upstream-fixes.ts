@@ -45,7 +45,7 @@ interface WvFdWin {
 interface WvFdHost { _wvDestroyed?: boolean; _wvWireTag(): string; _wvWireFeedDiscardFix(win: WvFdWin): void }
 
 /** WV-TEMP-132551: the row provider's members every expand / collapse gesture lands
- *  in (10.0.8 and 11.0-beta.4 itemTree.js; on Zotero 9 the items view's own). */
+ *  in (10.0.8 and 11.0-beta.4 itemTree.js). */
 const WV_ROW_TOGGLES = ["toggleOpenState", "expandRows", "collapseRows", "expandAllRows", "collapseAllRows"];
 /** WV-TEMP-132551: the redraw armed per items view (its window's timer), so a burst
  *  of toggles redraws once. A WeakMap: nothing on Zotero's objects. */
@@ -572,7 +572,7 @@ class _UpstreamFixesMixin {
             const ivs: any[] = views.length ? views.map((v: any) => v && v.itemsView) : [ZP.itemsView];
             const tag = P._wvWireTag();
             for (const iv of ivs) {
-                const rp: any = iv && (iv.rowProvider || iv);
+                const rp: any = iv && iv.rowProvider;
                 if (!rp || typeof rp.toggleOpenState !== "function") continue;
                 const T = Object.prototype.hasOwnProperty.call(rp, "_wvWraps") ? rp._wvWraps : null;
                 const src = WV_ROW_TOGGLES.concat(["_toggleOpenState", "_batchRowChanges"])
@@ -584,7 +584,7 @@ class _UpstreamFixesMixin {
                         const r = orig.apply(this, args);
                         try {
                             const arm = () => { const lp = live(); if (lp && !lp._wvDestroyed) lp._wvRowCountRedrawSoon(win, iv); };
-                            if (r && typeof r.then === "function") r.then(arm, () => {});   // Zotero 9: async
+                            if (r && typeof r.then === "function") r.then(arm, () => {});   // an async member: once it settles
                             else arm();
                         } catch (e) {}
                         return r;
@@ -1009,7 +1009,7 @@ class _UpstreamFixesMixin {
     // 10.0.8 or 10.0.9). The gate reads Zotero's own setter and installs nothing on a
     // build that has the fix (CI on 10.0.10 and 11.0-beta, 2026-12-06), so the stand-in
     // is left only for 10.0.0-10.0.9, which this line still supports
-    // (strict_min_version 9.0; Zotero 9 has no such pane).
+    // (strict_min_version 10.0).
     // RETIRE WHEN strict_min_version >= 10.0.10, or when Zotero 10 support ends.
     // test/upstream-fixes.spec.js checks the gate per version.
     // ─────────────────────────────────────────────────────────────────────────
@@ -1019,7 +1019,7 @@ class _UpstreamFixesMixin {
             if (!CE) return;
             const cls: any = CE.get("advanced-search-pane");
             if (!cls) {
-                // Registered lazily (customElements.js); Zotero 9 has no such pane at all.
+                // Registered lazily (customElements.js).
                 try {
                     CE.whenDefined("advanced-search-pane").then(() => {
                         try { const lp = live(); if (lp && !lp._wvDestroyed && !win.closed) lp._wvWireAdvSearchSeedFix(win); } catch (e) {}
@@ -1269,6 +1269,63 @@ class _UpstreamFixesMixin {
                 }
             } catch (e) {}
         }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // WV-TEMP-SIDEPRESS (MJT 2026-12-23, on Weavero's References list; no forum thread yet):
+    // pressing an icon of the side navigation moves the item pane before the button is
+    // released. The press gives the icon the focus; itemPaneSidenav.js handleFocusIn gives it
+    // back to the element that had it when the mouse did it (`event.relatedTarget?.focus()`),
+    // and a plain focus() also scrolls that element into view: a field or a row far from what
+    // the pane shows jumps in while the button is held, then the release scrolls to the
+    // section asked for. Zotero 10.0.11 and 11.0 without Weavero do it with their own fields
+    // and rows (real mouse, 2026-12-23). Here: each side navigation's own handler (a class
+    // field, one function per element) is called with the same event, except that the element
+    // left gets its focus back with `preventScroll`. The rest of the handler, and the
+    // keyboard, are Zotero's.
+    //
+    // RETIRE WHEN handleFocusIn gives the focus back without scrolling, or no longer gives it
+    // back (the gate reads its source and changes nothing then). Guard and tripwire:
+    // test/sidenav-press.spec.js.
+    // ─────────────────────────────────────────────────────────────────────────
+    _wvWireSidenavPressFix(win: WvSnPressWin | null | undefined) {
+        try {
+            const CE = win && win.customElements;
+            if (!win || !CE || win.closed) return;
+            const cls = CE.get("item-pane-sidenav");
+            if (!cls) {
+                // Zotero defines its elements lazily: wire once it is.
+                CE.whenDefined("item-pane-sidenav").then(() => {
+                    try { const lp = live(); if (lp && !lp._wvDestroyed && !win.closed) lp._wvWireSidenavPressFix(win); } catch (e) {}
+                }, () => {});
+                return;
+            }
+            // One made later (another library tab, a split view): as its own init() wires it.
+            wvWrap(cls.prototype, "init", "sidenavPress", (this as unknown as { _wvWireTag(): string })._wvWireTag(), (orig: (...a: unknown[]) => unknown) => function (this: WvSnPressEl, ...args: unknown[]) {
+                const r = orig.apply(this, args);
+                wvSnPressOn(this);
+                return r;
+            });
+            for (const sn of Array.from(win.document.querySelectorAll("item-pane-sidenav")) as unknown as WvSnPressEl[]) wvSnPressOn(sn);
+        } catch (e) { Zotero.debug("[Weavero] _wvWireSidenavPressFix err: " + wvPrErrText(e)); }
+    }
+
+    /** `win`'s side navigations back on Zotero's own handler. */
+    _wvUnwireSidenavPressFix(win: WvSnPressWin | null | undefined) {
+        try {
+            const cls = win && !win.closed && win.customElements && win.customElements.get("item-pane-sidenav");
+            if (!win || !cls) return;
+            wvUnwrap(cls.prototype, "init", "sidenavPress");
+            for (const sn of Array.from(win.document.querySelectorAll("item-pane-sidenav")) as unknown as WvSnPressEl[]) wvSnPressOff(sn);
+        } catch (e) {}
+    }
+
+    /** Every window's, the reader windows' (their table has no undo) included. */
+    _wvTeardownSidenavPressFix() {
+        try {
+            const e = Services.wm.getEnumerator(null);
+            while (e.hasMoreElements()) this._wvUnwireSidenavPressFix(e.getNext() as WvSnPressWin);
+        } catch (er) {}
     }
 
     _wvTeardownPaneJumpFix() {
@@ -1521,6 +1578,53 @@ export function wvMenuSqZoteroHas(doc: Document, key: string): boolean {
         } catch (e) {}
     }
     return false;
+}
+
+/** WV-TEMP-SIDEPRESS's view of a side navigation and its window. */
+type WvSnFocusIn = (e: FocusEvent) => unknown;
+interface WvSnPressEl extends Element { _initialized?: boolean; handleFocusIn?: WvSnFocusIn }
+interface WvSnPressWin {
+    closed: boolean;
+    document: Document;
+    customElements: { get(n: string): { prototype: object } | undefined; whenDefined(n: string): Promise<unknown> };
+}
+/** WV-TEMP-SIDEPRESS: Zotero's own handler of each side navigation that has ours. */
+const wvSnPressNatives = new WeakMap<WvSnPressEl, WvSnFocusIn>();
+
+/** Zotero's handler still gives the focus back with a plain focus(). */
+export function wvSnPressBugIn(fn: unknown): boolean {
+    return typeof fn === "function" && /relatedTarget\s*(\?\.|\.)\s*focus\(\s*\)/.test(Function.prototype.toString.call(fn));
+}
+
+function wvSnPressSet(sn: WvSnPressEl, from: WvSnFocusIn, to: WvSnFocusIn) {
+    sn.removeEventListener("focusin", from as EventListener);
+    sn.handleFocusIn = to;   // its destroy() and init() take the listener from here
+    if (sn._initialized) sn.addEventListener("focusin", to as EventListener);
+}
+
+function wvSnPressOn(sn: WvSnPressEl) {
+    const native = sn.handleFocusIn;
+    if (!native || wvSnPressNatives.has(sn) || !wvSnPressBugIn(native)) return;
+    wvSnPressSet(sn, native, (e: FocusEvent) => {
+        const had = e.relatedTarget as HTMLElement | null;
+        if (!had || typeof had.focus !== "function") return native.call(sn, e);
+        const back = { focus: () => had.focus({ preventScroll: true }) };
+        return native.call(sn, new Proxy(e, {
+            get(ev, k) {
+                if (k === "relatedTarget") return back;
+                const v: unknown = Reflect.get(ev, k, ev);
+                return typeof v === "function" ? v.bind(ev) : v;
+            },
+        }));
+    });
+    wvSnPressNatives.set(sn, native);
+}
+
+function wvSnPressOff(sn: WvSnPressEl) {
+    const native = wvSnPressNatives.get(sn);
+    if (!native || !sn.handleFocusIn) return;
+    wvSnPressNatives.delete(sn);
+    wvSnPressSet(sn, sn.handleFocusIn, native);
 }
 
 /** WV-TEMP-INFOROWS: a window, its Info box class, and the fields of a box the fix reads. */

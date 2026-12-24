@@ -28,7 +28,7 @@ paths:
   caption`), bold; Windows keeps it left-aligned. A 12px regular name at
   the left read as a foreign bar on Ubuntu (MJT 2026-10-14). Guard:
   `test/plugins-chrome-platform.spec.js`.
-- Zotero 9/10's `Reader.open` takes no window: a reader tab goes to the main
+- Zotero 10's `Reader.open` takes no window: a reader tab goes to the main
   window most recently ACTIVATED (ReaderTab's constructor reads
   `Services.wm.getMostRecentWindow`, xpcom/reader.js 10.0.8 -- not
   `Zotero.getMainWindow()`, so `_wvWithMainWindow` does not steer it;
@@ -44,7 +44,7 @@ paths:
   never comes to the front").
 - `Reader.open(id, loc, { openInWindow: true })` is "SHOW it in a window",
   never "a NEW window": Zotero 11 (zotero#6035) hands back ANY open tab of the
-  item, `allowDuplicate` or not, and Zotero 9/10 any open ReaderWindow of it
+  item, `allowDuplicate` or not, and Zotero 10 any open ReaderWindow of it
   (xpcom/reader.js). A second window of a document that is open goes through
   `_wvOpenDupReader` (Zotero 11: `Reader._openInNewWindow`), and the caller
   checks that what came back is not the reader it started from. Shift+click on
@@ -81,8 +81,12 @@ paths:
   `onload="window.sizeToContent()"`. Remove `persist` before the first
   resize and size the window after the host's own load handler. An
   `unload` listener added right after `openWindow` also hears the initial
-  about:blank document going away: add it inside the `load` listener and
-  check the event target. Without this the dev.43 manager lost its handle
+  about:blank document going away: test the window's own `closed` once
+  the unload is over (feeds.ts `_wvFdAlertsOpen`), never drop the handle
+  on the first unload. Added only inside the `load` listener, it misses a
+  window closed before its load, and the field kept the closed window
+  (T9 alertsleak, 2026-12-20; guard feeds-alerts-window.spec.js).
+  Without this the dev.43 manager lost its handle
   at once (a second click opened a second window), grew to 8441px
   (`flex: 1` = a 0% basis, which resolves to `content` in a column of
   indefinite height), and wrote that size into the Plugins Manager's
@@ -130,7 +134,7 @@ paths:
   `panes.<pane>.open`, `sidenav.order`) -- are read and written with
   `Zotero.Prefs.getForWindow/setForWindow(win, …)`. A plain `Zotero.Prefs.set`
   there is "a change made outside of a main window" and EVERY window takes it
-  (ZoteroPane.setWindowSetting). Feature-test `setForWindow`; Zotero 9/10 keep
+  (ZoteroPane.setWindowSetting). Feature-test `setForWindow`; Zotero 10 keeps
   the one pref. Weavero's collapse to the quick search set every window's mode
   (align review 2026-11-11; guard quicksearch-mode-per-window.spec.js).
 - A callback that belongs to ONE window acts for THAT window: an observer on
@@ -201,8 +205,8 @@ paths:
 - Zotero 10.0 and later switch collections through the PLURAL
   `itemsView.changeCollectionTreeRows` (the pane calls it; the singular only
   forwards to it): a wrap on the singular never runs there. Wrap the method
-  the pane calls, feature-tested; Zotero 9 has only the singular (2026-11-11,
-  guard per-window-apply-state.spec.js).
+  the pane calls, feature-tested (2026-11-11, guard
+  per-window-apply-state.spec.js).
 - A NEW main window's collection tree selects `lastViewedFolder` when it
   mounts (collectionTree.jsx makeVisible, not awaited), after a plugin's
   init has run: one `selectByID` from the init loses to it. Set the pref to
@@ -310,7 +314,7 @@ paths:
   grade Weavero "Use with care", 2026-11-27): nsIWinTaskbar
   (`setGroupIdForWindow`, the window's `getTaskbarWindowPreview`, its
   overlay controller) and nsIWindowsUIUtils (`setWindowIcon`,
-  `setWindowIconFromExe`), all on Zotero 9-11. A window's
+  `setWindowIconFromExe`), all on Zotero 10-11. A window's
   nsITaskbarWindowPreview is kept by Gecko only WEAKLY, and its destructor
   removes the window's taskbar button while the window is open
   (TaskbarWindowPreview::~ -> SetVisible(false) -> DeleteTab): once made it

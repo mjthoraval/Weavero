@@ -47,11 +47,12 @@ describe("Weavero — option gates", () => {
                 win.dispatchEvent(ev);
                 return ev.defaultPrevented;
             };
-            setPref("weavero.enableTabsAndWindows", false);
-            assert.isFalse(fire(), "master off: the key is not swallowed");
+            // The tabs menu's switch since the G5 Settings (MJT 2026-12-09): the Tabs and Windows section until then.
+            setPref("weavero.tabsMenu", false);
+            assert.isFalse(fire(), "switch off: the key is not swallowed");
             assert.equal(picks, 0);
-            setPref("weavero.enableTabsAndWindows", true);
-            assert.isTrue(fire(), "master on: the key is taken");
+            setPref("weavero.tabsMenu", true);
+            assert.isTrue(fire(), "switch on: the key is taken");
             assert.equal(picks, 1, "and the picker runs");
             wv._wvUnwireMainNewTabShortcut(win);
             assert.isNotOk(win._wvMainNewTabKeyH);
@@ -63,13 +64,32 @@ describe("Weavero — option gates", () => {
         }
     });
 
-    it("the item-count breakdown follows the Sort and Filters master", () => {
+    // Since the G5 Settings (MJT 2026-12-09): its own switch alone; the old Sort and Filters
+    // section switch is no longer read.
+    it("the item-count breakdown follows its own switch, not the old Sort and Filters one", () => {
         assert.isFunction(wv._wvCountBreakdownEnabled);
         setPref("weavero.itemCountBreakdown", true);
-        setPref("weavero.enableFilters", true);
-        assert.isTrue(wv._wvCountBreakdownEnabled());
         setPref("weavero.enableFilters", false);
-        assert.isFalse(wv._wvCountBreakdownEnabled(), "master off: off");
+        assert.isTrue(wv._wvCountBreakdownEnabled(), "the old section switch is not read");
+        setPref("weavero.itemCountBreakdown", false);
+        assert.isFalse(wv._wvCountBreakdownEnabled(), "its switch off: off");
+    });
+
+    // netgate140 (MJT 2026-12-22 18:29, "Automatic, with a visible switch"): part of the Citing Papers section.
+    it("OpenAlex is asked by itself only with its own switch, Citing Papers', References' and OpenAlex's own on", () => {
+        const KEYS = ["citedByOnlineAuto", "referencesCitedBy", "enableReferences", "sources.openalex"];
+        const all = (v) => { for (const k of KEYS) setPref("weavero." + k, v); };
+        try {
+            all(true);
+            assert.isTrue(wv._wvCbOaAuto(), "all on");
+            for (const k of KEYS) {
+                setPref("weavero." + k, false);
+                assert.isFalse(wv._wvCbOaAuto(), k + " off");
+                setPref("weavero." + k, true);
+            }
+            assert.sameMembers([...wv._wvPrefGateKeys("citedByOnlineAuto")], ["referencesCitedBy", "enableReferences", "sources.openalex"]);
+        }
+        finally { restorePrefs(); }
     });
 
     it("row decorations are repainted even when the items-list link surface is off (source contract)", () => {
@@ -180,9 +200,9 @@ describe("Weavero — option contracts (source)", () => {
 
     it("the reader undo wrap, history stamps and undo buttons are wired by the panels entry, not the outline takeover", () => {
         const entry = wvT.src("_wvProcessReaderPanels");
-        assert.include(entry, "_wvReaderWrapUndo(reader)");
-        assert.include(entry, "_wvReaderEnsureUndoButtons(reader, idoc)");
-        assert.notInclude(wvT.src("_wvReaderEnsureOutlinePanel"), "_wvReaderWrapUndo(reader)");
+        assert.match(entry, wvT.code("_wvReaderWrapUndo(reader)"));
+        assert.match(entry, wvT.code("_wvReaderEnsureUndoButtons(reader, idoc)"));
+        assert.notMatch(wvT.src("_wvReaderEnsureOutlinePanel"), wvT.code("_wvReaderWrapUndo(reader)"));
     });
 
     // Settings greys the "Reader annotations pane" boxes under EXTRAS; since
@@ -192,8 +212,10 @@ describe("Weavero — option contracts (source)", () => {
     it("the annotations pane follows its Extras master and re-applies on it; sort teardown re-arms it", async () => {
         assert.include(wvT.src("_wvWireAnnListPrefWatch"), '"weavero.enableVisualExtras"');
         assert.include(wvT.src("_wvAnnSortTeardown"), "__wvAnnListSig = null");
+        // Since the G5 Settings (MJT 2026-12-09): the pane's parts follow their own switches; the
+        // old Extras section switch is no longer read.
         await wvT.withPref("weavero.enableVisualExtras", false, async () => {
-            assert.isFalse(wv._wvAnnPaneEnabled(), "Extras off: the pane's filtering is off");
+            assert.isTrue(wv._wvAnnPaneEnabled(), "the old Extras switch is not read");
         });
         await wvT.withPref("weavero.enableFilters", false, async () => {
             assert.isTrue(wv._wvAnnPaneEnabled(), "Sort and Filters off: the pane is not its business");
@@ -222,17 +244,29 @@ describe("Weavero — a box's section master switches its feature off", () => {
         win = Zotero.getMainWindow();
     });
 
-    it("Extras switches off the reader outline options and the undo arrows", async () => {
+    // Until the G5 Settings (MJT 2026-12-09): Extras switched all of these off; each now follows
+    // its feature's own switch, and the migration wrote those off where Extras was.
+    it("each feature's own switch takes its options: outline options, undo arrows, heading highlight, columns", async () => {
         await wvT.withPref("weavero.outlineKey.pin", JSON.stringify({ code: "KeyP", label: "P", ctrl: false, alt: true, shift: true, meta: false }), async () => {
-            assert.isTrue(wv._wvReaderUndoButtonsOn(), "Extras on: the arrows");
-            assert.notEqual(wv._wvOutlineKeyText("pin"), "", "Extras on: the shortcut is live");
+            assert.isTrue(wv._wvReaderUndoButtonsOn(), "on: the arrows");
+            assert.notEqual(wv._wvOutlineKeyText("pin"), "", "on: the shortcut is live");
             await wvT.withPref("weavero.enableVisualExtras", false, async () => {
-                assert.isFalse(wv._wvReaderUndoButtonsOn(), "Extras off: no arrows");
+                assert.isTrue(wv._wvReaderUndoButtonsOn(), "the old Extras switch is not read");
+                assert.notEqual(wv._wvOutlineKeyText("pin"), "", "nor for the shortcut");
+            });
+            await wvT.withPref("weavero.readerUndoButtons", false, async () => {
+                assert.isFalse(wv._wvReaderUndoButtonsOn(), "Undo buttons off: no arrows");
+            });
+            await wvT.withPref("weavero.enableOutlineTextHighlight", false, async () => {
                 assert.isFalse(wv._getEnableOutlineTextHighlight(), "no heading highlight");
+            });
+            await wvT.withPref("weavero.outlineOptions", false, async () => {
                 assert.isFalse(wv._wvOutlinePagesShown(null), "no page numbers");
                 assert.equal(wv._wvOutlineTextSizeOf(null), "zotero", "Zotero's own outline size");
                 assert.equal(wv._wvOutlineKeyText("pin"), "", "the shortcut is inert");
-                assert.isFalse(wv._getEnableTagsCountAuto(), "and the Tags column's automatic-tag count goes too");
+            });
+            await wvT.withPref("weavero.itemsTreeColumns", false, async () => {
+                assert.isFalse(wv._getEnableTagsCountAuto(), "the Tags column's automatic-tag count goes with the columns");
             });
         });
     });
@@ -258,16 +292,17 @@ describe("Weavero — a box's section master switches its feature off", () => {
         });
     });
 
-    it("Links and Relations switches off the app links' skip-confirm (Firefox's prompt comes back)", async () => {
+    // App links' own switch since the G5 Settings (MJT 2026-12-09): Links and Relations until then.
+    it("App links off switches off their skip-confirm (Firefox's prompt comes back)", async () => {
         const W = "network.protocol-handler.warn-external.mailto";
         await wvT.withPref("weavero.enableAppLinks", true, () =>
             wvT.withPref("weavero.enableMailtoScheme", true, () =>
                 wvT.withPref("weavero.enableAppLinksSkipConfirm", true, async () => {
                     wv._applyAppLinkConfirmPref();
                     assert.isFalse(Services.prefs.getBoolPref(W, true), "all on: the prompt is skipped");
-                    await wvT.withPref("weavero.enableLinksAndRelations", false, async () => {
+                    await wvT.withPref("weavero.enableAppLinks", false, async () => {
                         wv._applyAppLinkConfirmPref();
-                        assert.isFalse(Services.prefs.prefHasUserValue(W), "Links and Relations off: Firefox's own prompt again");
+                        assert.isFalse(Services.prefs.prefHasUserValue(W), "App links off: Firefox's own prompt again");
                     });
                 })));
         wv._applyAppLinkConfirmPref();

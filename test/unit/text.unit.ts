@@ -5,7 +5,14 @@
 // The in-Zotero normalize.spec.js remains as the thin adapter check
 // (verifies the plugin methods delegate here correctly).
 import { expect } from "chai";
-import { normalize, makeInvisibleRe, TRAILING_RE, wvTrimTrailing } from "../../src/lib/text";
+import { normalize, makeInvisibleRe, TRAILING_RE, wvDoiUrl, wvTrimTrailing } from "../../src/lib/text";
+
+describe("lib/text — wvDoiUrl()", () => {
+    it("what would end or change the address is escaped, once; the rest is as written", () => {
+        for (const [doi, want] of [["10.1017/jfm.2020.1", "10.1017/jfm.2020.1"], ["10.1002/a<1::b>3.0.co;2-#", "10.1002/a<1::b>3.0.co;2-%23"],
+            ["10.1/a?b", "10.1/a%3Fb"], ["10.1/50%off", "10.1/50%25off"], ["10.1002/a%3C1", "10.1002/a%3C1"]]) expect(wvDoiUrl(doi)).to.equal("https://doi.org/" + want);
+    });
+});
 
 describe("lib/text — wvTrimTrailing()", () => {
     it("drops a URL's trailing punctuation, as TRAILING_RE does", () => {
@@ -22,6 +29,20 @@ describe("lib/text — wvTrimTrailing()", () => {
         const t0 = Date.now();
         expect(wvTrimTrailing(s)).to.equal(s);
         expect(Date.now() - t0).to.be.below(200);
+    });
+});
+
+describe("lib/text — wvTrimTrailing() keeps the brackets an address closes itself", () => {
+    it("keeps a closing bracket the address opened, drops the text's own", () => {
+        for (const [s, want] of [["https://x.org/Drop_(liquid)", "https://x.org/Drop_(liquid)"], ["https://x.org/Drop_(liquid)).", "https://x.org/Drop_(liquid)"],
+            ["https://x.org/a)", "https://x.org/a"], ["https://x.org/a(b)c).", "https://x.org/a(b)c"], ["https://x.org/a((b))", "https://x.org/a((b))"],
+            ["https://x.org/a.", "https://x.org/a"], ["https://x.org/a(b", "https://x.org/a(b"], ["", ""]]) expect(wvTrimTrailing(s), s).to.equal(want);
+    });
+    it("stays linear on long runs of brackets", () => {
+        const t0 = Date.now();
+        expect(wvTrimTrailing("https://a" + ")".repeat(200000))).to.equal("https://a");
+        expect(wvTrimTrailing("(".repeat(100000) + ")".repeat(100000)).length).to.equal(200000);
+        expect(Date.now() - t0).to.be.below(400);
     });
 });
 

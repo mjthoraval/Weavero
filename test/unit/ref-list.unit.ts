@@ -57,8 +57,12 @@ const labels = (d: Doc) => wvRefList(d).entries.map((e) => e.label);
 
 describe("lib/ref-list -- wvRefListIsTitle()", () => {
     const yes = ["References", "7 References", "VII. REFERENCES", "References:", "Références", "Literaturverzeichnis", "Bibliography",
-        "■ REFERENCES", "▪ References", "R E F E R E N C E S", "参 考 文 献", "参考文献(References)", "Литература / References", "참고 문헌", "Works Cited"];
-    const no = ["Reference frames in rotating flows", "Methods", "", "References to the literature on drop impact are many and old"];
+        "■ REFERENCES", "▪ References", "R E F E R E N C E S", "参 考 文 献", "参考文献(References)", "Литература / References", "참고 문헌", "Works Cited",
+        // A font whose "c" maps to no text (xloop 2026-12-13: Castro Neto et al. 2009 RMP, arXiv 0709.1163)
+        "Referen es", "VIII. REFEREN ES", "Bibliogra hy"];
+    const no = ["Reference frames in rotating flows", "Methods", "", "References to the literature on drop impact are many and old",
+        // a lost letter only where the title has one, 80 % of its letters left, a space where it was
+        "R f r nc s", "Refer", "Referen ce", "Preferen es"];
     for (const t of yes) it(JSON.stringify(t) + " is a references heading", () => expect(wvRefListIsTitle(t)).to.equal(true));
     for (const t of no) it(JSON.stringify(t) + " is not", () => expect(wvRefListIsTitle(t)).to.equal(false));
 });
@@ -165,7 +169,7 @@ describe("lib/ref-list -- wvRefList(): which list", () => {
 });
 
 describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
-    // Zhu, Kherbeche, Feng & Thoraval 2020 (Phys. Fluids 32, 041705): front matter flagged, entries 1-5
+    // Zhu, Kherbeche, Feng & Thoranel 2020 (Phys. Fluids 32, 041705): front matter flagged, entries 1-5
     // not flagged, 6-10 flagged; AIP's superscript numbers glued to the first initial.
     const AIPP = (t: string, ref: boolean, page = 0): Blk => ({ type: "paragraph", reference: ref || undefined, anchor: { pageRects: box(page, 50, 700, 400, 710) }, content: [{ text: t }] });
     const AIPL = (page: number, ref: boolean, ...ts: string[]): Blk => ({ type: "list", content: ts.map((t, i) => ({ type: "listitem", reference: ref || undefined, anchor: { pageRects: box(page, 50, 600 - 12 * i, 400, 610 - 12 * i) }, content: [{ text: t }] })) });
@@ -199,7 +203,7 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
         expect(r.entries[5].text).to.match(/^6 V\. Bertola and M\. Marengo/);
         expect(r.entries[5].rects).to.deep.equal(box(6, 50, 600, 400, 610));
     });
-    it("Wei & Thoraval 2021: only front matter flagged -- the list is read here", () => {
+    it("Wei & Thoranel 2021: only front matter flagged -- the list is read here", () => {
         const r = wvRefList(ZHU(true, false));
         expect(r.how).to.equal("detected");
         expect(r.entries.map((e) => e.label)).to.deep.equal(TEN);
@@ -648,7 +652,8 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
         const d = heat([R(E24), R(E25, { nextPart: [2, 0] })],
             [LI(E26, { previousPart: [1, 1] }), R(E27), R(E28), R(E29, { nextPart: [2, 4] }), R(E30a, { previousPart: [2, 3], nextPart: [2, 5] }), R(E30b, { previousPart: [2, 4] }), R(E31)]);
         // Each with its own number (round 2, 2026-12-02): 26 after OCR's "og" label, 30 printed inside 29's line.
-        expect(heads(d)).to.deep.equal(["24 P a d i l l", "25 Kautzky, D ", "26 Stock, B. J", "27 Bergles, A.", "28 Flynn, T. M", "29 Manson, L.,", "30 Goodling, J", "31 Kovalev, S."]);
+        // Entry 24 letter-spaced in the scan, closed up since lspace (2026-12-11, lib/ref-spacing.ts).
+        expect(heads(d)).to.deep.equal(["24 Padilla, A.", "25 Kautzky, D ", "26 Stock, B. J", "27 Bergles, A.", "28 Flynn, T. M", "29 Manson, L.,", "30 Goodling, J", "31 Kovalev, S."]);
         const t = texts(d);
         expect(t[2]).to.equal("26 " + E26.slice(3));
         expect(t[6]).to.equal("30 " + E30a + " " + E30b);
@@ -657,11 +662,11 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
         // An author list broken across the page: the entry before has no year, no full stop yet.
         const d = heat([R(E24), R("25 Kautzky, D . E., and", { nextPart: [2, 0] })],
             [LI("Westwater, J. W., \"Film Boiling of a Mixture on a Horizontal Plate,\" Vol. 10, 1967, pp. 253-256.", { previousPart: [1, 1] }), R(E27), R(E28)]);
-        expect(heads(d)).to.deep.equal(["24 P a d i l l", "25 Kautzky, D ", "27 Bergles, A.", "28 Flynn, T. M"]);
+        expect(heads(d)).to.deep.equal(["24 Padilla, A.", "25 Kautzky, D ", "27 Bergles, A.", "28 Flynn, T. M"]);
         // A title going on after a complete-looking line; and an author-year list (no label).
         const d2 = heat([R(E24), R("25 Kautzky, D. E., Film boiling, 1967.", { nextPart: [2, 0] })],
             [LI("of a mixture, Smith, J. W., ed., Vol. 10, pp. 253-256.", { previousPart: [1, 1] }), R(E27), R(E28)]);
-        expect(heads(d2)).to.deep.equal(["24 P a d i l l", "25 Kautzky, D.", "27 Bergles, A.", "28 Flynn, T. M"]);
+        expect(heads(d2)).to.deep.equal(["24 Padilla, A.", "25 Kautzky, D.", "27 Bergles, A.", "28 Flynn, T. M"]);
         expect(texts(d2)[1]).to.match(/1967\. of a mixture, Smith/);
     });
     // The refs1202 review, round 2 (2026-12-02, probe section C).
@@ -669,7 +674,7 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
         const chapter = "Smith, J. A., and Brown, B., eds., Advances in Heat Transfer, Vol. 4, Academic Press, New York, pp. 1-50.";
         for (const cont of ["in " + chapter, chapter]) {
             const d = heat([R(E24), R("25 Jones, K. L. 1967. Transition boiling.", { nextPart: [2, 0] })], [LI(cont, { previousPart: [1, 1] }), R(E27)]);
-            expect(heads(d), cont).to.deep.equal(["24 P a d i l l", "25 Jones, K. L", "27 Bergles, A."]);
+            expect(heads(d), cont).to.deep.equal(["24 Padilla, A.", "25 Jones, K. L", "27 Bergles, A."]);
             expect(texts(d)[1], cont).to.equal("25 Jones, K. L. 1967. Transition boiling. " + cont);
         }
     });
@@ -678,7 +683,7 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
         const d = heat([R(E24), R("25 Kautzky, D. E., Int. J. Heat Mass Transfer, Vol. 10, 1967; Smith, J. A., ibid., Vol. 11, 1968.", { nextPart: [2, 0] })],
             [LI("Westwater, J. W., ibid., Vol. 11, 1968, pp. 1-5.", { previousPart: [1, 1] }), R(E27)]);
         // The flagged route sets no `label` field (24 has none either): the label is the one in the text.
-        expect(texts(d).map((t) => t.slice(0, 14))).to.deep.equal(["24 P a d i l l", "25 Kautzky, D.", "25 Westwater, ", "27 Bergles, A."]);
+        expect(texts(d).map((t) => t.slice(0, 14))).to.deep.equal(["24 Padilla, A.", "25 Kautzky, D.", "25 Westwater, ", "27 Bergles, A."]);
         expect(texts(d).map((t) => (wvRefListLabel(t) || { label: "" }).label)).to.deep.equal(["24", "25", "25", "27"]);
     });
     // The refs1202 review, round 3 (2026-12-02, probe D:/tmp/refs1202-skeptic3-r1/probe3.mts section E): an
@@ -731,7 +736,8 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
         expect(t.map((x) => x.slice(0, 9))).to.deep.equal(AY.map((x) => x.slice(0, 9)));
         expect(t[0]).to.equal("Batchelor, G. K. 1967. An Introduction to Fluid Dynamics. Cambridge: Cambridge Univ. Press");
         // Only the year after the initials: the volume "1 57" stays as OCR read it.
-        expect(t[7]).to.equal("Harlow, F . H . , Shannon, J . P . 1967a. Dis tortion of a splashing liquid drop. Science 1 57: 547-50");
+        // Letter spacing closed up since lspace (2026-12-11, lib/ref-spacing.ts).
+        expect(t[7]).to.equal("Harlow, F.H., Shannon, J.P. 1967a. Dis tortion of a splashing liquid drop. Science 1 57: 547-50");
         expect(t[6]).to.match(/J\. E\. 1991 \. A theoretical/);
     });
     it("spaced digits that are no year after the initials start nothing", () => {
@@ -774,5 +780,582 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
         const d = heat([R(E24), R(h, { nextPart: [2, 0] })], [LI(cont, { previousPart: [1, 1] }), R("26 Kutateladze, S. S., \"On the Transition,\" Zh. Tekh. Fiz., Vol. 20, 1950."), R(E27)]);
         expect(texts(d)[1]).to.equal(h + " " + cont);
         expect(texts(d)).to.have.length(4);
+    });
+});
+
+// xloop 2026-12-13 (round 7): a numbered entry broken by a page or a column, its second piece
+// flagged by Zotero as an entry of its own with no nextPart link -- neither half named its work.
+describe("lib/ref-list -- a numbered entry broken by a page, its pieces not linked (xloop)", () => {
+    const R = (text: string, page: number): Blk => LI(text, { reference: true, anchor: { pageRects: box(page) } });
+    const aF = (n: number, page = 3) => R("[" + n + "] A. Author" + n + ", A title " + n + ", Phys. Rev. E " + n + ", 0" + n + "1 (20" + (10 + n) + ").", page);
+    const texts = (d: Doc) => wvRefList(d).entries.map((e) => e.text);
+    it("joins the piece that reads as the rest of an entry that has not ended", () => {
+        const yes: Array<[string, string, string]> = [
+            ["[4] Q. Chu et al., SPIIR online coherent pipeline to search for gravitational waves from compact bi-", "nary coalescences,Phys. Rev. D 105, 024023 (2022).", "[4] Q. Chu et al., SPIIR online coherent pipeline to search for gravitational waves from compact bi-nary coalescences,Phys. Rev. D 105, 024023 (2022)."],
+            ["[4] R. Abbott et al., Search for subsolar-mass black hole binaries in the second part", "ing run, arXiv e-prints (2022),arXiv:2212.01477.", "[4] R. Abbott et al., Search for subsolar-mass black hole binaries in the second part ing run, arXiv e-prints (2022),arXiv:2212.01477."],
+            ["[4] E. Baird et al., Degeneracy between mass and spin,Phys. Rev. D 87, 024035 (2013),", "arXiv:1211.0546 [gr-qc].", "[4] E. Baird et al., Degeneracy between mass and spin,Phys. Rev. D 87, 024035 (2013), arXiv:1211.0546 [gr-qc]."],
+            ["[4] A. I. Nikishov, Barrier scattering in field theory: removal of", "Klein paradox, Nucl. Phys. B21, 346 (1970).", "[4] A. I. Nikishov, Barrier scattering in field theory: removal of Klein paradox, Nucl. Phys. B21, 346 (1970)."],
+        ];
+        for (const [head, part, want] of yes) {
+            const d: Doc = { content: [H("References"), LIST(aF(1), aF(2), aF(3), R(head, 3), R(part, 4), aF(5, 4), aF(6, 4))] };
+            expect(texts(d), head).to.have.length(6);
+            expect(texts(d)[3], head).to.equal(want);
+        }
+    });
+    it("keeps a piece apart after an entry that ended, or when it starts as an entry does", () => {
+        const no: Array<[string, string]> = [
+            // The entry before ended (a year, a full stop).
+            ["[4] A. Author4, Hydrodynamics of soft active matter, Rev. Mod. Phys. 85, 1143 (2013).", "4, 380 (2022)."],
+            // A capital after an entry with its year: an entry whose number was lost.
+            ["[4] A. Author4, A title, J. Test 3, 21 (2004)", "Jones, K. L., Another title, J. Test 5, 9 (2006)."],
+            // A surname's particle.
+            ["[4] A. Author4, A title, J. Test 3, 21 (2004)", "van der Waals, J. D., On the continuity, Leiden (1873)."],
+            // A number and a space: a note's own number (a book's notes, xloop round 7's review).
+            ["[4] S. Mamajanov, O‘zbekistonda badiiy tarjima tarixi, pp. 33–34.", "48 ‘Spisok lits podlezhashchikh sudu’, Repressiia 1937–38, ed. by Naim Karimov."],
+            ["[4] J.-I. Yano and G. R. Flierl : The modon as a model of Jupiter's Great Red Spot, in preparation.", "32a) e. g. R. Banzi, B. Saltzman (eds) : Anomalous atmospheric flows, Adv. Geophys. 29 (1986)."],
+        ];
+        for (const [head, part] of no) {
+            const d: Doc = { content: [H("References"), LIST(aF(1), aF(2), aF(3), R(head, 3), R(part, 4), aF(5, 4), aF(6, 4))] };
+            expect(texts(d), part).to.have.length(7);
+        }
+        // Not a numbered list: author-year pieces on the same page stay apart (round 16 joins them only
+        // at a page break, below).
+        const ay = (n: string, y: number, page = 3) => R(n + ", A. B. " + y + " A title. J. Test " + (y - 1990) + ", " + y + ".", page);
+        const d: Doc = { content: [H("References"), LIST(ay("Adams", 2001), ay("Brown", 2002), ay("Clark", 2003), R("Dunn, C. D. 2004 A title broken by the", 3), R("page. J. Test 14, 2004.", 3), ay("Evans", 2005, 3))] };
+        expect(texts(d)).to.have.length(6);
+    });
+});
+
+// xloop 2026-12-13 (round 16): the same in an author-year list, held to a page break -- Nayak et al.
+// 2008 (RMP, arXiv): "Wilkin, N. K., ..., 1998, Do attractive" | "bosons condense?, Phys. Rev. Lett.
+// 80(11), 2265." on the next page, each half flagged by Zotero, neither naming its work.
+describe("lib/ref-list -- an author-year entry broken by a page, its pieces not linked (xloop)", () => {
+    const R = (text: string, page: number): Blk => LI(text, { reference: true, anchor: { pageRects: box(page) } });
+    const ay = (n: string, y: number, page = 3) => R(n + ", A. B., " + y + ", A title of " + n + ", J. Test " + (y - 1990) + ", " + y + ".", page);
+    const texts = (d: Doc) => wvRefList(d).entries.map((e) => e.text);
+    const list = (head: string, part: string, pp = 4) => ({ content: [H("References"), LIST(ay("Adams", 2001), ay("Brown", 2002), ay("Clark", 2003), R(head, 3), R(part, pp), ay("Evans", 2005, pp), ay("Fox", 2006, pp))] }) as Doc;
+    it("joins a lower-case piece on the next page to an entry that has not ended", () => {
+        const yes: Array<[string, string, string]> = [
+            ["Wilkin, N. K., J. M. F. Gunn, and R. A. Smith, 1998, Do attractive", "bosons condense?, Phys. Rev. Lett. 80(11), 2265.", "Wilkin, N. K., J. M. F. Gunn, and R. A. Smith, 1998, Do attractive bosons condense?, Phys. Rev. Lett. 80(11), 2265."],
+            ["Bremner, M. J., C. M. Dawson, and T. J. Osborne, 2002, Prac-", "tical scheme for quantum computation, Phys. Rev. Lett. 89(24), 247902.", "Bremner, M. J., C. M. Dawson, and T. J. Osborne, 2002, Prac-tical scheme for quantum computation, Phys. Rev. Lett. 89(24), 247902."],
+            ["Buttinoni, I, J. Bialké, H. Löwen, C. Bechinger,", "and T. Speck (2013), “Dynamical clustering and phase separation,” Phys. Rev. Lett. 110, 238301.", "Buttinoni, I, J. Bialké, H. Löwen, C. Bechinger, and T. Speck (2013), “Dynamical clustering and phase separation,” Phys. Rev. Lett. 110, 238301."],
+        ];
+        for (const [head, part, want] of yes) {
+            expect(texts(list(head, part)), head).to.have.length(6);
+            expect(texts(list(head, part))[3], head).to.equal(want);
+        }
+    });
+    it("keeps a piece apart on the same page, after an entry that ended, a particle, a web address", () => {
+        const no: Array<[string, string, number]> = [
+            ["Wilkin, N. K., 1998, Do attractive", "bosons condense?, Phys. Rev. Lett. 80(11), 2265.", 3],
+            ["Dunn, C. D., 2004, A title, J. Test 14, 2004.", "and more of it, J. Test 15, 2005.", 4],
+            ["Dunn, C. D., 2004, A title, J. Test 14, in press", "van der Waals, J. D., 1873, On the continuity, Leiden.", 4],
+            ["Dunn, C. D., 2004, A title, J. Test 14, https://example.org/dunn", "doi:10.5555/dunn.2004", 4],
+        ];
+        for (const [head, part, pp] of no) expect(texts(list(head, part, pp)), part).to.have.length(7);
+    });
+});
+
+// xloop 2026-12-13 (round 8): Castro Neto et al. 2009 (RMP, arXiv), a font that splits a surname after
+// its capital ("F asolino, A.") and loses the "c" of "Mc" ("M Cann, E."): read as no start, the first
+// such line set as a paragraph closed the author-year list at page 49 of 55.
+describe("lib/ref-list -- an author-year surname split after its capital (xloop)", () => {
+    const texts = (d: Doc) => wvRefList(d).entries.map((e) => e.text);
+    it("starts an entry, and the list goes on after it", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A., P. A. Lee, and L. S. Levitov, 2006, Phys. Rev. Lett. 96, 176803."),
+            LI("Ando, T., 2005, J. Phys. Soc. Jpn. 74, 777."),
+            LI("Berger, C., 2004, J. Phys. Chem. B 108, 19912."),
+            LI("Brey, L., and H. A. Fertig, 2006, Phys. Rev. B 73, 235411."),
+            LI("Esquinazi, P., 2003, Phys. Rev. Lett.")),
+            P("91 , 227201."),
+            P("F asolino, A., J. H. Los, and M. I. Katsnelson, 2007, Nat. Mat."),
+            P("6 , 858."),
+            LIST(LI("Geim, A. K., and K. S. Novoselov, 2007, Nat. Mat. 6, 183."),
+                LI("M Cann, E., 2006, Phys. Rev. B 74, 161403."),
+                LI("Novoselov, K. S., 2005, Nature 438, 197."))] };
+        const t = texts(d);
+        expect(t.map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Ando", "Berger", "Brey", "Esquinazi", "F asolino", "Geim", "M Cann", "Novoselov"]);
+        expect(t[5]).to.equal("F asolino, A., J. H. Los, and M. I. Katsnelson, 2007, Nat. Mat. 6 , 858.");
+    });
+    it("takes the spaced initial, a year past eleven authors, and a volume set alone", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A., P. A. Lee, and L. S. Levitov, 2006, Phys. Rev. Lett. 96, 176803."),
+            LI("Ando, T., 2005, J. Phys. Soc. Jpn. 74, 777."),
+            LI("Berger, C., 2004, J. Phys. Chem. B 108, 19912.")),
+            P("F errari, A. C., J. C. Meyer, V. Scardaci, C. Casiraghi, M. Lazzeri, F. Mauri, S. Piscanec, D. Jiang, K. S. Novoselov, S. Roth, and A. K. Geim, 2006, Phys. Rev. Lett. 97, 187401."),
+            P("Harp er, P . G., 1955, Proc. Phys. Soc. London Sect. A 68, 874."),
+            P("Mallet, P., F. Varchon, C. Naud, and J.-Y. Veuillen, 2007, Phys. Rev. B"),
+            P("76"),
+            P(", 041403(R)."),
+            LIST(LI("Novoselov, K. S., 2005, Nature 438, 197."),
+                LI("Peres, N. M. R., 2006, Phys. Rev. B 73, 125411."))] };
+        const t = texts(d);
+        expect(t.map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Ando", "Berger", "F errari", "Harp er", "Mallet", "Novoselov", "Peres"]);
+        expect(t[5]).to.match(/^Mallet, .* Phys\. Rev\. B 76 ?, 041403\(R\)\.$/);
+    });
+    it("takes a surname kerned from its comma, a double-barrelled one cut, one split twice (round 9)", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A., P. A. Lee, and L. S. Levitov, 2006, Phys. Rev. Lett. 96, 176803."),
+            LI("Ando, T., 2005, J. Phys. Soc. Jpn. 74, 777."),
+            LI("Berger, C., 2004, J. Phys. Chem. B 108, 19912.")),
+            P("Brey , L., and H. F ertig, 2006a, Phys. Rev. B 73, 195408."),
+            P("Mrozowski, S., 1952, Phys. Rev. 85 , 609."),
+            P("Muñoz-Ro jas, F., D. Ja ob, J. F ernández-Rossier, and J. J. Pala ios, 2006, Phys. Rev. B 74 , 195417."),
+            P("S homerus, H., 2007, Phys. Rev. B 76 , 045433."),
+            P("S hro eder, P . R., M. S. Dresselhaus, and A. Javan, 1968, Phys. Rev. Lett. 20 , 1292."),
+            LIST(LI("Novoselov, K. S., 2005, Nature 438, 197."))] };
+        const t = texts(d);
+        expect(t.map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Ando", "Berger", "Brey ", "Mrozowski", "Muñoz-Ro jas", "S homerus", "S hro eder", "Novoselov"]);
+    });
+    it("reads on past an issue's tail, a web address, a stop, a journal's name typed a heading (round 10)", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A., P. A. Lee, and L. S. Levitov, 2006, Phys. Rev. Lett. 96, 176803."),
+            LI("Ando, T., 2005, J. Phys. Soc. Jpn. 74, 777."),
+            LI("Berger, C., 2004, J. Phys. Chem. B 108, 19912.")),
+            P("Barankov, R. A., L. S. Levitov, and B. Z. Spivak, 2004, Phys. Rev. Lett."),
+            P("93 (16), 160401 (pages 4), URL"),
+            P("Burkov, A. A., M. D. Lukin, and E. Demler, 2007, Phys. Rev. Lett. 98"),
+            H("(20), 200404 (pages 4), URL"),
+            P("http://link.aps.org/abstra t/PRL/v98/e200404"),
+            P("DeMar o, B., and D. D. Jin, 1999, S ien e 285 , 1703."),
+            P("Gea-Bana lo he, J., A. M. Rey, and C. W. Clark, 2006, Phys. Rev. A 73 , 013605."),
+            P("San hez-Palen ia, L., D. Clement, and A. Aspe t, 2007, Phys. Rev. Lett. 98 , 210401."),
+            P("Shin, Y., and W. Ketterle, 2007, Phys. Rev. Lett. 99 (9), 090403 (pages 4), URL http://link.aps.org/abstra t/PR L/v99/e090403"),
+            P(". Simula, T. P., and P. B. Blakie, 2006, Phys. Rev. Lett."),
+            P("96 , 020404."),
+            P("Tanatar, B., A. M. P. Vignolo, and M. P. Tosi, 2002, Physi s"),
+            H("Letters"),
+            P("302 , 131."),
+            LIST(LI("Zwierlein, M. W., 2005, Nature 435, 1047."))] };
+        const t = texts(d);
+        expect(t.map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Ando", "Berger", "Barankov", "Burkov", "DeMar o", "Gea-Bana lo he", "San hez-Palen ia", "Shin", "Simula", "Tanatar", "Zwierlein"]);
+        expect(t[4]).to.contain("e200404");
+        expect(t[10]).to.match(/Physi s Letters 302 , 131\.$/);
+    });
+    it("closes the list at a heading after an entry that ended", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A., 2006, Phys. Rev. Lett. 96, 176803."),
+            LI("Ando, T., 2005, J. Phys. Soc. Jpn. 74, 777."),
+            LI("Berger, C., 2004, J. Phys. Chem. B 108, 19912."),
+            LI("Brey, L., and H. A. Fertig, 2006, Phys. Rev. B 73, 235411."),
+            LI("Geim, A. K., and K. S. Novoselov, 2007, Nat. Mat. 6, 183.")),
+            H("Figures"),
+            P("Zeta, Z., 2001, a line that is not a reference anymore.")] };
+        expect(texts(d).map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Ando", "Berger", "Brey", "Geim"]);
+        // An entry ending on its web address, then the page's own "cite this" block (Brysbaert 2026, J. Cognition).
+        const e: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A. (2006). A title. Phys. Rev. Lett., 96, 176803."),
+            LI("Ando, T. (2005). A title. J. Phys. Soc. Jpn., 74, 777."),
+            LI("Berger, C. (2004). A title. J. Phys. Chem. B, 108, 19912."),
+            LI("Brey, L. (2006). A title. Phys. Rev. B, 73, 235411."),
+            LI("Gamer, M. (2019). Package irr. https://cran.r-project.org/web/packages/irr/index.html")),
+            H("TO CITE THIS ARTICLE:"),
+            P("Brysbaert, M. (2026). How to Measure the Reliability of Tasks in Experimental Psychology."),
+            P("Journal of Cognition, 9(1): 42, pp. 1–13.")] };
+        expect(texts(e).map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Ando", "Berger", "Brey", "Gamer"]);
+        // ... nor a heading in capitals after an entry that stops on a word.
+        const f: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A., 2006, Phys. Rev. Lett. 96, 176803."),
+            LI("Ando, T., 2005, J. Phys. Soc. Jpn. 74, 777."),
+            LI("Berger, C., 2004, J. Phys. Chem. B 108, 19912."),
+            LI("Brey, L., and H. A. Fertig, 2006, Phys. Rev. B 73, 235411."),
+            LI("Geim, A. K., and K. S. Novoselov, 2007, Nature Materials")),
+            H("APPENDIX"),
+            P("Zeta, Z., 2001, a line that is not a reference anymore.")] };
+        expect(texts(f).map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Ando", "Berger", "Brey", "Geim"]);
+    });
+    it("still closes the list at prose or a heading after a short number", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A., 2006, Phys. Rev. Lett. 96, 176803."),
+            LI("Ando, T., 2005, J. Phys. Soc. Jpn. 74, 777."),
+            LI("Berger, C., 2004, J. Phys. Chem. B 108, 19912."),
+            LI("Brey, L., and H. A. Fertig, 2006, Phys. Rev. B 73, 235411."),
+            LI("Geim, A. K., and K. S. Novoselov, 2007, Nat. Mat. 6, 183.")),
+            P("76"),
+            P("This paper was written while the authors were visiting the institute, and we thank its staff for their help and hospitality."),
+            P("Zeta, Z., 2001, a line that is not a reference anymore.")] };
+        expect(texts(d).map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Ando", "Berger", "Brey", "Geim"]);
+    });
+});
+
+describe("lib/ref-list -- an author-year entry that holds several works (xloop)", () => {
+    it("cuts the block at the next work's authors after a page (round 12)", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A., 2006, Phys. Rev. Lett. 96, 176803."),
+            LI("Altland, A., 2006, Phys. Rev. Lett. 97 , 236802. Ando, T., 1974a, J. Phys. Soc. Jpn. 36 , 1521. Ando, T., 1974b, J. Phys. Soc. Jpn. 36 , 959."),
+            LI("Ceperley, D. M., 1995, Rev. Mod. Phys. 67 , 279. Chandrasekhar, B. S., 1962, Appl. Phys. Lett. 1 , 7."),
+            LI("Dukelsky, J., S. Pittel, and G. Sierra, 2004, Rev. Mod. Phys. 76 , 643. Dum, R., and M. Olshanii, 1996, Phys. Rev. Lett. 76 (11), 1788."),
+            LI("Regal, C. A., M. Greiner, and D. S. Jin, 2004, Phys. Rev. Lett. 92, 040403. Sá de Melo, C. A. R., M. Randeria, and J. R. Engelbrecht, 1993, Phys. Rev. Lett. 71, 3202."),
+            LI("Zwerger, W., 2003, J. Opt. B 5, S9."))] };
+        expect(texts(d).map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Altland", "Ando", "Ando", "Ceperley", "Chandrasekhar", "Dukelsky", "Dum", "Regal", "Sá de Melo", "Zwerger"]);
+        expect(texts(d)[2]).to.match(/^Ando, T\., 1974a, .* 1521\.$/);
+    });
+
+    it("never cuts one work's authors, a place of publication, or a part without a volume and page", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Abanin, D. A., 2006, Phys. Rev. Lett. 96, 176803."),
+            LI("Berger, C., Z. Song, T. Li, X. Li, A. Y. Ogbazghi, R. Feng, Z. Dai, 2004, J. Phys. Chem. B 108, 19912."),
+            LI("Meier, H., 2001, Leo Strauss, Gesammelte Schriften 3, ed. Meier, 263-373, Stuttgart-Weimar, J. B. Metzler, 2001."),
+            LI("Novikov, D. S., 2007, Phys. Rev. Lett. 99, 056802. Novoselov, K. S., A. K. Geim, S. V. Morozov, D. Jiang, M. I. Katsnelson, a talk given in 2005."),
+            LI("Zwerger, W., 2003, J. Opt. B 5, S9."))] };
+        expect(texts(d).map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Berger", "Meier", "Novikov", "Zwerger"]);
+    });
+
+    it("cuts an Annual Reviews block at the next work's \"Surname AB,\" after a page with no stop (refs1 P4)", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Bussmann M, Chandra S, Mostaghimi J. 2000. Modeling the splash of a droplet impacting a solid surface. Phys. Fluids 12:3121–32"),
+            LI("Josserand C, Thoroddsen ST. 2016. Drop impact on a solid surface. Annu. Rev. Fluid Mech. 48:365–91"),
+            LI("Rein M. 1993. Phenomena of liquid drop impact on solid and liquid surfaces. Fluid Dyn. Res. 12:61–93"),
+            LI("Smith FT, Li L, Wu GX. 2003. Air cushioning with a lubrication/inviscid balance. J. Fluid Mech. 482:291–318 Soto D, De Larivière AB, Boutillon X, Clanet C, Quéré D. 2014. The force of impacting rain. Soft Matter 10:4929–34"),
+            LI("Xu L, Zhang WW, Nagel SR. 2005. Drop splashing on a dry smooth surface. Phys. Rev. Lett. 94:184505"))] };
+        expect(texts(d).map((x) => x.split(" ")[0])).to.deep.equal(["Bussmann", "Josserand", "Rein", "Smith", "Soto", "Xu"]);
+        expect(texts(d)[3]).to.match(/^Smith FT, .* 482:291–318$/);
+    });
+
+    it("never cuts at a \"Surname AB,\" that follows no page, nor a part without a year and a volume and page", () => {
+        const d: Doc = { content: [P("The body."), H("References"), LIST(
+            LI("Bussmann M, Chandra S, Mostaghimi J. 2000. Modeling the splash of a droplet impacting a solid surface. Phys. Fluids 12:3121–32"),
+            LI("Josserand C, Thoroddsen ST. 2016. Drop impact on a solid surface. Annu. Rev. Fluid Mech. 48:365–91"),
+            LI("Rein M. 1993. Phenomena of liquid drop impact on solid and liquid surfaces. Fluid Dyn. Res. 12:61–93"),
+            LI("Smith FT, Li L, Wu GX. 2003. Air cushioning with a lubrication/inviscid balance. J. Fluid Mech. 482:291–318 Soto D, De Larivière AB. The force of impacting rain, a talk"),
+            LI("Xu L, Zhang WW, Nagel SR. 2005. Drop splashing on a dry smooth surface. Phys. Rev. Lett. 94:184505"))] };
+        expect(texts(d).map((x) => x.split(" ")[0])).to.deep.equal(["Bussmann", "Josserand", "Rein", "Smith", "Xu"]);
+    });
+});
+
+describe("lib/ref-list -- a heading after an author-year list Zotero did not flag (review of 1.4.0, 2026-12-18)", () => {
+    const blk = (type: string, t: string) => ({ type, content: [{ text: t }] });
+    const E = ["Austin, J. L., 1962, How to do things with words. Oxford: Clarendon Press",
+        "Grice, H. P., 1975, Logic and conversation. New York: Academic Press", "Searle, J. R., 1969, Speech acts. Cambridge: University Press",
+        "Levinson, S. C., 1983, Pragmatics. Cambridge: University Press", "Sperber, D., 1986, Relevance. Oxford: Blackwell",
+        "Wilson, D., 2012, Meaning and relevance. London: Routledge"];
+    const read = (...after: Array<{ type: string; content: Array<{ text: string }> }>) =>
+        wvRefList({ content: [blk("heading", "References"), ...E.map((t) => blk("paragraph", t)), ...after] }).entries.map((e) => e.text);
+
+    it("the part's heading ends the list, never joins the last entry", () => {
+        expect(read()).to.deep.equal(E);
+        for (const h of ["Further reading", "Acknowledgements", "Notes", "Author contributions", "6. Notes", "7. Figures", "3. Theory", "Appendix 1.", "Table 1."]) {
+            expect(read(blk("heading", h), blk("paragraph", "A short line.")), h).to.deep.equal(E);
+        }
+    });
+    it("an entry's end typed a heading still joins it", () => {
+        for (const h of ["143 , 77.", "(20), 200404 (pages 4), URL", "93 (16), 160401 (pages 4), URL", "12 Suppl. 1, 23."]) {
+            expect(read(blk("heading", h)), h).to.deep.equal([...E.slice(0, 5), E[5] + " " + h]);
+        }
+        expect(read(blk("heading", "Letters")), "a journal's name cut in two").to.deep.equal([...E.slice(0, 5), E[5] + " Letters"]);
+    });
+});
+
+describe("lib/ref-list -- an entry's end set with the next entry (xloop)", () => {
+    it("joins a list that starts no entry to the entry before, then cuts the works (round 13)", () => {
+        const d: Doc = { content: [P("The body."), H("References"),
+            P("Abo-Shaeer, J. R., C. Raman, J. M. Vogels, and W. Ketterle, 2001, Science 292, 476."),
+            P("Altman, E., and A. Vishwanath, 2005, Phys. Rev. Lett. 95, 110404."),
+            P("Anderson, M. H., J. R. Ensher, M. R. Matthews, C. E. Wieman, and E. A. Cornell, 1995, Science"),
+            LIST(LI("269 , 198. Anderson, P. W., 1958a, Phys. Rev."), LI("109 (5), 1492.")),
+            P("Anderson, P. W., 1958b, Phys. Rev. 112 , 1900."),
+            P("Andrews, M. R., C. G. Townsend, and W. Ketterle, 1997, Science 275 , 637."),
+            P("Anglin, J. R., 2002, Phys. Rev. A"),
+            P("65 (6), 063611. Arnold, P., and G. Moore, 2001, Phys. Rev. Lett. 87 , 120401.")] };
+        const t = texts(d);
+        expect(t.map((x) => x.split(",")[0])).to.deep.equal(["Abo-Shaeer", "Altman", "Anderson", "Anderson", "Anderson", "Andrews", "Anglin", "Arnold"]);
+        expect(t[2]).to.match(/1995, Science 269 , 198\.$/);
+        expect(t[3]).to.match(/^Anderson, P\. W\., 1958a, Phys\. Rev\. 109 \(5\), 1492\.$/);
+        expect(t[6]).to.match(/65 \(6\), 063611\.$/);
+    });
+
+    it("still drops a list that starts no entry and holds no entry's end", () => {
+        const d: Doc = { content: [P("The body."), H("References"),
+            P("Abo-Shaeer, J. R., 2001, Science 292, 476."),
+            P("Altman, E., 2005, Phys. Rev. Lett. 95, 110404."),
+            P("Anderson, M. H., 1995, Science 269, 198."),
+            P("Andrews, M. R., 1997, Science 275, 637."),
+            P("Anglin, J. R., 2002, Phys. Rev. A 65, 063611."),
+            LIST(LI("a bullet point of the appendix that follows"), LI("12 more words of no entry"))] };
+        expect(texts(d).map((x) => x.split(",")[0])).to.deep.equal(["Abo-Shaeer", "Altman", "Anderson", "Andrews", "Anglin"]);
+    });
+});
+
+// 2026-12-13 merge review of xloop: the lost-letter starts ("Ash roft, N. W.", "F asolino, A.") also took a title
+// cut at a page or column and followed by a journal ("Arctic sea ice, J. Geophys. Res.", the year in its DOI) for
+// an entry's start, and the piece Zotero linked to its head became an entry of its own.
+describe("lib/ref-list -- a linked continuation that reads 'Title words, J. Journal' stays joined (xloop review)", () => {
+    const A1 = "Acrivos, A., and T. S. Lo, 1978, Viscous flow, J. Fluid Mech. 86, 641-672.";
+    const HEAD = "Smith, J., and K. Jones, 2001, Observations of";
+    const A2 = "Batchelor, G. K., 1967, An Introduction to Fluid Dynamics, Cambridge University Press.";
+    const A3 = "Thoranel, M.-J., and S. T. Thoroddsen, 2013, Contraction of an air disk, Phys. Rev. E 88, 061001.";
+    const A4 = "Villermaux, E., 2007, Fragmentation, Annu. Rev. Fluid Mech. 39, 419-446.";
+    const A5 = "Zhang, Q., 2005, Waves, Phys. Fluids 17, 1-10.";
+    const conts = ["Arctic sea ice, J. Geophys. Res., 106, 1234, doi:10.1029/2001JC000123.",
+        "A simple model, J. Atmos. Sci., 58, 12-34 (2001).", "Wave breaking , J. Phys. Oceanogr. 31, 2001."];
+    it("in a list: the continuation joins its head", () => {
+        for (const c of conts) {
+            const d: Doc = { content: [H("References"), LIST(LI(A1), LI(A2), LI(HEAD, { nextPart: [1, 3] }), LI(c, { previousPart: [1, 2] }), LI(A3), LI(A4), LI(A5))] };
+            expect(texts(d).map((x) => x.split(",")[0]), c).to.deep.equal(["Acrivos", "Batchelor", "Smith", "Thoranel", "Villermaux", "Zhang"]);
+            expect(texts(d)[2], c).to.equal(HEAD + " " + c);
+        }
+    });
+    it("as paragraphs: the continuation joins its head", () => {
+        for (const c of conts) {
+            const d: Doc = { content: [H("References"), P(A1), P(A2), P(HEAD, { nextPart: [1, 3] }), P(c, { previousPart: [1, 2] }), P(A3), P(A4), P(A5)] };
+            expect(texts(d).map((x) => x.split(",")[0]), c).to.deep.equal(["Acrivos", "Batchelor", "Smith", "Thoranel", "Villermaux", "Zhang"]);
+        }
+    });
+    it("the lost-letter starts are still starts", () => {
+        const starts = ["Ash roft, N. W., and N. D. Mermin, 1976, Solid State Physics.", "F asolino, A., J. H. Los, and M. I. Katsnelson, 2007, Nat. Mater. 6, 858.",
+            "Brey , L., and H. A. Fertig, 2006a, Phys. Rev. B 73, 235411.", "M Cann, E., 2006, Phys. Rev. Lett. 97, 146805.",
+            "Fu hs, J.-N., and P . Lederer, 2007, Phys. Rev. Lett. 98 , 016803.", "W ang, X.-F., and T. Chakrab orty , 2007a, Phys. Rev. B 75 , 033408."];
+        const d: Doc = { content: [H("References"), ...[A1, A2, ...starts, A3, A4, A5].map((t) => P(t))] };
+        expect(texts(d).length).to.equal(11);
+    });
+});
+
+describe("lib/ref-list -- a numbered list of an old scan under its heading (refkeys K3)", () => {
+    // An old technical note's scan, as Zotero 11 reads it (made-up entries, the same OCR damage): most
+    // years broken, two entries in a preformatted block between two lists.
+    const scan = [
+        "1. Abel, G. B., and Berg, P. S.: Theory of Hot-Wire Probes. Tech. Note 527, l94.",
+        "2. Carr, Hugh L.: Some Recent Work on Transition. Tech. Note 1168, 19)47.",
+        "3. Carr, Hugh L.: Advances in Boundary Layer Flow. Academic Press (New York), i9I8.",
+        "4. Carr, Hugh L., and Dahl, H. K.: Intensity and Scale of Tunnel Turbulence. Rep. 581, 1937.",
+        "5. Eade, G. K.: A Theory of Locally Isotropic Turbulence. Proc. Phil. Soc., vol. 43, Oct. 1 9 47', pp. 533-559.",
+        "6. Eade, G. K., and Ford, A. A.: Decay of Isotropic Turbulence. Proc. Soc., ser. A, vol. 193, July 21, 19 )48 , pp. 539-558.",
+    ];
+    it("years the OCR broke count as a list's years under a references heading", () => {
+        const d: Doc = { content: [H("REFERENCES"), LIST(...scan.map((t) => LI(t)))] };
+        expect(labels(d)).to.deep.equal(["1.", "2.", "3.", "4.", "5.", "6."]);
+    });
+    it("without the heading they do not: the steps of a method stay no list", () => {
+        const d: Doc = { content: [H("Methods"), LIST(...scan.map((t) => LI(t.replace(/1937/, "19)37"))))] };
+        expect(wvRefList(d).how).to.equal("none");
+    });
+    it("a preformatted block between two lists goes on the run", () => {
+        const pre: Blk = { type: "preformatted", anchor: { pageRects: box(1) }, content: [{ text: "7. Gale, L. S. G.: Spectrum of Isotropic Turbulence. Jour. Aero. Sci., vol. 15, December 1948, pp. 745-753." }] };
+        const d: Doc = { content: [H("REFERENCES"), LIST(...scan.map((t) => LI(t))), pre, LIST(LI("8. Hale, V.: A Phenomenological Theory of Turbulence. Jour. Phys., vol. 9, 1945, pp. 235-243."))] };
+        expect(labels(d)).to.deep.equal(["1.", "2.", "3.", "4.", "5.", "6.", "7.", "8."]);
+    });
+});
+
+describe("lib/ref-list -- an old scan's bare-numbered list whose numbers the OCR misread (refkeys K3)", () => {
+    // Made-up entries with the damage of a 1967 review's scan: "1" read "I", "18" read "1S", "20" read
+    // "2U", a stray mark or a dash beside the number.
+    const entry = (n: number) => " A . Name" + n + ", J. Phys. Chem., " + n + " (1960) " + (100 + n) + " .";
+    const misread: Record<number, string> = { 10: "IO", 12: "'12", 13: "13-E.", 18: "1S", 20: "2U" };
+    it("the first number lost: the one item with a year between the heading and 2 is entry 1", () => {
+        const d: Doc = { content: [H("REFERENCES"), P("I I . Abel, Optics, Book I, London, 1704 ."), LIST(...[2, 3, 4, 5, 6].map((n) => LI(n + entry(n))))] };
+        const t = texts(d);
+        expect(t.length).to.equal(6);
+        expect(t[0]).to.match(/Abel, Optics/);
+    });
+    it("numbers misread on the run go on it", () => {
+        const items = Array.from({ length: 21 }, (_, i) => i + 1).map((n) => LI((misread[n] || String(n)) + entry(n)));
+        const t = texts({ content: [H("REFERENCES"), LIST(...items)] });
+        expect(t.length).to.equal(21);
+        for (const n of [10, 12, 18, 20]) expect(t[n - 1]).to.contain("Name" + n + ",");
+    });
+    it("a continuation line starting with a word of letters that reads as the next number is no entry (review of the K3 rounds)", () => {
+        // "Il" reads 11 (I and l read 1), the run's next number; no author follows it.
+        // "IS" for 15 stays an entry: an initial follows it, misread too ("I3 ." for "B.").
+        const items = [...Array.from({ length: 10 }, (_, i) => LI((i + 1) + entry(i + 1))), LI("Il Nuovo Cimento 12, 345 (1958)."),
+            ...[11, 12, 13, 14].map((n) => LI(n + entry(n))), LI("IS I3 . V . Name15, J. Phys. Chem., 15 (1960) 115 ."), LI("16" + entry(16))];
+        const t = texts({ content: [H("REFERENCES"), LIST(...items)] });
+        expect(t.length).to.equal(16);
+        expect(t[9]).to.contain("Name10,").and.to.contain("Nuovo Cimento");
+        expect(t[10]).to.contain("Name11,");
+        expect(t[14]).to.match(/^IS I3 \. V \. Name15,/);
+    });
+    it("a continuation line starting with \"US\" is no entry (review of 1.4.0, 2026-12-18)", () => {
+        // "US" would read 05 or 08, the run's next number after 4: no number is printed with a zero first.
+        const items = [...[1, 2, 3, 4].map((n) => LI(n + entry(n))), LI("US Patent, 1950."), ...[5, 6, 7].map((n) => LI(n + entry(n)))];
+        const t = texts({ content: [H("REFERENCES"), LIST(...items)] });
+        expect(t.length).to.equal(7);
+        expect(t[3]).to.contain("Name4,").and.to.contain("US Patent");
+    });
+});
+
+describe("lib/ref-list -- footnotes whose marks an old scan's OCR read as a symbol (refkeys K3)", () => {
+    // Made-up notes with the damage of a 1901 dissertation's scan: superscript "1)" read "!)" or "')",
+    // "2)" read ">)", "4)" read "#)".
+    const F = (page: number, y: number, t: string): Blk => ({ type: "paragraph", anchor: { pageRects: box(page, 60, y, 400, y + 10) }, content: [{ text: t }] });
+    const d: Doc = { content: [
+        F(3, 600, "The body of the page, where the work of Abel is cited."), F(3, 80, "!) Annalen 276, 202 |1893|.."), F(3, 68, ">) Annalen 291, 65 |1896]."), F(3, 56, "3) Zeitschrift für physik. Chemie 7, 284 [1890]."), F(3, 44, "#) Ber. 33, 1245 |1900|."),
+        F(4, 600, "The body of the next page goes on."), F(4, 80, "'!) Ber. 33, 3778 |1900]."),
+        F(5, 600, "More of the body."), F(5, 80, "') Annalen 247, 190 [1888]."),
+    ] };
+    it("each note is read", () => {
+        expect(texts(d).map((t) => t.replace(/^\S+\s/, "").slice(0, 12))).to.deep.equal(["Annalen 276,", "Annalen 291,", "Zeitschrift ", "Ber. 33, 124", "Ber. 33, 377", "Annalen 247,"]);
+    });
+    it("a symbol before a bracket in the body is no mark", () => {
+        const body: Doc = { content: [F(3, 600, "The body."), F(3, 80, "!) A remark in the body, with no work cited."), F(4, 600, "More."), F(4, 80, "#) Another remark, nothing cited here either.")] };
+        expect(wvRefList(body).how).to.equal("none");
+    });
+});
+
+describe("lib/ref-list -- footnotes beside the ones Zotero flagged (refkeys K3)", () => {
+    // Made-up notes of an old report: Zotero flagged the notes of its later pages only; the earlier ones
+    // carry marks the OCR read as "'", "*", "^", '"'.
+    const F = (page: number, y: number, t: string, ref = false): Blk => ({ type: "paragraph", reference: ref || undefined, anchor: { pageRects: box(page, 60, y, 400, y + 10) }, content: [{ text: t }] });
+    const body = (page: number) => F(page, 600, "The body of page " + page + ", where a work is cited.");
+    const early = [[1, "'Abel, Wied. Ann., 65, p. 746; 1898"], [2, "* Bart, J. Franklin Inst., p. 549; 1912."], [3, "^ Carr, Ann. der Phys., (4), 31, p. 304; 1910."], [4, "\" Dorn, Ann. der Phys., (4), 38, p. 30; 1912."]];
+    const later = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((p) => F(p, 80, (p + 10) + " Name" + p + ", Phys. Rev., " + p + ", p. 1" + p + "; 19" + (p + 10) + ".", true));
+    const doc = (): Doc => ({ content: [...early.flatMap(([p, t]) => [body(p as number), F(p as number, 80, t as string)]), ...later.flatMap((b, i) => [body(i + 5), b])] });
+    it("the unflagged notes of the earlier pages are read too", () => {
+        const t = texts(doc());
+        expect(t.length).to.equal(16);
+        expect(t.slice(0, 4).map((x) => x.replace(/^\W+/, "").slice(0, 4))).to.deep.equal(["Abel", "Bart", "Carr", "Dorn"]);
+    });
+    it("a flagged list, many entries on a page, gets no notes added", () => {
+        const list = [5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6].map((p, i) => F(p, 700 - 20 * i, (i + 1) + ". Name" + i + ", Phys. Rev., " + i + ", p. 1" + i + "; 19" + (i + 10) + ".", true));
+        const d: Doc = { content: [...early.flatMap(([p, t]) => [body(p as number), F(p as number, 80, t as string)]), ...list] };
+        expect(texts(d).length).to.equal(12);
+    });
+});
+
+describe("lib/ref-list -- a note by a weak mark only adds (refkeys K3)", () => {
+    // Made-up notes: a page of four numbered notes and one whose mark the OCR read as a quote.
+    const F = (page: number, y: number, t: string): Blk => ({ type: "paragraph", anchor: { pageRects: box(page, 60, y, 400, y + 10) }, content: [{ text: t }] });
+    const d: Doc = { content: [
+        F(3, 600, "The body of the page, where the works are cited."),
+        F(3, 92, "1 Abel, Phys. Rev., 7, p. 243; 1911."), F(3, 80, "2 Bart, Phys. Rev., 9, p. 283; 1913."), F(3, 68, "\" Carr, Phys. Rev., 9, p. 97; 1912."),
+        F(3, 56, "4 Dorn, Phys. Rev., 12, p. 503; 1916."), F(3, 44, "5 Ebel, Phys. Rev., 12, p. 553; 1916."),
+        F(4, 600, "The body goes on."), F(4, 80, "6 Fink, Phys. Rev., 13, p. 12; 1917."),
+    ] };
+    it("it never pushes the page's numbered notes over the cap", () => {
+        expect(texts(d).map((t) => t.slice(0, 6))).to.deep.equal(["1 Abel", "2 Bart", "4 Dorn", "5 Ebel", "6 Fink"]);
+    });
+    it("it is read where its page has room", () => {
+        const two: Doc = { content: [d.content[0], d.content[1], d.content[3], d.content[5], ...d.content.slice(6)] };
+        expect(texts(two).map((t) => t.replace(/^\W+/, "").slice(0, 4))).to.deep.equal(["1 Ab", "Carr", "5 Eb", "6 Fi"]);
+    });
+    it("weak marks alone make no list (review of 1.4.0, 2026-12-18)", () => {
+        const quotes: Doc = { content: [3, 4, 5].flatMap((p) => [F(p, 600, "The body of page " + p + "."), F(p, 80, "\" Title of a quoted line " + p + ", 12, p. 34; 1912.")]) };
+        expect(wvRefList(quotes).how).to.equal("none");
+    });
+});
+
+describe("lib/ref-list -- a book's bibliography under its running head (refkeys K3)", () => {
+    // Made-up book: the bibliography starts under a heading of its own; its title is printed only in the page's
+    // running foot ("Bibliography", page furniture) and running heads ("194 Bibliography", typed as headings).
+    const B = (page: number, name: string, year: number): Blk => LI(name + ", Anna. A Made-up Novel " + year + ". New York: Some Press, " + year + ".", { reference: true, anchor: { pageRects: box(page) } });
+    const body = (page: number, t: string): Blk => P(t, { anchor: { pageRects: box(page) } });
+    const runHead = (page: number, t: string): Blk => ({ type: "heading", anchor: { pageRects: box(page, 50, 700, 400, 710) }, content: [{ text: t }] });
+    const book = (): Doc => ({ content: [
+        body(3, "The last chapter ends here, with its last words on the page."),
+        H("Primary Sources"), LIST(B(5, "Abel", 2001), B(5, "Bart", 2002), B(5, "Carr", 2003)),
+        P("Bibliography", { flowClass: "excluded", anchor: { pageRects: box(5, 50, 20, 400, 30) } }),
+        runHead(6, "194 Bibliography"), LIST(B(6, "Dorn", 2004), B(6, "Ebel", 2005), B(6, "Fink", 2006)),
+        runHead(7, "Bibliography 195"), LIST(B(7, "Gall", 2007), B(7, "Hahn", 2008)),
+        runHead(8, "196 Bibliography"), LIST(B(8, "Igel", 2009)),
+    ] });
+    it("the entries above the running foot of its first page are read", () => {
+        expect(texts(book()).map((t) => t.slice(0, 4))).to.deep.equal(["Abel", "Bart", "Carr", "Dorn", "Ebel", "Fink", "Gall", "Hahn", "Igel"]);
+    });
+    it("a numbered section's references heading, printed once, still starts the list", () => {
+        const d: Doc = { content: [
+            H("6 Acknowledgments"), P("We thank A. Abel for the made-up data of 2001.", { reference: true }),
+            H("7 References"), LIST(LI(aps(1), { reference: true }), LI(aps(2), { reference: true }), LI(aps(3), { reference: true }), LI(aps(4), { reference: true })),
+        ] };
+        expect(texts(d).map((t) => t.slice(0, 4))).to.deep.equal(["[1] ", "[2] ", "[3] ", "[4] "]);
+    });
+});
+
+describe("lib/ref-list -- a stamp's date at the foot of every page (refkeys K3)", () => {
+    // Made-up scan: the date and time a copy was made, printed at the foot of every page, reads as a note "12" with a
+    // year; the same text on three pages or more is page furniture.
+    const F = (page: number, y: number, t: string): Blk => ({ type: "paragraph", anchor: { pageRects: box(page, 60, y, 400, y + 10) }, content: [{ text: t }] });
+    const page = (p: number, note?: string): Blk[] => [F(p, 600, "The body of page " + p + ", where a work is cited."), ...(note ? [F(p, 60, note)] : []), F(p, 20, "12 March 2031 10:11:12")];
+    it("is no note", () => {
+        expect(wvRefList({ content: [0, 1, 2, 3].flatMap((p) => page(p)) }).how).to.equal("none");
+    });
+    it("the notes above it are read", () => {
+        const d: Doc = { content: [...page(0, "1 Abel, Phys. Rev. 7, 243 (1911)."), ...page(1, "2 Bart, Phys. Rev. 9, 283 (1913)."), ...page(2, "3 Carr, Phys. Rev. 9, 97 (1912)."), ...page(3)] };
+        expect(texts(d).map((t) => t.slice(0, 6))).to.deep.equal(["1 Abel", "2 Bart", "3 Carr"]);
+    });
+    it("a work cited by the same note on three pages is read once (review of 1.4.0, 2026-12-18)", () => {
+        const same = (p: number) => F(p, 72, "* See Dorn, A Theory of Made-up Things (1971).");
+        const d: Doc = { content: [...page(0, "1 Abel, Phys. Rev. 7, 243 (1911)."), same(0), ...page(1, "2 Bart, Phys. Rev. 9, 283 (1913)."), same(1), ...page(2, "3 Carr, Phys. Rev. 9, 97 (1912)."), same(2), ...page(3)] };
+        expect(texts(d).filter((t) => /Dorn/.test(t)).length).to.equal(1);
+        expect(texts(d).length).to.equal(4);
+    });
+    it("a dated line with a weekday, on every page, is still no note", () => {
+        const dated = (p: number) => F(p, 72, "* Monday, March 12, 2031");
+        const d: Doc = { content: [0, 1, 2, 3].flatMap((p) => [...page(p, (p + 1) + " Abel, Phys. Rev. 7, 24" + p + " (1911)."), dated(p)]) };
+        expect(texts(d).filter((t) => /Monday/.test(t)).length).to.equal(0);
+    });
+});
+
+describe("lib/ref-list -- endnotes of a document with a bibliography (endnotes140, 2026-12-19)", () => {
+    // MJT 2026-12-14: "Yes, read endnotes too". A book's chapters end with notes that cite works, each counting
+    // from 1; its bibliography lists most of them again. Made-up works.
+    const bib = [
+        "Alder, Mary. Rivers and Roads: Trade in the Old North. Oxford: Hill Press, 1998.",
+        "Birch, Tom, and Ann Cole. The Long Winter. London: Reed, 1987.",
+        "Dunn, Jane. “Water for All.” Policy Review 4 (2016): 1–9.",
+        "Elm, Peter. Towns. Leeds: Quay, 2003.",
+    ];
+    const BIB = () => [H("Bibliography"), LIST(...bib.map((x) => LI(x, { reference: true })))];
+    const body = (t: string) => P("The chapter's own text, with no reference in it, " + t);
+    const book = (...chapters: Blk[][]): Doc => ({ content: [...chapters.flat(), ...BIB()] });
+    const ONE = () => [H("One"), body("first chapter."), H("Notes"), LIST(
+        LI("1 Mary Alder, Rivers and Roads: Trade in the Old North (Oxford: Hill Press, 1998), 3–5. See also Eve Fox, Glass Houses (London: Reed, 1999), 12."),
+        LI("2 Names changed to protect the people who took part."),
+        LI("3 Fox, Glass Houses, 14; Alder, Rivers and Roads, 9."))];
+    const TWO = () => [H("Two"), body("second chapter."), H("Notes"), LIST(
+        LI("1 Tom Birch and Ann Cole, The Long Winter (London: Reed, 1987), 7."),
+        LI("2 As Dunn (2016) says of wells."))];
+    const read = (d: Doc) => wvRefList(d).entries;
+
+    it("the bibliography comes first and unchanged; a work only a note has is an entry after it", () => {
+        const es = read(book(ONE(), TWO()));
+        expect(es.map((e) => e.text)).to.deep.equal([...bib, "Eve Fox, Glass Houses (London: Reed, 1999), 12."]);
+        expect(es.map((e) => !!e.endnote)).to.deep.equal([false, false, false, false, true]);
+    });
+    it("a note that cites a work listed or cited before goes to that entry, its number with it", () => {
+        const es = read(book(ONE(), TWO()));
+        const notes = es.map((e) => (e.notes || []).map((n) => n.label + " " + n.text));
+        expect(notes).to.deep.equal([
+            ["1 Mary Alder, Rivers and Roads: Trade in the Old North (Oxford: Hill Press, 1998), 3–5.", "3 Alder, Rivers and Roads, 9."],
+            ["1 Tom Birch and Ann Cole, The Long Winter (London: Reed, 1987), 7."],
+            ["2 As Dunn (2016) says of wells."],
+            [],
+            ["1 Eve Fox, Glass Houses (London: Reed, 1999), 12.", "3 Fox, Glass Houses, 14"]]);
+    });
+    it("a note over a page break is one note; the text after the last one is not", () => {
+        const es = read(book([H("One"), body("x"), H("Notes"),
+            LIST(LI("1 Elm, Towns, 4."), LI("2 See Eve Fox, Glass Houses: A")), P("46 One", { flowClass: "excluded" }),
+            LIST(LI("History of Light (London: Reed, 1999), 12."), LI("3 Elm, Towns, 5.")),
+            P("Gail Holm, Not a Note (London: Reed, 2001), is named in the text that follows.")]));
+        expect(es.filter((e) => e.endnote).map((e) => e.text)).to.deep.equal(["Eve Fox, Glass Houses: A History of Light (London: Reed, 1999), 12."]);
+        expect((es[3].notes || []).map((n) => n.label)).to.deep.equal(["1", "3"]);
+    });
+    it("a book's notes at its end, a heading per chapter", () => {
+        const es = read(book([H("One"), body("x"), H("Two"), body("y"), H("Notes"),
+            H("Chapter One"), LIST(LI("1 Elm, Towns, 4."), LI("2 Eve Fox, Glass Houses (London: Reed, 1999), 12.")),
+            H("Chapter Two"), LIST(LI("1 Gail Holm, Sand (London: Reed, 2001), 2."), LI("2 Elm, Towns, 5."))]));
+        expect(es.filter((e) => e.endnote).map((e) => e.text)).to.deep.equal(["Eve Fox, Glass Houses (London: Reed, 1999), 12.", "Gail Holm, Sand (London: Reed, 2001), 2."]);
+    });
+    it("a work the note names by its title only, and its short form after it, go to the bibliography's entry", () => {
+        const kask = "Kask, Abel. Light. Translated by Bert Nash. Leeds: Quay, 1993.";
+        const es = read({ content: [H("One"), body("x"), H("Notes"), LIST(LI("1 Light, trans. Bert Nash (Leeds: Quay, 1993), 4."), LI("2 Light, trans. Nash, 9.")),
+            H("Bibliography"), LIST(...[...bib, kask].map((x) => LI(x, { reference: true })))] });
+        expect(es.map((e) => e.text)).to.deep.equal([...bib, kask]);
+        expect((es[4].notes || []).map((n) => n.label)).to.deep.equal(["1", "2"]);
+    });
+    it("a document changed between two readings is read anew", () => {
+        const d = book(ONE());
+        const first = read(d).length;
+        (d.content as Blk[]).splice(-1, 1, LIST(...bib.slice(0, 3).map((x) => LI(x, { reference: true }))));
+        expect(read(d).length).to.equal(first - 1);
+        const li = ((d.content as Blk[])[(d.content as Blk[]).length - 1].content as Blk[])[0];
+        (li.content as Array<{ text: string }>)[0].text = "Alder, Mary. Other Roads. Oxford: Hill Press, 1998.";
+        expect(read(d)[0].text).to.equal("Alder, Mary. Other Roads. Oxford: Hill Press, 1998.");
+    });
+    it("no bibliography, or no notes heading, or a numbered list of the text: nothing is added", () => {
+        const noBib: Doc = { content: ONE() };
+        expect(read(noBib).some((e) => e.endnote || e.notes)).to.equal(false);
+        const steps = [H("Method"), LIST(LI("1 Eve Fox, Glass Houses (London: Reed, 1999), 12."), LI("2 Gail Holm, Sand (London: Reed, 2001), 2."))];
+        expect(read(book(steps)).map((e) => e.text)).to.deep.equal(bib);
+        expect(read(book([H("Notes"), P("The authors declare no interest (London: Reed, 1999).")])).map((e) => e.text)).to.deep.equal(bib);
     });
 });

@@ -1,5 +1,11 @@
 # Weavero feature compatibility — Zotero 9 vs Zotero 10
 
+> **Zotero 9 is no longer supported** from Weavero 1.4.0: the minimum is
+> Zotero 10.0, and the Zotero 9 code paths (the `rowProvider || itemsView`
+> fallbacks, the null-safe probes, the singular selection getters) are gone.
+> On Zotero 9, Zotero goes on offering the last 1.3.x version of Weavero, never 1.4.0.
+> The v9 column below is kept as the record of 1.3.x and earlier.
+
 Tracks which Weavero features work on **Zotero 9 stable (9.0.3)** vs
 **Zotero 10**. The Zotero 10 checks were made on its beta, the development target at the time (hence the
 "v10-beta" column). Statuses carry the dev build / date they were last exercised.
@@ -8,11 +14,12 @@ The checks ran via the MCP bridge, on Zotero 10's beta and, for the v9 rows
 below, on a running Zotero 9 instance. The coding rule behind the v9 rows: prefer `rowProvider || itemsView` style fallbacks and guard every v10-only API.
 
 **Zotero 11 (Firefox 153)**, released on 21 December 2026, and Zotero 10
-are the versions Weavero is tested on: the whole test suite runs on both,
-here and in CI. Zotero 11 is not a column of this table: the table is the record of
+are the versions Weavero supports and is tested on: the whole test suite
+runs on both, and CI runs it on Zotero 11, on Zotero 10 and on Zotero's
+beta. Zotero 11 is not a column of this table: the table is the record of
 the Zotero 9 and 10 checks, and the test suite now carries what a column
 would. Firefox 153 renames `ownerGlobal` to `documentGlobal`, so every use
-goes through `winOf()` in `src/lib/dom.ts`, which works the same on 9, 10 and 11
+goes through `winOf()` in `src/lib/dom.ts`, which works the same on 10 and 11
 (`test/compat.spec.js`).
 
 ## Legend
@@ -64,7 +71,7 @@ depend on v10-only row classes), but unconfirmed — check before relying.
 | Bookmarks — sorting (Manual / Name / Date added, per reader tab) | Untested | Yes (verified 2026-08-04, v0.18.1) | reader-panels + bookmarks; library popup and all reader sections; display-only, manual order preserved. |
 | Bookmarks — Add to Bookmarks in the annotation context menu | Untested | Yes (verified 2026-08-04, v0.18.1) | reader module; `createAnnotationContextMenu` plugin API; opens the pane focused on the new entry. |
 | Reader annotation filter (funnel) | Untested | Yes | reader-panels module; drives `reader.setFilter({hiddenIDs})`. |
-| Reader annotation sorting (position / date added / date modified) | Untested | Yes (verified 2026-08-03, dev.75) | reader-panels; right-click the Annotations tab header; content-side render wrapper + chrome rank maps; toggle in Settings → Sort and Filters. |
+| Reader annotation sorting (position / date added / date modified) | Untested | Yes (verified 2026-08-03, dev.75) | reader-panels; right-click the Annotations tab header; content-side render wrapper + chrome rank maps; toggle in Settings → Weavero → Reading → Annotations in the Reader. |
 | Reader filter date ranges (Added / Modified, rolling Last-N + custom calendar) | Untested | Yes (verified 2026-08-03, dev.66) | reader-panels; typed entry incl. year-only, arrows, Tab; Weavero-own calendar — Zotero's Gecko build ships no working native date picker or content `<select>`. |
 | Copy Link to Selected Text / This Position (`wvpos`) | Untested | Yes (verified dev.26) | url module; self-contained payload, links degrade to plain page-open without Weavero. |
 | Default attachment / child to open | Untested | Yes (verified 2026-08-03, dev.78 merge; developed on the Zotero 10 source build) | attachments module; synced automatic-tag marker `▶️ wv-defatt`; wraps `getBestAttachment` outermost; coexists with PikaPei/zotero-default-attachment (read-only, optional import). |
@@ -75,8 +82,8 @@ depend on v10-only row classes), but unconfirmed — check before relying.
 | Item pane in separate reader windows | Untested | Yes | reader module; mirrors the main-window item pane. |
 | Compact title bar (hide title bar) | Untested | Yes | pane module; Windows/Linux only. |
 | Maximize across monitors (right-click the maximize button) | Untested | Yes (runner spec 2026-11-11 on 10.0.8 and 11.0-beta.4, a three-monitor Windows desktop; real presses by hand pending) | max-span module; nsIScreenManager probing + the tree owner's device-pixel `setPositionAndSize`; Windows; Linux X11 untested; off on macOS and Wayland. |
-| References in your library: marks and open buttons in Zotero's citation popup, marks beside the reference list's entries, the reader's References section, the reference card at the top of a reference's menu, Open in Browser for a reference you do not have (branch `refs`) | Untested | Yes (runner spec 2026-11-18 on 10.0.8 and 11.0-beta.4, 1.1.1-refs.1 / refs.2; the card and Open in Browser 2026-11-20, 1.2.1-refs.9) | refs module; reads the reader's popup state (`_internalReader._state`; without it, nothing) and Zotero's structured document text (`Zotero.SDT`; without it, each popup row is matched from its own text); where Zotero flags no reference list, a numbered one is read from the same blocks (lib/ref-list.ts), with each entry's external link (`target.url` on its text). Open in Browser: one Crossref request on the click (`Zotero.HTTP.request`), then `Zotero.launchURL`. Steps aside for zotero#5191's smart popup if it lands (tripwire in test/refs.spec.js). |
-| Cited by: the item pane's Cited by section, from a background index of your PDFs' reference lists (branch `citedby`) | Untested (full text only: no structure data in Zotero 9) | Yes (runner spec 2026-11-20 on 10.0.8 and 11.0-beta, 1.2.1-citedby.1) | cited-by module; reads each PDF's `.zotero-sdt-cache` through Zotero's own module (`resource://zotero/document-worker/structured-document-text.js`, 10.0.8 and 11; without it, every PDF from its `.zotero-ft-cache`), never builds one; the References matcher and library index; its store in `<data dir>/weavero/cited-by/`. A click opens the PDF and finds the entry in the reader's structure data. |
+| References in your library: marks and open buttons in Zotero's citation popup, marks beside the reference list's entries, the reader's References section, the reference card at the top of a reference's menu, Open in Browser for a reference you do not have (branch `refs`) | Untested | Yes (runner spec 2026-11-18 on 10.0.8 and 11.0-beta.4, 1.1.1-refs.1 / refs.2; the card and Open in Browser 2026-11-20, 1.2.1-refs.9) | refs module; reads the reader's popup state (`_internalReader._state`; without it, nothing) and Zotero's structured document text (`Zotero.SDT`; without it, each popup row is matched from its own text); where Zotero flags no reference list, a numbered one is read from the same blocks (lib/ref-list.ts), with each entry's external link (`target.url` on its text). Open in Browser: one Crossref request on the click (`Zotero.HTTP.request`), then `Zotero.launchURL`. Add to “My Library”: one Crossref request when the reference prints no identifier, then `Zotero.Translate.Search`, as Zotero's Add Item by Identifier. Steps aside for zotero#5191's smart popup if it lands (tripwire in test/refs.spec.js). |
+| Cited by: the item pane's Cited by section, from a background index of your PDFs' reference lists, and from OpenAlex (branch `citedby`) | Untested (full text only: no structure data in Zotero 9) | Yes (runner spec 2026-11-20 on 10.0.8 and 11.0-beta, 1.2.1-citedby.1) | cited-by module; reads each PDF's `.zotero-sdt-cache` through Zotero's own module (`resource://zotero/document-worker/structured-document-text.js`, 10.0.8 and 11; without it, every PDF from its `.zotero-ft-cache`), never builds one; the References matcher and library index; its store in `<data dir>/weavero/cited-by/`. A click opens the PDF and finds the entry in the reader's structure data. |
 | Outline text highlight on navigation | Untested | Yes | reader-panels module; ON by default (and has been since v0.12). All reader types: PDF recovers the heading on the page; EPUB/snapshot resolve the entry's exact anchor. Best-effort: encoding mismatches and ambiguous destinations decline rather than guess. |
 
 ## v9-specific cosmetic note

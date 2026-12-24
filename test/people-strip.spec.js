@@ -32,10 +32,10 @@ describe("Weavero — People: the researchers strip above a search's results", f
 
     // ---- the matcher (pure) -------------------------------------------------------------
     const P = [
-        { key: "a", last: "Quéré", first: "David" },
+        { key: "a", last: "Quénoé", first: "Davin" },
         { key: "b", last: "Sørensen", first: "Anne" },
         { key: "c", last: "Ostrander", first: "Wilhelmina" },
-        { key: "d", last: "Le Bars", first: "Michael" },
+        { key: "d", last: "Le Barvel", first: "Mikhel" },
         { key: "e", last: "Weiß", first: "Jörg" },
         { key: "f", last: "Łukasiewicz", first: "Jan" },
         { key: "g", last: "Li", first: "Wei" },
@@ -52,32 +52,32 @@ describe("Weavero — People: the researchers strip above a search's results", f
     });
 
     it("folds as Zotero's search does: accents, and ø, ł, ß", function () {
-        assert.deepEqual(["Quéré", "Søren Ørsted", "Łukasz", "Weiß", "Dvořák-Ně", "  M.-J.  "].map(lib.wvPsFold),
-            ["quere", "soren orsted", "lukasz", "weiss", "dvorak ne", "m j"]);
+        assert.deepEqual(["Quénoé", "Søren Ørsted", "Łukasz", "Weiß", "Dvořák-Ně", "  M.-J.  "].map(lib.wvPsFold),
+            ["quenoe", "soren orsted", "lukasz", "weiss", "dvorak ne", "m j"]);
     });
 
     it("a last name, with or without first names or initials, in any order; 3 letters at least; never a first name alone", function () {
-        assert.strictEqual(keys("quere"), "a");
-        assert.strictEqual(keys("QUÉRÉ"), "a");
-        assert.strictEqual(keys("david quere"), "a");
-        assert.strictEqual(keys("Quéré, D."), "a", "an initial");
-        assert.strictEqual(keys("x quere"), "", "another initial names nobody");
+        assert.strictEqual(keys("quenoe"), "a");
+        assert.strictEqual(keys("QUÉNOÉ"), "a");
+        assert.strictEqual(keys("davin quenoe"), "a");
+        assert.strictEqual(keys("Quénoé, D."), "a", "an initial");
+        assert.strictEqual(keys("x quenoe"), "", "another initial names nobody");
         assert.strictEqual(keys("sorensen"), "b");
         assert.strictEqual(keys("Sørensen"), "b");
         assert.strictEqual(keys("lukasiewicz j"), "f");
         assert.strictEqual(keys("weiss"), "e");
         assert.strictEqual(keys("weiß jorg"), "e");
-        assert.strictEqual(keys("bars"), "d", "one word of a particle name");
-        assert.strictEqual(keys("le bars m"), "d");
+        assert.strictEqual(keys("barvel"), "d", "one word of a particle name");
+        assert.strictEqual(keys("le barvel m"), "d");
         assert.strictEqual(keys("qu"), "", "two letters: nobody");
         assert.strictEqual(keys("que"), "a~", "the start of a last name, while typing: a likely match");
-        assert.strictEqual(keys("david"), "", "a first name alone: nobody");
+        assert.strictEqual(keys("davin"), "", "a first name alone: nobody");
         assert.strictEqual(keys("wilhelmina"), "");
         assert.strictEqual(keys("ostrander wilhelmina extra"), "", "every word must be used");
         assert.strictEqual(keys("wei li"), "g", "a two-letter last name with its first name");
         assert.strictEqual(keys("li"), "", "but not alone");
         assert.strictEqual(keys("smythe"), "h", "another form of the name");
-        assert.strictEqual(keys("by:quere tag:li"), "a", "a by: value counts; tag:li is no Li");
+        assert.strictEqual(keys("by:quenoe tag:li"), "a", "a by: value counts; tag:li is no Li");
         assert.strictEqual(keys("tag:ostrander"), "", "another condition's value never");
         const many = Array.from({ length: 5 }, (_, i) => ({ key: "t" + i, last: "Thom" + "abcde"[i] + "son", first: "X" }));
         assert.strictEqual(lib.wvPsMatch(["thom"], many, 3).length, 0, "a half-typed word naming more than 3 people flashes nobody");
@@ -215,6 +215,51 @@ describe("Weavero — People: the researchers strip above a search's results", f
             assert.deepEqual(authorsIn(A), ["Wilhelmina Ostrander"], "A's filter");
             assert.deepEqual(authorsIn(B), [], "not B's");
             assert.strictEqual(box(A).value, "wilhelmina ostrander", "the search as typed");
+        });
+
+        // Several collections selected: Zotero 10 and 11's getSelectedLibraryID() throws (_requireSingleSelection), and
+        // the strip then counted every library's items as "here" (small140, 2026-12-22).
+        it("two collections selected at once: \"items here\" still counts the selected library's items only", async function () {
+            const cols = [], ZP = A.ZoteroPane, cv = ZP.collectionsView;
+            let g = null, away = null;
+            try {
+                g = new Zotero.Group();
+                let id = Zotero.Utilities.rand(10000, 1000000);
+                while (Zotero.Groups.get(id)) id = Zotero.Utilities.rand(10000, 1000000);
+                Object.assign(g, { id, name: "wvps group", description: "", editable: true, filesEditable: true, version: 1234, archived: false });
+                await g.saveTx();
+                away = new Zotero.Item("journalArticle");
+                away.libraryID = g.libraryID;
+                away.setField("title", "wvps in a group");
+                away.setCreators([author("Wilhelmina", "Ostrander")]);
+                await away.saveTx({ skipSelect: true });
+                for (const [name, it] of [["wvps col 1", I1], ["wvps col 2", I2]]) {
+                    const c = new Zotero.Collection({ name, libraryID: Zotero.Libraries.userLibraryID });
+                    await c.saveTx({ skipSelect: true });
+                    cols.push(c);
+                    await Zotero.DB.executeTransaction(async () => { await c.addItem(it.id); });
+                }
+                await wv._wvPeopleLibIndexBuild();
+                await search(A, "");
+                await settled(A);
+                await cv.selectByID("C" + cols[0].id);
+                cv.selection.toggleSelect(cv.getRowIndexByID("C" + cols[1].id));
+                assert.ok(await wvT.waitFor(() => (ZP.getCollectionTreeRows().length === 2 || null), 10000, 50), "fixture: two collections selected");
+                assert.throws(() => ZP.getSelectedLibraryID());
+                await wvT.waitFor(() => (ZP.itemsView && ZP.itemsView.rowCount >= 2) || null, 10000, 50);
+                await search(A, "wilhelmina ostrander");
+                assert.ok(await stripFor(A, "wilhelmina ostrander"), "the strip");
+                assert.strictEqual(rowsOf(A)[0].querySelector(".wv-ps-counts").getAttribute("data-wv-ps-counts").split("/")[0], "2", "her 2 items of My Library, not the group's third");
+            }
+            finally {
+                await search(A, "");
+                await cv.selectLibrary(Zotero.Libraries.userLibraryID);
+                for (const c of cols) await c.eraseTx();
+                if (away) await wvT.erase(away);
+                if (g) await g.eraseTx();
+                await wv._wvPeopleLibIndexBuild();
+                await settled(A);
+            }
         });
 
         it("never in the trash nor a feed", async function () {

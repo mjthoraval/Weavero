@@ -72,9 +72,9 @@ describe("Weavero — Researchers: the Contact card and the custom fields", func
         wv._wvPeopleDB = null;
         await wv._wvPeopleLoad();
         wv._launchURL = (u) => { launched.push(String(u)); };
-        other = await wv._wvPeopleCreate("Lohse", "Detlef");
+        other = await wv._wvPeopleCreate("Lostrel", "Dorvin");
         other.custom = [{ id: "f1", label: "Group", value: "Physics of Fluids" }, { id: "f2", label: "Office", value: "B-12" }];
-        rec = await wv._wvPeopleCreate("Thoroddsen", "Sigurdur");
+        rec = await wv._wvPeopleCreate("Thorvelsen", "Sigmar");
         other.custom.push({ id: "f3", label: "Group", value: "x" });
         await wv._wvPeopleSave([other]);
         // The cards' Add and row buttons are the edit mode's (MJT 2026-11-26).
@@ -101,7 +101,7 @@ describe("Weavero — Researchers: the Contact card and the custom fields", func
     it("Save refuses what the kind does not accept: a bad email, a phone without digits", async function () {
         q("[data-wv-pp-act='contact-add']").click();
         await settle();
-        type("value", "sigurdur at kaust");
+        type("value", "sigmar at kaust");
         await save();
         assert.isOk(q(".wv-pp-everr"), "not an email");
         type("kind", "phone");
@@ -136,13 +136,13 @@ describe("Weavero — Researchers: the Contact card and the custom fields", func
             await wv._wvPeopleSave([mem]);
             wv._wvPeopleRenderAll();
         }
-        await addContact("web", "custom", "www.kaust.edu.sa/thoroddsen", "Lab page");
-        await addContact("email", "work", "sigurdur.thoroddsen@kaust.edu.sa");
+        await addContact("web", "custom", "www.brine.example/thorvelsen", "Lab page");
+        await addContact("email", "work", "sigmar.thorvelsen@brine.example");
         await addContact("address", "work", "KAUST, Building 4\n  Thuwal 23955, Saudi Arabia  ");
         await addContact("phone", "mobile", "+966 12 808 0000");
         const c = await stored("contact");
         assert.lengthOf(c, 4);
-        assert.deepInclude(c.map((x) => ({ kind: x.kind, label: x.label, value: x.value })), { kind: "web", label: "Lab page", value: "https://www.kaust.edu.sa/thoroddsen" });
+        assert.deepInclude(c.map((x) => ({ kind: x.kind, label: x.label, value: x.value })), { kind: "web", label: "Lab page", value: "https://www.brine.example/thorvelsen" });
         assert.deepInclude(c.map((x) => ({ kind: x.kind, label: x.label, value: x.value })), { kind: "address", label: "work", value: "KAUST, Building 4\nThuwal 23955, Saudi Arabia" });
         assert.deepEqual(qa("[data-wv-pp-sec='contact'] .wv-pp-crow").map((r) => r.getAttribute("data-kind")), ["email", "phone", "address", "web"]);
     });
@@ -150,7 +150,7 @@ describe("Weavero — Researchers: the Contact card and the custom fields", func
     it("each opens what it is: mailto:, tel:, the website; the address offers OpenStreetMap, the tooltip says so", function () {
         launched.length = 0;
         for (const kind of ["email", "phone", "web"]) q("[data-wv-pp-sec='contact'] .wv-pp-crow[data-kind='" + kind + "'] .wv-pp-cval").click();
-        assert.deepEqual(launched, ["mailto:sigurdur.thoroddsen@kaust.edu.sa", "tel:+966128080000", "https://www.kaust.edu.sa/thoroddsen"]);
+        assert.deepEqual(launched, ["mailto:sigmar.thorvelsen@brine.example", "tel:+966128080000", "https://www.brine.example/thorvelsen"]);
         const map = q("[data-wv-pp-sec='contact'] .wv-pp-crow[data-kind='address'] .wv-pp-cmap");
         assert.include(map.getAttribute("title"), "openstreetmap.org");
         map.click();
@@ -168,7 +168,7 @@ describe("Weavero — Researchers: the Contact card and the custom fields", func
         pop.querySelector("menuitem[data-wv-pp-cact='edit']").doCommand();
         try { pop.hidePopup(); } catch (e) {}
         await settle();
-        assert.strictEqual(field("value").value, "sigurdur.thoroddsen@kaust.edu.sa");
+        assert.strictEqual(field("value").value, "sigmar.thorvelsen@brine.example");
         type("label", "home");
         await save();
         const c = await stored("contact");
@@ -183,13 +183,13 @@ describe("Weavero — Researchers: the Contact card and the custom fields", func
         assert.deepEqual(sugg.slice(0, 2), ["Group", "Office"]);
         qa("[data-wv-pp-csugg='label'] button")[0].click();
         assert.strictEqual(field("label").value, "Group");
-        type("value", "https://fluids.kaust.edu.sa");
+        type("value", "https://fluids.brine.example");
         await save();
         const f = await stored("custom");
-        assert.deepEqual(f.map((x) => [x.label, x.value]), [["Group", "https://fluids.kaust.edu.sa"]]);
+        assert.deepEqual(f.map((x) => [x.label, x.value]), [["Group", "https://fluids.brine.example"]]);
         launched.length = 0;
         q("[data-wv-pp-sec='custom'] .wv-pp-cval").click();
-        assert.deepEqual(launched, ["https://fluids.kaust.edu.sa/"]);
+        assert.deepEqual(launched, ["https://fluids.brine.example/"]);
         q("[data-wv-pp-act='custom-add']").click();
         await settle();
         type("label", "Office");

@@ -2,7 +2,7 @@
 // three reports; upstream register #76). Zotero 11 makes a citation's hover and
 // click areas from the structure data, one per TEXT NODE (reader
 // semantic-overlays.mjs projectPDFSDTPage -> addPageOverlay), so
-//   - a font change splits one citation: "Thoraval et al. 2012" with an italic
+//   - a font change splits one citation: "Thoranel et al. 2012" with an italic
 //     "et al." was three areas to the same reference (Constante-Amores et al.
 //     2023, JFM, p. 2);
 //   - the node can stop short of the citation: "Clerc (2004" without its ")",
@@ -112,7 +112,7 @@ export interface WvCzOverlay {
     refText: string;
     /** One of Weavero's own citations (lib/cite-find.ts, citefind): its area counts as
      *  touched for the PDF-link drop even where the plan leaves it as it is (plan A4, the
-     *  year link of "Thoraval & Thoroddsen 2013" inside it would win the hover and the click). */
+     *  year link of "Thoranel & Thoroddsen 2013" inside it would win the hover and the click). */
     added?: boolean;
 }
 
@@ -156,7 +156,7 @@ function authorPart(refText: string): string {
 }
 
 /** The first author of a reference: its author part up to the first "," or ";"
- *  ("Hand, B.; Kelly, G." -> "hand", "THORAVAL, M.-J. et al." -> "thoraval"). */
+ *  ("Hand, B.; Kelly, G." -> "hand", "THORANEL, M.-J. et al." -> "thoranel"). */
 function firstAuthor(refText: string): string {
     const t = authorPart(refText);
     const m = /[,;]|\s(?:&|and)\s/.exec(t);
@@ -403,7 +403,7 @@ export function wvCiteZonesHidden(ovs: WvCzOverlay[], chars: WvCzChar[]): boolea
     const out = ovs.map(() => false);
     const links = ovs.filter(pdfLink).flatMap((o) => o.rects || []);
     if (!links.length) return out;
-    const cits = ovs.map((o, i) => i).filter((i) => ovs[i].type === "citation" && ovs[i].sig && (ovs[i].rects || []).length);
+    const cits = ovs.map((_o, i) => i).filter((i) => ovs[i].type === "citation" && ovs[i].sig && (ovs[i].rects || []).length);
     // The links, the areas and the characters on a grid of the page, once (refs-ui-7,
     // review 2026-12-02; guard test/unit/cite-zones.unit.ts "a dense page"): each area
     // asks only the links and characters near it, each link only the areas near it --
@@ -549,7 +549,7 @@ export function wvCiteZonesPlan(ovs: WvCzOverlay[], chars: WvCzChar[]): WvCzPlan
     }
 
     // STRETCH
-    const citations = ovs.map((o, i) => i).filter((i) => ovs[i].type === "citation" && plan[i] !== null);
+    const citations = ovs.map((_o, i) => i).filter((i) => ovs[i].type === "citation" && plan[i] !== null);
     const others = (i: number) => citations.filter((j) => j !== i).flatMap((j) => cur[j]);
     for (const i of citations) {
         const rects = cur[i];
@@ -635,7 +635,7 @@ export function wvCiteZonesPlan(ovs: WvCzOverlay[], chars: WvCzChar[]): WvCzPlan
                         if (e && !e.stop && e.w === "et") { etAl = true; pendingConn = e.start; j = e.k - 1; }
                     }
                 }
-                // An area already holding "et al." ("Thoraval et al. 2012", or this
+                // An area already holding "et al." ("Thoranel et al. 2012", or this
                 // pass's own result applied again) takes only the first author too.
                 let own = "";
                 allIn.forEach((ch, n) => {

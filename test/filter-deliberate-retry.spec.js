@@ -76,7 +76,7 @@ describe("Weavero — a bounced deliberate filter apply is retried", () => {
 
 	it("a chip's x applies deliberately (source contract: a synthetic click never reaches chrome listeners)", () => {
 		const src = wvT.src("_buildFilterChip");
-		assert.match(src, /onRemove\(\);[\s\S]{0,200}_applyItemsListFilter\(\{\s*deliberate:\s*true\s*\}\)/,
+		assert.match(src, /onRemove\d*\(\);[\s\S]{0,200}_applyItemsListFilter\(\{\s*deliberate:\s*true\s*\}\)/,
 			"the remove handler re-applies with { deliberate: true }");
 	});
 });

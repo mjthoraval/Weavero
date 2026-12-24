@@ -23,9 +23,15 @@ Entries land on their heading itself rather than on the point a PDF's outline na
 
 ### Zotero's structure data
 
-Zotero builds its structure data when a PDF is opened (Zotero 10.0.8 and later); until then the panel shows Zotero's outline. *Settings → Weavero* can build that data for all PDFs (*Build Zotero's structure data for all PDFs*, off by default, with a warning about the time it takes), shows counts for your libraries with a **Details…** window, and **Remove Built Data…** removes it again.
+Zotero builds its structure data when a PDF is opened (Zotero 10.0.8 and later); until then the panel shows Zotero's outline. *Settings → Weavero → Literature → Structure Data* can build that data for all PDFs (*Build Zotero's structure data for all PDFs*, off by default, with a warning about the time it takes), shows counts for your libraries with a **Details…** window, and **Remove Built Data…** removes it again.
 
 Your edited outline is never replaced when Zotero's data appears or changes. To start over, right-click the chip while the edited outline is shown, or the Edited row of the chip's menu → *Delete Edited Outline…* (it asks for confirmation first; the document's own outline is not changed).
+
+### Export a PDF with the outline
+
+Click the chip, or right-click it, → **Export PDF with Outline…** writes a *new* PDF, in the folder you choose, whose outline is the one shown (Edited, Extracted or Zotero). Other PDF readers then show it. The PDF in Zotero is never changed. When the PDF already has an outline of its own, the new file has the one shown instead. Your Zotero annotations are left out unless you tick **Include Zotero annotations** (those of a group library carry the names of the members who made them); marks that are already part of the PDF file stay in it. Afterwards, click the note at the bottom of the panel to show the file in its folder.
+
+A PDF to which an outline cannot be added safely (encrypted, digitally signed or certified, an XFA form, damaged) is refused, with the reason. The new file cannot replace the original or a linked file, nor go into Zotero's data directory or the base directory of your linked files: Weavero then asks for another place.
 
 ## Editing
 
@@ -37,7 +43,7 @@ Your edited outline is never replaced when Zotero's data appears or changes. To 
 
 Add an entry from selected text, a **page anchor** (top or bottom of a page), or a **pinned spot** you place in the document. Each kind carries its own glyph, and entries show their page number, something Zotero's own outline doesn't ([zotero/zotero#3752](https://github.com/zotero/zotero/issues/3752)). To hide the page numbers, right-click the **Outline** tab for that document, or turn them off for all documents in Settings. The same menu lists **Expand All** / **Collapse All** with their shortcuts (double-click on the tab, `+` / `−`) and the outline text size.
 
-**Keyboard shortcuts** for adding entries: none out of the box. In *Settings → Weavero → Extras → Reader outline*, click a box and press the keys you want (any combination, a single letter too) for *Add selected text*, *Pin a spot*, *Top of page* or *Bottom of page*; *Remove* clears one. Combinations Zotero or the reader already use are refused, with their owner named. A shortcut works anywhere in a reader tab except while you type in a text field, and shows next to the matching menu items. With no text selected, *Add selected text* waits for you to select some.
+**Keyboard shortcuts** for adding entries: none out of the box. In *Settings → Weavero → Reading → Reader Keys and Undo*, click a box and press the keys you want (any combination, a single letter too) for *Add selected text*, *Pin a spot*, *Top of page* or *Bottom of page*; *Remove* clears one. Combinations Zotero or the reader already use are refused, with their owner named. A shortcut works anywhere in a reader tab except while you type in a text field, and shows next to the matching menu items. With no text selected, *Add selected text* waits for you to select some.
 
 ## The current section
 
@@ -48,4 +54,19 @@ As you scroll, the entry for the section you're reading is marked. It works on e
 ## Reading Mode and text size
 
 - **Reading Mode**: the outline stays available, read-only, and Reading Mode's own generated outline is offered as an extra source.
-- **Text size**: the outline follows Zotero's *View → Font Size*, like the rest of the reader. To make just the outline bigger, *Settings → Weavero → Extras → Reader outline → Outline text size*: *Zotero Outline* (default) and *Zotero Item Pane* follow Font Size; *Fixed* (8 to 24 px) stays at the chosen size. Set it for all documents there, or right-click the **Outline** tab to pick a size for one document.
+- **Text size**: the outline follows Zotero's *View → Font Size*, like the rest of the reader. To make just the outline bigger, *Settings → Weavero → Reading → Reader Outline → Outline Text Size*: *Zotero Outline* (default) and *Zotero Item Pane* follow Font Size; *Fixed* (8 to 24 px) stays at the chosen size. Set it for all documents there, or right-click the **Outline** tab to pick a size for one document.
+
+## In Settings {#settings}
+
+In Weavero's Settings each option has one line; this section holds the rest, band by band. The **Learn more** link beside a band opens it here.
+
+### Reader Outline {#settings-outline}
+
+- **Highlight the heading text when clicking an outline entry**: Flashes the actual heading text on click, in PDFs, EPUBs and snapshots, and in a note from its outline; for embedded PDF outlines Weavero finds the heading on the page. Best-effort matching — scanned pages or unusual fonts may just jump without a highlight.
+- **Show page numbers next to outline entries**: The “p. N” label at the right of each entry. Right-click the Outline tab in a reader to show or hide them for that document only.
+- **Outline Text Size**: **Zotero Outline** and **Zotero Item Pane** follow *View → Font Size* (the sizes shown are the current ones); **Fixed** stays at the chosen size whatever the Font Size. Right-click the Outline tab in a reader to choose a size for that document only.
+
+### Reader Keys and Undo {#settings-readerkeys}
+
+- **Undo / Redo arrows in the reader toolbar**: Two arrows after the annotation tools: click to undo or redo the latest step of the reader tab (outline, bookmarks, annotations), right-click for the history. Ctrl+Z, Ctrl+Y and Edit → Undo work either way. Default on.
+- **Keyboard Shortcuts for Adding Entries**: None is set out of the box. Click a box and press the keys you want — a single letter works too; combinations Zotero or the reader already use are refused. They work in reader tabs, never while you type in a text field, and show next to the matching menu items.

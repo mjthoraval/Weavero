@@ -29,7 +29,17 @@ const HOOK_MARK = "_wvTabSessionHook";
 /** What a restoreState hook answers (tabs.js restoreState reads `itemID` and `id`). */
 interface WvRestoreAnswer { itemID: number | null; id?: string }
 type WvRestoreHook = ((tab: unknown, index: number, context: unknown) => Promise<WvRestoreAnswer>) & { [HOOK_MARK]?: string };
-interface WvTabsWithHooks { tabHooks?: { restoreState?: Record<string, WvRestoreHook | undefined> } }
+/** An undoClose hook (tabs.js undoClose: `undoCloseHook({ data, title }, index)`, true when a
+ *  tab was opened; Zotero then selects the last one opened). */
+type WvUndoCloseHook = ((tab: unknown, index: number) => Promise<boolean>) & { [HOOK_MARK]?: string };
+interface WvTabsWithHooks {
+    tabHooks?: {
+        restoreState?: Record<string, WvRestoreHook | undefined>;
+        undoClose?: Record<string, WvUndoCloseHook | undefined>;
+    };
+}
+/** What opens one of Weavero's tabs again in `win` at `index`: true when it did. */
+export type WvTabReopen = (win: unknown, index: number) => Promise<boolean>;
 
 /** The windows whose restore reached one of Weavero's records through a hook of ours,
  *  so went past it (the startup repair has nothing to do there). Not on the window: it
@@ -73,11 +83,43 @@ function restoreHooksOf(win: unknown): Record<string, WvRestoreHook | undefined>
     }
 }
 
+function undoCloseHooksOf(win: unknown): Record<string, WvUndoCloseHook | undefined> | null {
+    try {
+        const Z = (win as { Zotero_Tabs?: WvTabsWithHooks } | null)?.Zotero_Tabs;
+        const hooks = Z && Z.tabHooks && Z.tabHooks.undoClose;
+        return hooks && typeof hooks === "object" ? hooks : null;
+    }
+    catch (e) {
+        return null;
+    }
+}
+
 /** Give main window `win`'s Zotero_Tabs a restoreState hook for each of Weavero's tab
  *  types: it restores nothing (`{ itemID: null }`), so Zotero's loop goes on to the
  *  next tab. Stamped with `tag`; another instance's hook is replaced. A type Zotero
- *  has a hook of its own for is left alone. Returns the types hooked. */
-export function wvTabSessionHooksOn(win: unknown, tag: string): string[] {
+ *  has a hook of its own for is left alone. Returns the types hooked.
+ *
+ *  With `reopen`, an undoClose hook too: Zotero keeps every tab closed without
+ *  `skipHistory` (Ctrl+W, the tab's ×) for Ctrl+Shift+T, and reopens it through the hook
+ *  of its type (tabs.js undoClose, Zotero 10 and 11); without one, `_getHook` answers
+ *  `async () => {}`, the press is used up and nothing opens. Ctrl+Shift+T after closing
+ *  the Researchers tab reopened nothing (GUI exploration A3, MJT's mjt station, 2026-12-13).
+ *  Guard: test/people-tab-undo-close.spec.js. */
+export function wvTabSessionHooksOn(win: unknown, tag: string, reopen?: WvTabReopen): string[] {
+    const undo = reopen ? undoCloseHooksOf(win) : null;
+    if (undo && reopen) {
+        for (const type of WV_ONLY_TAB_TYPES) {
+            const cur = undo[type];
+            if (cur && !(HOOK_MARK in cur)) continue;   // not Weavero's
+            if (cur && cur[HOOK_MARK] === tag) continue;
+            const fn: WvUndoCloseHook = async (_tab: unknown, index: number) => {
+                try { return !!(await reopen(win, index)); }
+                catch (e) { return false; }
+            };
+            fn[HOOK_MARK] = tag;
+            undo[type] = fn;
+        }
+    }
     const hooks = restoreHooksOf(win);
     if (!hooks) return [];
     const out: string[] = [];
@@ -99,6 +141,13 @@ export function wvTabSessionHooksOn(win: unknown, tag: string): string[] {
 /** Take Weavero's restoreState hooks off main window `win` (a disable, a reload, the
  *  window's close): only hooks Weavero put there, whichever instance did. */
 export function wvTabSessionHooksOff(win: unknown): void {
+    const undo = undoCloseHooksOf(win);
+    if (undo) {
+        for (const type of WV_ONLY_TAB_TYPES) {
+            const cur = undo[type];
+            if (cur && HOOK_MARK in cur) delete undo[type];
+        }
+    }
     const hooks = restoreHooksOf(win);
     if (!hooks) return;
     for (const type of WV_ONLY_TAB_TYPES) {

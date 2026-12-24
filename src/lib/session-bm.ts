@@ -96,14 +96,17 @@ export function wvSessBmFor<T extends WvSessBm>(flat: readonly (T | null | undef
 /** Give the auto slot `__wv_autosave__` the id `newId` (and the active id with
  *  it), so it becomes an ordinary session that a bookmark can name for good:
  *  the slot's id is fixed, and a slot deleted then made again by a later switch
- *  would otherwise be a stale bookmark's target. False when nothing changed. */
-export function wvSessBmRekeyAuto(doc: { activeSessionId?: string | null; sessions?: WvSessionEntry[] }, newId: string): boolean {
+ *  would otherwise be a stale bookmark's target. The mark of a switch to it whose last
+ *  windows are still to come goes with it: left behind, it turned the recording off
+ *  (review j5-sessions 1, 2026-12-23). False when nothing changed. */
+export function wvSessBmRekeyAuto(doc: { activeSessionId?: string | null; switchingTo?: string; sessions?: WvSessionEntry[] }, newId: string): boolean {
     if (!doc || !newId || !Array.isArray(doc.sessions)) return false;
     if (doc.sessions.some((s) => s && s.id === newId)) return false;
     const slot = doc.sessions.find((s) => s && s.id === WV_SESSION_AUTO_ID);
     if (!slot) return false;
     slot.id = newId;
     if (doc.activeSessionId === WV_SESSION_AUTO_ID) doc.activeSessionId = newId;
+    if (doc.switchingTo === WV_SESSION_AUTO_ID) doc.switchingTo = newId;
     return true;
 }
 

@@ -96,6 +96,9 @@ describe("Weavero — native windows (zotero#6035)", () => {
     it("windows.json stays as it is on disk: no save writes it", async () => {
         let writes = 0;
         const frozen = wv._wvWindowStoreFrozen, quitting = wv._wvQuitting;
+        // The flush marks Zotero.Weavero as quitting too: left on, no window closed later in the run is
+        // recorded (recently-closed-reopen.spec.js, red after this file on Zotero 11, 2026-12-23).
+        const nsQuitting = Z.Weavero._quitting;
         try {
             await withNative(() => withStub(wv, "_wvWindowStoreWrite", () => { writes++; }, async () => {
                 wv._wvWindowStoreFrozen = false;
@@ -108,6 +111,7 @@ describe("Weavero — native windows (zotero#6035)", () => {
         finally {
             wv._wvWindowStoreFrozen = frozen;
             wv._wvQuitting = quitting;
+            Z.Weavero._quitting = nsQuitting;
         }
     });
 
@@ -252,7 +256,7 @@ describe("Weavero — native windows (zotero#6035)", () => {
 
     it("a tab drag leaves the tear-off and the move between windows to Zotero", () => {
         const s = wvT.src("_wireTabBarDrag");
-        assert.match(s, /!wvNativeWindows\d*\(\)[^;]*\(offWindow \|\| outsideStrip\)|\(offWindow \|\| outsideStrip\)[^;{]*!wvNativeWindows\d*\(\)/, "the tear-off gated");
+        assert.match(s, /!wvNativeWindows\d*\(\)[^;]*\(offWindow\d* \|\| outsideStrip\d*\)|\(offWindow\d* \|\| outsideStrip\d*\)[^;{]*!wvNativeWindows\d*\(\)/, "the tear-off gated");
         assert.match(s, /setData\("application\/x-weavero-tab-move"/, "still there for older Zotero");
     });
 

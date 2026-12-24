@@ -9,7 +9,7 @@
 // window's own size; every expectation is derived from what the run measures.
 describe("Weavero — references: the card keeps its place when its abstract opens and closes", function () {
     this.timeout(120000);
-    let wv, win, doc, item, mark;
+    let wv, win, doc, item, item2, mark;
     const made = [];
     const LONG = ("We study drops falling on a plate heated above the Leidenfrost point inside a vacuum chamber. "
         + "High-speed imaging resolves the first microseconds of the impact, and simulations reproduce the shapes measured. "
@@ -25,10 +25,10 @@ describe("Weavero — references: the card keeps its place when its abstract ope
         return { top: win.mozInnerScreenY + r.top, bottom: win.mozInnerScreenY + r.bottom, wTop: o.top, wBottom: o.bottom, abs: absOf(m).getBoundingClientRect().height };
     }
     /** The card's menu under a mark whose lower edge is at the screen's `y` (`at`: at that point, a right-click). */
-    async function openAt(y, at) {
+    async function openAt(y, at, it) {
         mark.style.top = (y - 10 - win.mozInnerScreenY) + "px";
         const x = win.mozInnerScreenX + 40;
-        wv._wvRefsMenu({ _window: win, itemID: null, tabID: null }, [item.id], "none", mark, at ? { at: [x, y] } : undefined);
+        wv._wvRefsMenu({ _window: win, itemID: null, tabID: null }, [(it || item).id], "none", mark, at ? { at: [x, y] } : undefined);
         const m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
         assert.ok(m, "the menu on screen");
         await wvT.sleep(300);   // fixed-wait: the menu's window settles at its first place
@@ -54,9 +54,9 @@ describe("Weavero — references: the card keeps its place when its abstract ope
         assert.approximately(p.then[w], p0[w], 1, "its window's " + edge + ", " + say);
     }
     /** The collapsed menu's height and how far its top is from the point it opens at. */
-    async function measure(at) {
+    async function measure(at, it) {
         const y = win.screen.availTop + 60;
-        const m = await openAt(y, at);
+        const m = await openAt(y, at, it);
         try { const p = place(m); return { h: p.bottom - p.top, off: p.top - y }; }
         finally { await closeMenu(m); }
     }
@@ -74,6 +74,16 @@ describe("Weavero — references: the card keeps its place when its abstract ope
         item.setCreators([{ creatorType: "author", lastName: "Adams", firstName: "J." }]);
         await item.saveTx();
         made.push(item);
+        // A shorter abstract, still cut: it opens by a few lines, less than the room a flipped menu
+        // has under it (the long one takes 18 lines, more than any flipped menu has).
+        item2 = new Zotero.Item("journalArticle");
+        item2.libraryID = Zotero.Libraries.userLibraryID;
+        item2.setField("title", "WV-TEST the card keeps its place, a shorter abstract");
+        item2.setField("date", "2016");
+        item2.setField("abstractNote", LONG.slice(0, 520));
+        item2.setCreators([{ creatorType: "author", lastName: "Adams", firstName: "J." }]);
+        await item2.saveTx();
+        made.push(item2);
         mark = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
         mark.id = "wv-test-jump-mark";
         mark.style.cssText = "position: fixed; left: 40px; top: 0; width: 10px; height: 10px; visibility: hidden; pointer-events: none;";
@@ -122,8 +132,13 @@ describe("Weavero — references: the card keeps its place when its abstract ope
         const m = await openAt(win.screen.availTop + 60, false);
         try {
             const p0 = place(m);
+            // The button row right under the reference, above the abstract (cardbtn140, MJT 2026-12-20
+            // 20:08): More opens the abstract under it, and the row stays under the pointer.
+            const rowTop = () => m.querySelector(":scope > .wv-refs-card > menugroup.wv-refs-btn-row").getBoundingClientRect().top;
+            const r0 = rowTop();
             const open = await press(m);
             kept(p0, open, "top", "More");
+            assert.approximately(rowTop(), r0, 0.5, "the button row where it was");
             const a = absOf(m);
             assert.approximately(open.then.abs, 18 * parseFloat(win.getComputedStyle(a).fontSize), 1, "18em");
             kept(p0, await press(m), "top", "Less");
@@ -131,7 +146,33 @@ describe("Weavero — references: the card keeps its place when its abstract ope
         finally { await closeMenu(m); }
     });
 
-    it("opened above its mark (no room under it): it grows up from the mark, its bottom in place", async function () {
+    // cardbtn140 (MJT 2026-12-20 20:08, "closer to the mouse"; reviews 20:48 and 21:08): until then it grew
+    // up from the mark, its bottom in place, and the button row under the reference moved up with the top.
+    // Now it takes the room under the menu first, its top and row kept, and grows up by the rest only:
+    // More always shows more text, and the row moves by no more than what did not fit below.
+    /** More on a menu opened above its mark: what the abstract gained, the room it had under it,
+     *  how far the row moved up; then Less puts the menu back where it opened. */
+    async function upMore(m, p0) {
+        const rowTop = () => m.querySelector(":scope > .wv-refs-card > menugroup.wv-refs-btn-row").getBoundingClientRect().top + win.mozInnerScreenY;
+        const r0 = rowTop();
+        const below = Math.max(0, screenEnd() - p0.wBottom);
+        const open = await press(m);
+        const grow = open.then.abs - p0.abs;
+        const rose = r0 - rowTop();
+        const say = JSON.stringify({ before: p0, after: open.then, below, grow, rose, screen: [win.screen.availTop, screenEnd()] });
+        assert.isAtLeast(grow, 20, "More opens the abstract, whatever the room under the menu: " + say);
+        assert.isAtLeast(rose, -1, "the row never moves down: " + say);
+        assert.isAtMost(rose, Math.max(0, grow - below) + 1, "the row moves up by no more than what did not fit below: " + say);
+        assert.isAtMost(open.then.wBottom, screenEnd() + 1, "the menu on the screen, its bottom: " + say);
+        assert.isAtLeast(open.then.wTop, win.screen.availTop - 1, "the menu on the screen, its top: " + say);
+        const less = await press(m);
+        assert.approximately(less.then.top, p0.top, 1, "Less: its top back where it opened: " + JSON.stringify(less));
+        assert.approximately(less.then.bottom, p0.bottom, 1, "Less: back to its size: " + JSON.stringify(less));
+        assert.approximately(less.then.wTop, p0.wTop, 1, "Less: its window back: " + JSON.stringify(less));
+        return { below, grow, rose };
+    }
+
+    it("opened above its mark at the screen's end: More still opens the abstract, the room under the menu first, then up by the rest only", async function () {
         const y = screenEnd() - 30;
         const m = await openAt(y, false);
         try {
@@ -140,16 +181,35 @@ describe("Weavero — references: the card keeps its place when its abstract ope
             // menu opened at a screen point vertically (nsMenuPopupFrame.cpp, XP_MACOSX: tooltips
             // only) and slides it up, its bottom on the screen's end (FlipOrResize, no flip): the
             // 1.3.8 CI's macOS runner, {"top":558,"bottom":708} with the screen's end at 708. Either
-            // way the menu's top is above the point and it has no room under it.
+            // way the menu's top is above the point and it has little or no room under it.
             if (Zotero.isMac) {
                 assert.isBelow(p0.top, y - 20, "fixture: the menu slid up from its point (" + JSON.stringify(p0) + ")");
                 assert.approximately(p0.bottom, screenEnd(), 1, "fixture: the menu at the screen's end (" + JSON.stringify(p0) + ")");
             }
             else assert.isAtMost(p0.bottom, screenEnd() - 20, "fixture: the menu above its mark (" + JSON.stringify(p0) + ")");
-            const open = await press(m);
-            kept(p0, open, "bottom", "More");
-            assert.isAbove(open.then.abs, p0.abs + 20, "the abstract opened");
-            kept(p0, await press(m), "bottom", "Less");
+            const r = await upMore(m, p0);
+            assert.isBelow(r.below, r.grow, "fixture: less room under the menu than the abstract takes (" + JSON.stringify(r) + ")");
+        }
+        finally { await closeMenu(m); }
+    });
+
+    it("opened above its mark with room enough under it: More opens the abstract there, the top and the button row stay", async function () {
+        // Off macOS: a mark just low enough for the menu to flip above it, so the room under the
+        // flipped menu is nearly its own height. On macOS the menu never flips (above): the case
+        // reads as the screen's end one.
+        // 30 px past the point where it would still fit: the menu flips, and the room under it is nearly
+        // its height (134 px on Zotero 11, 2026-12-20) -- more than the shorter abstract grows.
+        const s = await measure(false, item2);
+        const y = screenEnd() - s.off - s.h + 30;
+        const m = await openAt(y, false, item2);
+        try {
+            const p0 = place(m);
+            if (!Zotero.isMac) assert.isBelow(p0.top, y - 20, "fixture: the menu flipped above its mark (" + JSON.stringify([p0, s, y]) + ")");
+            const r = await upMore(m, p0);
+            if (!Zotero.isMac) {
+                assert.isAtLeast(r.below, r.grow, "fixture: room enough under the menu (" + JSON.stringify(r) + ")");
+                assert.approximately(r.rose, 0, 1, "the button row where it was (" + JSON.stringify(r) + ")");
+            }
         }
         finally { await closeMenu(m); }
     });

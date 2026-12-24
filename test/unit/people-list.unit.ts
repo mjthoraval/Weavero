@@ -25,18 +25,18 @@ const pairs = (ds: ReturnType<typeof wvPpDuplicates>) => ds.map((d) => [d.a.last
 
 describe("lib/people-list -- wvPpDuplicates()", () => {
     it("an id in common is enough; an exact name is enough; initials need the same institution", () => {
-        const a = rec("Sauret", "Alban", [["orcid", "0000-0002-1111-1111", "orcid"]]);
-        const b = rec("Sauret", "A.", [["orcid", "0000-0002-1111-1111", "openalex"]]);
-        const c = rec("Lohse", "Detlef");
-        const d = rec("Lohse", "Detlef");
-        const e = rec("Josserand", "Christophe", [["institution", "LadHyX", "orcid"]]);
-        const f = rec("Josserand", "C.", [["institution", "LadHyX", "openalex"]]);
+        const a = rec("Saubrel", "Aldwin", [["orcid", "0000-0002-1111-1111", "orcid"]]);
+        const b = rec("Saubrel", "A.", [["orcid", "0000-0002-1111-1111", "openalex"]]);
+        const c = rec("Lostrel", "Dorvin");
+        const d = rec("Lostrel", "Dorvin");
+        const e = rec("Josserel", "Cristan", [["institution", "MarFlo", "orcid"]]);
+        const f = rec("Josserel", "C.", [["institution", "MarFlo", "scholar"]]);
         // Initials alone, no institution in common: not reported.
-        const g = rec("Josserand", "C. D.");
+        const g = rec("Josserel", "C. D.");
         expect(pairs(wvPpDuplicates([a, b, c, d, e, f, g]))).to.deep.equal([
-            ["Sauret,Alban", "Sauret,A.", ["id-orcid", "initials"], 3],
-            ["Josserand,Christophe", "Josserand,C.", ["initials", "institution"], 2],
-            ["Lohse,Detlef", "Lohse,Detlef", ["name"], 2],
+            ["Saubrel,Aldwin", "Saubrel,A.", ["id-orcid", "initials"], 3],
+            ["Josserel,Cristan", "Josserel,C.", ["initials", "institution"], 2],
+            ["Lostrel,Dorvin", "Lostrel,Dorvin", ["name"], 2],
         ]);
     });
     it("never two records whose ORCIDs differ, nor a pair the user said is not the same", () => {
@@ -51,29 +51,58 @@ describe("lib/people-list -- wvPpDuplicates()", () => {
         expect(pairs(wvPpDuplicates([e, f]))).to.deep.equal([["Roe,Ann", "Roe,Ann", ["name"], 2]]);
     });
     it("one's name among the other's other forms", () => {
-        const a = rec("Thoraval", "Marie-Jean", [["name.other", "Jean Thoraval", "orcid"]]);
-        const b = rec("Thoraval", "Jean");
-        expect(pairs(wvPpDuplicates([a, b]))).to.deep.equal([["Thoraval,Marie-Jean", "Thoraval,Jean", ["form"], 2]]);
+        const a = rec("Thoranel", "Mette-Jane", [["name.other", "Jane Thoranel", "orcid"]]);
+        const b = rec("Thoranel", "Jane");
+        expect(pairs(wvPpDuplicates([a, b]))).to.deep.equal([["Thoranel,Mette-Jane", "Thoranel,Jane", ["form"], 2]]);
     });
 });
 
 describe("lib/people-list -- wvPpMergeInto()", () => {
+    // safe140 (review140 area 2, minor, 2026-12-22): the same line on both records kept the kept record's state only.
+    it("a Keep or a Reject given on the record that goes stays; the kept record's own word first", () => {
+        const both: Parameters<typeof rec>[2] = [["topics", "Foams", "openalex"], ["topics", "Bubbles", "openalex"], ["topics", "Jets", "openalex"], ["phd.institution", "Lyon", "wikidata"], ["phd.institution", "Paris", "orcid"]];
+        const keep = rec("Smith", "John", both), drop = rec("Smith", "J.", both);
+        const set = (r: typeof keep, v: string, s: "chosen" | "rejected") => { r.lines.find((l) => l.value === v)!.status = s; };
+        const of = (r: typeof keep, v: string) => r.lines.filter((l) => l.value === v).map((l) => l.status);
+        set(drop, "Foams", "rejected"); set(drop, "Bubbles", "chosen");
+        set(keep, "Jets", "chosen"); set(drop, "Jets", "rejected");
+        set(keep, "Paris", "chosen"); set(drop, "Lyon", "chosen");
+        wvPpMergeInto(keep, drop);
+        expect([of(keep, "Foams"), of(keep, "Bubbles"), of(keep, "Jets"), of(keep, "Paris")]).to.deep.equal([["rejected"], ["chosen"], ["chosen"], ["chosen"]]);
+        expect(of(keep, "Lyon"), "one PhD institution is chosen, the kept record's").to.deep.equal(["alternative"]);
+    });
+    // joinrev141 (2026-12-23): merged by title alone, the second "Discovery Grant" was lost and its Reject went to the first.
+    it("two grants of one title are two by their numbers, each with its own Keep or Reject; the same number is one", () => {
+        const T = "Discovery Grant";
+        const of = (...gs: Array<[string, WvPpLine["source"], WvPpLine["status"], string?]>) => { const r = rec("Fewcombe", "Rae"); for (const [no, source, status, value] of gs) r.lines.push({ fact: "grant", value: value || T, source, status, grant: { by: "Silt Fund", ...(no ? { no } : {}) } }); return r; };
+        const say = (r: WvPpRecord) => r.lines.filter((l) => l.fact === "grant").map((l) => [l.value, (l.grant && l.grant.no) || "", l.source, l.status]);
+        const drop = of(["K-2", "openalex", "rejected"]);
+        expect(say(wvPpMergeInto(of(["K-1", "openalex", "suggested"]), drop))).to.deep.equal([[T, "K-1", "openalex", "suggested"], [T + " (K-2)", "K-2", "openalex", "rejected"]]);
+        expect(say(drop), "the record that goes is not changed").to.deep.equal([[T, "K-2", "openalex", "rejected"]]);
+        expect(say(wvPpMergeInto(of(["K-1", "openalex", "suggested"]), of(["K-2", "orcid", "confirmed"]))), "from two sources").to.deep.equal([[T, "K-1", "openalex", "suggested"], [T + " (K-2)", "K-2", "orcid", "confirmed"]]);
+        expect(say(wvPpMergeInto(of(["K-1", "openalex", "suggested"]), of(["k 1", "openalex", "chosen"])))).to.deep.equal([[T, "K-1", "openalex", "chosen"]]);
+        // Told apart on one record, in the other order on the other.
+        expect(say(wvPpMergeInto(of(["K-2", "openalex", "suggested"]), of(["K-1", "openalex", "suggested"], ["K-2", "openalex", "rejected", T + " (K-2)"])))).to.deep.equal([[T, "K-2", "openalex", "rejected"], [T + " (K-1)", "K-1", "openalex", "suggested"]]);
+        // One grant said by two sources, one of them without its number: both lines stay together.
+        expect(say(wvPpMergeInto(of(["K-1", "openalex", "suggested"]), of(["", "orcid", "confirmed"], ["K-2", "openalex", "suggested"])))).to.deep.equal([[T, "K-1", "openalex", "suggested"], [T + " (K-2)", "", "orcid", "confirmed"], [T + " (K-2)", "K-2", "openalex", "suggested"]]);
+        expect(say(wvPpMergeInto(of(["", "me", "chosen"]), of(["", "me", "chosen"]))), "no number: by the title").to.deep.equal([[T, "", "me", "chosen"]]);
+    });
     it("keep takes drop's lines it lacks, drop's name as a form, the notes, the flags, the earlier creation", () => {
-        const keep = rec("Sauret", "Alban", [["orcid", "0000-0002-1111-1111", "orcid"]]);
-        const drop = rec("Sauret", "A.", [["orcid", "0000-0002-1111-1111", "orcid"], ["institution", "UCSB", "openalex"]]);
+        const keep = rec("Saubrel", "Aldwin", [["orcid", "0000-0002-1111-1111", "orcid"]]);
+        const drop = rec("Saubrel", "A.", [["orcid", "0000-0002-1111-1111", "orcid"], ["institution", "UCSB", "scholar"]]);
         keep.notes = "k"; drop.notes = "d"; drop.followed = true; keep.check = false;
         drop.created = "2020-01-01T00:00:00.000Z"; drop.tags = ["x"]; keep.tags = ["x", "y"]; drop.notSame = [keep.id, "p999"];
         const out = wvPpMergeInto(keep, drop);
         expect(out).to.equal(keep);
         expect(keep.lines.map((l) => [l.fact, l.value, l.source, l.status])).to.deep.equal([
             ["orcid", "0000-0002-1111-1111", "orcid", "confirmed"],
-            ["institution", "UCSB", "openalex", "suggested"],
-            ["name.other", "A. Sauret", "me", "chosen"],
+            ["institution", "UCSB", "scholar", "suggested"],
+            ["name.other", "A. Saubrel", "me", "chosen"],
         ]);
         expect([keep.notes, keep.followed, keep.check, keep.created, keep.tags, keep.notSame]).to.deep.equal(["k\n\nd", true, true, "2020-01-01T00:00:00.000Z", ["x", "y"], ["p999"]]);
     });
     it("a dropped record with the same name adds no form; a copy, not drop's own line objects", () => {
-        const keep = rec("Lohse", "Detlef"), drop = rec("Lohse", "Detlef", [["web", "https://pof.tnw.utwente.nl", "orcid"]]);
+        const keep = rec("Lostrel", "Dorvin"), drop = rec("Lostrel", "Dorvin", [["web", "https://pof.tnw.utwente.nl", "orcid"]]);
         wvPpMergeInto(keep, drop);
         expect(keep.lines.map((l) => l.fact)).to.deep.equal(["web"]);
         expect(keep.lines[0]).to.not.equal(drop.lines[0]);
@@ -82,13 +111,13 @@ describe("lib/people-list -- wvPpMergeInto()", () => {
 
 describe("lib/people-list -- linked researchers and date checks", () => {
     it("wvPpFindLinked: an id first, else the exact name with no contradicting id, else a form", () => {
-        const a = rec("Lohse", "Detlef", [["orcid", "0000-0001-1111-1111", "orcid"]]);
-        const b = rec("Lohse", "Detlef");
-        const c = rec("Quéré", "David", [["name.other", "D. Quere", "openalex"]]);
+        const a = rec("Lostrel", "Dorvin", [["orcid", "0000-0001-1111-1111", "orcid"]]);
+        const b = rec("Lostrel", "Dorvin");
+        const c = rec("Quénoé", "Davin", [["name.other", "D. Quenoe", "openalex"]]);
         expect(wvPpFindLinked([a, b], "anyone", { orcid: "0000-0001-1111-1111" })).to.equal(a);
-        expect(wvPpFindLinked([a, b], "Detlef Lohse", { orcid: "0000-0001-9999-9999" })).to.equal(b);
-        expect(wvPpFindLinked([a, b], "Detlef Lohse")).to.equal(a);
-        expect(wvPpFindLinked([c], "D. Quere")).to.equal(c);
+        expect(wvPpFindLinked([a, b], "Dorvin Lostrel", { orcid: "0000-0001-9999-9999" })).to.equal(b);
+        expect(wvPpFindLinked([a, b], "Dorvin Lostrel")).to.equal(a);
+        expect(wvPpFindLinked([c], "D. Quenoe")).to.equal(c);
         expect(wvPpFindLinked([a, b, c], "Nobody Here")).to.equal(null);
     });
     it("wvPpDateChecks: an advisor's PhD not before the student's; a link's years that do not hold the PhD year (b + 1 allowed)", () => {
@@ -102,7 +131,7 @@ describe("lib/people-list -- linked researchers and date checks", () => {
 
 describe("lib/people-list -- the funnel", () => {
     const info = (o: Partial<WvPpInfo> = {}): WvPpInfo => ({ orcid: true, anyId: true, advisor: false, student: false, web: false, conflict: false,
-        position: "Professor", institution: "LadHyX", country: "FR", phdCountry: "", phdYear: 2008, birthYear: null, ...o });
+        position: "Professor", institution: "MarFlo", country: "FR", phdCountry: "", phdYear: 2008, birthYear: null, ...o });
     const keeps: Array<[string, WvPpFilters, boolean]> = [
         ["no filter", {}, true],
         ["has ORCID excluded by noOrcid", { noOrcid: true }, false],
@@ -114,7 +143,7 @@ describe("lib/people-list -- the funnel", () => {
         ["the PhD decade", { phd: ["2000"] }, true],
         ["Unknown PhD country", { phdCountry: [""] }, true],
         ["Unknown birth excluded", { not: { birth: [""] } }, false],
-        ["an excluded institution", { not: { institution: ["ladhyx"] } }, false],
+        ["an excluded institution", { not: { institution: ["marflo"] } }, false],
     ];
     for (const [name, f, want] of keeps) it(name + " -> " + want, () => expect(wvPpFilterKeeps(info(), f, null)).to.equal(want));
     it("In your libraries passes neither way before the library is counted", () => {
@@ -148,52 +177,60 @@ describe("lib/people-list -- the funnel", () => {
     });
     it("decades and initials", () => {
         expect([wvPpDecade(1969), wvPpDecade(2000), wvPpDecade(null)]).to.deep.equal(["1960", "2000", ""]);
-        expect([wvPpInitials("Thoraval", "Marie-Jean"), wvPpInitials("Ødegaard", ""), wvPpInitials("", ""), wvPpInitials("1", "2")]).to.deep.equal(["MT", "Ø", "?", "?"]);
+        expect([wvPpInitials("Thoranel", "Mette-Jane"), wvPpInitials("Ødegaard", ""), wvPpInitials("", ""), wvPpInitials("1", "2")]).to.deep.equal(["MT", "Ø", "?", "?"]);
+    });
+    it("a name in Chinese characters: its family name, never the given name first (hanrev141b)", () => {
+        const of = (last: string, first: string) => wvPpInitials(last, first);
+        expect(of("奎", "艾达")).to.equal("奎");
+        expect(of("奎艾达", "")).to.equal("奎", "the whole name in one field");
+        expect([of("欧阳", "艾达"), of("欧阳艾达", "")]).to.deep.equal(["欧", "欧"], "a family name of two characters: its first, the small pictures hold no more");
+        expect(of("奎", "Ada")).to.equal("奎", "the given name in Latin letters");
+        expect(of("Kui", "艾达")).to.equal("艾K", "not a name in characters: as before");
     });
 });
 
 describe("lib/people-list -- the library index", () => {
     const ix = wvPpLibIndexBuild(
-        [{ id: 1, last: "Thoraval", first: "Marie-Jean" }, { id: 2, last: "Thoraval", first: "M.-J." }, { id: 3, last: "Thoraval", first: "M." },
-            { id: 4, last: "Thoraval", first: "Jean" }, { id: 5, last: "Thoraval", first: "Pierre" }, { id: 6, last: "Lohse", first: "D." }],
+        [{ id: 1, last: "Thoranel", first: "Mette-Jane" }, { id: 2, last: "Thoranel", first: "M.-J." }, { id: 3, last: "Thoranel", first: "M." },
+            { id: 4, last: "Thoranel", first: "Jane" }, { id: 5, last: "Thoranel", first: "Pierre" }, { id: 6, last: "Lostrel", first: "D." }],
         [{ cid: 1, item: 100, authored: true, thesis: true }, { cid: 2, item: 101, authored: true, thesis: false }, { cid: 3, item: 102, authored: true, thesis: false },
             { cid: 3, item: 103, authored: false, thesis: false }, { cid: 4, item: 104, authored: true, thesis: false }, { cid: 5, item: 105, authored: true, thesis: false }]);
 
     it("the creators whose name fits: exact or by initials, never another first name", () => {
-        expect(wvPpLibCreatorsOf(rec("Thoraval", "Marie-Jean"), ix).sort()).to.deep.equal([1, 2, 3]);
+        expect(wvPpLibCreatorsOf(rec("Thoranel", "Mette-Jane"), ix).sort()).to.deep.equal([1, 2, 3]);
     });
     it("never a creator written exactly as a form the user rejected", () => {
-        const r = rec("Thoraval", "Marie-Jean", [["name.other", "Thoraval, M.", "items"]]);
-        wvPpAct(r, "name.other", "Thoraval, M.", "reject");
+        const r = rec("Thoranel", "Mette-Jane", [["name.other", "Thoranel, M.", "items"]]);
+        wvPpAct(r, "name.other", "Thoranel, M.", "reject");
         expect(wvPpLibCreatorsOf(r, ix).sort()).to.deep.equal([1, 2]);
     });
     it("an other form brings its creators in", () => {
-        const r = rec("Thoraval", "Marie-Jean", [["name.other", "Jean Thoraval", "orcid"]]);
+        const r = rec("Thoranel", "Mette-Jane", [["name.other", "Jane Thoranel", "orcid"]]);
         expect(wvPpLibCreatorsOf(r, ix).sort()).to.deep.equal([1, 2, 3, 4]);
     });
     it("the stat counts authored items and authored theses; `all` any role", () => {
-        const r = rec("Thoraval", "Marie-Jean");
+        const r = rec("Thoranel", "Mette-Jane");
         // A pair that does not say whose library its item is in counts as a group library's.
         expect(wvPpLibStatOf(r, ix)).to.deep.equal({ n: 3, thesis: 1, mine: 0, groups: 3, items: [100, 101, 102] });
         expect(wvPpLibStatOf(r, ix, true).n).to.equal(4);
-        expect(wvPpLibFormsOf(r, ix)).to.deep.equal(["Thoraval, Marie-Jean", "Thoraval, M.-J.", "Thoraval, M."]);
-        expect(wvPpLibFormsOf(r, ix, 1)).to.deep.equal(["Thoraval, Marie-Jean"]);
+        expect(wvPpLibFormsOf(r, ix)).to.deep.equal(["Thoranel, Mette-Jane", "Thoranel, M.-J.", "Thoranel, M."]);
+        expect(wvPpLibFormsOf(r, ix, 1)).to.deep.equal(["Thoranel, Mette-Jane"]);
     });
 });
 
 // MJT 2026-12-02, on the column "Papers in your libraries": "Can you split into My Library and
 // Group Libraries?" -- the same items, counted by the library each one is in.
 describe("lib/people-list -- My Library and the group libraries", () => {
-    // Items 200-203 are in the user's own library, 210-212 in group libraries. Thoraval is two
+    // Items 200-203 are in the user's own library, 210-212 in group libraries. Thoranel is two
     // creators; item 201 carries both, item 203 is hers in another role than author.
     const ix = wvPpLibIndexBuild(
-        [{ id: 1, last: "Thoraval", first: "Marie-Jean" }, { id: 2, last: "Thoraval", first: "M.-J." }, { id: 3, last: "Lohse", first: "Detlef" },
-            { id: 4, last: "Bird", first: "James" }, { id: 5, last: "Sauret", first: "Alban" }],
+        [{ id: 1, last: "Thoranel", first: "Mette-Jane" }, { id: 2, last: "Thoranel", first: "M.-J." }, { id: 3, last: "Lostrel", first: "Dorvin" },
+            { id: 4, last: "Birrel", first: "Jamis" }, { id: 5, last: "Saubrel", first: "Aldwin" }],
         [{ cid: 1, item: 200, authored: true, thesis: true, mine: true }, { cid: 1, item: 201, authored: true, thesis: false, mine: true },
             { cid: 2, item: 201, authored: true, thesis: false, mine: true }, { cid: 2, item: 210, authored: true, thesis: false, mine: false },
             { cid: 1, item: 203, authored: false, thesis: false, mine: true }, { cid: 3, item: 211, authored: true, thesis: false, mine: false },
             { cid: 3, item: 212, authored: true, thesis: true, mine: false }, { cid: 4, item: 202, authored: true, thesis: false, mine: true }]);
-    const who = [rec("Thoraval", "Marie-Jean"), rec("Lohse", "Detlef"), rec("Bird", "James"), rec("Sauret", "Alban"), rec("Nobody", "Here")];
+    const who = [rec("Thoranel", "Mette-Jane"), rec("Lostrel", "Dorvin"), rec("Birrel", "Jamis"), rec("Saubrel", "Aldwin"), rec("Nobody", "Here")];
     const split = (s: WvPpLibStat) => [s.n, s.mine, s.groups];
 
     it("the stat splits the authored items by library: an item once, whatever the creators it comes through", () => {
@@ -213,9 +250,9 @@ describe("lib/people-list -- My Library and the group libraries", () => {
         }
     });
     it("an item told both ways still counts once: the sum holds", () => {
-        const odd = wvPpLibIndexBuild([{ id: 1, last: "Bird", first: "James" }, { id: 2, last: "Bird", first: "J." }],
+        const odd = wvPpLibIndexBuild([{ id: 1, last: "Birrel", first: "Jamis" }, { id: 2, last: "Birrel", first: "J." }],
             [{ cid: 1, item: 300, authored: true, thesis: false, mine: true }, { cid: 2, item: 300, authored: true, thesis: false, mine: false }]);
-        const s = wvPpLibStatOf(rec("Bird", "James"), odd);
+        const s = wvPpLibStatOf(rec("Birrel", "Jamis"), odd);
         expect([s.n, s.mine + s.groups]).to.deep.equal([1, 1]);
     });
 });
@@ -229,65 +266,76 @@ describe("lib/people-list -- the table's order by the new columns", () => {
         [c.id, { n: 2, thesis: 0, mine: 0, groups: 2 }], [d.id, { n: 0, thesis: 0, mine: 0, groups: 0 }], [f.id, { n: 1, thesis: 0, mine: 1, groups: 0 }]]);
     const lasts = (rs: WvPpRecord[]) => rs.map((r) => r.last).join(" ");
 
-    it("My Library, group libraries: as Papers -- the followed first, none last either way, ties by name", () => {
-        expect(lasts(wvPpTableSort(all, infos, "papers", "desc", lib))).to.equal("Ff Aa Bb Cc Dd");
-        expect(lasts(wvPpTableSort(all, infos, "papersMine", "desc", lib))).to.equal("Ff Bb Aa Cc Dd");
-        expect(lasts(wvPpTableSort(all, infos, "papersMine", "asc", lib))).to.equal("Ff Aa Bb Cc Dd");
-        expect(lasts(wvPpTableSort(all, infos, "papersGroups", "desc", lib))).to.equal("Ff Aa Cc Bb Dd");
-        expect(lasts(wvPpTableSort(all, infos, "papersGroups", "asc", lib))).to.equal("Ff Cc Aa Bb Dd");
+    // Ff is followed: it sits where its value puts it, never first for its star.
+    it("My Library, group libraries: as Papers -- none last either way, ties by name, the followed in place", () => {
+        expect(lasts(wvPpTableSort(all, infos, "papers", "desc", lib))).to.equal("Aa Bb Cc Ff Dd");
+        expect(lasts(wvPpTableSort(all, infos, "papersMine", "desc", lib))).to.equal("Bb Aa Ff Cc Dd");
+        expect(lasts(wvPpTableSort(all, infos, "papersMine", "asc", lib))).to.equal("Aa Ff Bb Cc Dd");
+        expect(lasts(wvPpTableSort(all, infos, "papersGroups", "desc", lib))).to.equal("Aa Cc Bb Dd Ff");
+        expect(lasts(wvPpTableSort(all, infos, "papersGroups", "asc", lib))).to.equal("Cc Aa Bb Dd Ff");
         // Before the libraries are counted: by name.
-        expect(lasts(wvPpTableSort(all, infos, "papersMine", "desc", null))).to.equal("Ff Aa Bb Cc Dd");
+        expect(lasts(wvPpTableSort(all, infos, "papersMine", "desc", null))).to.equal("Aa Bb Cc Dd Ff");
+    });
+    // MJT 2026-12-20 21:40 (the table by Name, A to Z, two starred researchers on top): "The stars to follow
+    // should not affect the order driven by the column headers".
+    it("by Name: A to Z and Z to A whoever is followed -- a star moves no row", () => {
+        expect(lasts(wvPpTableSort(all, infos, "name", "asc", lib))).to.equal("Aa Bb Cc Dd Ff");
+        expect(lasts(wvPpTableSort(all, infos, "name", "desc", lib))).to.equal("Ff Dd Cc Bb Aa");
+        const g = Object.assign(rec("Bb", "Bea"), { followed: true });
+        expect(lasts(wvPpTableSort([f, d, g, c, b, a], infos, "name", "asc", lib))).to.equal("Aa Bb Bb Cc Dd Ff");
+        expect(wvPpTableSort([f, d, g, c, b, a], infos, "name", "asc", lib).map((r) => r.first).slice(1, 3)).to.deep.equal(["Bea", "Bob"]);
     });
 
     // MJT 2026-12-02: "Add PhD advisor as possible column for researchers."
     it("the advisors' text: the names as shown, \"; \" between them (a name may hold a comma)", () => {
-        expect(wvPpAdvisorText(["Lohse, Detlef", "Michael Le Bars"])).to.equal("Lohse, Detlef; Michael Le Bars");
-        expect(wvPpAdvisorText([" Quéré, David ", "", "  "])).to.equal("Quéré, David");
+        expect(wvPpAdvisorText(["Lostrel, Dorvin", "Mikhel Le Barvel"])).to.equal("Lostrel, Dorvin; Mikhel Le Barvel");
+        expect(wvPpAdvisorText([" Quénoé, Davin ", "", "  "])).to.equal("Quénoé, Davin");
         expect(wvPpAdvisorText([])).to.equal("");
     });
     it("their sort key: the first advisor's text, case and accents aside; none without an advisor", () => {
-        expect(wvPpAdvisorSortKey(["Quéré, David", "Aaron, Zed"])).to.equal("quere david");
+        expect(wvPpAdvisorSortKey(["Quénoé, Davin", "Aaron, Zed"])).to.equal("quenoe davin");
         expect(wvPpAdvisorSortKey(["", "Émile Zola"])).to.equal("emile zola");
         expect(wvPpAdvisorSortKey([])).to.equal(null);
         expect(wvPpAdvisorSortKey(["  "])).to.equal(null);
     });
-    // Review 2026-12-02: an advisor who is not in Researchers was written as the link's value ("Sigurdur
-    // Thoroddsen") beside one who is ("Lohse, Detlef"), and the column sorted last names among first names.
+    // Review 2026-12-02: an advisor who is not in Researchers was written as the link's value ("Sigmar
+    // Thorvelsen") beside one who is ("Lostrel, Dorvin"), and the column sorted last names among first names.
     // One order for both, as the page's Links rows and the lineage tree write a link (wvPpNameTextAs).
     it("an advisor's name: the list's order, in Researchers or not", () => {
-        const lohse = { last: "Lohse", first: "Detlef" };
-        expect(wvPpAdvisorName(lohse, "D. Lohse", "last")).to.equal("Lohse, Detlef");
-        expect(wvPpAdvisorName(lohse, "D. Lohse", "first")).to.equal("Detlef Lohse");
-        expect(wvPpAdvisorName(null, "Sigurdur Thoroddsen", "last")).to.equal("Thoroddsen, Sigurdur");
-        expect(wvPpAdvisorName(null, "Sigurdur Thoroddsen", "first")).to.equal("Sigurdur Thoroddsen");
+        const lostrel = { last: "Lostrel", first: "Dorvin" };
+        expect(wvPpAdvisorName(lostrel, "D. Lostrel", "last")).to.equal("Lostrel, Dorvin");
+        expect(wvPpAdvisorName(lostrel, "D. Lostrel", "first")).to.equal("Dorvin Lostrel");
+        expect(wvPpAdvisorName(null, "Sigmar Thorvelsen", "last")).to.equal("Thorvelsen, Sigmar");
+        expect(wvPpAdvisorName(null, "Sigmar Thorvelsen", "first")).to.equal("Sigmar Thorvelsen");
         // A particle stays with the last name; a value its source wrote "Last, First" is read as such.
-        expect(wvPpAdvisorName(null, "Michael Le Bars", "last")).to.equal("Le Bars, Michael");
-        expect(wvPpAdvisorName(null, "Grossmann, Siegfried", "first")).to.equal("Siegfried Grossmann");
-        expect(wvPpAdvisorName(null, "  Grossmann ", "last")).to.equal("Grossmann");
-        expect(wvPpAdvisorName({ last: "Lohse", first: "" }, "Detlef Lohse", "last")).to.equal("Lohse");
+        expect(wvPpAdvisorName(null, "Mikhel Le Barvel", "last")).to.equal("Le Barvel, Mikhel");
+        expect(wvPpAdvisorName(null, "Grosswind, Sievert", "first")).to.equal("Sievert Grosswind");
+        expect(wvPpAdvisorName(null, "  Grosswind ", "last")).to.equal("Grosswind");
+        expect(wvPpAdvisorName({ last: "Lostrel", first: "" }, "Dorvin Lostrel", "last")).to.equal("Lostrel");
         expect(wvPpAdvisorName(null, "", "last")).to.equal("");
     });
     it("the table by advisor, some in Researchers and some not: one order, by the last name", () => {
         const adv = new Map<string, string[]>([
-            [a.id, [wvPpAdvisorName({ last: "Lohse", first: "Detlef" }, "Detlef Lohse", "last")]],
-            [b.id, [wvPpAdvisorName(null, "Siegfried Grossmann", "last")]],
-            [c.id, [wvPpAdvisorName(null, "Andrea Prosperetti", "last")]],
+            [a.id, [wvPpAdvisorName({ last: "Lostrel", first: "Dorvin" }, "Dorvin Lostrel", "last")]],
+            [b.id, [wvPpAdvisorName(null, "Sievert Grosswind", "last")]],
+            [c.id, [wvPpAdvisorName(null, "Andrel Prosperond", "last")]],
         ]);
-        expect(lasts(wvPpTableSort(all, infos, "advisor", "asc", lib, undefined, adv))).to.equal("Ff Bb Aa Cc Dd");
-        expect(lasts(wvPpTableSort(all, infos, "advisor", "desc", lib, undefined, adv))).to.equal("Ff Cc Aa Bb Dd");
+        // Ff (followed, no advisor) last with Dd, by name: a star moves no row (MJT 2026-12-20).
+        expect(lasts(wvPpTableSort(all, infos, "advisor", "asc", lib, undefined, adv))).to.equal("Bb Aa Cc Dd Ff");
+        expect(lasts(wvPpTableSort(all, infos, "advisor", "desc", lib, undefined, adv))).to.equal("Cc Aa Bb Dd Ff");
     });
     it("the table by advisor: A to Z by the first one, reversed Z to A; a researcher without an advisor last either way", () => {
-        const adv = new Map<string, string[]>([[a.id, ["Zola, Émile"]], [b.id, ["Élan, Vital", "Abel, Niels"]], [c.id, ["lohse, detlef"]], [f.id, []]]);
-        expect(lasts(wvPpTableSort(all, infos, "advisor", "asc", lib, undefined, adv))).to.equal("Ff Bb Cc Aa Dd");
-        expect(lasts(wvPpTableSort(all, infos, "advisor", "desc", lib, undefined, adv))).to.equal("Ff Aa Cc Bb Dd");
-        expect(lasts(wvPpTableSort(all, infos, "advisor", "asc", lib))).to.equal("Ff Aa Bb Cc Dd");
+        const adv = new Map<string, string[]>([[a.id, ["Zola, Émile"]], [b.id, ["Élan, Vital", "Abel, Niels"]], [c.id, ["lostrel, dorvin"]], [f.id, []]]);
+        expect(lasts(wvPpTableSort(all, infos, "advisor", "asc", lib, undefined, adv))).to.equal("Bb Cc Aa Dd Ff");
+        expect(lasts(wvPpTableSort(all, infos, "advisor", "desc", lib, undefined, adv))).to.equal("Aa Cc Bb Dd Ff");
+        expect(lasts(wvPpTableSort(all, infos, "advisor", "asc", lib))).to.equal("Aa Bb Cc Dd Ff");
     });
 });
 
 describe("lib/people-list -- the table's columns and their order", () => {
     const orderOf = (o: Record<string, number>) => Object.keys(o).sort((x, y) => o[x] - o[y]);
     // "disagree" (MJT 2026-12-02, the Sources disagree view's column) right after the name, also in an order stored before it.
-    const DEFAULT = ["name", "disagree", "institution", "country", "papersMine", "papersGroups", "papers", "phd", "advisor", "tags"];
+    const DEFAULT = ["name", "disagree", "institution", "country", "papers", "papersMine", "papersGroups", "phd", "advisor", "tags"];
 
     it("the columns, in their default order", () => {
         expect([...WV_PP_TABLE_COLS]).to.deep.equal(DEFAULT);
@@ -296,9 +344,9 @@ describe("lib/people-list -- the table's columns and their order", () => {
         expect(wvPpColsOrder({})).to.deep.equal(Object.fromEntries(DEFAULT.map((k, i) => [k, i])));
         expect(orderOf(wvPpColsOrder({ name: { width: 300 }, papers: { sortDirection: -1 } }))).to.deep.equal(DEFAULT);
     });
-    it("an order the user chose before the new columns: kept; My Library and Group Libraries before Papers, the advisor after the PhD year", () => {
+    it("an order the user chose before the new columns: kept; My Library and Group Libraries after the total, the advisor after the PhD year", () => {
         const old = { phd: { ordinal: 0 }, name: { ordinal: 1 }, papers: { ordinal: 2 }, institution: { ordinal: 3 }, country: { ordinal: 4 }, tags: { ordinal: 5 } };
-        expect(orderOf(wvPpColsOrder(old))).to.deep.equal(["phd", "advisor", "name", "disagree", "papersMine", "papersGroups", "papers", "institution", "country", "tags"]);
+        expect(orderOf(wvPpColsOrder(old))).to.deep.equal(["phd", "advisor", "name", "disagree", "papers", "papersMine", "papersGroups", "institution", "country", "tags"]);
     });
     it("ordinals stored for some columns only (a resize stores the columns it touched): the others beside their default neighbour", () => {
         // VirtualizedTable's onResize(…, true) writes the resized columns' prefs alone (virtualized-table.jsx).
@@ -306,11 +354,11 @@ describe("lib/people-list -- the table's columns and their order", () => {
         expect(orderOf(wvPpColsOrder(some))).to.deep.equal(DEFAULT);
         // An order chosen before the Tags column existed: Tags after the column it follows by default.
         expect(orderOf(wvPpColsOrder({ institution: { ordinal: 0 }, name: { ordinal: 1 }, country: { ordinal: 2 }, phd: { ordinal: 3 }, papers: { ordinal: 4 } })))
-            .to.deep.equal(["institution", "name", "disagree", "country", "phd", "advisor", "tags", "papersMine", "papersGroups", "papers"]);
+            .to.deep.equal(["institution", "name", "disagree", "country", "phd", "advisor", "tags", "papers", "papersMine", "papersGroups"]);
     });
     it("equal or odd ordinals: the default order between equals, what is no number is not an ordinal", () => {
         expect(orderOf(wvPpColsOrder({ tags: { ordinal: 0 }, name: { ordinal: 0 }, phd: { ordinal: NaN } })))
-            .to.deep.equal(["name", "disagree", "institution", "country", "papersMine", "papersGroups", "papers", "phd", "advisor", "tags"]);
+            .to.deep.equal(DEFAULT);
     });
 });
 

@@ -1,12 +1,12 @@
 name: Test
 
 # Run the Mocha/Chai suite against a real Zotero on every PR and on every
-# push to main: the three desktop systems, each on Zotero's release channel
-# (Zotero 11 since 2026-12-21) and on Zotero 10 pinned (ZOTERO_10_VERSION
-# below): the manifest still takes Zotero 10, which would otherwise drop out
-# of CI unseen (z11rel140, 2026-12-22). The beta channel had rows of its own
-# from 2026-11-03 to Zotero 11's release; it now serves 11.0-beta.15, older
-# than 11.0, so it has none. Each job downloads its Zotero
+# push to main: the three desktop systems, each on Zotero's stable and beta
+# channels (MJT 2026-11-03, "Ok to cover all 3 OSs and both stable and beta
+# in each OS"), and on Zotero 10 pinned (ZOTERO_10_VERSION below): since
+# Zotero 11's release on 2026-12-21 the release channel serves 11, while the
+# manifest still says strict_min_version 10.0, so Zotero 10 would otherwise
+# drop out of CI unseen (z11rel140, 2026-12-22). Each job downloads its Zotero
 # from zotero.org's channel link and points the scaffold's runner at it
 # (ZOTERO_PLUGIN_ZOTERO_BIN_PATH).
 # On Ubuntu the scaffold's own headless setup still runs (xvfb and the
@@ -26,11 +26,20 @@ on:
   pull_request:
     branches: [main]
     paths-ignore: ["docs/**", "**/*.md"]
-  # Weekly, against whatever Zotero release is then: no Test run
+  # Weekly, against whatever Zotero release and beta are then: no Test run
   # happened from 10-26 to 11-03 while Zotero 10.0.7 shipped on 10-29
   # (the 2026-11-03 study, recommendation 4). Mondays 04:00 UTC.
   schedule:
     - cron: "0 4 * * 1"
+  # Called by ci-private.yml in the PRIVATE CI repo (mjthoraval/weavero-ci,
+  # MJT 2026-12-06): dev branches tested there on the Ubuntu rows only
+  # (private-repo minutes are paid: Linux $0.006, Windows $0.010, macOS
+  # $0.062 a minute). Never set on this public repo.
+  workflow_call:
+    inputs:
+      linux_only:
+        type: boolean
+        default: false
   # Manual trigger from the Actions tab — handy when you want to
   # re-run after a flaky failure without pushing an empty commit.
   workflow_dispatch:
@@ -59,7 +68,96 @@ env:
   ZOTERO_10_VERSION: "10.0.11"
 
 jobs:
+  # The matrix rows, one per job of "test" (os, label, channel, experimental,
+  # shard, part; the reasons for each are in the comments of "test" below).
+  # A job of its own so that the private CI repo can keep the Ubuntu rows
+  # only (2026-12-06); on this repo it always passes them all.
+  # `channel`: "release" (zotero.org's release channel: Zotero 11 since
+  # 2026-12-21), "10" (Zotero 10 pinned, ZOTERO_10_VERSION) and "beta"
+  # (zotero.org's beta channel). The beta rows run only while the beta
+  # channel serves a build NEWER than the release (2026-12-22: it served
+  # 11.0-beta.15, older than 11.0, and would have tested the past). macOS
+  # with Zotero 11 has three shards (its two beta shards ran 28-29 min) and
+  # reports without deciding, as the macOS beta rows did since 1.2.1 (the
+  # reasons in "test" below); macOS with Zotero 10 keeps its two deciding
+  # shards. Without a newer beta: 17 jobs, five on macOS, as before.
+  matrix:
+    name: Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      rows: ${{ steps.rows.outputs.rows }}
+    steps:
+      - id: rows
+        shell: bash
+        env:
+          # Also any run IN the private repo (its weekly schedule above
+          # included): the macOS rows alone would cost ~$6.70 a run there.
+          LINUX_ONLY: ${{ inputs.linux_only == true || github.repository == 'mjthoraval/weavero-ci' }}
+          ROWS: |
+            [
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "1/3", "part": "-1of3"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "2/3", "part": "-2of3"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "3/3", "part": "-3of3"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "1/3", "part": "-1of3"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "2/3", "part": "-2of3"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "3/3", "part": "-3of3"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "1/3", "part": "-1of3"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "2/3", "part": "-2of3"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "3/3", "part": "-3of3"},
+              {"os": "windows-latest", "label": "Windows", "channel": "release", "experimental": false, "shard": "1/3", "part": "-1of3"},
+              {"os": "windows-latest", "label": "Windows", "channel": "release", "experimental": false, "shard": "2/3", "part": "-2of3"},
+              {"os": "windows-latest", "label": "Windows", "channel": "release", "experimental": false, "shard": "3/3", "part": "-3of3"},
+              {"os": "windows-latest", "label": "Windows", "channel": "10", "experimental": false, "shard": "1/3", "part": "-1of3"},
+              {"os": "windows-latest", "label": "Windows", "channel": "10", "experimental": false, "shard": "2/3", "part": "-2of3"},
+              {"os": "windows-latest", "label": "Windows", "channel": "10", "experimental": false, "shard": "3/3", "part": "-3of3"},
+              {"os": "windows-latest", "label": "Windows", "channel": "beta", "experimental": false, "shard": "1/3", "part": "-1of3"},
+              {"os": "windows-latest", "label": "Windows", "channel": "beta", "experimental": false, "shard": "2/3", "part": "-2of3"},
+              {"os": "windows-latest", "label": "Windows", "channel": "beta", "experimental": false, "shard": "3/3", "part": "-3of3"},
+              {"os": "macos-latest", "label": "macOS", "channel": "release", "experimental": true, "shard": "1/3", "part": "-1of3"},
+              {"os": "macos-latest", "label": "macOS", "channel": "release", "experimental": true, "shard": "2/3", "part": "-2of3"},
+              {"os": "macos-latest", "label": "macOS", "channel": "release", "experimental": true, "shard": "3/3", "part": "-3of3"},
+              {"os": "macos-latest", "label": "macOS", "channel": "10", "experimental": false, "shard": "1/2", "part": "-1of2"},
+              {"os": "macos-latest", "label": "macOS", "channel": "10", "experimental": false, "shard": "2/2", "part": "-2of2"},
+              {"os": "macos-latest", "label": "macOS", "channel": "beta", "experimental": true, "shard": "1/3", "part": "-1of3"},
+              {"os": "macos-latest", "label": "macOS", "channel": "beta", "experimental": true, "shard": "2/3", "part": "-2of3"},
+              {"os": "macos-latest", "label": "macOS", "channel": "beta", "experimental": true, "shard": "3/3", "part": "-3of3"}
+            ]
+        run: |
+          # The version a channel serves, from its redirect's file name
+          # (download.zotero.org/client/<channel>/<version>/...); "" when
+          # www.zotero.org names none after the retries.
+          served() {
+            local u="" i
+            for i in 1 2 3; do
+              u="$(curl -s -o /dev/null -w '%{redirect_url}' "https://www.zotero.org/download/client/dl?channel=$1&platform=linux-x86_64" || true)"
+              if [[ "$u" =~ ^https://download\.zotero\.org/client/$1/([A-Za-z0-9._%+-]+)/ ]]; then
+                printf '%s' "${BASH_REMATCH[1]//%2B/+}"; return 0
+              fi
+              sleep $((i * 10))
+            done
+          }
+          rel="$(served release)"; beta="$(served beta)"
+          # Newer: the beta's base version (before "-", without "+build") is
+          # above the release's. A beta of the released version itself
+          # (11.0-beta.15 beside 11.0) is older. A channel that cannot be read
+          # keeps the beta rows: test more, never less.
+          bbase="${beta%%+*}"; bbase="${bbase%%-*}"
+          keep_beta=true
+          if [ -n "$rel" ] && [ -n "$beta" ]; then
+            top="$(printf '%s\n%s\n' "$rel" "$bbase" | sort -V | tail -n 1)"
+            if [ "$bbase" = "$rel" ] || [ "$top" != "$bbase" ]; then keep_beta=false; fi
+          fi
+          echo "release channel: ${rel:-unknown}; beta channel: ${beta:-unknown}; beta rows: $keep_beta"
+          echo "Zotero: release ${rel:-unknown}, 10 = $ZOTERO_10_VERSION, beta ${beta:-unknown} (beta rows: $keep_beta)" >> "$GITHUB_STEP_SUMMARY"
+          rows="$(jq -c --argjson kb "$keep_beta" '[.[] | select($kb or .channel != "beta")]' <<<"$ROWS")"
+          if [ "$LINUX_ONLY" = "true" ]; then
+            rows="$(jq -c '[.[] | select(.os == "ubuntu-latest")]' <<<"$rows")"
+          fi
+          echo "rows: $(jq length <<<"$rows")"
+          echo "rows=$rows" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: matrix
     name: Mocha + Chai (${{ matrix.label }}, Zotero ${{ matrix.channel }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.os }}
     # 45 minutes on macOS, 30 elsewhere (an expression: timeout-minutes takes
@@ -76,15 +174,16 @@ jobs:
     # macOS rows were, from 2026-11-03 until their crash was found and fixed
     # (lib/menubar.ts wvMenubarSafeBefore) and the rest went green, all
     # twelve jobs (branch ci-macos, 2026-11-09): every system decides now.
-    # Except macOS with Zotero 11, experimental again from the 1.2.1
-    # release (2026-11-23, MJT "Publish", option 1; the beta then): on GitHub's
-    # macOS runner with Zotero 11.0-beta.5 a different timing-heavy UI test failed on
+    # Except macOS with the Zotero BETA, experimental again from the 1.2.1
+    # release (2026-11-23, MJT "Publish", option 1): on GitHub's macOS runner
+    # with Zotero 11.0-beta.5 a different timing-heavy UI test failed on
     # almost every attempt (count-cell tooltip, note outline, per-window
     # filter observer, pinned-section drag, Lock Tab, the link-preview tint
     # twice in a row), each passing on Windows, Ubuntu, macOS with Zotero 10
     # and locally. Make them decide again once that runner is reliable
-    # (work/TODO.md). Zotero 11 is now the release, so these are the macOS
-    # "release" rows; macOS with Zotero 10 (the "10" rows) decides.
+    # (work/TODO.md). Since Zotero 11's release (2026-12-22) the macOS
+    # release rows run Zotero 11 too and report the same way; macOS with
+    # Zotero 10 (the "10" rows) decides.
     continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       # One red job never cancels the others: each system and channel
@@ -97,11 +196,11 @@ jobs:
       # since 2026-11-20 (MJT, "Ubuntu and Windows can take 3-4 shards ...
       # macOS stays at 2"): three on Ubuntu and Windows, two on macOS -- 16
       # jobs, four on macOS (GitHub's free plan runs 20 at once, 5 of them
-      # macOS). Since 2026-11-28 three for macOS with Zotero 11 (the beta
-      # then, the release now), whose two shards ran 28-29 min of tests (1.3.0-beta.2's run 46157172437; Zotero
+      # macOS). Since 2026-11-28 three for macOS with the BETA, whose two
+      # shards ran 28-29 min of tests (1.3.0-beta.2's run 46157172437; Zotero
       # 10's, 24 min): 17 jobs, five on macOS -- the five run at once, where a
       # third shard for both channels (six) would leave one waiting ~20 min for
-      # a free macOS runner (an estimate). Three Zotero 11 shards: ~19 min of tests
+      # a free macOS runner (an estimate). Three beta shards: ~19 min of tests
       # each ((1694 + 1718) / 3 s); the run waits on macOS with Zotero 10 now
       # (~25 min). Predicted from run 44546104702's own suite times (the longest
       # part plus the system's fixed cost per job): macOS ~18.9 min decides
@@ -113,28 +212,10 @@ jobs:
       # runner's Zotero (zotero-plugin.config.ts, server.devtools), not
       # Zotero's reader: without it the whole suite peaks near 2 GB. `part`
       # names the shard where a "/" cannot go (the logs' artifact).
+      # The rows come from the "matrix" job above: all of them here, the
+      # Ubuntu rows only when the private CI repo calls with linux_only.
       matrix:
-        # Since Zotero 11's release (2026-12-21): "release" is Zotero 11, "10" the
-        # pinned Zotero 10. No beta rows on 1.3.x: the beta channel serves
-        # 11.0-beta.15, older than 11.0 (2026-12-22). Still 17 jobs, five on macOS.
-        include:
-          - { os: ubuntu-latest, label: Ubuntu, channel: release, experimental: false, shard: "1/3", part: "-1of3" }
-          - { os: ubuntu-latest, label: Ubuntu, channel: release, experimental: false, shard: "2/3", part: "-2of3" }
-          - { os: ubuntu-latest, label: Ubuntu, channel: release, experimental: false, shard: "3/3", part: "-3of3" }
-          - { os: ubuntu-latest, label: Ubuntu, channel: "10", experimental: false, shard: "1/3", part: "-1of3" }
-          - { os: ubuntu-latest, label: Ubuntu, channel: "10", experimental: false, shard: "2/3", part: "-2of3" }
-          - { os: ubuntu-latest, label: Ubuntu, channel: "10", experimental: false, shard: "3/3", part: "-3of3" }
-          - { os: windows-latest, label: Windows, channel: release, experimental: false, shard: "1/3", part: "-1of3" }
-          - { os: windows-latest, label: Windows, channel: release, experimental: false, shard: "2/3", part: "-2of3" }
-          - { os: windows-latest, label: Windows, channel: release, experimental: false, shard: "3/3", part: "-3of3" }
-          - { os: windows-latest, label: Windows, channel: "10", experimental: false, shard: "1/3", part: "-1of3" }
-          - { os: windows-latest, label: Windows, channel: "10", experimental: false, shard: "2/3", part: "-2of3" }
-          - { os: windows-latest, label: Windows, channel: "10", experimental: false, shard: "3/3", part: "-3of3" }
-          - { os: macos-latest, label: macOS, channel: release, experimental: true, shard: "1/3", part: "-1of3" }
-          - { os: macos-latest, label: macOS, channel: release, experimental: true, shard: "2/3", part: "-2of3" }
-          - { os: macos-latest, label: macOS, channel: release, experimental: true, shard: "3/3", part: "-3of3" }
-          - { os: macos-latest, label: macOS, channel: "10", experimental: false, shard: "1/2", part: "-1of2" }
-          - { os: macos-latest, label: macOS, channel: "10", experimental: false, shard: "2/2", part: "-2of2" }
+        include: ${{ fromJSON(needs.matrix.outputs.rows) }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,8 +250,9 @@ jobs:
       - name: Prepare (no outside downloads)
         run: node ci/prepare.mjs
 
-      # Platform-independent, so not on every system: on the Ubuntu release
-      # rows, which every run has.
+      # Platform-independent: once, on one job. On the Ubuntu release rows
+      # (beta rows until 2026-12-22: they now run only while a newer beta
+      # exists, and the release rows always do).
       - name: Type-check (tsc --noEmit)
         if: matrix.os == 'ubuntu-latest' && matrix.channel == 'release'
         run: npm run typecheck
@@ -181,6 +263,29 @@ jobs:
       - name: Lint ratchet (Oxlint, type-aware)
         if: matrix.os == 'ubuntu-latest' && matrix.channel == 'release'
         run: npm run check:lint
+
+      # The sync main-thread I/O ratchet (scripts/check-sync-io.mjs): the same
+      # reason as the lint ratchet above -- prebuild runs it, `npm test` does not.
+      - name: Sync I/O ratchet (no new sync main-thread read in src/)
+        if: matrix.os == 'ubuntu-latest' && matrix.channel == 'release'
+        run: npm run check:sync-io
+
+      # No text where wvT.waitFor takes a time (scripts/check-waits.mjs): the
+      # same reason again.
+      - name: Test waits (no text given as a time)
+        if: matrix.os == 'ubuntu-latest' && matrix.channel == 'release'
+        run: npm run check:waits
+
+      # The Zotero Plugins Atlas guard (scripts/check-atlas.mjs): Weavero's own
+      # re-check of the Atlas's code checks over the BUILT add-on, as the Atlas
+      # reads a release. `npm run build`'s postbuild runs it; this workflow
+      # runs `npm test` (no postbuild), so the build is made here first, its
+      # pre/post scripts skipped (typecheck and the lint ratchet run above).
+      - name: Atlas guard (no finding above low, grade A)
+        if: matrix.os == 'ubuntu-latest' && matrix.channel == 'release'
+        run: |
+          npm run build --ignore-scripts
+          npm run check:atlas
 
       - name: Run unit tests (Node tier)
         if: matrix.os == 'ubuntu-latest' && matrix.channel == 'release'

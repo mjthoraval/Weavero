@@ -353,6 +353,43 @@ describe("Weavero — selected-tab outline (Firefox nova)", () => {
         }
     });
 
+    // Zotero 11: any tab can be the first of the strip. Its close button went from 20 to 16 px there (small140,
+    // 2026-12-22). Zotero 11 marks a tab that can be closed `.closable`; Zotero 10 does not, and its first tab is the library.
+    it("a closable tab keeps its 20-px close button and its title's room when it becomes the first tab", () => {
+        Zotero.Prefs.set(PREF, true);
+        wv._ensureTabGroupStyles(doc);
+        const bar = doc.getElementById("tab-bar-container");
+        const had = bar.getAttribute("wv-closebuttons");
+        const strip = doc.createElement("div");
+        strip.className = "tabs";
+        for (const _ of [0, 1]) {
+            const t = doc.createElement("div");
+            t.className = "tab closable";
+            for (const c of ["tab-name", "tab-close"]) { const e = doc.createElement("div"); e.className = c; t.appendChild(e); }
+            strip.appendChild(t);
+        }
+        bar.appendChild(strip);
+        try {
+            bar.removeAttribute("wv-closebuttons");
+            const look = (t) => {
+                const c = win.getComputedStyle(t.querySelector(".tab-close"));
+                return { w: c.width, h: c.height, end: c.insetInlineEnd, display: c.display, room: win.getComputedStyle(t).paddingInlineEnd };
+            };
+            const [first, second] = Array.from(strip.children).map(look);
+            assert.deepEqual(second, { w: "20px", h: "20px", end: "3px", display: "flex", room: "23px" }, "fixture: a tab further on");
+            assert.deepEqual(first, second, "the first tab the same");
+            bar.setAttribute("wv-closebuttons", "activetab");
+            const name = (t) => win.getComputedStyle(t.querySelector(".tab-name")).marginInlineEnd;
+            assert.equal(name(strip.children[1]), "-17px", "fixture: a narrow strip gives the close button's room to the title");
+            assert.equal(name(strip.children[0]), "-17px", "the first tab's too");
+        }
+        finally {
+            strip.remove();
+            if (had === null) bar.removeAttribute("wv-closebuttons");
+            else bar.setAttribute("wv-closebuttons", had);
+        }
+    });
+
     it("the library tab never gets a close button", () => {
         // dev.6: the 20px close rule's display:flex out-ranked Zotero's
         // `.tab:first-child .tab-close { display: none }`.

@@ -105,7 +105,16 @@
 //     strip's [Feeds] button (`wv-lt-tab-feeds`), the tab's "No feeds yet" line, its
 //     New Feed button and menu, and its sheet (`wv-ft-empty`, `wv-ft-newfeed`,
 //     `wv-ft-newfeed-menu`, `wv-ft-style`); edited by hand from the Zotero 10 run's
-//     received object on mjt (fdZ10, 2026-12-06), checked by a plain run. Set
+//     received object on mjt (fdZ10, 2026-12-06), checked by a plain run. And
+//     with the pane stub's sheet (`wv-pane-stub-style`, 1.4.0-togglestub.1,
+//     pane-stub.ts: the band behind a parked pane toggle; its state is an
+//     attribute and a variable on the toolbar, neither a recorded host), edited
+//     by hand from the Zotero 10 run's received object on tournesol (tsl1,
+//     2026-12-15). And with the focus guard of List All Tabs
+//     (`lazy:tabsMenu:btnPress` / `:tagFieldBlur` on its panel, tabs.ts
+//     _wvTabsTagFieldGuard): there from the start since 1.4.0-keyrev141.1, for Tab
+//     to reach the funnel and the gear, before that from the funnel's first
+//     opening (received object of frv-k6, Zotero 10, 2026-12-23). Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -172,15 +181,38 @@ describe("Weavero — per-main-window wiring, characterized", function () {
     }
 
     // Marks only the FIRST window carries, by design.
-    const NOT_ON_SECOND = {
-        // Installed by the first filter apply; the test library's second
-        // window has no rows to apply to within the wait.
+    // Marks a window gets from its filter's first pass over its rows (filter.ts),
+    // from three installers: 3 are apply-only -- `_wvCacheStateWired` /
+    // `_wvSelChangeWired` (`_wvApplyItemsListFilterIn`) and `_wvLastLibraryID`
+    // (the inner apply's library memo); the other 6 come from
+    // `_patchRefreshForReveals`, run by an apply or by the on-load wiring
+    // (`_wvWireItemsFilterViewIn` -> `_patchHideContextAttachments`) when the
+    // window's rows hold a regular item. HERE they are runtime state: the test
+    // library is empty at the root hook's snapshot, so whether a pass came
+    // before it is the machine's timing. So:
+    //   - the second window: not expected (no rows to apply to within the wait);
+    //   - the FIRST window at start (mainAtStart) and in its deltas: accepted
+    //     present or absent. Run alone on Zotero 10, Windows, the root hook's
+    //     snapshot lacked all 9 (dev.13 1 run in 3, dev.14 3 in 3), and a wait of
+    //     20 s for them in that hook saw no apply at all (wwfix, 2026-12-12;
+    //     wv-test-wwf1-z10.log).
+    // That all 9 are installed is checked by the last test below, which forces
+    // the first window's apply. This spec does not guard their wiring on the
+    // RIGHT window in a library with items: per-window-state.spec.js and
+    // per-window-apply-state.spec.js cover the target window. `_wvLastLibraryID`
+    // is recorded as `:object` if an apply runs before the collection tree has
+    // selected a row (`_wvSelectedLibraryID` answers null, pane.ts); none is
+    // known to (the root hook awaits the items tree's load), and such a mark
+    // would show up here as a difference.
+    const FIRST_APPLY = {
         itemsView: ["_wvCacheStateWired", "_wvSelChangeWired", "_wvOrigResetColumns", "_wvResetColumnsWrapVer"],
         rowProvider: ["_wvNotifyForFilterPatched", "_wvOrigNotifyForFilter",
             "_wvOrigRefreshForChevronCompute", "_wvRefreshChevronComputePatched"],
         window: ["_wvLastLibraryID:number"],
-        rootClasses: ["wv-anchor-window"],
     };
+    const NOT_ON_SECOND = Object.assign({}, FIRST_APPLY, {
+        rootClasses: ["wv-anchor-window"],
+    });
 
     let got = null;
     before(async function () {
@@ -257,11 +289,32 @@ describe("Weavero — per-main-window wiring, characterized", function () {
         // when its filter applies within the wait, i.e. when earlier specs
         // left rows in the library: absent in a targeted run, present deep in
         // the full suite (dev.50, 2026-10-17). The parity check above covers
-        // them; the recording leaves them out of `loaded`.
+        // them; the recording leaves them out of `loaded`. On the FIRST window at
+        // start only the FIRST_APPLY marks go, on both sides (present or absent, see
+        // FIRST_APPLY). And a first apply that comes later, while the spec runs, shows
+        // them ADDED on the first window (the deltas are taken from the spec's own
+        // `mainBefore`, not from mainAtStart): those additions go too. A first-apply
+        // mark REMOVED from the first window still fails, and everything else of
+        // mainAtStart, `loaded`, the deltas and what is held after the close is
+        // still compared exactly.
         const firstApplyOff = (rec) => {
-            const out = Object.assign({}, rec, { loaded: Object.assign({}, rec.loaded) });
+            const out = Object.assign({}, rec, { loaded: Object.assign({}, rec.loaded), mainAtStart: Object.assign({}, rec.mainAtStart) });
             for (const [host, marks] of Object.entries(NOT_ON_SECOND)) {
                 if (Array.isArray(out.loaded[host])) out.loaded[host] = out.loaded[host].filter(m => !marks.includes(m));
+            }
+            for (const [host, marks] of Object.entries(FIRST_APPLY)) {
+                if (Array.isArray(out.mainAtStart[host])) out.mainAtStart[host] = out.mainAtStart[host].filter(m => !marks.includes(m));
+            }
+            for (const k of ["mainWhileOpen", "mainAfterClose"]) {
+                if (!out[k] || typeof out[k] !== "object") continue;
+                out[k] = Object.assign({}, out[k]);
+                for (const [host, marks] of Object.entries(FIRST_APPLY)) {
+                    const d = out[k][host];
+                    if (!d || !Array.isArray(d.added)) continue;
+                    const added = d.added.filter(m => !marks.includes(m));
+                    if (!added.length && !(d.removed || []).length) delete out[k][host];
+                    else out[k][host] = Object.assign({}, d, { added });
+                }
             }
             return out;
         };
@@ -303,6 +356,58 @@ describe("Weavero — per-main-window wiring, characterized", function () {
             return out;
         };
         assert.deepEqual(wvT.wiringNormalize(buildNeutral(firstApplyOff(got))), wvT.wiringNormalize(buildNeutral(firstApplyOff(researchersGate(WIRING_EXPECTED)))));
+    });
+
+    // The other side of FIRST_APPLY's "present or absent": when the first window's
+    // filter does apply, every one of the 9 marks is installed. Forced here, after
+    // the recording, so the recording is not changed. The apply runs with the
+    // window's filter state as it is (nothing set, nothing restored: an apply
+    // with no filter keeps every row); the 9 are what any later apply in the
+    // full suite installs anyway. Re-asked once a second while a running or
+    // suppressed apply bounces it.
+    it("the first window's filter apply installs all nine first-apply marks", async () => {
+        wvT.method("_wvPinnedApply");
+        wvT.method("_applyItemsListFilter");
+        wvT.method("_wvWireTag");
+        const tag = wv._wvWireTag();
+        const iv = () => (win.ZoteroPane && win.ZoteroPane.itemsView) || null;
+        const rp = () => { const v = iv(); return v ? (v.rowProvider || v) : null; };
+        let asked = 0;
+        const applied = await wvT.waitFor(() => {
+            const v = iv(), r = rp();
+            if (v && v.tree && r && r._wvNotifyForFilterPatched && typeof win._wvLastLibraryID === "number") return true;
+            if (v && v.tree && Date.now() - asked >= 1000) {
+                asked = Date.now();
+                try { wv._wvPinnedApply(win, () => wv._applyItemsListFilter({ deliberate: true })); } catch (e) {}
+            }
+            return false;
+        }, 15000, 200);
+        const v = iv(), r = rp();
+        const seen = {
+            window: { _wvLastLibraryID: typeof win._wvLastLibraryID },
+            itemsView: {
+                _wvCacheStateWired: v && v._wvCacheStateWired === tag,
+                _wvSelChangeWired: v && v._wvSelChangeWired === tag,
+                _wvOrigResetColumns: typeof (v && v._wvOrigResetColumns),
+                _wvResetColumnsWrapVer: v && v._wvResetColumnsWrapVer === tag,
+            },
+            rowProvider: {
+                _wvNotifyForFilterPatched: r && r._wvNotifyForFilterPatched === tag,
+                _wvOrigNotifyForFilter: typeof (r && r._wvOrigNotifyForFilter),
+                _wvOrigRefreshForChevronCompute: typeof (r && r._wvOrigRefreshForChevronCompute),
+                _wvRefreshChevronComputePatched: !!(r && r._wvRefreshChevronComputePatched),
+            },
+        };
+        assert.deepEqual(seen, {
+            window: { _wvLastLibraryID: "number" },
+            itemsView: { _wvCacheStateWired: true, _wvSelChangeWired: true, _wvOrigResetColumns: "function", _wvResetColumnsWrapVer: true },
+            rowProvider: { _wvNotifyForFilterPatched: true, _wvOrigNotifyForFilter: "function",
+                _wvOrigRefreshForChevronCompute: "function", _wvRefreshChevronComputePatched: true },
+        }, "the first window after a forced apply (waited: " + (applied ? "applied" : "timed out") + ")");
+        // And as the wiring snapshot names them: the names FIRST_APPLY strips.
+        const snap = wvT.wiringSnapshot(win);
+        const missing = Object.entries(FIRST_APPLY).flatMap(([host, ms]) => ms.filter(m => !(snap[host] || []).includes(m)).map(m => host + " " + m));
+        assert.deepEqual(missing, [], "FIRST_APPLY names missing from the first window's snapshot after the apply");
     });
 });
 
@@ -404,7 +509,7 @@ const WIRING_EXPECTED = {
             "_wvHidH", "listen srchfold:colmenu",
         ],
         "#zotero-tabs-menu-panel": [
-            "_wvLibrarySortInstalled", "_wvOrigRefreshList", "listen tabsMenu:fitHeight",
+            "_wvLibrarySortInstalled", "listen lazy:tabsMenu:btnPress", "listen lazy:tabsMenu:tagFieldBlur", "listen tabsMenu:fitHeight",
         ],
         "#item-tree-main-default": [
             "listen urlTitle:mouseover",
@@ -483,6 +588,8 @@ const WIRING_EXPECTED = {
             // 2026-12-04 it is drawn only on a merge pane of Duplicate Items, never on the idle
             // pane of a window at its wiring (nondup.spec.js holds the button).
             "wv-menusq-fix",   // WV-TEMP-MENUSQ (upstream-fixes.ts): the collection menu's stand-in icons
+            // The pane stub's sheet (pane-stub.ts, 1.4.0-togglestub.1): the band behind a parked pane toggle.
+            "wv-pane-stub-style",
             "wv-panelock-style", "wv-pinned-tab-style", "wv-pp-cmark-style",
             // The Researchers button and its sheet (1.3.0-rsbtn; only with Researchers on:
             // researchersGate): at row 1's end since citetab.13 (MJT 2026-12-07 ~17:5x, "Row 1 end, trial
@@ -580,7 +687,7 @@ const WIRING_EXPECTED = {
             "_wvHidH", "listen srchfold:colmenu",
         ],
         "#zotero-tabs-menu-panel": [
-            "_wvLibrarySortInstalled", "_wvOrigRefreshList", "listen tabsMenu:fitHeight",
+            "_wvLibrarySortInstalled", "listen lazy:tabsMenu:btnPress", "listen lazy:tabsMenu:tagFieldBlur", "listen tabsMenu:fitHeight",
         ],
         "#item-tree-main-default": [
             "listen urlTitle:mouseover",
@@ -640,6 +747,7 @@ const WIRING_EXPECTED = {
             "wv-lt-strip", "wv-lt-style",
             "wv-lt-tab-collections",
             "wv-menusq-fix",   // WV-TEMP-MENUSQ (upstream-fixes.ts): the collection menu's stand-in icons
+            "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts)
             "wv-panelock-style", "wv-pinned-tab-style", "wv-pp-cmark-style",
             "wv-pp-tb-button", "wv-pp-tb-style",   // the Researchers button, row 1's end since citetab.13
             "wv-selected-tab-ring", "wv-sf-styles", "wv-sticky-heads-styles", "wv-tab-group-styles", "wv-tab-library-tooltip", "wv-tabs-menu-clear-btn",

@@ -58,7 +58,7 @@ export const bmLayoutButton: WvBmLayout = {
         p._wvBmpSetMode(ctx.win, ctx.colPane, p._wvBmpHostOf(ctx.colPane) ? "section" : "coll");
         p._wvLtkApply(ctx.win, ctx.colPane);
     },
-    unmount(p, win, colPane) {
+    unmount(p, _win, colPane) {
         p._wvLtkUnmount(colPane);
         p._wvLtRemoveCol(colPane);
     },

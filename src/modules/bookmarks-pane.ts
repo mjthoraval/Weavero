@@ -1468,11 +1468,11 @@ class _BookmarksPaneMixin {
             // so the wiring below reads the new one. So does the Feeds tab's choice made in
             // Settings (prefs-table.ts `choice`), changed by a reset or a restore of the settings.
             // bmToolbar.shown: layout D's row 1 hidden shows v1.2.5's layout (bm-layouts.ts _wvBmLayout, citetab.10).
-            this._wvBmpPrefObs = ["bookmarksLayout", "bmToolbar.shown", FT_PREF, FT_CHOICE, "leftTabs.order", "leftTabLock", "leftTabLock.heights", "leftBar.home", "enableVisualExtras", "enableLibraryBookmarks", "enableBookmarks"].map((n) =>
+            this._wvBmpPrefObs = ["bookmarksLayout", "bmToolbar.shown", FT_PREF, FT_CHOICE, "leftTabs.order", "leftTabLock", "leftTabLock.heights", "leftBar.home", "bookmarksLayouts", "enableLibraryBookmarks", "enableBookmarks"].map((n) =>
                 Zotero.Prefs.registerObserver("weavero." + n, () => {
                     const p: any = wvLivePlugin();
                     if (!p) return;
-                    if (n === "bookmarksLayout" || n === "bmToolbar.shown" || n === "enableVisualExtras" || n === FT_CHOICE) { try { p._wvPrefLayoutDefaultsSync(); } catch (e) {} }
+                    if (n === "bookmarksLayout" || n === "bmToolbar.shown" || n === "bookmarksLayouts" || n === FT_CHOICE) { try { p._wvPrefLayoutDefaultsSync(); } catch (e) {} }
                     p._wvBmLayoutWireAll();
                 }));
         } catch (e) { this._wvBmpPrefObs = []; }

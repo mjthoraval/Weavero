@@ -4,6 +4,7 @@
 // assembly and classification directly).
 import { expect } from "chai";
 import { MD_REGEX, MD_LINK_SRC, schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, urlPattern, wvRemoteFileHost, wvRemoteFileTarget, wvIsWebURL, wvLabelMisleads } from "../../src/lib/links";
+import { wvTrimTrailing } from "../../src/lib/text";
 
 describe("lib/links — the URL pattern stays linear on crafted text", () => {
     const ALT = joinSchemeAlt(["https?:\\/\\/", "\\bwww\\.", "zotero:\\/\\/"]);
@@ -20,6 +21,37 @@ describe("lib/links — the URL pattern stays linear on crafted text", () => {
         expect(re.exec("[".repeat(20000))).to.equal(null);
         expect(Date.now() - t0).to.be.below(500);
         expect(new RegExp(MD_LINK_SRC).exec("see [a label](https://x.org/a) here")!.slice(1)).to.deep.equal(["a label", "https://x.org/a"]);
+    });
+});
+
+describe("lib/links — an address keeps the brackets it opens and closes", () => {
+    const ALT = joinSchemeAlt(["https?:\\/\\/", "\\bwww\\.", "zotero:\\/\\/"]);
+    const all = (t: string) => Array.from(t.matchAll(new RegExp(urlPattern(ALT), "g")), m => m[0]);
+    const DOI = "https://doi.org/10.1016/S0022-1120(99)00123-4";
+    it("bare: the whole address, the text's own bracket left out", () => {
+        expect(all("see " + DOI + " there")).to.deep.equal([DOI]);
+        expect(all("(see " + DOI + ")")).to.deep.equal([DOI]);
+        expect(all("(https://en.wikipedia.org/wiki/Drop_(liquid))")).to.deep.equal(["https://en.wikipedia.org/wiki/Drop_(liquid)"]);
+        expect(all("https://x.org/a(b(c)d)e")).to.deep.equal(["https://x.org/a(b(c)d)e"]);
+        expect(all('<a href="' + DOI + '">')).to.deep.equal([DOI]);
+    });
+    it("a bracket never closed, or closed by another word: as before", () => {
+        expect(all("https://x.org/a(b c)")).to.deep.equal(["https://x.org/a(b"]);
+        expect(all("(https://x.org/a) and (https://x.org/b)")).to.deep.equal(["https://x.org/a", "https://x.org/b"]);
+    });
+    it("a markdown link's too, its groups unchanged", () => {
+        const md = (t: string) => { const m = new RegExp(MD_LINK_SRC).exec(t); return m && [m[0], m[1], m[2], m.length]; };
+        expect(md("a [paper](" + DOI + ") b")).to.deep.equal(["[paper](" + DOI + ")", "paper", DOI, 3]);
+        expect(md("[drop](https://en.wikipedia.org/wiki/Drop_(liquid))")).to.deep.equal(["[drop](https://en.wikipedia.org/wiki/Drop_(liquid))", "drop", "https://en.wikipedia.org/wiki/Drop_(liquid)", 3]);
+        expect(md("([x](https://x.org/a))")).to.deep.equal(["[x](https://x.org/a)", "x", "https://x.org/a", 3]);
+        expect(md("[x](https://x.org/a(b)")).to.deep.equal(["[x](https://x.org/a(b)", "x", "https://x.org/a(b", 3]);
+    });
+    it("crafted runs of brackets scan in well under a second", () => {
+        const t0 = Date.now();
+        for (const s of ["https://(" + "()".repeat(140000), "https://(".repeat(32000), ("https://(" + "()".repeat(40)).repeat(3000), "https://" + "(a".repeat(140000),
+            "https://(" + "(https://a)".repeat(26000), "https://" + "(".repeat(140000) + ")".repeat(140000)]) all(s);
+        for (const s of ["[a](" + "(".repeat(20000), "[a](".repeat(5000), "[a](" + "(b)".repeat(6000), ("[a](" + "(b".repeat(500)).repeat(20)]) for (const m of s.matchAll(new RegExp(MD_LINK_SRC, "g"))) void m;
+        expect(Date.now() - t0).to.be.below(1500);
     });
 });
 
@@ -151,6 +183,82 @@ describe("lib/links — buildUrlRegex()", () => {
     it("URL body stops at whitespace and quote characters", () => {
         const m = 'x https://x.org/a"quoted'.match(re());
         expect(m && m[0]).to.equal("https://x.org/a");
+    });
+});
+
+// review140 5.1 (2026-12-22): older Elsevier DOIs and Wikipedia's addresses hold brackets, and were cut at the first ")".
+describe("lib/links — brackets in an address stay while they balance", () => {
+    const ALT = joinSchemeAlt(["https?:\\/\\/", "\\bwww\\.", "zotero:\\/\\/"]);
+    const raw = (t: string) => Array.from(t.matchAll(new RegExp(buildUrlRegex(ALT).source, "gi")), m => m[0]);
+    // As the surfaces do: the pattern, then the punctuation at its end.
+    const all = (t: string) => raw(t).map((u) => wvTrimTrailing(u));
+    const DOI = "https://doi.org/10.1016/0021-9991(81)90145-5", WIKI = "https://en.wikipedia.org/wiki/Drop_(liquid)";
+    const TABLE: Array<[string, string, string[]]> = [
+        ["an Elsevier DOI", DOI, [DOI]],
+        ["in a sentence", "see " + DOI + ", and then", [DOI]],
+        ["at its end", "see " + DOI + ".", [DOI]],
+        ["the bracket last", "see " + WIKI + ".", [WIKI]],
+        ["two of them", DOI + " " + WIKI, [DOI, WIKI]],
+        ["between brackets", "(see https://example.org/a)", ["https://example.org/a"]],
+        ["between brackets, a full stop", "(see https://example.org/a.)", ["https://example.org/a"]],
+        ["both", "(see " + WIKI + ")", [WIKI]],
+        ["both, a full stop after", "(see " + DOI + ").", [DOI]],
+        ["brackets in brackets", "https://example.org/a(b(c)d)e", ["https://example.org/a(b(c)d)e"]],
+        ["several", "https://example.org/S(1)(2)x(3)", ["https://example.org/S(1)(2)x(3)"]],
+        ["one never closed", "https://example.org/a(b c", ["https://example.org/a(b"]],
+        ["one never closed, then a closed one", "https://example.org/a(b(c) d", ["https://example.org/a(b(c"]],
+        ["one never opened", "https://example.org/a)b", ["https://example.org/a"]],
+        ["empty", "https://example.org/f()", ["https://example.org/f()"]],
+        ["square brackets around", "[https://example.org/a]", ["https://example.org/a"]],
+        ["a quote inside the brackets", "https://example.org/a(b\"c)", ["https://example.org/a(b"]],
+        ["a Zotero link", "(zotero://select/library/items/ABCD1234)", ["zotero://select/library/items/ABCD1234"]],
+    ];
+    for (const [what, text, want] of TABLE) it(what, () => { expect(all(text)).to.deep.equal(want); });
+
+    it("the renderers' piece of the pattern answers the same, and adds no group", () => {
+        for (const [what, text] of TABLE) expect(Array.from(text.matchAll(new RegExp(urlPattern(ALT), "gi")), m => m[0]), what).to.deep.equal(raw(text));
+        expect(new RegExp("(?:" + urlPattern(ALT) + ")|").exec("")!.length).to.equal(1);
+    });
+
+    it("[text](address): the address whole, the link ended by its own bracket", () => {
+        const md = (t: string) => Array.from(t.matchAll(new RegExp(MD_LINK_SRC, "g")), m => [m[1], m[2], m[0]]);
+        for (const u of [DOI, WIKI, "https://example.org/a", "https://example.org/a(b(c)d)e"]) {
+            const link = "[the paper](" + u + ")";
+            expect(md("see " + link + ", then")).to.deep.equal([["the paper", u, link]]);
+            expect(md("(" + link + ")"), "between brackets").to.deep.equal([["the paper", u, link]]);
+            expect(MD_REGEX.test(link)).to.equal(true);
+        }
+        expect(md("[t](a(b)"), "never closed: as before").to.deep.equal([["t", "a(b", "[t](a(b)"]]);
+        expect(md("[a](https://example.org/a) (b) [c](https://example.org/c)").map((x) => x[1])).to.deep.equal(["https://example.org/a", "https://example.org/c"]);
+    });
+
+    it("crafted brackets scan in a moment", () => {
+        const url = new RegExp(urlPattern(ALT), "g"), link = new RegExp(MD_LINK_SRC, "g");
+        const runs: { [what: string]: string } = {
+            "open": "https://" + "(".repeat(300000),
+            "open, a letter": "https://" + "(a".repeat(150000),
+            "closed, inside one never closed": "https://(" + "(y)".repeat(100000),
+            "starts, each never closed": "https://(a".repeat(30000),
+            "starts, a closed one in each": "https://((y)".repeat(25000),
+            "links never closed": "[a](b(c)".repeat(37000),
+            "links, brackets in brackets": "[a](b(c(d)".repeat(30000),
+            "one link, many brackets": "[a](" + "(b)".repeat(100000),
+        };
+        for (const what of Object.keys(runs)) for (const re of [url, link]) {
+            const t0 = Date.now();
+            for (const m of runs[what].matchAll(re)) void m;
+            expect(Date.now() - t0, what).to.be.below(1500);
+        }
+    });
+
+    it("the trim at an address's end keeps a bracket that closes one of it", () => {
+        expect(wvTrimTrailing(WIKI + ").,")).to.equal(WIKI);
+        expect(wvTrimTrailing("https://example.org/a).")).to.equal("https://example.org/a");
+        expect(wvTrimTrailing("(a))", ")")).to.equal("(a)");
+        expect(wvTrimTrailing("a(b).;", ".,;:")).to.equal("a(b)");
+        const t0 = Date.now();
+        expect(wvTrimTrailing("(".repeat(200000) + ")".repeat(300000))).to.equal("(".repeat(200000) + ")".repeat(200000));
+        expect(Date.now() - t0).to.be.below(500);
     });
 });
 

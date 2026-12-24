@@ -54,13 +54,24 @@ export function wvWireOwnerRun<T>(win: any, id: string, fn: () => T): T {
 }
 
 /** `target` belongs to window `win`: the window, a node of its document, or an
- *  object made in its scope. */
+ *  object made in its scope -- the window itself, or the window's own module loader.
+ *  Zotero's React views (the items tree `ZoteroPane.itemsView`, its `tree`, the
+ *  collection tree) are made by the window's `require` (include.js loads
+ *  resource://zotero/require.js into each main window): their global is that loader's
+ *  sandbox, whose `window` is the window (require.js `injectedGlobals`, 10.0.11 and
+ *  11.0-beta.14 alike). Recorded as foreign, expand-scroll's wraps on the items tree
+ *  failed the round trip of test/window-unwire.spec.js (2026-12-20, gating). Zotero's
+ *  own global (its singletons) and Weavero's are never a window's. */
 function ownedBy(target: any, win: any): boolean {
     try {
         if (target === win) return true;
         const w = winOf(target);
         if (w) return w === win;
-        return Components.utils.getGlobalForObject(target) === win;
+        const Cu = Components.utils;
+        const g = Cu.getGlobalForObject(target);
+        if (g === win) return true;
+        if (!g || g === Cu.getGlobalForObject(ownedBy) || g === Cu.getGlobalForObject(Zotero)) return false;
+        return g.window === win;
     }
     catch (e) {
         return false;

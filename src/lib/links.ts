@@ -20,6 +20,11 @@ export function wvLinkVars(scheme: "light" | "dark"): string {
     return Object.keys(WV_LINK_PALETTE).map((k) => "--wv-link-" + k + ": " + WV_LINK_PALETTE[k][scheme] + ";").join(" ");
 }
 
+/** Both schemes for a window or frame whose root nobody marks `wv-ui-dark`: by its own colour scheme. */
+export function wvLinkVarsByScheme(): string {
+    return ":root { " + wvLinkVars("light") + " } @media (prefers-color-scheme: dark) { :root { " + wvLinkVars("dark") + " } }";
+}
+
 /** One link colour as a hex string (an SVG built at data-URI time cannot
  *  inherit currentColor). */
 export function wvLinkColor(kind: "http" | "zotero" | "app", dark: boolean): string {
@@ -50,8 +55,13 @@ export const MD_REGEX =
 /** A markdown link `[label](url)` for the comment tokenizers: group 1 the
  *  label, group 2 the address. Both are bounded (a label of at most 500
  *  characters, an address of at most 2048): unbounded, a run of `[` made the
- *  scan quadratic -- each one searched the rest of the line for its `](`. */
-export const MD_LINK_SRC = "\\[([^\\]\\n]{1,500}?)\\]\\(([^)\\s]{1,2048})\\)";
+ *  scan quadratic -- each one searched the rest of the line for its `](`.
+ *  Brackets closed inside the address are its own, up to two levels (as in
+ *  URL_BODY, each part bounded here too); else its first ")" ends it. */
+const MD_CHARS = "[^()\\s]{0,512}";
+export const MD_LINK_SRC = "\\[([^\\]\\n]{1,500}?)\\]\\(("
+    + "[^()\\s]{0,2048}(?:\\(" + MD_CHARS + "(?:\\(" + MD_CHARS + "\\)" + MD_CHARS + "){0,8}\\)" + MD_CHARS + "){1,16}"
+    + "|[^)\\s]{1,2048})\\)";
 
 /** How much of one annotation comment or reference entry is scanned for
  *  links; the rest is shown as text. */
@@ -76,8 +86,15 @@ export function joinSchemeAlt(parts: string[]): string {
 }
 
 /** A URL body: it stops at whitespace and the most common trailing
- *  punctuation. */
-const URL_BODY = "[^\\s<>\"')\\]]*";
+ *  punctuation. A bracket closed inside it stays, up to two levels, for older
+ *  Elsevier DOIs (`10.1016/0021-9991(81)90145-5`) and Wikipedia's addresses
+ *  hold some (review140, 2026-12-22); the ")" of "(see https://example.org/a)"
+ *  closes none and ends it. From a "(" never closed on, the first ")" does.
+ *  Each part starts at a bracket no other takes, so that the scan stays linear
+ *  on crafted text. Whoever trims the end keeps the same brackets
+ *  (lib/text.ts wvTrimTrailing). */
+const URL_CHARS = "[^\\s<>\"'()\\]]*";
+const URL_BODY = URL_CHARS + "(?:\\(" + URL_CHARS + "(?:\\(" + URL_CHARS + "\\)" + URL_CHARS + ")*\\)" + URL_CHARS + ")*(?:\\([^\\s<>\"')\\]]*)?";
 
 /** A URL never STARTS inside the value of an XML namespace declaration --
  *  `xmlns="…"`, `xmlns:xlink='…'`, quoted or not. A namespace name only

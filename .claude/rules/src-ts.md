@@ -26,7 +26,7 @@ loaded together, each small enough to load whole, in this order:
   layers, window geometry across monitors, `display: none` and a scroll
   (Zotero's virtualized tables), `winOf(node)`, `el.hidden`,
   boolean XUL attributes, reader plugin-menu items, menu icons on Zotero
-  11, search inputs, Zotero 9 selection APIs, `data-item-type` values,
+  11, search inputs, selection APIs (plural only), `data-item-type` values,
   innerHTML SVG, items-tree column min-width.
 - [src-ts-windows.md](src-ts-windows.md) -- Survival rules, continued: a
   hand-set customtitlebar, `Reader.open` and reader windows, window-count
@@ -39,6 +39,7 @@ loaded together, each small enough to load whole, in this order:
   Zotero attribute, Zotero panes outside `#zotero-pane` (registered
   roots), WeakRef, fields that name a window, main-window close.
 - [src-ts-ui.md](src-ts-ui.md) -- fix: commits name their guard; Style;
+  the Weavero mark on a message in Zotero's windows (lib/notice.ts);
   CSS overrides must out-rank what they override; Item-pane sections take
   Zotero's row geometry; Editing mechanics; Inline SVG inherits the
   container's fill/stroke (icon paths are claims, context menus by child

@@ -223,7 +223,7 @@ describe("Weavero — any tab pinned by Zotero's own Pin Tab", function () {
             const pins = pinEntries(items);
             assert.strictEqual(pins.length, 1, "one entry: " + pins.map(mi => mi.getAttribute("label")).join(" | "));
             const l = pins[0].getAttribute("label");
-            pins[0].dispatchEvent(new win.Event("command"));
+            await wvT.chooseEntry(pins[0]);
             return l;
         });
         await settle("pin 2");
@@ -232,7 +232,7 @@ describe("Weavero — any tab pinned by Zotero's own Pin Tab", function () {
         const label2 = await withMenu(tabOf(a).id, async (items) => {
             const pins = pinEntries(items);
             const l = pins[0] && pins[0].getAttribute("label");
-            if (pins[0]) pins[0].dispatchEvent(new win.Event("command"));
+            if (pins[0]) await wvT.chooseEntry(pins[0]);
             return l;
         });
         await settle("unpin 2");

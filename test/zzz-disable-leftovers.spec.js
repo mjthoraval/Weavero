@@ -197,7 +197,7 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
     function installSpies() {
         const P = Zotero.Prefs, N = Zotero.Notifier;
         const pReg = P.registerObserver, pUnreg = P.unregisterObserver, nReg = N.registerObserver, nUnreg = N.unregisterObserver;
-        P.registerObserver = function (name, handler, global) {
+        P.registerObserver = function (name, handler, _global) {
             const sym = pReg.apply(this, /** @type {any} */ (arguments));
             if (looksOurs(handler)) spies.prefs.set(sym, name);
             return sym;
@@ -210,7 +210,7 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
         // member back (2026-11-27: the spy, now kept over Weavero's own registerObserver
         // layer through the fixture's reload -- lib/wrap.ts stubs -- saw one and called it
         // Weavero's; until then the reload had dropped the spy and this check saw nothing).
-        N.registerObserver = function (ref, types, id) {
+        N.registerObserver = function (ref, _types, id) {
             const r = nReg.apply(this, /** @type {any} */ (arguments));
             const byId = /weavero|^wv/i.test(String(id || ""));
             if (byId || (ref && looksOurs(ref.notify))) spies.notifier.set(r, { name: String(id || r), ref, byId });

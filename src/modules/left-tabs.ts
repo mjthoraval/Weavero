@@ -128,6 +128,7 @@ interface WvLtHost {
     _wvLtDropStrip(bar: Element, strip: Element): void;
     _wvPpTbWire(win: WvLtWin): void;
     _wvFtDecorate?(win: WvLtWin): void;
+    _wvFdMenuFill?(doc: Document, pop: Element): void;
     _wvLtMoveTab(win: WvLtWin, tab: string, delta: -1 | 1): void;
     _wvLtResetOrder(): void;
     _wvLtMenu(win: WvLtWin): WvLtPopup | null;
@@ -299,6 +300,11 @@ const FEEDS = '#zotero-collections-pane[data-wv-bmp-mode="feeds"]';
 // Narrowest pane (Zotero's 200 px, a 184-px content box; computed in the design, §2.2): toggle +
 // divider + 3 tabs = 121 px, with Home 149; 5 tabs fit down to the buttons' 24-px floor.
 const LTB = "#zotero-collections-pane[data-wv-lt-bar]";
+/** The Bookmarks button's ▾ on Zotero 11: Zotero draws its chevron as a background there, and the button's bookmark, a
+ *  list-style-image, is inherited and drawn over it. Zotero 10's chevron IS the ▾'s own list-style-image: left alone. */
+const LT_DROP_CSS_Z11 = `
+.wv-lt-bar > toolbarbutton.wv-bm-tb-button.wv-bm-tb-row1 > .toolbarbutton-menu-dropmarker { list-style-image: none; }
+`;
 const LT_CSS = `
 /* No height of its own: the bar carries Zotero's \`toolbar\` class (_wvLtBarBuild), whose rule gives every
    Zotero toolbar \`height: $height-toolbar !important\` (41 px, scss/components/_toolbar.scss:3-9), so row 1
@@ -447,7 +453,7 @@ class _LeftTabsMixin {
             const doc = win.document;
             const bar = colPane.querySelector(COLL_BAR);
             if (!bar) return null;
-            wvInjectStyle(doc, LT_STYLE_ID, LT_CSS);
+            wvInjectStyle(doc, LT_STYLE_ID, LT_CSS + (((Zotero as unknown as { platformMajorVersion?: number }).platformMajorVersion || 0) >= 153 ? LT_DROP_CSS_Z11 : ""));
             const tag = this._wvWireTag();
             const sfx = String(colPane.id || "").slice("zotero-collections-pane".length);
             // The views of the strip (TRIAL, feeds tab, 1.3.0-lefttabs.4): another set, a new strip.
@@ -790,7 +796,7 @@ class _LeftTabsMixin {
 
     /** `tab` one step along the strip (-1: towards its start). The pref's observer
      *  (bookmarks-pane.ts) rebuilds every window's strip. */
-    _wvLtMoveTab(this: WvLtHost, win: WvLtWin, tab: string, delta: -1 | 1) {
+    _wvLtMoveTab(this: WvLtHost, _win: WvLtWin, tab: string, delta: -1 | 1) {
         ltOrderWrite(wvLtOrderMove(ltOrderFull(), this._wvLtViews(), tab, delta));
     }
 
@@ -877,6 +883,10 @@ class _LeftTabsMixin {
                 () => { const p = live(); if (p) p._wvLtMoveTab(win, tab, rightD); }, !canMove(rightD));
             entry("reset", "weavero-lt-menu-reset", "menuitem-iconic zotero-menuitem-reorder-reset",
                 () => { const p = live(); if (p) p._wvLtResetOrder(); }, !tab || wvLtOrderIsDefault(ltOrderFull()));
+            // The Feeds tab: the relevance switches, as on Zotero's Feeds row (feeds.ts; DEC-48 Q5 "S-E", SE1).
+            if (tab === "feeds" && typeof this._wvFdMenuFill === "function") {
+                try { this._wvFdMenuFill(doc, pop); } catch (e) {}
+            }
             // Group 3 (MJT 2026-12-06, Q4 "Menu + a line in Settings"): what the bar shows, as
             // checkboxes named by the item (Zotero's column picker, itemTree.jsx). Collections is
             // never listed (as Zotero's Title column), nor Bookmarks (it follows the layout). The
@@ -929,8 +939,9 @@ class _LeftTabsMixin {
                 wvSetBoolAttr(mi, "disabled", allIn);
                 // The Bookmarks Toolbar, a check entry (MJT 2026-12-07 ~17:4x-17:5x, "Row 1's menu (Recommended)",
                 // Firefox's View > Toolbars): checked on row 1, unchecked on the row left when it is hidden. One
-                // setting for every window; off, the v1.2.5 look (bm-layouts.ts); the ▾ dropdown's "Show Bookmarks
-                // Toolbar" and the Settings checkbox bring it back too.
+                // setting for every window; off, the v1.2.5 look (bm-layouts.ts), where the Bookmarks button's
+                // right-click and the toolbar's empty part open this menu; the Settings checkbox brings it back too.
+                // This menu is its only menu entry: the ▾ dropdown carries the bookmarks only (MJT 2026-12-10 17:36).
                 let tbOn = true;
                 try { tbOn = !this._wvBmToolbarHidden(); } catch (e) {}
                 check("bm-toolbar", { l10n: { id: "weavero-lt-menu-bookmarks-toolbar" } }, tbOn,
@@ -1076,7 +1087,7 @@ class _LeftTabsMixin {
 
     /** A strip out of `bar`. (The Researchers button comes back without the tabs through
      *  bookmarks-pane.ts `_wvBmpWire`, which wires it again after taking the tabs away.) */
-    _wvLtDropStrip(bar: Element, strip: Element) {
+    _wvLtDropStrip(_bar: Element, strip: Element) {
         try { strip.remove(); } catch (e) {}
     }
 

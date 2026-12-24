@@ -19,6 +19,7 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { buildUrlRegex, joinSchemeAlt, WV_NOTE_SCAN_MAX } from "./lib/links";
 import { wvTrimTrailing } from "./lib/text";
+import { wvPaKept } from "./lib/plain-addrs";
 
 (function () {
     const KEY = new PluginKey("wvNoteLinkify");
@@ -45,8 +46,9 @@ import { wvTrimTrailing } from "./lib/text";
     // on branch notecite) -- past 13, so a page running the citation
     // bundle takes this one. 15: the citations back (branch notecite merged,
     // MJT 2026-11-20) -- past 14, so a page running the bundle without them
-    // takes this one.
-    const INJECT_V = 15;
+    // takes this one. 16: addresses kept as plain text (issue #90, links140,
+    // 2026-12-17): `__wvPlainAddrs` and `__wvPlainAddrsJSON`.
+    const INJECT_V = 16;
 
     /** CROSS-BUNDLE DecorationSet interop (issue #37 -- "Search in notes
      *  does not find anything", root-caused 2026-08-27).
@@ -251,9 +253,35 @@ import { wvTrimTrailing } from "./lib/text";
         return "wv-link-app";
     }
 
+    // The addresses this note keeps as plain text (issue #90): a JSON array of
+    // strings chrome puts on `window.__wvPlainAddrs` (plain-addrs.ts), each
+    // exactly as a decoration's data-wv-href. A string, not an array: chrome
+    // objects reach the page as Xrays. Parsed once per value.
+    interface PaNode { isText: boolean; text?: string; marks: { type: unknown }[] }
+    interface PaAddr { a: string; from: number; to: number; plain: boolean }
+    const PW = window as unknown as {
+        __wvPlainAddrs?: string;
+        __wvLinkifyEnabled?: boolean;
+        __wvPlainAddrsJSON?: (scopeJSON: string) => string;
+        __wvLinkTextsJSON?: () => string;
+    };
+    let plainSrc = "";
+    let plainSet: Set<string> = new Set();
+    function plainAddrs(): Set<string> {
+        const src = String(PW.__wvPlainAddrs || "");
+        if (src !== plainSrc) {
+            plainSrc = src;
+            let arr: unknown = [];
+            try { arr = src ? JSON.parse(src) : []; } catch (e) { arr = []; }
+            plainSet = new Set(Array.isArray(arr) ? arr.map(String) : []);
+        }
+        return plainSet;
+    }
+
     function buildDecos(doc: any): any {
         const decos: any[] = [];
         const re = currentRe();
+        const plain = plainAddrs();
         doc.descendants((node: any, pos: number) => {
             if (!node.isText) return;
             // A text run is scanned up to WV_NOTE_SCAN_MAX characters.
@@ -266,6 +294,8 @@ import { wvTrimTrailing } from "./lib/text";
                 // loop: a `[…]+$` replace is quadratic on a punctuation run).
                 let url = wvTrimTrailing(m[0], ".,;:)]}>'\"");
                 if (!url) continue;
+                // Kept as plain text by the person: every copy in the note.
+                if (wvPaKept(url, plain)) continue;
                 const from = pos + m.index;
                 const to = from + url.length;
                 decos.push(Decoration.inline(from, to, {
@@ -460,6 +490,11 @@ import { wvTrimTrailing } from "./lib/text";
         const NS = "http://www.w3.org/2000/svg";
         const svg = document.createElementNS(NS, "svg");
         svg.setAttribute("viewBox", "0 0 8 8");
+        // The size the note CSS gives too: an svg without one fills the note's
+        // width while that stylesheet is not in the page (G-20261220-6, huge
+        // black chevrons, 2026-12-20). Guard: test/note-fold.spec.js.
+        svg.setAttribute("width", "8");
+        svg.setAttribute("height", "8");
         const path = document.createElementNS(NS, "path");
         path.setAttribute("d", "M0 2.70711L4 6.70711L8 2.70711L7.29289 2L4 5.29289L0.707107 2L0 2.70711Z");
         svg.appendChild(path);
@@ -968,6 +1003,66 @@ import { wvTrimTrailing } from "./lib/text";
         return JSON.stringify({ links, readOnly, underline: !!view.state.schema.nodes.underline_annotation });
     }
 
+    /** The addresses of the note as decorations find them (the pref-gated
+     *  matcher, trailing punctuation trimmed), outside real links -- a link
+     *  stays a link whatever is kept plain (issue #90). `plain`: kept as plain
+     *  text. Scope as zoteroLinksJSON's: `{mode: "at", x, y}`, `{mode: "sel"}`,
+     *  `{mode: "all"}`. Answer: JSON `{addrs: [{a, from, to, plain}]}`. A
+     *  read-only note takes the choice too: it changes nothing in the note. */
+    function plainAddrsJSON(scopeJSON: string): string {
+        const view = viewOf();
+        if (!view) return JSON.stringify({ addrs: [] });
+        let scope: { mode?: string; x?: number; y?: number } = {};
+        try { scope = JSON.parse(String(scopeJSON)) || {}; } catch (e) {}
+        const state = view.state;
+        const linkType: unknown = state.schema.marks.link;
+        const plain = plainAddrs();
+        const re = currentRe();
+        let addrs: PaAddr[] = [];
+        if (PW.__wvLinkifyEnabled !== false) {
+            state.doc.descendants((node: PaNode, pos: number) => {
+                if (!node.isText) return;
+                if (linkType && node.marks.some((k) => k.type === linkType)) return;
+                const full: string = node.text || "";
+                const text = full.length > WV_NOTE_SCAN_MAX ? full.slice(0, WV_NOTE_SCAN_MAX) : full;
+                re.lastIndex = 0;
+                let m: RegExpExecArray | null;
+                while ((m = re.exec(text))) {
+                    const a = wvTrimTrailing(m[0], ".,;:)]}>'\"");
+                    if (!a) continue;
+                    const from = pos + m.index;
+                    addrs.push({ a, from, to: from + a.length, plain: wvPaKept(a, plain) });
+                }
+            });
+        }
+        if (scope.mode === "at") {
+            let pos = -1;
+            try { const r = view.posAtCoords({ left: Number(scope.x), top: Number(scope.y) }); if (r) pos = r.pos; } catch (e) {}
+            addrs = pos < 0 ? [] : addrs.filter((l) => pos >= l.from && pos <= l.to).slice(0, 1);
+        }
+        else if (scope.mode === "sel") {
+            const from: number = state.selection.from, to: number = state.selection.to;
+            addrs = from === to ? [] : addrs.filter((l) => l.to > from && l.from < to);
+        }
+        return JSON.stringify({ addrs });
+    }
+
+    /** The texts under a link, as a JSON list, one per text node: chrome
+     *  compares two calls to see which link a press on Zotero's own link popup
+     *  removed (plain-addrs.ts). Per node, as buildDecos scans: an address
+     *  partly in bold is two nodes, and only its first is drawn as a link
+     *  once unlinked. "null" when no note is open here. */
+    function linkTextsJSON(): string {
+        const view = viewOf();
+        if (!view) return "null";
+        const linkType: unknown = view.state.schema.marks.link;
+        const out: string[] = [];
+        view.state.doc.descendants((node: PaNode) => {
+            if (node.isText && node.marks.some((k) => k.type === linkType)) out.push(String(node.text || ""));
+        });
+        return JSON.stringify(out);
+    }
+
     /** Insert each `{insertAt, html}` in ONE transaction (one Ctrl+Z), from
      *  the last position back, with the editor's own parser (ProseMirror
      *  caches it on the schema when the note is parsed): the citation's
@@ -1080,6 +1175,8 @@ import { wvTrimTrailing } from "./lib/text";
     (window as any).__wvFoldCounts = foldCounts;
     (window as any).__wvZoteroLinks = zoteroLinksJSON;
     (window as any).__wvZoteroCite = zoteroCite;
+    PW.__wvPlainAddrsJSON = plainAddrsJSON;
+    PW.__wvLinkTextsJSON = linkTextsJSON;
     // Force a re-scan: `decorations` reads __wvLinkifyRegexSrc fresh each call,
     // so dispatching an empty transaction re-runs it under the current toggle
     // state (chrome calls this after a "Show:" toggle changes, and once after

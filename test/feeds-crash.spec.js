@@ -34,7 +34,18 @@ describe("Weavero -- no Zotero crash when a feed item reaches the item pane unde
     };
     const libRow = () => "L" + Zotero.Libraries.userLibraryID;
     const feedRow = () => "L" + feed.libraryID;
-    const rowObj = (id) => cv().getRow(cv().getRowIndexByID(id));
+    // A row object as the tree last showed it (feedsel 2026-12-06): with the Feeds tab, the column shows either the
+    // libraries or the feeds, so My Library's row is not in the tree while a feed item is shown. Read from the tree
+    // then, it was undefined and Zotero's pane threw "this.collectionTreeRows[0] is undefined" (isPublications)
+    // instead of the case under test; with the Feeds tab off both tests passed (Z11 and Z10). Each row is kept when
+    // the tree shows it (showRow) and handed from there.
+    const rowSeen = {};
+    const rowObj = (id) => {
+        const i = cv().getRowIndexByID(id);
+        const r = i === false ? null : cv().getRow(i);
+        if (r) rowSeen[id] = r;
+        return r || rowSeen[id];
+    };
     const elemNull = () => errs.filter((e) => /elem is null/.test(e));
 
     async function feedItem(fields) {
@@ -48,10 +59,15 @@ describe("Weavero -- no Zotero crash when a feed item reaches the item pane unde
     }
     async function showRow(id) {
         const c = cv();
-        assert.ok(await wvT.waitFor(() => c.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id + " present");
+        // Select FIRST, then check (MJT 2026-12-06, feedsel): a row the current left-pane tab hides is not in the
+        // tree until the select switches the tab to the one that shows it; the retry covers a row a refresh is still adding.
         await c.selectByID(id);
+        for (let k = 0; k < 150 && !(c.selectedTreeRow && c.selectedTreeRow.id === id); k++) { await wvT.sleep(100); await c.selectByID(id); }   // fixed-wait: a row a refresh is still adding, bounded at 15 s
+        assert.ok(await wvT.waitFor(() => c.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id + " present");
+        assert.ok(await wvT.waitFor(() => c.selectedTreeRow && c.selectedTreeRow.id === id, 15000, 50), "collection-tree row " + id + " selected");
         await iv().waitForLoad();
         await wvT.waitFor(() => iv().collectionTreeRows && iv().collectionTreeRows[0] && iv().collectionTreeRows[0].id === id, 10000, 50);
+        rowObj(id);
     }
     /** A feed item selected in the feed's view, its pane drawn (Zotero sets the pane's
      *  translation target there: the label call that crashed). */
@@ -102,6 +118,8 @@ describe("Weavero -- no Zotero crash when a feed item reaches the item pane unde
             try { errs.push(String(e && e.message || e) + " @ " + String(e && e.stack || "").split("\n").slice(0, 4).join(" | ")); } catch (x) {}
             return origLogError.apply(this, arguments);
         };
+        // My Library's row seen once (rowObj), before a feed item hides it.
+        await showRow(libRow());
     });
 
     after(async function () {

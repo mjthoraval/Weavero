@@ -1,0 +1,609 @@
+// R4 (MJT 2026-12-17 13:27, "Do R4 now"; DEC-17): the places a paper cites each entry at, Zotero's
+// AND the ones Weavero's own matcher finds (lib/cite-find.ts), in ONE list -- the References
+// reference menu's "Cited on" (its card's column, its "N more…" submenu) and the grey ring's card all
+// read `entry.cites` (the References section's "Cited N times" line is gone: MJT 2026-12-20 16:11).
+//
+// The matcher runs over EVERY page at once, on characters rebuilt here from the structure data's
+// text maps (no pdf.js): never from the reader's per-page memo of the pages loaded so far
+// (cite-zones.ts _wvCzFix), whose count would change while the user scrolls. The rebuild is the
+// offline scorer's (its buildPages, 2026-12-04), on which the matcher's
+// accuracy was measured (work/backrefs-feasibility-2026-12-02.md and the citefind plan): it guesses
+// ligatures where wvSdtRunAligned (lib/sdt-run-text.ts) gives up on a run, so it is kept as measured.
+//
+// Rules: one place per citation; where Zotero and Weavero both have one (same page, boxes
+// overlapping) Zotero's is kept -- the matcher is also handed Zotero's citations as overlays, so it
+// adds none over them; places in page order, then reading order; the same page label, boxes and
+// sentence as Zotero's (ref-cites.ts wvRefCiteSentence). Zotero's own places leave a list only
+// where the matcher hides Zotero's citation in the reader AND reads its own there (cite-find.ts:
+// a false numbered one, or an author-year one Weavero reads fuller and replaces), or hides a bare
+// word (a name with no year, "Reynolds") -- never a hidden number with nothing in its place (citefp cut 3, MJT
+// 2026-12-20 23:05: "the card must show what the reader shows"; this narrows DEC-18, which kept
+// every author-year citation of Zotero's), never by the accuracy rules below; the matcher's
+// strict rules (DEC-16) are its own, unchanged. An entry with no place keeps no `cites` (its menu then shows no
+// "Cited on", never "0" nor "not cited": refs.ts _wvRefsMenuCites). Pure: no Zotero, no DOM
+// (test/unit/ref-cites-found.unit.ts).
+
+import { wvCfMatchPage, wvCfPrepare, wvCfStyle, wvCfZoteroForms } from "./cite-find";
+import type { WvCfChar, WvCfOverlay } from "./cite-find";
+import type { WvRefEntry } from "./ref-list";
+import { wvRefCiteSentence, WV_REF_CITES_MAX } from "./ref-cites";
+import type { WvRefCite } from "./ref-cites";
+
+/** A node of the structure data, as far as the rebuild reads it. */
+interface Node {
+    type?: string;
+    text?: unknown;
+    content?: unknown;
+    refs?: unknown;
+    reference?: unknown;
+    flowClass?: string;
+    style?: { sup?: unknown; sub?: unknown } | null;
+    anchor?: { textMap?: unknown; pageRects?: unknown } | null;
+}
+
+interface Doc {
+    content?: unknown;
+    catalog?: { pages?: Array<{ label?: unknown }> } | null;
+}
+
+interface Ch extends WvCfChar {
+    rect: number[];
+    /** The last character of a block (a heading, a paragraph): a quote never runs across it. */
+    blockEnd?: boolean;
+}
+
+/** A place Weavero found: plain fields (a cache of entries JSON-copies them as they are). */
+export interface WvRefCiteFound extends WvRefCite {
+    /** Found by Weavero's matcher, not in Zotero's structure data. */
+    readonly found: true;
+}
+
+/** Every page's characters in reading order, and Zotero's citations on it as overlays. */
+export interface WvSdtPages {
+    pages: Ch[][];
+    overlays: WvCfOverlay[][];
+}
+
+const num = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
+const kidsOf = (n: Node | null | undefined): Node[] => (n && Array.isArray(n.content) ? (n.content as unknown[]).filter((k): k is Node => !!k && typeof k === "object") : []);
+
+function textOfNode(n: Node | null): string {
+    if (!n) return "";
+    if (typeof n.text === "string") return n.text;
+    const kids = kidsOf(n);
+    const inline = kids.some((k) => typeof k.text === "string");
+    return kids.map(textOfNode).join(inline ? "" : " ");
+}
+
+function nodeAt(s: Doc, path: unknown): Node | null {
+    if (!Array.isArray(path) || !path.length) return null;
+    let kids: unknown = s.content, n: Node | null = null;
+    for (const i of path) {
+        n = Array.isArray(kids) ? (kids[i] as Node) : null;
+        if (!n || typeof n !== "object") return null;
+        kids = n.content;
+    }
+    return n;
+}
+
+/** The reference block a run's link names (the node itself or an ancestor flagged `reference`). */
+function refBlock(s: Doc, path: unknown): Node | null {
+    if (!Array.isArray(path)) return null;
+    const n = nodeAt(s, path);
+    if (n && n.reference) return n;
+    for (let L = path.length - 1; L > 0; L--) {
+        const a = nodeAt(s, path.slice(0, L));
+        if (a && a.reference) return a;
+    }
+    return null;
+}
+
+/** Every page's characters, from the runs' text maps ([flag, page, x1, y1, x2, y2, c, c, ...], c
+ *  a width or [gap, width], one per non-space glyph; lib/sdt-run-text.ts), with spaces and line
+ *  ends, and Zotero's citations (runs linked to reference blocks) and matched internal links as the
+ *  reader would hand them to the matcher. */
+export function wvSdtPages(sIn: unknown): WvSdtPages {
+    const out: WvSdtPages = { pages: [], overlays: [] };
+    const g = sdtPagesSteps(sIn, out);
+    while (!g.next().done) { /* every step at once */ }
+    return out;
+}
+
+/** Runs walked between two steps of the rebuild (sdtPagesSteps): a book's 200 000 runs are
+ *  a few thousand steps, each well under a millisecond. */
+const RUNS_PER_STEP = 32;
+
+/** wvSdtPages in steps: `out` filled as the walk goes, a `yield` every RUNS_PER_STEP runs,
+ *  so that a caller can stop between two steps and go on later (wvRefCitesFoundJob). */
+function* sdtPagesSteps(sIn: unknown, out: WvSdtPages): Generator<void, void, void> {
+    const s = (sIn && typeof sIn === "object" ? sIn : {}) as Doc;
+    const nPages = (s.catalog && Array.isArray(s.catalog.pages) ? s.catalog.pages : []).length;
+    const pages: Ch[][] = Array.from({ length: nPages }, () => []);
+    const overlays: WvCfOverlay[][] = Array.from({ length: nPages }, () => []);
+    out.pages = pages;
+    out.overlays = overlays;
+    let runs = 0;
+    let last: { ch: Ch; page: number; x2: number; y: number } | null = null;
+    const endLine = () => { if (last) { last.ch.lineBreakAfter = true; last.ch.spaceAfter = false; } };
+    const endBlock = () => { endLine(); if (last) last.ch.blockEnd = true; };
+    const walkRun = (r: Node, flow: string): { ch: Ch; page: number }[] | null => {
+        let lines: unknown[] = [];
+        try {
+            const tm = r.anchor && r.anchor.textMap;
+            const v: unknown = typeof tm === "string" ? JSON.parse(tm) : tm;
+            lines = Array.isArray(v) ? v : [];
+        }
+        catch (e) { lines = []; }
+        let ls = lines.filter((L): L is unknown[] => Array.isArray(L) && L.length >= 6);
+        // A line with no widths is ONE glyph filling the line's box.
+        ls = ls.map((L) => (L.length === 6 ? L.concat([num(L[4]) - num(L[2])]) : L));
+        const text = typeof r.text === "string" ? r.text : "";
+        if (!ls.length) { if (/\s$/.test(text) && last) last.ch.spaceAfter = true; return null; }
+        const st = r.style || {};
+        let li = 0, ci = 0, x = num(ls[0][2]);
+        const made: { ch: Ch; page: number }[] = [];
+        const chars = Array.from(text);
+        // One map entry per GLYPH: a ligature ("fi", "ffl") is one entry for two or three letters.
+        // When the text has more letters than the map has entries, the first such pairs share one.
+        const nonSpace = chars.filter((c) => !/\s/.test(c)).length;
+        const entries = ls.reduce((a, L) => a + L.length - 6, 0);
+        let deficit = nonSpace - entries;
+        const shareNext = new Set<number>();
+        if (deficit > 0) {
+            for (let k = 0; k + 1 < chars.length && deficit > 0; k++) {
+                const tri = chars.slice(k, k + 3).join("");
+                if (/^ff[il]$/.test(tri) && deficit >= 2) { shareNext.add(k); shareNext.add(k + 1); deficit -= 2; k += 2; continue; }
+                if (/^f[fil]$/.test(tri.slice(0, 2))) { shareNext.add(k); deficit -= 1; k += 1; }
+            }
+        }
+        let pend: { w: number; n: number; i: number } | null = null;
+        for (let k = 0; k < chars.length; k++) {
+            const c = chars[k];
+            if (/\s/.test(c)) { if (last) last.ch.spaceAfter = true; continue; }
+            let L: unknown[], w: number, gap = 0;
+            if (pend && pend.i < pend.n) {
+                L = ls[Math.min(li, ls.length - 1)]; w = pend.w / pend.n; pend.i++;
+                if (pend.i >= pend.n) pend = null;
+            }
+            else {
+                while (li < ls.length && 6 + ci >= ls[li].length) { li++; ci = 0; if (li < ls.length) x = num(ls[li][2]); }
+                L = ls[Math.min(li, ls.length - 1)];
+                if (li >= ls.length) w = 0.5;
+                else {
+                    const e = L[6 + ci];
+                    gap = Array.isArray(e) ? num(e[0]) : 0; w = Array.isArray(e) ? num(e[1]) : num(e); ci++;
+                }
+                if (shareNext.has(k)) {
+                    let n = 1;
+                    while (shareNext.has(k + n - 1) && n < 3) n++;
+                    pend = { w, n, i: 1 }; w = w / n;
+                }
+            }
+            if (!Number.isFinite(w)) w = 0.5;
+            if (!Number.isFinite(gap)) gap = 0;
+            x += gap;
+            const page = num(L[1]), y1 = num(L[3]), y2 = num(L[5]);
+            const rect = [x, y1, x + w, y2];
+            x += w;
+            if (!(page >= 0 && page < nPages)) continue;
+            // A new line: another page, or the pen went back left / another height without overlap.
+            if (last && (last.page !== page || rect[0] < last.x2 - 1.5 || Math.abs(((y1 + y2) / 2) - last.y) > Math.max(y2 - y1, 4) * 1.2)) {
+                if (!last.ch.lineBreakAfter) {
+                    // A line-end hyphen pdf.js joined (structure.js marks it ignorable).
+                    if (last.ch.c === "-" && /\p{Ll}/u.test(c)) last.ch.ignorable = true;
+                    endLine();
+                }
+            }
+            const ch: Ch = { c, rect, sup: !!st.sup, sub: !!st.sub, fontName: "", fontSize: y2 - y1, spaceAfter: false, lineBreakAfter: false };
+            if (flow) ch.flowClass = flow;
+            pages[page].push(ch);
+            last = { ch, page, x2: rect[2], y: (y1 + y2) / 2 };
+            made.push({ ch, page });
+            // A line flagged 1 ends with a hyphen the text dropped, the word going on after it:
+            // put it back, ignorable, as pdf.js keeps it.
+            if (li < ls.length && L === ls[li] && 6 + ci >= L.length && num(L[0]) === 1 && !(pend && pend.i < pend.n) && /\p{Ll}/u.test(chars[k + 1] || "")) {
+                const hy: Ch = { c: "-", rect: [x, y1, x + 3, y2], sup: false, sub: false, fontName: "", fontSize: y2 - y1, spaceAfter: false, lineBreakAfter: true, ignorable: true };
+                if (flow) hy.flowClass = flow;
+                pages[page].push(hy);
+                last = { ch: hy, page, x2: x + 3, y: (y1 + y2) / 2 };
+            }
+        }
+        return made;
+    };
+    const runBoxesByPage = (made: { ch: Ch; page: number }[]) => {
+        const byPage = new Map<number, number[][]>();
+        let cur: number[] | null = null, curPage = -1;
+        for (const m of made) {
+            const r = m.ch.rect;
+            if (cur && m.page === curPage && r[0] >= cur[2] - 1.5 && Math.abs((r[1] + r[3]) / 2 - (cur[1] + cur[3]) / 2) < (cur[3] - cur[1])) {
+                cur[0] = Math.min(cur[0], r[0]); cur[1] = Math.min(cur[1], r[1]); cur[2] = Math.max(cur[2], r[2]); cur[3] = Math.max(cur[3], r[3]);
+            }
+            else {
+                cur = r.slice(); curPage = m.page;
+                if (!byPage.has(curPage)) byPage.set(curPage, []);
+                byPage.get(curPage)!.push(cur);
+            }
+        }
+        return byPage;
+    };
+    const visit = function* (n: Node, flow: string): Generator<void, void, void> {
+        const f = n.flowClass || flow;
+        if (typeof n.text === "string") {
+            if (++runs % RUNS_PER_STEP === 0) yield;
+            const made = walkRun(n, f);
+            const refs = Array.isArray(n.refs) ? (n.refs as unknown[]) : [];
+            if (made && made.length && refs.length) {
+                const blocks = refs.map((p) => refBlock(s, p)).filter((b): b is Node => !!b);
+                const boxes = runBoxesByPage(made);
+                if (blocks.length === refs.length) {
+                    for (const [pg, rects] of boxes) overlays[pg].push({ type: "citation", source: "sdt", rects, refTexts: blocks.map(textOfNode) });
+                }
+                else if (!blocks.length) {
+                    let dest: WvCfOverlay["dest"] = null;
+                    for (const p of refs) {
+                        const t = nodeAt(s, p);
+                        const pr = t && t.anchor && t.anchor.pageRects;
+                        if (Array.isArray(pr) && pr.length && Array.isArray(pr[0])) {
+                            const pg = num(pr[0][0]);
+                            dest = { pageIndex: pg, rects: pr.filter((q: unknown) => Array.isArray(q) && num(q[0]) === pg).map((q: unknown[]) => q.slice(1, 5).map(num)) };
+                            break;
+                        }
+                    }
+                    if (dest) for (const [pg, rects] of boxes) overlays[pg].push({ type: "internal-link", source: "matched", rects, dest });
+                }
+            }
+            return;
+        }
+        const kids = kidsOf(n);
+        const inline = kids.some((k) => typeof k.text === "string");
+        for (const k of kids) {
+            if (!inline) endBlock();
+            yield* visit(k, f);
+        }
+        if (!inline || n.type) endBlock();
+    };
+    for (const b of kidsOf(s as Node)) { endBlock(); yield* visit(b, ""); }
+    endBlock();
+}
+
+/** A page's text, each char's offset in it (line ends as one space, a joined hyphen dropped),
+ *  and where each block starts in it (`blocks`, ascending). */
+function pageText(chars: ReadonlyArray<Ch>): { t: string; at: number[]; blocks: number[] } {
+    let t = "";
+    const at: number[] = [];
+    const blocks: number[] = [0];
+    for (const ch of chars) {
+        at.push(t.length);
+        if (!(ch.ignorable && ch.lineBreakAfter)) t += ch.c;
+        if ((ch.lineBreakAfter && !ch.ignorable) || (!ch.lineBreakAfter && ch.spaceAfter)) t += " ";
+        if (ch.blockEnd) blocks.push(t.length);
+    }
+    return { t, at, blocks };
+}
+
+/** A found place's quote (wvRefCiteSentence), kept inside the citation's own block: a heading
+ *  with no full stop ("Introduction") is never the start of the next paragraph's sentence. */
+function sentenceIn(t: string, blocks: ReadonlyArray<number>, a: number, b: number): { pre: string; post: string } {
+    const s = wvRefCiteSentence(t, a, b);
+    let bs = 0, be = t.length;
+    for (const k of blocks) {
+        if (k <= a) bs = k;
+        else if (k >= b) { be = k; break; }
+    }
+    const pre = t.slice(bs, a).replace(/\s+/g, " ").replace(/^ /, "");
+    const post = t.slice(b, be).replace(/\s+/g, " ").replace(/ $/, "");
+    return {
+        pre: pre.length < s.pre.replace(/^…/, "").length ? pre : s.pre,
+        post: post.length < s.post.replace(/…$/, "").length ? post : s.post,
+    };
+}
+
+function overlaps(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+    return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+}
+
+/** Two boxes share more than a touch: over a point across and half the lower one's height
+ *  (neighbours on a line meet by a fraction of a point; cite-find.ts crosses). */
+function crossing(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+    const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+    const h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+    return w > 1 && h > 0.5 * Math.min(a[3] - a[1], b[3] - b[1]);
+}
+
+/** The index in `chars` of the first character whose centre is in one of `rects` ([x1, y1, x2,
+ *  y2]); -1 when none. */
+function firstUnder(chars: ReadonlyArray<Ch>, rects: ReadonlyArray<ArrayLike<number>>): number {
+    for (let i = 0; i < chars.length; i++) {
+        const r = chars[i].rect, cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2;
+        if (rects.some((q) => cx >= q[0] - 0.5 && cx <= q[2] + 0.5 && cy >= q[1] - 0.5 && cy <= q[3] + 0.5)) return i;
+    }
+    return -1;
+}
+
+/** The characters whose centre is in one of `rects`, in reading order. */
+function textUnder(chars: ReadonlyArray<Ch>, rects: ReadonlyArray<ArrayLike<number>>): string {
+    let s = "";
+    for (const ch of chars) {
+        const r = ch.rect, cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2;
+        if (rects.some((q) => cx >= q[0] - 0.5 && cx <= q[2] + 0.5 && cy >= q[1] - 0.5 && cy <= q[3] + 0.5)) s += ch.c;
+    }
+    return s;
+}
+
+/** How a found citation's number is drawn (WvRefCite.form); "" for a name or a year. */
+function formOf(text: string, raised: boolean): WvRefCite["form"] {
+    if (text.startsWith("[")) return "square";
+    if (/^\(\s*\d/.test(text)) return "round";
+    if (/^\d/.test(text)) return raised ? "raised" : "plain";
+    return "";
+}
+
+// The two accuracy rules (R4 accuracy check of 2026-12-17, section 3 of its report: 25
+// wrong of 2,446 found places, a wrong place being worse than a missed one). They drop places
+// Weavero found, never Zotero's.
+// 1. A book whose notes are numbered again in each chapter (23 wrong): every
+//    superscript "181" went to the one note 181 of the list, 70 to 500 pages away. In a
+//    footnote-style paper a superscript found place is kept only within 1 page of its note.
+//    Never for bracketed numbers: a thesis with a list at each chapter's end would
+//    lose 13 right places.
+// 2. "Monahan et al., 1982, 1983b, 1986": the year 1986 went to a two-author entry. A year
+//    that follows an "X et al." group goes only to an entry with 3 or more authors.
+
+/** Footnote-style: the entries (`entryPages`, each entry's pages) sit on 5 or more pages, at
+ *  least 3 of them in the first 75 % of the document's `nPages`. */
+export function wvRefFootnoteStyle(entryPages: ReadonlyArray<ReadonlyArray<number>>, nPages: number): boolean {
+    const pages = new Set<number>();
+    for (const ps of entryPages) for (const p of ps) pages.add(p);
+    let early = 0;
+    for (const p of pages) if (p < nPages * 0.75) early++;
+    // Spread through the text: 3 or more runs of pages, each more than 2 pages from the next. One
+    // list before a long appendix or supplement (a numbered article, pp. 12-17 of 30, a figure
+    // page inside it) is one run, never footnotes (review of r4cites, 2026-12-17, finding 4).
+    const sorted = Array.from(pages).sort((x, y) => x - y);
+    let runs = sorted.length ? 1 : 0;
+    for (let k = 1; k < sorted.length; k++) if (sorted[k] - sorted[k - 1] > 2) runs++;
+    return pages.size >= 5 && early >= 3 && runs >= 3;
+}
+
+/** A found place on `page` is within 1 page of its note (on `entryPages`). */
+export function wvRefFoundNearEntry(page: number, entryPages: ReadonlyArray<number>): boolean {
+    return entryPages.some((p) => Math.abs(p - page) <= 1);
+}
+
+/** A bare year ("1986", "1983b", "(1990)"). */
+const BARE_YEAR = /^\(?\s*\d{4}[a-z]?\s*\)?$/;
+/** The text before a year ends with "et al." then only years: the group the year follows.
+ *  "etal" and a name glued to it ("Doeet al.") are an OCR text layer's. */
+const AFTER_ET_AL = /et\s*al\b\.?[\s,(]*(?:\d{4}[a-z]?[\s,]*)*$/u;
+
+/** Initials: "E.", "E.C.", "Ch.", "J.-P.", "K. L." */
+const INITIALS = String.raw`(?:\p{Lu}\p{Ll}?\.[\s-]*)+`;
+/** A surname's particles, small ("Fernandez de la Rosa", "van der Berg") or capitalised, as a
+ *  name in its own language writes them ("Le Gal", "Van Dyke", "De Gennes", "Della Valle"). */
+const PARTICLE = String.raw`(?:d[aeiu]|de[ls]?|la|le|van|von|der|den|ten|ter|dos|du|D[aeiu]|De[ls]?|Della|La|Le|Van|Von|Der|Den|Ten|Ter|Dos|Du)`;
+/** A surname, with its particles ("O'Neil", "Le Gal"). */
+const SURNAME = String.raw`(?:${PARTICLE}\s+)*\p{Lu}[\p{L}'’-]*(?:\s+(?:${PARTICLE}\s+)+\p{Lu}[\p{L}'’-]*)*`;
+/** One author: "Surname, I." -- the surname also two capitalised words ("López Herrera, J. M.";
+ *  the comma and the initials after it mark them as a name) -- or "I. Surname". */
+const AUTHOR = String.raw`(?:${SURNAME}(?:\s+\p{Lu}[\p{L}'’-]*)?\s*,\s*${INITIALS}|${INITIALS}\s*${SURNAME})`;
+/** Between two authors: ",", "&", "and", glued by OCR too (",andK.L."). */
+const AUTHOR_SEP = String.raw`\s*(?:,\s*and|,\s*&|,|&|and)\s*`;
+const AUTHOR_LIST = new RegExp(String.raw`^\s*(${AUTHOR}(?:${AUTHOR_SEP}${AUTHOR})*)`, "u");
+const AUTHOR_ONE = new RegExp(AUTHOR, "gu");
+/** wvRefAuthorCount's "not sure" checks on what follows the list, made once (they run for each
+ *  found place of a year after "et al."). */
+const AFTER_LIST_AUTHOR = new RegExp(String.raw`^\s*[,.;]?\s*${AUTHOR}`, "u");
+const AFTER_LIST_AND = /^\s*,?\s*(?:&|and\b)/u;
+const AFTER_LIST_MORE = new RegExp(String.raw`,\s*${SURNAME}\s*,\s*\p{Lu}\p{Ll}?\.`, "u");
+
+/** How many authors the head of an entry (its text before the year) names, read as a list of
+ *  "Surname, I." / "I. Surname" -- or -1 when that reading is not sure: a name it cannot read
+ *  (a full first name, no initials), or what follows the list still looks like a name with
+ *  initials. A second count of the authors for the "et al." rule: the matcher's own reading
+ *  (cite-find.ts authorsOf) takes a title word glued to the last name by an OCR text layer for
+ *  one more author ("Doe, E.C., and I. Roe,Whitecaps ..." read as three: the Monahan case of
+ *  the accuracy check). */
+export function wvRefAuthorCount(head: string): number {
+    const m = AUTHOR_LIST.exec(head);
+    if (!m) return -1;
+    const rest = head.slice(m[0].length);
+    // What follows must start like a title or a year, never like another author ("Roe, K."),
+    // nor with the word that brings the last author ("& Le Gal, P." when a name is not read:
+    // review of tworefs, 2026-12-17, finding 3).
+    if (AFTER_LIST_AUTHOR.test(rest) || AFTER_LIST_AND.test(rest)) return -1;
+    if (AFTER_LIST_MORE.test(rest.slice(0, 120))) return -1;
+    return (m[1].match(AUTHOR_ONE) || []).length;
+}
+
+/** `cite` is a bare year that follows an "X et al." group (`before`: the page's text before it). */
+export function wvRefYearAfterEtAl(cite: string, before: string): boolean {
+    return BARE_YEAR.test(cite.trim()) && AFTER_ET_AL.test(before.slice(-200));
+}
+
+/** `entries` (wvRefList with `cites`) with the places Weavero's matcher finds on every page of
+ *  the structure `s` merged into each entry's `cites` (above), all at once (the job below, run
+ *  to its end). The entries are changed in place and returned; how many places were added is
+ *  `added`. */
+export function wvRefCitesAddFound(s: unknown, entries: WvRefEntry[]): { entries: WvRefEntry[]; added: number } {
+    const job = wvRefCitesFoundJob(s, entries);
+    job.step(Infinity);
+    return { entries, added: job.added };
+}
+
+/** The found places' work in slices: the References section is drawn with Zotero's places
+ *  first, then this runs a slice per task until it is done (refs.ts _wvRefsFoundRun; the
+ *  book of 1394 entries took 1.27 s in one block, the R4 cost measure). */
+export interface WvRefCitesFoundJob {
+    /** Work until `budgetMs` have passed (the step under way is finished first: each is a
+     *  few runs of the rebuild, one page's matching or a few entries' merge); true once the
+     *  job is done -- the entries are changed then, in the same step, all of them together. */
+    step(budgetMs: number): boolean;
+    readonly done: boolean;
+    /** How many places were added (0 until done). */
+    readonly added: number;
+    /** The indexes of the entries whose `cites` changed (empty until done). */
+    readonly changed: number[];
+    /** Slices run, the longest one and all of them together, in ms (the clock's): a spec
+     *  compares the longest with the whole, which no machine's speed changes. */
+    readonly slices: number;
+    readonly longestMs: number;
+    readonly busyMs: number;
+}
+
+const clockNow = (): number => (typeof performance !== "undefined" && performance && typeof performance.now === "function" ? performance.now() : Date.now());
+
+/** A job adding the places Weavero finds on the pages of `s` to `entries` (wvRefCitesAddFound
+ *  in steps). Nothing in `entries` changes before the last step. `now`: the clock (tests). */
+export function wvRefCitesFoundJob(s: unknown, entries: WvRefEntry[], now: () => number = clockNow): WvRefCitesFoundJob {
+    const res = { added: 0, changed: [] as number[] };
+    // Let go once done: a finished generator still held its frame -- the structure, every page's
+    // rebuilt characters and the prepared list (Node, a 1394-entry book: 472 MB kept by a finished
+    // job beside a 3 MB list; measured in Node).
+    let g: Generator<void, void, void> | null = foundSteps(s, entries, res);
+    let done = false, slices = 0, longestMs = 0, busyMs = 0;
+    return {
+        step(budgetMs: number): boolean {
+            if (done || !g) return true;
+            const gen = g;
+            const t0 = now();
+            slices++;
+            try {
+                for (;;) {
+                    if (gen.next().done) { done = true; g = null; break; }
+                    if (now() - t0 >= budgetMs) break;
+                }
+            }
+            catch (e) { done = true; g = null; throw e; }
+            finally { const dt = now() - t0; longestMs = Math.max(longestMs, dt); busyMs += dt; }
+            return done;
+        },
+        get done() { return done; },
+        get added() { return res.added; },
+        get changed() { return res.changed; },
+        get slices() { return slices; },
+        get longestMs() { return longestMs; },
+        get busyMs() { return busyMs; },
+    };
+}
+
+/** Entries merged between two steps of the merge. */
+const ENTRIES_PER_STEP = 16;
+
+function* foundSteps(s: unknown, entries: WvRefEntry[], res: { added: number; changed: number[] }): Generator<void, void, void> {
+    if (!entries.length) return;
+    const doc = wvCfPrepare(entries, wvCfStyle(entries, wvCfZoteroForms(entries)));
+    if (!doc.style.authorYear && !doc.style.numbered) return;
+    yield;
+    const sp: WvSdtPages = { pages: [], overlays: [] };
+    yield* sdtPagesSteps(s, sp);
+    const { pages, overlays } = sp;
+    const labels = ((s && typeof s === "object" ? (s as Doc).catalog : null) || {}).pages || [];
+    const labelOf = (p: number) => {
+        const v = labels[p] && labels[p].label;
+        const l = typeof v === "string" || typeof v === "number" ? String(v) : "";
+        return /[\p{L}\p{N}]/u.test(l) ? l : String(p + 1);
+    };
+    const found: Array<Array<{ c: WvRefCiteFound; at: number }>> = entries.map(() => []);
+    // The accuracy rules' facts (above wvRefFootnoteStyle).
+    const entryPages = entries.map((e) => (Array.isArray(e.rects) ? e.rects.map((r) => r[0]).filter((p) => Number.isFinite(p)) : []));
+    // Works read from endnotes stand at every chapter's end: no sign that the list itself is footnotes (endnotes140).
+    const footnotes = wvRefFootnoteStyle(entryPages.filter((_p, i) => !entries[i].endnote), pages.length);
+    // Dropped only when the entry clearly names 1 or 2 authors: an entry whose count is not sure
+    // keeps the place (a rule drops only what is clearly wrong; review of r4cites, finding 3).
+    const notThreePlus = (i: number) => {
+        const p = doc.parsed[i];
+        if (p && p.etAl) return false;
+        const text = String(entries[i].text || "");
+        const y = p && p.year ? text.indexOf(p.year) : -1;
+        const n = wvRefAuthorCount(text.slice(0, y > 0 ? y : 160));
+        return n === 1 || n === 2;
+    };
+    let added = 0;
+    // The boxes of Zotero's citations the matcher hides on each page (the reader hides them too:
+    // cite-zones.ts): their places leave the entries' lists below, so the card shows what the
+    // reader shows (citefp cut 3, MJT 2026-12-20 23:05).
+    const hiddenOn = new Map<number, number[][]>();
+    for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
+        const chars = pages[pageIndex];
+        if (!chars.length) continue;
+        yield;
+        const m = wvCfMatchPage({ pageIndex, chars }, doc, overlays[pageIndex]);
+        // Only a hidden citation the matcher REPLACES (one of its own citations crosses it), or a
+        // word it holds for no citation at all (a bare name, "Reynolds": no digit under it). A
+        // hidden NUMBER with nothing in its place keeps Zotero's place: the rebuilt text can differ
+        // from the reader's (a line end, a raised mark), and such hides lost true places --
+        // pool2022's "66" of "Refs. 48, 66, and 69" (the reader reads the whole group there), its
+        // raised "83" (citefp cut 3 gold, card score, 2026-12-20 23:30).
+        const addRects = m.add.flatMap((a) => a.rects);
+        for (const h of m.hide) {
+            const o = overlays[pageIndex][h];
+            if (!o || o.type !== "citation" || !Array.isArray(o.rects)) continue;
+            const rs = o.rects.filter((r) => r && r.length >= 4).map((r) => [Number(r[0]), Number(r[1]), Number(r[2]), Number(r[3])]);
+            const replaced = rs.some((r) => addRects.some((q) => crossing(r, q)));
+            if (!replaced && /\d/.test(textUnder(chars, rs))) continue;
+            const hs = hiddenOn.get(pageIndex) || [];
+            hs.push(...rs);
+            hiddenOn.set(pageIndex, hs);
+        }
+        if (!m.add.length) continue;
+        const { t, at, blocks } = pageText(chars);
+        for (const a of m.add) {
+            const ia = at[a.charIndex] ?? 0;
+            const ib = Math.min(t.length, ia + a.text.length);
+            const { pre, post } = sentenceIn(t, blocks, ia, ib);
+            const rects = a.rects.map((r) => [pageIndex, r[0], r[1], r[2], r[3]]);
+            const raised = !!(chars[a.charIndex] && chars[a.charIndex].sup);
+            const cite = a.text.replace(/\s+/g, " ").trim();
+            const form = formOf(cite, raised);
+            const etAlYear = wvRefYearAfterEtAl(cite, t.slice(0, ia));
+            for (const i of a.entryIndexes) {
+                if (i < 0 || i >= entries.length) continue;
+                if (footnotes && form === "raised" && !wvRefFoundNearEntry(pageIndex, entryPages[i])) continue;
+                if (etAlYear && notThreePlus(i)) continue;
+                found[i].push({ c: { page: pageIndex, label: labelOf(pageIndex), rects, pre, cite, post, form, found: true }, at: a.charIndex });
+            }
+        }
+    }
+    // Each entry's new list worked out first, in steps; all set together at the end.
+    const next: Array<[number, WvRefCite[]]> = [];
+    // A place of Zotero's under a citation the matcher hid: its boxes cross a hidden one's.
+    const hidden = (z: WvRefCite): boolean => {
+        const hs = hiddenOn.get(z.page);
+        if (!hs || (z as { found?: boolean }).found) return false;
+        return z.rects.some((zr) => (zr.length === 4 || zr[0] === z.page) && hs.some((h) => crossing(zr.length === 4 ? zr : zr.slice(1), h)));
+    };
+    for (let i = 0; i < entries.length; i++) {
+        if (i % ENTRIES_PER_STEP === ENTRIES_PER_STEP - 1) yield;
+        const e = entries[i];
+        const own0 = Array.isArray(e.cites) ? e.cites : [];
+        const own = hiddenOn.size ? own0.filter((z) => !hidden(z)) : own0;
+        const dropped = own0.length - own.length;
+        if (!found[i].length && !dropped) continue;
+        // Zotero's place, where the matcher found one over it too, is the one kept.
+        let mine = found[i].filter(({ c }) => !own.some((z) => z.page === c.page && z.rects.some((zr) => c.rects.some((cr) => (zr[0] === cr[0] || zr.length === 4) && overlaps(zr.length === 4 ? zr : zr.slice(1), cr.slice(1))))));
+        if (own.length + mine.length > WV_REF_CITES_MAX) mine = [];
+        if (!mine.length && !dropped) continue;
+        // Page order, then reading order: Zotero's places where their first box's text sits (else
+        // just after the place before them, which keeps their own order).
+        let prev = -1, prevPage = -1;
+        const keyed = own.map((z) => {
+            const chars = pages[z.page] || [];
+            const r4 = z.rects.filter((r) => r.length === 4 || r[0] === z.page).map((r) => (r.length === 4 ? r : r.slice(1)));
+            let at = firstUnder(chars, r4);
+            if (at < 0) at = z.page === prevPage ? prev : -1;
+            prev = at; prevPage = z.page;
+            return { c: z, at, zotero: 1 };
+        });
+        const all = keyed.concat(mine.map((m) => ({ c: m.c, at: m.at, zotero: 0 })));
+        all.sort((x, y) => x.c.page - y.c.page || x.at - y.at || y.zotero - x.zotero);
+        next.push([i, all.map((x) => x.c)]);
+        added += mine.length;
+    }
+    // An entry left with no place keeps no `cites` (never an empty list).
+    for (const [i, cites] of next) {
+        if (cites.length) entries[i].cites = cites;
+        else delete entries[i].cites;
+    }
+    res.added = added;
+    res.changed = next.map(([i]) => i);
+}

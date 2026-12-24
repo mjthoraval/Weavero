@@ -999,7 +999,7 @@ describe("Weavero — references in your library: the matcher", function () {
         for (const t of ["■ REFERENCES", "▪ References"]) assert.isTrue(L.wvRefListIsTitle(t), t);
     });
 
-    // MJT 2026-11-19, his default profile on refs.6: Zhu, Kherbeche, Feng & Thoraval 2020 (Phys.
+    // MJT 2026-11-19, his default profile on refs.6: Zhu, Kherbeche, Feng & Thoranel 2020 (Phys.
     // Fluids 32, 041705, CC BY 4.0), as Zotero 11.0-beta.4's structure data has it -- page 1's
     // "Cite as:" and "Submitted:" lines flagged as references, entries 1-5 a list of their own
     // under the REFERENCES heading, NOT flagged, entries 6-55 flagged on the next page; every
@@ -1028,6 +1028,30 @@ describe("Weavero — references in your library: the matcher", function () {
             "10J. M. López-Herrera, S. Popinet, and A. A. Castrejón-Pita, “An adaptive solver for viscoelastic incompressible two-phase problems applied to the study of the splashing of weakly viscoelastic droplets,”J. Non-Newtonian Fluid Mech. 264, 144 (2019)."),
     ] });
 
+    it("refaccent.1: an accent a TeX font names U+FFFD goes back on its letter, a line-end hyphen before a capital comes back (AIP, Physics of Fluids 2026; MJT 2026-12-11 \"Castrejo�nPita\")", function () {
+        refListFns();
+        // A run as Zotero 11 beta.10 gave it: the acute a glyph of its own (ToUnicode U+FFFD) over the o,
+        // the hyphen ending the line dropped (pdf.js structure.js) but kept in the text map (flag 1).
+        // Text map lines: [flag, page, x1, y1, x2, y2, widths ...], 4 points a character from x = 50.
+        const line = (flag, x, n) => [flag, 8, x, 600, x + 4 * n, 607].concat(Array(n).fill(4));
+        const P = (...content) => ({ type: "paragraph", reference: true, anchor: { pageRects: [[8, 50, 600, 300, 620]] }, content });
+        const s = { content: [
+            // "Varghese, N. and J. R. Castrejo": 26 non-space characters, its o at [150, 154].
+            P({ text: "Varghese, N. and J. R. Castrejo�nPita, Sci. Rep. 15, 6496 (2025).",
+                anchor: { textMap: JSON.stringify([line(0, 50, 26), line(0, 150.2, 1), line(1, 154, 2), line(0, 50, 27)]) } }),
+            // No text map: the U+FFFD goes on the vowel beside it.
+            P({ text: "A�lvarez-Novoa, F. and D. Qu�er�e, Nat. Commun. 13, 1703 (2022)." }),
+            // A symbol read as U+FFFD, on no letter, stays.
+            P({ text: "Smith, J. 2001 A 1280 � 860 camera. J. Test 1, 2." }),
+        ] };
+        const es = L.wvRefList(s).entries.map((e) => e.text);
+        assert.deepEqual(es, [
+            "Varghese, N. and J. R. Castrejón-Pita, Sci. Rep. 15, 6496 (2025).",
+            "Álvarez-Novoa, F. and D. Quéré, Nat. Commun. 13, 1703 (2022).",
+            "Smith, J. 2001 A 1280 � 860 camera. J. Test 1, 2.",
+        ]);
+    });
+
     it("1.2.1-refs.7: front-matter lines are never entries; a list Zotero flagged in part is read whole; AIP's glued numbers are labels, written with a space (Zhu et al. 2020)", function () {
         refListFns();
         const r = L.wvRefList(ZHU(true, true));
@@ -1042,9 +1066,9 @@ describe("Weavero — references in your library: the matcher", function () {
         assert.isFalse(L.wvRefListIsFrontMatter("S. T. Thoroddsen, T. G. Etoh, and K. Takehara, High-speed imaging"));
     });
 
-    it("1.2.1-refs.7: only front matter flagged -- Weavero reads the list itself (Wei & Thoraval 2021)", function () {
+    it("1.2.1-refs.7: only front matter flagged -- Weavero reads the list itself (Wei & Thoranel 2021)", function () {
         refListFns();
-        // Wei & Thoraval 2021 (Phys. Fluids 33, 061703): Zotero flagged its two front-matter lines alone.
+        // Wei & Thoranel 2021 (Phys. Fluids 33, 061703): Zotero flagged its two front-matter lines alone.
         const r = L.wvRefList(ZHU(true, false));
         assert.equal(r.how, "detected", "the numbered list under REFERENCES");
         assert.equal(r.entries.length, 10);
@@ -1065,7 +1089,7 @@ describe("Weavero — references in your library: the matcher", function () {
             { type: "list", content: [
                 LI("13. de Gennes P-G, Brochard-Wyart F, Quéré D: Capillarity and wetting phenomena. Springer; 2004.", true),
                 LI("14 *", true, { nextPart: [1, 2] }),
-                LI(". Blanken N, Saleem MS, Antonini C, Thoraval M-J: Rebound of self-lubricating compound drops. Sci Adv 2020, 6, eaay3499, https://doi.org/10.1126/sciadv.aay3499.", true, { previousPart: [1, 1] }),
+                LI(". Blanken N, Saleem MS, Antonini C, Thoranel M-J: Rebound of self-lubricating compound drops. Sci Adv 2020, 6, eaay3499, https://doi.org/10.1126/sciadv.aay3499.", true, { previousPart: [1, 1] }),
             ] },
             { type: "list", content: [
                 LI("By studying water-in-oil compound drops, the authors demonstrate a self-lubrication mechanism, which leads to a rebound."),
@@ -1164,7 +1188,7 @@ describe("Weavero — references in your library: the matcher", function () {
         assert.deepEqual(labels(s), ["[1]", "[2]", "[3]", "[4]", "[5]", "[6]"]);
         // J. Appl. Phys. 2016, no heading: a glued run in which "28online database ..." keeps its number.
         s = { content: [B("paragraph", 6, "The acknowledgments."), { type: "list", content: [24, 25, 26, 27].map((n) => B("listitem", 6, glued(n))) }] };
-        s.content[1].content.unshift(...Array.from({ length: 23 }, (x, i) => B("listitem", 6, glued(i + 1))));
+        s.content[1].content.unshift(...Array.from({ length: 23 }, (_x, i) => B("listitem", 6, glued(i + 1))));
         s.content[1].content.push(B("listitem", 6, "28online database Engineering ToolBox at http://www.engineeringtoolbox.com (2015)."), B("listitem", 6, glued(29)), B("listitem", 6, glued(30)));
         const r = L.wvRefList(s);
         assert.equal(r.entries.length, 30, "a strict glued run with no step lost");
@@ -1198,7 +1222,7 @@ describe("Weavero — references in your library: the matcher", function () {
         assert.deepEqual(labels(s), ["1", "2", "3", "4", "5", "6"]);
         // Not a far "1." above a list that starts at 2: it is more likely another list's.
         const nat = (n, ref) => B("listitem", 0, n + ". Author" + n + ", A. A title " + n + ". Nature " + (300 + n) + ", " + n + "0 (200" + n + ").", { reference: ref });
-        s = { content: [nat(1), ...Array.from({ length: 14 }, (x, i) => B("paragraph", 0, "Body paragraph " + i + ".")), { type: "list", content: [2, 3, 4, 5, 6].map((n) => nat(n, true)) }] };
+        s = { content: [nat(1), ...Array.from({ length: 14 }, (_x, i) => B("paragraph", 0, "Body paragraph " + i + ".")), { type: "list", content: [2, 3, 4, 5, 6].map((n) => nat(n, true)) }] };
         assert.deepEqual(labels(s), ["2.", "3.", "4.", "5.", "6."]);
     });
 
@@ -1225,7 +1249,7 @@ describe("Weavero — references in your library: the matcher", function () {
             { type: "list", content: [].concat(...jfm.map(([a, b]) => [LI(14, a), LI(14, b)])) }] };
         r = L.wvRefList(s);
         assert.equal(r.how, "detected");
-        assert.deepEqual(r.entries.map((e) => e.text.slice(-12)), jfm.map(([a, b]) => b.slice(-12)), "each entry with its second line");
+        assert.deepEqual(r.entries.map((e) => e.text.slice(-12)), jfm.map(([, b]) => b.slice(-12)), "each entry with its second line");
         assert.equal(r.entries[0].rects.length, 2);
         // OCR in column order: all the first lines, then all the second lines -- the first lines alone.
         s.content[3].content = jfm.map(([a]) => LI(14, a)).concat(jfm.map(([, b]) => LI(14, b)));
@@ -1589,7 +1613,7 @@ describe("Weavero — references in your library: the matcher", function () {
         assert.deepEqual(r.entries[4].rects, [[6, 60, 600, 400, 610]]);
         // Not elsewhere: four [n] items in the body, text going on after them; nor items without years; nor a list from [5] on.
         const body = CES1966();
-        body.content.push(...Array.from({ length: 12 }, (x, i) => ({ type: "paragraph", anchor: { pageRects: [[7, 60, 600, 400, 610]] }, content: [{ text: "The discussion goes on here with paragraph " + i + " of the paper, and its words are many more than a summary has, so many that they are a body of text and not a summary at the end of a paper." }] })));
+        body.content.push(...Array.from({ length: 12 }, (_x, i) => ({ type: "paragraph", anchor: { pageRects: [[7, 60, 600, 400, 610]] }, content: [{ text: "The discussion goes on here with paragraph " + i + " of the paper, and its words are many more than a summary has, so many that they are a body of text and not a summary at the end of a paper." }] })));
         assert.equal(L.wvRefList(body).how, "none", "not at the document's end");
         const at = (s) => s.content.findIndex((b) => b.type === "list");
         const noYears = CES1966();

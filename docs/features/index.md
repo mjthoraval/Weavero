@@ -44,10 +44,10 @@ Connect your whole Zotero library for easier navigation in your research. This d
 
 After installing, a few things to try:
 
-1. **Clickable links** — add a URL to an annotation comment (or note); it becomes clickable wherever the comment shows. Tune the surfaces and display mode in *Settings → Weavero → Links and Relations*.
+1. **Clickable links** — add a URL to an annotation comment (or note); it becomes clickable wherever the comment shows. Tune the surfaces and display mode in *Settings → Weavero → Links and Files → Clickable Links*.
 2. **Filter your library** — click the `▼` next to the items-tree search box and pick an annotation color, item type, tag, … (Alt+click a chip to exclude).
-3. **Bookmark something** — turn on *Settings → Weavero → Bookmarks*, then use the Bookmarks dropdown on the collections-pane toolbar (items / collections / searches) or the Bookmarks tab in the reader sidebar (in-document locations).
-4. **Tidy the tabs menu** — open "List all tabs" to see library grouping and the per-library / file-type filters.
+3. **Bookmark something** — use the **Bookmarks** button at the top of the collections pane (items / collections / searches) or the Bookmarks tab in the reader sidebar (in-document locations).
+4. **Find an open tab** — open "List all tabs" and type an author, a year or a tag, or use its funnel (file type, library, tag); the tabs are grouped by library.
 
 Every feature can be turned on or off in *Settings → Weavero* (see [Settings, backups and beta versions](settings-and-backups.md)).
 
@@ -55,15 +55,18 @@ Every feature can be turned on or off in *Settings → Weavero* (see [Settings, 
 
 ## Features at a glance
 
-Grouped the same way as the Settings tabs; each group has its page.
+Each group of features has its page.
 
+- **[References and Cited by](references.md)** — a mark on every reference of a PDF: you have it with its file, you have it without, or you do not have it; a *References* section, with where each one is cited; *Citing Papers*, in your libraries and on OpenAlex; add a paper you do not have, with its PDF when Zotero finds one.
 - **[Enhanced links and relations](links.md)** — clickable links (URLs, `zotero://`, 17 optional app schemes) in comments and notes; inline or icon + popup, color-coded, with markdown; copy `zotero://` links for items / collections / searches / reader page / location / selection; Ctrl/Shift+click navigation through internal document links (into a split pane or a second window); related-item tools (*Add Related…*, chain badge, *Open Related* submenu, Related column, linked-library highlight).
-- **[Filters](filters.md)** — items-tree filter popup (annotation color/type/comment, attachment & item type, *Has DOI/URL/Related/Links/Weavero Outline*, multi-select tag/publication/author/added-by/collection/search) with a removable chip bar; reader annotation filter; Selection Target tri-state; structured tabs menu with per-library and file-type filters.
+- **[Filters](filters.md)** — items-tree filter popup (annotation color/type/comment, attachment & item type, *Has DOI/URL/Related/External Link/Item Links/Edited Outline*, multi-select tag/publication/author/added-by/collection/search) with a removable chip bar; reader annotation filter; Selection Target tri-state; structured tabs menu with a search (title, authors, year, tags) and filters by library, file type and tag.
 - **[Bookmarks](bookmarks.md)** — library bookmarks (items / collections / searches / URLs) via a toolbar dropdown; document bookmarks (in-PDF positions, pages, selected text, annotations) in a reader-sidebar tab, foldered and draggable, with search + funnel filter and hover cards; auto-hide when empty.
-- **[Reader outline](outline.md)** — an editable Outline tab: rename entries, add your own (selected text, page anchors, pinned spots), reorder and nest by drag, switch between the document's original outline and your curated copy — and a **current-section highlight** that follows your reading position.
-- **[Notes](notes.md)** — an outline panel beside a note that marks the section you are reading; fold arrows on headings and list items; links to a heading (*Copy zotero://select Link to Heading* / *Copy zotero://note Link to Heading*) and open links for notes, in the `zotero://note/…` form other note plugins use.
-- **[Tabs and Windows](tabs-and-windows.md)** — pinned tabs (Firefox-style, icon only); named, color-coded **tab groups** (collapse, drag-into, reopen, move between windows); **tab sessions** (save and switch whole workspaces); multi-select tabs; **move or tear-off a reader tab to another window with no reload** (scroll, zoom and selection preserved); **multi-tab reader windows** with their own tab strip and a Firefox-style **+** button; full drag-and-drop tab management in the "List all tabs" popup; reopen the last closed window/group; an item-details pane beside the reader in separate windows; and optional multiple main windows. Ready for the windows and library tabs Zotero 11 brings itself.
+- **[Reader outline](outline.md)** — an editable Outline tab: rename entries, add your own (selected text, page anchors, pinned spots), reorder and nest by drag, switch between the document's original outline and your curated copy, export a new PDF with the outline shown — and a **current-section highlight** that follows your reading position.
+- **[Notes](notes.md)** — an outline panel beside a note that marks the section you are reading; fold arrows on headings and list items; links to a heading (*Copy zotero://select Link to Heading* / *Copy zotero://note Link to Heading*) and open links for notes, in the `zotero://note/…` form other note plugins use; a web address in a note can stay plain text.
+- **[Tabs and Windows](tabs-and-windows.md)** — pinned tabs (Firefox-style, icon only); named, color-coded **tab groups** (collapse, drag-into, reopen, move between windows); **tab sessions** (save and switch whole workspaces); multi-select tabs; **move or tear-off a reader tab to another window with no reload** (scroll, zoom and selection preserved); **multi-tab reader windows** with their own tab strip and a Firefox-style **+** button; full drag-and-drop tab management in the "List all tabs" popup; reopen a closed window or group (*Recently Closed*); an item-details pane beside the reader in separate windows; and optional multiple main windows. Ready for the windows and library tabs Zotero 11 brings itself.
 - **[Default attachment](default-attachment.md)** — choose which child an item opens: any attachment (PDF or not), a linked URL, or a child note. Stored as a tag, so the choice syncs and survives without the plugin.
+- **[Feeds](feeds.md)** — a Relevance column and sort for feed items, with the reasons for each score; keyword alerts and watched papers; an *In Your Libraries* column.
+- **[Researchers and Citing My Work](researchers.md)** — a record for each researcher you follow, from ORCID, OpenAlex and other sources, looked up when you click; their publications, marked in your libraries or not; their academic family tree; the papers in your libraries that cite yours.
 - **[Extras](extras.md)** — items-tree columns (annotation, related, tag counts); *Added By* for annotations with per-user colors; group-library tab mark; Hide title bar (Firefox-style); *Open in External Viewer*; a searchable **Plugins Manager** with richer plugin cards; *PDF outline text highlight*.
 
 ## Languages

@@ -111,6 +111,14 @@ describe("lib/session-bm -- wvSessBmRekeyAuto()", () => {
         expect(doc.activeSessionId).to.equal("wvts-new");
         expect(doc.sessions[1].name).to.equal("Auto");
     });
+    it("the mark of a switch to the auto slot that is not over goes with it; another session's stays", () => {
+        const doc = { activeSessionId: WV_SESSION_AUTO_ID, switchingTo: WV_SESSION_AUTO_ID, sessions: [{ id: WV_SESSION_AUTO_ID, name: "Auto" }] };
+        wvSessBmRekeyAuto(doc, "wvts-new");
+        expect([doc.activeSessionId, doc.switchingTo]).to.deep.equal(["wvts-new", "wvts-new"]);
+        const other = { activeSessionId: null, switchingTo: "a", sessions: [{ id: WV_SESSION_AUTO_ID, name: "Auto" }, { id: "a", name: "A" }] };
+        wvSessBmRekeyAuto(other, "wvts-new");
+        expect(other.switchingTo).to.equal("a");
+    });
     it("another session active: only the slot changes; no slot: nothing changes", () => {
         const doc = { activeSessionId: "a", sessions: [{ id: WV_SESSION_AUTO_ID, name: "Auto" }, { id: "a", name: "A" }] };
         expect(wvSessBmRekeyAuto(doc, "wvts-2")).to.equal(true);

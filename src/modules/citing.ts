@@ -23,16 +23,21 @@
 
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
-import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
+import { wvHtmlEl, wvSetBoolAttr, wvTitleInto, wvTitlePlain } from "../lib/dom";
+import { wvFilterIconTile, wvFilterTileFocus, wvTypeIconNamed } from "../lib/filter-tile";
 import { wvDismissOff, wvOutsideClick } from "../lib/dismiss";
-import { wvMMRegister, wvMenuItem } from "../lib/menu";
+import { wvPopupFocus, wvPopupKeys, wvPopupKeysOff } from "../lib/popup-keys";
+import { wvMMRegister, wvMenuItem, wvMMUnregister } from "../lib/menu";
 import { wvMainWins } from "../lib/windows";
 import { wvTimeout } from "../lib/timers";
 import { wvStoreDir, wvStoreRead, wvStoreWrite, wvStoreRemove } from "../lib/store";
 import { wvPrErrText } from "../lib/prefs-reset";
 import { wvFunnelStemEl } from "./constants";
-import { wvRefsDrawMark } from "./refs";
+import { wvPpMarkDraw } from "./people-ipane";
+import { wvOpenHow, wvOpenTip } from "../lib/open-how";
+import { refsIxKey } from "../lib/ref-ix-key";
 import { WvCbIndex, WvCbWorkItem } from "../lib/ref-citedby";
+import { wvPpCacheOf } from "../lib/people-asked";
 import { WvPpRecord, wvPpNameForms, wvPpSplitName } from "../lib/people-record";
 import { WvPpWork, wvPpWorkIsDoiOnly } from "../lib/people-sources";
 import {
@@ -45,6 +50,8 @@ declare const Zotero: any;
 
 /** What the module reads of a main window beyond the DOM's Window. */
 type CtWin = Window & { ZoteroPane?: { selectItem(id: number): unknown } };
+/** The Researchers tab's view (people.ts WvPpView), as far as the help line reads it. */
+interface CtChooseView { tabID: string; sel: string | null; view?: string; q?: string; choose?: { q: string } | null }
 /** A Zotero item, as far as the item menu reads it. */
 interface CtItem { id: number; libraryID: number; key: string; isRegularItem(): boolean }
 /** MenuManager's context for an entry (xpcom/pluginAPI/menuManager.js). */
@@ -60,6 +67,7 @@ interface CtStat { citers: number; slices: number; maxSliceMs: number; workMs: n
 
 const CT_DIR = "citing";
 const FUNNEL_ID = "wv-ct-filter-popup";
+const FUNNEL_ESC = "lazy:ct-filter-esc";
 const MENU_SORT = "wv-ct-sort-menu";
 const MENU_SEC = "wv-ct-sec-menu";
 const MM_ITEM_ID = "weavero-citing-item";
@@ -72,17 +80,21 @@ const SLICE_MS = 8;
  *  and the You row: Zotero's unread weight (`.unread { font-weight: 600 }`,
  *  scss/components/_virtualized-table.scss). */
 export const WV_CT_CSS = `
+.wv-ct-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .wv-pp-unread .wv-pp-tnametext { font-weight: 600; }
 .wv-ct-row.wv-ct-new .wv-ct-title { font-weight: 600; }
+/* Plain text, as in every list of papers (MJT 2026-12-23, References and Citing Papers). */
+.wv-ct-row .wv-ct-title { color: inherit; cursor: default; }
+.wv-ct-row .wv-ct-title:hover { text-decoration: none; }
 .wv-ct-head { display: flex; align-items: baseline; gap: 8px; }
 .wv-ct-month { margin: 10px 0 2px; font-size: 0.85em; font-weight: 600; opacity: 0.7; }
 .wv-ct-month:first-child { margin-top: 2px; }
 .wv-ct-self { margin-inline-start: 6px; padding: 0 4px; border-radius: 3px; font-size: 0.85em; opacity: 0.75;
   border: 1px solid var(--fill-quinary, rgba(127,127,127,.35)); }
-.wv-ct-seen { visibility: hidden; flex: none; align-self: center; margin-inline-start: 6px; padding: 0 5px; min-width: 22px;
+.wv-ct-seen { opacity: 0; flex: none; align-self: center; margin-inline-start: 6px; padding: 0 5px; min-width: 22px;
   font: inherit; line-height: 18px; color: inherit; background: none; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
-.wv-ct-row:hover .wv-ct-seen, .wv-ct-seen:focus-visible, .wv-ct-seen[aria-pressed="false"] { visibility: visible; }
-.wv-ct-seen[aria-pressed="false"] { opacity: 0.55; }
+.wv-ct-row:hover .wv-ct-seen, .wv-ct-seen:focus-visible, .wv-ct-new .wv-ct-seen, .wv-ct-row:focus-visible .wv-ct-seen { opacity: 1; }
+.wv-ct-new .wv-ct-seen { opacity: 0.55; }
 .wv-ct-seen:hover { background: var(--fill-quinary, rgba(127,127,127,.18)); opacity: 1; }
 .wv-ct-secmenu { margin-inline-start: auto; }
 .wv-pp-wown { flex: none; align-self: center; margin: 0 0 0 6px; }
@@ -122,6 +134,33 @@ const sqlDate = (it: { getField(f: string, a?: boolean, b?: boolean): unknown })
     catch (e) { return ""; }
 };
 
+/** The list is about to be drawn again: what has the focus in it. The function gives the focus back to the same row, or
+ *  its check mark; to the row now in its place when the filter leaves it out; after Show More, to the first row added; to
+ *  the search field when no row is left (keyrev141: each press started the keyboard again from the page's top). */
+function wvCtFocusKeep(list: Element): (list: Element, search: HTMLElement) => void {
+    const rowsOf = (l: Element) => Array.from(l.querySelectorAll<HTMLElement>("[data-wv-ct-row]"));
+    const ae = list.ownerDocument.activeElement;
+    if (!ae || !list.contains(ae)) return () => {};
+    const was = rowsOf(list), row = ae.closest("[data-wv-ct-row]");
+    const key = row ? row.getAttribute("data-wv-ct-row") : null, at = row ? was.indexOf(row as HTMLElement) : was.length;
+    const mark = ae.hasAttribute("data-wv-ct-seen");
+    // The ring as it was: none after a click with the mouse.
+    const how: FocusOptions & { focusVisible?: boolean } = { preventScroll: true, focusVisible: ae.matches(":focus-visible") };
+    return (drawn, search) => {
+        const now = rowsOf(drawn);
+        const to = (key && now.find((r) => r.getAttribute("data-wv-ct-row") === key)) || now[Math.min(at, now.length - 1)] || null;
+        try {
+            if (!to) { search.focus(how); return; }
+            // A check mark not shown is transparent, never `visibility: hidden`: Zotero 10 could not give it the focus.
+            const c = mark ? to.querySelector<HTMLElement>("[data-wv-ct-seen]") : null;
+            (c || to).focus(how);
+        } catch (e) {}
+    };
+}
+
+/** The focus a window's section is owed after a redraw of the whole tab (_wvCitingFocusKeep). */
+const focusOwed = new WeakMap<Window, { rec: string; back: ReturnType<typeof wvCtFocusKeep> }>();
+
 class _CitingMixin {
     [k: string]: any;
 
@@ -135,7 +174,7 @@ class _CitingMixin {
     /** The You record's works (its OpenAlex cache, works titled by a DOI alone left
      *  out), null without a cache. */
     async _wvCitingWorks(rec: WvPpRecord): Promise<WvPpWork[] | null> {
-        const cache = await this._wvPeopleCacheRead(rec.id);
+        const cache = wvPpCacheOf(rec, await this._wvPeopleCacheRead(rec.id));
         return cache && Array.isArray(cache.works) ? (cache.works as WvPpWork[]).filter((w) => w && !wvPpWorkIsDoiOnly(w)) : null;
     }
 
@@ -145,8 +184,10 @@ class _CitingMixin {
     async _wvCitingCited(rec: WvPpRecord): Promise<number[]> {
         const P = this;
         const works = (await this._wvCitingWorks(rec)) || [];
-        const counted = wvCtCountedOf(works, rec.own);
-        const sig = rec.id + "|" + works.length + "|" + counted.map((w) => w.id).join(",") + "|" + JSON.stringify(rec.own || null);
+        const counted = wvCtCountedOf(works, rec.own, rec.hiddenWorks);
+        const sig = rec.id + "|" + works.length + "|" + counted.map((w) => w.id).join(",") + "|" + JSON.stringify(rec.own || null)
+            // A paper of yours saved since: matched again (people.ts _wvPeopleWorksMatched).
+            + "|" + refsIxKey((P as unknown as { _wvRefsIx?: { seq: number; items: { size: number } } | null })._wvRefsIx || null);
         const memo = P._wvCitingCitedMemo;
         if (memo && memo.sig === sig) return memo.ids;
         const ids = new Set<number>();
@@ -206,22 +247,33 @@ class _CitingMixin {
     async _wvCitingStoreRead(id: string): Promise<WvCtStore> {
         const hit = this._wvCitingMemMap().get(id);
         if (hit) return hit;
-        let doc: unknown = null;
-        try { const r = await wvStoreRead(this._wvCitingStorePath(id), { retries: 0 }); doc = r.status === "ok" ? r.doc : null; }
-        catch (e) {}
+        let doc: unknown = null, held: "newer" | "unreadable" | "" = "";
+        try {
+            const r = await wvStoreRead(this._wvCitingStorePath(id));
+            doc = r.status === "ok" ? r.doc : null;
+            // Not read (another program holds it), or a newer Weavero's: never written over, and read again at the next ask
+            // (safe140, 2026-12-22: taken for empty, what was seen went at the next write).
+            const v = doc && typeof doc === "object" ? (doc as { v?: unknown }).v : null;
+            held = r.status === "io-error" ? "unreadable" : typeof v === "number" && v > 1 ? "newer" : "";
+        }
+        catch (e) { held = "unreadable"; }
+        const no = this._wvCitingHeld || (this._wvCitingHeld = new Map<string, "newer" | "unreadable">());
+        if (held) { no.set(id, held); return wvCtStoreNorm(null); }
+        no.delete(id);
         const mem = this._wvCitingMemMap();
         if (!mem.has(id)) mem.set(id, wvCtStoreNorm(doc));
         return mem.get(id) as WvCtStore;
     }
 
     /** Write record `id`'s store (lib/store.ts, the only writer of the stores), then
-     *  every window's section and table show it. */
-    async _wvCitingStoreWrite(id: string, doc: unknown): Promise<void> {
+     *  every window's section and table show it. False: not written. */
+    async _wvCitingStoreWrite(id: string, doc: unknown): Promise<boolean> {
+        if (this._wvCitingHeld && this._wvCitingHeld.has(id)) return false;
         const st = wvCtStoreNorm(doc);
         this._wvCitingMemMap().set(id, st);
-        const p = wvStoreWrite(this._wvCitingStorePath(id), st, { pretty: null });
+        const p = wvStoreWrite(this._wvCitingStorePath(id), st, { pretty: null, report: true });
         this._wvCitingRepaint();
-        await p;
+        return (await p).ok;
     }
 
     /** The record's store gone with the record (people.ts _wvPeopleRemove). */
@@ -388,6 +440,23 @@ class _CitingMixin {
         await this._wvCitingStoreWrite(rec.id, r.store);
     }
 
+    /** The libraries of `list`'s papers, loaded: Zotero.Items.get throws for an item of a group library not loaded yet, and its
+     *  row was left out without a word (safe140, 2026-12-22). One that cannot be loaded is not tried again in this session
+     *  (people-pane.ts _wvPeoplePaneWorksReady's rule). */
+    async _wvCitingLibsReady(list: WvCtCiter[]): Promise<void> {
+        const libs = new Set<number>();
+        for (const c of list) { const m = /^L(\d+)\//.exec(c.key); if (m) libs.add(Number(m[1])); }
+        for (const l of libs) {
+            const failed = this._wvPpWorksLoadFailed;
+            if ((failed && failed.has(l)) || this._wvPpLibItemsLoaded(l)) continue;
+            try { await this._wvPpLibItemsLoad(l); }
+            catch (e) {
+                Zotero.debug("[Weavero] citing: library " + l + " not loaded: " + (e instanceof Error ? e.message : ""));
+                (this._wvPpWorksLoadFailed || (this._wvPpWorksLoadFailed = new Set<number>())).add(l);
+            }
+        }
+    }
+
     /** The section's rows: the aggregate, with what each row shows read from the
      *  library, its state from the store. Null while the aggregate is not there. */
     async _wvCitingRows(rec: WvPpRecord): Promise<CtRow[] | null> {
@@ -397,6 +466,7 @@ class _CitingMixin {
         const forms = [{ last: rec.last, first: rec.first }, ...wvPpNameForms(rec).map((f) => wvPpSplitName(f))];
         const own = new Set(agg.cited);
         const out: CtRow[] = [];
+        await this._wvCitingLibsReady(agg.list);
         for (const c of agg.list) {
             let it = null;
             try { it = Zotero.Items.get(c.ids[0]); }
@@ -444,6 +514,15 @@ class _CitingMixin {
         (async () => {
             const store = await this._wvCitingStoreRead(rec.id);
             if (!sec.isConnected) return;
+            // Its marks cannot be kept now: said, or a press on them does nothing without a word.
+            const held = this._wvCitingHeld && this._wvCitingHeld.get(rec.id);
+            if (held) {
+                const no = wvHtmlEl(doc, "div", "wv-pp-status", wvStr("weavero-citing-held", { why: held }, null));
+                no.setAttribute("data-kind", "error");
+                no.setAttribute("role", "status");
+                no.setAttribute("data-wv-ct-held", held);
+                sec.insertBefore(no, body);
+            }
             if (!P._wvCbPassedGen && !store.base) { empty("reading"); return; }
             const cited = await this._wvCitingCited(rec);
             if (!sec.isConnected) return;
@@ -549,11 +628,13 @@ class _CitingMixin {
             f.classList.toggle("wv-pp-funnel-active", on);
             if (on) f.setAttribute("data-wv-ct-active", "true");
             else f.removeAttribute("data-wv-ct-active");
+            const refocus = wvCtFocusKeep(list);
             list.textContent = "";
             const shown = wvCtFilter(rows, view, new Date());
             list.setAttribute("data-wv-ct-shown", String(shown.length));
             if (!shown.length) {
                 wvHtmlEl(doc, "div", "wv-pp-muted", wvStr("weavero-citing-empty", { state: "nomatch" }, null), list).setAttribute("data-wv-ct-empty", "nomatch");
+                refocus(list, search);
                 return;
             }
             const cut = shown.slice(0, view.limit);
@@ -571,9 +652,10 @@ class _CitingMixin {
                 more.setAttribute("data-wv-ct-more", "true");
                 more.addEventListener("click", () => { view.limit += WV_CT_ROWS; draw(); });
             }
+            refocus(list, search);
         };
         // The store changed (a row seen here or in another window): the rows' states
-        // read again, the list drawn in place (the search keeps the focus).
+        // read again, the list drawn in place (the focus stays where it is: wvCtFocusKeep).
         drawers.set(win, () => {
             if (!list.isConnected) return;
             const lp = live() || this;
@@ -605,16 +687,50 @@ class _CitingMixin {
             if (e.button !== 0) return;
             e.preventDefault();
             const lp = live() || this;
-            if (doc.getElementById(FUNNEL_ID)) lp._wvCitingFunnelClose(win);
+            if (doc.getElementById(FUNNEL_ID)) lp._wvCitingFunnelClose(win, true);
             else lp._wvCitingFunnelOpen(win, f, rows, view, () => { view.limit = WV_CT_ROWS; draw(); });
         });
         search.addEventListener("input", () => { view.q = search.value; view.limit = WV_CT_ROWS; draw(); });
         draw();
+        this._wvCitingFocusBack(win, rec.id, list, search);
+    }
+
+    /** Before a redraw of the whole tab takes `root` out: what of the section of researcher `id` has the keys. The tab is
+     *  drawn again 2 s after any item is saved, and the section only once its rows are read: the arrows and Enter then
+     *  went nowhere. As the Publications' own (people.ts _wvPeopleWorksFocusKeep): one still waiting from the redraw
+     *  before stays, unless the user has put the keys elsewhere. Guard: test/citing-section.spec.js. */
+    _wvCitingFocusKeep(win: CtWin, root: Element, id: string | null) {
+        const ae = win.document.activeElement as HTMLInputElement | null;
+        if (!ae || ae.contains(root)) return;
+        focusOwed.delete(win);
+        const sec = id && root.contains(ae) ? ae.closest("[data-wv-pp-sec='citing']") : null;
+        if (!id || !sec) return;
+        const list = sec.querySelector(".wv-ct-list");
+        if (list && list.contains(ae)) { focusOwed.set(win, { rec: id, back: wvCtFocusKeep(list) }); return; }
+        const tool = ["data-wv-ct-search", "data-wv-ct-sort", "data-wv-ct-funnel"].find((a) => ae.hasAttribute(a));
+        if (!tool) return;
+        const s = ae.selectionStart, e = ae.selectionEnd;
+        const how: FocusOptions & { focusVisible?: boolean } = { preventScroll: true, focusVisible: ae.matches(":focus-visible") };
+        focusOwed.set(win, { rec: id, back: (_l, search) => {
+            const now = search.closest("[data-wv-pp-sec='citing']"), el = now && now.querySelector<HTMLInputElement>("[" + tool + "]");
+            if (!el) return;
+            el.focus(how);
+            if (el === search && s != null) el.setSelectionRange(s, e);
+        } });
+    }
+
+    /** The section of researcher `id` is drawn: the keys back where _wvCitingFocusKeep found them, if they are nowhere since. */
+    _wvCitingFocusBack(win: CtWin, id: string, list: Element, search: HTMLElement) {
+        const o = focusOwed.get(win), ae = win.document.activeElement;
+        if (!o) return;
+        focusOwed.delete(win);
+        if (o.rec === id && (!ae || ae.contains(list))) o.back(list, search);
     }
 
     /** One citing work: the References' mark, the year, Zotero's item-type icon, the
-     *  title (a click opens its PDF through Weavero's open rules: Ctrl+click beside,
-     *  Shift+click a window, a middle click in the background -- and marks it seen),
+     *  title (plain text; a double-click on the row or Enter opens the paper; Ctrl+click
+     *  on the title opens its PDF beside, Shift+click in a window, a middle click in the
+     *  background, Weavero's open rules -- each marks it seen),
      *  the authors, venue and the paper of yours it cites, "self", and ✓ (Mark as
      *  Seen / Mark as Unseen). */
     _wvCitingRow(win: CtWin, list: Element, r: CtRow) {
@@ -626,19 +742,25 @@ class _CitingMixin {
         row.setAttribute("data-wv-ct-self", r.self ? "true" : "false");
         if (r.isNew) row.classList.add("wv-ct-new");
         const mk = wvHtmlEl(doc, "span", "wv-pp-wmark", undefined, row);
-        wvRefsDrawMark(doc, mk, "pdf", { width: 10, height: 10 }, null);
-        mk.setAttribute("title", wvStr("weavero-people-works-mark", { kind: "pdf" }, null));
+        // Doubtful while the reference in its PDF could name another paper than every one of yours it is counted for
+        // (cited-by.ts _wvCbUnsureRow, the item's Citing Papers' rule).
+        const P0 = this as unknown as { _wvCbUnsureRow?(w: { att: number }, cited: number): boolean };
+        const unsure = c.cites.length > 0 && c.cites.every((id) => { try { return !!P0._wvCbUnsureRow && P0._wvCbUnsureRow({ att: c.att }, id); } catch (e) { return false; } });
+        wvPpMarkDraw(doc, mk, { kind: "pdf", ids: c.ids }, unsure);
+        row.setAttribute("title", wvOpenTip(wvOpenHow({ ids: c.ids, url: "", pdf: true })));
+        row.setAttribute("tabindex", "0");
+        row.setAttribute("role", "group");
+        row.setAttribute("aria-label", wvTitlePlain(r.title));
         wvHtmlEl(doc, "span", "wv-pp-wyear", /^\d{4}/.test(r.date) && !r.date.startsWith("0000") ? r.date.slice(0, 4) : "", row);
         const ic = wvHtmlEl(doc, "span", r.type ? "icon icon-css icon-item-type wv-pp-wicon" : "wv-pp-wicon", undefined, row);
         if (r.type) ic.setAttribute("data-item-type", r.type);
         const b = wvHtmlEl(doc, "div", "wv-pp-wbody", undefined, row);
-        const t = wvHtmlEl(doc, "span", "wv-pp-wtitle wv-ct-title", r.title, b);
-        t.setAttribute("role", "link");
+        const t = wvTitleInto(wvHtmlEl(doc, "span", "wv-pp-wtitle wv-ct-title", undefined, b) as HTMLElement, r.title);
         let cites = "";
         if (c.cites.length) {
             const titles: string[] = [];
             for (const id of c.cites.slice(0, 2)) {
-                try { const it = Zotero.Items.get(id); if (it) titles.push(shortTitle(String(it.getDisplayTitle() || ""))); }
+                try { const it = Zotero.Items.get(id); if (it) titles.push(shortTitle(wvTitlePlain(String(it.getDisplayTitle() || "")))); }
                 catch (e) {}
             }
             if (titles.length) cites = wvStr("weavero-citing-cites", { titles: titles.join("; ") + (c.cites.length > 2 ? "; …" : "") }, null);
@@ -649,7 +771,6 @@ class _CitingMixin {
         const seen = wvHtmlEl(doc, "button", "wv-ct-seen", "✓", row);
         seen.setAttribute("type", "button");
         seen.setAttribute("data-wv-ct-seen", "true");
-        seen.setAttribute("aria-pressed", r.isNew ? "false" : "true");
         const tip = wvStr("weavero-citing-seen", { seen: r.isNew ? "false" : "true" }, null);
         seen.setAttribute("title", tip);
         seen.setAttribute("aria-label", tip);
@@ -671,7 +792,27 @@ class _CitingMixin {
             }).catch(() => {});
             if (r.isNew) lp._wvCitingMarkSeen([r.key], true).catch(() => {});
         };
-        t.addEventListener("click", open);
+        // A plain click on the title opens nothing, as on the rest of the row; the second click of a double-click nothing more.
+        const asked = (e: MouseEvent): boolean => { const lp = live(), w = lp && lp._wvOpenWhere(e); return !!w && w !== "here"; };
+        t.addEventListener("click", (e: MouseEvent) => { if (!(e.detail > 1) && asked(e)) open(e); });
+        // A double-click or Enter on the row: the paper's file, as Zotero's items list opens one and as on every list of
+        // papers (lib/open-how.ts, citehead140 part 2).
+        const view = (e: MouseEvent | KeyboardEvent) => {
+            const zp = (win as unknown as { ZoteroPane?: { viewItems?(items: unknown[], e: Event): unknown } }).ZoteroPane;
+            const it = Zotero.Items.get(c.ids[0]);
+            const lp = live();
+            if (!it || !lp || !zp || typeof zp.viewItems !== "function") return;
+            Promise.resolve(zp.viewItems([it], e)).catch(() => {});
+            if (r.isNew) lp._wvCitingMarkSeen([r.key], true).catch(() => {});
+        };
+        row.addEventListener("dblclick", (e: MouseEvent) => {
+            const tg = e.target as Element | null;
+            if (e.button !== 0 || (tg && typeof tg.closest === "function" && tg.closest("button"))) return;
+            // Its first click opened the paper already (Ctrl+click, Shift+click on the title).
+            if (tg && t.contains(tg) && asked(e)) return;
+            view(e);
+        });
+        row.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "Enter" && e.target === row) { e.preventDefault(); view(e); } });
         t.addEventListener("auxclick", (e: MouseEvent) => { if (e.button === 1) open(e); });
     }
 
@@ -692,12 +833,10 @@ class _CitingMixin {
             p.setAttribute("data-wv-tag", P._wvWireTag());
             p.setAttribute("role", "dialog");
             p.setAttribute("aria-label", wvStr("weavero-citing-funnel-tip", null, null));
-            p.addEventListener("keydown", (e: KeyboardEvent) => {
-                if (e.key !== "Escape") return;
-                e.preventDefault();
-                e.stopPropagation();
-                const lp = live();
-                if (lp) lp._wvCitingFunnelClose(win, true);
+            wvPopupKeys({
+                win, key: FUNNEL_ESC, panel: p, tag: String(P._wvWireTag()),
+                active: () => { const lp = live(); return !!lp && lp._wvPeopleTabSelected(win); },
+                close: () => { const lp = live(); if (lp) lp._wvCitingFunnelClose(win, true); },
             });
             anchor.setAttribute("aria-expanded", "true");
             anchor.removeAttribute("title");
@@ -706,6 +845,7 @@ class _CitingMixin {
             funnels.set(p, { anchor, holder });
             const fill = () => {
                 const scroll = p.scrollTop;
+                const refocus = wvFilterTileFocus(p, ["data-wv-ct-fkey", "data-wv-ct-fval"]);
                 p.textContent = "";
                 const on = wvCtFiltersOn(v) > 0;
                 const top = wvHtmlEl(doc, "div", "wv-filter-top-bar", undefined, p);
@@ -714,9 +854,13 @@ class _CitingMixin {
                 clear.setAttribute("type", "button");
                 clear.addEventListener("click", (e: MouseEvent) => { e.stopPropagation(); v.inc = {}; v.exc = {}; changed(); fill(); });
                 if (!on) clear.style.visibility = "hidden";
+                // An item type is the items filter's icon tile (lib/filter-tile.ts), its name and count in the tooltip; this
+                // list has no chips that say which filters are on, so a tile that is on says its name.
                 const tile = (parent: Element, key: string, value: string, label: string, count: number, iconType?: string, single?: boolean) => {
                     const inc = (v.inc[key] || []).includes(value), exc = (v.exc[key] || []).includes(value);
-                    const b = wvHtmlEl(doc, "button", "wv-filter-opt wv-pp-fchip", undefined, parent);
+                    const tip = wvStr("weavero-people-filter-tile-tip", { value: label, count }, null);   // facts only (psplit140 cut 6)
+                    const b: HTMLElement = iconType ? wvFilterIconTile(doc, parent, { type: iconType, tip, cls: "wv-pp-fchip", name: inc || exc || wvTypeIconNamed(iconType) ? label : undefined })
+                        : wvHtmlEl(doc, "button", "wv-filter-opt wv-pp-fchip", undefined, parent);
                     b.setAttribute("type", "button");
                     b.setAttribute("data-wv-ct-fkey", key);
                     b.setAttribute("data-wv-ct-fval", value);
@@ -724,10 +868,11 @@ class _CitingMixin {
                     if (exc) b.dataset.excluded = "true";
                     b.setAttribute("aria-pressed", inc ? "true" : exc ? "mixed" : "false");
                     if (!count) b.setAttribute("data-wv-pp-zero", "true");
-                    if (iconType) wvHtmlEl(doc, "span", "icon icon-css icon-item-type", undefined, b).setAttribute("data-item-type", iconType);
-                    wvHtmlEl(doc, "span", "wv-pp-flab", label, b);
-                    wvHtmlEl(doc, "span", "wv-pp-fn", String(count), b);
-                    b.setAttribute("title", wvStr("weavero-people-filter-value-tip", { value: label, count }, null));
+                    if (!iconType) {
+                        wvHtmlEl(doc, "span", "wv-pp-flab", label, b);
+                        wvHtmlEl(doc, "span", "wv-pp-fn", String(count), b);
+                        b.setAttribute("title", tip);
+                    }
                     b.addEventListener("click", (e: MouseEvent) => {
                         e.stopPropagation();
                         // Weavero's tri-state tile: a click includes or clears, Alt+click
@@ -778,6 +923,7 @@ class _CitingMixin {
                     tile(so, "since", d, wvStr("weavero-citing-since", { days: Number(d) }, null), n, undefined, true);
                 }
                 p.scrollTop = scroll;
+                refocus();
             };
             fill();
             const fr = anchor.getBoundingClientRect(), br = box.getBoundingClientRect();
@@ -787,6 +933,7 @@ class _CitingMixin {
             p.style.left = Math.round(left) + "px";
             p.style.top = Math.round(top) + "px";
             p.style.maxHeight = Math.max(120, Math.round(br.height - top - 8)) + "px";
+            wvPopupFocus(p);
         }
         catch (e) { Zotero.debug("[Weavero] citing funnel err: " + wvPrErrText(e)); }
     }
@@ -798,6 +945,7 @@ class _CitingMixin {
             const f = funnels.get(p);
             funnels.delete(p);
             if (f) wvDismissOff(f.holder, "dismiss");
+            wvPopupKeysOff(win, FUNNEL_ESC);
             p.remove();
             if (f && f.anchor.isConnected) {
                 f.anchor.setAttribute("aria-expanded", "false");
@@ -848,23 +996,50 @@ class _CitingMixin {
         scroll(20);
     }
 
-    /** No You record yet: how to choose one, on top of the table (a line, gone at the
-     *  next draw). */
+    /** No You record yet: how to choose one, on top of the table. The tab's view wants the line (`choose`) and every
+     *  draw of the table draws it (_wvCitingChooseDraw), until the user does something there: a researcher opened, a
+     *  search, another screen, the tab left, themselves chosen as You. Put in once by a timer, the next redraw took it
+     *  away before it could be read (the library's count, 10 to 40 ms later: the full suite on dev.257, 2026-12-23).
+     *  Guard: test/citing-notice.spec.js. */
     _wvCitingNotice(win: CtWin) {
-        wvTimeout(() => {
-            try {
-                const lp = live();
-                if (!lp) return;
-                const root = lp._wvPeopleRootOf(win);
-                const main = root && root.querySelector("[data-wv-pp-table]");
-                if (!main || main.querySelector("[data-wv-ct-notice]")) return;
-                const n = wvHtmlEl(win.document, "div", "wv-pp-status", wvStr("weavero-citing-choose", null, null));
-                n.setAttribute("data-wv-ct-notice", "true");
-                n.setAttribute("data-kind", "info");
-                main.insertBefore(n, main.firstChild);
-            }
-            catch (e) {}
-        }, 100);
+        const v: CtChooseView | null = this._wvPeopleViewOf(win);
+        if (!v) return;
+        this._wvCitingChooseEnd(win, v);
+        v.sel = null;
+        v.view = "table";
+        v.choose = { q: v.q || "" };
+        this._wvPeopleTabRender(win);
+        // Said to a screen reader once: from a region beside what is drawn again, its text set once it is there.
+        const box = win.document.getElementById(v.tabID);
+        if (!box) return;
+        const say = wvHtmlEl(win.document, "div", "wv-ct-say", undefined, box);
+        say.setAttribute("role", "status");
+        wvTimeout(() => { if (say.isConnected) say.textContent = wvStr("weavero-citing-choose", null, null); }, 100);
+        // The line itself is there to be read: not twice.
+        wvTimeout(() => say.remove(), 5000);
+    }
+
+    /** At each draw of the tab: is the line still wanted? */
+    _wvCitingChooseKeep(win: CtWin, v: CtChooseView) {
+        if (v.choose && (v.sel || (v.view && v.view !== "table") || (v.q || "") !== v.choose.q || this._wvCitingSelf())) this._wvCitingChooseEnd(win, v);
+    }
+
+    /** The line no longer wanted, and gone. */
+    _wvCitingChooseEnd(win: CtWin, v: CtChooseView | null) {
+        if (!v || !v.choose) return;
+        v.choose = null;
+        const box = win.document.getElementById(v.tabID);
+        if (box) for (const el of box.querySelectorAll("[data-wv-ct-notice], .wv-ct-say")) el.remove();
+    }
+
+    /** The line, drawn after the table's toolbar, where the table's own hints go (people-table.ts _wvPeopleRenderTable):
+     *  the toolbar's negative margins (-12px -18px 8px, it spans the pane's padding) drew it over a line put before it,
+     *  and the line was unreadable (GUI exploration A1, mjt station, 2026-12-13). */
+    _wvCitingChooseDraw(win: CtWin, main: Element, v: CtChooseView) {
+        if (!v.choose) return;
+        const n = wvHtmlEl(win.document, "div", "wv-pp-status", wvStr("weavero-citing-choose", null, null), main);
+        n.setAttribute("data-wv-ct-notice", "true");
+        n.setAttribute("data-kind", "info");
     }
 
     // ---- the item menu ----------------------------------------------------------------
@@ -916,7 +1091,7 @@ class _CitingMixin {
     _wvCitingUnregisterMenu() {
         try {
             const MM = Zotero.MenuManager;
-            if (this._wvCitingMenuID && MM && typeof MM.unregisterMenu === "function") MM.unregisterMenu(this._wvCitingMenuID);
+            if (this._wvCitingMenuID && MM && typeof MM.unregisterMenu === "function") wvMMUnregister(MM, this._wvCitingMenuID);
         }
         catch (e) {}
         this._wvCitingMenuID = null;

@@ -36,9 +36,11 @@ import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap, wvWrapLayers } from "../lib/wrap";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvMainWins, wvLibraryViews } from "../lib/windows";
-import { wvStorePath, wvStoreRead, wvStoreWrite } from "../lib/store";
+import { wvStorePath, wvStoreRead } from "../lib/store";
+import { WvUnsaved, wvStoreSave, wvUnsavedText } from "../lib/unsaved";
+import { wvNoticeClose } from "../lib/notice";
 import { wvStr, wvL10n } from "../lib/l10n";
-import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
+import { wvMenuItem, wvMenuImage, wvMenuSeparator } from "../lib/menu";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { winOf } from "../lib/dom";
 import { wvTimeout } from "../lib/timers";
@@ -72,6 +74,10 @@ const SF_CSS = `
     #zotero-collections-pane .icon-css.icon-wv-search-folder { background: #59adc4e5 !important; }
 }
 `;
+
+/** The folder of this module's entries in Zotero's collection menu, whose other entries all have an
+ *  icon (G-20261220-8): Zotero's own drawing, in the menu's grey. */
+const SF_MENU_ICON = "chrome://zotero/skin/16/universal/folder.svg";
 
 interface WvSfTreeState {
     /** libraryID -> the tree the last regroup drew (its folder rows hold their nodes). */
@@ -124,7 +130,7 @@ class _SearchFoldersMixin {
 
     // ---- on / off ----
 
-    /** On under Extras, its own setting, and not while the Saved Search Folders plugin runs. */
+    /** On under its own setting, and not while the Saved Search Folders plugin runs. */
     _wvSfOn(): boolean {
         try { return !!this._wvPref(SF_PREF) && !this._wvSfForeign; } catch (e) { return false; }
     }
@@ -144,12 +150,18 @@ class _SearchFoldersMixin {
             let doc: any = null;
             try {
                 const r = await wvStoreRead(this._wvSfPath());
-                if (r.status === "ok") doc = r.doc;
                 // lib/store.ts: unreadable = kept, and no write may replace it this session.
                 this._wvSfReadOnly = r.status === "io-error";
+                if (r.status === "ok" && r.doc && r.doc.libs && typeof r.doc.libs === "object" && !Array.isArray(r.doc.libs)) doc = r.doc;
+                // Readable, but no folders in it: copied aside before a write replaces it, and
+                // the usable form written, or each start would make another copy.
+                else if (r.status === "ok") {
+                    if (await this._bmSetAside(this._wvSfPath())) void wvStoreSave(this._wvSfPath(), { version: 1, libs: {} }, false);
+                    else this._wvSfReadOnly = true;
+                }
             } catch (e) { Zotero.debug("[Weavero] search folders: load err: " + e); }
             if (this._wvDestroyed) return;
-            if (!doc || typeof doc !== "object" || !doc.libs || typeof doc.libs !== "object") doc = { version: 1, libs: {} };
+            if (!doc) doc = { version: 1, libs: {} };
             this._wvSfDoc = doc;
             if (Object.keys(doc.libs).length) this._wvSfRefreshAll();
         })();
@@ -174,16 +186,27 @@ class _SearchFoldersMixin {
         try {
             const doc = this._wvSfDoc;
             if (!doc) return Promise.resolve();
-            if (this._wvSfReadOnly) {
-                Zotero.debug("[Weavero] search folders: persist skipped: store is read-only (unreadable at load)");
-                return Promise.resolve();
-            }
             for (const k of Object.keys(doc.libs)) {
                 const s = doc.libs[k];
                 if (s && !Object.keys(s.folders || {}).length && !Object.keys(s.assign || {}).length) delete doc.libs[k];
             }
-            return wvStoreWrite(this._wvSfPath(), doc).catch((e: any) => Zotero.debug("[Weavero] search folders: write err: " + e));
+            return wvStoreSave(this._wvSfPath(), doc, !!this._wvSfReadOnly).then((why) => this._wvSfUnsavedNotice(why))
+                .catch((e: any) => Zotero.debug("[Weavero] search folders: write err: " + e));
         } catch (e) { return Promise.resolve(); }
+    }
+
+    /** An edit that is not on disk (every write here is the user's own): said until clicked,
+     *  once a session for a file that could not be read, at each failure for a write; a write
+     *  that succeeds carries every edit before it, and closes the notice.
+     *  Guard: test/store-edits-not-lost.spec.js. */
+    _wvSfUnsavedNotice(why: WvUnsaved) {
+        const box: unknown = this._wvSfUnsavedBox;
+        if (!why) {
+            if (box) { this._wvSfUnsavedBox = null; try { wvNoticeClose(box); } catch (e) {} }
+            return;
+        }
+        if (why === "read" && box) return;
+        this._wvSfUnsavedBox = this._wvToast(wvStr("weavero-cf-sec-folders"), [wvUnsavedText(why)], { id: "wv-sf-unsaved-toast" });
     }
 
     // ---- edits (each persists, then redraws every tree) ----
@@ -727,6 +750,8 @@ class _SearchFoldersMixin {
             const m = doc.createXULElement("menu");
             m.id = "wv-sf-colmenu-move";
             wvL10n(m, "weavero-sf-move-to");
+            m.classList.add("menu-iconic");
+            wvMenuImage(m, SF_MENU_ICON);
             const pop = doc.createXULElement("menupopup");
             m.appendChild(pop);
             // popupshowing bubbles: this submenu's own only (src-ts.md).
@@ -742,6 +767,7 @@ class _SearchFoldersMixin {
             wvMenuItem(doc, {
                 l10n: { id: "weavero-sf-new-search-folder" },
                 attrs: { id: "wv-sf-colmenu-new" },
+                image: SF_MENU_ICON,
                 onCommand: () => {
                     const p: any = wvLivePlugin();
                     if (!p) return;
@@ -1034,7 +1060,10 @@ class _SearchFoldersMixin {
         if (this._wvSfWatching) return;
         this._wvSfWatching = true;
         try {
-            this._wvSfPrefObs = [SF_PREF, SF_PREF_NAMES, "enableVisualExtras"].map((n) =>
+            // Not the old Extras switch: since the G5 Settings (2026-12-09) nothing here reads it, and a
+            // change of it reloaded every pane tree for nothing -- a reload still running under the next
+            // one (group-libraries-fold.spec.js, its watch on the selection left, every setg5 gate, 10 Dec).
+            this._wvSfPrefObs = [SF_PREF, SF_PREF_NAMES].map((n) =>
                 Zotero.Prefs.registerObserver("weavero." + n, () => { const p: any = wvLivePlugin(); if (p) p._wvSfRefreshAll(); }));
         } catch (e) { this._wvSfPrefObs = []; }
         try {

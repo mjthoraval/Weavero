@@ -13,7 +13,7 @@
 //   the one I like most. Make it the new default").
 // - Only under the library bookmarks (enableBookmarks + enableLibraryBookmarks): with either off
 //   no layout mounts, and the Bookmarks button goes too (bookmarks.ts). With the Extras master
-//   (enableVisualExtras) off, the v1.2.5 layout is shown whatever the choice (`_wvBmLayout`).
+//   (bookmarksLayouts since the G5 Settings, enableVisualExtras before) off, the v1.2.5 layout is shown whatever the choice (`_wvBmLayout`).
 // - The shared parts every layout calls (one copy): the list host and its rows, clicks, menus,
 //   drag and drop, hover card, marks and "Now showing" line (bookmarks-pane.ts `_wvBmp*`); the
 //   tools, the chip popup and the menus (bookmarks.ts `_bmRenderTools` & co.).
@@ -247,7 +247,8 @@ type WvBmSelf = WvBmHost & {
 /** The Bookmarks Toolbar hidden: a right-click on the empty part of Zotero's collections toolbar -- Zotero has no menu
  *  there (libraryView.js) -- opens row 1's menu (left-tabs.ts _wvLtMenuOpen; MJT 2026-12-07 ~17:4x-17:5x, "I would
  *  expect a context menu here for the Bookmarks Toolbar option, and other options if relevant." -- "Row 1's menu
- *  (Recommended)"). On a button, a field or a strip: theirs. Resolves the live plugin at event time. */
+ *  (Recommended)"), and so does a right-click on the Bookmarks button. On another button, a field or a strip:
+ *  theirs. Resolves the live plugin at event time. */
 function bmTbHiddenContext(ev: Event): void {
     try {
         const p = wvLivePlugin() as unknown as WvBmSelf | null;
@@ -255,7 +256,11 @@ function bmTbHiddenContext(ev: Event): void {
         const bar = ev.currentTarget as Element | null;
         const t = ev.target as Element | null;
         if (!bar) return;
-        if (t && t !== bar && typeof t.closest === "function" && t.closest("toolbarbutton, button, input, search-textbox, [id^='zotero-collections-search'], .wv-lt-strip")) return;
+        // The Bookmarks button is the exception: its right-click is row 1's menu, as on row 1 -- the one menu
+        // for the section's locks and the Bookmarks Toolbar check, which its dropdown no longer repeats
+        // (MJT 2026-12-10 17:36, "You are duplicating the menu options").
+        const onBm = !!(t && typeof t.closest === "function" && t.closest(".wv-bm-tb-button"));
+        if (!onBm && t && t !== bar && typeof t.closest === "function" && t.closest("toolbarbutton, button, input, search-textbox, [id^='zotero-collections-search'], .wv-lt-strip")) return;
         const win = winOf(bar) as unknown as WvBmWin | null;
         if (!win) return;
         p._wvLtMenuOpen(win, bar, ev as MouseEvent);
@@ -275,14 +280,14 @@ class _BmLayoutsMixin {
     }
 
     /** The layout that is SHOWN: the chosen one, or, for a stub, its fallback (logged once).
-     *  With the Extras master (enableVisualExtras) off, the v1.2.5 one whatever the choice: the
+     *  With the layouts' switch (bookmarksLayouts; the Extras master before G5) off, the v1.2.5 one whatever the choice: the
      *  setting sits in the Extras section, and before Tabs became the default the default's list
      *  (classic, collectionsBookmarksPane `masters: [VE]`) went with that master -- a user with
      *  Extras off saw the Bookmarks button only (review of the layouts archive, 2026-12-06). The
      *  switch applies live (bookmarks-pane.ts _wvBmpWatch observes the master). */
     _wvBmLayout(this: WvBmSelf): WvBmLayout {
         let extras = true;
-        try { extras = !!this._wvPref("enableVisualExtras"); } catch (e) {}
+        try { extras = !!this._wvPref("bookmarksLayouts"); } catch (e) {}
         if (!extras) return WV_BM_LAYOUTS.v125;
         let L = WV_BM_LAYOUTS[this._wvBmLayoutId()] || WV_BM_LAYOUTS[WV_BM_LAYOUT_DEFAULT];
         for (let g = 0; !L.built && g < 4; g++) {
@@ -308,7 +313,7 @@ class _BmLayoutsMixin {
      *  Extras or the library bookmarks off: where "Show Bookmarks Toolbar" (the ▾ dropdown) brings it back. */
     _wvBmToolbarHidden(this: WvBmSelf): boolean {
         try {
-            if (!this._wvBmLayoutOn() || !this._wvPref("enableVisualExtras")) return false;
+            if (!this._wvBmLayoutOn() || !this._wvPref("bookmarksLayouts")) return false;
             const chosen = WV_BM_LAYOUTS[this._wvBmLayoutId()];
             return !!chosen && !!chosen.built && chosen.id === "button" && !this._wvBmToolbarShownPref();
         }

@@ -1,0 +1,62 @@
+name: References problem
+description: A reference, a citation or a Cited by entry that Weavero got wrong or missed.
+title: "[References] "
+labels: ["references"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Weavero's "Report a Problem with This Reference…" filled in this form from what you clicked: check it, and change or delete anything before you submit.
+        Opening this form brought these fields to GitHub; nothing is public until you submit it. Weavero filled in only the reference, the work it was linked to, the citing paper (its DOI, or its title, authors, year, publication, volume, pages and link when it has no DOI) and your versions -- never your notes, tags, collections or files.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - The reference is linked to the wrong item
+        - The reference is not linked, but the item is in my library
+        - A citation in the text is not linked, or points to the wrong reference
+        - The reference's text is read wrongly (cut, merged with another, missing)
+        - Cited by lists a paper that does not cite this item
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: The reference as Weavero read it
+      render: text
+  - type: input
+    id: linked
+    attributes:
+      label: The item Weavero linked it to
+      description: Empty when Weavero did not link it.
+  - type: input
+    id: paper
+    attributes:
+      label: The citing paper
+      description: Its DOI, or its metadata when it has none. Delete it if you prefer; the report is then harder to check.
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The menu the report came from and the entry's place in the list.
+  - type: textarea
+    id: what
+    attributes:
+      label: What it should be
+      description: The right item, the right reference, or what you expected.
+    validations:
+      required: true
+  - type: input
+    id: weavero
+    attributes:
+      label: Weavero version
+  - type: input
+    id: zotero
+    attributes:
+      label: Zotero version
+  - type: input
+    id: os
+    attributes:
+      label: Operating system

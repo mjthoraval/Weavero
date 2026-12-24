@@ -548,7 +548,7 @@ class _LeftTabsLockMixin {
     }
 
     /** A right-click on a part's header: Add Bookmark, New Folder, the sort, then the locks. */
-    _wvLtkHeadMenu(this: WvLtkHost, win: WvLtkWin, colPane: Element, e: MouseEvent) {
+    _wvLtkHeadMenu(this: WvLtkHost, win: WvLtkWin, _colPane: Element, e: MouseEvent) {
         try {
             e.preventDefault();
             e.stopPropagation();

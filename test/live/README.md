@@ -27,9 +27,9 @@ their own oracles: that is what each one proves.
 runs the suites sequentially, and writes ONE combined report to
 `<data dir>/weavero/live-report.json` (+ `.md` digest). Profiles:
 `core` (search-modes, interactions, multi-window; ~5–8 min) or
-`Zotero._wvLiveProfile = "full"` for + filter-matrix (~10–20 min). Edit
-`ROOT` in the file (or predefine `Zotero._wvLiveRoot`) for a different
-checkout path.
+`Zotero._wvLiveProfile = "full"` for + filter-matrix (~10–20 min). First
+set `Zotero._wvLiveRoot` to the absolute path of this `test/live` folder in
+your checkout: the runner has no default path and stops at once without it.
 
 **A single suite by hand:** Tools → Developer → Run JavaScript — paste
 `lib/harness.js` first, then the suite. Then read, e.g.:

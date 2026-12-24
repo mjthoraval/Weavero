@@ -11,7 +11,6 @@
 describe("Weavero — undo engine", () => {
     let wv;
     const SCOPE = "spec:undo-engine";
-    const LOG = [];
 
     before(function () {
         wv = Zotero.Weavero && Zotero.Weavero.plugin;

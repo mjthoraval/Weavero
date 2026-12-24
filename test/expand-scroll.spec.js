@@ -156,23 +156,28 @@ describe("Weavero — expanding a row at the bottom shows its children", functio
         await frame();
         const r = reveals(), was = top();
         twisty(i);
-        await wvT.waitFor(() => (!iv().isContainerOpen(i) ? true : null), 3000, 30);
+        assert.isOk(await wvT.waitFor(() => (!iv().isContainerOpen(i) ? true : null), 3000, 30), "fixture: the row collapsed");
         await new Promise((res) => win.setTimeout(res, 300));
         assert.strictEqual(reveals(), r, "no reveal");
         assert.isAtMost(top(), was + 0.5, "not scrolled down");
     });
 
-    it("Visual Extras off: Zotero's viewport", async function () {
-        Zotero.Prefs.set("weavero.enableVisualExtras", false);
+    // Its own switch since the G5 Settings (MJT 2026-12-09): Extras gated it until then.
+    it("its switch off: Zotero's viewport", async function () {
+        Zotero.Prefs.set("weavero.expandScroll", false);
         try {
             const i = await atBottom(small);
             const r = reveals();
             twisty(i);
-            await wvT.waitFor(() => (iv().isContainerOpen(i) ? true : null), 3000, 30);
+            assert.isOk(await wvT.waitFor(() => (iv().isContainerOpen(i) ? true : null), 3000, 30), "fixture: the row expanded");
             await new Promise((res) => win.setTimeout(res, 300));
             assert.strictEqual(reveals(), r, "no reveal");
+            // Switch gating (DEC-42): off, the window carries none of it.
+            assert.isFalse(wv._wvXsInspect(win).wired, "still wired with the switch off");
         }
-        finally { Zotero.Prefs.clear("weavero.enableVisualExtras"); }
+        finally { Zotero.Prefs.clear("weavero.expandScroll"); }
+        // Wired again a task after the switch came back (the gate pass), before the next test.
+        assert.isTrue(!!(await wvT.waitFor(() => (wv._wvXsInspect(win).wired ? true : null), 5000)), "not wired again with the switch on");
     });
 
     it("shutdown leaves no wrap and no listener; wiring again brings it back", async function () {

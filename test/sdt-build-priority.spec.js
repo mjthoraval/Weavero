@@ -40,7 +40,7 @@ describe("Weavero — the structure-data build gives way to the user (citations 
         for (let i = 0; i < 900 && q < 5; i++) {
             const W = Z();
             q = (W && ((W._queue && W._queue.length) || W._processingQueue)) ? 0 : q + 1;
-            await wvT.sleep(200);
+            await wvT.sleep(200);   // fixed-wait: ten looks at the idle time, and no start.
         }
     }
     async function quiet() {
@@ -52,6 +52,15 @@ describe("Weavero — the structure-data build gives way to the user (citations 
         Zotero.Prefs.set(PAUSE, !!paused);
         Zotero.Prefs.set(PREF, !!on);
         await quiet();
+    }
+    /** The run has come to its wait for the user to be away (true), or a PDF started instead (false).
+     *  Never a fixed sleep: the library's list, the memo and the document layer after a build come
+     *  first, and on a loaded machine they took more than the 300 ms this spec once gave them (the
+     *  state still "scanning", or no wait yet; 22-23 Dec 2026). `started`: how many PDFs may have. */
+    async function waitsForAway(calls, started) {
+        const st = wv._wvSbSt();
+        await wvT.waitFor(() => calls.length > started || (st.state === "waiting" && st.wait === "active"), 30000, 5);
+        return calls.length === started && st.state === "waiting" && st.wait === "active";
     }
     async function runEnded(ms) { return wvT.waitFor(() => !wv._wvSbRunning, ms || 60000, 10); }
     const endOwn = () => { try { if (typeof wv._wvSbWorkerEnd === "function") wv._wvSbWorkerEnd("spec"); } catch (e) {} };
@@ -280,17 +289,15 @@ describe("Weavero — the structure-data build gives way to the user (citations 
             await setPrefs(true, false);
             shutGate();
             const run = wv._wvSbRun("spec idle");
-            await wvT.sleep(300);
+            assert.isTrue(await waitsForAway(calls, 0), "the run waits for the user to be away");
+            await wvT.sleep(200);   // fixed-wait: ten looks at the idle time, and no start.
             assert.deepEqual(calls, [], "no start while the user is active");
-            const st = wv._wvSbSt();
-            assert.equal(st.state, "waiting");
-            assert.equal(st.wait, "active");
             const s = wv._wvSbStatusL10n();
             assert.equal(s.id, "weavero-sdt-build-status-run");
             assert.equal(s.args.wait, "active");
             assert.include(strip(L.wvStr(s.id, Object.assign({}, s.args, { left: "1 minute" }), null)), "Waiting while you use the computer", "Settings' line");
             idleMs = 59000;
-            await wvT.sleep(200);
+            await wvT.sleep(200);   // fixed-wait: ten looks at the idle time, and no start.
             assert.deepEqual(calls, [], "not under the minute");
             idleMs = 61000;
             assert.ok(await wvT.waitFor(() => calls.length === 1, 5000, 5), "a minute away: the first PDF starts");
@@ -298,9 +305,9 @@ describe("Weavero — the structure-data build gives way to the user (citations 
             // The user comes back while that PDF is in hand: it finishes, the next does not start.
             idleMs = 500;
             openGate();
-            await wvT.sleep(300);
+            assert.isTrue(await waitsForAway(calls, 1), "the run waits again");
+            await wvT.sleep(200);   // fixed-wait: ten looks at the idle time, and no start.
             assert.deepEqual(calls, [BOOK.id], "the next one waits");
-            assert.equal(wv._wvSbSt().wait, "active");
             idleMs = 1e9;
             await run;
             assert.deepEqual(calls, [BOOK.id, ART.id]);
@@ -339,9 +346,9 @@ describe("Weavero — the structure-data build gives way to the user (citations 
             idleMs = 1000;
             await setPrefs(true, false);
             const run = wv._wvSbRun("spec fallback");
-            await wvT.sleep(300);
+            assert.isTrue(await waitsForAway(ensured, 0), "the run waits for the user to be away on this path too");
+            await wvT.sleep(200);   // fixed-wait: ten looks at the idle time, and no start.
             assert.deepEqual(ensured, [], "the idle gate holds on this path too");
-            assert.equal(wv._wvSbSt().wait, "active");
             idleMs = 1e9;
             await run;
             assert.deepEqual(ensured, [BOOK.id, ART.id]);
@@ -377,7 +384,7 @@ describe("Weavero — the structure-data build gives way to the user (citations 
         assert.deepEqual(Object.keys(w._waitingPromises), [], "no request left waiting");
         assert.ok(await wvT.waitFor(() => w._processingQueue === false, 5000, 10), "the dropped instance's own queue ended (nothing hangs)");
         assert.deepEqual(w._queue, []);
-        await wvT.sleep(200);
+        await wvT.sleep(200);   // fixed-wait: ten looks at the idle time, and no start.
         assert.isFalse(await IOUtils.exists(cacheOf(BOOK)), "nothing written for it");
     });
 
@@ -441,7 +448,7 @@ describe("Weavero — the structure-data build gives way to the user (citations 
             await setPrefs(true, false);
             const n0 = m.n, t0 = m.terminated;
             const run = wv._wvSbRun("spec long wait");
-            assert.ok(await wvT.waitFor(() => m.terminated === t0 + 1, 5000, 5), "terminated during the wait");
+            assert.ok(await wvT.waitFor(() => m.terminated === t0 + 1, 30000, 5), "terminated during the wait");
             assert.isTrue(!!wv._wvSbRunning, "the run still waits");
             assert.equal(wv._wvSbSt().wait, "active");
             assert.isNotOk(wv._wvSbW);
@@ -455,19 +462,19 @@ describe("Weavero — the structure-data build gives way to the user (citations 
             // Memory low after the first PDF: the worker ends at the wait's first turn, not `keep` later.
             await clearCaches();
             wv._wvSbMemo = { v: 1, failed: {} };
-            wv._wvSbTuneO = { gap: 5, poll: 20, readerQuiet: 0, pressure: 600, keep: 60000 };
+            wv._wvSbTuneO = { gap: 5, poll: 20, readerQuiet: 0, pressure: 120000, keep: 60000 };
             inQuery = [];
             onBig = () => { wv._wvSbPressureAt = Date.now(); }; // as the memory-pressure observer records it
             await setPrefs(true, false);
             const n1 = m.n, t1 = m.terminated;
             const runM = wv._wvSbRun("spec memory");
-            assert.ok(await wvT.waitFor(() => m.terminated === t1 + 1 && wv._wvSbSt().wait === "memory", 3000, 5), "terminated as the run waits for memory");
+            assert.ok(await wvT.waitFor(() => m.terminated === t1 + 1 && wv._wvSbSt().wait === "memory", 30000, 5), "terminated as the run waits for memory");
             assert.isTrue(!!wv._wvSbRunning, "the run still waits");
             onBig = null;
+            wv._wvSbPressureAt = 0; // memory is back: not a short window the document layer after the first PDF may outlast
             await runM;
             assert.equal(wv._wvSbSt().state, "done");
             assert.equal(m.n, n1 + 2, "a new worker once memory is back");
-            wv._wvSbPressureAt = 0;
         }
         finally {
             openGate();
@@ -483,17 +490,99 @@ describe("Weavero — the structure-data build gives way to the user (citations 
         }
     });
 
+    // Review 2026-12-23: the worker was taken, the item still being read, no job registered: Pause then
+    // ended the worker, its empty answer read as "could not build", and the PDF was left out for good.
+    it("Pause while the PDF's item is still being read: left for later, never counted as failed", async function () {
+        if (!hasSDT()) this.skip(); // version: the fixture needs Zotero.SDT
+        const { StandIn } = standIn();
+        stub("_wvSbWorkerClass", () => StandIn);
+        fixtureOnly();
+        bigMs = 30; inQuery = [];
+        const items = /** @type {any} */ (Zotero.Items);
+        const own = Object.prototype.hasOwnProperty.call(items, "getAsync"), orig = items.getAsync;
+        let paused = 0;
+        try {
+            await clearCaches();
+            wv._wvSbMemo = { v: 1, failed: {} };
+            await setPrefs(true, false);
+            items.getAsync = async function (id, ...a) {
+                const r = await orig.call(this, id, ...a);
+                if (id === BOOK.id && !paused && wv._wvSbW && !wv._wvSbJob) {
+                    paused++;
+                    Zotero.Prefs.set(PAUSE, true);
+                    await wvT.waitFor(() => !wv._wvSbW, 5000, 5);
+                }
+                return r;
+            };
+            await wv._wvSbRun("spec pause at the item's read");
+            assert.equal(paused, 1, "paused between the worker and the job");
+            assert.equal(wv._wvSbSt().state, "stopped");
+            assert.isUndefined(wv._wvSbMemo.failed[memoKey(BOOK)], "not counted as failed");
+            assert.isFalse(await IOUtils.exists(cacheOf(BOOK)), "nothing written for it");
+        }
+        finally {
+            if (own) items.getAsync = orig; else delete items.getAsync;
+            await setPrefs(false, false);
+            await runEnded();
+            endOwn();
+            unstub("_wvSbWorkerClass"); unstub("_wvSbList");
+        }
+    });
+
+    // Review 2026-12-23: Zotero removes a deleted attachment's storage folder; the pack written after it
+    // made the folder again, with the PDF's text, and Remove Built Data never found it.
+    it("a PDF deleted for good while it is built leaves nothing on the disk, also when the deletion is still going on as the build ends", async function () {
+        if (!hasSDT()) this.skip(); // version: the fixture needs Zotero.SDT
+        const { StandIn } = standIn();
+        stub("_wvSbWorkerClass", () => StandIn);
+        const big = () => textPDF(2, 40) + "%" + "x".repeat(120000) + "\n";
+        try {
+            for (const how of ["deleted before the end", "the deletion still going on"]) {
+                const att = await importPDF("wv-sbp-gone", big());
+                await workerIdle();
+                const pack = cacheOf(att), dir = PathUtils.parent(pack);
+                await IOUtils.remove(pack, { ignoreAbsent: true });
+                inQuery = [];
+                shutGate();
+                const bg = wv._wvSbEnsure(att.id);
+                assert.ok(await wvT.waitFor(() => inQuery.some(r => r.big), 15000, 5), how + ": in hand");
+                assert.isTrue(await IOUtils.exists(dir), how + ": its folder is there");
+                if (how === "deleted before the end") {
+                    await att.eraseTx();
+                    openGate();
+                }
+                else {
+                    await Zotero.DB.executeTransaction(async () => {
+                        await att.erase();
+                        openGate();
+                        await wvT.sleep(400); // fixed-wait: the build ends while this transaction is open
+                    });
+                }
+                made.splice(made.indexOf(att), 1);
+                const out = await bg;
+                assert.isFalse(await IOUtils.exists(pack), how + ": no text of it left");
+                assert.isFalse(await IOUtils.exists(dir), how + ": no folder of it left");
+                assert.equal(out, "gone", how + ": neither built nor failed");
+            }
+        }
+        finally {
+            openGate();
+            endOwn();
+            unstub("_wvSbWorkerClass");
+        }
+    });
+
     // ---- what the user is told ------------------------------------------------------------------
 
-    it("the warning and Settings' description say the build runs only while you are away and that what you open never waits for it; the time figures stay", function () {
+    it("the warning says the build runs only while you are away, Settings' one line says \"while you are away\"; the time figures stay", function () {
         const est = { pdfs: 18680, bytes: 60110943384, pages: 574839, secMid: 28212, secLo: 22570, secHi: 42318, diskMid: 2839765076, diskLo: 2413800315, diskHi: 3549706345 };
         const body = strip(wv._wvSbWarningText(est).body);
         assert.include(body, "about 6.5–12 hours of background work", "the work-time figures");
         assert.include(body, "only while you are not using the computer");
-        assert.include(body, "spread over those times");
-        assert.include(body, "What you open in Zotero never waits for it.");
+        // Settings and the warning hold one line per point (MJT 2026-12-20 16:45, "Any explanation should not be
+        // longer than one line. Anything else should move to the online documentation"); the rest ("what you
+        // open never waits for it") is in the guide's References page, behind the warning's Learn more.
         const desc = strip(L.wvStr("weavero-pref-relations-references-sdt-build-desc", null, null));
-        assert.include(desc, "only while you are not using the computer");
-        assert.include(desc, "what you open never waits for it");
+        assert.include(desc, "while you are away");
     });
 });

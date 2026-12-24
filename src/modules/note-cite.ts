@@ -15,16 +15,29 @@
 // batch in one transaction (one Ctrl+Z); this half resolves each link to an
 // item (backlinks.ts wvBlParseLink, the index's resolvers) and builds the
 // HTML. A note cites items of its own library only, as Zotero's Add Citation
-// dialog offers (editorInstance.js openCitationPopup: [libraryID]).
+// dialog offers (editorInstance.js openCitationPopup: [libraryID]); a
+// researcher's note (people-notes.ts, `wvOwn`) is in none and cites from each.
 
 import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { wvStr } from "../lib/l10n";
 import { wvLivePlugin } from "../lib/live";
-import { wvBlParseLink } from "./backlinks";
+import { wvPrErrText } from "../lib/prefs-reset";
+import { wvBlParseLink, wvBlLoaded } from "./backlinks";
 
 declare const Zotero: any;
 
-interface NcPlan { ok: boolean; why?: string; html?: string }
+/** `load`: the library whose items must be loaded before the HTML is known. `early`: refused before that load. */
+interface NcPlan { ok: boolean; why?: string; html?: string; load?: number; early?: boolean }
+
+/** The library a note cites from; null, every one. */
+function ncLibOf(ne: { item?: { wvOwn?: boolean; libraryID?: number } | null }): number | null | undefined {
+    return ne.item && (ne.item.wvOwn ? null : ne.item.libraryID);
+}
+
+/** A link of the note as the page gives it. */
+interface NcAt { href: string; insertAt: number }
+/** A link of a run, found again after its library's load: the `nth` of the `of` with that address. `waits`: it waited for that. */
+interface NcLink { href: string; nth: number; of: number; waits?: boolean }
 
 /** The quote kinds Zotero writes into a note (serializeAnnotations: text
  *  annotations; image, ink and note annotations get the citation alone). */
@@ -47,9 +60,9 @@ class _NoteCiteMixin {
         catch (e) { return { links: [] }; }
     }
 
-    /** What goes after `link` in a note of library `noteLib`: the HTML, or
-     *  why nothing does. */
-    _wvNcPlan(link: any, noteLib: number, underline: boolean): NcPlan {
+    /** What goes after `link` in a note of library `noteLib` (null: of none):
+     *  the HTML, or why nothing does. */
+    _wvNcPlan(link: any, noteLib: number | null | undefined, underline: boolean): NcPlan {
         const parsed = wvBlParseLink(String(link && link.href || ""));
         if (!parsed || !parsed.keys.length) return { ok: false, why: wvStr("weavero-note-cite-why-noitem") };
         if (/^zotero:\/\/note\//i.test(String(link.href))) return { ok: false, why: wvStr("weavero-note-cite-why-note") };
@@ -60,7 +73,13 @@ class _NoteCiteMixin {
         }
         catch (e) { lib = null; }
         if (lib == null) return { ok: false, why: wvStr("weavero-note-cite-why-nolibrary") };
-        if (lib !== noteLib) return { ok: false, why: wvStr("weavero-note-cite-why-otherlibrary") };
+        if (noteLib !== null && lib !== noteLib) return { ok: false, why: wvStr("weavero-note-cite-why-otherlibrary") };
+        if (!wvBlLoaded(lib)) {
+            // Which keys Zotero knows is known before the load.
+            const from = lib;
+            if (parsed.keys.some((k) => /^[A-Z0-9]{8}$/.test(k) && !this._wvBlSpot(from, k))) return { ok: false, early: true, why: wvStr("weavero-note-cite-why-missing") };
+            return { ok: true, load: lib };
+        }
         // The page a link names: an open link's `?page=` (parsed), and a select
         // link's too -- Zotero ignores it there, but whoever wrote it meant
         // that page (MJT's test note, 2026-11-09: zotero://select/...?page=2).
@@ -185,7 +204,7 @@ class _NoteCiteMixin {
         try {
             if (!this._wvNoteCiteOn()) return;
             const doc = menu.ownerDocument;
-            const noteLib = ne.item && ne.item.libraryID;
+            const noteLib = ncLibOf(ne);
             const run = (scope: any) => {
                 const p = wvLivePlugin();
                 if (p) p._wvNcRun(ne, scope);
@@ -233,17 +252,64 @@ class _NoteCiteMixin {
         catch (er) { Zotero.debug("[Weavero] note citation menu err: " + er); }
     }
 
+    /** Say, in the note's window, that citations were not added and why (one
+     *  reason per link; each said once). */
+    _wvNcSay(ne: { ownerDocument?: Document | null }, whys: string[]) {
+        const w = ne.ownerDocument && ne.ownerDocument.defaultView;
+        this._wvToast(wvStr("weavero-note-cite-not-added", { n: whys.length }), [...new Set(whys)],
+            { id: "wv-note-cite-toast", win: w && !w.closed ? w : null });
+    }
+
     /** Add the citations for `scope` (the links found again now, so the
-     *  positions are the note's current ones). The number added. */
-    _wvNcRun(ne: any, scope: any): number {
+     *  positions are the note's current ones). The number added. An item of
+     *  a library not loaded yet: added once it is, `only` the same links -- the
+     *  `nth` of the `of` with that address, wherever typing moved them to. The
+     *  menu could not know what is wrong with one of those, so it is said then. */
+    _wvNcRun(ne: any, scope: any, only?: NcLink[]): number {
         try {
             const iframe = this._wvNnIframe(ne);
             const res = this._wvNcLinks(iframe, scope);
-            const noteLib = ne.item && ne.item.libraryID;
+            const place = (all: NcAt[], l: NcAt): NcLink => {
+                const same = all.filter((x) => x.href === l.href);
+                return { href: l.href, nth: same.findIndex((x) => x.insertAt === l.insertAt), of: same.length };
+            };
+            const asked = new Map<NcAt, NcLink>();
+            if (only) {
+                const all: NcAt[] = res.links || [];
+                for (const l of all) {
+                    const at = place(all, l), o = only.find((x) => x.href === at.href && x.nth === at.nth && x.of === at.of);
+                    if (o) asked.set(l, o);
+                }
+                res.links = all.filter((l) => asked.has(l));
+            }
+            const noteLib = ncLibOf(ne);
             const plan: any[] = [];
-            for (const l of (res.links || [])) {
-                const p = this._wvNcPlan(l, noteLib, !!res.underline);
-                if (p.ok) plan.push({ insertAt: l.insertAt, html: p.html });
+            const load = new Set<number>(), waits = new Set<NcAt>();
+            const cited = wvStr("weavero-note-cite-why-cited"), alone = !!only && only.filter((o) => o.waits).length === 1;
+            let whys: string[] = [], known = 0;
+            for (const l of (res.links || []) as NcAt[]) {
+                const p: NcPlan = this._wvNcPlan(l, noteLib, !!res.underline);
+                if (p.load != null && !only) { load.add(p.load); waits.add(l); continue; }
+                // Refused before the load: its reason comes with the others', after it.
+                if (p.early && !only) { waits.add(l); continue; }
+                if (p.ok && p.load == null) { plan.push({ insertAt: l.insertAt, html: p.html }); continue; }
+                const o = asked.get(l);
+                if (!o || !o.waits) continue;
+                const why = p.load != null ? wvStr("weavero-note-cite-why-notloaded") : p.why || "";
+                if (why === cited) known++; else if (why) whys.push(why);
+            }
+            // Among several, one cited already is no failure; when nothing else came of it, it is the reason.
+            if (known && !whys.length && (alone || !plan.length)) whys = Array.from({ length: known }, () => cited);
+            if (whys.length) this._wvNcSay(ne, whys);
+            if (load.size) {
+                const all: NcAt[] = this._wvNcLinks(iframe, { mode: "all" }).links || [];
+                const links = (res.links as NcAt[]).map((l) => ({ ...place(all, l), waits: waits.has(l) }));
+                // Each one waited for: one that does not load keeps the others' citations.
+                void Promise.all([...load].map(async (id) => {
+                    try { await (Zotero.Libraries.get(id) as { waitForDataLoad(t: string): Promise<void> }).waitForDataLoad("item"); }
+                    catch (e) { Zotero.debug("[Weavero] note citations: a library did not load: " + wvPrErrText(e)); }
+                })).then(() => { const p = wvLivePlugin(); if (p) p._wvNcRun(ne, { mode: "all" }, links); });
+                return 0;
             }
             if (!plan.length) return 0;
             const wj = this._wvNnPage(iframe);

@@ -33,27 +33,35 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { wvTopBox } from "../lib/top-box";
+import type { WvJrCalls } from "./jump-room";
 import { URL_GLOBE_SVG, URL_EXTERNAL_SVG, WV_AMBER_THEMED, WV_FUNNEL_STEM_COLOR, wvRibbonSvg } from "./constants";
-import { WV_LOCK_ICON_DARK, WV_LOCK_ICON_LIGHT } from "./tab-split-dock";
 import { BM_HOVERCARD_CSS, WV_PIN_ICON_URI } from "./reader-panels";
-import { wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvWithin, wvHtmlEl, winOf } from "../lib/dom";
+import { wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvHtmlEl, winOf, wvTouch } from "../lib/dom";
 import { wvOnRealHover } from "../lib/hover";
-import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
+import { wvDismissOff, wvOutsideClick } from "../lib/dismiss";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead, wvStoreRetry } from "../lib/store";
+import { wvBmGkDecode, wvBmGkEncode, wvBmGkStamp, wvBmGkChanges, type WvBmGkResolver } from "../lib/bm-groupkey";
+import { wvNdLibKey, wvNdLibraryIDOf } from "./nondup";
 import { wvPrErrText } from "../lib/prefs-reset";
 import { wvTimeout } from "../lib/timers";
 import { wvMenuItem, wvMenuImage, wvItemIconURL, wvAttIconFix } from "../lib/menu";
-import { wvMainWins, wvOpenLibraryView, wvViewEls } from "../lib/windows";
+import { wvMainWins, wvOpenLibraryView, wvViewEl, wvViewEls } from "../lib/windows";
 import { wvAccel } from "../lib/keys";
 import { wvSvgEl } from "../lib/svg";
 import { wvFunnelHtmlParts, wvFunnelBoxCss } from "../lib/funnel";
+import { wvPaneSidePlace } from "../lib/pane-side";
 import { wvDataColor, wvSetIconFill } from "../lib/style";
 import { wvLinkColor, wvLinkClassRules } from "../lib/links";
-import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvL10n, wvStr, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvUnsavedAfter, wvUnsavedNotice } from "../lib/unsaved";
 import { wvOutlineBuildFp } from "../lib/outline-build";
 import type { WvPinHooks } from "./left-pins";
+
+/** A bookmark that may hold a place on a page (_wvBmLand). */
+interface BmPlaced { type: string; id?: string; position?: { pageIndex?: number; rects: number[][] } | null }
 
 // Gecko globals — not in the project's TS lib set (cf. tabs.ts).
 declare const IOUtils: any;
@@ -84,8 +92,26 @@ const BM_POPUP_ID = "wv-bookmarks-popup";       // the <panel>
 const BM_INNER_ID = "wv-bookmarks-inner";
 const BM_CHIP_POPUP_ID = "wv-bookmarks-chip-popup";   // sibling XUL <panel>
 const BM_CHIP_INNER_ID = "wv-bookmarks-chip-inner";
+/** The chip popup at its widest, for the room check before it opens: its content's max-width 300, the
+ *  10-px padding each side, 8 px of panel padding and a 1-px border each side (338), rounded up. */
+const BM_CHIP_PANEL_W = 340;
 export const BM_STYLE_ID = "wv-bookmarks-style";
 const BM_ROW_MENU_ID = "wv-bm-row-menu";
+
+/** Labels in one column: in a menu where an entry has an icon, the entries without one keep the icon's
+ *  room, with nothing drawn in it. A bookmark's menu put Go to / Show Only / Show All Sections, Pin to
+ *  Toolbar and Remove from Toolbar ~23 px left of the entries with an icon (G-20261220-18). Gecko's own
+ *  gutter (toolkit menupopup.js, `needsgutter`; "always": not recomputed at popupshowing): menu.css then lays
+ *  out every entry's icon box, on Zotero 11 hidden ("avoids showing the broken image border"), on 10 a XUL
+ *  image without a source. Not the iconic class: on Zotero 11 it draws that border, an empty square. Not on
+ *  macOS, whose menus are native. Guard: test/bookmark-menu-guifix.spec.js. */
+function bmAlignMenuLabels(menu: Element) {
+    try {
+        if (Zotero.isMac) return;
+        if (menu.querySelector(":scope > :is(.menuitem-iconic, .menu-iconic)")) menu.setAttribute("needsgutter", "always");
+    }
+    catch (e) {}
+}
 // Annotation-type SVG glyphs — same paths the reader-sidebar chip popup
 // uses (kept in sync with RP_ANN_TYPE_SVG in reader-panels.ts).
 const BM_ANN_TYPE_SVG: { [k: string]: string } = {
@@ -391,13 +417,6 @@ const BM_POPUP_CSS = [
     ".wv-bm-row:hover{background:var(--fill-quinary,rgba(128,128,128,.16));}",
     // The dropdown's own entries of the layout "Button and Section" (_bmRenderPopupTop).
     ".wv-bm-row.wv-bm-popup-top .wv-bm-popup-ico{flex:none;width:16px;height:16px;}",
-    // The section's locks (citetab.14): the one padlock (design skill §2.6), its gold per theme.
-    ".wv-bm-row.wv-bm-popup-top .wv-bm-popup-ico.wv-bm-popup-padlock{background:url(\"" + WV_LOCK_ICON_LIGHT + "\") center/16px 16px no-repeat;}",
-    "@media (prefers-color-scheme: dark){.wv-bm-row.wv-bm-popup-top .wv-bm-popup-ico.wv-bm-popup-padlock{background-image:url(\"" + WV_LOCK_ICON_DARK + "\");}}",
-    // The Bookmarks Toolbar check entry (citetab.14): Firefox's menu check, the mark row 1's native check entry
-    // draws, in the text's colour (both themes) and only while checked.
-    ".wv-bm-row.wv-bm-popup-top .wv-bm-popup-ico.wv-bm-popup-check{-moz-context-properties:fill;fill:currentColor;}",
-    ".wv-bm-row.wv-bm-popup-top[aria-checked=\"true\"] .wv-bm-popup-ico.wv-bm-popup-check{background:url(\"chrome://global/skin/icons/menu-check.svg\") center/16px 16px no-repeat;}",
     ".wv-bm-row.wv-bm-popup-top .wv-bm-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
     ".wv-bm-row.wv-bm-disabled{opacity:.5;cursor:default;}",
     ".wv-bm-row.wv-bm-disabled:hover{background:none;}",
@@ -489,6 +508,9 @@ export interface WvBmSurface {
     /** The side popup just opened (a pane dismisses it on an outside click). */
     onChipOpen?(panel: any, anchorBtn: any): void;
 }
+
+/** _wvUnsavedNotice's sentence, by store: bookmarks, outlines, the annotations' sort, order, filter and dates. */
+const UNSAVED_TEXT = { bm: "weavero-bm-unsaved", ol: "weavero-outline-unsaved", ann: "weavero-ann-order-unsaved" };
 
 class _BookmarksMixin {
     [k: string]: any;
@@ -636,7 +658,10 @@ class _BookmarksMixin {
         // an unlisted field would be silently dropped on the next persist.
         const readerBmSort = (doc.readerBmSort && typeof doc.readerBmSort === "object")
             ? doc.readerBmSort : {};
-        return { version: doc.version || 2, bookmarks: fix(Array.isArray(doc.bookmarks) ? doc.bookmarks : []), readerBookmarks, readerBmSort };
+        const out = { version: doc.version || 2, bookmarks: fix(Array.isArray(doc.bookmarks) ? doc.bookmarks : []), readerBookmarks, readerBmSort };
+        // The group-ID move's marker (lib/bm-groupkey.ts): kept, as every listed field.
+        if (typeof doc.groupKeys === "number") Object.assign(out, { groupKeys: doc.groupKeys });
+        return out;
     }
 
     /** Copy a store aside before anything is written over it: a file that reads
@@ -662,12 +687,70 @@ class _BookmarksMixin {
     /** A user's edit that a read-only store does not write: said once per store
      *  and session, until clicked. Only a debug line said it before, and the
      *  edit was gone at the next start (r3-bookmarks 5). */
-    _wvUnsavedNotice(store: "bm" | "ol") {
-        const told: Set<string> = this._wvUnsavedTold || (this._wvUnsavedTold = new Set());
-        if (told.has(store)) return;
-        const box: unknown = this._wvToast("", [wvStr(store === "bm" ? "weavero-bm-unsaved" : "weavero-outline-unsaved")],
-            { id: "wv-" + store + "-unsaved-toast" });
-        if (box) told.add(store);
+    _wvUnsavedNotice(store: "bm" | "ol" | "ann") {
+        wvUnsavedNotice(this, store, UNSAVED_TEXT[store]);
+    }
+
+    /** This computer's libraries for the group-ID keying (lib/bm-groupkey.ts, DEC-1):
+     *  the ONE "u" / "g<groupID>" rule of nondup.ts (wvNdLibKey / wvNdLibraryIDOf). */
+    _bmGroupResolver(): WvBmGkResolver {
+        return {
+            groupOf: (libraryID: number) => {
+                const k = wvNdLibKey(libraryID);
+                return /^g\d+$/.test(k) ? Number(k.slice(1)) : null;
+            },
+            libraryOf: (groupID: number) => wvNdLibraryIDOf("g" + groupID) || null,
+        };
+    }
+
+    /** The bookmarks file read at load, keyed for this computer (lib/bm-groupkey.ts):
+     *  a group's records follow its group ID to this computer's library number; a
+     *  group absent here keeps its records, pointing nowhere. When the next write
+     *  will change more than the local numbers (the one-time move of records made
+     *  before, two entries of one document merged), the file as read is
+     *  copied aside first: `bookmarks.json.groupid-<time>.bak`, never removed by
+     *  Weavero; `arrived` (a group that comes while Zotero runs): one copy a session is enough, or a first sync of many
+     *  groups leaves one for each. Answers whether the move should be written now (the copy is made). */
+    async _bmGroupKeysLoad(path: string, arrived?: boolean): Promise<boolean> {
+        let st: ReturnType<typeof wvBmGkDecode>;
+        try { st = wvBmGkDecode(this._bmDoc, this._bmGroupResolver()); }
+        catch (e) { Zotero.debug("[Weavero] bookmarks group keys: decode failed (kept as read): " + wvPrErrText(e)); return false; }
+        this._bmAttBmSet = null;   // the documents' keys may have changed, whether or not the file is written now
+        if (st.stamped || st.relinked || st.absent || st.merged) {
+            Zotero.debug("[Weavero] bookmarks group keys: " + st.stamped + " keyed, " + st.relinked + " relinked, "
+                + st.absent + " of groups not on this computer (kept), " + st.merged + " merged");
+        }
+        if (!wvBmGkChanges(st)) return false;
+        // At a start, only the local numbers differ (a folder two computers share): no copy, or each change of computer left one.
+        if (!arrived && !st.stamped && !st.merged) return true;
+        const me = this as unknown as { _bmGkCopied?: Promise<unknown> | null };
+        const bak = path + ".groupid-" + Date.now() + ".bak";
+        try {
+            if (arrived && me._bmGkCopied != null) { await me._bmGkCopied; return true; }
+            await (me._bmGkCopied = wvStoreRetry("bookmarks group-ID backup", bak, () => IOUtils.copy(path, bak, { noOverwrite: true })));
+            return true;
+        }
+        catch (e) {
+            me._bmGkCopied = null;
+            // No copy: the move is not written now. It is additive (every number and key
+            // an older Weavero reads stays), so a later write by the user carries it.
+            Zotero.debug("[Weavero] bookmarks group keys: backup failed, move not written now: " + wvPrErrText(e));
+            return false;
+        }
+    }
+
+    /** A group added while Zotero runs (a first sync, a group joined): the bookmarks that waited for it find it at once,
+     *  not at the next start, and the file follows, copied aside first as at a load. Nothing of the user's: no undo step.
+     *  Guard: test/bm-groupid.spec.js. */
+    async _bmGroupArrived() {
+        if (!this._bmInitPromise) return;   // read later: the load will know the group
+        await this._bmInitPromise;
+        if (!this._bmDoc) return;
+        const moved = this._bmGroupKeysLoad(this._bmFilePath(), true);   // the memory is changed before its first wait
+        this._wvBmUndoSilent = (this._wvBmUndoSilent || 0) + 1;
+        try { this._wvBmUndoCapture(true); }
+        finally { this._wvBmUndoSilent--; }
+        if (await moved) await this._bmPersistSilent();
     }
 
     // ---- Reader (in-document) bookmarks -----------------------------------
@@ -809,7 +892,8 @@ class _BookmarksMixin {
             if (!this._wvOlUndoSilent) this._wvUnsavedNotice("ol");
             return Promise.resolve();
         }
-        this._wvOutlineWriteChain = wvStoreWrite(this._wvOutlineFilePath(), this._wvOutlineRoot);
+        this._wvOutlineWriteChain = wvUnsavedAfter(this, "ol", "weavero-outline-title", !!this._wvOlUndoSilent,
+            wvStoreWrite(this._wvOutlineFilePath(), this._wvOutlineRoot, { report: true }));
         return this._wvOutlineWriteChain;
     }
 
@@ -1089,9 +1173,19 @@ class _BookmarksMixin {
         let stamp = "";
         try {
             const it: any = Zotero.Items.getByLibraryAndKey(libraryID, itemKey);
-            const r: any = it && ((Zotero.Reader as any)._readers || []).find((x: any) => x && x.itemID === it.id && x._wvOutlineCache);
-            const c = r && r._wvOutlineCache;
-            if (c && typeof c.sdtStamp === "string") stamp = c.sdtStamp.replace(/\|code:[^|]*$/, "");
+            const readers: Array<{ itemID?: number; _iframeWindow?: Window; _wvOutlineCache?: { sdtStamp?: string } } | null>
+                = (it && (Zotero.Reader as unknown as { _readers?: [] })._readers) || [];
+            for (const r of readers) {
+                try {
+                    if (!r || r.itemID !== it.id || !r._wvOutlineCache) continue;
+                    // A dead reader left in the list may keep an older outline: reading its page
+                    // throws (reader.ts _wvReaderPaneSync), and the next one is asked.
+                    if (r._iframeWindow && !r._iframeWindow.document) continue;
+                    const s = r._wvOutlineCache.sdtStamp;
+                    if (typeof s === "string") stamp = s.replace(/\|code:[^|]*$/, "");
+                    break;
+                } catch (_) {}
+            }
         } catch (_) {}
         const base = {
             source: importedFrom,
@@ -1320,7 +1414,7 @@ class _BookmarksMixin {
      *  bookmarked multiple times (filed into several folders, kept as
      *  separate copies, etc.). `opts.allowDuplicate` is accepted for
      *  backward compatibility but has no effect — adds always proceed. */
-    async _bmReaderAdd(libraryID: number, itemKey: string, rec: any, opts?: any) {
+    async _bmReaderAdd(libraryID: number, itemKey: string, rec: any, _opts?: any) {
         await this._bmInit();
         const doc = this._bmReaderDoc(libraryID, itemKey);
         rec = rec || {};
@@ -1606,13 +1700,16 @@ class _BookmarksMixin {
                         const readers: any[] = (Zotero as any).Reader && (Zotero as any).Reader._readers || [];
                         for (const r of readers) {
                             if (!r || r.itemID !== att.id) continue;
-                            const pv = r._internalReader
-                                && (r._internalReader._primaryView || r._internalReader._lastView);
-                            const labels = pv && pv._pageLabels;
-                            if (Array.isArray(labels) && labels[pageIndex]) {
-                                return String(labels[pageIndex]);
-                            }
-                            break;
+                            // A dead reader of the document left in the list throws, or has no
+                            // inner reader (reader.ts _wvReaderPaneSync): the next one is asked.
+                            try {
+                                const pv = r._internalReader
+                                    && (r._internalReader._primaryView || r._internalReader._lastView);
+                                const labels = pv && pv._pageLabels;
+                                if (Array.isArray(labels) && labels[pageIndex]) {
+                                    return String(labels[pageIndex]);
+                                }
+                            } catch (__) {}
                         }
                     }
                 } catch (_) {}
@@ -2098,7 +2195,13 @@ class _BookmarksMixin {
             else at = pos && pos.prevId === null && pos.index === 0 ? 0 : Math.min((pos && pos.index) || 0, arr.length);
             arr.splice(at, 0, node);
         };
-        const clone = (r: any) => JSON.parse(JSON.stringify(r));
+        // A step holds the library number of its time: a group that arrived or came back since has
+        // another one, found by the ID the record carries (lib/bm-groupkey.ts), as at a load.
+        const clone = (r: any) => {
+            const n = JSON.parse(JSON.stringify(r));
+            wvBmGkDecode({ bookmarks: [n] }, this._bmGroupResolver());
+            return n;
+        };
         // 1. Nodes present on the other side only: remove.
         for (const c of changes) {
             if (c[other] && !c[side]) { const l = locate(String(c.id)); if (l) l.parentArr.splice(l.index, 1); }
@@ -2147,7 +2250,7 @@ class _BookmarksMixin {
             // (lib/store.ts answers the three cases; a document that parses
             // but does not normalize is treated as corrupt the same way.)
             const r = await wvStoreRead(path);
-            let odd = false;
+            let writeGroupMove = false, odd = false;
             if (r.status === "missing") {
                 this._bmDoc = { version: 2, bookmarks: [] };
             }
@@ -2176,6 +2279,9 @@ class _BookmarksMixin {
                         + bak + ": " + e);
                     this._bmDoc = { version: 2, bookmarks: [] };
                 }
+                // Group libraries by group ID (DEC-1): before the other load passes,
+                // which look records up by their (now this computer's) numbers.
+                if (this._bmDoc && Array.isArray(this._bmDoc.bookmarks)) writeGroupMove = await this._bmGroupKeysLoad(path);
             }
             try { this._bmMigratePageTypes(); } catch (e) {
                 Zotero.debug("[Weavero] _bmMigratePageTypes err: " + e);
@@ -2186,8 +2292,10 @@ class _BookmarksMixin {
             try { this._bmStampItemKinds(); } catch (e) {
                 Zotero.debug("[Weavero] _bmStampItemKinds err: " + e);
             }
-            // The usable form of an odd file lands on disk now, or each start would copy it again.
-            if (odd && !this._bmReadOnly) {
+            // The one-time move lands on disk now (the file as read is copied aside first,
+            // _bmGroupKeysLoad), not at the next user write. Silent: never an undo step.
+            // So does the usable form of an odd file, or each start would copy it again.
+            if ((writeGroupMove || odd) && !this._bmReadOnly) {
                 try { this._bmPersistSilent(); } catch (_) {}
             }
             // The loaded (migrated) state is what the first user write is
@@ -2422,7 +2530,17 @@ class _BookmarksMixin {
         // appears beside (not over) the bookmark list. Fall back
         // to the bookmarks popup top if the funnel button isn't
         // reachable for some reason.
+        // In the left pane (surface "pane"), the funnel is the collections funnel's twin, at the end
+        // of its search line: its panel opens where that one's does, beside the pane, outside it, level
+        // with the funnel (lib/pane-side.ts; MJT 2026-12-16 22:04, "so that it does not overlap with
+        // the pane itself"). Guard: test/bookmarks-pane.spec.js "the chip popup opens beside the pane".
         try {
+            if (sf.kind === "pane" && anchorBtn && anchorBtn.isConnected) {
+                try { wvDismissTooltip(doc); } catch (_e) {}
+                const pane = wvViewEl(doc, "zotero-collections-pane");
+                panel.openPopup(anchorBtn, wvPaneSidePlace(win, anchorBtn, pane, panel, BM_CHIP_PANEL_W), 0, 0, false, false);
+                return;
+            }
             const bmR = bmPanel.getBoundingClientRect();
             const aR = anchorBtn ? anchorBtn.getBoundingClientRect() : null;
             const x = win.screenX + bmR.right;
@@ -2592,7 +2710,6 @@ class _BookmarksMixin {
             const r = wvHtmlEl(doc, "div", "wv-bm-chip-row wv-filter-or-group");
             return r;
         };
-        const toggle = (set: Set<string>, key: string) => { if (set.has(key)) set.delete(key); else set.add(key); };
         const rerender = () => {
             try {
                 sf.refresh();
@@ -2710,7 +2827,7 @@ class _BookmarksMixin {
                     dot.style.backgroundColor = tagColor;
                     chip.appendChild(dot);
                 }
-                const lbl = wvHtmlEl(doc, "span", undefined, t, chip);
+                wvHtmlEl(doc, "span", undefined, t, chip);
                 chip.addEventListener("click", (e: any) => { (this as any)._wvBmChipToggle(st, "tags", t, !!e.altKey); rerender(); });
                 row.appendChild(chip);
             }
@@ -2845,6 +2962,7 @@ class _BookmarksMixin {
     /** Atomic, serialized write of the current document to disk. */
     _bmPersist() {
         if (!this._bmDoc) return Promise.resolve();
+        this._bmAttBmSet = null;   // bookmark set changed → drop the "has bookmarks" cache (in a read-only session too)
         // The file could not be read at load: never overwrite it with the
         // empty stand-in (see _bmInit).
         if (this._bmReadOnly) {
@@ -2852,12 +2970,20 @@ class _BookmarksMixin {
             if (!this._wvBmUndoSilent) this._wvUnsavedNotice("bm");
             return Promise.resolve();
         }
-        this._bmAttBmSet = null;   // bookmark set changed → drop the "has bookmarks" cache
+        // The new group records' IDs first (lib/bm-groupkey.ts wvBmGkStamp): the undo step below holds them.
+        try { wvBmGkStamp(this._bmDoc, this._bmGroupResolver()); }
+        catch (e) { Zotero.debug("[Weavero] bookmarks group keys: stamp failed: " + wvPrErrText(e)); }
         // Undo: every user write lands here -- record the step before the
         // file is written (silent writes update the baseline only).
         try { this._wvBmUndoCapture(); } catch (_) {}
         // lib/store.ts: snapshot now, atomic write on the per-path chain.
-        this._bmWriteChain = wvStoreWrite(this._bmFilePath(), this._bmDoc);
+        // Group records keyed by group ID on disk (lib/bm-groupkey.ts, DEC-1); the memory keeps
+        // this computer's numbers. A copy: the snapshot is taken now, as before.
+        let disk: unknown = this._bmDoc;
+        try { disk = wvBmGkEncode(this._bmDoc, this._bmGroupResolver()); }
+        catch (e) { Zotero.debug("[Weavero] bookmarks group keys: encode failed, written as held: " + wvPrErrText(e)); }
+        this._bmWriteChain = wvUnsavedAfter(this, "bm", "weavero-bm-title", !!this._wvBmUndoSilent,
+            wvStoreWrite(this._bmFilePath(), disk, { report: true }));
         // If auto-hide-when-empty is on, the library bookmarks count
         // transitioning from 0→1 (or 1→0) must toggle the toolbar
         // button's visibility in every Zotero main window. Cheap call —
@@ -2957,7 +3083,6 @@ class _BookmarksMixin {
             await this._bmInit();
             if (!collection) {
                 const win = Zotero.getMainWindow();
-                const zp = win && win.ZoteroPane;
                 collection = this._wvSelectedCollection(win);
             }
             if (!collection || !collection.key) return;
@@ -3002,7 +3127,11 @@ class _BookmarksMixin {
 
     // ---- Folders ----------------------------------------------------------
 
-    async _bmAddFolder(name: string, parentId?: string) {
+    /** A new folder: at the end of the top level, at the end of folder `parentId`, or -- `afterId`, a
+     *  bookmark's "New Folder…" -- in that bookmark's own folder right after it, as Firefox makes it where
+     *  the right-clicked bookmark is (a pin's menu made it at the top level, off the Bookmarks Toolbar:
+     *  G-20261220-17; guard test/bookmark-menu-guifix.spec.js). */
+    async _bmAddFolder(name: string, parentId?: string, afterId?: string) {
         await this._bmInit();
         if (!this._bmDoc) return null;
         const folder = {
@@ -3013,12 +3142,14 @@ class _BookmarksMixin {
             created: new Date().toISOString(),
             children: [] as any[],
         };
+        const after = afterId ? this._bmLocate(afterId) : null;
         let arr = this._bmDoc.bookmarks;
         if (parentId) {
             const f = this._bmFindFolder(parentId);
             if (f) { f.children = f.children || []; arr = f.children; }
         }
-        arr.push(folder);
+        if (after && Array.isArray(after.parentArr)) after.parentArr.splice(after.index + 1, 0, folder);
+        else arr.push(folder);
         await this._bmPersist();
         return folder.id;
     }
@@ -3618,6 +3749,10 @@ class _BookmarksMixin {
                 }
                 case "library":
                     try { return !Zotero.Libraries.get(bm.libraryID); } catch (_) { return true; }
+                case "treerow":
+                    // A row of a library not on this computer (Unfiled, the Trash or a saved search
+                    // of an absent group). The Feeds and Group Libraries heads name no library.
+                    return !!bm.libraryID && !Zotero.Libraries.get(bm.libraryID);
                 case "item":
                     return !Zotero.Items.getIDFromLibraryAndKey(bm.libraryID, bm.itemKey);
                 case "session":
@@ -3648,7 +3783,7 @@ class _BookmarksMixin {
             const c = cls || "wv-bm-flash";
             row.classList.remove(c);
             // Force reflow so re-adding the class restarts the animation.
-            try { const _reflow = row.offsetWidth; } catch (_) {}
+            try { wvTouch(row.offsetWidth); } catch (_) {}
             row.classList.add(c);
             const win = row.ownerDocument && row.ownerDocument.defaultView;
             const t = (win && win.setTimeout) ? win.setTimeout.bind(win) : setTimeout;
@@ -3709,8 +3844,8 @@ class _BookmarksMixin {
      *  view landed at the BOTTOM edge, far from the bookmarks button above
      *  the pane (Friedsoap, 2026-09-24). Pref `weavero.bookmarkCollectionScroll`:
      *   "top" (default): the row first, just under any pinned parents, even
-     *     when it was already visible (a row near the end of the tree can
-     *     only rise as far as the scroll range allows);
+     *     when it was already visible (near the end of the tree too:
+     *     jump-room.ts adds the missing room while it is needed);
      *   "native": Zotero's scroll-just-enough, untouched.
      *  A "quarter from the top" choice existed during 0.20.6 development and
      *  was dropped after testing (MJT 2026-09-25: not useful in the tree);
@@ -3742,7 +3877,9 @@ class _BookmarksMixin {
                 const pinned = typeof (this as any)._wvCollPinnedPx === "function"
                     ? (this as any)._wvCollPinnedPx(cv, idx) : 0;
                 const target = rowTop - pinned;
-                jw.scrollTo(Math.max(0, Math.round(target)));
+                // With the room it needs under a list that ends too early (jump-room.ts, MJT 2026-12-22).
+                const to = Math.max(0, Math.round(target));
+                if (!(this as unknown as WvJrCalls)._wvJrPlace?.(cv, rowID, idx, to)) jw.scrollTo(to);
                 return true;
             } catch (e) {
                 Zotero.debug("[Weavero] _bmPlaceCollectionRow err: " + e);
@@ -3941,6 +4078,24 @@ class _BookmarksMixin {
         }
     }
 
+    /** Does `bm` hold a place on a page: a selected text or a pinned point, with its boxes? */
+    _wvBmHasPlace(bm: BmPlaced | null): boolean {
+        return !!bm && (bm.type === "position" || bm.type === "text")
+            && !!bm.position && Array.isArray(bm.position.rects) && !!bm.position.rects[0];
+    }
+
+    /** `bm`'s place in `reader`, a PDF maybe just opened: a quarter down the view, as a bookmark
+     *  clicked in the reader's own list, the last word over the reader's start (reader-panels.ts
+     *  _wvReaderLand); then its pin, or its text marked. */
+    async _wvBmLand(reader: object | null, bm: BmPlaced): Promise<void> {
+        if (!reader || !bm.position) return;
+        const { pageIndex = 0, rects } = bm.position;
+        await this._wvReaderLand(reader, { pageIndex, rect: wvTopBox(rects) }, (pv) => {
+            if (bm.type === "position") this._wvShowPinWhenReady(reader, bm.position, bm.id);
+            else this._wvOutlineHighlightInPlace(pv, pageIndex, rects, this._wvHlNext(pv), 0);
+        });
+    }
+
     async _bmOpenInReader(bm: any, openInWindow: boolean) {
         try {
             const t = await this._bmResolveOpenTarget(bm);
@@ -3965,6 +4120,10 @@ class _BookmarksMixin {
                         try { hosted.win.focus(); } catch (_) {}
                         try { this._wvWTSwitch(hosted.win, hosted.tab.id); } catch (_) {}
                         const navTab = hosted.tab;
+                        if (t.typeKey === "pdf" && this._wvBmHasPlace(bm)) {
+                            await this._wvBmLand(navTab.reader || await this._wvReaderOpened(null, t.attachment.id), bm);
+                            return;
+                        }
                         const doNav = () => {
                             try { if (navTab.reader && t.location && typeof navTab.reader.navigate === "function") navTab.reader.navigate(t.location); } catch (_) {}
                             if (bm && bm.type === "position" && bm.position && navTab.reader) {
@@ -3992,6 +4151,10 @@ class _BookmarksMixin {
             //      `_readers.find(itemID)` is the only way to pick up
             //      the instance once it lands. Then `_wvShowPinWhenReady`
             //      takes over (waits for pages to render).
+            if (t.typeKey === "pdf" && this._wvBmHasPlace(bm)) {
+                await this._wvBmLand(await this._wvReaderOpened(opened, t.attachment.id), bm);
+                return;
+            }
             if (bm && bm.type === "position" && bm.position) {
                 const itemID = t.attachment && t.attachment.id;
                 const win: any = Zotero.getMainWindow();
@@ -4421,7 +4584,7 @@ class _BookmarksMixin {
         const host = wvPopupHost(doc);
         host.appendChild(panel);
         this._bmRenderPopupList(win);
-        this._bmInstallDismiss(win, panel, anchorBtn);
+        this._bmInstallDismiss(win, panel, anchorBtn, () => fitHeight());
         try { wvDismissTooltip(doc); } catch (_e) {}
         panel.openPopup(anchorBtn, "after_start", 0, 0, false, false);
         // Firefox-bookmarks style: extend the popup vertically to fill
@@ -4439,14 +4602,9 @@ class _BookmarksMixin {
                 if (avail > 200) inner.style.maxHeight = avail + "px";
             } catch (_) {}
         };
-        // Run twice: once on next tick (panel laid out), once after
-        // resize (window-resize while open keeps it filling the space).
+        // Run on next tick (panel laid out), and at each window resize while
+        // open (_bmInstallDismiss), which keeps it filling the space.
         win.setTimeout(fitHeight, 0);
-        const onResize = () => fitHeight();
-        try { win.addEventListener("resize", onResize); } catch (_) {}
-        panel.addEventListener("popuphidden", () => {
-            try { win.removeEventListener("resize", onResize); } catch (_) {}
-        }, { once: true });
         // First open after a restart: a referenced library may not be
         // loaded yet → blank icons. Load them, then refresh if still open.
         this._bmPreloadTargets().then(() => {
@@ -4470,7 +4628,7 @@ class _BookmarksMixin {
         try { if (this._wvBmHoverTimer && win) { win.clearTimeout(this._wvBmHoverTimer); this._wvBmHoverTimer = null; } } catch (_) {}
         try { this._wvReaderHideBmHoverCard(doc); } catch (_) {}
         this._bmCloseAllFlyouts();
-        this._bmRemoveDismiss();
+        this._bmRemoveDismiss(doc);
         doc.getElementById(BM_ROW_MENU_ID)?.remove();
         try { for (const b of Array.from(doc.querySelectorAll(".wv-bm-tb-button[open]")) as Element[]) b.removeAttribute("open"); } catch (_) {}
         const panel = doc.getElementById(BM_POPUP_ID);
@@ -4480,7 +4638,9 @@ class _BookmarksMixin {
         }
     }
 
-    _bmInstallDismiss(win: any, panel: any, anchorBtn: any) {
+    /** The open dropdown's listeners on its window, one teardown for all. `onResize`: with one of its own on
+     *  popuphidden, it stayed on the window when the panel left the document without that event. */
+    _bmInstallDismiss(win: any, panel: any, anchorBtn: any, onResize: () => void) {
         const doc = win.document;
         const onKey = (e: any) => {
             if (e.key === "Escape") {
@@ -4500,18 +4660,25 @@ class _BookmarksMixin {
             allow: (e: any) => !!(e.target && e.target.closest && (e.target.closest(".wv-bm-flyout") || e.target.closest("#" + BM_ROW_MENU_ID))),
             onOutside: () => { try { this._bmHidePopup(win); } catch (err) {} },
         });
+        // Kept on the panel, one per window: a single record for the plugin lost the first
+        // window's listeners when a second window opened its dropdown (r3-bookmarks 7).
+        // In `_wvDismissOffs` as wvOutsideClick's own: destroy() runs it.
+        const offs: Set<() => void> = this._wvDismissOffs || (this._wvDismissOffs = new Set());
+        const offAll = () => {
+            offs.delete(offAll);
+            try { win.removeEventListener("keydown", onKey, true); } catch (e) {}
+            try { win.removeEventListener("resize", onResize); } catch (e) {}
+            off();
+        };
+        offs.add(offAll);
         win.addEventListener("keydown", onKey, true);
-        this._bmDismiss = { win, onKey, off };
+        win.addEventListener("resize", onResize);
+        panel._wvBmDismissOff = offAll;
     }
 
-    _bmRemoveDismiss() {
-        if (!this._bmDismiss) return;
-        try {
-            const { win, onKey, off } = this._bmDismiss;
-            win.removeEventListener("keydown", onKey, true);
-            if (off) off();
-        } catch (e) {}
-        this._bmDismiss = null;
+    /** Take off the listeners of the dropdown of `doc`'s window. */
+    _bmRemoveDismiss(doc: Document) {
+        wvDismissOff(doc.getElementById(BM_POPUP_ID), "_wvBmDismissOff");
     }
 
     /** (Re)build the panel: action buttons + the bookmark/folder tree. */
@@ -4526,10 +4693,6 @@ class _BookmarksMixin {
         while (inner.firstChild) inner.firstChild.remove();
         try {
             if (typeof this._wvBmLayoutRow1Btn === "function" && this._wvBmLayoutRow1Btn()) this._bmRenderPopupTop(doc, win, inner);
-            else if (typeof this._wvBmToolbarHidden === "function" && this._wvBmToolbarHidden()) {
-                this._bmRenderPopupToolbarCheck(doc, win, inner, false);
-                wvHtmlEl(doc, "div", "wv-bm-sep", undefined, inner).setAttribute("role", "separator");
-            }
         } catch (e) {}
         this._bmRenderTools(doc, win, this._bmPopupSurface(win), inner, caret);
 
@@ -4543,10 +4706,12 @@ class _BookmarksMixin {
     }
 
     /** The dropdown's own entries in the layout "Button and Section" (bm-layout-button.ts; the
-     *  plan's defaults): Bookmark "{name}" -- what the button's library view shows, disabled with
-     *  its tooltip when a bookmark points at it already -- and the section's Lock at Top / Lock at
-     *  Bottom / Unlock (this window's, bm-section.ts; citetab.14), then a separator. A pick closes
-     *  the dropdown. */
+     *  plan's defaults): the pins row 1 cannot show, and Bookmark "{name}" -- what the button's
+     *  library view shows, disabled with its tooltip when a bookmark points at it already -- then a
+     *  separator. A pick closes the dropdown. The dropdown carries the bookmarks only: the section's
+     *  locks and the Bookmarks Toolbar check live in the button's right-click menu alone (row 1's
+     *  menu, left-tabs.ts _wvLtMenuFill; MJT 2026-12-10 17:36, "You are duplicating the menu
+     *  options"; design skill 1.4 and 3.10). */
     _bmRenderPopupTop(doc: Document, win: Window, inner: Element) {
         const anchor = doc.querySelector(".wv-bm-tb-button[open='true']");
         const col = anchor && anchor.closest ? anchor.closest("[id^='zotero-collections-pane']") : null;
@@ -4581,52 +4746,11 @@ class _BookmarksMixin {
                 Promise.resolve(P._bmBookmarkTreeRow(row)).catch(() => {});
             });
         }
-        // The section's locks (citetab.14, DEC-21 amended 2026-12-07 21:3x: they replace Show / Hide
-        // Bookmarks Section), this window's, those that do something: hidden, Lock at Top and Lock at
-        // Bottom; locked, the other end and Unlock.
-        let at = "";
-        try { const st = this._wvBmSecState(win); at = st.shown ? (st.top ? "top" : "bottom") : ""; } catch (e) {}
-        const lockEntry = (id: string, l10n: string, pos: "top" | "bottom" | "") => {
-            if (at === pos) return;
-            const r = entry(id, wvStr(l10n), "", "wv-bm-popup-padlock");
-            r.addEventListener("click", (e: MouseEvent) => {
-                if (e.button !== 0) return;
-                const P = wvLivePlugin();
-                if (!P) return;
-                try { P._bmHidePopup(win); } catch (_) {}
-                try { P._wvBmSecLock(win, pos); } catch (_) {}
-            });
-        };
-        lockEntry("wv-bm-popup-lock-top", "weavero-panelock-menu-lock-top", "top");
-        lockEntry("wv-bm-popup-lock-bottom", "weavero-panelock-menu-lock", "bottom");
-        lockEntry("wv-bm-popup-unlock", "weavero-panelock-menu-unlock", "");
-        // Then show / hide (design skill 3.10's order): the Bookmarks Toolbar, checked -- row 1 shows.
-        this._bmRenderPopupToolbarCheck(doc, win, inner, true);
-        const sep = wvHtmlEl(doc, "div", "wv-bm-sep", undefined, inner);
-        sep.setAttribute("role", "separator");
-    }
-
-    /** Layout D's "Bookmarks Toolbar" check entry, the one of row 1's menu (left-tabs.ts `wv-lt-mi-bm-toolbar`):
-     *  checked while row 1 shows (after the section's locks), unchecked at the dropdown's head while it is hidden
-     *  (bm-layouts.ts _wvBmToolbarHidden). TAKEN OVERNIGHT on MJT's word of 22:1x (2026-12-07), to review: it
-     *  replaces citetab.10's "Show Bookmarks Toolbar". A pick closes the dropdown and flips the one setting, in
-     *  every window. */
-    _bmRenderPopupToolbarCheck(doc: Document, win: Window, inner: Element, checked: boolean) {
-        const r = wvHtmlEl(doc, "div", "wv-bm-row wv-bm-popup-top", undefined, inner);
-        r.id = "wv-bm-popup-bm-toolbar";
-        r.setAttribute("role", "menuitemcheckbox");
-        r.setAttribute("aria-checked", checked ? "true" : "false");
-        // The icon box keeps the label in line with the other entries; CSS draws the check while checked (never an
-        // <img> without a picture, _bmRenderPopupTop).
-        wvHtmlEl(doc, "span", "wv-bm-popup-ico wv-bm-popup-check", undefined, r).setAttribute("aria-hidden", "true");
-        wvHtmlEl(doc, "span", "wv-bm-label", wvStr("weavero-bm-popup-bookmarks-toolbar"), r);
-        r.addEventListener("click", (e: MouseEvent) => {
-            if (e.button !== 0) return;
-            const P = wvLivePlugin();
-            if (!P) return;
-            try { P._bmHidePopup(win); } catch (_) {}
-            try { Zotero.Prefs.set("weavero.bmToolbar.shown", !checked); } catch (_) {}
-        });
+        // Then a separator, when anything was drawn above it.
+        if (inner.firstElementChild) {
+            const sep = wvHtmlEl(doc, "div", "wv-bm-sep", undefined, inner);
+            sep.setAttribute("role", "separator");
+        }
     }
 
     /** The bookmarks' tools -- "+" (add), new folder, sort, search, the funnel -- and the
@@ -4705,7 +4829,7 @@ class _BookmarksMixin {
         sortImg.setAttribute("height", "20");
         sortBtn.appendChild(sortImg);
         if (sortMode !== "manual") {
-            const lab = wvHtmlEl(doc, "span", "wv-bm-sortlabel", wvStr("weavero-bm-sort-short", { field: sortMode }), sortBtn);
+            wvHtmlEl(doc, "span", "wv-bm-sortlabel", wvStr("weavero-bm-sort-short", { field: sortMode }), sortBtn);
             // The triangle is a DIRECT direction toggle (separate from the
             // menu-opening rest of the button) -- same split affordance as
             // the reader sections' sort button.
@@ -5081,7 +5205,7 @@ class _BookmarksMixin {
 
     /** Shared drag-and-drop wiring. Item rows get before/after zones;
      *  folder rows additionally get a middle "into" zone. */
-    _bmAttachDragHandlers(doc: any, win: any, row: any, bm: any, isFolder: boolean) {
+    _bmAttachDragHandlers(_doc: any, win: any, row: any, bm: any, isFolder: boolean) {
         row.setAttribute("draggable", "true");
         const clearDrop = () => row.classList.remove(
             "wv-bm-dragover", "wv-bm-dragover-bottom", "wv-bm-dragover-into");
@@ -5170,7 +5294,7 @@ class _BookmarksMixin {
         // row reads as "spot — in <doc>" without breaking row rhythm.
         const parentTitle = this._bmParentAttachmentTitle(bm);
         if (parentTitle) {
-            const sub = wvHtmlEl(doc, "span", "wv-bm-sublabel", wvStr("weavero-bm-sublabel-in", { title: parentTitle }), label);
+            wvHtmlEl(doc, "span", "wv-bm-sublabel", wvStr("weavero-bm-sublabel-in", { title: parentTitle }), label);
             label.setAttribute("title", wvStr("weavero-bm-row-in-tip", { label: labelText, title: parentTitle }));
         } else {
             label.setAttribute("title", labelText);
@@ -5294,7 +5418,7 @@ class _BookmarksMixin {
         const arrow = wvHtmlEl(doc, "span");
         arrow.className = "wv-bm-arrow";
         const arrowSvg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round" });
-        const arrowPath = wvSvgEl(doc, "path", { d: "M6 4l4 4-4 4" }, arrowSvg);
+        wvSvgEl(doc, "path", { d: "M6 4l4 4-4 4" }, arrowSvg);
         arrow.appendChild(arrowSvg);
 
         row.appendChild(folderIcon);
@@ -5478,8 +5602,9 @@ class _BookmarksMixin {
                     this._bmHidePopup(win);
                 }, this._bmShowInLibraryIcon(bm, win));
             }
-            // No separator at the menu's head (a session bookmark with nothing above, sessbm).
-            if (menu.childElementCount) menu.appendChild(doc.createXULElement("menuseparator"));
+            // No separator at the menu's head (a session bookmark with nothing above, sessbm), nor a second one after
+            // the separator that ends a section's own entries (_wvTbPinJumpEntries).
+            if (menu.lastElementChild && menu.lastElementChild.localName !== "menuseparator") menu.appendChild(doc.createXULElement("menuseparator"));
             add("weavero-menu-bm-edit", () => {
                 this._bmEditBookmarkDialog(win, bm);
             }, BM_RENAME_ICON);
@@ -5524,8 +5649,10 @@ class _BookmarksMixin {
             this._bmAppendAddBookmarkSubmenu(doc, menu, win);
             add("weavero-menu-bm-new-folder", () => {
                 const name = this._bmPromptName(win, wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
-                if (name) this._bmAddFolder(name).then(() => this._bmRenderPopupList(win));
+                // Beside the right-clicked bookmark, in its own folder (G-20261220-17).
+                if (name) this._bmAddFolder(name, undefined, bm && bm.id).then(() => this._bmRenderPopupList(win));
             }, BM_MENU_NEWFOLDER_ICON);
+            bmAlignMenuLabels(menu);
             const host = wvPopupHost(doc);
             host.appendChild(menu);
             // Not {once}: the Add Bookmark submenu's popuphidden BUBBLES here —

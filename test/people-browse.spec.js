@@ -39,20 +39,20 @@ describe("Weavero — Researchers: Browse by, the filters on", function () {
         const line = (fact, value, source, more) => Object.assign({ fact, value, source, status: "suggested" }, more || {});
         const r1 = lib.wvPpNewRecord("p-ppl-r1", "Quillfeather", "Ada", new Date("2026-01-01T10:00:00Z"));
         lib.wvPpMerge(r1, [line("orcid", "0000-0002-0000-0001", "orcid"), line("web", "https://example.org/ada", "orcid"),
-            line("position", "Professor", "orcid"), line("institution", "University of Somewhere", "openalex"), line("country", "US", "orcid"),
+            line("position", "Professor", "orcid"), line("institution", "University of Somewhere", "scholar"), line("country", "US", "orcid"),
             line("phd.country", "FR", "thesesfr"), line("phd.year", "2005", "thesesfr"), line("birth.year", "1975", "wikidata"),
             line("link.advisor", "Clara Ziegenhals", "thesesfr", { ref: { orcid: R3ORCID } }),
-            line("link.advisor", "Michael Le Bars", "thesesfr", { ref: { idref: "071032738" } })], "2026-06-01");
+            line("link.advisor", "Mikhel Le Barvel", "thesesfr", { ref: { idref: "900071036" } })], "2026-06-01");
         const r2 = lib.wvPpNewRecord("p-ppl-r2", "Brindlecombe", "Otto", new Date("2026-03-01T10:00:00Z"));
         const r3 = lib.wvPpNewRecord("p-ppl-r3", "Ziegenhals", "Clara", new Date("2025-12-01T10:00:00Z"));
         lib.wvPpMerge(r3, [line("wikidata", "Q99999993", "wikidata"), line("orcid", R3ORCID, "wikidata", { status: "rejected" }),
-            line("institution", "Alpha Institute", "openalex"), line("country", "DE", "openalex"), line("phd.country", "DE", "orcid"),
-            line("phd.year", "1990", "orcid"), line("birth.year", "1960", "wikidata")], "2026-07-01");
+            line("institution", "Alpha Institute", "scholar"), line("country", "DE", "scholar"), line("phd.country", "DE", "wikidata"),
+            line("phd.year", "1990", "wikidata"), line("birth.year", "1960", "wikidata")], "2026-07-01");
         lib.wvPpAct(r3, "orcid", R3ORCID, "reject");
         r3.followed = true; r3.check = false;
         const r4 = lib.wvPpNewRecord("p-ppl-r4", "Aaronsen", "", new Date("2026-05-01T10:00:00Z"));
         lib.wvPpMerge(r4, [line("orcid", "0000-0002-0000-0004", "orcid"), line("position", "Professor", "orcid"),
-            line("institution", "Beta Lab", "orcid", { status: "confirmed" }), line("institution", "Gamma Lab", "openalex")], "2026-05-02");
+            line("institution", "Beta Lab", "orcid", { status: "confirmed" }), line("institution", "Gamma Lab", "scholar")], "2026-05-02");
         return [r1, r2, r3, r4];
     };
     let recs = null;

@@ -82,7 +82,7 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R /Annots ["
-                + LINKS.map((l, i) => (8 + i) + " 0 R").join(" ") + "] >>",
+                + LINKS.map((_l, i) => (8 + i) + " 0 R").join(" ") + "] >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
             "<< /Length " + p1.length + " >>\nstream\n" + p1 + "endstream",
@@ -346,7 +346,8 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
     // MJT 2026-11-20: "For a single citation, I would still merge these 2 popups into one",
     // then "I would still keep the Zotero popup at the top: it contains the exact format of
     // the citation in the text of the PDF file".
-    it("one reference: its card in the popup, under Zotero's own text, the buttons under it and shown without hover", async function () {
+    it("one reference: its card in the popup, under Zotero's own text, the buttons in it right under the reference and shown without hover", async function () {
+        wvT.method("_wvRefsCardLine");
         if (!state() || state().type !== "citation") await hover(linkOverlay("1"));
         const row = await wvT.waitFor(() => {
             const r = doc().querySelector(".citation-popup .reference-row");
@@ -357,7 +358,10 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
         const pcard = row.querySelector(":scope > .wv-refs-pcard");
         const card = pcard.querySelector(".wv-refs-card");
         assert.equal(card.getAttribute("data-wv-refs-card"), String(a1.id), "[1]'s item");
-        assert.ok(card.querySelector(".wv-refs-card-lib"), "where it is");
+        // Where it is: the line's library button, not a line of the card (MJT 2026-12-20 16:13,
+        // "Make the in text citation popup similar format as the one in the references section,
+        // especially the library and open buttons alignement").
+        assert.notOk(card.querySelector(".wv-refs-card-lib"), "no library line in the card");
         assert.ok(await wvT.waitFor(() => card.querySelector(".wv-refs-card-type svg"), 3000, 30), "its type icon, inlined");
         // Zotero's text first, as the PDF prints it.
         const text = row.querySelector(":scope > .wv-refs-rowtext") || Array.from(row.children).find(c => c.localName === "div" && !c.hasAttribute("class"));
@@ -369,21 +373,87 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
         const mk = row.querySelector(":scope > .wv-refs-row-mark");
         assert.approximately(pcard.getBoundingClientRect().left, mk.getBoundingClientRect().left, 1, "the card at the mark's left");
         assert.isBelow(pcard.getBoundingClientRect().left, text.getBoundingClientRect().left - 10, "left of Zotero's text");
-        // The buttons under the card, without a hover.
-        const ctl = row.querySelector(":scope > .wv-refs-ctl");
+        // The buttons in the card, right under the reference and before its abstract, without a
+        // hover (MJT 2026-12-20 20:08: "Try moving the opening options to just below the reference
+        // information, so that it is closer to the mouse after getting the popup").
+        const ctl = card.querySelector(":scope > .wv-refs-ctl");
+        assert.ok(ctl, "the buttons in the card");
+        assert.notOk(row.querySelector(":scope > .wv-refs-ctl"), "not under it any more");
         assert.equal(iw.getComputedStyle(ctl).display, "flex", "shown without hover");
-        assert.ok(ctl.getBoundingClientRect().top >= card.getBoundingClientRect().bottom - 0.5, "under the card");
+        const ref = card.querySelector(":scope > .wv-refs-card-ref");
+        assert.strictEqual(ctl.previousElementSibling, ref, "right after the reference's lines");
+        assert.ok(ctl.getBoundingClientRect().top >= ref.getBoundingClientRect().bottom - 0.5, "under the reference");
+        const abs = card.querySelector(":scope > .wv-refs-card-abs");
+        if (abs) assert.ok(ctl.getBoundingClientRect().bottom <= abs.getBoundingClientRect().top + 0.5, "above the abstract");
         // Weavero's part framed, on its own background (MJT 2026-11-20, "The Weavero part of
-        // the popup should get a different background color or line around").
+        // the popup should get a different background color or line around"): one box, the
+        // buttons inside it.
         const popEl = row.closest(".citation-popup");
-        const pcs = iw.getComputedStyle(pcard), ccs = iw.getComputedStyle(ctl);
+        const pcs = iw.getComputedStyle(pcard);
         assert.equal(pcs.borderTopStyle, "solid", "a frame round the card");
-        assert.equal(ccs.borderBottomStyle, "solid", "closed under the buttons");
+        assert.equal(pcs.borderBottomStyle, "solid", "closed under the card");
         assert.notEqual(pcs.backgroundColor, iw.getComputedStyle(popEl).backgroundColor, "a background of its own");
-        assert.equal(ccs.backgroundColor, pcs.backgroundColor, "the buttons on the same background, one box");
-        assert.approximately(ctl.getBoundingClientRect().left, pcard.getBoundingClientRect().left, 0.5, "the same left edge");
-        assert.approximately(ctl.getBoundingClientRect().top, pcard.getBoundingClientRect().bottom, 0.5, "no gap between them");
+        assert.ok(ctl.getBoundingClientRect().bottom <= pcard.getBoundingClientRect().bottom + 0.5, "the buttons inside the frame");
+        // The reference menu card's line (DEC-55; MJT 2026-12-20 16:13): the library button at its
+        // start, then the card's open buttons as the menu's card lists them (_wvRefsCardLine, the
+        // one builder of both), Copy As at its end; every button on one centre line, 24 px high.
+        assert.ok(ctl.hasAttribute("data-wv-refs-line"), "the card's line");
+        const btns = Array.from(ctl.querySelectorAll(":scope > .wv-refs-btn"));
+        const acts = btns.map(b => b.getAttribute("data-wv-refs-act"));
+        const want = wv._wvRefsCardLine(reader, Zotero.Items.get(a1.id), [a1.id]).acts;
+        assert.deepEqual(acts, ["library"].concat(want, ["copy"]), "library, " + want.join(", ") + ", Copy As");
+        const lib = btns[0];
+        assert.equal(lib.textContent, String(/** @type {any} */ (Zotero.Libraries.get(/** @type {any} */ (Zotero.Items.get(a1.id)).libraryID)).name), "the library's name on its button");
+        assert.ok(lib.querySelector("svg path[fill]"), "its icon in colour");
+        assert.approximately(lib.getBoundingClientRect().left - ref.getBoundingClientRect().left, -2, 1.5, "at the line's start, under the reference's start");
+        const cy = (b) => { const r = b.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+        for (const b of btns) {
+            assert.approximately(cy(b), cy(lib), 0.5, b.getAttribute("data-wv-refs-act") + " on the library button's centre line");
+            assert.approximately(b.getBoundingClientRect().height, 24, 0.5, b.getAttribute("data-wv-refs-act") + " 24 px high");
+        }
+        const last = btns[btns.length - 1];
+        assert.approximately(ref.getBoundingClientRect().right - last.getBoundingClientRect().right, -2, 1.5, "Copy As at the line's end, under the reference's end");
         await close();
+    });
+
+    // abscard140 (MJT 2026-12-22 17:59): the abstract under a line and Zotero's word for it (refs.ts wvRefsAbsCap;
+    // the menus' cards in refs-card-abstract.spec.js). [1] has an abstract in this case only: the others place the
+    // popup for the card without one.
+    it("one reference with an abstract: a line across the card and its caption before the text; the popup stays whole on the page, near its foot too", async function () {
+        const iw = reader._iframeWindow;
+        const cardNow = () => wvT.waitFor(() => doc().querySelector(".citation-popup .wv-refs-pcard > .wv-refs-card:has(.wv-refs-card-abs)"), 15000, 50);
+        a1.setField("abstractNote", ("We study drops falling on a plate heated above the Leidenfrost point inside a vacuum chamber. "
+            + "High-speed imaging resolves the first microseconds of the impact, and simulations reproduce the shapes measured. ").repeat(3).trim());
+        await a1.saveTx();
+        try {
+            for (const key of ["1", "1-low"]) {
+                await hover(linkOverlay(key));
+                const card = await cardNow();
+                assert.ok(card, key + ": the card with its abstract");
+                await wvT.sleep(300);   // fixed-wait: the popup settles at its place
+                const caps = card.querySelectorAll(".wv-refs-card-abscap");
+                assert.lengthOf(caps, 1, key + ": one caption");
+                const cap = caps[0], abs = card.querySelector(":scope > .wv-refs-card-abs");
+                assert.strictEqual(cap.nextElementSibling, abs, "right over the text");
+                assert.ok(cap.previousElementSibling.matches(".wv-refs-ctl"), "the buttons before it, under the reference");
+                let want = "";
+                try { want = String(/** @type {any} */ (Zotero).ftl.formatValueSync("pane-abstract") || ""); } catch (e) {}
+                assert.equal(cap.textContent, want || "Abstract", "Zotero's own word");
+                const cs = iw.getComputedStyle(cap);
+                assert.equal(cs.borderTopStyle, "solid", "the line");
+                assert.approximately(cap.getBoundingClientRect().width, card.getBoundingClientRect().width, 0.5, "across the card");
+                assert.isFalse(card.querySelector(".wv-refs-card-more").hidden, "a cut abstract: its More");
+                const pop = card.closest(".citation-popup").getBoundingClientRect();
+                assert.isAtLeast(pop.top, -0.5, key + ": the popup whole, its top");
+                assert.isAtMost(pop.bottom, iw.innerHeight + 0.5, key + ": its bottom");
+                await close();
+            }
+        }
+        finally {
+            await close();
+            a1.setField("abstractNote", "");
+            await a1.saveTx();
+        }
     });
 
     // MJT 2026-11-20: "The position of the popup first appears too low, then moves up. It should

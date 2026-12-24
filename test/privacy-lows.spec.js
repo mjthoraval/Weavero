@@ -41,8 +41,8 @@ describe("Weavero — no library text in logs, no download without a click", fun
         for (const m of ["_wvBgRestoreStart", "_wvFocusShepherdStart", "_wvRestoreFocusedWindow"]) {
             assert.notInclude(wvT.src(m), "document.title", m + ": no window title in the trace");
         }
-        assert.notMatch(wvT.src("_wvTabGroupMoveToNewWindow"), /name=\\?"\s*\+\s*\(?g\.name/, "no group name in the move log");
-        assert.notMatch(wvT.src("_wvRefsCardSwap"), /found\.text\s*\+/, "no PDF link text in the cards' log");
+        assert.notMatch(wvT.src("_wvTabGroupMoveToNewWindow"), /name=\\?"\s*\+\s*\(?g\d*\.name/, "no group name in the move log");
+        assert.notMatch(wvT.src("_wvRefsCardSwap"), /found\d*\.text\s*\+/, "no PDF link text in the cards' log");
     });
 
     it("startup never downloads an engine icon; the Locate menu's first opening does", async function () {

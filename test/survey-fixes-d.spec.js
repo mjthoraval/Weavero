@@ -40,10 +40,10 @@ describe("Weavero — survey fixes, round D", () => {
         // The apply is phases over a context since step 4 (2026-10-07): the
         // window and the per-window library memory live in the begin phase.
         const s = wvT.src("_wvFilterApplyBegin");
-        assert.notInclude(s, "const win = Zotero.getMainWindow()");
+        assert.notMatch(s, wvT.code("const win = Zotero.getMainWindow()"));
         assert.notInclude(s, "this._lastLibraryID", "the last-library memory is per window");
-        assert.include(s, "win._wvLastLibraryID");
-        assert.include(wvT.src("_applyItemsListFilterInner"), "this._wvFilterApplyBegin(opts)");
+        assert.match(s, wvT.code("win._wvLastLibraryID"));
+        assert.match(wvT.src("_applyItemsListFilterInner"), wvT.code("this._wvFilterApplyBegin(opts)"));
         // Every pipeline stage that restores the selection after an apply
         // resolves the same window as the state it reads.
         const stages = [];
@@ -53,7 +53,7 @@ describe("Weavero — survey fixes, round D", () => {
                 try {
                     const d = Object.getOwnPropertyDescriptor(o, k);
                     if (!d || typeof d.value !== "function") continue;
-                    if (String(d.value).includes("prevSelectedIDs === null")) stages.push(k);
+                    if (wvT.code("prevSelectedIDs === null").test(String(d.value))) stages.push(k);
                 } catch (_) {}
             }
             o = Object.getPrototypeOf(o);
@@ -124,8 +124,8 @@ describe("Weavero — survey fixes, round D", () => {
 
     it("#23 the Reading-Mode select-text arm carries the per-reader generation guard", () => {
         const s = wvT.src("_wvOutlineAddWithSelectionRm");
-        assert.include(s, "reader._wvSelArmGen");
-        assert.include(s, "armStale()");
+        assert.match(s, wvT.code("reader._wvSelArmGen"));
+        assert.match(s, wvT.code("armStale()"));
         // Two arms on one reader: the second supersedes the first on the
         // SAME counter the base-view arm uses, so they can never stack.
         const sdoc = win.document.implementation.createHTMLDocument("wv-rm");

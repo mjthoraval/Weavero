@@ -23,6 +23,20 @@ their own line); `--` in comments, not em-dashes; new user-visible strings in
 Fluent `.ftl` only. Comments state constraints and hard-won invariants (with
 date/incident when non-obvious), never narration of the next line.
 
+## A message in Zotero's windows carries the Weavero mark
+
+Text Weavero adds to one of Zotero's OWN windows -- a toast, a line in the
+Software Update window, any future notice there -- is built by
+`wvNoticeBox` (lib/notice.ts): Weavero's icon, the label "Weavero", the
+text, on Weavero's tint (`variant: "warn"` for a warning). Never a bare
+line or a box with colours of its own: a plain line there read as Zotero's,
+"it will be confusing to the user where it is coming from" (MJT 2026-11-28).
+Its title never repeats "Weavero --" (the label says it). A system dialog
+(`Services.prompt`, `Zotero.alert`) holds no box: its title is the mark,
+never empty. A new colour pair there gets computed WCAG ratios (AA), with
+Zotero's tokens composited, in its commit. Guards: test/notice.spec.js,
+test/update-other-instance.spec.js.
+
 ## CSS overrides must out-rank what they override
 
 An override rule needs at least the specificity of the rule it undoes and

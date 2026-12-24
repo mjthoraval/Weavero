@@ -42,24 +42,24 @@ describe("Weavero — search and sort for long lists", function () {
 
     // Twelve citing papers: [type, title, first author, year, publication, date added].
     const PAPERS = [
-        ["journalArticle", "Drop impact on viscous liquid films", "Sanjay", 2023, "Journal of Fluid Mechanics", "2024-01-05 10:00:00"],
-        ["journalArticle", "Viscous free-surface flows of thin sheets", "Sanjay", 2022, "Journal of Fluid Mechanics", "2021-06-01 10:00:00"],
-        ["journalArticle", "When does an impacting drop stop bouncing?", "Sanjay", 2023, "Physical Review Letters", "2023-03-01 10:00:00"],
-        ["journalArticle", "Non-Galilean Taylor–Culick law governs sheet dynamics", "Wang", 2023, "Journal of Fluid Mechanics", "2022-01-01 10:00:00"],
+        ["journalArticle", "Drop impact on viscous liquid films", "Sanvay", 2023, "Journal of Fluid Mechanics", "2024-01-05 10:00:00"],
+        ["journalArticle", "Viscous free-surface flows of thin sheets", "Sanvay", 2022, "Journal of Fluid Mechanics", "2021-06-01 10:00:00"],
+        ["journalArticle", "When does an impacting drop stop hopping?", "Sanvay", 2023, "Physical Review Letters", "2023-03-01 10:00:00"],
+        ["journalArticle", "Non-Galilean Taylor–Culick law governs ribbon dynamics", "Wang", 2023, "Journal of Fluid Mechanics", "2022-01-01 10:00:00"],
         ["journalArticle", "Splashing of drops on dry surfaces", "Lee", 2015, "Physical Review E", "2016-01-01 10:00:00"],
-        ["journalArticle", "Bouncing drops on a liquid bath", "Couder", 2005, "Physical Review Letters", "2010-01-01 10:00:00"],
-        ["journalArticle", "Leidenfrost drops on a heated plate", "Quéré", 2013, "Annual Review of Fluid Mechanics", "2014-01-01 10:00:00"],
-        ["journalArticle", "A review of drop impact on solid surfaces", "Josserand", 2016, "Annual Review of Fluid Mechanics", "2017-05-01 10:00:00"],
-        ["thesis", "Modélisation et simulation des impacts de gouttes et de sprays", "Fereka", 2025, "", "2025-02-01 10:00:00"],
+        ["journalArticle", "Bouncing drops on a liquid bath", "Coudrel", 2005, "Physical Review Letters", "2010-01-01 10:00:00"],
+        ["journalArticle", "Leidenfrost drops on a heated plate", "Quénoé", 2013, "Annual Review of Fluid Mechanics", "2014-01-01 10:00:00"],
+        ["journalArticle", "A review of drop impact on solid surfaces", "Josserel", 2016, "Annual Review of Fluid Mechanics", "2017-05-01 10:00:00"],
+        ["thesis", "Modélisation et simulation des impacts de gouttes et de brumes", "Ferenka", 2025, "", "2025-02-01 10:00:00"],
         ["thesis", "Drop impact on soft solids", "Kim", 2021, "", "2022-07-01 10:00:00"],
         ["thesis", "Thin films and their slow drainage", "Ortiz", 2019, "", "2020-01-01 10:00:00"],
-        ["book", "Capillarity and wetting phenomena", "de Gennes", 2004, "", "2009-01-01 10:00:00"],
+        ["book", "Capillarity and wetting phenomena", "de Gessard", 2004, "", "2009-01-01 10:00:00"],
     ];
     // The list's own order (newest first, then by title): 9, 1, 4, 3, 2, 10, 11, 8, 5, 7, 6, 12.
     const NATURAL = [8, 0, 3, 2, 1, 9, 10, 7, 4, 6, 5, 11];
-    /** Each field both ways over the twelve, as indexes into P. Most cited: Couder's (4 papers),
-     *  de Gennes's (2), Lee's (1); ties newest first, then as listed. Title and first author:
-     *  letters and digits only, folded; Sanjay's three by year, then as listed, both ways. */
+    /** Each field both ways over the twelve, as indexes into P. Most cited: Coudrel's (4 papers),
+     *  de Gessard's (2), Lee's (1); ties newest first, then as listed. Title and first author:
+     *  letters and digits only, folded; Sanvay's three by year, then as listed, both ways. */
     const ORDERS = {
         "year:desc": NATURAL,
         "year:asc": [11, 5, 6, 4, 7, 10, 9, 1, 0, 3, 2, 8],
@@ -175,7 +175,7 @@ describe("Weavero — search and sort for long lists", function () {
         if (!wv) wvT.absent("plugin");
         L = wvT.lib();
         for (const f of ["wvLfFold", "wvLfParse", "wvLfPass", "wvLfChips", "wvLfChipsNone", "wvLfOrder", "wvLfOrderSteps", "wvLfMarks", "wvLfSortParse", "wvLfSortStr"]) if (typeof L[f] !== "function") wvT.absent("lib." + f);
-        for (const m of ["_wvLfView", "_wvLfToggle", "_wvLfSetSort", "_wvLfSortFlip", "_wvLfSortMenu", "_wvLfStateOf", "_wvLfChipsOf", "_wvLfItemFacet", "_wvLfButtonClick", "_wvCbSecBuild", "_wvRefsSecBuild", "_wvRefsChipsPlace", "_wvCbWorksOf"]) wvT.method(m);
+        for (const m of ["_wvLfView", "_wvLfToggle", "_wvLfSetSort", "_wvLfSortFlip", "_wvLfSortMenu", "_wvLfStateOf", "_wvLfChipsOf", "_wvLfItemFacet", "_wvLfButtonClick", "_wvCbSecBuild", "_wvRefsSecBuild", "_wvCbWorksOf"]) wvT.method(m);
         win = Zotero.getMainWindow();
         user = Zotero.Libraries.userLibraryID;
         try { L.wvClearTimeout(wv._wvCbPassT); wv._wvCbPassT = null; } catch (e) {}
@@ -205,7 +205,7 @@ describe("Weavero — search and sort for long lists", function () {
             if (i < 8) c.push([2, E.id]);
             L.wvCbPut(ix, att++, { s: "ft:1:1", src: "ft", p: it.id, l: user, g: 1, c });
         });
-        // How often the papers are cited in turn (Times cited): Couder's by four papers, de Gennes's
+        // How often the papers are cited in turn (Times cited): Coudrel's by four papers, de Gessard's
         // by two (one of them through two PDFs: counted once), Lee's by one.
         let paper = FAKE + 5000;
         const citedBy = (k, n, pdfs) => { for (let j = 0; j < n; j++) { paper++; for (let q = 0; q < (pdfs || 1); q++) L.wvCbPut(ix, att++, { s: "ft:1:1", src: "ft", p: paper, l: user, g: 1, c: [[0, P[k].id]] }); } };
@@ -243,17 +243,17 @@ describe("Weavero — search and sort for long lists", function () {
     const pass = (r, text, chips) => L.wvLfPass(r, L.wvLfParse(text), chips || L.wvLfChipsNone());
 
     it("words: every one must be there, in any field, in any order, accents and case ignored; -word leaves rows out", function () {
-        const r = row({ hay: "Drop impact on viscous liquid films\nVatsal Sanjay; Detlef Lohse\n2023\nJournal of Fluid Mechanics\n\nJournal Article", year: 2023 });
-        assert.isTrue(pass(r, "viscous sanjay"));
-        assert.isTrue(pass(r, "SANJAY   Viscous"), "case and spaces");
-        assert.isTrue(pass(r, "lohse fluid"), "a second author, the journal");
-        assert.isFalse(pass(r, "viscous josserand"), "every word");
+        const r = row({ hay: "Drop impact on viscous liquid films\nVatrin Sanvay; Dorvin Lostrel\n2023\nJournal of Fluid Mechanics\n\nJournal Article", year: 2023 });
+        assert.isTrue(pass(r, "viscous sanvay"));
+        assert.isTrue(pass(r, "SANVAY   Viscous"), "case and spaces");
+        assert.isTrue(pass(r, "lostrel fluid"), "a second author, the journal");
+        assert.isFalse(pass(r, "viscous josserel"), "every word");
         assert.isFalse(pass(r, "-viscous"), "-word leaves it out");
-        assert.isTrue(pass(r, "-review sanjay"));
+        assert.isTrue(pass(r, "-review sanvay"));
         assert.isTrue(pass(r, ""), "nothing typed keeps it");
-        const f = row({ hay: "Modélisation et simulation des impacts\nClément Féreka\nSorbonne Université", year: 2025 });
-        assert.isTrue(pass(f, "modelisation fereka"), "accents ignored in the row");
-        assert.isTrue(pass(f, "Féreka université"), "and in what is typed");
+        const f = row({ hay: "Modélisation et simulation des impacts\nClément Férenka\nSorbonne Université", year: 2025 });
+        assert.isTrue(pass(f, "modelisation ferenka"), "accents ignored in the row");
+        assert.isTrue(pass(f, "Férenka université"), "and in what is typed");
         assert.isTrue(pass(row({ hay: "Die Straße" }), "strasse"), "ß as ss");
         assert.deepEqual(L.wvLfParse("drop -").words.map(w => w.text), ["drop"], "a lone dash is no word");
     });
@@ -419,7 +419,7 @@ describe("Weavero — search and sort for long lists", function () {
         assert.equal(arrow().textContent, "↓", "newest first: ↓, as the reader draws a descending date");
         assert.equal(arrow().getAttribute("data-wv-lf-dir"), "desc");
         // Tooltips and accessible names: the reader's words.
-        assert.equal(drop().getAttribute("title"), "Sort order");
+        assert.equal(drop().getAttribute("title"), "Sort order\nYear", "the field's whole name");
         assert.equal(drop().getAttribute("aria-haspopup"), "menu");
         assert.equal(drop().getAttribute("aria-expanded"), "false");
         assert.equal(arrow().getAttribute("title"), "Newest first\nToggle sort direction", "the order shown, then the reader's tooltip");
@@ -430,7 +430,7 @@ describe("Weavero — search and sort for long lists", function () {
         // Zotero's 28-px form button.
         const cd = win.getComputedStyle(drop()), ca = win.getComputedStyle(arrow());
         assert.deepEqual([cd.fontSize, cd.borderTopLeftRadius, cd.borderTopStyle], ["10.5px", "10px", "solid"], "the dropdown: a bordered pill, 10.5 px");
-        assert.deepEqual([ca.fontSize, ca.fontWeight, ca.borderTopLeftRadius], ["11px", "600", "9px"], "the arrow: 11 px, semibold");
+        assert.deepEqual([ca.fontSize, ca.fontWeight, ca.borderTopLeftRadius], ["11px", "600", "0px"], "the arrow: 11 px, semibold, one pill with the dropdown");
         assert.equal(cd.color, win.getComputedStyle(h.querySelector(".title")).color, "the header's secondary text");
         assert.equal(cd.backgroundImage, "none", "no form-button gradient");
         for (const el of [drop(), arrow()]) assert.isAtMost(el.getBoundingClientRect().height, b.getBoundingClientRect().height + 2, "about the magnifier's height, not a 28-px form button: " + el.className + " " + el.getBoundingClientRect().height);
@@ -470,7 +470,7 @@ describe("Weavero — search and sort for long lists", function () {
             assert.isTrue(L.wvBoolAttrOn(items[0], "disabled"), "the heading is no entry");
             const fields = items.slice(1);
             assert.deepEqual(fields.map(f => f.getAttribute("data-wv-lf-field")), ["year", "cited", "title", "author", "added"], "no paper order for Cited by");
-            assert.deepEqual(fields.map(f => f.getAttribute("label")), ["Year", "Times cited in your libraries", "Title", "First author", "Date added"]);
+            assert.deepEqual(fields.map(f => f.getAttribute("label")), ["Year", "Cited in your libraries", "Title", "First author", "Date added"]);
             assert.deepEqual(fields.map(f => L.wvBoolAttrOn(f, "checked")), [true, false, false, false, false], "the current one ticked");
             assert.isTrue(fields.every(f => f.getAttribute("type") === "checkbox"), "a tick, as the reader's ✓");
             assert.deepEqual(fields.map(f => f.getAttribute("acceltext") || ""), ["(default)", "", "", "", ""], "(default) on the list's own order");
@@ -484,7 +484,7 @@ describe("Weavero — search and sort for long lists", function () {
             assert.equal(stored(), "title:asc", "remembered in the form of lfsort.1");
             await chipsRead("Title", "↑", "the chip names it, the arrow up");
             assert.equal(arrow().getAttribute("title"), "A to Z\nToggle sort direction");
-            assert.equal(drop().getAttribute("title"), "Sort order", "its tooltip back");
+            assert.equal(drop().getAttribute("title"), "Sort order\nTitle", "its tooltip back");
             assert.equal(drop().getAttribute("aria-expanded"), "false");
             // The menu again: the tick moved.
             const m2 = await openMenu();
@@ -529,9 +529,9 @@ describe("Weavero — search and sort for long lists", function () {
             assert.deepEqual(rowIds(), order("year:asc"), "Year picked again: still oldest first");
             assert.equal(stored(), "year:asc");
             for (const { field, lab, first, second, tips } of [
-                { field: "cited", lab: "Times cited", first: "cited:desc", second: "cited:asc", tips: ["Most cited first", "Least cited first"] },
-                { field: "author", lab: "First author", first: "author:asc", second: "author:desc", tips: ["A to Z", "Z to A"] },
-                { field: "added", lab: "Date added", first: "added:desc", second: "added:asc", tips: ["Newest first", "Oldest first"] },
+                { field: "cited", lab: "Cited", first: "cited:desc", second: "cited:asc", tips: ["Most cited first", "Least cited first"] },
+                { field: "author", lab: "Author", first: "author:asc", second: "author:desc", tips: ["A to Z", "Z to A"] },
+                { field: "added", lab: "Added", first: "added:desc", second: "added:asc", tips: ["Newest first", "Oldest first"] },
             ]) {
                 await pick(field);
                 await rowsBecome(order(first), field + ": its own direction");
@@ -612,8 +612,8 @@ describe("Weavero — search and sort for long lists", function () {
         await closeAll();
         const redraw = () => wv._wvCbSecRedraw(body());
         try {
-            for (const [v, lab, dir, want] of [["oldest", "Year", "↑", "year:asc"], ["newest", "Year", "↓", "year:desc"], ["cited", "Times cited", "↓", "cited:desc"],
-                ["title", "Title", "↑", "title:asc"], ["author", "First author", "↑", "author:asc"], ["added", "Date added", "↓", "added:desc"]]) {
+            for (const [v, lab, dir, want] of [["oldest", "Year", "↑", "year:asc"], ["newest", "Year", "↓", "year:desc"], ["cited", "Cited", "↓", "cited:desc"],
+                ["title", "Title", "↑", "title:asc"], ["author", "Author", "↑", "author:asc"], ["added", "Added", "↓", "added:desc"]]) {
                 Zotero.Prefs.set("weavero.listSort.citedBy", v);
                 redraw();
                 await rowsBecome(order(want), "\"" + v + "\"");
@@ -701,15 +701,16 @@ describe("Weavero — search and sort for long lists", function () {
         await show(C, 12);
         await closeAll();
         await openSearch();
-        await type("sanjay viscous");
+        await type("sanvay viscous");
         assert.equal(rowIds().length, 12, "not at once: typing is debounced");
-        await rowsBecome(ids(0, 1), "Sanjay's viscous papers");
+        await rowsBecome(ids(0, 1), "Sanvay's viscous papers");
         assert.equal(countOf(qline()), "2 of 12");
         assert.isTrue(pressed(btn()), "the magnifier pressed while its text narrows the list");
         const marks = Array.from(libRows()[0].querySelectorAll("mark.wv-lf-hl")).map(m => m.textContent.toLowerCase());
-        assert.includeMembers(marks, ["viscous", "sanjay"], "the words marked: " + JSON.stringify(marks));
-        assert.equal(libRows()[0].querySelector(".wv-cb-text").textContent, "Drop impact on viscous liquid films Sanjay · Journal of Fluid Mechanics · 2023", "the text itself unchanged");
-        await type("sanjay -viscous", true);
+        assert.includeMembers(marks, ["viscous", "sanvay"], "the words marked: " + JSON.stringify(marks));
+        // The References rows' form (cited-by.ts _wvCbCiteParts, MJT 2026-12-20 22:26).
+        assert.match(libRows()[0].querySelector(".wv-cb-text").textContent, /^(\S+ )?Sanvay 2023\. Drop impact on viscous liquid films\. Journal of Fluid Mechanics$/, "the text itself unchanged");
+        await type("sanvay -viscous", true);
         await rowsBecome(ids(2), "-viscous");
         await type("2020-", true);
         await rowsBecome(ids(8, 0, 3, 2, 1, 9), "2020 on");
@@ -717,8 +718,8 @@ describe("Weavero — search and sort for long lists", function () {
         await rowsBecome(ids(7, 4), "2015 to 2016");
         await type("thesis", true);
         await rowsBecome(ids(8, 9, 10), "the type's name");
-        await type("quere", true);
-        await rowsBecome(ids(6), "Quéré, typed without accents");
+        await type("quenoe", true);
+        await rowsBecome(ids(6), "Quénoé, typed without accents");
         await type("fluid mechanics -2020", true);
         await rowsBecome(ids(7, 6), "the journals' words, up to 2020");
         try {
@@ -847,13 +848,13 @@ describe("Weavero — search and sort for long lists", function () {
         assert.equal(f.type, "thesis");
         assert.include(f.hay, L.wvLfFold(Zotero.ItemTypes.getLocalizedString("thesis")), "the type's name");
         assert.include(f.hay, "sorbonne universite", "the university, folded");
-        assert.include(f.hay, "fereka");
+        assert.include(f.hay, "ferenka");
         assert.equal(f.year, 2025);
         assert.equal(f.added, Date.UTC(2025, 1, 1, 10, 0, 0), "the date added");
         assert.equal(f.order, 3);
-        assert.equal(f.title, "modelisationetsimulationdesimpactsdegouttesetdesprays", "a sort key");
-        assert.equal(wv._wvLfItemFacet(P[5].id, 0, "", 0).cites, 4, "Couder's: cited by four papers");
-        assert.equal(wv._wvLfItemFacet(P[11].id, 0, "", 0).cites, 2, "de Gennes's: two papers, one of them through two PDFs");
+        assert.equal(f.title, "modelisationetsimulationdesimpactsdegouttesetdebrumes", "a sort key");
+        assert.equal(wv._wvLfItemFacet(P[5].id, 0, "", 0).cites, 4, "Coudrel's: cited by four papers");
+        assert.equal(wv._wvLfItemFacet(P[11].id, 0, "", 0).cites, 2, "de Gessard's: two papers, one of them through two PDFs");
         assert.equal(wv._wvLfItemFacet(P[0].id, 0, "", 0).cites, 0);
     });
 
@@ -864,16 +865,16 @@ describe("Weavero — search and sort for long lists", function () {
         const hit = (k, pdf) => ({ ids: [P[k].id], how: "title", pdf, away: null, others: 0 });
         const ent = (i, text) => ({ text: "[" + (i + 1) + "] " + text, label: "[" + (i + 1) + "]", rects: [[0, 1, 1, 2, 2]] });
         const rows = [
-            { e: "Sanjay, V. 2023 Drop impact on viscous liquid films. J. Fluid Mech.", h: hit(0, true) },
+            { e: "Sanvay, V. 2023 Drop impact on viscous liquid films. J. Fluid Mech.", h: hit(0, true) },
             { e: "Smith, J. 2001 Granular flows down inclined planes. J. Test 1, 2-3." },
-            { e: "Couder, Y. 2005 Bouncing drops on a liquid bath. Phys. Rev. Lett.", h: hit(5, false) },
+            { e: "Coudrel, Y. 2005 Bouncing drops on a liquid bath. Phys. Rev. Lett.", h: hit(5, false) },
             { e: "Brown, K. 1998 Granular avalanches in rotating drums. J. Test 4, 5-6." },
             { e: "Lee, J. 2015 Splashing of drops on dry surfaces. Phys. Rev. E", h: hit(4, true) },
-            { e: "Quéré, D. 2013 Leidenfrost drops on a heated plate. Annu. Rev.", h: hit(6, true) },
+            { e: "Quénoé, D. 2013 Leidenfrost drops on a heated plate. Annu. Rev.", h: hit(6, true) },
             { e: "Adams, R. 2019 Rain on leaves and the splash it makes. J. Test 7, 8-9." },
             { e: "Kim, S. 2021 Drop impact on soft solids. Thesis.", h: hit(9, false) },
             { e: "Zhou, Q. 2010 Ink jets and their satellite drops. J. Test 10, 11-12." },
-            { e: "de Gennes, P.-G. 2004 Capillarity and wetting phenomena.", h: hit(11, true) },
+            { e: "de Gessard, P.-G. 2004 Capillarity and wetting phenomena.", h: hit(11, true) },
         ].map((r, i) => ({ i, entry: ent(i, r.e), hit: r.h || null, shown: true }));
         return { rows, have: 6, total: 10 };
     }
@@ -968,7 +969,7 @@ describe("Weavero — search and sort for long lists", function () {
             assert.notOk(rh.querySelector(":scope > ." + FBUTTON), "no funnel in References");
             const rb = rh.querySelector(":scope > toolbarbutton." + BUTTON);
             assert.ok(rb && boxOf(rs()) && boxOf(rs()).nextElementSibling === rb, "the sort before the magnifier");
-            await chipsRead("Paper order", null, "References: the paper's order, no arrow", rs());
+            await chipsRead("Paper", null, "References: the paper's order, no arrow", rs());
             assert.isTrue(L.wvBoolAttrOn(arrow(rs()), "hidden"), "the arrow hidden, not just empty");
             // The two headers alike: the same chips, the same look.
             for (const p of ["fontSize", "borderTopLeftRadius", "color", "paddingLeft", "height"]) assert.equal(win.getComputedStyle(drop(rs()))[p], win.getComputedStyle(drop())[p], p + " alike");
@@ -987,117 +988,122 @@ describe("Weavero — search and sort for long lists", function () {
             assert.deepEqual(rowIds(), NATURAL.map(k => P[k].id), "Cited by keeps its own sort: one pref per kind");
             await pick("paper", rs());
             assert.ok(await wvT.waitFor(() => JSON.stringify(rows()) === JSON.stringify([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), 5000, 20), "the paper's order back");
-            await chipsRead("Paper order", null, "no arrow again", rs());
+            await chipsRead("Paper", null, "no arrow again", rs());
         });
     });
 
-    it("the header fits the pane's minimum width, light and dark: nothing overlaps or leaves the header; the field's label yields first, References' count chips stay whole -- on the title's line while narrowing the label frees enough, else on their own row", async function () {
+    // MJT 2026-12-23 21:16, "The References and Citing bars should be similar in shape: one line if possible but
+    // two if it fits better" (src/lib/section-head.ts).
+    it("one head for References and Cited by: the same parts in the same order, on one line in both or on two in both, light and dark, down to the pane's minimum; nothing cut or overlapping, folded as open; the focus stays, and the shape does not flicker", async function () {
+        this.timeout(180000);
         const ip = L.wvViewEl(win.document, "zotero-item-pane");
         const w0 = ip.getAttribute("width");
         const r = (el) => el.getBoundingClientRect();
-        /** The header's parts in order: none overlapping the next, all inside the header. */
-        function fits(s, msg) {
-            const h = headOf(s);
-            const hr = r(h);
-            const kids = Array.from(h.children).filter(k => k.localName !== "popupset" && drawn(k));
-            for (const k of kids) {
-                const kr = r(k);
-                assert.isAtLeast(kr.left, hr.left - 0.5, msg + ": " + (k.className || k.localName) + " inside the header (left)");
-                assert.isAtMost(kr.right, hr.right + 0.5, msg + ": " + (k.className || k.localName) + " inside the header (right " + kr.right + " > " + hr.right + ")");
-                assert.isAtMost(kr.height, 22, msg + ": " + (k.className || k.localName) + " one header row high");
+        const kids = (h) => Array.from(h.children).filter(k => k.localName !== "popupset" && drawn(k));
+        const name = (k) => ["title-box", "wv-refs-chips", "wv-lf-sortbox", BUTTON, "twisty"].find(c => k.classList.contains(c)) || k.className;
+        const lines = (s) => Number(headOf(s).getAttribute("data-wv-sh"));
+        /** The head's rows, top to bottom, each its parts from the start to the end. */
+        function rowsOf(h) {
+            const out = [];
+            for (const k of kids(h).sort((a, b) => (r(a).top + r(a).bottom) - (r(b).top + r(b).bottom) || r(a).left - r(b).left)) {
+                const mid = (r(k).top + r(k).bottom) / 2, last = out[out.length - 1];
+                if (last && Math.abs(last.mid - mid) < 6) last.k.push(k); else out.push({ mid, k: [k] });
             }
-            for (let i = 1; i < kids.length; i++) assert.isAtMost(r(kids[i - 1]).right, r(kids[i]).left + 0.5, msg + ": " + kids[i - 1].className + " | " + kids[i].className + " do not overlap");
+            return out.map(x => x.k.sort((a, b) => r(a).left - r(b).left));
+        }
+        function fits(s, msg) {
+            const h = headOf(s), hr = r(h), n = lines(s), rows = rowsOf(h);
+            assert.deepEqual(rows.map(x => x.map(name)), n === 1 ? [["title-box", "wv-refs-chips", "wv-lf-sortbox", BUTTON, "twisty"]] : [["title-box", BUTTON, "twisty"], ["wv-refs-chips", "wv-lf-sortbox"]], msg + ": the parts, on " + n);
+            for (const x of rows) for (let i = 0; i < x.length; i++) {
+                assert.isAtLeast(r(x[i]).left, hr.left - 0.5, msg + ": " + name(x[i]) + " inside (start)");
+                assert.isAtMost(r(x[i]).right, hr.right + 0.5, msg + ": " + name(x[i]) + " inside (end)");
+                if (i) assert.isAtMost(r(x[i - 1]).right, r(x[i]).left + 0.5, msg + ": " + name(x[i - 1]) + " | " + name(x[i]) + " do not overlap");
+            }
+            // The count and its words, the tiles' numbers and the sort's word are whole.
+            assert.isAtMost(r(h.querySelector(".title")).right, r(h.querySelector(".title-box")).right + 0.5, msg + ": the title whole");
+            const lab = labelEl(s);
+            assert.isAtMost(lab.scrollWidth, lab.clientWidth + 0.5, msg + ": the sort's word whole");
             // The section never widens the pane (src-ts-ui.md: width: min-content on the section).
-            const cs = s.querySelector("collapsible-section");
-            const before = cs.style.width;
+            const cs = s.querySelector("collapsible-section"), before = cs.style.width;
             cs.style.width = "min-content";
             const minW = r(cs).width;
             cs.style.width = before;
             assert.isAtMost(minW, r(cs).width + 0.5, msg + ": the section's minimum (" + minW + ") within the pane (" + r(cs).width + ")");
-            // A cut label says so.
-            const lab = labelEl(s);
-            if (lab && lab.scrollWidth > lab.clientWidth + 0.5) assert.equal(win.getComputedStyle(lab).textOverflow, "ellipsis", msg + ": a cut label ends in an ellipsis");
-        }
-        /** References' count chips: whole, in the header's title box or on their own row. */
-        function chipsWhole(rs, msg) {
-            const chips = rs().querySelector(".wv-refs-chips");
-            assert.ok(chips, msg + ": the count chips");
-            const tb = headOf(rs()).querySelector(".title-box");
-            if (chips.parentNode === tb) {
-                assert.isAtMost(r(chips).right, r(tb).right + 0.5, msg + ": the chips whole inside the title box");
-                assert.isAtMost(tb.scrollWidth, tb.clientWidth + 0.5, msg + ": nothing cut in the title box");
-                return "head";
-            }
-            assert.ok(chips.closest(".wv-refs-sec-bar"), msg + ": else on their own row");
-            return "row";
         }
         await withRefs(async (rs) => {
+            const cb = () => libSec(), both = () => [rs(), cb()];
+            const alike = (msg) => { assert.equal(lines(rs()), lines(cb()), msg + ": the two heads alike"); for (const s of both()) fits(s, msg + ", " + s.dataset.pane); return lines(rs()); };
+            const at = async (w, msg) => { for (const s of both()) s.style.width = w ? w + "px" : ""; await sleep(w ? 250 : 900); return alike(msg); };   // fixed-wait: longer than the head's rest before one line (section-head.ts BACK_MS)
             try {
-                // The pane at its minimum (Zotero's min-width holds it: `width` 1), light and dark,
-                // with each field's label -- the longest in the menu included.
                 ip.setAttribute("width", "1");
-                await sleep(500);
+                await sleep(900);   // fixed-wait: longer than the head's rest before one line (section-head.ts BACK_MS)
                 for (const dark of [0, 1]) {
                     Services.prefs.setIntPref("ui.systemUsesDarkTheme", dark);
-                    await sleep(300);
                     for (const spec of ["paper", "added:desc", "author:asc"]) {
                         if (spec !== "paper") { wv._wvLfSetSort("citedBy", spec); wv._wvLfSetSort("references", spec); }
-                        await sleep(300);
-                        for (const [pane, key] of [["weavero-references", wv._wvRefsSecKey], ["weavero-citedby", wv._wvCbSecKey]]) {
-                            try { await libDet().scrollToPane(key, "instant"); } catch (e) {}
-                            await sleep(250);
-                            fits(secOf(pane), pane + (dark ? " dark" : " light") + " at the minimum, " + spec);
-                        }
-                        chipsWhole(rs, "at the minimum, " + spec);
+                        await sleep(900);   // fixed-wait: longer than the head's rest before one line (section-head.ts BACK_MS)
+                        alike((dark ? "dark" : "light") + " at the minimum, " + spec);
                     }
                     resetSort();
                 }
-                Services.prefs.setIntPref("ui.systemUsesDarkTheme", 0);
-                // The priority, on the References section alone, its width set: wide, the chips
-                // on the title's line; then narrowed until the label gives up all but a few
-                // letters before the chips leave the title's line.
-                const s = rs();
-                const at = async (w, msg) => {
-                    // The header's box watched (refs.ts _wvRefsChipsPlace's ResizeObserver).
-                    s.style.width = w + "px";
-                    await sleep(400);
-                    fits(s, msg);
-                    return chipsWhole(rs, msg);
-                };
-                const full = 560;
-                assert.equal(await at(full, "wide"), "head", "a wide section: the chips on the title's line");
-                const tb = headOf(s).querySelector(".title-box");
-                const lab = labelEl(s);
-                // What the title's line needs: from the title box's start to the chips' end.
-                const slack = r(tb).width - (r(s.querySelector(".wv-refs-chips")).right - r(tb).left);
-                assert.isAbove(slack, 40, "fixture: room to spare in a wide section (" + slack + ")");
-                const labW = r(lab).width;
+                Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
+                await sleep(300);   // fixed-wait: the head's fit runs in the next frames
+                assert.equal(await at(560, "wide"), 1, "a wide pane: one line");
+                // The room to spare: the title box's, past its title, in the fuller head.
+                const room = () => Math.min(...both().map(s => r(headOf(s).querySelector(".title-box")).right - r(headOf(s).querySelector(".title-box").lastElementChild.classList.contains("wv-sh-info") ? headOf(s).querySelector(".wv-sh-info") : headOf(s).querySelector(".title")).right));
+                const spare = room();
+                assert.isAbove(spare, 40, "fixture: room to spare in a wide pane (" + spare + ")");
+                const need = 560 - spare;
+                const tight = () => both().map(s => headOf(s).hasAttribute("data-wv-sh-tight")), carets = () => both().map(s => drawn(headOf(s).querySelector(".wv-lf-sortcaret")));
+                assert.equal(await at(Math.ceil(need + 1), "just enough"), 1);
+                assert.deepEqual([tight(), carets()], [[false, false], [true, true]], "every part drawn");
+                // Both are drawn tighter, the sort's caret left out, before anything wraps; back with a little room to spare.
+                assert.equal(await at(Math.floor(need - 3), "tight"), 1, "one line, tight");
+                assert.deepEqual([tight(), carets()], [[true, true], [false, false]], "the sort's caret left out in both");
+                const bare = Math.floor(need - 3) - room();
+                assert.isBelow(bare, need - 15, "a tight head saves room: " + bare + " for " + need);
+                await at(Math.ceil(need + 1), "a hair more");
+                assert.deepEqual(tight(), [true, true], "no blinking at the edge");
+                assert.equal(await at(Math.ceil(bare + 1), "just enough when tight"), 1);
+                const tile = rs().querySelector(".wv-refs-chips [tabindex]");
+                tile.focus();
+                assert.equal(await at(Math.floor(bare - 2), "2 px short"), 2, "one head too full: both on two lines");
+                assert.strictEqual(win.document.activeElement, tile, "the tile keeps the focus");
+                assert.equal(await at(Math.ceil(bare + 1), "a hair wider"), 2, "no flicker at the edge");
+                assert.equal(await at(Math.ceil(bare + 9), "wider"), 1, "back on one line");
+                // Folded: the same head.
+                for (const w of [Math.ceil(need + 20), Math.floor(bare - 20)]) {
+                    const open = await at(w, "open at " + w);
+                    for (const s of both()) s.querySelector("collapsible-section").open = false;
+                    await sleep(400);   // fixed-wait: no change is expected: long enough to see one
+                    assert.equal(alike("folded at " + w), open);
+                    for (const s of both()) s.querySelector("collapsible-section").open = true;
+                    await sleep(400);   // fixed-wait: no change is expected: long enough to see one
+                }
+                // A number that comes, then a shorter one: two lines at once, one again only after a rest.
+                await at(Math.ceil(need + 9), "the start");
+                assert.equal(lines(rs()), 1);
+                const seen = [], head = headOf(rs()), title = headOf(cb()).querySelector(".title"), was = title.textContent;
+                const mo = new win.MutationObserver(() => seen.push(head.getAttribute("data-wv-sh")));
+                mo.observe(head, { attributes: true, attributeFilter: ["data-wv-sh"] });
                 try {
-                    // Just narrower than the chips need with the whole label: the label narrowed.
-                    let where = await at(Math.floor(full - slack - 8), "8 px short");
-                    assert.equal(where, "head", "8 px short: the chips kept on the title's line");
-                    assert.ok(lab.style.maxWidth && parseFloat(lab.style.maxWidth) < labW, "the label narrowed (" + lab.style.maxWidth + " < " + labW + ")");
-                    assert.isAbove(lab.scrollWidth, lab.clientWidth, "the label cut");
-                    assert.equal(win.getComputedStyle(lab).textOverflow, "ellipsis");
-                    // More than the label can give: the chips on their own row, the label whole again.
-                    where = await at(Math.floor(full - slack - labW), "a label's width short");
-                    assert.equal(where, "row", "then the chips take their own row");
-                    assert.equal(lab.style.maxWidth, "", "and the label is whole again");
-                    assert.isAtMost(lab.scrollWidth, lab.clientWidth + 0.5);
-                    // Wide again: back on the title's line, the label whole.
-                    where = await at(Math.ceil(full), "wide again");
-                    assert.equal(where, "head");
-                    assert.equal(lab.style.maxWidth, "");
+                    title.textContent = "123,456 Citing Papers on OpenAlex";
+                    await sleep(120);   // fixed-wait: the head's fit runs in the next frames
+                    title.textContent = was;
+                    await sleep(120);   // fixed-wait: the head's fit runs in the next frames
+                    title.textContent = "123,456 Citing Papers on OpenAlex";
+                    await sleep(120);   // fixed-wait: the head's fit runs in the next frames
+                    title.textContent = was;
+                    await sleep(1200);   // fixed-wait: no change is expected: twice the head's rest
                 }
-                finally {
-                    s.style.width = "";
-                }
+                finally { mo.disconnect(); title.textContent = was; }
+                assert.deepEqual(seen, ["2", "1"], "one change there, one back");
             }
             finally {
                 Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
-                if (w0) ip.setAttribute("width", w0);
-                else ip.removeAttribute("width");
-                await sleep(300);
+                for (const s of both()) if (s) s.style.width = "";
+                if (w0) ip.setAttribute("width", w0); else ip.removeAttribute("width");
+                await sleep(300);   // fixed-wait: the head's fit runs in the next frames
             }
         });
     });
@@ -1263,7 +1269,8 @@ describe("Weavero — search and sort for long lists", function () {
             timing.build = Math.round(timing.build * 10) / 10;
             timing.rows = N - twins;
             Zotero.debug("[wv-test] list filter stress (ms): " + JSON.stringify(timing));
-            try { await IOUtils.writeUTF8(PathUtils.join("D:\\tmp", "wv-lf-stress-" + Services.appinfo.platformVersion + ".json"), JSON.stringify(timing)); } catch (e) {}
+            // A record to compare runs, only when WV_TEST_OUT names a folder (.claude/rules/tests.md).
+            try { if (Services.env.exists("WV_TEST_OUT")) await IOUtils.writeUTF8(PathUtils.join(Services.env.get("WV_TEST_OUT"), "wv-lf-stress-" + Services.appinfo.platformVersion + ".json"), JSON.stringify(timing)); } catch (e) {}
             assert.isTrue(stopped.stopped, "stopped by the other item: " + JSON.stringify(stopped));
             assert.isAtMost(cold.maxSliceMs, BUDGET.slice, "cold: the longest slice " + JSON.stringify(timing.cold));
             assert.isAtMost(warm.sliced ? warm.maxSliceMs : warm.workMs, BUDGET.filter, "one search of the whole list " + JSON.stringify(timing.filter));

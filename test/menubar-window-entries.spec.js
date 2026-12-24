@@ -25,7 +25,7 @@
 describe("Weavero — File / Edit menubar entries for the window commands", () => {
 	let wv, win, doc, filePopup, editPopup;
 	const saved = {};
-	const PREFS = ["enableTabsAndWindows", "newMainWindow"];
+	const PREFS = ["enableTabsAndWindows", "newMainWindow", "tabsMenu"];
 
 	const fire = (type, target) => {
 		const ev = doc.createEvent("Event");
@@ -168,18 +168,22 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		finally { close(filePopup); close(editPopup); }
 	});
 
-	it("the Tabs and Windows master off hides all of them, separator included -- People (its own setting) stays, first", () => {
-		Zotero.Prefs.set("weavero.enableTabsAndWindows", false);
+	// The tabs menu's switch since the G5 Settings (MJT 2026-12-09): the Tabs and Windows section until then.
+	// Edit's Advanced Search in New Window is not the tabs menu's: on Zotero 10 it follows
+	// Multiple main windows (its own switch, the test above), on 11 it is Zotero's
+	// own; the migration writes newMainWindow off where the old section was off.
+	it("the tabs menu's switch off hides File's, separator included -- People (its own setting) stays, first; Edit's follows its own switch", () => {
+		Zotero.Prefs.set("weavero.tabsMenu", false);
 		try {
 			open(filePopup); open(editPopup);
 			assert.deepEqual(visible(filePopup), ["people", "citing"]);
-			assert.ok(byKey(editPopup, "advsearchwin").hidden);
+			assert.strictEqual(byKey(editPopup, "advsearchwin").hidden, !z10(), "Edit's entry: Multiple main windows decides");
 			assert.deepEqual(Array.from(filePopup.children).filter(el => !el.hidden).slice(0, 3).map(el => el.dataset.wvMenubar || el.id), ["people", "citing", "menu_newItem"],
 				"nothing else of Weavero's shows above New Item");
 		}
 		finally {
 			close(filePopup); close(editPopup);
-			Zotero.Prefs.set("weavero.enableTabsAndWindows", true);
+			Zotero.Prefs.set("weavero.tabsMenu", true);
 		}
 	});
 
@@ -286,7 +290,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 	it("the hamburger's New Reader Window shows only on a Zotero without its own windows", function () {
 		const hp = doc.getElementById("wv-hamburger-popup");
 		if (!hp) this.skip();
-		const nrw = Array.from(hp.children).find(el => el.getAttribute("data-l10n-id") === "weavero-menu-hamburger-new-reader-window");
+		const nrw = Array.from(hp.children).find(el => el.getAttribute("data-l10n-id") === "weavero-menu-file-new-reader-window");
 		assert.ok(nrw, "the entry exists in the hamburger");
 		const native = Zotero.Weavero.lib.wvNativeWindows();
 		open(hp);

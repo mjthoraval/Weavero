@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, PathUtils, IOUtils, wvT */
+/* global describe, it, before, after, assert, Zotero, PathUtils, IOUtils, InspectorUtils, wvT */
 
 // Feeds (src/modules/feeds.ts, src/lib/feed-score.ts; branch feeds, MJT
 // 2026-11-22 "Ok for the feeds plan"): a relevance score for every feed item,
@@ -11,7 +11,7 @@
 // Nothing is asked of the network and nothing is written to any library.
 //
 // The fixture:
-//   My Library: MINE (the user's own paper, "Thoraval, Marie-Jean"), LIB1 (a DOI,
+//   My Library: MINE (the user's own paper, "Thoranel, Mette-Jane"), LIB1 (a DOI,
 //     by Kim), LIB2, and filler papers so the text index has a corpus.
 //   Feed A: F1 close to MINE; F2 = LIB1 (same DOI and title); F3 unrelated;
 //     F4 by a followed author; F5 matches the alert, F6 is excluded by it.
@@ -21,7 +21,7 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
     this.timeout(300000);
     let wv, L, win, feedA = null, feedB = null, savedSettings = null, fpBefore = null;
     const made = [];
-    let MINE, LIB1, LIB2, LIB3, F1, F2, F3, F4, F5, F6, F7;
+    let MINE, LIB1, LIB2, F1, F2, F3, F4, F5, F6, F7;
     const FILLER = [
         "Rayleigh-Plateau instability of a liquid jet in air", "Capillary waves on a falling viscous film",
         "Marangoni flows in evaporating sessile drops", "Wetting transitions on superhydrophobic textured surfaces",
@@ -73,8 +73,12 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
     /** The items view on the collection-tree row `id` ("L<feed library>", "F1"), loaded. */
     async function showRow(id) {
         const cv = win.ZoteroPane.collectionsView;
-        assert.ok(await wvT.waitFor(() => cv.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id + " present");
+        // Select FIRST, then check (MJT 2026-12-06, feedsel): a row the current left-pane tab hides is not in the
+        // tree until the select switches the tab to the one that shows it; the retry covers a row a refresh is still adding.
         await cv.selectByID(id);
+        for (let k = 0; k < 150 && !(cv.selectedTreeRow && cv.selectedTreeRow.id === id); k++) { await wvT.sleep(100); await cv.selectByID(id); }   // fixed-wait: a row a refresh is still adding, bounded at 15 s
+        assert.ok(await wvT.waitFor(() => cv.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id + " present");
+        assert.ok(await wvT.waitFor(() => cv.selectedTreeRow && cv.selectedTreeRow.id === id, 15000, 50), "collection-tree row " + id + " selected");
         await iv().waitForLoad();
         await wvT.waitFor(() => iv().collectionTreeRows && iv().collectionTreeRows[0] && iv().collectionTreeRows[0].id === id, 10000, 50);
     }
@@ -102,20 +106,20 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         savedSettings = JSON.parse(JSON.stringify(await wv._wvFdSettingsGet()));
         MINE = await article({ title: "Bubble entrapment during drop impact on a deep liquid pool", date: "2021", publicationTitle: "Journal of Test Fluid Mechanics",
             abstractNote: "We study the entrapment of an air bubble under a drop impacting a deep liquid pool, the thin air film and its rupture into a bubble ring." },
-        [["Thoraval", "Marie-Jean"], ["Tester", "Ann"]]);
+        [["Thoranel", "Mette-Jane"], ["Tester", "Ann"]]);
         LIB1 = await article({ title: "Splashing of viscous drops on thin liquid films", date: "2019", publicationTitle: "Journal of Test Fluid Mechanics",
             DOI: "10.9999/wv.feeds.lib1", abstractNote: "Viscous drops splash on thin liquid films above a threshold velocity." }, [["Kim", "Alice"]]);
         LIB2 = await article({ title: "Coalescence of droplets in a vortex flow", date: "2018", publicationTitle: "Physical Review Test Fluids",
             abstractNote: "Droplets coalesce in a vortex at low Weber number." }, [["Rossi", "Bruno"]]);
         // Another paper by LIB1's author: F2 (= LIB1) has an author in the library through it,
         // not through its own copy (2026-11-22: a paper's own copies count for nothing).
-        LIB3 = await article({ title: "Rupture of a thin sheet in a Hele-Shaw cell", date: "2017", publicationTitle: "Soft Test Matter",
+        await article({ title: "Rupture of a thin sheet in a Hele-Shaw cell", date: "2017", publicationTitle: "Soft Test Matter",
             abstractNote: "A thin liquid sheet ruptures in a narrow gap." }, [["Kim", "Alice"]]);
         for (let i = 0; i < FILLER.length; i++) {
             await article({ title: FILLER[i], date: String(2010 + i), publicationTitle: i % 2 ? "Journal of Test Fluid Mechanics" : "Soft Test Matter",
                 abstractNote: FILLER[i] + ": experiments and a model." }, [["Filler" + i, "F."]]);
         }
-        await wv._wvFdSettingsSet({ myNames: ["Thoraval, M.-J."], followed: ["Zed, Q."], alerts: ["leidenfrost -review"], watched: [], citedPersons: [] });
+        await wv._wvFdSettingsSet({ myNames: ["Thoranel, M.-J."], followed: ["Zed, Q."], alerts: ["leidenfrost -review"], watched: [], citedPersons: [] });
         fpBefore = await fingerprint();
         feedA = await makeFeed("WV-TEST journal feed");
         feedB = await makeFeed("WV-TEST scored feed");
@@ -124,7 +128,7 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         F2 = await feedItem(feedA, { title: "Splashing of viscous drops on thin liquid films", DOI: "10.9999/WV.FEEDS.LIB1", date: "2026-11-02" }, [["Kim", "A."]]);
         F3 = await feedItem(feedA, { title: "Quantum chromodynamics on a lattice at finite baryon density", date: "2026-11-03",
             abstractNote: "Lattice gauge theory with quarks." }, [["Nobody", "N."]]);
-        F4 = await feedItem(feedA, { title: "Granular jets from a collapsing cavity", date: "2026-11-04" }, [["Zed", "Quentin"]]);
+        F4 = await feedItem(feedA, { title: "Granular jets from a collapsing cavity", date: "2026-11-04" }, [["Zed", "Quentel"]]);
         F5 = await feedItem(feedA, { title: "Levitation of drops on a hot plate", date: "2026-11-05", abstractNote: "Leidenfrost drops bounce on a vapour cushion." }, [["Alpha", "A."]]);
         F6 = await feedItem(feedA, { title: "Leidenfrost effect: a review", date: "2026-11-06", abstractNote: "We review the Leidenfrost effect." }, [["Beta", "B."]]);
         F7 = await feedItem(feedB, { title: "Thin films under impacting drops revisited", date: "2026-11-07",
@@ -198,8 +202,8 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         assert.notProperty(u.fields, "bad", "'/' is no item character");
         assert.deepEqual(u.fields.lib, ["AB12CD34"]);
         // A non-ASCII name, percent-encoded as UTF-8.
-        const n = L.wvFdParseRadar("Relevance 40 · new article by José (followed)\nradar: v1 score=40 kind=daily followed=Jos%C3%A9%20Hern%C3%A1ndez\n");
-        assert.deepEqual(n.fields.followed, ["José Hernández"]);
+        const n = L.wvFdParseRadar("Relevance 40 · new article by Julián (followed)\nradar: v1 score=40 kind=daily followed=Juli%C3%A1n%20Belm%C3%A1ndez\n");
+        assert.deepEqual(n.fields.followed, ["Julián Belmández"]);
     });
 
     it("keyword alerts: words all present, \"quoted phrases\", -exclusion", function () {
@@ -213,36 +217,36 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
     });
 
     it("author names: surname and initials, either order, accents and hyphens folded", function () {
-        const me = L.wvFdNameParse("Thoraval, M.-J.");
-        assert.isTrue(L.wvFdNameMatches(me, L.wvFdNameParse("Thoraval, Marie-Jean")));
-        assert.isTrue(L.wvFdNameMatches(me, L.wvFdNameParse("Marie-Jean Thoraval")));
-        assert.isTrue(L.wvFdNameMatches(me, L.wvFdNameParse("THORAVAL, M.")), "one initial is compatible");
-        assert.isFalse(L.wvFdNameMatches(me, L.wvFdNameParse("Thoraval, A.")));
-        assert.isTrue(L.wvFdNameMatches(L.wvFdNameParse("Hernandez-Sanchez, J. F."), L.wvFdNameParse("José Federico Hernández-Sánchez")));
+        const me = L.wvFdNameParse("Thoranel, M.-J.");
+        assert.isTrue(L.wvFdNameMatches(me, L.wvFdNameParse("Thoranel, Mette-Jane")));
+        assert.isTrue(L.wvFdNameMatches(me, L.wvFdNameParse("Mette-Jane Thoranel")));
+        assert.isTrue(L.wvFdNameMatches(me, L.wvFdNameParse("THORANEL, M.")), "one initial is compatible");
+        assert.isFalse(L.wvFdNameMatches(me, L.wvFdNameParse("Thoranel, A.")));
+        assert.isTrue(L.wvFdNameMatches(L.wvFdNameParse("Belmandez-Sarchez, J. F."), L.wvFdNameParse("Julián Fermín Belmández-Sárchez")));
     });
 
     // MJT 2026-11-22, the four score fixes ("Ok"), on the case that showed them: a Journal of
-    // Fluid Mechanics item by Gao Tian-Yu, Sun Peng-Nan, Huang Kai-Jun scored 58, 29 of its 54
+    // Fluid Mechanics item by Gao Tian-Ying, Sun Peng-Ning, Huang Kai-Jian scored 58, 29 of its 54
     // points from three library authors who were other people, and "close" to 5 papers whose
     // abstract was a Cambridge image link.
     it("score fixes: plain text, given names, correction notices, the weight of an ambiguous name", function () {
         // 1. Markup and links are not words.
-        const jfm = "<div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"abstract\"><p><img src=\"http://static.cambridge.org//content/id/urn%3Acambridge.org%3Aid%3Aarticle%3AS0022112026122174/resource/name/optimisedImage.jpg\"/></p><p>Bioinspired propulsion of an undulating hydrofoil &amp; a free surface.</p></div>";
+        const jfm = "<div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"abstract\"><p><img src=\"http://static.cambridge.org//content/id/urn%3Acambridge.org%3Aid%3Aarticle%3AS0022112000000010/resource/name/optimisedImage.jpg\"/></p><p>Bioinspired propulsion of an undulating hydrofoil &amp; a free surface.</p></div>";
         const toks = L.wvFdTokenize(jfm, false);
         for (const junk of ["xmlns", "div", "static", "cambridg", "cambridge", "content", "urn", "img", "http", "www"]) assert.notInclude(toks, junk, "no " + junk + " in " + JSON.stringify(toks));
         assert.include(toks, "hydrofoil", "the abstract's own words stay");
-        assert.equal(L.wvFdTokenize("//static.cambridge.org/content/id/urn%3Acambridge.org/resource/name/firstPage-S0022112012002996a.jpg").length, 0, "an abstract that is only a link has no words");
+        assert.equal(L.wvFdTokenize("//static.cambridge.org/content/id/urn%3Acambridge.org/resource/name/firstPage-S0022112000000022a.jpg").length, 0, "an abstract that is only a link has no words");
         // 2. Given names written out on both sides must be the same.
         const n = (s) => L.wvFdNameParse(s);
-        assert.isFalse(L.wvFdNameMatches(n("Gao, Tian-Yu"), n("Gao, Tian")), "Tian is not Tian-Yu");
-        assert.isFalse(L.wvFdNameMatches(n("Gao, Tian-Yu"), n("Gao, Tong")));
-        assert.isFalse(L.wvFdNameMatches(n("Huang, Kai-Jun"), n("Huang, Kai")), "Kai is not Kai-Jun");
-        assert.isTrue(L.wvFdNameMatches(n("Sun, Peng-Nan"), n("Sun, Peng Nan")), "hyphen or space");
-        assert.isTrue(L.wvFdNameMatches(n("Sun, Peng-Nan"), n("Sun, Peng-Nan (孙鹏楠)")), "a name in brackets after it");
-        assert.isTrue(L.wvFdNameMatches(n("Gao, Tianyu"), n("Gao, Tian-Yu")), "the same letters");
-        assert.isTrue(L.wvFdNameMatches(n("Lohse, Detlef"), n("Lohse, Detlef J.")), "a middle initial more");
-        assert.isFalse(L.wvFdNameMatches(n("Gao, Tian-Yu"), n("Gao, T.-C.")), "initials that disagree");
-        assert.isTrue(L.wvFdNameMatches(n("Gao, Tian-Yu"), n("Gao, T.")), "an initial alone stays compatible");
+        assert.isFalse(L.wvFdNameMatches(n("Gao, Tian-Ying"), n("Gao, Tian")), "Tian is not Tian-Ying");
+        assert.isFalse(L.wvFdNameMatches(n("Gao, Tian-Ying"), n("Gao, Tong")));
+        assert.isFalse(L.wvFdNameMatches(n("Huang, Kai-Jian"), n("Huang, Kai")), "Kai is not Kai-Jian");
+        assert.isTrue(L.wvFdNameMatches(n("Sun, Peng-Ning"), n("Sun, Peng Ning")), "hyphen or space");
+        assert.isTrue(L.wvFdNameMatches(n("Sun, Peng-Ning"), n("Sun, Peng-Ning (孙鹏宁)")), "a name in brackets after it");
+        assert.isTrue(L.wvFdNameMatches(n("Gao, Tianying"), n("Gao, Tian-Ying")), "the same letters");
+        assert.isTrue(L.wvFdNameMatches(n("Lostrel, Dorvin"), n("Lostrel, Dorvin J.")), "a middle initial more");
+        assert.isFalse(L.wvFdNameMatches(n("Gao, Tian-Ying"), n("Gao, T.-C.")), "initials that disagree");
+        assert.isTrue(L.wvFdNameMatches(n("Gao, Tian-Ying"), n("Gao, T.")), "an initial alone stays compatible");
         // 3. Correction notices are not papers; a film's retraction is.
         for (const t of ["Lift force on a spherical droplet in a viscous linear shear flow – CORRIGENDUM", "Erratum: Drop impact on a pool [Phys. Rev. Fluids 5, 1 (2020)]",
             "Corrigendum to \"Bubble entrapment\"", "Retraction Note: Splashing", "Correction to: Thin films", "Computation of coupled convection – RETRACTION"]) assert.isTrue(L.wvFdIsNotice(t), t);
@@ -333,9 +337,16 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         assert.include(menu.textContent, "Splashing of viscous drops", "the card names it");
         // LIB1 has no file: no open buttons -- Show in Library, then Copy As, in the one row
         // of buttons under the card; no entry of its own any more.
-        const btns = Array.from(menu.querySelectorAll(":scope > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
+        const btns = Array.from(menu.querySelectorAll(":scope > .wv-refs-card > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
         // DEC-55: View Online too, for its DOI (Zotero's View Online rule).
         assert.deepEqual(btns, ["library", "online", "copy-as"], "Show in Library, View Online and Copy As, the card's buttons, without a file");
+        {
+            // The row right under the reference, before its abstract (cardbtn140, MJT 2026-12-20 20:08).
+            const rowEl = menu.querySelector(":scope > .wv-refs-card > menugroup.wv-refs-btn-row");
+            assert.strictEqual(rowEl.previousElementSibling, menu.querySelector(":scope > .wv-refs-card > .wv-refs-card-ref"), "the row right under the reference");
+            const absEl = menu.querySelector(":scope > .wv-refs-card > .wv-refs-card-abs");
+            if (absEl) assert.isBelow(rowEl.getBoundingClientRect().top, absEl.getBoundingClientRect().top, "above the abstract");
+        }
         assert.isNull(menu.querySelector(":scope > menuitem[data-wv-refs-act], :scope > menu[data-wv-refs-act]"), "no action outside the button row");
         wv._wvFdCardHide(win);
         assert.ok(await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return !p || p.state === "closed" || null; }, 5000, 100), "closed again");
@@ -345,7 +356,7 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
             line.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
             const m2 = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.querySelector(".wv-refs-card[data-wv-refs-card='" + LIB1.id + "']") ? p : null; }, 5000, 100);
             assert.ok(m2, "Relations off: the card");
-            const b2 = Array.from(m2.querySelectorAll(":scope > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
+            const b2 = Array.from(m2.querySelectorAll(":scope > .wv-refs-card > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
             assert.deepEqual(b2, ["library", "online", "copy-as"], "Relations off: the same buttons");
             wv._wvFdCardHide(win);
             assert.ok(await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return !p || p.state === "closed" || null; }, 5000, 100), "closed");
@@ -354,6 +365,12 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         // counts"): Unread, Already in your library, Not in your library -- no levels.
         const cm = wv._wvBuildCountMessage(win);
         assert.ok(cm && cm.split === false && cm.rows.length === 3, "a feed's count box: " + JSON.stringify(cm));
+        // From the items view's own row: a beta of Zotero 11 threw at ZoteroPane.getCollectionTreeRow(), and the box fell
+        // back to the levels (87f1f1af2: its guard, this case, was green without it on a Zotero that does not throw).
+        const zp = /** @type {any} */ (win.ZoteroPane), oneRow = zp.getCollectionTreeRow, own = Object.prototype.hasOwnProperty.call(zp, "getCollectionTreeRow");
+        zp.getCollectionTreeRow = () => { throw new Error("getCollectionTreeRow() was removed"); };
+        try { assert.deepEqual(wv._wvBuildCountMessage(win), cm, "the same box with that call throwing"); }
+        finally { if (own) zp.getCollectionTreeRow = oneRow; else delete zp.getCollectionTreeRow; }
         const shownIDs = rowIDs();
         const unread = shownIDs.filter(x => !(/** @type {any} */ (Zotero.Items.get(x))).isRead).length;
         assert.equal(cm.rows[0].total, unread, "Unread");
@@ -383,7 +400,7 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         for (const id of ["L" + feedA.libraryID, "F1"]) {
             await showRow(id);
             const v = iv();
-            const saved = Object.entries(v._getColumnPrefs ? v._getColumnPrefs() : {}).filter(([k, x]) => x && x.sortDirection).map(([k]) => k);
+            const saved = Object.entries(v._getColumnPrefs ? v._getColumnPrefs() : {}).filter(([, x]) => x && x.sortDirection).map(([k]) => k);
             const ok = await wvT.waitFor(() => { const a = arrows(); return a.length === 1 && a[0].key === colKey() && a[0].desc; }, 3000, 50);
             const dirs = (cols) => (cols || []).filter(c => c.sortDirection).map(c => c.dataKey + ":" + c.sortDirection);
             const state = { item: dirs(v._getColumns()), table: dirs(v.tree && v.tree._getColumns()), sorted: v._sortedColumn && v._sortedColumn.dataKey,
@@ -537,6 +554,42 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         // Split from the library's pane as Cited by (MJT 2026-11-22): the button whenever split can apply.
         const canSplit = !!wv._wvRefsCanSplit(wv._wvCbSecCtx(sec.querySelector(".body") || sec, F1, win.document));
         assert.equal(!!body.querySelector(".wv-fd-row [data-wv-fd-act='split']"), canSplit, "a Split button exactly when split can apply (" + canSplit + ")");
+        // The row's buttons OVER the end of the text's first line, taking no room, on a cover with a
+        // fade -- the References and Cited by rows' rule (MJT 2026-12-20 22:29, "The buttons should
+        // appear on top of the text, not reserve space for them"; until then floated, b2d0789a2f):
+        // the text keeps the same lines, word for word, with them and without them.
+        {
+            const fb = ownRow.querySelector(".wv-fd-btns"), ft = ownRow.querySelector(".wv-fd-text");
+            assert.strictEqual(fb.parentNode, ownRow, "the row's, not in the text's box");
+            assert.equal(win.getComputedStyle(fb).position, "absolute", "over the text, no room of their own");
+            const textRects = () => {
+                const out = [];
+                const walker = win.document.createTreeWalker(ft, 4);
+                let n;
+                while ((n = walker.nextNode())) {
+                    const rg = win.document.createRange();
+                    rg.selectNodeContents(n);
+                    for (const r of rg.getClientRects()) if (r.width > 0.5) out.push([r.left, r.top, r.right, r.bottom].map(v => Math.round(v * 2) / 2).join(","));
+                }
+                return out.join(" ");
+            };
+            const h0 = ownRow.getBoundingClientRect().height;
+            InspectorUtils.addPseudoClassLock(ownRow, ":hover");
+            try {
+                assert.equal(win.getComputedStyle(fb).visibility, "visible", "shown on hover");
+                const withB = textRects();
+                fb.style.display = "none";
+                let withoutB;
+                try { withoutB = textRects(); }
+                finally { fb.style.display = ""; }
+                assert.equal(withB, withoutB, "the same line breaks with the buttons and without them");
+                assert.approximately(ownRow.getBoundingClientRect().height, h0, 0.5, "the row keeps its height");
+                const cs = win.getComputedStyle(fb);
+                assert.include(cs.backgroundImage, "linear-gradient", "a cover: the row's tint over the pane's background");
+                assert.notEqual(cs.backgroundColor, "rgba(0, 0, 0, 0)", "an opaque cover: " + cs.backgroundColor);
+            }
+            finally { InspectorUtils.removePseudoClassLock(ownRow, ":hover"); }
+        }
         // A related row's ⋯ and its right-click open the references' one menu, with MINE's card
         // (refs.ts _wvRefsMenu) and its icon buttons at its foot (the citation popup's design,
         // MJT 2026-11-26): MINE has no file, so Show in Library, then Copy As.
@@ -547,7 +600,7 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
             open();
             const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
             assert.ok(m && m.querySelector(".wv-refs-card[data-wv-refs-card='" + MINE.id + "']"), "the menu, with MINE's card");
-            const btns = Array.from(m.querySelectorAll(":scope > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
+            const btns = Array.from(m.querySelectorAll(":scope > .wv-refs-card > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
             assert.deepEqual(btns, ["library", "copy-as"], "Show in Library and Copy As, the card's buttons, without a file");
             m.hidePopup();
             assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50), "closed");
@@ -585,7 +638,7 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         const drawn = [];
         /** @type {(v?: unknown) => void} */
         let release = () => {};
-        W._wvFdSecBuild = (b, d, it) => { drawn.push(it.id); };
+        W._wvFdSecBuild = (_b, _d, it) => { drawn.push(it.id); };
         W._wvFdRefresh = () => new Promise((r) => { release = r; });
         try {
             // A (F3) unscored, B (F2) scored.
@@ -616,8 +669,8 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
 
     it("the lists are edited through the store, counted, exported as an alerts file and imported from Scholar alert lists", async function () {
         const s = await wv._wvFdSettingsGet();
-        assert.deepEqual(s.myNames, ["Thoraval, M.-J."]);
-        assert.equal(await wv._wvFdCountMine(["Thoraval, M.-J."]), 1, "the live count: MINE");
+        assert.deepEqual(s.myNames, ["Thoranel, M.-J."]);
+        assert.equal(await wv._wvFdCountMine(["Thoranel, M.-J."]), 1, "the live count: MINE");
         assert.equal(await wv._wvFdCountMine(["Nobody, Z."]), 0);
         // The default file, made new: the run's profile holds no earlier one.
         await IOUtils.remove(PathUtils.join(Zotero.DataDirectory.dir, "weavero", "feeds", "alerts.json"), { ignoreAbsent: true });
@@ -626,8 +679,8 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         assert.equal(doc.format, "alerts/1", "a new alerts file: the neutral stamp");
         assert.deepEqual(doc.followed_authors, [{ name: "Zed, Q.", enabled: true }]);
         assert.deepEqual(doc.keyword_alerts, [{ query: "leidenfrost -review", enabled: true }]);
-        assert.deepEqual(doc.identity.names, ["Thoraval, M.-J."]);
-        assert.deepEqual(doc.identity.surnames, ["Thoraval"]);
+        assert.deepEqual(doc.identity.names, ["Thoranel, M.-J."]);
+        assert.deepEqual(doc.identity.surnames, ["Thoranel"]);
         // Written over an alerts file another tool owns: its stamp stays, what it resolved
         // stays, a disabled entry stays, an entry Weavero no longer lists goes.
         const pr = PathUtils.join(PathUtils.tempDir, "wv-fd-alerts-" + Date.now() + ".json");
@@ -645,12 +698,12 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         const n = await wv._wvFdImportDoc({ source: "a test", alerts: [
             { account: "someone@example.org", number: 1, target: "author", name: "Ada Lovelace", type: "new articles", results: "" },
             { account: "someone@example.org", number: null, target: "author", name: "Zed, Q.", type: "unnumbered (type not given)", results: "" },
-            { account: "someone@example.org", number: 2, target: "author", name: "Marie-Jean Thoraval", type: "new citations", results: "" },
+            { account: "someone@example.org", number: 2, target: "author", name: "Mette-Jane Thoranel", type: "new citations", results: "" },
             { account: "someone@example.org", number: 3, target: "paper", name: "Thin film formation during splashing of viscous liquids", type: "new citations", results: "" },
         ] });
         const s2 = await wv._wvFdSettingsGet();
         assert.deepEqual(s2.followed, ["Zed, Q.", "Ada Lovelace"], "added, no duplicate");
-        assert.deepEqual(s2.citedPersons, ["Marie-Jean Thoraval"]);
+        assert.deepEqual(s2.citedPersons, ["Mette-Jane Thoranel"]);
         assert.deepEqual(s2.watched, ["Thin film formation during splashing of viscous liquids"]);
         assert.isAbove(n, 0);
         assert.notInclude(JSON.stringify(s2), "example.org", "no account copied");
@@ -727,7 +780,7 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         this.timeout(30000);
         const dir = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "feeds");
         const sPath = PathUtils.join(dir, "settings.json");
-        await wv._wvFdSettingsSet({ myNames: ["Thoraval, M.-J."], followed: ["Zed, Q.", "Kept, K."], alerts: ["leidenfrost -review"], watched: [], citedPersons: [] });
+        await wv._wvFdSettingsSet({ myNames: ["Thoranel, M.-J."], followed: ["Zed, Q.", "Kept, K."], alerts: ["leidenfrost -review"], watched: [], citedPersons: [] });
         const before = String(await Zotero.File.getContentsAsync(sPath));
         const ZF = /** @type {any} */ (Zotero.File);
         const origGet = ZF.getContentsAsync;
@@ -788,7 +841,7 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         finally {
             ZF.getContentsAsync = origGet;
             wv._wvFdSettings = null;
-            await wv._wvFdSettingsSet({ myNames: ["Thoraval, M.-J."], followed: ["Zed, Q."], alerts: ["leidenfrost -review"], watched: [], citedPersons: [] });
+            await wv._wvFdSettingsSet({ myNames: ["Thoranel, M.-J."], followed: ["Zed, Q."], alerts: ["leidenfrost -review"], watched: [], citedPersons: [] });
         }
     });
 
@@ -861,6 +914,63 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         finally {
             try { inWin(() => wv._clearAllFilters()); } catch (e) {}
         }
+    });
+
+    // rev-feeds 4 (2026-12-23): a feed item not scored yet passes the filter; once a pass finds it in a library it
+    // must go, whatever the list is sorted by. A NEW item: the filter keeps its verdicts until an item changes, so
+    // F2 with its score taken away stays hidden as before.
+    for (const sorted of ["Relevance", "another column"]) {
+        it("a paper found in the library by a pass leaves the \"not in your library\" list (sorted by " + sorted + ")", async function () {
+            await showRow("L" + feedA.libraryID);
+            const v = iv();
+            const inWin = (fn) => wv._wvWithFilterWin(win, fn);
+            // Weavero's own wrapper sits on the view: put back as it was, never deleted.
+            const sortWas = Object.getOwnPropertyDescriptor(v, "getSortField");
+            // Only this test's passes: the new item's own comes 3 s after it, on a timer.
+            await wv._wvFdRefresh("spec");
+            const passWas = Object.getOwnPropertyDescriptor(wv, "_wvFdRefresh"), pass = wv._wvFdRefresh;
+            wv._wvFdRefresh = (why, opts) => why === "spec" ? pass.call(wv, why, opts) : Promise.resolve();
+            let N = null;
+            try {
+                if (sorted !== "Relevance") v.getSortField = () => "title";
+                inWin(() => {
+                    wv._filterState = { groups: [Object.assign(wv._emptyFilterGroup(), { feedNotInLibrary: true })], activeGroupIndex: 0 };
+                    wv._renderFilterBar();
+                    wv._applyItemsListFilter({ deliberate: true });
+                });
+                assert.ok(await wvT.waitFor(() => rowIDs().length && !rowIDs().includes(F2.id), 10000, 100), "fixture: the filter hides F2 (" + JSON.stringify(rowIDs()) + ")");
+                N = await feedItem(feedA, { title: "Splashing of viscous drops on thin liquid films", DOI: "10.9999/WV.FEEDS.LIB1", date: "2026-11-03" }, [["Kim", "A."]]);
+                assert.ok(await wvT.waitFor(() => rowIDs().includes(N.id), 10000, 100), "fixture: not scored yet, the new item is listed (" + JSON.stringify(rowIDs()) + ")");
+                await wvT.sleep(3500); // fixed-wait: the filter's re-applies after the add (350 + 450 + 800 + 1400 ms) are over before the scoring
+                assert.include(rowIDs(), N.id, "fixture: still listed");
+                await wv._wvFdRefresh("spec", { ids: [N.id] });
+                assert.isTrue(wv._wvFdRecOf(N.id).inLib, "fixture: the pass found it in the library");
+                assert.ok(await wvT.waitFor(() => rowIDs().length && !rowIDs().includes(N.id), 10000, 100), "the new item goes: " + JSON.stringify(rowIDs()));
+                assert.include(rowIDs(), F1.id, "the others stay");
+            }
+            finally {
+                delete v.getSortField;
+                if (sortWas) Object.defineProperty(v, "getSortField", sortWas);
+                delete wv._wvFdRefresh;
+                if (passWas) Object.defineProperty(wv, "_wvFdRefresh", passWas);
+                try { inWin(() => wv._clearAllFilters()); } catch (e) {}
+                if (N) await N.eraseTx();
+                await wv._wvFdRefresh("spec");
+            }
+        });
+    }
+
+    it("an import the disk refused is not said to be done, and leaves the lists as they were (rev-feeds 8)", async function () {
+        const p = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "feeds", "settings.json");
+        const before = JSON.stringify(await wv._wvFdSettingsGet());
+        await IOUtils.makeDirectory(p + ".tmp", { ignoreExisting: true });
+        let err = null, n = null;
+        try { n = await wv._wvFdImportDoc({ alerts: [{ name: "Wvfimp, Ida", target: "author", type: "new articles" }] }); }
+        catch (e) { err = e; }
+        finally { await IOUtils.remove(p + ".tmp", { recursive: true, ignoreAbsent: true }); }
+        assert.isNull(n, "no count of entries added");
+        assert.ok(err, "it fails");
+        assert.equal(JSON.stringify(await wv._wvFdSettingsGet()), before, "the lists as they were");
     });
 
     // feeds-9: the same re-sort must not scroll the list back to the selected row (the user
@@ -1001,7 +1111,12 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         // armed earlier (the previous test's last pass) keeps its own time, and
         // _wvFdSaveSoon leaves it; once due before the switch lands, it reached the stub
         // and counted as a write after the switch (flake 2026-12-13, xloop3g Z10, no lag).
-        L.wvClearTimeout(W._wvFdSaveT); W._wvFdSaveT = null;
+        // That earlier write is made now, as destroy() makes a pending one, not dropped:
+        // scores.json keeps the previous test's scores (rc.11 review, minor 6, 2026-12-19).
+        if (W._wvFdSaveT) {
+            L.wvClearTimeout(W._wvFdSaveT); W._wvFdSaveT = null;
+            await W._wvFdSave();
+        }
         let saves = 0;
         W._wvFdSave = () => { saves++; return Promise.resolve(); };
         W._wvFdSaveSoon();

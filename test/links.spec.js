@@ -153,7 +153,7 @@ describe("Weavero — Links (outgoing references)", function () {
         assert.strictEqual(wv._wvLkOwnCount(P), 0, "expanded, a paper's own count is nothing");
         assert.strictEqual(wv._wvLkOwnCount(N), 4, "a note's own count is its count");
         const svg = decodeURIComponent(String(col.iconPath).replace(/^data:image\/svg\+xml,/, ""));
-        assert.include(svg, wvT.lib().WV_OUTLINK_ARROW_PATH, "the links glyph with the arrow OUT");
+        assert.include(svg, wvT.lib().WV_HEAD_ARROW.out.head, "the links glyph with the arrow OUT (its 16-px drawing, micon140)");
     });
 
     it("the Links number's popup lists the rows the section would, broken greyed, under the Links title and glyph", function () {
@@ -167,7 +167,7 @@ describe("Weavero — Links (outgoing references)", function () {
             assert.strictEqual(p().querySelectorAll(".wv-lk-row.wv-lk-broken").length, 1);
             const icon = p().querySelector(".wv-relations-header-icon");
             assert.isOk(icon, "a header icon");
-            assert.include(decodeURIComponent(String(icon.getAttribute("src"))), wvT.lib().WV_OUTLINK_ARROW_PATH, "the Links glyph heads the popup");
+            assert.include(decodeURIComponent(String(icon.getAttribute("src"))), wvT.lib().WV_HEAD_ARROW.out.head, "the Links glyph heads the popup");
             wv._wvOpenCountPopup("links", N.id, { anchorNode: anchor, scope: "own", win });
             assert.match(p().querySelector(".wv-relations-header-title").textContent, /^4 Item Links$/, "a note's own number lists its own");
             assert.strictEqual(p().querySelectorAll(".wv-lk-row").length, 4);
@@ -389,7 +389,7 @@ describe("Weavero — Links (outgoing references)", function () {
             await wvT.waitFor(() => { const r = wv._wvLkOut(S4)[0]; return !!(r && r.target && r.target.id === P4.id); }, 10000);
             assert.strictEqual(wv._wvLkCount(S4), 1);
             await P4.eraseTx();
-            await wvT.waitFor(() => wv._wvLkOut(S4)[0].broken === "missing" && wv._wvLkCount(S4) === 0, 10000);
+            assert.isOk(await wvT.waitFor(() => wv._wvLkOut(S4)[0].broken === "missing" && wv._wvLkCount(S4) === 0, 10000), "the target erased: a broken link, not counted");
             P5 = /** @type {any} */ (new Zotero.Item("book"));
             P5.libraryID = lib;
             await setKey(P5, key);
@@ -410,7 +410,7 @@ describe("Weavero — Links (outgoing references)", function () {
             assert.strictEqual(wv._wvLkOut(X)[1].entry, wv._wvBlDirect(G).find((e) => e.srcID === X.id), "now a Backlink of the new item");
             const g = G; G = null;
             await g.eraseTx();
-            await wvT.waitFor(() => wv._wvLkOut(X)[1].broken === "missing" && wv._wvLkCount(X) === 1, 10000);
+            assert.isOk(await wvT.waitFor(() => wv._wvLkOut(X)[1].broken === "missing" && wv._wvLkCount(X) === 1, 10000), "the new item erased: broken again, not counted");
         }
         finally { await wvT.erase(S4, P5, G, P4); }
     });
@@ -425,7 +425,7 @@ describe("Weavero — Links (outgoing references)", function () {
         // "1a"; folded from 2026-10-27 to dev.120).
         assert.strictEqual(await withBroken(-1, () => wv._wvLkRenderBody(h, P, doc)), 5, "N's four and X's one resolved");
         const own = rows(h);
-        const nt = N.getDisplayTitle(), xt = X.getDisplayTitle();
+        const nt = N.getDisplayTitle();
         assert.strictEqual(nt, "WVLK child note");
         const heads = (el) => [...el.querySelectorAll(":scope > .wv-bl-hgroup > .wv-count-group-head")].map((e) => [e.querySelector(".wv-count-group-title").textContent, e.querySelector(".wv-count-group-n").textContent]);
         const xl = wv._wvCountSourceLabel(X, P);
@@ -1226,7 +1226,7 @@ describe("Weavero — Links (outgoing references)", function () {
         wv._wvBlOpenSource = (r) => { opened.push(r); return Promise.resolve(); };
         try {
             sp.dispatchEvent(new win.MouseEvent("mousedown", { bubbles: true, button: 0 }));
-            sp.dispatchEvent(new win.MouseEvent("click", { bubbles: true, button: 0 }));
+            sp.dispatchEvent(new win.MouseEvent("click", { bubbles: true, button: 0, detail: 1 }));   // a mouse click: detail 1 (0 = the keyboard, `.click()`)
         }
         finally { delete wv.handleZoteroURI; delete wv._wvBlOpenSource; }
         assert.deepEqual(calls, [url], "the press opened the link");
@@ -1326,14 +1326,14 @@ describe("Weavero — Links (outgoing references)", function () {
     it("an edited note updates without a rebuild; a trashed source drops out and comes back", async function () {
         const E = await note("WVLK edited", "One zotero://select/library/items/" + P2.key + " two zotero://select/library/items/" + P3.key + ".");
         try {
-            await wvT.waitFor(() => wv._wvLkOut(E).length === 2, 10000);
+            assert.isOk(await wvT.waitFor(() => wv._wvLkOut(E).length === 2, 10000), "both links read");
             E.setNote("<p>Only zotero://select/library/items/" + P3.key + " now.</p>");
             await E.saveTx({ skipSelect: true });
-            await wvT.waitFor(() => wv._wvLkOut(E).length === 1 && wv._wvLkOut(E)[0].target.id === P3.id, 10000);
+            assert.isOk(await wvT.waitFor(() => wv._wvLkOut(E).length === 1 && wv._wvLkOut(E)[0].target.id === P3.id, 10000), "the edited note: the link that is left");
             E.deleted = true; await E.saveTx();
-            await wvT.waitFor(() => wv._wvLkOut(E).length === 0, 10000);
+            assert.isOk(await wvT.waitFor(() => wv._wvLkOut(E).length === 0, 10000), "the trashed note: no links");
             E.deleted = false; await E.saveTx();
-            await wvT.waitFor(() => wv._wvLkOut(E).length === 1, 10000);
+            assert.isOk(await wvT.waitFor(() => wv._wvLkOut(E).length === 1, 10000), "restored: its link back");
         }
         finally { await wvT.erase(E); }
     });
@@ -1382,7 +1382,7 @@ describe("Weavero — Links (outgoing references)", function () {
             assert.isFalse(registered(), "off with its pref");
         });
         wv._wvLkApplySectionPref();
-        await wvT.waitFor(() => registered(), 5000);
+        assert.isOk(await wvT.waitFor(() => registered(), 5000), "registered again with its pref");
         wv._wvLkDestroy();
         assert.isFalse(registered(), "shutdown unregisters it");
         assert.isNull(doc.getElementById("wv-links-menu"), "and leaves no menu behind");

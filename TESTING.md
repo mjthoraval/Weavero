@@ -46,7 +46,7 @@ run-inside-the-app approach as upstream `zotero/zotero`'s own suite.
 Current in-Zotero coverage (199 tests, 13 spec files):
 
 - **Logic + adapter specs**: `filter.spec.js` (row-kind classification,
-  path-aware matching, Zotero 9 fallbacks, dimming CSS, selection
+  path-aware matching, the translated getRow, dimming CSS, selection
   reconcile), `links.spec.js` and `normalize.spec.js` (verify the plugin
   methods correctly delegate to `src/lib/*` in the real runtime),
   `popups.spec.js` (the four popup-panel contracts),
@@ -427,7 +427,7 @@ Compatibility reports (good or bad) are welcome as GitHub issues.
 
 ---
 
-*Weavero targets Zotero 9, 10 and 11; CI runs the suite on
-Zotero 11 (the release) and Zotero 10. The
+*Weavero targets Zotero 10 and 11 (Zotero 9 up to 1.3.x; its code paths retired in 1.4.0); CI runs the suite on
+Zotero 11 (the release), Zotero 10 and Zotero's beta. The
 feature-by-version status lives in
 [docs/compatibility.md](docs/compatibility.md).*

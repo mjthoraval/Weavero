@@ -623,6 +623,10 @@ describe("Weavero — default child (attachments, notes, links)", () => {
         });
 
         it("stops asking once answered", async () => {
+            // Its own state: an earlier test's import may have left the
+            // child marked, and a marked pick is not asked about.
+            await wv._wvClearDefaultChild(att);
+            await wv._wvClearDefaultChild(att2);
             Zotero.Prefs.clear("weavero.defaultChildMigrated");
             Zotero.Prefs.set(PREF, JSON.stringify({ [parent.id]: att.id }), true);
             expect((await wv._wvMigrateDefaultAttachmentPlugin()).found).to.equal(1);
@@ -745,8 +749,14 @@ describe("Weavero — default child (attachments, notes, links)", () => {
         // Skipping the import while the feature is off must NOT burn the
         // run-once guard, or enabling it later would silently lose the picks.
         it("does not burn the run-once guard while the feature is off", async () => {
+            // Its own state. This case used to pass on the mark the previous
+            // case's import left on `att` (detection never imports): the pick
+            // must be one still to import, so detection has a question to ask.
+            await wv._wvClearDefaultChild(att);
+            await wv._wvClearDefaultChild(att2);
             Zotero.Prefs.set(PREF, JSON.stringify({ [parent.id]: att.id }), true);
             Zotero.Prefs.clear("weavero.defaultChildMigrated");
+            Zotero.Prefs.clear("weavero.defaultChildLegacyPending");
             Zotero.Prefs.set("weavero.enableDefaultChild", false);
             try {
                 const r = await wv._wvMigrateDefaultAttachmentPlugin();
@@ -756,11 +766,18 @@ describe("Weavero — default child (attachments, notes, links)", () => {
             finally {
                 Zotero.Prefs.clear("weavero.enableDefaultChild");
             }
-            // Enabling it later still imports.
-            const r2 = await wv._wvMigrateDefaultAttachmentPlugin();
-            expect(r2.ran).to.equal(true);
-            expect(wv._wvIsDefaultChild(att)).to.equal(true);
-            await wv._wvClearDefaultChild(att);
+            // Enabling it later still asks.
+            try {
+                const r2 = await wv._wvMigrateDefaultAttachmentPlugin();
+                expect(r2.ran).to.equal(true);
+                expect(r2.found, "the pick is still offered").to.equal(1);
+                expect(Number(Zotero.Prefs.get("weavero.defaultChildLegacyPending")), "the question is queued").to.equal(1);
+                expect(wv._wvIsDefaultChild(att), "nothing imported before the user answers").to.equal(false);
+            }
+            finally {
+                Zotero.Prefs.clear("weavero.defaultChildLegacyPending");
+                await wv._wvClearDefaultChild(att);
+            }
         });
 
         it("does nothing (and reports nothing) when the pref is absent", async () => {
@@ -819,6 +836,57 @@ describe("Weavero — default child (attachments, notes, links)", () => {
                 expect(!!Zotero.Prefs.get("weavero.defaultChildMigrated")).to.equal(true);
             }
             finally {
+                const stale = doc.getElementById("wv-defatt-notice");
+                if (stale) stale.remove();
+                Zotero.Prefs.clear("weavero.defaultChildLegacyPending");
+            }
+        });
+
+        // MJT 2026-12-10 16:35: the notice names the plugin -- "Keep Using Default Attachment" alone
+        // was "not clear that this is the name of the other plugin" (Weavero's feature has the same
+        // name). The one exception to DEC-38: this notice shows only when that plugin's data is found.
+        // Each button stays inside the notice (max-width 420 px, its row wraps) with its label on
+        // one line, in English and with the longest translation (fr-FR, 51 characters).
+        it("names the Default Attachment plugin by PikaPei once, and its Keep button fits", async () => {
+            const win = Zotero.getMainWindow();
+            const doc = win.document;
+            const prior = doc.getElementById("wv-defatt-notice");
+            if (prior) prior.remove();
+            Zotero.Prefs.set("weavero.defaultChildLegacyPending", 3);
+            wv._wvRivalDefaultPluginActive = () => true;
+            try {
+                await wv._wvShowLegacyPrompt(win);
+                const el = doc.getElementById("wv-defatt-notice");
+                expect(el, "prompt rendered").to.not.equal(null);
+                // Once, whatever its case: the running notice opens its sentence with it ("The ...").
+                expect((el.textContent.match(/the Default Attachment plugin by PikaPei/gi) || []).length, el.textContent).to.equal(1);
+                expect(el.textContent).to.not.match(/other plugin/);
+                const buttons = [...el.querySelectorAll("button")];
+                expect(buttons.map(b => b.textContent)).to.deep.equal(["Import into Weavero", "Don’t Import", "Keep Using the Default Attachment Plugin"]);
+                const fits = (label) => {
+                    const box = el.getBoundingClientRect();
+                    const cs = win.getComputedStyle(el);
+                    const inner = box.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+                    const out = buttons.map((b) => {
+                        const r = b.getBoundingClientRect();
+                        return { label: b.textContent, w: +r.width.toFixed(1), h: +r.height.toFixed(1), right: +(inner - r.right).toFixed(1), clip: b.scrollWidth - b.clientWidth };
+                    });
+                    const line = "[wv-test] defatt notice buttons (" + label + "), notice " + box.width.toFixed(1) + " px: " + JSON.stringify(out);
+                    try { Zotero.debug(line); } catch (e) {}
+                    try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (e) {}
+                    const h0 = Math.min(...out.map(o => o.h));
+                    for (const o of out) {
+                        expect(o.right, label + ": inside the notice: " + JSON.stringify(o)).to.be.at.least(-0.5);
+                        expect(o.clip, label + ": nothing clipped: " + JSON.stringify(o)).to.be.at.most(1);
+                        expect(o.h, label + ": one line: " + JSON.stringify(out)).to.be.at.most(h0 + 1);
+                    }
+                };
+                fits("en-US");
+                buttons[2].textContent = "Continuer à utiliser l’extension Default Attachment";   // fr-FR, the longest
+                fits("fr-FR");
+            }
+            finally {
+                delete wv._wvRivalDefaultPluginActive;
                 const stale = doc.getElementById("wv-defatt-notice");
                 if (stale) stale.remove();
                 Zotero.Prefs.clear("weavero.defaultChildLegacyPending");

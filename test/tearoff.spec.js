@@ -218,6 +218,20 @@ describe("Weavero — reader tear-off / merge-back lifecycle", function () {
         expect(S._iframeWindow.document.readyState).to.equal("complete");
     });
 
+    // A reader window's first reader names its window through a title method of its own (reader.ts _wvWTOwnTitle);
+    // moved to a main window it went on naming the closed one (review of 2026-12-23, j4 finding 3).
+    it("the merged reader's tab follows the document's title", async function () {
+        itemB.setField("title", "WV-TEST merged, renamed");
+        await itemB.saveTx();
+        const tab = await wvT.waitFor(() => { const t = mainTabFor(itemB.id); return t && t.title === "WV-TEST merged, renamed" ? t : null; }, 5000);
+        expect(tab, "the tab's title: " + (mainTabFor(itemB.id) || {}).title).to.exist;
+    });
+
+    it("the merged reader keeps no title method tied to the closed window", async function () {
+        const S = readerFor(itemB.id);
+        expect(Object.getOwnPropertyDescriptor(S, "_setTitleValue"), "its class's own method").to.equal(undefined);
+    });
+
     it("closing the merged tab disposes its reader — no zombie", async function () {
         const tab = mainTabFor(itemB.id);
         expect(tab).to.exist;

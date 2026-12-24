@@ -199,18 +199,28 @@ describe("Weavero — multi-line titles in the items list", function () {
         }
     });
 
-    it("Visual Extras off switches it off, and on brings it back", async function () {
+    // Its own switch since the G5 Settings (2026-12-09): the Visual Extras section
+    // switch it had until 1.3.x is no longer read, so flipping it changes nothing.
+    it("its switch off switches it off, and on brings it back; the old Extras switch no longer does", async function () {
+        const sw = Zotero.Prefs.get(P("titleLines"));
         const ve = Zotero.Prefs.get(P("enableVisualExtras"));
         set("fixed", 2);
         await heightIs(expected(2));
         try {
-            Zotero.Prefs.set(P("enableVisualExtras"), false);
+            Zotero.Prefs.set(P("titleLines"), false);
             assert.isOk(await heightIs(native), "Zotero's rows");
             assert.isNull(win.document.getElementById("wv-title-lines-style"));
-            Zotero.Prefs.set(P("enableVisualExtras"), true);
+            Zotero.Prefs.set(P("titleLines"), true);
             assert.isOk(await heightIs(expected(2)), "back");
+            Zotero.Prefs.set(P("enableVisualExtras"), false);
+            await wvT.sleep(400); // fixed-wait: a change that must NOT come; the observer runs within a tick
+            assert.isOk(await heightIs(expected(2)), "the old Extras switch off: still two lines");
+            assert.isNotNull(win.document.getElementById("wv-title-lines-style"), "the old Extras switch off: the sheet stays");
         }
-        finally { Zotero.Prefs.set(P("enableVisualExtras"), ve === undefined ? true : ve); }
+        finally {
+            if (sw === undefined) Zotero.Prefs.clear(P("titleLines")); else Zotero.Prefs.set(P("titleLines"), sw);
+            if (ve === undefined) Zotero.Prefs.clear(P("enableVisualExtras")); else Zotero.Prefs.set(P("enableVisualExtras"), ve);
+        }
     });
 
     it("back to one line leaves nothing: rows, sheet and the wrap on the tree", async function () {
@@ -523,7 +533,7 @@ describe("Weavero — multi-line titles in the items list", function () {
             await wvT.sleep(120);
             const first = jsw.getFirstVisibleRow();
             Zotero.Prefs.set(P("titleLinesCount"), 5);
-            await wvT.waitFor(() => (Object.values(tree._customRowHeightMap).some((h) => h === tall(5)) ? true : null), 6000, 40);
+            assert.isOk(await wvT.waitFor(() => (Object.values(tree._customRowHeightMap).some((h) => h === tall(5)) ? true : null), 6000, 40), "fixture: the new heights arrived");
             await wvT.sleep(200);
             assert.strictEqual(jsw.getFirstVisibleRow(), first, "the same row");
             jsw.scrollTo(0);

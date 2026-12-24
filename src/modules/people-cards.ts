@@ -21,6 +21,7 @@
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl } from "../lib/dom";
+import { wvPpFromTipMe } from "./people-srctip";
 import { wvMenuItem } from "../lib/menu";
 import {
     WvPpContact, WvPpCustom, WvPpRecord, WV_PP_CONTACT_KINDS, WV_PP_CONTACT_LABELS,
@@ -130,6 +131,7 @@ class _PeopleCardsMixin {
             row.setAttribute("data-kind", c.kind);
             wvHtmlEl(doc, "span", "wv-pp-evdate", wvStr("weavero-people-contact-kind", { kind: c.kind }, null), row);
             const body = wvHtmlEl(doc, "span", "wv-pp-evbody", undefined, row);
+            body.setAttribute("title", wvPpFromTipMe());
             const url = c.kind === "email" ? "mailto:" + c.value : c.kind === "phone" ? "tel:" + c.value.replace(/[^\d+]/g, "") : c.kind === "web" ? c.value : "";
             const v = wvHtmlEl(doc, "span", url ? "wv-pp-evlink wv-pp-cval" : "wv-pp-cval", c.value, body);
             if (c.kind === "address") v.classList.add("wv-pp-caddr");
@@ -180,6 +182,7 @@ class _PeopleCardsMixin {
             const lab = wvHtmlEl(doc, "span", "wv-pp-evdate", c.label, row);
             lab.setAttribute("title", c.label);
             const body = wvHtmlEl(doc, "span", "wv-pp-evbody", undefined, row);
+            body.setAttribute("title", wvPpFromTipMe());
             // A value that is a web address (with its scheme, or www.) is a link.
             const url = /^(https?:\/\/|www\.)\S+$/i.test(c.value) ? wvPpEventLink(c.value) : "";
             const v = wvHtmlEl(doc, "span", url ? "wv-pp-evlink wv-pp-cval" : "wv-pp-cval", c.value, body);
@@ -210,7 +213,7 @@ class _PeopleCardsMixin {
         el.setAttribute("tabindex", "0");
         // `tip` in the address's place, as before (people.ts _wvPeopleLinkTip).
         if (tip) this._wvPeopleLinkTip(el, null, { text: tip });
-        else this._wvPeopleLinkTip(el, url);
+        else this._wvPeopleLinkTip(el, url, { from: wvPpFromTipMe() });
         el.setAttribute("data-wv-url", url);
         const go = () => { const lp: any = live(); if (lp) lp._launchURL(url); };
         el.addEventListener("click", go);
@@ -221,7 +224,7 @@ class _PeopleCardsMixin {
      *  Home, Mobile for a phone, Other, or one's own words), the value (several
      *  lines for an address). Custom: the label (the ones used before offered)
      *  and the value. Enter saves (but in an address), Escape cancels. */
-    _wvPeopleCardForm(win: any, parent: any, rec: WvPpRecord) {
+    _wvPeopleCardForm(win: any, parent: any, _rec: WvPpRecord) {
         const doc = win.document;
         const ed = this._wvPeopleCardEdit(win);
         if (!ed) return;
@@ -239,6 +242,7 @@ class _PeopleCardsMixin {
             label(wvStr("weavero-people-contact-field", { field: "kind" }, null));
             const kind = wvHtmlEl(doc, "select", undefined, undefined, form);
             kind.setAttribute("data-wv-pp-cfield", "kind");
+            kind.setAttribute("data-wv-pp-focus", "card-kind");
             for (const k of WV_PP_CONTACT_KINDS) {
                 const o = wvHtmlEl(doc, "option", undefined, wvStr("weavero-people-contact-kind", { kind: k }, null), kind);
                 o.setAttribute("value", k);
@@ -251,6 +255,7 @@ class _PeopleCardsMixin {
             lrow.style.gridColumn = "auto";
             const sel = wvHtmlEl(doc, "select", undefined, undefined, lrow);
             sel.setAttribute("data-wv-pp-cfield", "label");
+            sel.setAttribute("data-wv-pp-focus", "card-labelkind");
             for (const l of WV_PP_CONTACT_LABELS) {
                 if (l === "mobile" && ed.kind !== "phone") continue;
                 const o = wvHtmlEl(doc, "option", undefined, labelText(l), sel);

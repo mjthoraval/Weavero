@@ -305,7 +305,7 @@ describe("Weavero — outline scroll-spy wiring (DOM views)", () => {
         return {
             _listeners: listeners,
             document: { getElementById: (/** @type {string} */ _id) => /** @type {any} */ (null) },
-            addEventListener: (type, fn) => listeners.push(type),
+            addEventListener: (type, _fn) => listeners.push(type),
             removeEventListener: () => {},
         };
     };

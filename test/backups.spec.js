@@ -34,7 +34,6 @@ describe("Weavero — backups of Weavero's own data", function () {
     const enc = (s) => new TextEncoder().encode(s);
     // Fluent may wrap a placeable in bidi isolation marks.
     const plain = (s) => String(s).replace(/[⁨⁩]/g, "");
-    const dec = (b) => new TextDecoder().decode(b);
     const at = (rel) => PathUtils.join(root, ...rel.split("/"));
     const write = async (rel, text) => {
         await IOUtils.makeDirectory(PathUtils.parent(at(rel)), { ignoreExisting: true, createAncestors: true });
@@ -54,7 +53,7 @@ describe("Weavero — backups of Weavero's own data", function () {
                 const rel = prefix + name;
                 const st = await IOUtils.stat(c);
                 if (st.type === "directory") {
-                    if (depth === 0 && ["backups", "cited-by", "doc-layer", "win-icons", "restart-test", "people-cache"].includes(name)) continue;
+                    if (depth === 0 && ["backups", "cited-by", "doc-layer", "refs-online", "win-icons", "restart-test", "people-cache"].includes(name)) continue;
                     if (depth < 5) await walk(c, rel + "/", depth + 1);
                 }
                 else if (lib.wvBkClassify(rel) === "data") out.set(rel, await IOUtils.read(c));
@@ -72,7 +71,8 @@ describe("Weavero — backups of Weavero's own data", function () {
     const keepDaily = () => Zotero.Prefs.get("weavero.backup.keepDaily");
     const setKeep = (n) => Zotero.Prefs.set("weavero.backup.keepDaily", n);
     const clearKeep = () => { try { Zotero.Prefs.clear("weavero.backup.keepDaily"); } catch (e) {} };
-    const listOf = async (reason) => (await wv._wvBkList()).filter((e) => !reason || e.reason === reason);
+    // "update" is any copy made before an update: the first one at a new main version has a reason of its own ("before-1-4").
+    const listOf = async (reason) => (await wv._wvBkList()).filter((e) => !reason || e.reason === reason || (reason === "update" && /^before-\d+-\d+$/.test(e.reason)));
     const fixtures = async () => {
         await write(FIX, JSON.stringify({ v: "A", list: [1, 2, 3] }));
         await write(FIX_NEST, JSON.stringify({ nested: true }));
@@ -270,7 +270,7 @@ describe("Weavero — backups of Weavero's own data", function () {
                 assert.strictEqual(byPath[rel].sha256, await lib.wvBkSha256(src));
             }
             for (const c of CACHE_FIX) assert.notOk(byPath[c], c + " stays out");
-            assert.notOk(m.files.some((f) => /^(backups|cited-by|doc-layer|win-icons|people-cache)\//.test(f.path)), "no backup, cache or icon folder inside");
+            assert.notOk(m.files.some((f) => /^(backups|cited-by|doc-layer|refs-online|win-icons|people-cache)\//.test(f.path)), "no backup, cache or icon folder inside");
             const s = JSON.parse(await IOUtils.readUTF8(PathUtils.join(r.dir, "settings.json")));
             assert.deepInclude(s, { format: "weavero-settings", schema: 1 });
             assert.strictEqual(s.prefs["backup.keepDaily"], 9, "a user-set pref");
@@ -323,6 +323,49 @@ describe("Weavero — backups of Weavero's own data", function () {
             assert.strictEqual((await listOf("daily")).length, 3, "keepDaily 3");
         }
         finally { clearKeep(); }
+    });
+
+    it("retention: the copy made before the first 1.4 stays after six updates of 1.4, beside the last five", async function () {
+        await resetBackups();
+        await fixtures();
+        const t0 = new Date(2030, 1, 1, 9).getTime();
+        const from = ["1.3.9", "1.3.10", "1.4.0-beta.1", "1.4.0-beta.2", "1.4.0-beta.3", "1.4.0-beta.4", "1.4.0-beta.5", "1.4.0-beta.6"];
+        for (let i = 0; i < from.length; i++) {
+            const r = await wv._wvBkCreateNow("update", { fromVersion: from[i], toVersion: from[i + 1] || "1.4.0", at: t0 + i * 1000 });
+            assert.isTrue(r.ok, from[i]);
+            await wv._wvBkPrune(r.name);
+        }
+        assert.deepEqual((await listOf("update")).map((e) => e.fromVersion).sort(), [from[1], ...from.slice(3)].sort());
+    });
+
+    // upgrev141c (2026-12-23): the copy made at the first change from 1.3 to 1.4 went when the user came and went between
+    // them: the newest one from 1.3 took its place, holding what both versions had written since. And 1.3.x, which keeps
+    // the last five of each reason, removed it at its first start after five updates.
+    it("retention: the copy made at the first change from 1.3 to 1.4 stays, whatever comes after, and is named as an update's", async function () {
+        const here = /^(\d+)\.(\d+)/.exec(wv._version);
+        const own = "before-" + here[1] + "-" + here[2];
+        await resetBackups();
+        await fixtures();
+        await write(FIX, JSON.stringify({ v: "from the first 1.3" }));
+        await wvT.withPref("weavero.backup.auto", true, async () => {
+            await setLastVersion("1.3.10");
+            await (await boot(7)).done();
+            const first = await listOf("update");
+            assert.deepEqual(first.map((e) => [e.reason, e.fromVersion]), [[own, "1.3.10"]]);
+            assert.include(wv._wvBkReasonText(first[0]), "before the update from 1.3.10 to " + wv._version, "in the list of Restore");
+            // Seven more round trips.
+            await write(FIX, JSON.stringify({ v: "later" }));
+            for (let i = 0; i < 7; i++) {
+                await wv._wvBkCreateNow("update", { fromVersion: wv._version, toVersion: "1.3.10" });
+                await setLastVersion("1.3.10");
+                await (await boot(7)).done();
+                await wv._wvBkPrune();
+            }
+            const now = await listOf("update");
+            assert.deepEqual(now.filter((e) => e.reason === own).map((e) => e.name), [first[0].name], "one of its own, the first");
+            assert.deepEqual(JSON.parse(await IOUtils.readUTF8(PathUtils.join(first[0].dir, "data", FIX))), { v: "from the first 1.3" });
+            assert.isAtMost(now.length, 1 + 5 + 1, "the others as before: the last five, and the newest from 1.3");
+        });
     });
 
     // safe141 (2026-12-23): the oldest daily chosen to be restored went with the next daily backup, and the restore
@@ -536,6 +579,59 @@ describe("Weavero — backups of Weavero's own data", function () {
         finally { clearKeep(); }
     });
 
+    // Real restores, 2026-12-23: the session current at the backup was current again, over the windows of another one,
+    // and the next switch recorded those into it (23 of 27 tabs lost on Zotero 10, 27 of 27 on Zotero 11).
+    it("restored sessions come back with none current, and undoing it too; a restore of the settings alone leaves them", async () => {
+        await resetBackups();
+        const SESS = "tab-sessions.json";
+        const s = (id, key) => ({ id, name: id, created: 1, modified: 1, lastUsed: 1, tabGroups: [], windows: [{ kind: "main", tabs: [{ type: "reader", title: key, libraryID: 1, itemKey: key, location: null, selected: true }] }] });
+        const then = { version: 1, activeSessionId: "a", zpin: 1, sessions: [s("a", "AAAAAAAA"), s("b", "BBBBBBBB")] };
+        const now = { version: 1, activeSessionId: "b", switchingTo: "b", zpin: 1, sessions: [s("a", "AAAAAAAA"), s("b", "CCCCCCCC")] };
+        const none = (d) => { const c = Object.assign({}, d, { activeSessionId: null }); delete c.switchingTo; return c; };
+        const inFile = async () => JSON.parse(await readText(SESS));
+        const restore = async (name, o) => {
+            assert.isTrue((await wv._wvBkStageRestore(name, o)).ok, "staged");
+            await (await boot(1)).done();
+            await assertRestored(name, "the restore");
+            return (await wv._wvBkStateRead()).lastRestore;
+        };
+        await write(SESS, JSON.stringify(then));
+        const b1 = await wv._wvBackupNow("manual", { quiet: true });
+        await write(SESS, JSON.stringify(now));
+        await restore(b1.name, { data: false, settings: true });
+        assert.deepEqual(await inFile(), now, "the settings alone: the sessions as they were");
+        assert.isTrue((await restore(b1.name, { data: true, settings: false })).sessions, "there are sessions to choose from");
+        assert.deepEqual(await inFile(), none(then), "both sessions whole, none current");
+        const pre = (await listOf("pre-restore")).find((e) => e.name !== b1.name);
+        assert.deepEqual(JSON.parse(await IOUtils.readUTF8(PathUtils.join(pre.dir, "data", SESS))), now, "the copy made before holds what was current");
+        await restore(pre.name, { data: true, settings: false });
+        assert.deepEqual(await inFile(), none(now), "undone, by the same rule");
+    });
+
+    it("the restore's notice says to choose a session only when sessions came back", async () => {
+        const said = [], own = Object.prototype.hasOwnProperty.call(wv, "_wvToast") ? wv._wvToast : null, on = wv._wvGetEnableTabSessions;
+        const name = "2026-12-01_101112_manual";
+        // This one's only: those of the restores above come 2.5 s after them.
+        const mine = plain(lib.wvStr("weavero-backups-restored", { date: wv._wvBkDateText(lib.wvBkParseName(name).at) }, null));
+        wv._wvToast = (_title, lines, opts) => { const l = lines.map(plain); if (l[0] === mine) said.push({ lines: l, stays: !opts.autoCloseMs }); };
+        try {
+            for (const [sessions, enabled] of [[true, true], [false, true], [true, false]]) {
+                wv._wvGetEnableTabSessions = () => enabled;
+                const n = said.length;
+                wv._wvBkNotifyRestore({ ok: true, name, sessions });
+                assert.isOk(await wvT.waitFor(() => said.length > n, 8000), "said");
+            }
+        }
+        finally {
+            if (own) wv._wvToast = own; else delete wv._wvToast;
+            delete wv._wvGetEnableTabSessions;
+            if (wv._wvGetEnableTabSessions !== on) wv._wvGetEnableTabSessions = on;
+        }
+        const line = plain(lib.wvStr("weavero-backups-restored-sessions", null, null));
+        assert.deepEqual(said.map((t) => [t.lines.length, t.lines.includes(line), t.stays]), [[2, true, true], [1, false, false], [1, false, false]]);
+    });
+
+    // Review of 1.4.0, 2026-12-18. init's migration phase is played by hand after boot(), as index.ts runs it.
     // safe141 (2026-12-23): the 20 s limit, reached while the files were being put back, opened the stores: they read
     // the old files, and the next edit wrote those over the restored ones.
     it("a staged restore that is putting the files back is waited for past the startup's limit", async function () {
@@ -568,6 +664,187 @@ describe("Weavero — backups of Weavero's own data", function () {
         await assertRestored(b1.name, "the restore");
         assert.ok(await wvT.waitFor(() => reads.length > 0, 5000, 20), "then it is");
         assert.deepEqual(reads[0].doc, { v: "A", list: [1, 2, 3] }, "with what was restored");
+    });
+
+    describe("a staged restore that fails, across the G5 Settings", () => {
+        const B = "extensions.zotero.weavero.";
+        const SW = "enableItemsTreeFilter";
+        let KEYS = [], saved = {};
+        // All switches but settingsG5SectionsOff, a string.
+        const getB = (k) => (!Services.prefs.prefHasUserValue(B + k) ? undefined
+            : Services.prefs.getPrefType(B + k) === Services.prefs.PREF_STRING ? Services.prefs.getStringPref(B + k) : Services.prefs.getBoolPref(B + k));
+        const put = (o) => {
+            for (const k of KEYS) {
+                try { Services.prefs.clearUserPref(B + k); } catch (e) {}
+                if (typeof o[k] === "string") Services.prefs.setStringPref(B + k, o[k]);
+                else if (o[k] !== undefined) Services.prefs.setBoolPref(B + k, o[k]);
+            }
+        };
+        before(function () {
+            for (const m of ["_wvSettingsG5Pending", "_wvSettingsG5Migrate", "_wvSettingsG5Done"]) wvT.method(m);
+            KEYS = ["settingsG5Migrated", "settingsG5", "settingsG5Own", "settingsG5SectionsOff", "enableFilters", ...lib.WV_G5_SECTION_SWITCHES.enableFilters];
+            assert.include(KEYS, SW);
+            for (const k of KEYS) saved[k] = getB(k);
+        });
+        after(() => put(saved));
+        /** A backup of the settings `old`, then `now` in place, the backup staged and its data damaged; the next start. */
+        const failing = async (old, now) => {
+            await resetBackups();
+            await fixtures();
+            put(old);
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            assert.isTrue(b1.ok);
+            put(now);
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: true })).ok, "staged");
+            await IOUtils.writeUTF8(PathUtils.join(b1.dir, "data", FIX), "{\"damaged\":1}");
+            const b = await boot(1);
+            const mig = wv._wvSettingsG5Pending() ? wv._wvSettingsG5Migrate() : null;
+            await b.done();
+            const rep = mig && await mig;
+            assert.isFalse((await wv._wvBkStateRead()).lastRestore.ok, "fixture: the restore failed");
+            return rep;
+        };
+
+        it("settings from 1.3.x restored over G5 ones: the features stay on", async function () {
+            await failing({ enableFilters: false }, { settingsG5Migrated: true, settingsG5: true });
+            assert.isUndefined(getB("enableFilters"), "the user's settings are back");
+            assert.isUndefined(getB(SW), "Sort and Filters' features untouched");
+            assert.isTrue(wv._wvSettingsG5Done(), "migrated, as before the restore");
+        });
+
+        it("G5 settings restored over 1.3.x ones: those are migrated all the same", async function () {
+            await failing({ settingsG5Migrated: true, settingsG5: true }, { enableFilters: false });
+            assert.isFalse(getB("enableFilters"), "the user's settings are back");
+            assert.isOk(await wvT.waitFor(() => getB(SW) === false && wv._wvSettingsG5Done(), 10000, 50), "Sort and Filters' features off, as under 1.3.x");
+        });
+    });
+
+    // At a start of Zotero the settings are restored before init registers the defaults
+    // (index.ts _wvInitEarly): Gecko then holds the user's values alone. Seen by hand
+    // 2026-12-23: a setting at its default in the backup and changed since kept the later
+    // value, as if it were one Gecko could not create again. A plugin reload does not show it
+    // (the session keeps the defaults): cold() makes that start here.
+    describe("a restore at a start of Zotero, before the defaults are registered", () => {
+        const B = "extensions.zotero.weavero.";
+        const user = Services.prefs.getBranch(B);
+        /** @type {Record<string, any>} */ const was = {};
+        // One of each kind, all with an observer that only logs or none that matters here:
+        // a switch, a switch 1.3.x has not, a number, a text, a pre-release feature's switch.
+        const SAMPLE = { enableAnnPaneFilter: null, expandScroll: null, titleLinesCount: 6, "listSort.references": "year:desc", collectionsSearchFolders: null };
+        const SET = "backup.keepDaily";
+        let G5 = [];
+        const get = (k) => {
+            if (!user.prefHasUserValue(k)) return undefined;
+            const t = user.getPrefType(k);
+            return t === user.PREF_BOOL ? user.getBoolPref(k) : t === user.PREF_INT ? user.getIntPref(k) : user.getStringPref(k);
+        };
+        const set = (k, v) => {
+            if (v === undefined) { if (user.prefHasUserValue(k)) user.clearUserPref(k); }
+            else if (typeof v === "boolean") user.setBoolPref(k, v);
+            else if (typeof v === "number") user.setIntPref(k, v);
+            else user.setStringPref(k, v);
+        };
+        /** The defaults as init registered them, read before any cold(). */
+        /** @type {Record<string, any>} */ const DEF = {};
+        const registered = (k) => {
+            const d = Services.prefs.getDefaultBranch(B);
+            for (const f of ["getBoolPref", "getIntPref", "getStringPref"]) { try { return d[f](k); } catch (e) {} }
+            return undefined;
+        };
+        const KEYS = () => [...Object.keys(SAMPLE), SET, ...G5];
+        /** The user's values alone, as prefs.js gives them: no default until someone registers it. */
+        const cold = () => {
+            const now = KEYS().map((k) => [k, get(k)]);
+            for (const [k] of now) Services.prefs.deleteBranch(B + k);
+            for (const [k, v] of now) set(k, v);
+        };
+        const start = async (name, opts) => {
+            assert.isTrue((await wv._wvBkStageRestore(name, opts || { data: true, settings: true })).ok, "staged");
+            cold();
+            for (const k of Object.keys(SAMPLE)) assert.isUndefined(registered(k), "fixture: no default yet, " + k);
+            const b = await boot(1);
+            const mig = wv._wvSettingsG5Pending() ? wv._wvSettingsG5Migrate() : null;
+            wv._wvRegisterDefaultPrefs();   // init
+            await b.done();
+            await mig;
+            return (await wv._wvBkStateRead()).lastRestore;
+        };
+        before(function () {
+            for (const m of ["_wvRegisterDefaultPrefs", "_wvPrefDefault", "_wvSettingsG5Pending", "_wvSettingsG5Migrate"]) wvT.method(m);
+            G5 = ["settingsG5Migrated", "settingsG5", "settingsG5Own", "settingsG5SectionsOff", "enableFilters", ...lib.WV_G5_SECTION_SWITCHES.enableFilters];
+            for (const k of Object.keys(SAMPLE)) if (SAMPLE[k] === null) SAMPLE[k] = !wv._wvPrefDefault(k);
+            for (const k of KEYS()) was[k] = get(k);
+            for (const k of Object.keys(SAMPLE)) {
+                DEF[k] = registered(k);
+                assert.isDefined(DEF[k], "fixture: a default, " + k);
+                assert.notStrictEqual(SAMPLE[k], DEF[k], "fixture: another value, " + k);
+            }
+        });
+        beforeEach(async () => { await resetBackups(); await fixtures(); for (const k of KEYS()) set(k, undefined); });
+        after(() => { wv._wvRegisterDefaultPrefs(); for (const k of KEYS()) set(k, was[k]); });
+
+        it("a setting at its default in the backup goes back to its default, one set there to its value; the undo copy brings the later ones back", async function () {
+            set("settingsG5Migrated", true); set("settingsG5", true);
+            set(SET, 5);
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            assert.isTrue(b1.ok);
+            for (const k of Object.keys(SAMPLE)) set(k, SAMPLE[k]);
+            set(SET, 12);
+            const r = await start(b1.name);
+            assert.deepInclude(r, { ok: true, name: b1.name });
+            for (const k of Object.keys(SAMPLE)) {
+                assert.isUndefined(get(k), k + ": no value of the user's left");
+                assert.strictEqual(Zotero.Prefs.get("weavero." + k), DEF[k], k + ": its default");
+            }
+            assert.strictEqual(get(SET), 5, "the backup's value");
+            assert.isTrue(get("settingsG5"), "the mark, in the backup, stays");
+            const r2 = await start(r.pre);
+            assert.deepInclude(r2, { ok: true, name: r.pre });
+            for (const k of Object.keys(SAMPLE)) assert.strictEqual(get(k), SAMPLE[k], k + ": back from the undo copy");
+            assert.strictEqual(get(SET), 12);
+        });
+
+        it("a restore that fails leaves every setting as it was", async function () {
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            for (const k of Object.keys(SAMPLE)) set(k, SAMPLE[k]);
+            await IOUtils.writeUTF8(PathUtils.join(b1.dir, "data", FIX), "{\"damaged\":1}");
+            // Staged by hand: a damaged backup is refused before the restart.
+            await IOUtils.writeUTF8(wv._wvBkPendingPath(), JSON.stringify({ v: 1, name: b1.name, kind: "restore", data: true, settings: true, stagedAt: Date.now() }));
+            cold();
+            const b = await boot(1);
+            wv._wvRegisterDefaultPrefs();
+            await b.done();
+            assert.isFalse((await wv._wvBkStateRead()).lastRestore.ok, "fixture: the restore failed");
+            for (const k of Object.keys(SAMPLE)) assert.strictEqual(get(k), SAMPLE[k], k);
+        });
+
+        // The switches the Settings migration wrote off are not the user's choice: a backup of
+        // 1.3.x says by its section switch alone whether these features were on.
+        it("a backup of 1.3.x with the section on: the switches the migration had written off are on again", async function () {
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            set("enableFilters", false);
+            await wv._wvSettingsG5Migrate(true);
+            assert.isFalse(get("enableItemsTreeFilter"), "fixture: written off");
+            assert.deepInclude(await start(b1.name), { ok: true });
+            assert.isUndefined(get("enableFilters"), "the section on, as in the backup");
+            for (const k of lib.WV_G5_SECTION_SWITCHES.enableFilters) assert.isUndefined(get(k), k + ": at its default");
+            assert.isTrue(wv._wvSettingsG5Done(), "migrated");
+            assert.strictEqual(get("settingsG5SectionsOff"), "", "the record: no section off");
+        });
+
+        it("a backup of 1.3.x with the section off: its switches are off again, and the record names it", async function () {
+            set("enableFilters", false);
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            await wv._wvSettingsG5Migrate(true);
+            set("enableItemsTreeFilter", undefined);   // turned on again since
+            set("settingsG5SectionsOff", "");
+            assert.deepInclude(await start(b1.name), { ok: true });
+            assert.isFalse(get("enableFilters"));
+            for (const k of lib.WV_G5_SECTION_SWITCHES.enableFilters) {
+                if (wv._wvPrefDefault(k)) assert.isFalse(get(k), k + ": off, as under 1.3.x");
+            }
+            assert.strictEqual(get("settingsG5SectionsOff"), "enableFilters");
+        });
     });
 
     it("a store write queued during the startup restore lands after it, never under it", async function () {
@@ -912,6 +1189,65 @@ describe("Weavero — backups of Weavero's own data", function () {
             await wvT.waitFor(() => !prefsOpen(), 8000, 50);
             for (const k of Object.keys(stubs)) { if (stubs[k] === undefined) delete wv[k]; else wv[k] = stubs[k]; }
             await IOUtils.remove(file, { ignoreAbsent: true });
+            await wv._wvBkCancelPending();
+        }
+    });
+
+    // C8 (station check 2026-12-13): Escape did nothing on the inline Restore… / Import… panel,
+    // while its Cancel button closed it. Zotero's dialogs take Escape as Cancel (<dialog>,
+    // librariesToSync.xhtml); Weavero's panel is inline in Settings, so Escape closes it only
+    // when the key comes from the Backups block, and the panel takes the focus when it opens
+    // (a click does not focus a button on macOS).
+    it("Settings -> Weavero -> Backups: Escape closes the Restore… panel as Cancel does, only from the Backups block", async function () {
+        await resetBackups();
+        await fixtures();
+        await wv._wvBackupNow("manual", { quiet: true });
+        const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
+        assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
+        const pw = Zotero.Utilities.Internal.openPreferences("general");
+        try {
+            const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find((k) => /weavero@mjthoraval/.test(k));
+            assert.ok(await wvT.waitFor(() => !!paneID(), 10000, 50), "Weavero's pane registered");
+            await pw.Zotero_Preferences.navigateToPane(paneID());
+            const doc = pw.document;
+            const block = await wvT.waitFor(() => doc.getElementById("wv-bk-block"), 15000, 50);
+            assert.ok(await wvT.waitFor(() => block.getAttribute("data-wv-bound") === "true", 15000, 50), "bound");
+            const panel = doc.getElementById("wv-bk-panel");
+            const status = () => String(doc.getElementById("wv-bk-status").textContent || "");
+            const esc = (el) => {
+                const ev = new pw.KeyboardEvent("keydown", { key: "Escape", keyCode: 27, bubbles: true, cancelable: true });
+                el.dispatchEvent(ev);
+                return ev.defaultPrevented;
+            };
+            const open = async () => {
+                doc.getElementById("wv-bk-restore").click();
+                assert.ok(await wvT.waitFor(() => !panel.hidden && doc.querySelectorAll("#wv-bk-preview li").length >= 1, 10000, 50), "the panel and its preview");
+            };
+            // From inside the panel: closed, as Cancel, and the key is taken.
+            await open();
+            assert.ok(await wvT.waitFor(() => panel.contains(doc.activeElement), 5000, 50), "the open panel takes the focus: " + (doc.activeElement && doc.activeElement.id));
+            assert.isTrue(esc(doc.getElementById("wv-bk-list")), "Escape is taken");
+            assert.isTrue(panel.hidden, "Escape in the panel closes it");
+            assert.strictEqual(doc.querySelectorAll("#wv-bk-preview li").length, 0, "its preview cleared, as Cancel does");
+            assert.strictEqual(status(), "", "no status line left");
+            // From the Restore… button itself (the focus a click leaves on Linux and Windows).
+            await open();
+            assert.isTrue(esc(doc.getElementById("wv-bk-restore")), "Escape on Restore… is taken");
+            assert.isTrue(panel.hidden, "Escape on the block's buttons closes it");
+            // Panel closed: Escape is left alone.
+            assert.isFalse(esc(doc.getElementById("wv-bk-restore")), "no panel: Escape left to Zotero");
+            // Panel open, the key from elsewhere in Settings: left alone, the panel stays.
+            await open();
+            const other = doc.getElementById("wv-pr-reset");
+            assert.ok(other && !block.contains(other), "a control outside the Backups block");
+            assert.isFalse(esc(other), "Escape outside the block is not taken");
+            assert.isFalse(panel.hidden, "the panel stays open");
+            doc.getElementById("wv-bk-cancel").click();
+            assert.ok(await wvT.waitFor(() => panel.hidden, 5000, 50), "closed by Cancel");
+        }
+        finally {
+            try { pw.close(); } catch (e) {}
+            await wvT.waitFor(() => !prefsOpen(), 8000, 50);
             await wv._wvBkCancelPending();
         }
     });

@@ -1,8 +1,9 @@
 /* Weavero — live-suite runner: harness + suites, sequentially, ONE report.
  *
  * Load into a running Zotero (bridge, or Tools -> Developer -> Run
- * JavaScript). Edit ROOT if your checkout lives elsewhere, or predefine
- * `Zotero._wvLiveRoot` before loading. Progress in `Zotero._wvRunAll`;
+ * JavaScript). Predefine `Zotero._wvLiveRoot` (the absolute path of this
+ * test/live folder in your checkout) before loading; without it the runner
+ * stops at once and says so. Progress in `Zotero._wvRunAll`;
  * when done, the combined report is written to
  *
  *     <data dir>/weavero/live-report.json   (+ live-report.md digest)
@@ -24,8 +25,13 @@
  * summary() stays the authority on what its numbers mean.
  */
 (function () {
-    const ROOT = (typeof Zotero._wvLiveRoot === "string" && Zotero._wvLiveRoot)
-        || "D:\\MyData\\Code\\Zotero\\Weavero\\GitHub\\test\\live\\";
+    // The folder of this file in YOUR checkout (an absolute path, e.g.
+    // "C:\\src\\Weavero\\test\\live"): an evaluated text cannot know its own
+    // path, so the caller says where it is.
+    const ROOT = (typeof Zotero._wvLiveRoot === "string" && Zotero._wvLiveRoot) || "";
+    if (!ROOT) {
+        throw new Error("run-all.js: set Zotero._wvLiveRoot to the test/live folder of your checkout before loading it");
+    }
     const PROFILE = Zotero._wvLiveProfile === "full" ? "full" : "core";
 
     // capMs is the budget after which a suite counts as timed out. The

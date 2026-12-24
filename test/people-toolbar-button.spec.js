@@ -61,12 +61,6 @@ describe("Weavero — the Researchers button in the collections toolbar", functi
         return (v && typeof v.getElement === "function") ? v.getElement("zotero-collections-toolbar") : w.document.getElementById("zotero-collections-toolbar");
     };
     const strip = (w) => { const b = bar(w); return b ? b.closest("[id^='zotero-collections-pane']").querySelector(":scope > .wv-lt-bar > .wv-lt-strip") : null; };
-    // The items toolbar of the library view on screen (each library tab has its own on Zotero 11).
-    const itemsBar = (w) => {
-        w = w || win;
-        const v = w.ZoteroPane && w.ZoteroPane.libraryView;
-        return (v && typeof v.getElement === "function") ? v.getElement("zotero-items-toolbar") : w.document.getElementById("zotero-items-toolbar");
-    };
     const btnIn = (w) => { const b = bar(w); return b ? b.querySelector(":scope > #" + ID + ", :scope > .wv-lt-strip > #" + ID) : null; };
     const allBtns = (w) => Array.from((w || win).document.querySelectorAll("#" + ID));
     const newColl = (w) => bar(w).querySelector(":scope > #zotero-tb-collection-add, :scope > .zotero-tb-collection-add");

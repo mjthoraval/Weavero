@@ -17,7 +17,7 @@
 describe("Weavero — Feeds: the Graphical Abstract section", function () {
     this.timeout(180000);
     let wv, L, win, feed = null, lib1 = null;
-    let G1, G2, G3, G4;
+    let G1, G2, G3, G4, G5, G6;
     let PNG = null;
     const calls = [];
     const W = 2400, H = 1200;
@@ -30,13 +30,26 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
     const ABS3 = '<div class="abstract"><p><img src="' + URL3 + '"/></p><p>WVGA-TEXT-3 A picture that never comes.</p></div>';
     const ABS4 = '<p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="/></p><p>WVGA-TEXT-4 An inline picture.</p>';
 
+    // The formulas of an abstract's text as pictures (the Journal of Fluid Mechanics' feed, 2026-12; gaformula141).
+    const formula = (n) => '<span class="inlineFormula"><span class="alternatives"><img class="inline-graphic mathjax-alternative mathjax-alt-graphic mathjax-off" data-mimesubtype="png" data-type="" src="'
+        + "https://wv-ga-test.invalid/binary/urn:example.org:id:binary:20260101:S0000000000000005:S0000000000000005_inline" + n + '.png" /><span class="mathjax-tex-wrapper" data-mathjax-type="texmath"></span></span></span>';
+    const URL5 = "https://wv-ga-test.invalid/content/S0000000000000005_figAb.png?pub-status=live";
+    const TEXT5 = '<div xmlns="http://www.w3.org/1999/xhtml" class="abstract" data-abstract-type="normal"><p>WVGA-TEXT-5 Bubbles with sizes ranging from ' + formula(1) + " to " + formula(2) + " m rise at "
+        + formula(3) + ". " + formula(4) + " is the largest, and " + formula(5) + " the smallest.</p></div>";
+    const ABS5 = '<div xmlns="http://www.w3.org/1999/xhtml" class="abstract" data-abstract-type="graphical"><p style="float: left;"><img class="graphic" orientation="" mimesubtype="png" mimetype="image" position="float" type="" href="S0000000000000005_figAb.png" src="'
+        + URL5 + '" alt="Content of image described in text." /></p></div>' + TEXT5;
+
     const iv = () => win.ZoteroPane.itemsView;
     const pane = () => win.document.getElementById("zotero-item-pane");
     const section = () => pane() && pane().querySelector(SEC);
     async function showRow(id) {
         const cv = win.ZoteroPane.collectionsView;
-        assert.ok(await wvT.waitFor(() => cv.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id + " present");
+        // Select FIRST, then check (MJT 2026-12-06, feedsel): a row the current left-pane tab hides is not in the
+        // tree until the select switches the tab to the one that shows it; the retry covers a row a refresh is still adding.
         await cv.selectByID(id);
+        for (let k = 0; k < 150 && !(cv.selectedTreeRow && cv.selectedTreeRow.id === id); k++) { await wvT.sleep(100); await cv.selectByID(id); }   // fixed-wait: a row a refresh is still adding, bounded at 15 s
+        assert.ok(await wvT.waitFor(() => cv.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id + " present");
+        assert.ok(await wvT.waitFor(() => cv.selectedTreeRow && cv.selectedTreeRow.id === id, 15000, 50), "collection-tree row " + id + " selected");
         await iv().waitForLoad();
         await wvT.waitFor(() => iv().collectionTreeRows && iv().collectionTreeRows[0] && iv().collectionTreeRows[0].id === id, 10000, 50);
     }
@@ -53,6 +66,25 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         const b = pane() && pane().querySelector("abstract-box");
         try { if (b && b._feedAbstractBrowser && (!b._feedAbstractBrowser.isConnected || !b._feedAbstractBrowser.browsingContext)) b._feedAbstractBrowser = null; } catch (e) {}
         return b;
+    }
+    const details = () => pane() && pane().querySelector("item-details");
+    const inView = (paneID) => { try { return !!details().isPaneVisible(paneID); } catch (e) { return null; } };
+    /** `get()` once the pane `paneID` has drawn it, the pane brought into view at each poll until then. Zotero
+     *  draws a pane's async part (a custom section's onAsyncRender, the Abstract's feed browser) only once it is
+     *  in view (itemDetails.js render: "Only execute async render for visible panes"; _handleIntersection), and a
+     *  render that lands after a scroll puts the pane back where it was: one scroll before the wait left the
+     *  section below a 490-px pane, never drawn (no fetch), and the Abstract out of view without its feed browser
+     *  (Z11 here 2026-12-22, 6 reds in 10 runs alone; sicon1/sicon2, fdZ10, dfx10). */
+    function drawnInView(paneID, get, ms) {
+        return wvT.waitFor(() => {
+            const v = get();
+            if (v) return v;
+            try {
+                const d = details();
+                if (d && !d.isPaneVisible(paneID)) { const p = d.scrollToPane(paneID, "instant"); if (p && p.catch) p.catch(() => {}); }
+            } catch (e) {}
+            return null;
+        }, ms, 100);
     }
     /** What Zotero's Abstract section hands its FeedAbstract actor for the item
      *  it shows (setContent's html), on a fresh render of the section. A render
@@ -81,6 +113,46 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         assert.isAtLeast(sent.length, 1, "a setContent");
         assert.deepEqual([...new Set(sent)], [sent[0]], "every render the same");
         return sent[0];
+    }
+    /** A feed abstract's html without what brings its text to a library item's place (wvGaFlush): the rule in front
+     *  and the margins cleared at its two ends. */
+    const plain = (h) => h.replace(/^<style><!--[^>]*--><\/style>/, "").replace(/ style="margin-block(?:-start|-end)?: 0(?:px)?;"/g, "");
+    const asParsed = (h) => new win.DOMParser().parseFromString(h, "text/html").body.innerHTML;
+    /** The Abstract section of `item` as drawn: the space above its first inked row, left of its first line and
+     *  below its last inked row, in the section's body, px. */
+    async function abstractSpace(item) {
+        await show(item);
+        const el = () => { const b = abstractBox(); return item.isFeedItem ? b._feedAbstractBrowser : b._abstractField; };
+        assert.ok(await drawnInView("abstract", () => { const e = el(); return e && e.isConnected && inView("abstract") && e.getBoundingClientRect().height > 10; }, 15000), "drawn: " + item.getField("title"));
+        await abstractBox()._forceRenderAll();
+        const read = async () => {
+            const b = abstractBox().querySelector(".body").getBoundingClientRect();
+            const bmp = await wvT.picture(win, new win.DOMRect(b.x, b.y, b.width, b.height), 2);
+            const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+            c.width = bmp.width; c.height = bmp.height;
+            const g = c.getContext("2d", { willReadFrequently: true });
+            g.drawImage(bmp, 0, 0);
+            const d = g.getImageData(0, 0, c.width, c.height).data;
+            const ink = (x, y) => { const k = 4 * (y * c.width + x); return Math.abs(d[k] - d[0]) + Math.abs(d[k + 1] - d[1]) + Math.abs(d[k + 2] - d[2]) > 150; };
+            let top = -1, bottom = -1, left = c.width;
+            for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (ink(x, y)) {
+                if (top < 0) top = y;
+                bottom = y;
+                if (y < top + 16) left = Math.min(left, x);
+                break;
+            }
+            return top < 0 ? null : { top: top / 2, left: left / 2, below: (c.height - 1 - bottom) / 2 };
+        };
+        // The page is painted, and its height comes back, in their own time: twice the same reading.
+        let last = "", got = null;
+        for (let i = 0; i < 40; i++) {
+            const now = await read(), key = JSON.stringify(now);
+            if (now && key === last) { got = now; break; }
+            last = key;
+            await wvT.sleep(200);   // fixed-wait: the same reading twice, 200 ms apart, bounded at 8 s
+        }
+        assert.ok(got, "read: " + item.getField("title"));
+        return got;
     }
     async function makeFeed(name) {
         const f = /** @type {any} */ (new Zotero.Feed());
@@ -166,7 +238,7 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         if (!wv) wvT.absent("plugin");
         L = wvT.lib();
         for (const m of ["_wvFdOn", "_wvGaFetch", "_wvGaStandIn", "_wvGaParse", "_wvGaShowFull", "_wvGaCloseFull", "_wvGaForget", "_wvGaApply", "_wvGaStop"]) wvT.method(m);
-        for (const f of ["wvGaParse", "wvGaPictureURL", "wvGaSniff", "wvGaFit", "wvGaDataURI", "wvGaAttr", "WV_GA_LB_MARGIN", "WV_GA_MAX_PICS"]) {
+        for (const f of ["wvGaParse", "wvGaFlush", "wvGaPictureURL", "wvGaSniff", "wvGaFit", "wvGaDataURI", "wvGaAttr", "WV_GA_LB_MARGIN", "WV_GA_MAX_PICS"]) {
             if (L[f] === undefined) wvT.absent("lib." + f);
         }
         win = Zotero.getMainWindow();
@@ -184,6 +256,8 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         G2 = await feedItem("WV-TEST plain abstract", ABS2);
         G3 = await feedItem("WV-TEST picture that fails", ABS3);
         G4 = await feedItem("WV-TEST inline data picture", ABS4);
+        G5 = await feedItem("WV-TEST figure and formulas", ABS5);
+        G6 = await feedItem("WV-TEST formulas alone", TEXT5);
         lib1 = await wvT.createItem("journalArticle", { title: "WV-TEST library item with a picture in its abstract", abstractNote: ABS1 });
     });
 
@@ -240,6 +314,64 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         assert.include(mr.stripped, "https://a.example/" + L.WV_GA_MAX_PICS + ".png", "the one past the limit stays");
     });
 
+    it("takes the figure, never the formulas: they stay in the text, in their place", function () {
+        const P = win.DOMParser;
+        const doc = (h) => new P().parseFromString(h, "text/html").body.innerHTML;
+        const r = L.wvGaParse(ABS5, "https://x.example/feed.xml", P);
+        assert.deepEqual(r.pics.map(p => p.src), [URL5], "the figure alone");
+        assert.equal(r.stripped, doc(TEXT5), "the text as it was, its 5 formulas in their places");
+        assert.isNull(L.wvGaParse(TEXT5, null, P), "formulas alone: no figure");
+        // The part that says it is graphical: its pictures alone, the others stay.
+        const g = L.wvGaParse('<p><img src="https://a.example/logo.png"/></p><section class="graphical-abstract"><img src="https://a.example/ga.jpg"/></section><p>T</p>', null, P);
+        assert.deepEqual(g.pics.map(p => p.src), ["https://a.example/ga.jpg"]);
+        assert.include(g.stripped, "https://a.example/logo.png");
+    });
+
+    it("knows a formula by what the page says of it, and one figure without a word on it stays a figure", function () {
+        const P = win.DOMParser;
+        const pics = (h) => { const r = L.wvGaParse(h, null, P); return r ? r.pics.map(p => p.src) : []; };
+        const X = "https://a.example/x.png";
+        const F = '<img src="' + X + '"/>';
+        const formulas = {
+            "its class": '<p>' + '<img class="latex" src="' + X + '"/> is large.</p>',
+            "an inline wrapper's class": '<p><span class="MathJax_Preview">' + F + "</span> Is large.</p>",
+            "a displayed equation's block": '<div class="disp-formula">' + F + "</div><p>T</p>",
+            "a formula element": "<p><inline-formula>" + F + "</inline-formula></p>",
+            "its address": '<p><img src="https://a.example/1_IEq1_HTML.gif"/></p>',
+            "TeX as its alt text": '<p><img src="' + X + '" alt="$\\alpha_1$"/></p>',
+            "the height of a line": '<p><img src="' + X + '" width="90" height="18"/></p>',
+            "the height of a line, in its style": '<p><img src="' + X + '" style="vertical-align: -0.5ex; height: 2.2ex"/></p>',
+            "the middle of a sentence": "<p>Sizes from " + F + " to 3 m.</p>",
+            "the middle of a sentence, in elements": "<p><b>Sizes</b> <i>from <span>" + F + "</span></i> to 3 m.</p>",
+        };
+        for (const [what, h] of Object.entries(formulas)) assert.deepEqual(pics(h), [], "a formula by " + what);
+        const figures = {
+            "alone before the text (no class)": '<img xmlns="http://www.w3.org/1999/xhtml" src="' + X + '" alt="A drop"/><p>Text.</p>',
+            "in its own paragraph": "<p>" + F + "</p><div>Journal</div>",
+            "after a line break": "<p>We describe a drop<br/>" + F + "<br/>and its bubble</p>",
+            "at the start of the text's paragraph": "<p>" + F + "we describe a drop</p>",
+            "after the abstract's heading": "<div>Abstract " + F + " We describe a drop</div>",
+            "floating in a sentence": '<p>We describe <img style="float: right" src="' + X + '"/> a drop</p>',
+            "large in a sentence": '<p>We describe <img width="500" height="300" src="' + X + '"/> a drop</p>',
+            "in a block named after a journal of maths": '<div class="math"><p>' + F + "</p><p>Text.</p></div>",
+            "its height in per cent": '<p><img height="20%" src="' + X + '"/></p>',
+        };
+        for (const [what, h] of Object.entries(figures)) assert.deepEqual(pics(h), [X], "a figure " + what);
+    });
+
+    it("an abstract starts at its first line and ends at its last one, the spaces between its paragraphs kept", function () {
+        const P = win.DOMParser;
+        const flush = (h) => { const o = L.wvGaFlush(h, [5, 4, 3, 2], P); assert.match(o, /^<style><!-- body \{ margin: 5px 4px 3px 2px \} --><\/style>/); return o.replace(/^<style>.*?<\/style>/, ""); };
+        assert.equal(flush("<div> <p>A</p> <p>B</p><p>C</p>\n</div>"), '<div><p style="margin-block-start: 0px;">A</p> <p>B</p><p style="margin-block-end: 0px;">C</p></div>');
+        assert.equal(flush("<p> </p><div><span></span></div><br>Text<p>B</p><br><p></p>"), 'Text<p style="margin-block-end: 0px;">B</p>', "what is empty at the ends goes");
+        assert.equal(flush("A<br><br>B"), "A<br><br>B", "inside, nothing is touched");
+        assert.equal(flush('<p><img src="https://a.example/x.png"></p>').replace(/ style="[^"]*"/, ""), '<p><img src="https://a.example/x.png"></p>', "a picture is not empty");
+        assert.equal(L.wvGaFlush("  ", [5, 5, 5, 5], P), "  ", "nothing: nothing");
+        assert.equal(flush("A&nbsp;B &amp;nbsp; &lt; C"), "A\u00A0B &amp;nbsp; &lt; C", "a no-break space stays the character");
+        // Zotero's one-line summary of the section reads this html with its tags taken out.
+        assert.equal(Zotero.Utilities.cleanTags(L.wvGaFlush("<p>A drop</p>", [5, 5, 5, 5], P)).trim(), "A drop");
+    });
+
     it("reads what the bytes are and their size, and fits a picture into a box", function () {
         const png = L.wvGaSniff(PNG, "application/octet-stream");
         assert.deepEqual(png, { mime: "image/png", w: W, h: H });
@@ -263,6 +395,42 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         assert.equal(L.wvGaAttr('a"b<c>&d'), "a&quot;b&lt;c&gt;&amp;d");
     });
 
+    // The folded section's one-line summary is Zotero's: the abstract's html with its tags taken out (abstractBox.js
+    // _renderFeedItem), "&amp;" and "&lt;" included. Weavero hands it another html: the summary stays Zotero's.
+    it("the folded summary of a feed's abstract is Zotero's own, character for character", async function () {
+        const doc = '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>WV-TEST</title><link>https://wv-ga-test.invalid/</link><description>x</description>'
+            + "<item><title>WV-TEST signs</title><guid>wv-ga-signs</guid><link>https://wv-ga-test.invalid/1</link>"
+            + "<description><![CDATA[<p>WVGA-TEXT-S We find p &lt; 0.05, A &amp; B at 5&nbsp;mm &gt; 3\u202Fmm, \"so\".</p>]]></description></item></channel></rss>";
+        const file = PathUtils.join(PathUtils.tempDir, "wv-ga-signs-" + Zotero.Utilities.randomString() + ".xml");
+        await IOUtils.writeUTF8(file, doc);
+        let html = null;
+        const fr = new (/** @type {any} */ (Zotero)).FeedReader(PathUtils.toFileURI(file));
+        try {
+            await fr.process();
+            const it = new fr.ItemIterator();
+            const first = await it.next().value;
+            html = first && first.abstractNote;
+        }
+        finally { try { fr.terminate("done"); } catch (e) {} await IOUtils.remove(file, { ignoreAbsent: true }); }
+        assert.include(String(html), "WVGA-TEXT-S", "fixture: read by Zotero's own feed reader");
+        const item = await feedItem("WV-TEST signs", html);
+        const summary = async () => {
+            await show(item);
+            assert.ok(await drawnInView("abstract", () => { const b = abstractBox(); return b && b._feedAbstractBrowser && b._section.summary; }, 15000), "drawn");
+            await abstractBox()._forceRenderAll();
+            return abstractBox()._section.summary;
+        };
+        const on = await summary();
+        const had = Object.prototype.hasOwnProperty.call(wv, "_wvGaStandIn");
+        wv._wvGaStandIn = () => null;   // Zotero's section as without Weavero
+        let off;
+        try { off = await summary(); }
+        finally { if (!had) delete wv._wvGaStandIn; }
+        assert.include(off, "p &lt; 0.05, A &amp; B", "Zotero's own: a Zotero that decodes these needs no more here");
+        assert.include(off, "5\u00A0mm");
+        assert.equal(on.trim(), off.trim(), "with Weavero " + JSON.stringify(on) + ", without " + JSON.stringify(off));
+    });
+
     // ---- the section and Zotero's Abstract ----
 
     it("a feed item with a picture: the section draws it alone at the pane's width, in a sandboxed browser like Zotero's", async function () {
@@ -271,19 +439,13 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         const sec = await wvT.waitFor(() => { const s = section(); return s && !s.hidden ? s : null; }, 10000, 100);
         assert.ok(sec, "the section is shown");
         try { await pane().querySelector("item-details").scrollToPane(wv._wvGaSecKey, "instant"); } catch (e) {}
-        const pic = await wvT.waitFor(() => sec.querySelector(".wv-ga-pic[data-wv-ga-state='shown']"), 15000, 100);
-        assert.ok(pic, "the picture is drawn: " + (sec.querySelector(".wv-ga-pic") || {}).outerHTML);
+        const pic = await drawnInView(wv._wvGaSecKey, () => sec.querySelector(".wv-ga-pic[data-wv-ga-state='shown']"), 15000);
+        assert.ok(pic, "the picture is drawn: " + (sec.querySelector(".wv-ga-pic") || {}).outerHTML + ", in view: " + inView(wv._wvGaSecKey) + ", fetched: " + JSON.stringify(calls));
         assert.equal(pic.getAttribute("data-wv-ga-src"), URL1);
         assert.deepEqual(calls, [URL1], "fetched once, the abstract's own address");
         const b = pic.querySelector("browser.wv-ga-browser");
         assert.ok(b, "a browser");
         assert.equal(b.getAttribute("type"), "content");
-        // In or out of Zotero's process as Zotero's own feed-abstract browser (out on
-        // Zotero 11; in on Zotero 10, whose Firefox showed nothing in a remote one).
-        const own = await wvT.waitFor(() => { const ab = abstractBox(); return ab && ab._feedAbstractBrowser; }, 10000, 50);
-        assert.ok(own, "Zotero's own feed-abstract browser");
-        assert.equal(b.getAttribute("remote"), own.getAttribute("remote"), "remote as Zotero's own");
-        if (parseInt(Services.appinfo.platformVersion, 10) >= 153) assert.equal(b.getAttribute("remote"), "true", "Zotero 11: out of process");
         assert.equal(b.getAttribute("messagemanagergroup"), "feedAbstract", "Zotero's FeedAbstract actor draws it");
         assert.equal(b.browsingContext.sandboxFlags & 0xFFFFF, 0xFFFFF, "every sandbox flag, as Zotero's");
         // 2400 x 1200 fitted to the pane: half as high as wide.
@@ -298,6 +460,14 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         const nav = pane().querySelector('item-pane-sidenav [data-pane$="weavero-graphical-abstract"]');
         const navImg = nav && win.getComputedStyle(nav.querySelector(".icon, image") || nav).backgroundImage;
         assert.ok(navImg && navImg !== "none", "the side navigation's icon: " + navImg);
+        // In or out of Zotero's process as Zotero's own feed-abstract browser (out on
+        // Zotero 11; in on Zotero 10, whose Firefox showed nothing in a remote one).
+        // Last: Zotero makes that browser once its Abstract is in view, which may
+        // scroll the section away.
+        const own = await drawnInView("abstract", () => { const ab = abstractBox(); return ab && ab._feedAbstractBrowser; }, 10000);
+        assert.ok(own, "Zotero's own feed-abstract browser, in view: " + inView("abstract"));
+        assert.equal(b.getAttribute("remote"), own.getAttribute("remote"), "remote as Zotero's own");
+        if (parseInt(Services.appinfo.platformVersion, 10) >= 153) assert.equal(b.getAttribute("remote"), "true", "Zotero 11: out of process");
     });
 
     it("Zotero's Abstract of that item gets the text without the picture; the item itself is untouched", async function () {
@@ -312,14 +482,34 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         assert.equal(String(stored), ABS1, "nothing written");
     });
 
-    it("a feed item without a picture: no section, Zotero's Abstract exactly as it is", async function () {
+    it("a feed item without a picture: no section, Zotero's Abstract whole", async function () {
         const before = calls.length;
         for (const [it, abs] of [[G2, ABS2], [G4, ABS4]]) {
             await show(it);
             assert.ok(await wvT.waitFor(() => { const s = section(); return !s || s.hidden; }, 5000, 50), "no section for " + it.getField("title"));
-            assert.equal(await abstractHTML(), abs, "Zotero's Abstract unchanged for " + it.getField("title"));
+            assert.equal(plain(await abstractHTML()), asParsed(abs), "Zotero's Abstract whole for " + it.getField("title"));
         }
         assert.equal(calls.length, before, "nothing fetched");
+    });
+
+    it("a figure and formulas: the section shows the figure alone, Zotero's Abstract keeps the formulas in the text", async function () {
+        calls.length = 0;
+        await show(G5);
+        const sec = await wvT.waitFor(() => { const s = section(); return s && !s.hidden ? s : null; }, 10000, 100);
+        assert.ok(sec, "the section is shown");
+        assert.ok(await drawnInView(wv._wvGaSecKey, () => sec.querySelector(".wv-ga-pic[data-wv-ga-state='shown']"), 15000), "the figure is drawn");
+        assert.deepEqual(Array.from(sec.querySelectorAll(".wv-ga-pic")).map((p) => p.getAttribute("data-wv-ga-src")), [URL5], "one picture");
+        assert.deepEqual(calls.filter((u) => /_inline/.test(u)), [], "no formula fetched");
+        const html = await abstractHTML();
+        assert.equal(plain(html), asParsed(TEXT5), "the text whole, its formulas in their places");
+    });
+
+    it("formulas and no figure: no section, Zotero's Abstract whole", async function () {
+        calls.length = 0;
+        await show(G6);
+        assert.ok(await wvT.waitFor(() => { const s = section(); return !s || s.hidden; }, 5000, 50), "no section");
+        assert.equal(plain(await abstractHTML()), asParsed(TEXT5), "Zotero's Abstract, all of it");
+        assert.deepEqual(calls, [], "nothing fetched");
     });
 
     it("a picture that does not load: the section says so", async function () {
@@ -343,6 +533,43 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         assert.isNotOk(box._feedAbstractBrowser, "no feed browser");
         assert.isNull(wv._wvGaStandIn(box), "no stand-in for a library item");
         assert.equal(calls.length, before, "nothing fetched");
+    });
+
+    // WV-TEMP-134893c (430cdf0d2; its guard, this file, was green without it: here a library item's Abstract is always in
+    // view). Drawing a library item drops the feed's browser; with that item's Abstract out of view, Zotero's record of
+    // the feed item as drawn stays, and the same feed item shown again gets no browser: a blank abstract.
+    it("a feed item shown again after a library item has its abstract again", async function () {
+        await show(G2);
+        const box = await drawnInView("abstract", () => { const b = abstractBox(); return b && b._feedAbstractBrowser && b._feedAbstractBrowser.browsingContext ? b : null; }, 15000);
+        assert.ok(box, "fixture: the feed abstract's browser");
+        await wvT.waitFor(() => box._asyncRenderItemID === G2.id || null, 5000, 50);
+        // What a library item's draw does (abstractBox.js _renderRegularItem), its Abstract out of view: no async draw of it.
+        box._discardFeedAbstractBrowser();
+        assert.isNotOk(box._feedAbstractBrowser, "fixture: the browser dropped");
+        await box.asyncRender();
+        assert.ok(box._feedAbstractBrowser && box._feedAbstractBrowser.isConnected, "the feed item drawn again: its browser");
+    });
+
+    it("a feed abstract starts, is indented and ends as a library item's", async function () {
+        // The same first and last letter everywhere: the same ink at the same place.
+        const T = "HWe describe a drop and its bubble, in a text of a few lines, to see where the first one starts and where the last one ends.H";
+        const lib2 = await wvT.createItem("journalArticle", { title: "WV-TEST plain library abstract", abstractNote: T });
+        const at = {};
+        let want;
+        try {
+            want = await abstractSpace(lib2);
+            for (const [what, abs] of Object.entries({
+                "a figure and a text in divisions": ABS5.slice(0, ABS5.indexOf("</div>") + 6) + '<div class="abstract" data-abstract-type="normal"><p>' + T + "</p></div>",
+                "a paragraph": "<p>" + T + "</p>",
+                "text alone": T,
+                "a line, a paragraph, breaks": T.slice(0, 40) + "<br/><p>" + T + "</p><br/>",
+            })) at[what] = await abstractSpace(await feedItem("WV-TEST space: " + what, abs));
+        }
+        // Left in the library, it turned specs far behind it red (prefs-observer, people-works-scroll; 2026-12-23).
+        finally { await wvT.erase(lib2); }
+        for (const [what, got] of Object.entries(at)) {
+            for (const k of ["top", "left", "below"]) assert.closeTo(got[k], want[k], 1, k + " for " + what + ": " + JSON.stringify(at) + ", a library item: " + JSON.stringify(want));
+        }
     });
 
     it("a click shows the picture full size over the window; Escape or a click closes it", async function () {

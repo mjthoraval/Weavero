@@ -6,8 +6,7 @@ import {
     wvFdFold, wvFdStem, wvFdPlainText, wvFdIsNotice, wvFdTokenize, wvFdVector, wvFdCosine, wvFdCorpusSteps, wvFdNeighbours,
     wvFdNameParse, wvFdCreatorName, wvFdNameMatches, wvFdGivenKey, wvFdNameKey, wvFdAlertParse, wvFdAlertMatches, wvFdParseRadar,
     wvFdRelevance, wvFdNearLevel, wvFdScore, wvFdIsAlertsDoc, wvFdImportAlerts, wvFdMergeList, wvFdExportDoc, wvFdJournalKey, wvFdNameVariants, wvFdDocPrint, wvFdDueAt, wvFdOwnCopies,
-    WV_FD_WEIGHTS, WV_FD_NEAR_LEVELS, WV_FD_MIN_REASON,
-} from "../../src/lib/feed-score";
+    WV_FD_WEIGHTS, WV_FD_NEAR_LEVELS, WV_FD_MIN_REASON, wvFdWatchedAt } from "../../src/lib/feed-score";
 import type { WvFdCorpus, WvFdName } from "../../src/lib/feed-score";
 
 /** Run the corpus generator to its end. */
@@ -54,7 +53,7 @@ describe("lib/feed-score -- words", () => {
 
 // feeds-6 (review 2026-12-02; the verifier's run of the real module,
 // D:/tmp/rev130v/feeds/fs-check.log): the words were [a-z][a-z0-9]* -- Chinese,
-// Russian, Japanese and Greek gave none, 孙鹏楠 and "Иванов, Пётр" parsed to null,
+// Russian, Japanese and Greek gave none, 孙鹏宁 and "Иванов, Пётр" parsed to null,
 // "5G networks" became [g, network] and matched "6G networks".
 describe("lib/feed-score -- every script (feeds-6)", () => {
     it("Chinese and Japanese: a run's overlapping character bigrams, no word bigram of them", () => {
@@ -103,14 +102,14 @@ describe("lib/feed-score -- every script (feeds-6)", () => {
         expect(wvFdNameMatches(wvFdNameParse("Иванов, Пётр"), wvFdNameParse("Пётр Иванов"))).to.equal(true);
         expect(wvFdNameMatches(wvFdNameParse("Иванов, Пётр"), wvFdNameParse("Иванов, Павел"))).to.equal(false);
         expect(wvFdNameParse("Παπαδόπουλος, Γιώργος")).to.deep.equal({ last: "παπαδοπουλος", inits: "γ", given: ["γιωργος"] });
-        const sun = { last: "孙鹏楠", inits: "", given: [] };
-        expect(wvFdNameParse("孙鹏楠")).to.deep.equal(sun);
-        expect(wvFdNameParse("孙, 鹏楠")).to.deep.equal(sun);
-        expect(wvFdCreatorName({ lastName: "孙", firstName: "鹏楠" })).to.deep.equal(sun);
-        expect(wvFdCreatorName({ lastName: "孙鹏楠" })).to.deep.equal(sun);
-        expect(wvFdNameMatches(wvFdNameParse("孙鹏楠"), wvFdCreatorName({ lastName: "孙", firstName: "鹏楠" }))).to.equal(true);
-        expect(wvFdNameMatches(wvFdNameParse("孙鹏楠"), wvFdNameParse("孙鹏"))).to.equal(false);
-        expect(wvFdNameKey(wvFdNameParse("孙鹏楠"))).to.equal("孙鹏楠|");
+        const sun = { last: "孙鹏宁", inits: "", given: [] };
+        expect(wvFdNameParse("孙鹏宁")).to.deep.equal(sun);
+        expect(wvFdNameParse("孙, 鹏宁")).to.deep.equal(sun);
+        expect(wvFdCreatorName({ lastName: "孙", firstName: "鹏宁" })).to.deep.equal(sun);
+        expect(wvFdCreatorName({ lastName: "孙鹏宁" })).to.deep.equal(sun);
+        expect(wvFdNameMatches(wvFdNameParse("孙鹏宁"), wvFdCreatorName({ lastName: "孙", firstName: "鹏宁" }))).to.equal(true);
+        expect(wvFdNameMatches(wvFdNameParse("孙鹏宁"), wvFdNameParse("孙鹏"))).to.equal(false);
+        expect(wvFdNameKey(wvFdNameParse("孙鹏宁"))).to.equal("孙鹏宁|");
     });
 
     it("journal keys keep every script", () => {
@@ -122,31 +121,31 @@ describe("lib/feed-score -- every script (feeds-6)", () => {
 
 // feeds-7 (review 2026-12-02, fs-check.log): Zotero's feed reader splits a name
 // without a comma at its LAST space (feedReader.js cleanAuthor), so a feed's
-// "Devaraj van der Meer" is { first "Devaraj van der", last "Meer" } and never met
-// the followed "van der Meer, Devaraj"; García Márquez and de Gennes neither.
+// "Devrin van der Meld" is { first "Devrin van der", last "Meld" } and never met
+// the followed "van der Meld, Devrin"; García Márquez and de Gessard neither.
 describe("lib/feed-score -- surname particles and compound surnames (feeds-7)", () => {
-    const feedVdM = wvFdCreatorName({ firstName: "Devaraj van der", lastName: "Meer" });
-    const libVdM = wvFdCreatorName({ firstName: "Devaraj", lastName: "van der Meer" });
+    const feedVdM = wvFdCreatorName({ firstName: "Devrin van der", lastName: "Meld" });
+    const libVdM = wvFdCreatorName({ firstName: "Devrin", lastName: "van der Meld" });
 
     it("a feed author's trailing particles join the surname", () => {
-        expect(feedVdM).to.deep.equal({ last: "vandermeer", inits: "d", given: ["devaraj"] });
+        expect(feedVdM).to.deep.equal({ last: "vandermeld", inits: "d", given: ["devrin"] });
         expect(wvFdNameKey(feedVdM)).to.equal(wvFdNameKey(libVdM));
-        expect(wvFdCreatorName({ firstName: "Pierre-Gilles de", lastName: "Gennes" })).to.deep.equal({ last: "degennes", inits: "pg", given: ["pierre", "gilles"] });
-        expect(wvFdNameParse("Meer, Devaraj van der")).to.deep.equal({ last: "vandermeer", inits: "d", given: ["devaraj"] });
+        expect(wvFdCreatorName({ firstName: "Pierre-Gilles de", lastName: "Gessard" })).to.deep.equal({ last: "degessard", inits: "pg", given: ["pierre", "gilles"] });
+        expect(wvFdNameParse("Meld, Devrin van der")).to.deep.equal({ last: "vandermeld", inits: "d", given: ["devrin"] });
         // Capitalised words and a one-letter word are not particles.
         expect(wvFdCreatorName({ firstName: "John D", lastName: "Smith" })).to.deep.equal({ last: "smith", inits: "jd", given: ["john", "d"] });
         expect(wvFdCreatorName({ firstName: "Anna Van", lastName: "Dyke" })).to.deep.equal({ last: "dyke", inits: "av", given: ["anna", "van"] });
     });
 
     const same: Array<[string, WvFdName | null, WvFdName | null, boolean]> = [
-        ["feed 'Devaraj van der'/'Meer' vs followed 'van der Meer, Devaraj'", feedVdM, wvFdNameParse("van der Meer, Devaraj"), true],
-        ["feed 'Devaraj van der'/'Meer' vs followed 'Devaraj van der Meer'", feedVdM, wvFdNameParse("Devaraj van der Meer"), true],
-        ["feed 'Devaraj van der'/'Meer' vs library { Devaraj, van der Meer }", feedVdM, libVdM, true],
+        ["feed 'Devrin van der'/'Meld' vs followed 'van der Meld, Devrin'", feedVdM, wvFdNameParse("van der Meld, Devrin"), true],
+        ["feed 'Devrin van der'/'Meld' vs followed 'Devrin van der Meld'", feedVdM, wvFdNameParse("Devrin van der Meld"), true],
+        ["feed 'Devrin van der'/'Meld' vs library { Devrin, van der Meld }", feedVdM, libVdM, true],
         ["feed 'Gabriel García'/'Márquez' vs library 'García Márquez'", wvFdCreatorName({ firstName: "Gabriel García", lastName: "Márquez" }), wvFdCreatorName({ firstName: "Gabriel", lastName: "García Márquez" }), true],
-        ["feed 'Pierre-Gilles de'/'Gennes' vs followed 'de Gennes, Pierre-Gilles'", wvFdCreatorName({ firstName: "Pierre-Gilles de", lastName: "Gennes" }), wvFdNameParse("de Gennes, Pierre-Gilles"), true],
+        ["feed 'Pierre-Gilles de'/'Gessard' vs followed 'de Gessard, Pierre-Gilles'", wvFdCreatorName({ firstName: "Pierre-Gilles de", lastName: "Gessard" }), wvFdNameParse("de Gessard, Pierre-Gilles"), true],
         ["feed 'Gabriel García'/'Márquez' vs 'García Márquez, Ana'", wvFdCreatorName({ firstName: "Gabriel García", lastName: "Márquez" }), wvFdNameParse("García Márquez, Ana"), false],
-        ["'Gao, Tian-Yu' is still not 'Gao, Tian'", wvFdNameParse("Gao, Tian-Yu"), wvFdNameParse("Gao, Tian"), false],
-        ["'Meer, Devaraj' is not 'van der Meer, Devaraj'", wvFdNameParse("Meer, Devaraj"), wvFdNameParse("van der Meer, Devaraj"), false],
+        ["'Gao, Tian-Ying' is still not 'Gao, Tian'", wvFdNameParse("Gao, Tian-Ying"), wvFdNameParse("Gao, Tian"), false],
+        ["'Meld, Devrin' is not 'van der Meld, Devrin'", wvFdNameParse("Meld, Devrin"), wvFdNameParse("van der Meld, Devrin"), false],
     ];
     for (const [t, a, b, want] of same) {
         it(t + " = " + want, () => {
@@ -158,7 +157,7 @@ describe("lib/feed-score -- surname particles and compound surnames (feeds-7)", 
     it("wvFdNameVariants: the name, then its last one or two given names joined to the surname", () => {
         const v = wvFdNameVariants(wvFdCreatorName({ firstName: "Gabriel García", lastName: "Márquez" }));
         expect(v.map((x) => wvFdNameKey(x))).to.deep.equal(["marquez|g", "garciamarquez|g", "gabrielgarciamarquez|"]);
-        expect(wvFdNameVariants(wvFdNameParse("Thoraval, M.-J.")).length).to.equal(1);
+        expect(wvFdNameVariants(wvFdNameParse("Thoranel, M.-J.")).length).to.equal(1);
         expect(wvFdNameVariants(null)).to.deep.equal([]);
     });
 });
@@ -167,7 +166,7 @@ describe("lib/feed-score -- surname particles and compound surnames (feeds-7)", 
 // a tag -- rebuilt the whole index; the pass was due a minute after the FIRST change.
 describe("lib/feed-score -- what a score reads, and when (feeds-2)", () => {
     const doc = { lib: 1, key: "ABCD2345", title: "Drop impact on a pool", abs: "An abstract.", doi: "10.1/x", pub: "J. Fluid Mech.",
-        cr: [{ lastName: "Thoraval", firstName: "Marie-Jean" }] };
+        cr: [{ lastName: "Thoranel", firstName: "Mette-Jane" }] };
 
     it("wvFdDocPrint: the same for the same data, whatever else the item holds; another for a change the score reads", () => {
         const p = wvFdDocPrint(doc);
@@ -175,7 +174,7 @@ describe("lib/feed-score -- what a score reads, and when (feeds-2)", () => {
         for (const [k, v] of [["title", "Drop impact on a bath"], ["abs", "Another."], ["doi", "10.1/y"], ["pub", "PRF"], ["key", "ABCD2346"], ["lib", 2]] as Array<[string, unknown]>) {
             expect(wvFdDocPrint(Object.assign({}, doc, { [k]: v })), k).to.not.equal(p);
         }
-        expect(wvFdDocPrint(Object.assign({}, doc, { cr: [{ lastName: "Thoraval", firstName: "M.-J." }] }))).to.not.equal(p);
+        expect(wvFdDocPrint(Object.assign({}, doc, { cr: [{ lastName: "Thoranel", firstName: "M.-J." }] }))).to.not.equal(p);
         expect(wvFdDocPrint(Object.assign({}, doc, { cr: [] }))).to.not.equal(p);
         // Fields do not run into each other.
         expect(wvFdDocPrint(Object.assign({}, doc, { title: "ab", abs: "c" }))).to.not.equal(wvFdDocPrint(Object.assign({}, doc, { title: "a", abs: "bc" })));
@@ -239,33 +238,33 @@ describe("lib/feed-score -- TF-IDF closeness", () => {
 
 describe("lib/feed-score -- names", () => {
     const parse: Array<[string, WvFdName | null]> = [
-        ["Thoraval, Marie-Jean", { last: "thoraval", inits: "mj", given: ["marie", "jean"] }],
-        ["Thoraval, M.-J.", { last: "thoraval", inits: "mj", given: ["m", "j"] }],
-        ["Marie-Jean Thoraval", { last: "thoraval", inits: "mj", given: ["marie", "jean"] }],
+        ["Thoranel, Mette-Jane", { last: "thoranel", inits: "mj", given: ["mette", "jane"] }],
+        ["Thoranel, M.-J.", { last: "thoranel", inits: "mj", given: ["m", "j"] }],
+        ["Mette-Jane Thoranel", { last: "thoranel", inits: "mj", given: ["mette", "jane"] }],
         ["Johannes van der Waals", { last: "vanderwaals", inits: "j", given: ["johannes"] }],
-        ["Hernández-Sánchez, J. F.", { last: "hernandezsanchez", inits: "jf", given: ["j", "f"] }],
-        ["Sun, Peng-Nan (孙鹏楠)", { last: "sun", inits: "pn", given: ["peng", "nan"] }],
+        ["Belmández-Sárchez, J. F.", { last: "belmandezsarchez", inits: "jf", given: ["j", "f"] }],
+        ["Sun, Peng-Ning (孙鹏宁)", { last: "sun", inits: "pn", given: ["peng", "ning"] }],
         ["", null],
         [", John", null],
     ];
     for (const [s, want] of parse) it("wvFdNameParse(" + JSON.stringify(s) + ")", () => expect(wvFdNameParse(s)).to.deep.equal(want));
 
     it("wvFdCreatorName: a two-field creator, a one-field name, none", () => {
-        expect(wvFdCreatorName({ lastName: "Gao", firstName: "Tian-Yu" })).to.deep.equal({ last: "gao", inits: "ty", given: ["tian", "yu"] });
+        expect(wvFdCreatorName({ lastName: "Gao", firstName: "Tian-Ying" })).to.deep.equal({ last: "gao", inits: "ty", given: ["tian", "ying"] });
         expect(wvFdCreatorName({ name: "Lord Rayleigh" })).to.deep.equal({ last: "rayleigh", inits: "l", given: ["lord"] });
         expect(wvFdCreatorName(null)).to.equal(null);
     });
 
     const same: Array<[string, string, boolean]> = [
-        // MJT 2026-11-22: surname + initials alone took Gao Tian and Gao Tong for Gao Tian-Yu.
-        ["Gao, Tian-Yu", "Gao, Tian", false],
-        ["Gao, Tian-Yu", "Gao, Tong", false],
-        ["Gao, Tian-Yu", "Gao, Tianyu", true],
-        ["Lohse, Detlef", "Lohse, Detlef J.", true],
-        ["Thoraval, M.", "Thoraval, M.-J.", true],
-        ["Thoraval, M.-J.", "Thoraval, Marie-Jean", true],
-        ["Thoraval, J.", "Thoraval, M.", false],
-        ["Thoraval", "Thoraval, M.", true],
+        // MJT 2026-11-22: surname + initials alone took Gao Tian and Gao Tong for Gao Tian-Ying.
+        ["Gao, Tian-Ying", "Gao, Tian", false],
+        ["Gao, Tian-Ying", "Gao, Tong", false],
+        ["Gao, Tian-Ying", "Gao, Tianying", true],
+        ["Lostrel, Dorvin", "Lostrel, Dorvin J.", true],
+        ["Thoranel, M.", "Thoranel, M.-J.", true],
+        ["Thoranel, M.-J.", "Thoranel, Mette-Jane", true],
+        ["Thoranel, J.", "Thoranel, M.", false],
+        ["Thoranel", "Thoranel, M.", true],
         ["Smith, John", "Smyth, John", false],
         // The same initial, two different given names written out.
         ["Smith, John", "Smith, Jane", false],
@@ -280,9 +279,9 @@ describe("lib/feed-score -- names", () => {
     }
 
     it("the keys: given name only when written out, surname and first initial", () => {
-        expect(wvFdGivenKey(wvFdNameParse("Gao, Tian-Yu"))).to.equal("tianyu");
+        expect(wvFdGivenKey(wvFdNameParse("Gao, Tian-Ying"))).to.equal("tianying");
         expect(wvFdGivenKey(wvFdNameParse("Gao, T.-Y."))).to.equal("");
-        expect(wvFdNameKey(wvFdNameParse("Gao, Tian-Yu"))).to.equal("gao|t");
+        expect(wvFdNameKey(wvFdNameParse("Gao, Tian-Ying"))).to.equal("gao|t");
         expect(wvFdNameKey(null)).to.equal("");
     });
 });
@@ -431,22 +430,43 @@ describe("lib/feed-score -- alert lists in and out", () => {
 
     it("merges lists without repeats: folded text, or the same person for names", () => {
         expect(wvFdMergeList(["Drop impact"], ["drop impact", "Bubbles"], false)).to.deep.equal(["Drop impact", "Bubbles"]);
-        expect(wvFdMergeList(["Thoraval, M.-J."], ["Marie-Jean Thoraval", "Gao, Tian"], true)).to.deep.equal(["Thoraval, M.-J.", "Gao, Tian"]);
-        expect(wvFdMergeList(["Gao, Tian-Yu"], ["Gao, Tian"], true)).to.deep.equal(["Gao, Tian-Yu", "Gao, Tian"]);
+        expect(wvFdMergeList(["Thoranel, M.-J."], ["Mette-Jane Thoranel", "Gao, Tian"], true)).to.deep.equal(["Thoranel, M.-J.", "Gao, Tian"]);
+        expect(wvFdMergeList(["Gao, Tian-Ying"], ["Gao, Tian"], true)).to.deep.equal(["Gao, Tian-Ying", "Gao, Tian"]);
+    });
+
+    // rev-feeds 9 (2026-12-23)
+    it("an old entry names one person only: two people of its initials do not both take its name", () => {
+        const prev = { format: "radar/alerts/1", followed_authors: [{ name: "Smith, J.", openalex: "A1" }], cited_people: [{ name: "Smith, J.", openalex: "A1" }] };
+        const lists = { myNames: [], followed: ["Smith, John", "Smith, Jane"], alerts: [], watched: [], citedPersons: ["Smith, John", "Smith, Jane"] };
+        const d = wvFdExportDoc(lists, new Date("2026-11-29T10:00:00Z"), prev);
+        for (const k of ["followed_authors", "cited_people"]) {
+            expect(d[k]).to.deep.equal([{ name: "Smith, J.", openalex: "A1", enabled: true }, { name: "Smith, Jane", enabled: true }], k);
+        }
     });
 
     it("exports an alerts file; over an existing one keeps its stamp, its fields, a disabled entry and what its tool added", () => {
         const now = new Date("2026-11-29T10:00:00Z");
-        const lists = { myNames: ["Thoraval, Marie-Jean"], followed: ["Zed, Q."], alerts: ["drop impact"], watched: ["10.1017/JFM.2023.13 Drop impact on films"], citedPersons: [] };
+        const lists = { myNames: ["Thoranel, Mette-Jane"], followed: ["Zed, Q."], alerts: ["drop impact"], watched: ["10.1017/JFM.2023.13 Drop impact on films"], citedPersons: [] };
         const fresh = wvFdExportDoc(lists, now);
         expect(fresh.format).to.equal("alerts/1");
         expect(fresh.updated).to.equal("2026-11-29");
         expect(fresh.watched_works).to.deep.equal([{ doi: "10.1017/jfm.2023.13", label: "Drop impact on films", enabled: true }]);
-        expect(fresh.identity).to.deep.equal({ names: ["Thoraval, Marie-Jean"], surnames: ["Thoraval"] });
+        expect(fresh.identity).to.deep.equal({ names: ["Thoranel, Mette-Jane"], surnames: ["Thoranel"] });
         const prev = { format: "radar/alerts/1", other: 1, followed_authors: [{ name: "Q. Zed", openalex: "A1" }, { name: "Gone" }, { name: "Off", enabled: false }] };
         const over = wvFdExportDoc(lists, now, prev);
         expect(over.format).to.equal("radar/alerts/1");
         expect(over.other).to.equal(1);
         expect(over.followed_authors).to.deep.equal([{ name: "Q. Zed", openalex: "A1", enabled: true }, { name: "Off", enabled: false }]);
+    });
+});
+
+// safe140 (review140 area 3, minor, 2026-12-22): a preprint's line was taken for the article's, and a click removed it.
+describe("lib/feed-score -- wvFdWatchedAt(): two papers of one title", () => {
+    const lines = ["10.5555/preprint.1 WV-TEST drops on a wall", "WV-TEST jets"];
+    it("the line of another DOI is another paper; a line or an item without a DOI goes by the title", () => {
+        expect(wvFdWatchedAt(lines, "10.5555/preprint.1", "Anything")).to.equal(0);
+        expect(wvFdWatchedAt(lines, "10.5555/article.1", "WV-TEST drops on a wall")).to.equal(-1);
+        expect(wvFdWatchedAt(lines, "", "WV-TEST drops on a wall")).to.equal(0);
+        expect(wvFdWatchedAt(lines, "10.5555/jets", "WV-TEST jets")).to.equal(1);
     });
 });

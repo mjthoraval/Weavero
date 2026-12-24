@@ -76,6 +76,47 @@ describe("Weavero — disabling Weavero from the Plugins Manager", function () {
         assert.isOk(cd.getElementById("wv-pm-searchbox"), "Weavero back: its box again");
     });
 
+    // G-20261220-23 (GUI campaign 20261220-1729-mjt-X, Zotero 11.0-beta.14, dev.27): after Weavero is switched off
+    // with the pointer on its toggle, the search box that stays (above) took clicks and typing, then vanished with
+    // the typed keys at the first click; and a re-enable within ~1 s gave TWO search boxes, one above the other.
+    // The list is held here by `hasMenuOpen` (one of _wvPMWhenListLetGo's three holds), because a re-enable's new box
+    // takes the focus: a focus hold would let go by itself, where the user's pointer kept holding.
+    // Written before the fix.
+    it("G-23: while held, the box that stays takes no typing; a re-enable in that time builds no second box", async function () {
+        win = /** @type {any} */ (Zotero.openInViewer(URI));
+        const cd = await wvT.waitFor(() => { const d = pageDoc(win); return d && d.getElementById("wv-pm-searchbox") && d.querySelector("addon-list addon-card") ? d : null; }, 15000);
+        assert.isOk(cd, "the manager, with Weavero's search box");
+        const list = /** @type {any} */ (cd.querySelector("addon-list"));
+        const hadOwn = Object.prototype.hasOwnProperty.call(list, "hasMenuOpen");
+        const before = list.hasMenuOpen;
+        Object.defineProperty(list, "hasMenuOpen", { value: true, writable: true, configurable: true });
+        const release = () => {
+            if (hadOwn) list.hasMenuOpen = before;
+            else delete list.hasMenuOpen;
+        };
+        try {
+            wv._teardownPluginsSearch();
+            const leaving = cd.getElementById("wv-pm-searchbox-leaving");
+            assert.isOk(leaving, "the box stays while the list is held (the design of 2026-10-26)");
+            const input = leaving.querySelector("input");
+            assert.isTrue(!!(input && input.disabled), "the box that stays takes no typing: its keys would be lost");
+            wv._registerPluginsSearch();
+            await wvT.waitFor(() => cd.getElementById("wv-pm-searchbox"), 5000);
+            const boxes = () => cd.querySelectorAll("[id^='wv-pm-searchbox']").length;
+            assert.strictEqual(boxes(), 1, "re-enabled while held: one search box, not two");
+            assert.isNull(cd.getElementById("wv-pm-search-styles-leaving"), "the old instance's rules went with its box");
+        } finally {
+            release();
+        }
+        // Let go of: the old instance's pending clean-up must not take the new instance's pieces with it.
+        await wvT.sleep(1500);   // fixed-wait: the old clean-up has run when nothing happened, no event to wait on
+        assert.isOk(cd.getElementById("wv-pm-searchbox"), "the new box stays after the old clean-up ran");
+        assert.strictEqual(cd.querySelectorAll("[id^='wv-pm-searchbox']").length, 1, "still one box");
+        const cards = [...cd.querySelectorAll("addon-list addon-card")];
+        const metas = cards.map((c) => c.querySelectorAll(".wv-pm-meta, .wv-pm-meta-leaving").length);
+        assert.isTrue(metas.every((n) => n === 1), "one meta line per card, " + JSON.stringify(metas));
+    });
+
     // The manager's minimize / maximize on an enable or a disable:
     // test/prefs-window-buttons.spec.js, "the Plugins Manager" (2026-11-27).
 });

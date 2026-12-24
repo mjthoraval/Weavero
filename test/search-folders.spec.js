@@ -12,7 +12,7 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
     this.timeout(90000);
     let wv, win, cv, L;
     const made = [];
-    let fBeta = null, fAlpha = null;
+    let fBeta = null;
     const P = "WVSF ";
 
     const rowsOf = () => {
@@ -66,6 +66,27 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
         try { wv._wvSfRefreshAll(); } catch (e) {}
     });
 
+    // Red before the fix (G-20261220-8): no icon, unlike every other entry of that menu.
+    it("Zotero's collection menu: New Search Folder… on a library and Move to Folder on a saved search have an icon", async () => {
+        const doc = win.document;
+        const menu = doc.createXULElement("menupopup");
+        doc.documentElement.appendChild(menu);
+        const at = (index) => { win._wvSfMenuTarget = { cv, index, at: Date.now() }; wv._wvSfColMenuShowing(win, menu); };
+        try {
+            at(cv.getRowIndexByID("L" + L));
+            const nw = menu.querySelector("#wv-sf-colmenu-new");
+            assert.isOk(nw, "New Search Folder… on My Library");
+            assert.isTrue(nw.classList.contains("menuitem-iconic") && !!nw.getAttribute("image"), "its icon");
+            const url = nw.getAttribute("image");
+            assert.isOk(await Zotero.File.getContentsAsync(url), "the drawing exists in this Zotero");
+            at(rowsOf().find(x => x.kind === "search").i);
+            const mv = menu.querySelector("#wv-sf-colmenu-move");
+            assert.isOk(mv, "Move to Folder on a saved search");
+            assert.isTrue(mv.classList.contains("menu-iconic") && !!mv.getAttribute("image"), "its icon");
+        }
+        finally { win._wvSfMenuTarget = null; menu.remove(); }
+    });
+
     it("no folder: Zotero's flat list, untouched", () => {
         assert.deepEqual(shape(), ["S1:Eta", "S1:Theta", "S1:Zeta"]);
     });
@@ -73,7 +94,7 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
     it("a folder of Weavero's sits under its library before the unfiled searches, its search inside; folders and searches alphabetical; an empty one stays", async () => {
         const before = libShape();
         fBeta = wv._wvSfNewFolder(L, P + "Beta", null);
-        fAlpha = wv._wvSfNewFolder(L, P + "Alpha", null);
+        wv._wvSfNewFolder(L, P + "Alpha", null);
         wv._wvSfAssign([made[0]], fBeta);   // Zeta into Beta
         await settle(() => shape().join() === ["F1:Alpha", "F1:Beta", "S2:Zeta", "S1:Eta", "S1:Theta"].join(), "the folders first, then the unfiled searches");
         const folder = rowsOf().find(x => x.kind === "folder" && x.name === P + "Beta");

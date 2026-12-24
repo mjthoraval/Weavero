@@ -1,0 +1,60 @@
+// Node-tier unit tests for src/lib/cited-keep.ts: Citing Papers' answers kept on disk (the in-Zotero guard is
+// test/cited-by.spec.js "kept 30 days").
+import { expect } from "chai";
+import { wvCkFile, wvCkFresh, wvCkDoc, wvCkRead, wvCkTidy, WvCkAnswer } from "../../src/lib/cited-keep";
+import { wvBkClassify } from "../../src/lib/backup";
+
+const DAY = 86400000, NOW = Date.UTC(2026, 11, 23, 8);
+const work = (n: number, authors = ["Mette-Jane Thoranel"]) => ({ id: "W" + n, doi: "10.5555/wv-" + n, title: "Paper " + n, year: "2024", authors, pub: "Annals" });
+const answer = (o: Partial<WvCkAnswer> = {}): WvCkAnswer => ({
+    doi: "10.5555/wv-cited", at: NOW - 21 * DAY, date: "2026-12-02", wid: "W9", cited: 2, citedDate: "2026-12-02", count: 2, read: 2, listed: 2, pages: 1,
+    next: "", capped: false, unknown: false, works: [work(1), work(2)], ...o,
+});
+const back = (a: WvCkAnswer, now = NOW, doi = a.doi) => wvCkRead(JSON.parse(JSON.stringify(wvCkDoc(a))), doi, now);
+
+describe("lib/cited-keep — OpenAlex's answers kept", () => {
+    it("a file name any system takes, one for each DOI, the same for its two letter cases", () => {
+        const f = wvCkFile("10.1002/(SICI)1097-0363(19990115)29:1<1::AID>3.0.CO;2-#");
+        expect(f).to.match(/^[0-9a-f]{16}\.jsonlz4$/);
+        expect(wvCkFile("10.5555/ABC")).to.equal(wvCkFile("10.5555/abc"));
+        const seen = new Set<string>();
+        for (let i = 0; i < 20000; i++) seen.add(wvCkFile("10.5555/wv." + i));
+        expect(seen.size).to.equal(20000);
+    });
+    it("written and read back whole, its day the day it was asked", () => {
+        const a = answer({ next: "#2", count: 450, read: 200 });
+        expect(back(a)).to.deep.equal(a);
+    });
+    it("30 days, not a moment more; an answer with no citing paper, 7", () => {
+        expect(back(answer({ at: NOW - 30 * DAY + 1 }))).to.not.equal(null);
+        expect(back(answer({ at: NOW - 30 * DAY }))).to.equal(null);
+        const none = { count: 0, cited: 0, works: [] };
+        expect(back(answer({ ...none, at: NOW - 7 * DAY + 1 }))).to.not.equal(null);
+        expect(back(answer({ ...none, at: NOW - 7 * DAY }))).to.equal(null);
+        expect(back(answer({ ...none, wid: "", unknown: true, at: NOW - 7 * DAY }))).to.equal(null);
+        expect(wvCkFresh({ at: NOW + 40 * DAY, unknown: false, count: 2 }, NOW)).to.equal(false);
+        expect(wvCkFresh({ at: NaN, unknown: false, count: 2 }, NOW)).to.equal(false);
+    });
+    it("nothing of another paper's answer, of another version or of a damaged file", () => {
+        expect(back(answer(), NOW, "10.5555/wv-other")).to.equal(null);
+        for (const bad of [null, "x", [], {}, { ...wvCkDoc(answer()), v: 2 }, { ...wvCkDoc(answer()), works: [{ id: "x" }] }, { ...wvCkDoc(answer()), works: null }, { ...wvCkDoc(answer()), date: "" }, { ...wvCkDoc(answer()), wid: "" }]) {
+            expect(wvCkRead(bad, "10.5555/wv-cited", NOW), JSON.stringify(bad)).to.equal(null);
+        }
+    });
+    it("a thousand authors: the four a row needs to say \"et al.\"", () => {
+        const a = back(answer({ works: [work(1, Array.from({ length: 1000 }, (_, i) => "Bo Lime" + i))] }));
+        expect(a!.works[0].authors).to.have.length(4);
+    });
+    it("the folder's limits: the old ones, then the oldest until the rest fits", () => {
+        const f = (name: string, days: number, size = 10) => ({ name, size, at: NOW - days * DAY });
+        expect(wvCkTidy([f("a", 1), f("b", 40), f("c", 3)], NOW)).to.deep.equal(["b"]);
+        expect(wvCkTidy([f("a", 1), f("b", 2), f("c", 3)], NOW, 2)).to.deep.equal(["c"]);
+        expect(wvCkTidy([f("c", 3), f("a", 1), f("b", 2)], NOW, 100, 25)).to.deep.equal(["c"]);
+        expect(wvCkTidy([], NOW)).to.deep.equal([]);
+        // OpenAlex turned off: none for its age, still the oldest beyond the limits.
+        expect(wvCkTidy([f("a", 1), f("b", 40), f("c", 90)], NOW, 2, 1000, true)).to.deep.equal(["c"]);
+    });
+    it("a cache: in no backup", () => {
+        expect(wvBkClassify("cited-by/online/" + wvCkFile("10.5555/x"))).to.equal("cache");
+    });
+});

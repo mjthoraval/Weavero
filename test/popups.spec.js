@@ -241,9 +241,6 @@ describe("Weavero — popup infrastructure", () => {
 
         it("openRelationsPopup early-returns when same anchor opens twice",
             async function () {
-            const main = Zotero.getMainWindow();
-            const doc = main.document;
-            const anchor = doc.body;
             // Need a real annotation item with isAnnotation()  - skip
             // this test if there's no convenient one; the logic is
             // identical to openCommentPopup (verified by source).
@@ -305,7 +302,7 @@ describe("Weavero — popup infrastructure", () => {
                         expect(await wvT.waitFor(() => field.classList.contains("visible") || null, 5000, 50), "the collections search opened").to.be.ok;
                     }
                     expect(hidden(), "the funnel shown: a panel opens from it").to.equal(false);
-                    panel.openPopup(btn, "after_end", 0, 0, false, false);
+                    panel.openPopup(btn, "", 0, 0, false, false);   // "": its own position, as a press opens it (cfPlace)
                     expect(await wvT.waitFor(() => panel.state === "open" || null, 5000, 50), "the panel opened").to.be.ok;
                     const inner = panel.querySelector(".wv-cf-inner");
                     const chip = inner.querySelector(".wv-cf-chip[data-cf-row='kinds'][data-cf-value='feeds']");
@@ -392,6 +389,7 @@ describe("Weavero — popup infrastructure", () => {
             expect(p.ownerDocument, "the funnel's document").to.equal(f.ownerDocument);
             expect(p.parentNode, "on the tab's box, outside the root a redraw replaces").to.equal(root().parentNode);
             expect(root().contains(p)).to.equal(false);
+            expect(main.getComputedStyle(p).scrollbarColor, "its scrollbar follows the theme (popup-scrollbars.spec.js)").to.not.equal("auto");
             expect([f.getAttribute("open"), f.getAttribute("aria-expanded"), f.hasAttribute("tooltiptext")]).to.deep.equal(["true", "true", false]);
             const pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect();
             expect(pr.top, "under the funnel").to.be.at.least(fr.bottom);
@@ -402,7 +400,10 @@ describe("Weavero — popup infrastructure", () => {
                 "every on/off filter of the list").to.deep.equal(lib.WV_PP_TOGGLES.slice());
             expect(tile("institution", "Univ. Two").querySelector(".wv-pp-fn").textContent, "a value's count").to.equal("2");
             expect(tile("tags", "wv-test-tag"), "the tag selector's tag").to.exist;
-            expect(p.querySelector(".wv-filter-top-hint").textContent).to.equal("Alt+click to exclude");
+            // The panel's one place for its gestures, a tag's too (psplit140 cut 6): the tiles' tooltips carry their facts only.
+            expect(p.querySelector(".wv-filter-top-hint").textContent).to.equal("Alt+click to exclude; tags cannot be excluded");
+            expect(tile("institution", "Univ. Two").getAttribute("title"), "a tile's facts only").to.equal("Univ. Two (2)");
+            for (const b of Array.from(p.querySelectorAll("[data-wv-pp-rfkey]"))) expect(String(b.getAttribute("title")), "no gesture in a tile's tooltip").to.not.match(/click/i);
             // The keyboard starts in the panel.
             expect(doc.activeElement, "the focus in the panel at its opening").to.equal(p);
         });
@@ -440,9 +441,11 @@ describe("Weavero — popup infrastructure", () => {
             expect(await wvT.waitFor(() => panel(), 3000, 30), "open for the next test").to.exist;
         });
 
-        it("a tag's tile: a click selects it, Alt+click does nothing (a tag is never excluded), its tooltip says so", async function () {
+        it("a tag's tile: a click selects it, Alt+click does nothing (a tag is never excluded), the panel's hint says so", async function () {
             const tagTile = () => tile("tags", "wv-test-tag");
-            expect(tagTile().getAttribute("title"), "what a click does").to.include("cannot be excluded");
+            // psplit140 cut 6: the tile says its facts, the panel's top hint says the gesture once.
+            expect(tagTile().getAttribute("title"), "the tag and its count").to.equal("wv-test-tag (1)");
+            expect(panel().querySelector(".wv-filter-top-hint").textContent, "the hint").to.include("cannot be excluded");
             click(tagTile(), { altKey: true });
             await wvT.sleep(60);
             expect(wv._wvPeopleViewOf(main).tagSel, "Alt+click selected nothing").to.deep.equal([]);

@@ -22,11 +22,11 @@
 import { wvHtmlEl, wvPopupHost, winOf } from "../lib/dom";
 import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { wvItemsTreeEls, wvMainWins } from "../lib/windows";
-import { wvLinkGlyphUri, wvLinkGlyphBody, WV_LINK_VIEWBOX } from "../lib/link-glyph";
+import { wvLinkGlyphUri, WV_PAPER_SIDE_VIEWBOX, wvLinkSideBody, wvHeadIconUri, wvLinkHeadBody } from "../lib/link-glyph";
 import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvParseCollectionLink, wvCollChain, wvCollPathText, wvCollTrashed } from "../lib/coll-link";
-import { WvSectionDesc, WvLkRow, WvBlEnd, wvBlCardFoot, wvBlBodyRegister, wvBlBodyForget, wvBlCardHide, wvBlCardHost, wvBlHtmlToText, wvBlAttOf, wvBlAnnText, wvBlTargetHl, wvBlModelRefAt, wvBlRowOfModelRef } from "./backlinks";
-import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { WvSectionDesc, WvLkRow, WvBlEnd, wvBlCardFoot, wvBlBodyRegister, wvBlBodyForget, wvBlCardHide, wvBlCardHost, wvBlAnnText, wvBlTargetHl, wvBlModelRefAt, wvBlRowOfModelRef } from "./backlinks";
+import { wvStr, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import type { WvOpenWhere } from "../lib/keys";
 
 /** A note citation node and a quoted annotation node, as the note editor
@@ -45,12 +45,14 @@ const LK_MENU_ID = "wv-links-menu";
 /** The glyph: the links chain with the arrow pointing OUT of it
  *  (lib/link-glyph.ts), painted as the Backlinks one is per surface. */
 export const WV_LK_ICON_CONTEXT = wvLinkGlyphUri("context-fill", 16, "out");
-const LK_ICON_16_LIGHT = wvLinkGlyphUri("#5a5a5a", 16, "out");
-const LK_ICON_16_DARK = wvLinkGlyphUri("#c8c8c8", 16, "out");
+/** The section HEADER's icon: the same chain and arrow drawn on the 16-px grid it is shown at
+ *  (hicon140; lib/link-glyph.ts wvLinkHeadBody), not the 24-unit glyph shrunk to 16 px. */
+const LK_ICON_16_LIGHT = wvHeadIconUri((p) => wvLinkHeadBody(p, "out"), "#5a5a5a");
+const LK_ICON_16_DARK = wvHeadIconUri((p) => wvLinkHeadBody(p, "out"), "#c8c8c8");
 /** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
  *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
-const LK_SIDE_LIGHT = wvAmberHalfIconUri(20, WV_LINK_VIEWBOX, (p) => wvLinkGlyphBody(p, "out"), "#5a5a5a", WV_AMBER_LIGHT);
-const LK_SIDE_DARK = wvAmberHalfIconUri(20, WV_LINK_VIEWBOX, (p) => wvLinkGlyphBody(p, "out"), "#c8c8c8", WV_AMBER_DARK);
+const LK_SIDE_LIGHT = wvAmberHalfIconUri(20, WV_PAPER_SIDE_VIEWBOX, (p) => wvLinkSideBody(p, "out"), "#5a5a5a", WV_AMBER_LIGHT);
+const LK_SIDE_DARK = wvAmberHalfIconUri(20, WV_PAPER_SIDE_VIEWBOX, (p) => wvLinkSideBody(p, "out"), "#c8c8c8", WV_AMBER_DARK);
 
 const LK_SECTION: WvSectionDesc = {
     paneID: WV_LK_PANE_ID,
@@ -139,6 +141,7 @@ class _LinksMixin {
         try {
             if (!item) return;
             await self._wvBlEnsure();
+            await self._wvBlLoadFor(item, "links");
             if (!body.isConnected) return;
             this._wvLkRenderBody(body, item, doc);
             this._wvLkHeader(body, doc, setL10nArgs, item);
@@ -223,6 +226,11 @@ class _LinksMixin {
             if (!node || !srcItem) return null;
             const rows: WvLkRow[] = (this as any)._wvLkOut(srcItem) || [];
             if (!rows.length) return null;
+            // Its library not loaded: no card this time, loaded for the next.
+            const loaded = (r: WvLkRow | null | undefined): WvLkRow | null => {
+                if (r && r.away) { void (this as unknown as { _wvBlLoadFor(i: unknown, k: string): Promise<void> | null })._wvBlLoadFor(srcItem, "links"); return null; }
+                return r || null;
+            };
             const root = scope || node.ownerDocument;
             const kind = this._wvLkHoverKind(node);
             const hrefOf = (n: any) => String(n.getAttribute("href") || n.getAttribute("data-wv-href") || n.getAttribute("data-href") || "").trim();
@@ -232,7 +240,7 @@ class _LinksMixin {
                 const same = Array.from(root.querySelectorAll("a[href], [data-wv-href], [data-href]")).filter((n: any) => hrefOf(n) === href);
                 const k = Math.max(0, same.indexOf(node));
                 const hits = rows.filter((r) => r.entry.ref === "link" && r.entry.url === href);
-                return hits[k] || hits[0] || null;
+                return loaded(hits[k] || hits[0]);
             }
             // A quote or a citation in a note's open editor: by its identity
             // in the editor's model (backlinks.ts wvBlModelRefs). The editor
@@ -244,7 +252,7 @@ class _LinksMixin {
             // since) gets no card rather than a neighbour's.
             if (!scope) {
                 const m = wvBlModelRefAt(node);
-                if (m) return m.i >= 0 ? wvBlRowOfModelRef(rows, m.refs, m.i) : null;
+                if (m) return m.i >= 0 ? loaded(wvBlRowOfModelRef(rows, m.refs, m.i)) : null;
             }
             if (!kind) return null;
             // Stored-form HTML (no editor): every quote and citation carries
@@ -252,7 +260,7 @@ class _LinksMixin {
             const all = Array.from(root.querySelectorAll(kind === "citation" ? LK_CITATION_SEL : LK_QUOTE_SEL));
             const k = all.indexOf(node);
             const hits = rows.filter((r) => r.entry.ref === kind);
-            return hits[k >= 0 ? k : 0] || null;
+            return loaded(hits[k >= 0 ? k : 0]);
         } catch (e) { return null; }
     }
 
@@ -570,7 +578,7 @@ class _LinksMixin {
             // place (MJT 2026-10-30, "1a": the broken count a filter toggle;
             // until dev.120 they sat in one collapsed row at the end).
             for (const src of sources) {
-                const shown = (self._wvLkOut(src) as WvLkRow[]).filter((r) => passes(src, r));
+                const shown = (self._wvLkOut(src) as WvLkRow[]).filter((r) => !r.away && passes(src, r));
                 if (!shown.length) continue;
                 const box = group(host, src, shown.length);
                 for (const r of shown) { draw(box, r); if (r.target) n++; }
@@ -662,11 +670,8 @@ class _LinksMixin {
                 onCommand: () => { try { const p = self._wvBlOpenSource(r.src, r.entry); if (p && typeof p.catch === "function") p.catch(() => {}); } catch (e) {} },
             }, menu);
             const owner = self._wvBlOwnerOf(r.src) || r.src;
-            // Never an item and a part of itself (backlinks.ts _wvBlOpenMenu).
-            const canRelate = !!(t && owner && owner.id !== t.id && owner.libraryID === t.libraryID && !isAnn(owner)
-                && (self._wvBlOwnerOf(t) || t).id !== owner.id);
             wvMenuSeparator(doc, menu);
-            wvMenuItem(doc, { l10n: { id: "weavero-menu-ref-add-related" }, disabled: !canRelate, onCommand: () => self._wvBlAddRelated(owner, t) }, menu);
+            wvMenuItem(doc, { l10n: { id: "weavero-menu-ref-add-related" }, disabled: !self._wvBlCanRelate(owner, t), onCommand: () => self._wvBlAddRelated(owner, t) }, menu);
             menu.openPopupAtScreen(ev.screenX, ev.screenY, true);
         } catch (e) { Zotero.debug("[Weavero] links menu err: " + e); }
     }

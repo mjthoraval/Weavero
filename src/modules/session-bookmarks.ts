@@ -404,7 +404,7 @@ class _SessionBookmarksMixin {
             if (!activeNow) await p._wvTabSessionSaveAs(newName || p._wvTabSessionDefaultName());
             if (p._wvTabSessionSwitching) return false;
             await p._wvTabSessionSwitch(sid);
-            return true;
+            return p._wvTabSessionGetActiveId() === sid;   // not when windows were still coming back
         } catch (e) {
             Zotero.debug("[Weavero] session bookmark switch err: " + wvTabSessionErrText(e));
             return false;

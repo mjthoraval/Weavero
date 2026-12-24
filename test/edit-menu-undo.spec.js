@@ -21,7 +21,7 @@ describe("Weavero — Edit menu Undo/Redo for the tab's history", () => {
     const tabRoute = () => ({ reader, idoc });
     // The choice stub: {undo, redo} -> a label (Weavero step), "" (the reader's own, no words), or null.
     let choice = { undo: null, redo: null };
-    const choiceStub = (r, dir) => (choice[dir] === null ? null : { kind: choice[dir] === "" ? "reader" : "weavero", label: choice[dir] || null, at: 1 });
+    const choiceStub = (_r, dir) => (choice[dir] === null ? null : { kind: choice[dir] === "" ? "reader" : "weavero", label: choice[dir] || null, at: 1 });
 
     before(function () {
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
@@ -58,7 +58,7 @@ describe("Weavero — Edit menu Undo/Redo for the tab's history", () => {
         const ran = [];
         wv._wvEditUndoRoute = tabRoute;
         wv._wvTabUndoChoice = choiceStub;
-        wv._wvTabUndoRedo = async (r, d, dir) => { ran.push(dir); return "x"; };
+        wv._wvTabUndoRedo = async (_r, _d, dir) => { ran.push(dir); return "x"; };
         choice = { undo: "Add Outline Entry", redo: null };
         const redoLabelBefore = redo.getAttribute("label");   // whatever the locale says ("Redo", "Rétablir"...)
         undo.setAttribute("disabled", "true"); redo.setAttribute("disabled", "true");
@@ -111,7 +111,7 @@ describe("Weavero — Edit menu Undo/Redo for the tab's history", () => {
         const ran = [];
         wv._wvEditUndoRoute = tabRoute;
         wv._wvTabUndoChoice = choiceStub;
-        wv._wvTabUndoRedo = async (r, d, dir) => { ran.push(dir); return "x"; };
+        wv._wvTabUndoRedo = async (_r, _d, dir) => { ran.push(dir); return "x"; };
         choice = { undo: "Add Annotation", redo: "" };
         undo.setAttribute("disabled", "true"); redo.setAttribute("disabled", "true");
         fire("popupshowing", popup);

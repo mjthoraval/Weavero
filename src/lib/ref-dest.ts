@@ -63,7 +63,9 @@ export function wvRefLabelNum(label: string | number | null | undefined): number
 
 /** Is the list numbered: most entries carry a label. */
 export function wvRefsNumbered(entries: ReadonlyArray<WvRefEntry>): boolean {
-    return (entries || []).filter((e) => wvRefLabelNum(e.label) !== null).length * 2 > (entries || []).length;
+    // The works only an endnote cites come after the list and have no number of it (endnotes140).
+    const es = (entries || []).filter((e) => !(e && e.endnote));
+    return es.filter((e) => wvRefLabelNum(e.label) !== null).length * 2 > es.length;
 }
 
 /** The entries a citation group names, `entry` (the one its link landed on) among

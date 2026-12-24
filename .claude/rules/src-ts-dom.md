@@ -192,9 +192,10 @@ paths:
 - `<input type="search">` in a chrome document gets a NATIVE clear button on
   Zotero 11 (forms.css `::-moz-search-clear-button`): a box that draws its
   own × hides the native one (plugins-search.spec.js).
-- Zotero 9 compatibility: plural-first selection APIs with singular fallback
-  guarded on the plural's ABSENCE (the singular getters THROW on v10 — an
-  `existence-check && call()` passes the check then throws inside).
+- Selection APIs: the PLURAL getters only (`getSelectedLibraryIDs`,
+  `getSelectedCollections`, `getCollectionTreeRows`...). The singular ones
+  still exist on Zotero 10 and 11 and THROW "was removed" (zoteroPane.js) --
+  an `existence-check && call()` passes the check then throws inside.
 - CSS `data-item-type` values are camelCase (`attachmentPDF`); kebab-case
   selectors fail silently.
 - Chrome XML docs sanitize innerHTML SVG — build via `createElementNS`.

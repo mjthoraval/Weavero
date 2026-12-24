@@ -81,9 +81,9 @@ describe("Weavero — navigation core", () => {
         let landed = true; const log = [];
         withStubs({
             _wvClearStalePin: () => log.push("clear"),
-            _wvReaderMarkNav: (pv, o) => log.push("mark:" + (o && o.history === false ? "nohist" : "hist")),
-            _wvOutlineScrollToRect: (pv, pi, r) => { log.push("scroll:" + pi + ":" + r.join(",")); return landed; },
-            _wvOutlineHighlightInPlace: (pv, pi, rects, gen) => log.push("hl:" + pi + ":" + rects.length + ":" + gen),
+            _wvReaderMarkNav: (_pv, o) => log.push("mark:" + (o && o.history === false ? "nohist" : "hist")),
+            _wvOutlineScrollToRect: (_pv, pi, r) => { log.push("scroll:" + pi + ":" + r.join(",")); return landed; },
+            _wvOutlineHighlightInPlace: (_pv, pi, rects, gen) => log.push("hl:" + pi + ":" + rects.length + ":" + gen),
         }, () => {
             const pv = {};
             const rects = [[1, 2, 3, 4], [5, 6, 7, 8]];
@@ -107,7 +107,7 @@ describe("Weavero — navigation core", () => {
             _wvClearStalePin: () => log2.push("clear"),
             _wvDomClearHighlight: () => log2.push("domclear"),
             _wvReaderPushHistoryPoint: () => log2.push("push"),
-            _wvDomQuarterPlace: (pv, a) => { log2.push("place:" + (a.href || "pos")); return range; },
+            _wvDomQuarterPlace: (_pv, a) => { log2.push("place:" + (a.href || "pos")); return range; },
             _wvDomHighlightRange: () => log2.push("hl"),
         }, () => {
             const pv = {};

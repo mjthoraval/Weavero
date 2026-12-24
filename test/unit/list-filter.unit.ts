@@ -4,8 +4,7 @@
 import { expect } from "chai";
 import {
     wvLfFold, wvLfParse, wvLfQueryEmpty, wvLfMarkWords, wvLfPass, wvLfChips, wvLfChipsNone, wvLfChipsActive,
-    wvLfOrder, wvLfOrderSteps, wvLfSortParse, wvLfSortStr, wvLfSortSame, wvLfMarks, WV_LF_FIELDS,
-} from "../../src/lib/list-filter";
+    wvLfOrder, wvLfOrderSteps, wvLfSortParse, wvLfSortStr, wvLfSortSame, wvLfMarks, WV_LF_FIELDS, wvLfSourcePass } from "../../src/lib/list-filter";
 import type { WvLfRow, WvLfChipsOn, WvLfQuery, WvLfOrderSpec } from "../../src/lib/list-filter";
 
 const row = (o: Partial<WvLfRow> & { order: number }): WvLfRow => ({ hay: "", year: 0, type: "", pdf: false, lib: false, added: 0, cites: 0, title: "", first: "", ...o });
@@ -41,7 +40,7 @@ describe("lib/list-filter -- wvLfParse()", () => {
 });
 
 describe("lib/list-filter -- wvLfPass()", () => {
-    const r = row({ order: 0, hay: "drop impact on a bath\nsanjay\n2023\njfm", year: 2023, type: "journalArticle", pdf: true, lib: true });
+    const r = row({ order: 0, hay: "drop impact on a bath\nsanvay\n2023\njfm", year: 2023, type: "journalArticle", pdf: true, lib: true });
     const cases: Array<[string, string, Partial<WvLfChipsOn>, boolean]> = [
         ["a word", "bath", {}, true],
         ["every word, any order", "jfm drop", {}, true],
@@ -181,4 +180,16 @@ describe("lib/list-filter -- wvLfMarks()", () => {
         ["drop", [], []],
     ];
     for (const [t, w, want] of rows) it(JSON.stringify(t) + " / " + w.join(","), () => expect(wvLfMarks(t, w)).to.deep.equal(want));
+});
+
+describe("lib/list-filter -- the filter by source", () => {
+    it("a click's sources: any of them; a hidden one hides every row it gives, whatever else gives it", () => {
+        const sel = (inc: string[], exc: string[]) => ({ inc, exc });
+        const pass = (s: { inc: string[]; exc: string[] } | null) => [["pdf"], ["pdf", "openalex"], ["openalex"]].map((r) => wvLfSourcePass(s, r));
+        expect(pass(null)).to.deep.equal([true, true, true]);
+        expect(pass(sel(["pdf"], []))).to.deep.equal([true, true, false]);
+        expect(pass(sel(["pdf", "openalex"], []))).to.deep.equal([true, true, true]);
+        expect(pass(sel([], ["pdf"]))).to.deep.equal([false, false, true]);
+        expect(pass(sel(["pdf"], ["openalex"]))).to.deep.equal([true, false, false]);
+    });
 });

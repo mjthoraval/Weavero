@@ -79,7 +79,9 @@ describe("Weavero — Advanced Search in New Window on a Zotero with its own win
         assert.strictEqual(g("1000x600", { w: 0, h: 0 }, { left: -1920, top: 0, width: 1920, height: 1080 }).screenX, -1460, "a screen left of the primary");
     });
 
-    it("the Tabs and Windows master decides there, not Multiple main windows", async () => {
+    // Since the G5 Settings (MJT 2026-12-09): the Tabs and Windows section switch is no longer read:
+    // on a Zotero with its own windows nothing turns these windows off.
+    it("on Zotero's own windows: on whatever Multiple main windows says, and the old section switch is not read", async () => {
         Zotero.Prefs.set("weavero.newMainWindow", false);
         Zotero.Prefs.set("weavero.advSearchShortcutNewWindow", true);
         try {
@@ -87,13 +89,13 @@ describe("Weavero — Advanced Search in New Window on a Zotero with its own win
                 assert.isTrue(wv._wvAdvSearchWindowsOn(), "on with Multiple main windows off");
                 assert.isTrue(wv._getAdvSearchShortcutNewWindow(), "the shortcut setting reads through");
                 Zotero.Prefs.set("weavero.enableTabsAndWindows", false);
-                assert.isFalse(wv._wvAdvSearchWindowsOn(), "off with the master");
-                assert.isFalse(wv._getAdvSearchShortcutNewWindow(), "and the shortcut with it");
+                assert.isTrue(wv._wvAdvSearchWindowsOn(), "the old section switch is not read");
+                assert.isTrue(wv._getAdvSearchShortcutNewWindow(), "nor for the shortcut");
             });
             if (!realNative) assert.isFalse(wv._wvAdvSearchWindowsOn(), "an older Zotero: Multiple main windows off is off");
         }
         finally {
-            Zotero.Prefs.set("weavero.enableTabsAndWindows", true);
+            Zotero.Prefs.clear("weavero.enableTabsAndWindows");
             Zotero.Prefs.set("weavero.newMainWindow", saved.newMainWindow === undefined ? true : saved.newMainWindow);
         }
     });
@@ -107,7 +109,7 @@ describe("Weavero — Advanced Search in New Window on a Zotero with its own win
             };
             const fakeWin = { closed: false, document: doc, ZoteroPane: { libraryView: view } };
             const gfw = Z.Prefs.getForWindow;
-            Z.Prefs.getForWindow = (w, name) => (name === "search.quicksearch-mode" ? "titleCreatorYear" : Z.Prefs.get(name));
+            Z.Prefs.getForWindow = (_w, name) => (name === "search.quicksearch-mode" ? "titleCreatorYear" : Z.Prefs.get(name));
             try {
                 wv._wvAdvSearchLastOpen = 0;
                 await wv._wvAdvSearchOpenNewWindow(fakeWin);

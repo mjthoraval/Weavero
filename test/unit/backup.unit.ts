@@ -7,7 +7,7 @@
 import { expect } from "chai";
 import {
     wvBkSkipDir, wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderName, wvBkParseName, wvBkLocalDay, wvBkKeepDaily,
-    wvBkRetention, wvBkPrefExcluded, wvBkStable, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkHex, wvBkSha256, wvBkUtf8,
+    wvBkRetention, wvBkUpdateReason, wvBkIsUpdate, wvBkPrefExcluded, wvBkStable, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkHex, wvBkSha256, wvBkUtf8,
     wvBkFromUtf8, wvBkToBase64, wvBkFromBase64, wvBkErrorKind, WV_BK_KEEP_DAILY, WV_BK_KEEP_DAILY_MAX, WV_BK_KEEP_OTHER,
 } from "../../src/lib/backup";
 
@@ -21,6 +21,11 @@ describe("lib/backup -- what is backed up", () => {
         ["backups/2026-11-29_100000_daily/x.json", "transient", false],
         ["people.json.tmp", "transient", false],
         ["people.json.corrupt-1700000000", "transient", false],
+        // The copy set aside before the groups' bookmarks were keyed anew: once per group that comes, and for good.
+        ["bookmarks.json.groupid-1700000000000.bak", "transient", false],
+        ["tab-groups.json.bak", "data", true],
+        // Its documents are this computer's item numbers.
+        ["recently-closed.json", "session", true],
         ["trace-boot.json", "transient", false],
         ["filter-trace.prev.json", "transient", false],
         // A folder name used deeper down is not the top-level folder.
@@ -84,6 +89,34 @@ describe("lib/backup -- wvBkRetention(): which backups are deleted", () => {
         const daily = [1, 2, 3].map((i) => day(i));
         expect(wvBkRetention(daily, 0)).to.deep.equal(["2026-11-01_000000_daily", "2026-11-02_000000_daily"]);
     });
+    it("the newest update copy from each main version stays, beside the newest five", () => {
+        const up = (i: number, fromVersion: string | null) => ({ ...day(i, "update"), fromVersion });
+        const list = [up(1, "1.2.6"), up(2, "1.3.9"), up(3, "1.3.10"), up(4, "1.4.0-beta.1"), ...[5, 6, 7, 8, 9].map((i) => up(i, "1.4.0-beta." + (i - 3)))];
+        // The five newest are the 5th to the 9th; from 1.3.x only the newest stays.
+        expect(wvBkRetention(list, 7)).to.deep.equal(["2026-11-02_000000_update", "2026-11-04_000000_update"]);
+        // No version told, or another reason: the newest five only.
+        expect(wvBkRetention(list.map((e) => ({ ...e, fromVersion: null })), 7).length).to.equal(list.length - WV_BK_KEEP_OTHER);
+        expect(wvBkRetention(list.map((e) => ({ ...e, reason: "manual" })), 7).length).to.equal(list.length - WV_BK_KEEP_OTHER);
+    });
+    it("the first copy made at a new main version has a reason of its own; any other update's is \"update\"", () => {
+        expect(wvBkUpdateReason("1.3.10", "1.4.0-beta.1", [])).to.equal("before-1-4");
+        expect(wvBkUpdateReason("1.2.6", "1.4.0", ["daily", "update"])).to.equal("before-1-4");
+        expect(wvBkUpdateReason("1.9.2", "2.0.0", ["before-1-4"])).to.equal("before-2-0");
+        // It is there already: the second change is a copy as any other.
+        expect(wvBkUpdateReason("1.3.10", "1.4.0", ["before-1-4"])).to.equal("update");
+        // Within a main version, back to an older one, or from a version not known.
+        expect(wvBkUpdateReason("1.4.0-beta.1", "1.4.0", [])).to.equal("update");
+        expect(wvBkUpdateReason("1.4.0", "1.3.10", [])).to.equal("update");
+        expect(wvBkUpdateReason(null, "1.4.0", [])).to.equal("update");
+        expect(["update", "before-1-4", "before-12-0"].map(wvBkIsUpdate)).to.deep.equal([true, true, true]);
+        expect(["daily", "pre-restore", "before-x", ""].map(wvBkIsUpdate)).to.deep.equal([false, false, false, false]);
+        // A reason 1.3.x takes, and a folder name it reads.
+        expect(wvBkValidReason("before-1-4")).to.equal(true);
+        expect(wvBkParseName("2026-12-23_080000_before-1-4")?.reason).to.equal("before-1-4");
+        // Never counted with the others.
+        const list = [{ ...day(1, "before-1-4"), fromVersion: "1.3.10" }, ...[2, 3, 4, 5, 6, 7, 8].map((i) => ({ ...day(i, "update"), fromVersion: "1.4.0-beta." + i }))];
+        expect(wvBkRetention(list, 7)).to.deep.equal(["2026-11-02_000000_update", "2026-11-03_000000_update"]);
+    });
     it("nothing to delete: few backups, or none", () => {
         expect(wvBkRetention([day(1), day(2)], 7)).to.deep.equal([]);
         expect(wvBkRetention([], 7)).to.deep.equal([]);
@@ -104,6 +137,10 @@ describe("lib/backup -- settings and records", () => {
     it("prefs that are this installation's state are excluded", () => {
         expect(["_fold", "peopleMigrated", "nextWindowId", "windowsTransferred", "defaultChildLegacyPending", ""].map(wvBkPrefExcluded)).to.deep.equal([true, true, true, true, true, true]);
         expect(["tabGroups", "filter.enabled"].map(wvBkPrefExcluded)).to.deep.equal([false, false]);
+        // oakey140: the user's OpenAlex key is a secret, never written to a backup or a settings file.
+        expect(wvBkPrefExcluded("openalexApiKey")).to.equal(true);
+        expect(wvBkPrefExcluded("semanticScholarApiKey"), "Semantic Scholar's too (srcauto140)").to.equal(true);
+        expect(wvBkPrefExcluded("keyChecks"), "and what was said of them (keycheck140)").to.equal(true);
     });
     it("wvBkStable: key order is no change; a cycle does not throw", () => {
         expect(wvBkStable({ b: 1, a: [{ d: 2, c: 3 }] })).to.equal(wvBkStable({ a: [{ c: 3, d: 2 }], b: 1 }));

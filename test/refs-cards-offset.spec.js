@@ -79,7 +79,7 @@ describe("Weavero — references: a citation whose PDF destination misses its en
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R /Annots ["
-                + LINKS.map((l, i) => (8 + i) + " 0 R").join(" ") + "] >>",
+                + LINKS.map((_l, i) => (8 + i) + " 0 R").join(" ") + "] >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
             "<< /Length " + p1.length + " >>\nstream\n" + p1 + "endstream",

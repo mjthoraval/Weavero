@@ -216,7 +216,7 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
         const box = (cs: WvCzChar[]) => [Math.min(...cs.map((c) => c.r[0])), Math.min(...cs.map((c) => c.r[1])), Math.max(...cs.map((c) => c.r[2])), Math.max(...cs.map((c) => c.r[3]))];
         /** The characters of `cs` within [x0, x1]. */
         const span = (cs: WvCzChar[], x0: number, x1: number) => cs.filter((c) => c.r[0] >= x0 - 0.01 && c.r[2] <= x1 + 0.01);
-        const cit = (r: number[], sig: string): WvCzOverlay => ({ type: "citation", source: "sdt", sig, rects: [r], refText: "Thoraval, M.-J. 2012 ..." });
+        const cit = (r: number[], sig: string): WvCzOverlay => ({ type: "citation", source: "sdt", sig, rects: [r], refText: "Thoranel, M.-J. 2012 ..." });
         const link = (r: number[]): WvCzOverlay => ({ type: "internal-link", source: "annotation", sig: "", rects: [r], refText: "" });
 
         it("a citation Zotero split into two text nodes, the link on the year only, merges whole", () => {
@@ -240,7 +240,7 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
 
         it("author-year: a name part on the line under the same reference's linked year keeps its area", () => {
             const yr = run("2012", 200, 500).chars;
-            const nm = run("Thoraval", 190, 487.5).chars;
+            const nm = run("Thoranel", 190, 487.5).chars;
             const plan = wvCiteZonesPlan([cit(box(yr), "R"), cit(box(nm), "R"), link(box(yr))], yr.concat(nm));
             expect(plan[1]).to.not.equal(null);
         });
@@ -376,7 +376,7 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
         });
 
         it("\"X et al. (2012)\": the name and \"et al.\" join the year", () => {
-            const r = startOf([["shown by ", ""], ["Thoraval", "n"], [" et al. ", ""], ["(2012)", "a"]], "Thoraval, M.-J.; Takehara, K.; Etoh, T.G. Drop impact entrapment of bubble rings. J. Fluid Mech. 2013, 724, 234-258.");
+            const r = startOf([["shown by ", ""], ["Thoranel", "n"], [" et al. ", ""], ["(2012)", "a"]], "Thoranel, M.-J.; Takehara, K.; Etoh, T.G. Drop impact entrapment of bubble rings. J. Fluid Mech. 2013, 724, 234-258.");
             expect(r.start).to.equal(r.marks.n[0]);
         });
 
@@ -661,7 +661,7 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
 
     // citefind (plan A4, 2026-12-04): a citation Weavero added is left as it is by the plan, yet
     // the PDF's year link inside it would win the hover (smallest area) and the click (to the
-    // link's destination, not the entry): Jian, Deng & Thoraval 2020 p. 2, "Thoraval &
+    // link's destination, not the entry): Jian, Deng & Thoranel 2020 p. 2, "Thoranel &
     // Thoroddsen 2013;" with the link on "2013;" only.
     describe("a citation Weavero added (citefind A4)", () => {
         const run = (text: string, x0: number, y: number) => {
@@ -671,11 +671,11 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
             return chars;
         };
         const box = (cs: WvCzChar[]) => [Math.min(...cs.map((c) => c.r[0])), Math.min(...cs.map((c) => c.r[1])), Math.max(...cs.map((c) => c.r[2])), Math.max(...cs.map((c) => c.r[3]))];
-        const L = run("(Thoraval & Thoroddsen 2013; more", 100, 600);
-        // "(" 0, "Thoraval" 1-8, "&" 9, "Thoroddsen" 10-19, "2013;" 20-24.
+        const L = run("(Thoranel & Thoroddsen 2013; more", 100, 600);
+        // "(" 0, "Thoranel" 1-8, "&" 9, "Thoroddsen" 10-19, "2013;" 20-24.
         const area = box(L.slice(1, 25));
         const year = box(L.slice(20, 25));
-        const ref = "Thoraval, M.-J. & Thoroddsen, S. T. 2013 Contraction of an air disk. Phys. Rev. E 88, 061001.";
+        const ref = "Thoranel, M.-J. & Thoroddsen, S. T. 2013 Contraction of an air disk. Phys. Rev. E 88, 061001.";
         const link: WvCzOverlay = { type: "internal-link", source: "annotation", sig: "", rects: [year], refText: "" };
 
         it("the PDF's link inside it is dropped, the area itself left as it is", () => {

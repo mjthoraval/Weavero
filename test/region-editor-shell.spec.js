@@ -27,7 +27,7 @@ describe("Weavero — region editor shell: the chrome shared by the PDF and DOM 
         const pv = {}, commits = [], notes = [];
         let cleaned = 0;
         const orig = wv._wvReaderPanelNote;
-        wv._wvReaderPanelNote = (d, t) => notes.push(t);
+        wv._wvReaderPanelNote = (_d, t) => notes.push(t);
         let shell;
         try {
             shell = wv._wvRegionEditorShell(side, pv, doc, Object.assign({ editorId: "e1", noteWord: "label" }, opts || {}),

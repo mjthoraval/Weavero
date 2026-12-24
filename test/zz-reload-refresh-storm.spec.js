@@ -149,4 +149,46 @@ describe("Weavero — a plugin reload refreshes the items lists once, not once p
         assert.isAtMost(counts.itemtree, 2, "itemtree refreshes during one reload (each refreshes every items list): " + counts.itemtree + " at " + at.itemtree.join(", ") + " ms");
         assert.isAtMost(counts.itempane, 2, "itempane refreshes during one reload: " + counts.itempane + " at " + at.itempane.join(", ") + " ms");
     });
+
+    // Alignment study 2026-12-23, cleanup 1: the columns' removal at the turn-off followed the user's picks with new
+    // listeners on the main window, from a Weavero already off (lib/select-keep.ts); one under way was not stopped.
+    it("Weavero's end leaves none of its mouse and key listeners on the window, though a refresh runs", async function () {
+        const p0 = wvT.plugin(), lib = wvT.lib(), win = /** @type {any} */ (Zotero.getMainWindow());
+        assert.isOk(win.ZoteroPane.itemsView && win.ZoteroPane.itemsView.tree, "fixture: a list drawn");
+        const v = win.ZoteroPane.itemsView, refresh = v.refresh;
+        const add = win.addEventListener, rem = win.removeEventListener, known = ["mouseup", "contextmenu", "keydown"];
+        const on = [], late = [];
+        let ending = false, before = -1, left = -1, key;
+        /** @this {any} */
+        win.addEventListener = function (t, f) { if (known.includes(t)) { on.push([t, f]); if (ending) late.push(t); } return add.apply(this, arguments); };
+        /** @this {any} */
+        win.removeEventListener = function (t, f) { const i = on.findIndex((x) => x[0] === t && x[1] === f); if (i >= 0) on.splice(i, 1); return rem.apply(this, arguments); };
+        /** @this {any} */
+        v.refresh = async function () { await wvT.sleep(1500); return refresh.apply(this, arguments); };   // fixed-wait: a large library's refresh, still running at the end
+        const destroy = p0.destroy;
+        /** @this {any} */
+        p0.destroy = function () {
+            before = on.length; ending = true;
+            try { return destroy.apply(this, arguments); }
+            finally { ending = false; left = on.length; }
+        };
+        try {
+            // During a transaction Zotero queues the refresh, and nothing is followed (notifier.js trigger).
+            assert.isOk(await wvT.waitFor(() => !Zotero.DB.inTransaction(), 20000, 10), "fixture: no transaction open");
+            lib.wvPluginApiBatch(() => { key = Zotero.ItemTreeManager.registerColumn({ dataKey: "wvKeepEnd", label: "wv keep end", pluginID: "weavero@mjthoraval", dataProvider: () => "" }); });
+            /** @type {any} */ (Zotero)._weaveroReady = false;
+            await addon.reload();
+            assert.isOk(await wvT.waitFor(() => /** @type {any} */ (Zotero)._weaveroReady === true, 60000, 50), "the plugin is back");
+        }
+        finally {
+            v.refresh = refresh;
+            delete win.addEventListener; delete win.removeEventListener;
+            delete p0.destroy;
+            if (key) { try { Zotero.ItemTreeManager.unregisterColumn(key); } catch (e) {} }
+        }
+        assert.isAtLeast(before, 3, "fixture: a refresh was being followed when the end came");
+        assert.deepEqual(late, [], "listeners added by the end itself");
+        assert.equal(left, 0, "listeners left by the end");
+        await wvT.sleep(3000);   // fixed-wait: the late registrations after readiness
+    });
 });

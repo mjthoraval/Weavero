@@ -6,6 +6,8 @@
 // survey 2026-10-06 §3.2, ~15 injection sites in four spellings). One
 // helper: find or create the element, write the text when it differs.
 
+import { WV_PP_TAG_PALETTE } from "./people-tags";
+
 const HTML_NS = "http://www.w3.org/1999/xhtml";
 
 /** Library-view element ids Weavero's rules name. On a Zotero with its own windows
@@ -96,26 +98,129 @@ export function wvInjectStyle(doc: any, id: string, css: string, parent?: any): 
  *  the `wv-ui-dark` root class, the OS scheme, or not at all. */
 export function wvFilterTileRules(prefix: string, dark: "class" | "media" | "none" = "none"): string[] {
     const p = prefix ? prefix + " " : "";
-    const sel = p + ".wv-filter-opt[data-selected=\"true\"]";
-    const exc = p + ".wv-filter-opt[data-excluded=\"true\"]";
-    const slash = (line: string, wash: string) =>
-        "background:linear-gradient(to top right,transparent calc(50% - 1px)," + line + " calc(50% - 1px)," + line + " calc(50% + 1px),transparent calc(50% + 1px))," + wash + ";";
-    const out = [
+    const st = wvFilterStateRules(p + ".wv-filter-opt[data-selected=\"true\"]", p + ".wv-filter-opt[data-excluded=\"true\"]", dark);
+    return [
         p + ".wv-filter-opt{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:4px;cursor:pointer;border:1px solid rgba(127,127,127,0.4);background:transparent;color:inherit;font:inherit;font-size:12px;}",
         p + ".wv-filter-opt:hover{background:rgba(127,127,127,0.08);}",
+        ...st.light,
+        p + ".wv-filter-opt-icon{padding:4px;min-width:26px;height:26px;box-sizing:border-box;justify-content:center;gap:0;}",
+        ...st.dark,
+    ];
+}
+
+/** The filter tiles' two states (wvFilterTileRules), for any selectors: `sel` shown alone (the blue fill, brighter in
+ *  a dark theme as `dark` signals it), `exc` hidden (the red diagonal slash), each with its hover. The tiles' own
+ *  sheet and the parts of other surfaces that act as filters (the researcher page's overview, people-wfilter.ts)
+ *  share these colours. A list of selectors is written `:is(...)`. */
+export function wvFilterStateRules(sel: string, exc: string, dark: "class" | "media" | "none" = "none"): { light: string[]; dark: string[] } {
+    const slash = (line: string, wash: string) =>
+        "background:linear-gradient(to top right,transparent calc(50% - 1px)," + line + " calc(50% - 1px)," + line + " calc(50% + 1px),transparent calc(50% + 1px))," + wash + ";";
+    const light = [
         sel + "{background:rgba(94,106,210,0.34);border-color:rgba(94,106,210,0.95);box-shadow:inset 0 0 0 1px rgba(94,106,210,0.55);}",
         sel + ":hover{background:rgba(94,106,210,0.45);}",
         exc + "{border-color:rgba(220,72,72,0.7);" + slash("rgba(220,72,72,0.85)", "rgba(220,72,72,0.10)") + "}",
         exc + ":hover{" + slash("rgba(220,72,72,0.95)", "rgba(220,72,72,0.16)") + "}",
-        p + ".wv-filter-opt-icon{padding:4px;min-width:26px;height:26px;box-sizing:border-box;justify-content:center;gap:0;}",
     ];
     const darkSel = [
         sel + "{background:rgba(120,134,255,0.40);border-color:rgba(150,162,255,1);box-shadow:inset 0 0 0 1px rgba(150,162,255,0.6);}",
         sel + ":hover{background:rgba(120,134,255,0.52);}",
     ];
-    if (dark === "class") out.push(...darkSel.map((r) => ":root.wv-ui-dark " + r));
-    else if (dark === "media") out.push("@media (prefers-color-scheme: dark){" + darkSel.join("") + "}");
+    const darkOut = dark === "class" ? darkSel.map((r) => ":root.wv-ui-dark " + r)
+        : dark === "media" ? ["@media (prefers-color-scheme: dark){" + darkSel.join("") + "}"] : [];
+    return { light, dark: darkOut };
+}
+
+/** The coloured-tag rules of the tag chips (issue #78 plan §3, commit 6): the
+ *  items filter, the reader annotations filter, the reader window's and the
+ *  List all Tabs funnel each carried, or were to carry, a copy. Zotero first
+ *  (scss/components/_tagSelector.scss `.colored`): a coloured tag is bold, a
+ *  non-emoji one has a dot before its name, and a SELECTED coloured chip is
+ *  filled with its colour, its text and the dot's ring in `--color-background`
+ *  -- not Weavero's indigo selection. The colour is `--wv-tag-color`, set inline
+ *  from `wvTagPaint` and read by `background-color` only (a synced value: never a
+ *  `background` shorthand). `dark` as wvFilterTileRules': the selected fill
+ *  must out-rank the tile set's dark selection, which is written the same way.
+ *  Call it AFTER wvFilterTileRules in the same sheet. */
+export function wvFilterTagRules(prefix: string, dark: "class" | "media" | "none" = "none"): string[] {
+    const p = prefix ? prefix + " " : "";
+    const col = p + ".wv-filter-opt.wv-filter-tag-colored";
+    const sel = col + "[data-selected=\"true\"]:not(.wv-filter-tag-emoji)";
+    const fill = [
+        sel + "{background-color:var(--wv-tag-color,currentColor);background-image:none;border-color:var(--wv-tag-color,currentColor);box-shadow:none;color:var(--color-background,Canvas);}",
+        sel + ":hover{background-color:var(--wv-tag-color,currentColor);opacity:.75;}",
+        sel + "::before{border-color:var(--color-background,Canvas);}",
+    ];
+    const out = [
+        col + "{font-weight:600;}",
+        col + ":not(.wv-filter-tag-emoji)::before{content:\" \";display:inline-block;width:8px;height:8px;margin-right:4px;border-radius:50%;background-color:var(--wv-tag-color,currentColor);border:1px solid rgba(127,127,127,0.3);vertical-align:-1px;flex:0 0 auto;}",
+        ...fill,
+    ];
+    if (dark === "class") out.push(...fill.map((r) => ":root.wv-ui-dark " + r));
+    else if (dark === "media") out.push("@media (prefers-color-scheme: dark){" + fill.join("") + "}");
     return out;
+}
+
+/** The height of a filter popup's scrolling list of values: the Researchers
+ *  popup's sections (people.ts) and the tabs funnel's tag chips (Q11, decided
+ *  20:31, "box 150 px"). One constant; the items filter's suggestion box is
+ *  120 px (constants.ts), a difference listed to unify. */
+export const WV_FILTER_LIST_BOX_PX = 150;
+
+/** The items filter's search field: one rounded box holding the mode trigger
+ *  and the input, as Zotero's quick search holds its dropmarker. Also the tabs
+ *  funnel's tag field (issue #78 C), so the two fields look the same. */
+export function wvFilterSearchWrapRules(prefix: string): string[] {
+    const p = prefix ? prefix + " " : "";
+    return [
+        p + ".wv-filter-search-wrap {display: flex; align-items: stretch; flex: 1 1 auto; border: 1px solid rgba(127,127,127,0.4); border-radius: 4px; background: rgba(127,127,127,0.06);}",
+        p + ".wv-filter-search-wrap:focus-within {border-color: rgba(94,106,210,0.8); background: rgba(127,127,127,0.10);}",
+        p + ".wv-filter-search-wrap .wv-filter-mode-trigger {border: none; border-right: 1px solid rgba(127,127,127,0.4); border-radius: 0; background: transparent; padding: 2px 6px;}",
+        p + ".wv-filter-search-wrap .wv-filter-search-input {border: none; background: transparent; flex: 1 1 auto; border-radius: 0; padding: 2px 8px;}",
+        p + ".wv-filter-search-wrap .wv-filter-search-input:focus {outline: none;}",
+    ];
+}
+
+/** The tag chips of the tabs funnel (issue #78 C), one copy for the main
+ *  window's popup and the reader window's: a wrapping block that never widens
+ *  the popup (`width: 0; min-width: 100%`) and scrolls past 150 px (the
+ *  Researchers popup's height, people.ts); the name cut at 180 px; a muted
+ *  count of open tabs (Q10); a chip whose tabs the other choices all hide
+ *  faded as Zotero's tag selector fades a disabled tag (_tagSelector.scss,
+ *  .6); a chip whose libraries colour it differently draws one circle per
+ *  colour with a "/" between (Q18) instead of wvFilterTagRules' one dot --
+ *  the hide out-ranks that rule (one class more). Call it AFTER
+ *  wvFilterTagRules in the same sheet. */
+export function wvTabsTagChipRules(prefix: string): string[] {
+    const p = prefix ? prefix + " " : "";
+    return [
+        p + ".wv-tabs-menu-tag-block{display:flex;flex-direction:column;gap:4px;margin-top:6px;padding-top:6px;border-top:1px solid var(--fill-quinary);}",
+        p + ".wv-tabs-menu-tag-row{display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;width:0;min-width:100%;max-height:" + WV_FILTER_LIST_BOX_PX + "px;overflow-y:auto;}",
+        p + ".wv-tabs-tag-more{flex:0 0 100%;color:var(--fill-secondary);font-size:11px;}",
+        p + ".wv-tabs-menu-tag-row > .wv-tabs-tag-sep{flex:0 0 100%;height:0;}",
+        p + ".wv-tabs-tag-chip{max-width:100%;}",
+        p + ".wv-tabs-tag-chip > .wv-tabs-tag-name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
+        p + ".wv-tabs-tag-chip > .wv-tabs-tag-count{color:var(--fill-secondary);font-variant-numeric:tabular-nums;font-weight:normal;}",
+        p + ".wv-tabs-tag-chip[data-selected=\"true\"].wv-filter-tag-colored > .wv-tabs-tag-count{color:inherit;opacity:.8;}",
+        p + ".wv-tabs-tag-chip.wv-tabs-tag-faded{opacity:.6;}",
+        p + ".wv-filter-opt.wv-filter-tag-colored.wv-tabs-tag-multi:not(.wv-filter-tag-emoji)::before{display:none;}",
+        p + ".wv-tabs-tag-dots{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;}",
+        p + ".wv-tabs-tag-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background-color:var(--wv-dot-color,currentColor);border:1px solid rgba(127,127,127,0.3);}",
+        p + ".wv-tabs-tag-chip[data-selected=\"true\"] .wv-tabs-tag-dot{border-color:var(--color-background,Canvas);}",
+        p + ".wv-tabs-tag-slash{opacity:.6;font-weight:normal;}",
+    ];
+}
+
+/** A tag's colour as Zotero paints it: one of the nine standard colours goes
+ *  through its theme token, `var(--tag-<name>-opaque, <hex>)` (Zotero's
+ *  $tagColorsLookup, scss/abstracts/_variables.scss: the token drops the alpha
+ *  and differs from the raw hex for orange and gray); any other hex colour as
+ *  it is (wvDataColor); null for anything else. For a colour property or a
+ *  custom property read by one, never a style string. */
+export function wvTagPaint(c: unknown): string | null {
+    const hex = wvDataColor(c);
+    if (!hex) return null;
+    const p = WV_PP_TAG_PALETTE.find((x) => x.color === hex.toLowerCase());
+    return p ? "var(" + p.token + ", " + p.color + ")" : hex;
 }
 
 /** A colour taken from a library's data (a tag's colour: a synced setting any

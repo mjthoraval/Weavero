@@ -6,7 +6,7 @@
 import { expect } from "chai";
 import {
     wvRefWebBare, wvRefDoiUrl, wvRefWebOwnLink, wvRefWebPick, wvRefWebFirstAuthor, wvRefWebTitle, wvRefWebScholarUrl, wvRefWebCrossrefUrl,
-    wvRefWebKey, WV_REF_WEB_MIN_SCORE, wvRefWebCardText, wvRefWebShownUrl,
+    wvRefWebKey, WV_REF_WEB_MIN_SCORE, wvRefWebPlaceAgrees, wvRefWebCardText, wvRefWebShownUrl,
 } from "../../src/lib/ref-web";
 import type { WvRefWebTarget } from "../../src/lib/ref-web";
 
@@ -328,4 +328,49 @@ describe("lib/ref-web -- the grey ring's card (MJT 2026-12-03, ring card)", () =
         expect(shown.endsWith("/end.html")).to.equal(true);
         expect(shown).to.include("…");
     });
+});
+
+// safe141 (2026-12-23): Add on a reference that shows no title took another paper of the same first author and year.
+describe("lib/ref-web -- an entry without a title, for an Add: where the work was printed", () => {
+    const aps = "[7] D. Bartolo, C. Josserand, and D. Bonn, Phys. Rev. Lett. 96, 124501 (2006).";
+    const prl = { "container-title": ["Physical Review Letters"], volume: "96" };
+    const cases: Array<[string, string, Record<string, unknown>, boolean]> = [
+        ["its article number", aps, { ...prl, "article-number": "124501" }, true],
+        ["another article of the same volume", aps, { ...prl, "article-number": "184502" }, false],
+        ["a first page", "J. Eggers, Rev. Mod. Phys. 69, 865 (1997).", { volume: "69", page: "865-930" }, true],
+        ["a page of the letter kind", "V. Sanjay et al., J. Fluid Mech. 922, A2 (2021).", { volume: "922", page: "A2" }, true],
+        ["a short page that is a number of something else", "A. Smith, J. Fluid Mech. 12, 1 (1990).", { volume: "34", page: "1" }, false],
+        ["no page known: volume and journal", aps, prl, true],
+        ["no page known: another journal", aps, { ...prl, "container-title": ["Journal of Colloid and Interface Science"] }, false],
+        ["nothing known", aps, {}, false],
+    ];
+    for (const [name, entry, w, want] of cases) it(name + ": " + (want ? "agrees" : "refused"), () => expect(wvRefWebPlaceAgrees(entry, w)).to.equal(want));
+    it("the pick: refused for an Add, as before for Open in Browser", () => {
+        const w = { DOI: "10.1103/PhysRevLett.96.184502", score: 60, author: [{ family: "Bartolo", sequence: "first" }], issued: { "date-parts": [[2006]] }, ...prl, "article-number": "184502" };
+        expect(wvRefWebPick({ message: { items: [w] } }, aps, { title: true })).to.equal(null);
+        expect(wvRefWebPick({ message: { items: [w] } }, aps)).to.include({ doi: "10.1103/physrevlett.96.184502" });
+    });
+});
+
+// refrev141c (2026-12-23): "initials first, title unquoted, year last" is a style wvRefWebTitle does not read; its entries
+// were taken for entries without a title, and the right work was refused.
+describe("lib/ref-web -- an entry whose title is not read, for an Add: the work's own title stands in it", () => {
+    const entry = "[4] A. Tester, B. Sample. Slow drops on a tilted plate. In Proc. Invented Conf., 2012.";
+    const pick = (text: string, over: Record<string, unknown>) => wvRefWebPick({ message: { items: [{ DOI: "10.5555/wv-t", score: 60,
+        author: [{ family: "Tester", sequence: "first" }], issued: { "date-parts": [[2012]] }, page: "17-24", title: ["Slow drops on a tilted plate"], ...over }] } }, text, { title: true });
+    const cases: Array<[string, string, Record<string, unknown>, boolean]> = [
+        ["its title", entry, {}, true],
+        ["in capitals, with marks and markup", entry, { title: ["SLOW DROPS on a <i>Tilted</i> Plate"] }, true],
+        ["cut by a line's end", entry.replace("tilted", "til- ted"), {}, true],
+        ["another title", entry, { title: ["Fast drops on a tilted plate"] }, false],
+        ["the start of a longer one", entry.replace("plate.", "plate: the wet case."), {}, false],
+        ["the start of a longer one, no mark", entry.replace("plate.", "plate in air."), {}, false],
+        ["the end of a longer one", entry.replace("Slow", "Why slow"), {}, false],
+        ["its second part", entry.replace("plate.", "plate, Part 2."), {}, false],
+        ["its second part, numbered", entry.replace("plate.", "plate. II. Wet case."), {}, false],
+        ["too short to tell", "A. Tester. Slow drops. In Proc. Invented Conf., 2012.", { title: ["Slow drops"] }, false],
+        ["the book's title, not the paper's", "A. Tester. Annals of Invented Physics 5, 3 (2012).", { title: ["Annals of Invented Physics"], "container-title": ["Annals of Invented Physics"] }, false],
+        ["no title known", entry, { title: [] }, false],
+    ];
+    for (const [name, text, over, want] of cases) it(name + ": " + (want ? "taken" : "refused"), () => expect(!!pick(text, over)).to.equal(want));
 });

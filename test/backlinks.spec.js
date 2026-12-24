@@ -10,7 +10,7 @@
 
 describe("Weavero — backlinks index, section, column and chip", function () {
     this.timeout(90000);
-    let wv, win, ZP, iv, rp, P1, P2, A1, A2, X1, N2, C2, S1, SA, lib;
+    let wv, win, ZP, iv, P1, P2, A1, A2, X1, N2, C2, S1, SA, lib;
     const made = [];
 
     const mkAnn = async (att, i, comment, type) => {
@@ -32,7 +32,7 @@ describe("Weavero — backlinks index, section, column and chip", function () {
         wv = wvT.plugin();
         for (const m of ["_wvBlEnsure", "_wvBlDirect", "_wvBlCount", "_wvBlRenderBody", "_wvBlRegisterSection", "_wvBlIndexSource",
             "_wvBlDestroy", "_wvBlInit", "_wvBlEnsureFtl"]) wvT.method(m);
-        win = Zotero.getMainWindow(); ZP = win.ZoteroPane; iv = ZP.itemsView; rp = iv.rowProvider;
+        win = Zotero.getMainWindow(); ZP = win.ZoteroPane; iv = ZP.itemsView;
         lib = Zotero.Libraries.userLibraryID;
         P1 = await wvT.createItem("journalArticle", { title: "WVBL P1 target" });
         P2 = await wvT.createItem("book", { title: "WVBL P2 target and source" });
@@ -487,10 +487,14 @@ describe("Weavero — backlinks index, section, column and chip", function () {
             assert.isOk(flash, "the flash layer is there");
             const para = [...iwin.document.querySelectorAll(".primary-editor p")].find(p => /Second mention/.test(p.textContent));
             assert.isOk(para, "the second paragraph");
-            const tn = [...para.childNodes].find(n => n.nodeType === 3 && n.nodeValue.includes(sel));
+            // Anywhere in the paragraph: a typed address may be marked, in an element of its own.
+            const walk = iwin.document.createTreeWalker(para, 4 /* SHOW_TEXT */);
+            let tn = null;
+            for (let n = walk.nextNode(); n && !tn; n = walk.nextNode()) if (n.nodeValue.includes(sel)) tn = n;
+            assert.isOk(tn, "fixture: the address, one piece of text: " + para.innerHTML);
             const r = iwin.document.createRange();
-            if (tn) { const i = tn.nodeValue.indexOf(sel); r.setStart(tn, i); r.setEnd(tn, i + sel.length); }
-            else r.selectNodeContents(para.querySelector("a") || para);
+            const i = tn.nodeValue.indexOf(sel);
+            r.setStart(tn, i); r.setEnd(tn, i + sel.length);
             const want = r.getClientRects()[0], got = flash.firstElementChild.getBoundingClientRect();
             assert.approximately(got.top, want.top, 3, "the flash is on the second mention's line");
             assert.approximately(got.left, want.left, 3, "and on the link itself");
@@ -518,9 +522,9 @@ describe("Weavero — backlinks index, section, column and chip", function () {
         await N2.saveTx();
         await wvT.waitFor(() => wv._wvBlDirect(P1).some(s => s.srcID === N2.id), 10000);
         C2.deleted = true; await C2.saveTx();
-        await wvT.waitFor(() => !wv._wvBlDirect(P1).some(s => s.srcID === C2.id), 10000);
+        assert.isOk(await wvT.waitFor(() => !wv._wvBlDirect(P1).some(s => s.srcID === C2.id), 10000), "the trashed note: no backlink from it");
         C2.deleted = false; await C2.saveTx();
-        await wvT.waitFor(() => wv._wvBlDirect(P1).some(s => s.srcID === C2.id), 10000);
+        assert.isOk(await wvT.waitFor(() => wv._wvBlDirect(P1).some(s => s.srcID === C2.id), 10000), "restored: its backlink again");
         assert.strictEqual(wv._wvBlCount(P1), 3, "after the edits: C2, S1, N2 on the item itself");
     });
 

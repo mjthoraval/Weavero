@@ -247,9 +247,9 @@ describe("lib/citing -- dates, groups, self-citations", () => {
     });
 
     it("self: an author with one of my name forms", () => {
-        const forms = [{ last: "Thoraval", first: "Marie-Jean" }, { last: "Thoraval", first: "M.-J." }];
-        expect(wvCtIsSelf([{ last: "Lee", first: "J." }, { last: "Thoraval", first: "M.-J." }], forms)).to.equal(true);
-        expect(wvCtIsSelf([{ last: "Thoraval", first: "Pierre" }], forms)).to.equal(false);
+        const forms = [{ last: "Thoranel", first: "Mette-Jane" }, { last: "Thoranel", first: "M.-J." }];
+        expect(wvCtIsSelf([{ last: "Lee", first: "J." }, { last: "Thoranel", first: "M.-J." }], forms)).to.equal(true);
+        expect(wvCtIsSelf([{ last: "Thoranel", first: "Pierre" }], forms)).to.equal(false);
         expect(wvCtIsSelf([], forms)).to.equal(false);
     });
 });
@@ -257,7 +257,7 @@ describe("lib/citing -- dates, groups, self-citations", () => {
 describe("lib/citing -- the section's search, funnel and sorts", () => {
     const rows: WvCtRow[] = [
         { key: "a", title: "Splashing of drops", authors: "Lee, Kim", venue: "J. Fluid Mech.", date: daysAgo(5), first: daysAgo(5) + "T00:00:00.000Z", type: "journalArticle", self: false, isNew: true, ct: "splashing" },
-        { key: "b", title: "Bubbles under drops", authors: "Thoraval", venue: "Phys. Rev. Fluids", date: daysAgo(60), first: daysAgo(1) + "T00:00:00.000Z", type: "journalArticle", self: true, isNew: false, ct: "bubbles" },
+        { key: "b", title: "Bubbles under drops", authors: "Thoranel", venue: "Phys. Rev. Fluids", date: daysAgo(60), first: daysAgo(1) + "T00:00:00.000Z", type: "journalArticle", self: true, isNew: false, ct: "bubbles" },
         { key: "c", title: "A thesis on jets", authors: "Wei", venue: "", date: daysAgo(400), first: daysAgo(400) + "T00:00:00.000Z", type: "thesis", self: false, isNew: false, ct: "athesis" },
     ];
     const v = (o: Partial<WvCtView>): WvCtView => Object.assign(wvCtViewNew(), o);

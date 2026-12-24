@@ -59,7 +59,7 @@ describe("Weavero — file links always ask, and never reach another computer", 
     let asked, opened, refused, answer;
     const stubRemote = () => {
         asked = []; opened = []; refused = []; answer = false;
-        wv._wvAskOpenRemoteFile = (win, t) => { asked.push(t.unc); return answer; };
+        wv._wvAskOpenRemoteFile = (_win, t) => { asked.push(t.unc); return answer; };
         wv._wvLaunchPath = (p) => { opened.push(p); return true; };
         wv._wvLaunchViaOS = (u) => { opened.push(u); return true; };
         wv._wvShowLinkRefused = (m) => { refused.push(String(m)); };
@@ -357,7 +357,7 @@ describe("Weavero — a local file link with no system handler asks, then opens 
         wv._wvPromptOverride = {
             BUTTON_POS_0: P.BUTTON_POS_0, BUTTON_POS_1: P.BUTTON_POS_1, BUTTON_TITLE_IS_STRING: P.BUTTON_TITLE_IS_STRING,
             BUTTON_TITLE_CANCEL: P.BUTTON_TITLE_CANCEL, BUTTON_POS_1_DEFAULT: P.BUTTON_POS_1_DEFAULT,
-            confirmEx(win, title, text, flags, b0) { prompts.push({ title, text, flags, b0 }); return answer ? 0 : 1; },
+            confirmEx(_win, title, text, flags, b0) { prompts.push({ title, text, flags, b0 }); return answer ? 0 : 1; },
         };
         Zotero.launchFile = (/** @type {any} */ f) => { files.push(String(f && f.path ? f.path : f)); };
         wv._wvShowLinkRefused = (m) => { refused.push(String(m)); };

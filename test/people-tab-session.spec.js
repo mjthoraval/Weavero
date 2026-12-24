@@ -1,4 +1,4 @@
-/* global describe, it, before, assert, Zotero, wvT */
+/* global describe, it, before, afterEach, assert, Zotero, wvT */
 // The People tab ("wvpeople", people.ts) and Zotero's own session (MJT, 2026-12-03,
 // Zotero 11.0-beta.7: 29 tabs lost at start). Zotero's restoreState destructures what
 // a tab type's hook answers, and the hook of a type it does not know is a no-op
@@ -59,10 +59,11 @@ describe("Weavero — People tab in Zotero's session", function () {
     // before Weavero has started): before the fix it threw at the People record and
     // restored nothing after it.
     it("a session holding a People tab restores every other tab (Zotero's own loop)", async function () {
+        const hooks = /** @type {any} */ (Zotero.getMainWindow().Zotero_Tabs).tabHooks;
+        if (!hooks || !hooks.restoreState) wvT.absent("Zotero_Tabs.tabHooks.restoreState");
         const w = await wvT.openMainWindow();
         assert.ok(w, "a second main window");
         const T = w.Zotero_Tabs;
-        if (!T.tabHooks || !T.tabHooks.restoreState) wvT.absent("Zotero_Tabs.tabHooks.restoreState");
         let pdf = null, note = null;
         try {
             pdf = await wvT.createTestPDFItem("wv-people-session");
@@ -249,6 +250,7 @@ describe("Weavero — People tab in Zotero's session", function () {
         before(function () {
             if (!wvT.nativeWindows()) this.skip(); // version: Zotero.Session.addClosedWindow is Zotero 11's
         });
+        afterEach(() => wvT.closeMainWindowsBut([Zotero.getMainWindows()[0]]));   // failed before its own close()
 
         // The real close: ZoteroPane.destroy() records the closed window's state
         // (Session.addClosedWindow, zoteroPane.js destroy) after the unload hook on

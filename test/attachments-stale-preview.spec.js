@@ -47,6 +47,19 @@ describe("Weavero — WV-TEMP-REG41: the Attachments section never shows the pre
         return wvT.waitFor(() => (box._item && box._item.id === P.id) || null, 10000);
     };
     const showAttachments = () => { try { det.scrollToPane("attachments", "instant"); } catch (e) {} };
+    /** The section in view with its preview loaded. Zotero's observer lets a section coming into view go by while the
+     *  pane is rendering (itemDetails.js _handleIntersection), so one scroll right after the first selection could be
+     *  lost and the preview never made (Zotero 10, 3 runs of 4 on one machine, 2026-12-23): scrolled once the render is
+     *  over, and again while the section is out of view. */
+    const showPreviewOf = async (att) => {
+        await wvT.waitFor(() => !det._isRendering || null, 10000);
+        showAttachments();
+        return wvT.waitFor(() => {
+            if (shows(att) && opacity(pv()) === "1") return true;
+            if (!det._isRendering && !det.isPaneVisible("attachments")) showAttachments();
+            return null;
+        }, 20000);
+    };
     const pv = () => box._preview;
     const shows = (att) => { const p = pv(); return !!p && p.dataset.previewStatus === "success" && p._lastRenderID === att.id; };
     const opacity = (el) => win.getComputedStyle(el).opacity;
@@ -57,8 +70,7 @@ describe("Weavero — WV-TEMP-REG41: the Attachments section never shows the pre
      *  view: the state Zotero leaves (A's preview and row in B's section). */
     const toStaleState = async () => {
         assert.isOk(await select(PA), "A selected");
-        showAttachments();
-        assert.isOk(await wvT.waitFor(() => (shows(A) && opacity(pv()) === "1") || null, 20000), "A's preview loaded and shown");
+        assert.isOk(await showPreviewOf(A), "A's preview loaded and shown");
         assert.isOk(await select(PB), "B selected");
         assert.isFalse(det.isPaneVisible("attachments"), "B's section is out of view (its long abstract)");
         assert.isTrue(shows(A), "Zotero kept A's preview, status success, in B's section (the upstream state)");
@@ -72,8 +84,7 @@ describe("Weavero — WV-TEMP-REG41: the Attachments section never shows the pre
      *  preview status change on the way. */
     const viaNote = async (P) => {
         assert.isOk(await select(PA), "A selected");
-        showAttachments();
-        assert.isOk(await wvT.waitFor(() => (shows(A) && opacity(pv()) === "1") || null, 20000), "A's preview shown");
+        assert.isOk(await showPreviewOf(A), "A's preview shown");
         await ZP.selectItems([N.id]);
         assert.isOk(await wvT.waitFor(() => ip().mode === "note" || null, 5000), "the note editor");
         const p = pv();
@@ -112,8 +123,7 @@ describe("Weavero — WV-TEMP-REG41: the Attachments section never shows the pre
         assert.isTrue(rows().every(r => !stale(r)), "A's row shown again");
         // B for real: its own preview replaces A's, unmarked.
         assert.isOk(await select(PB), "B again");
-        showAttachments();
-        assert.isOk(await wvT.waitFor(() => (shows(B) && opacity(pv()) === "1") || null, 20000), "B's preview loads and shows");
+        assert.isOk(await showPreviewOf(B), "B's preview loads and shows");
         assert.isFalse(stale(pv()), "unmarked");
         assert.isOk(rows().length && rows().every(r => r.attachment.id === B.id && !stale(r)), "B's row, shown");
     });

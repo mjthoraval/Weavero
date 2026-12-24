@@ -3,7 +3,7 @@
 // test:unit`, no Zotero. Pages are drawn here in view space (points, y down): lines of text
 // given as [x1, y (top), x2], 10 points high.
 import { expect } from "chai";
-import { wvCpToView, wvCpRot, wvCpSegs, wvCpCrop, wvCpScale, wvCpPlace, wvCpBand, WV_CP_LINES } from "../../src/lib/cite-preview";
+import { wvCpToView, wvCpRot, wvCpSegs, wvCpCrop, wvCpScale, wvCpPlace, wvCpBand, wvCpInkCrop, WV_CP_LINES } from "../../src/lib/cite-preview";
 import type { WvCpChar, WvCpSeg } from "../../src/lib/cite-preview";
 
 const PAGE: [number, number] = [612, 792];
@@ -357,5 +357,43 @@ describe("cite-preview: where the picture goes", () => {
     });
     it("a picture taller than the window is as tall as the window", () => {
         expect(wvCpPlace({ w: 300, h: 2000 }, [[300, 200, 720, 620]], [400, 600], view, false)!.h).to.equal(884);
+    });
+});
+
+describe("cite-preview: the crop of a band known by its pixels (the library's picture)", () => {
+    // A band 612 px wide, 1 px a point; a line is ink from y to y + 8, with a white word gap of
+    // 3 px every 30 px, shifted from line to line.
+    const W = 612, H = 120;
+    const band = (lines: Array<[number, number, number]>) => {
+        const ink = new Uint8Array(W * H);
+        lines.forEach(([x1, y, x2], n) => {
+            for (let yy = Math.max(0, y); yy < Math.min(H, y + 8); yy++) for (let x = x1; x < x2; x++) if ((x + 7 * n) % 30 > 2) ink[yy * W + x] = 1;
+        });
+        return ink;
+    };
+    const column = (x1: number, x2: number): Array<[number, number, number]> => Array.from({ length: 10 }, (_, i) => [x1, -5 + 13 * i, x2]);
+    it("two columns: the citation's own, up to the gutter; the line cut by the band's edge goes", () => {
+        const ink = band(column(50, 296).concat(column(314, 560)));
+        const right = wvCpInkCrop(ink, W, H, [400, 60, 415, 68], 1);
+        expect([right[0], right[2]]).to.deep.equal([310, 563]);
+        const left = wvCpInkCrop(ink, W, H, [100, 60, 115, 68], 1);
+        expect(left[0]).to.be.within(45, 50);
+        expect(left[2]).to.be.within(296, 300);
+        // Lines at -5 (cut at the top) and at 112 (up against the bottom) are left out.
+        expect([right[1], right[3]]).to.deep.equal([3, 112]);
+    });
+    it("one column: the whole of it, short last lines and all", () => {
+        const c = wvCpInkCrop(band(column(72, 540).slice(0, 6).concat([[72, 73, 180]])), W, H, [100, 73, 112, 81], 1);
+        expect(c[0]).to.be.within(66, 72);
+        expect(c[2]).to.be.within(540, 546);
+    });
+    it("a table's narrow cell is no column: the whole width of what is there", () => {
+        const cells = [60, 200, 340, 480].flatMap((x) => column(x, x + 40));
+        const c = wvCpInkCrop(band(cells), W, H, [345, 60, 355, 68], 1);
+        expect(c[0]).to.be.within(54, 62);
+        expect(c[2]).to.be.within(518, 526);
+    });
+    it("nothing drawn: the citation and the whole height", () => {
+        expect(wvCpInkCrop(new Uint8Array(W * H), W, H, [100, 60, 115, 68], 1)).to.deep.equal([96, 0, 119, H]);
     });
 });

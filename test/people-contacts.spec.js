@@ -64,25 +64,25 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         wv._wvPeopleDB = null;
         await wv._wvPeopleLoad();
-        // Bird: Brown, Professor, no PhD year, no ORCID, to check.
-        // Lohse: Twente, Professor, PhD 1992, ORCID.
-        // Sauret: two institutions from two sources (they disagree), no ORCID, to check.
-        // Thoraval: LadHyX, Assistant professor, PhD 2013, ORCID, followed.
+        // Birrel: Brown, Professor, no PhD year, no ORCID, to check.
+        // Lostrel: Twente, Professor, PhD 1992, ORCID.
+        // Saubrel: two institutions from two sources (they disagree), no ORCID, to check.
+        // Thoranel: QuiLab, Assistant professor, PhD 2009, ORCID, followed.
         // Nobody has a country.
-        R.Bird = await wv._wvPeopleCreate("Bird", "James");
-        R.Bird.lines.push(L("institution", "Brown University"), L("position", "Professor"));
-        R.Bird.check = true;
-        R.Lohse = await wv._wvPeopleCreate("Lohse", "Detlef");
-        R.Lohse.lines.push(L("institution", "University of Twente"), L("position", "Professor"), L("phd.year", "1992"), L("orcid", "0000-0002-0000-0071"));
-        R.Sauret = await wv._wvPeopleCreate("Sauret", "Alban");
-        R.Sauret.lines.push(L("institution", "UC Santa Barbara", "orcid", "confirmed"), L("institution", "University of Maryland", "openalex", "suggested"));
-        R.Sauret.check = true;
-        R.Thoraval = await wv._wvPeopleCreate("Thoraval", "Marie-Jean");
-        R.Thoraval.lines.push(L("institution", "LadHyX"), L("position", "Assistant professor"), L("phd.year", "2013"), L("orcid", "0000-0002-0000-0072"));
-        R.Thoraval.followed = true;
-        // A new record is To check (wvPpNewRecord): Lohse and Thoraval are not.
-        R.Lohse.check = false;
-        R.Thoraval.check = false;
+        R.Birrel = await wv._wvPeopleCreate("Birrel", "Jamis");
+        R.Birrel.lines.push(L("institution", "Brown University"), L("position", "Professor"));
+        R.Birrel.check = true;
+        R.Lostrel = await wv._wvPeopleCreate("Lostrel", "Dorvin");
+        R.Lostrel.lines.push(L("institution", "University of Twente"), L("position", "Professor"), L("phd.year", "1992"), L("orcid", "0000-0002-0000-0071"));
+        R.Saubrel = await wv._wvPeopleCreate("Saubrel", "Aldwin");
+        R.Saubrel.lines.push(L("institution", "UC Santa Barbara", "orcid", "confirmed"), L("institution", "University of Maryland", "scholar", "suggested"));
+        R.Saubrel.check = true;
+        R.Thoranel = await wv._wvPeopleCreate("Thoranel", "Mette-Jane");
+        R.Thoranel.lines.push(L("institution", "QuiLab"), L("position", "Assistant professor"), L("phd.year", "2009"), L("orcid", "0000-0002-0000-0072"));
+        R.Thoranel.followed = true;
+        // A new record is To check (wvPpNewRecord): Lostrel and Thoranel are not.
+        R.Lostrel.check = false;
+        R.Thoranel.check = false;
         await wv._wvPeopleSave(Object.values(R));
         await wv._wvPeopleLibIndexBuild();
         wv._wvPeopleTabOpen(win, {});
@@ -102,24 +102,43 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
-    it("1. the left pane: + Add a researcher, the views with their counts, Fix and manage, Browse by; no list, no sort, no funnel", async function () {
+    it("1. the left pane: the views with their counts (Followed with the table's star), Fix and manage, Browse by; no list, no sort, no funnel; the add button in the centre's toolbar", async function () {
         const side = q(".wv-pp-side");
-        assert.isOk(side.querySelector("[data-wv-pp-act='add-researcher']"), "+ Add a researcher");
+        // MJT 2026-12-20 21:43: "Put the Add Researcher button on top of the center pane, similar format as the
+        // library tab": first in the table's toolbar, as New Item in the items toolbar; none in the left pane.
+        assert.isNull(side.querySelector("[data-wv-pp-act='add-researcher']"), "no add button in the left pane any more");
+        const row = q(".wv-pp-main > .wv-pp-tb > .wv-pp-tbrow");
+        assert.strictEqual(row.firstElementChild.getAttribute("data-wv-pp-act"), "add-researcher", "+ Add a researcher, first in the centre's toolbar");
+        assert.isTrue(row.firstElementChild.nextElementSibling.classList.contains("wv-pp-tcount"), "the count after it");
+        // MJT 2026-12-20 21:43: "Followed should show the star at the end to illustrate clearly that researchers can
+        // be followed from the star in the center pane": the row star's glyph and colour, at the end, after the count.
+        const fst = nav("followed").querySelector(".wv-pp-navstar");
+        assert.isOk(fst, "Followed: a star");
+        assert.strictEqual(fst.querySelector("svg.wv-star > path").getAttribute("fill"), "currentColor", "filled");
+        assert.strictEqual(fst.previousElementSibling, nav("followed").querySelector(".wv-pp-navn"), "after the count");
+        assert.isNull(fst.nextElementSibling, "at the end");
+        assert.closeTo(fst.getBoundingClientRect().top + fst.getBoundingClientRect().height / 2,
+            nav("followed").querySelector(".wv-pp-navlab").getBoundingClientRect().top + nav("followed").querySelector(".wv-pp-navlab").getBoundingClientRect().height / 2, 1, "on the name's line, centred");
+        const rowStar = q(".wv-pp-table .row .wv-pp-star[aria-pressed='true']");
+        assert.isOk(rowStar, "fixture: a followed row's star");
+        assert.strictEqual(win.getComputedStyle(fst).color, win.getComputedStyle(rowStar).color, "the colour of a followed row's star");
+        assert.strictEqual(fst.querySelector("svg").outerHTML, rowStar.querySelector("svg").outerHTML, "its drawing and size (test/people-star.spec.js)");
+        assert.deepEqual(["all", "check", "queue", "dupes", "conflict", "noOrcid"].filter((k) => nav(k).querySelector(".wv-pp-navstar")), [], "on Followed only");
         // Views only (MJT 2026-12-02: "Import a file is put at the same level and same design as the other
         // lines, which is not intuitive and easily induce wrong clicks"): the two builds are entries of the
         // add button's menu. Before the change the list ended on "build" and "import".
         assert.deepEqual(qa(".wv-pp-side [data-wv-pp-nav]").map((b) => b.getAttribute("data-wv-pp-nav")),
-            ["all", "followed", "check", "queue", "dupes", "conflict", "noOrcid"], "the views, in order; no action among them");
+            ["all", "followed", "check", "queue", "dupes", "conflict", "noOrcid", "notes"], "the views, in order; no action among them (With notes since rnotes140: test/people-search-modes.spec.js)");
         assert.deepEqual(["all", "followed", "check", "queue", "dupes", "conflict", "noOrcid"].map(navN), [4, 1, 2, 0, 0, 1, 2], "their counts");
         assert.deepEqual(["all", "followed", "check", "conflict", "noOrcid"].map((k) => txt(nav(k).querySelector(".wv-pp-navlab"))),
             ["Researchers", "Followed", "To check", "Sources disagree", "Without ORCID"]);
         assert.isNull(q(".wv-pp-side .wv-pp-nav [data-wv-pp-act='build'], .wv-pp-side .wv-pp-nav [data-wv-pp-act='build-file']"), "no build among the views");
         // The add button: a menu button with its arrow, as Zotero's New Item; its entries in Title Case, each with its id.
-        const add = side.querySelector("[data-wv-pp-act='add-researcher']");
+        const add = row.querySelector("[data-wv-pp-act='add-researcher']");
         assert.deepEqual([add.localName, add.getAttribute("type"), add.getAttribute("wantdropmarker")], ["toolbarbutton", "menu", "true"], "a menu button");
         assert.isOk(add.querySelector(".toolbarbutton-menu-dropmarker"), "its arrow");
         assert.isOk(add.querySelector(".toolbarbutton-icon"), "its icon");
-        // The menu is NOT the button's child (review 2026-12-02): the left toolbar is made again at every
+        // The menu is NOT the button's child (review 2026-12-02): its toolbar is made again at every
         // redraw of the tab -- every save, each step of a build -- and a child menu was destroyed under the
         // pointer. It lives in the window's popup host, built at each opening.
         assert.isNull(add.querySelector("menupopup"), "no menu inside the button");
@@ -183,11 +202,12 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
             assert.isOk(await wvT.waitFor(() => (sameIds(want) && nav(k).getAttribute("aria-current") === "true" ? true : null), 4000, 30), k + ": " + rowIds());
             assert.lengthOf(qa(".wv-pp-side [aria-current='true']"), 1, "one entry highlighted");
         };
-        await view("followed", [R.Thoraval.id]);
-        await view("check", [R.Bird.id, R.Sauret.id]);
-        await view("conflict", [R.Sauret.id]);
-        await view("noOrcid", [R.Bird.id, R.Sauret.id]);
-        await view("all", [R.Thoraval.id, R.Bird.id, R.Lohse.id, R.Sauret.id]);
+        await view("followed", [R.Thoranel.id]);
+        await view("check", [R.Birrel.id, R.Saubrel.id]);
+        await view("conflict", [R.Saubrel.id]);
+        await view("noOrcid", [R.Birrel.id, R.Saubrel.id]);
+        // By name, Thoranel (followed) in its place (MJT 2026-12-20: a star moves no row).
+        await view("all", [R.Birrel.id, R.Lostrel.id, R.Saubrel.id, R.Thoranel.id]);
         // The screens of their own: the suggested links, the duplicates.
         nav("queue").click();
         assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-queue]") && nav("queue").getAttribute("aria-current") === "true" ? true : null), 4000, 30), "Suggested links");
@@ -200,44 +220,58 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
     // MJT 2026-12-02, on the view "Sources disagree" (the plain table): "I do not see immediately where are the
     // disagreements". In that view the table shows a column Disagreement by itself, right after the name: each fact
     // whose sources disagree, its values and their sources (the text's rule: test/unit/people-conflicts.unit.ts);
-    // the row's double-click or Enter opens the page in its edit mode, where the sources and Keep / Reject are
-    // (a single click selects the row, as everywhere in the table); the details pane
-    // lists those facts first, with the page's own conflict mark. Before the change: no such column, no such section.
-    it("1b. Sources disagree: a Disagreement column by itself, each fact with its values and their sources; a double-click opens the page there, a single click never; the pane lists those facts first", async function () {
+    // the row's double-click or Enter opens the page with those values open in place (srcdis140; its edit mode until then;
+    // a single click selects the row, as everywhere in the table); the details pane marks the fact on its own row.
+    it("1b. Sources disagree: a Disagreement column by itself, each fact with its values and their sources; a double-click opens the page there, a single click never; the pane marks the fact on its row", async function () {
         wvT.method("_wvPeopleDisagreeTexts");
         wvT.method("_wvPeopleDisagreeOpen");
         const head = (k) => q(".wv-pp-table .virtualized-table-header .cell." + k);
-        const TEXT = "Institution: UC Santa Barbara ORCID · University of Maryland OpenAlex";
+        const TEXT = "Institution: UC Santa Barbara ORCID · University of Maryland Google Scholar";
         try {
             assert.isNull(head("disagree"), "not shown in the other views");
             assert.isTrue(wv._wvPeopleColPrefs(win).disagree.hidden, "off by default there");
             nav("conflict").click();
-            assert.isOk(await wvT.waitFor(() => (sameIds([R.Sauret.id]) && head("disagree") ? true : null), 4000, 30), "the column, in its view");
+            assert.isOk(await wvT.waitFor(() => (sameIds([R.Saubrel.id]) && head("disagree") ? true : null), 4000, 30), "the column, in its view");
             assert.isTrue(head("name").nextElementSibling.classList.contains("disagree"), "right after the name");
             assert.include(txt(head("disagree")), "Disagreement", "its title");
-            const cell = () => rowOf(R.Sauret.id).querySelector(".cell.disagree");
+            const cell = () => rowOf(R.Saubrel.id).querySelector(".cell.disagree");
             assert.strictEqual(txt(cell()), TEXT, "the fact, each value with its source, the shown one first");
             assert.strictEqual(txt({ textContent: cell().getAttribute("title") }), TEXT, "the whole text in its tooltip");
             assert.strictEqual(wv._wvPeopleDisagreeTexts().size, 1, "only the researchers whose sources disagree have a text");
-            // The details pane: the facts in conflict first, with the page's own mark and every value at stake.
+            // The details pane: the facts in conflict first, every value at stake (the fact said on the values' group).
             const v = wv._wvPeopleViewOf(win);
-            v.checked = new Set(); v.paneSel = R.Sauret.id;
+            v.checked = new Set(); v.paneSel = R.Saubrel.id;
             wv._wvPeoplePaneFill(win);
             const pane = q(".wv-pp-pane");
-            assert.strictEqual(pane.getAttribute("data-wv-pp-person"), R.Sauret.id, "Sauret in the pane");
-            assert.deepEqual(Array.from(pane.querySelectorAll("[data-wv-pp-sec]")).map((s) => s.getAttribute("data-wv-pp-sec")).slice(0, 2), ["disagree", "facts"], "the disagreements first");
-            const sec = pane.querySelector("[data-wv-pp-sec='disagree']");
-            assert.strictEqual(txt(sec.querySelector(".wv-pp-sectitle")), "Sources disagree");
-            assert.deepEqual(Array.from(sec.querySelectorAll("[data-wv-pp-dlabel]")).map((e) => e.getAttribute("data-wv-pp-dlabel")), ["institution"]);
-            const mark = sec.querySelector("[data-wv-pp-dfact='institution'] > .wv-pp-conflict");
-            assert.strictEqual(txt(mark), "2 values: the sources disagree", "the page's own conflict mark");
-            assert.deepEqual(Array.from(sec.querySelectorAll("[data-wv-pp-dfact='institution'] > .wv-pp-val")).map(txt), ["UC Santa Barbara ORCID", "University of Maryland OpenAlex"]);
+            assert.strictEqual(pane.getAttribute("data-wv-pp-person"), R.Saubrel.id, "Saubrel in the pane");
+            assert.strictEqual(pane.querySelector("[data-wv-pp-sec]").getAttribute("data-wv-pp-sec"), "facts", "no card of its own over the facts (MJT 2026-12-22 15:02)");
+            const field = pane.querySelector("[data-wv-pp-fact='institution']"), mark = field.querySelector(".wv-pp-vmark");
+            assert.lengthOf(Array.from(pane.querySelectorAll(".wv-pp-vmark")), 1, "one fact marked");
+            assert.strictEqual(txt(mark), "2 values");
+            assert.deepEqual(txt({ textContent: mark.getAttribute("title") }).split("\n"), ["2 values: the sources disagree", "UC Santa Barbara (ORCID)", "University of Maryland (Google Scholar)"], "its tooltip: each value with its source");
+            assert.strictEqual(mark.getAttribute("aria-expanded"), "false");
+            assert.isNull(field.querySelector(".wv-pp-vbox"), "closed");
+            mark.click();
+            // The value, then its sources apart: a muted, smaller label of its own (MJT 2026-12-20 22:51, "The source
+            // should not read in the same format as the data itself").
+            const drows = Array.from(field.querySelectorAll(".wv-pp-vbox > .wv-pp-vopt"));
+            assert.deepEqual(drows.map((r) => txt(r.querySelector(".wv-pp-vtext"))), ["UC Santa Barbara", "University of Maryland"], "the values alone");
+            assert.deepEqual(drows.map((r) => txt(r.querySelector(".wv-pp-vsrc"))), ["ORCID", "Google Scholar"], "each source its own element");
+            assert.deepEqual(drows.map((r) => txt(r.querySelector("[data-wv-pp-do='use'] > span:not([aria-hidden])"))), ["Use This", "Use This"], "the choice on each");
+            const vt = drows[0].querySelector(".wv-pp-vtext"), vs = drows[0].querySelector(".wv-pp-vsrc");
+            assert.isBelow(parseFloat(win.getComputedStyle(vs).fontSize), parseFloat(win.getComputedStyle(vt).fontSize), "smaller");
+            assert.notStrictEqual(win.getComputedStyle(vs).color, win.getComputedStyle(vt).color, "muted");
+            // Escape closes them, the focus back on the mark.
+            drows[1].querySelector("button").focus();
+            drows[1].querySelector("button").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            assert.isNull(field.querySelector(".wv-pp-vbox"), "closed by Escape");
+            assert.strictEqual(doc.activeElement, mark, "the focus on the mark");
             // The Facts section under it is the view mode's, as before: the value shown alone.
             assert.deepEqual(Array.from(pane.querySelectorAll("[data-wv-pp-fact='institution'] .wv-pp-val")).map((e) => e.getAttribute("data-value")), ["UC Santa Barbara"]);
             // A researcher without a conflict: no such section.
-            v.paneSel = R.Lohse.id;
+            v.paneSel = R.Lostrel.id;
             wv._wvPeoplePaneFill(win);
-            assert.isNull(q(".wv-pp-pane [data-wv-pp-sec='disagree']"), "none without a conflict");
+            assert.isNull(q(".wv-pp-pane .wv-pp-vmark"), "none without a conflict");
             // A double-click on the cell, as on any row: the page opens at the double-click, never at its first
             // click. (Review 2026-12-02: a single click opened the page in its edit mode at once, and the second
             // click of a double-click then fell on the page's control under the pointer -- Keep and Reject
@@ -254,34 +288,34 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
                 for (const type of ["mousedown", "mouseup", "click"]) press(type, 1);
                 await wvT.sleep(60);
                 assert.isNull(q(".wv-pp-main[data-wv-pp-record]"), "the first click opens no page");
-                assert.isOk(rowOf(R.Sauret.id) && cell(), "the row is still there for the second click");
+                assert.isOk(rowOf(R.Saubrel.id) && cell(), "the row is still there for the second click");
                 // What a second click at that point would hit: the cell itself (when the runner's window is laid out).
                 const under = doc.elementFromPoint(at.clientX, at.clientY);
                 if (under && cr.width > 0) assert.isTrue(cell() === under || cell().contains(under), "the row is still under the pointer: " + under.localName + "." + under.className);
                 for (const type of ["mousedown", "mouseup", "click"]) press(type, 2);
                 press("dblclick", 2);
-                assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + R.Sauret.id + "'][data-wv-pp-mode='edit']") ? true : null), 4000, 30), "the page, in its edit mode, at the double-click");
+                assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + R.Saubrel.id + "'][data-wv-pp-mode='view']") ? true : null), 4000, 30), "the page at the double-click");
                 assert.deepEqual(onPage, [], "no click of the sequence fell on a control of the page");
             }
             finally { doc.removeEventListener("click", hear, true); }
-            assert.isOk(q(".wv-pp-main [data-wv-pp-fact='institution'] .wv-pp-conflict"), "its conflict mark");
-            assert.isAbove(qa(".wv-pp-main [data-wv-pp-fact='institution'] .wv-pp-src").length, 0, "the sources on the page");
+            assert.strictEqual(wv._wvPeopleUtabOf(win), "disagree", "on the tab of the facts to decide");
+            assert.lengthOf(qa(".wv-pp-main .wv-pp-decide [data-wv-pp-decide='institution'] .wv-pp-vsrc"), 2, "the fact they are listed for, its sources");
             q("[data-wv-pp-act='back']").click();
-            assert.isOk(await wvT.waitFor(() => (sameIds([R.Sauret.id]) ? true : null), 4000, 30), "back in the view");
+            assert.isOk(await wvT.waitFor(() => (sameIds([R.Saubrel.id]) ? true : null), 4000, 30), "back in the view");
             // Enter on the row (no cell under a pointer): the same page in this view; in another view the plain page.
-            wv._wvPeopleRowActivate(win, R.Sauret.id, null);
-            assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + R.Sauret.id + "'][data-wv-pp-mode='edit']") ? true : null), 4000, 30), "Enter in Sources disagree: the edit mode");
+            wv._wvPeopleRowActivate(win, R.Saubrel.id, null);
+            assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + R.Saubrel.id + "'][data-wv-pp-mode='view'] [data-wv-pp-decide='institution']") && wv._wvPeopleUtabOf(win) === "disagree" ? true : null), 4000, 30), "Enter in Sources disagree: the same");
             q("[data-wv-pp-act='back']").click();
-            assert.isOk(await wvT.waitFor(() => (sameIds([R.Sauret.id]) ? true : null), 4000, 30), "back again");
+            assert.isOk(await wvT.waitFor(() => (sameIds([R.Saubrel.id]) ? true : null), 4000, 30), "back again");
             {
                 const vv = wv._wvPeopleViewOf(win);
                 vv.fix = null; vv.pageEdit = false; vv.pageEditFor = null;
-                wv._wvPeopleRowActivate(win, R.Sauret.id, null);
-                assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + R.Sauret.id + "']") ? true : null), 4000, 30), "the page from another view");
+                wv._wvPeopleRowActivate(win, R.Saubrel.id, null);
+                assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + R.Saubrel.id + "']") ? true : null), 4000, 30), "the page from another view");
                 assert.notStrictEqual(q(".wv-pp-main[data-wv-pp-record]").getAttribute("data-wv-pp-mode"), "edit", "in its view mode there");
                 vv.sel = null; vv.fix = "conflict";
                 wv._wvPeopleTabRender(win);
-                assert.isOk(await wvT.waitFor(() => (sameIds([R.Sauret.id]) && head("disagree") ? true : null), 4000, 30), "the view again");
+                assert.isOk(await wvT.waitFor(() => (sameIds([R.Saubrel.id]) && head("disagree") ? true : null), 4000, 30), "the view again");
             }
             // The user's own choice wins, as for every column: hidden here stays hidden, Restore brings the rule back.
             wv._wvPeopleColToggle(win, "disagree");
@@ -300,26 +334,27 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         }
     });
 
-    // Merge review 2026-12-04 (trial1202): the details pane's "Sources disagree" section joined the sources of one
+    // Merge review 2026-12-04 (trial1202): the details pane's list of the values at stake joined the sources of one
     // value with an ASCII ", ", while the Disagreement column takes the language's own separator
     // (weavero-people-disagree-sep.sources: "、" in Chinese). The words are stubbed with separators of their own,
     // so the check holds in any runner language; a second source of the same value makes the separator show.
-    it("1c. the pane's Sources disagree section joins one value's sources with the language's separator, as the column", async function () {
+    it("1c. the values opened in the pane: each joins its sources with the language's separator, as the column", async function () {
         wvT.method("_wvPeopleDisagreeWords");
         wvT.method("_wvPeoplePaneFill");
         const W = /** @type {any} */ (wv);
         const extra = L("institution", "UC Santa Barbara", "wikidata", "suggested");
-        R.Sauret.lines.push(extra);
-        await wv._wvPeopleSave([R.Sauret]);
+        R.Saubrel.lines.push(extra);
+        await wv._wvPeopleSave([R.Saubrel]);
         const orig = W._wvPeopleDisagreeWords;
         W._wvPeopleDisagreeWords = function () { const w = orig.call(this); w.sep = { sources: " + ", values: " | ", facts: " ;; " }; return w; };
         const v = wv._wvPeopleViewOf(win);
         try {
-            v.checked = new Set(); v.paneSel = R.Sauret.id;
+            v.checked = new Set(); v.paneSel = R.Saubrel.id;
             wv._wvPeoplePaneFill(win);
-            const sec = q(".wv-pp-pane [data-wv-pp-sec='disagree']");
-            assert.isOk(sec, "the section");
-            const vals = Array.from(sec.querySelectorAll("[data-wv-pp-dfact='institution'] > .wv-pp-val")).map(txt);
+            // Open already when the case before left it so: a redraw keeps it.
+            const mark = q(".wv-pp-pane [data-wv-pp-fact='institution'] .wv-pp-vmark");
+            if (mark.getAttribute("aria-expanded") !== "true") mark.click();
+            const vals = qa(".wv-pp-pane [data-wv-pp-fact='institution'] .wv-pp-vopt").map(txt);
             const both = vals.find((t) => t.startsWith("UC Santa Barbara"));
             assert.isOk(both, "UC Santa Barbara's row: " + JSON.stringify(vals));
             assert.include(both, " + ", "its two sources joined by the language's separator: " + both);
@@ -327,23 +362,39 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         }
         finally {
             delete W._wvPeopleDisagreeWords;
-            R.Sauret.lines.splice(R.Sauret.lines.indexOf(extra), 1);
-            await wv._wvPeopleSave([R.Sauret]);
+            R.Saubrel.lines.splice(R.Saubrel.lines.indexOf(extra), 1);
+            await wv._wvPeopleSave([R.Saubrel]);
             v.paneSel = null;
             try { wv._wvPeopleTabRender(win); } catch (e) {}
         }
     });
 
+    // A tab not shown is hidden by an inherited `visibility: hidden` (test/hover-buttons-hidden-pane.spec.js).
+    it("1b. another tab: a followed row's star and the buttons of the row under the pointer go with the Researchers tab", function () {
+        const ZT = win.Zotero_Tabs, here = ZT.selectedID, IU = /** @type {any} */ (globalThis).InspectorUtils || win.InspectorUtils;
+        const star = q(".wv-pp-table .row .wv-pp-star[aria-pressed='true']"), row = star.closest(".row");
+        const seen = () => Array.from(row.querySelectorAll(".wv-pp-ract")).filter((b) => win.getComputedStyle(b).visibility === "visible" && b.getBoundingClientRect().width > 0).length;
+        assert.strictEqual(seen(), 1, "at rest: the star alone");
+        ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id);
+        const rest = seen();
+        IU.addPseudoClassLock(row, ":hover");
+        let over = 0;
+        try { over = seen(); ZT.select(here); assert.strictEqual(seen(), row.querySelectorAll(".wv-pp-ract").length, "back, under the pointer: all of them"); }
+        finally { IU.removePseudoClassLock(row, ":hover"); ZT.select(here); }
+        assert.deepEqual({ rest, over }, { rest: 0, over: 0 }, "drawn over the library");
+    });
+
     it("2. one search field across the top of the centre, above the table, filters it", async function () {
         const s = q(".wv-pp-main .wv-pp-search");
         assert.isOk(s, "the search in the centre");
-        assert.strictEqual(s.getAttribute("placeholder"), "Search researchers");
+        // Its name; the placeholder is the search mode's since rnotes140 (test/people-search-modes.spec.js).
+        assert.strictEqual(s.getAttribute("aria-label"), "Search researchers");
         assert.isTrue(!!(s.compareDocumentPosition(q(".wv-pp-table")) & win.Node.DOCUMENT_POSITION_FOLLOWING), "above the table");
         s.focus();
         const focusable = doc.activeElement === s;
-        s.value = "lohse";
+        s.value = "lostrel";
         s.dispatchEvent(new win.Event("input", { bubbles: true }));
-        assert.isOk(await wvT.waitFor(() => (sameIds([R.Lohse.id]) ? true : null), 4000, 30), "one row: " + rowIds());
+        assert.isOk(await wvT.waitFor(() => (sameIds([R.Lostrel.id]) ? true : null), 4000, 30), "one row: " + rowIds());
         const s2 = q(".wv-pp-main .wv-pp-search");
         // (The runner's window is never raised; where it takes the focus at all.)
         if (focusable) assert.strictEqual(doc.activeElement, s2, "the field keeps the focus while typing");
@@ -353,34 +404,37 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
     });
 
     it("3. the row's actions: the star follows and unfollows (filled when followed), the pencil opens the page in edit mode, ⋮ and a right-click open the row's menu", async function () {
-        const star = () => rowOf(R.Lohse.id).querySelector("[data-wv-pp-ract='follow']");
-        assert.deepEqual(Array.from(rowOf(R.Lohse.id).querySelectorAll(".wv-pp-racts [data-wv-pp-ract]")).map((b) => b.getAttribute("data-wv-pp-ract")), ["follow", "edit", "more"]);
+        const star = () => rowOf(R.Lostrel.id).querySelector("[data-wv-pp-ract='follow']");
+        assert.deepEqual(Array.from(rowOf(R.Lostrel.id).querySelectorAll(".wv-pp-racts [data-wv-pp-ract]")).map((b) => b.getAttribute("data-wv-pp-ract")), ["follow", "edit", "more"]);
         assert.strictEqual(star().getAttribute("aria-pressed"), "false");
-        assert.strictEqual(txt(star()), "☆");
+        assert.strictEqual(star().querySelector("svg.wv-star > path").getAttribute("fill"), "none", "the outline");
         assert.strictEqual(star().getAttribute("title"), "Follow");
+        const before = rowIds();
         click(star());
-        assert.isOk(await wvT.waitFor(() => (R.Lohse.followed && star() && star().getAttribute("aria-pressed") === "true" ? true : null), 4000, 30), "followed");
-        assert.strictEqual(txt(star()), "★", "filled");
+        assert.isOk(await wvT.waitFor(() => (R.Lostrel.followed && star() && star().getAttribute("aria-pressed") === "true" ? true : null), 4000, 30), "followed");
+        assert.strictEqual(star().querySelector("svg.wv-star > path").getAttribute("fill"), "currentColor", "filled");
         assert.strictEqual(star().getAttribute("title"), "Unfollow");
         assert.isNull(wv._wvPeopleViewOf(win).sel, "the star opens nothing");
-        assert.isOk(await wvT.waitFor(() => (rowIds()[0] === R.Lohse.id ? true : null), 4000, 30), "the followed first: " + rowIds());
+        // MJT 2026-12-20 21:40: "The stars to follow should not affect the order driven by the column headers".
+        // The table is drawn again by then: the pressed star above is the new row's.
+        assert.deepEqual(rowIds(), before, "a star moves no row");
         click(star());
-        assert.isOk(await wvT.waitFor(() => (!R.Lohse.followed && star() && star().getAttribute("aria-pressed") === "false" ? true : null), 4000, 30), "unfollowed");
+        assert.isOk(await wvT.waitFor(() => (!R.Lostrel.followed && star() && star().getAttribute("aria-pressed") === "false" ? true : null), 4000, 30), "unfollowed");
         // The pencil: the page, its Edit pencil on.
-        click(rowOf(R.Bird.id).querySelector("[data-wv-pp-ract='edit']"));
-        assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + R.Bird.id + "']") ? true : null), 4000, 30), "Bird's page");
+        click(rowOf(R.Birrel.id).querySelector("[data-wv-pp-ract='edit']"));
+        assert.isOk(await wvT.waitFor(() => (q(".wv-pp-main[data-wv-pp-record='" + R.Birrel.id + "']") ? true : null), 4000, 30), "Birrel's page");
         assert.isOk(q(".wv-pp-main[data-wv-pp-mode='edit'] [data-wv-pp-act='page-done']"), "in edit mode");
         q("[data-wv-pp-act='back']").click();
         assert.isOk(await wvT.waitFor(() => (rowEls().length === 4 ? true : null), 4000, 30));
         // ⋮: the row's menu.
-        click(rowOf(R.Bird.id).querySelector("[data-wv-pp-ract='more']"));
+        click(rowOf(R.Birrel.id).querySelector("[data-wv-pp-ract='more']"));
         let pop = await wvT.waitFor(() => doc.getElementById("wv-pp-rowmenu"), 3000, 30);
         assert.isOk(pop, "the menu");
         assert.deepEqual(Array.from(pop.querySelectorAll("menuitem")).map((m) => m.getAttribute("data-wv-pp-rmenu")), ["open", "edit", "follow", "checked", "refresh", "self", "remove"]);
         try { pop.hidePopup(); } catch (e) {}
         await wvT.waitFor(() => !doc.getElementById("wv-pp-rowmenu"), 3000, 30);
         // A right-click on the row: the same menu.
-        rowOf(R.Lohse.id).querySelector(".wv-pp-tnametext").dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 200, screenY: 200 }));
+        rowOf(R.Lostrel.id).querySelector(".wv-pp-tnametext").dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 200, screenY: 200 }));
         pop = await wvT.waitFor(() => doc.getElementById("wv-pp-rowmenu"), 3000, 30);
         assert.isOk(pop, "on a right-click");
         assert.deepEqual(Array.from(pop.querySelectorAll("menuitem")).map((m) => m.getAttribute("data-wv-pp-rmenu")), ["open", "edit", "follow", "check", "refresh", "self", "remove"]);
@@ -393,7 +447,8 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         const bar = () => q(".wv-pp-selbar");
         const merge = () => bar() && bar().querySelector("[data-wv-pp-bulk='merge']");
         const ids = wv._wvPeopleTableIds(win);
-        assert.deepEqual(ids, [R.Thoraval.id, R.Bird.id, R.Lohse.id, R.Sauret.id]);
+        // By name; Thoranel, followed, in its place (MJT 2026-12-20). Checked below: Birrel and Saubrel.
+        assert.deepEqual(ids, [R.Birrel.id, R.Lostrel.id, R.Saubrel.id, R.Thoranel.id]);
         assert.isNull(bar(), "no bar while nothing is checked");
         click(cb(ids[0]));
         assert.isOk(await wvT.waitFor(() => (bar() && rowOf(ids[0]).getAttribute("data-wv-pp-checked") === "true" ? true : null), 4000, 30), "checked, the bar");
@@ -410,25 +465,25 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         assert.isFalse(merge().disabled, "two: Merge");
         // Follow, Unfollow: both at once.
         click(bar().querySelector("[data-wv-pp-bulk='follow']"));
-        assert.isOk(await wvT.waitFor(() => (R.Thoraval.followed && R.Lohse.followed ? true : null), 4000, 30), "followed");
+        assert.isOk(await wvT.waitFor(() => (R.Birrel.followed && R.Saubrel.followed ? true : null), 4000, 30), "followed");
+        assert.deepEqual(wv._wvPeopleTableIds(win), ids, "following moves no row");
         click(bar().querySelector("[data-wv-pp-bulk='unfollow']"));
-        assert.isOk(await wvT.waitFor(() => (!R.Thoraval.followed && !R.Lohse.followed ? true : null), 4000, 30), "unfollowed");
-        R.Thoraval.followed = true;
-        await wv._wvPeopleSave([R.Thoraval]);
+        assert.isOk(await wvT.waitFor(() => (!R.Birrel.followed && !R.Saubrel.followed ? true : null), 4000, 30), "unfollowed");
+        assert.isTrue(!!R.Thoranel.followed, "Thoranel, not checked, still followed");
         // Merge: which one to keep, then the duplicates' own merge (its question).
         const asked = [];
         const orig = wv._wvPeopleMergeAsk;
-        wv._wvPeopleMergeAsk = (w, keep, drop) => { asked.push([keep, drop]); };
+        wv._wvPeopleMergeAsk = (_w, keep, drop) => { asked.push([keep, drop]); };
         try {
             assert.isOk(await wvT.waitFor(() => (merge() && !merge().disabled ? true : null), 4000, 30));
             click(merge());
             const pop = await wvT.waitFor(() => { const p = doc.getElementById("wv-pp-mergemenu"); return p && p.state === "open" ? p : null; }, 3000, 30);
             assert.isOk(pop, "Merge into which one");
             const items = Array.from(pop.querySelectorAll("menuitem"));
-            assert.sameMembers(items.map((m) => m.getAttribute("data-wv-pp-keep")), [R.Thoraval.id, R.Lohse.id]);
+            assert.sameMembers(items.map((m) => m.getAttribute("data-wv-pp-keep")), [R.Birrel.id, R.Saubrel.id]);
             items[0].doCommand();
             assert.isOk(await wvT.waitFor(() => (asked.length === 1 ? true : null), 3000, 30), "the merge asked");
-            assert.sameMembers(asked[0], [R.Thoraval.id, R.Lohse.id]);
+            assert.sameMembers(asked[0], [R.Birrel.id, R.Saubrel.id]);
             try { pop.hidePopup(); } catch (e) {}
         }
         finally { wv._wvPeopleMergeAsk = orig; }
@@ -446,7 +501,7 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         assert.isOk(await wvT.waitFor(() => (v.checked.size === 0 && !bar() ? true : null), 4000, 30), "Escape clears");
     });
 
-    it("5. columns: an empty one hidden (Country; My Library and Group Libraries, nobody being in the runner's library); the titles' right-click menu lists every column with a checkmark; shown and hidden by the user, kept; order and widths kept", async function () {
+    it("5. columns: an empty one hidden (Country; In Your Libraries, My Library and Group Libraries, nobody being in the runner's library); the titles' right-click menu lists every column with a checkmark; shown and hidden by the user, kept; order and widths kept", async function () {
         assert.deepEqual(headKeys(), ["name", "institution", "phd"]);
         q(".wv-pp-table .virtualized-table-header").dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 220, screenY: 220 }));
         const pop = await wvT.waitFor(() => doc.getElementById("wv-pp-colmenu"), 3000, 30);
@@ -454,14 +509,14 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         const items = Array.from(pop.querySelectorAll("menuitem[data-wv-pp-colmenu]"));
         const checked = (m) => m.hasAttribute("checked") && m.getAttribute("checked") !== "false";
         assert.deepEqual(items.map((m) => m.getAttribute("data-wv-pp-colmenu") + ":" + checked(m)),
-            // Tags (1.3.0-peoplenet.17, test/people-tags.spec.js): hidden until shown. Papers, the total, and the
-            // PhD advisor too (MJT 2026-12-02; test/people-table.spec.js): My Library and Group Libraries show
-            // in the total's place once somebody has a paper there. Disagreement (MJT 2026-12-02; test 1b):
+            // Tags (1.3.0-peoplenet.17, test/people-tags.spec.js): hidden until shown. The PhD advisor too (MJT
+            // 2026-12-02; test/people-table.spec.js). In Your Libraries, My Library and Group Libraries show once
+            // somebody has a paper there (the total since 2026-12-22). Disagreement (MJT 2026-12-02; test 1b):
             // the Sources disagree view's own column, off in the others until the user shows it.
-            ["name:true", "disagree:false", "institution:true", "country:false", "papersMine:false", "papersGroups:false", "papers:false", "phd:true", "advisor:false", "tags:false", "reset:false"]);
+            ["name:true", "disagree:false", "institution:true", "country:false", "papers:false", "papersMine:false", "papersGroups:false", "phd:true", "advisor:false", "tags:false", "reset:false"]);
         assert.deepEqual(["papersMine", "papersGroups", "papers", "advisor"].map((k) => items.find((m) => m.getAttribute("data-wv-pp-colmenu") === k).getAttribute("label")),
-            // One casing in the menu: "My Library" is a name, "group libraries" a kind (Zotero's own sentence form).
-            ["Papers in My Library", "Papers in group libraries", "Papers in your libraries", "PhD advisor"], "the menu's words");
+            // The columns' own names (libcols140).
+            ["My Library", "Group Libraries", "In Your Libraries", "PhD advisor"], "the menu's words");
         assert.strictEqual(items[0].getAttribute("label"), "Name");
         assert.isTrue(items[0].hasAttribute("disabled"), "Name always shows");
         try { pop.hidePopup(); } catch (e) {}
@@ -500,11 +555,11 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         assert.isOk(await wvT.waitFor(() => (rowEls().length === 4 ? true : null), 4000, 30));
         assert.lengthOf(qa(".wv-pp-mark"), 0, "no mark after a name");
         for (const r of rowEls()) assert.notInclude(txt(r.querySelector(".cell.name")), "●", "no dot: " + txt(r));
-        assert.isTrue(R.Bird.check, "Bird is To check, without a dot");
+        assert.isTrue(R.Birrel.check, "Birrel is To check, without a dot");
         // Papers shown for the check, with a value.
         wv._wvPeopleColToggle(win, "papers");
         assert.isOk(await wvT.waitFor(() => (headKeys().includes("papers") ? true : null), 4000, 30));
-        const row = rowOf(R.Lohse.id);
+        const row = rowOf(R.Lostrel.id);
         const align = (el) => win.getComputedStyle(el).textAlign;
         for (const k of ["phd", "papers"]) {
             const cell = row.querySelector(".cell." + k);
@@ -553,9 +608,9 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
                 await frame();
                 const hp = rect(head("phd"));
                 assert.closeTo(hp.width, last, 2, "the PhD year's column at " + last + " px");
-                for (const id of [R.Thoraval.id, R.Lohse.id]) {
+                for (const id of [R.Thoranel.id, R.Lostrel.id]) {
                     const row = rowOf(id);
-                    const at = id === R.Thoraval.id ? "Thoraval (followed, PhD 2013)" : "Lohse (PhD 1992)";
+                    const at = id === R.Thoranel.id ? "Thoranel (followed, PhD 2009)" : "Lostrel (PhD 1992)";
                     const yr = row.querySelector(".cell.phd");
                     assert.match(txt(yr), /^\d{4}$/, at + ": a year in the cell");
                     const t = textRect(yr), s = rect(row.querySelector("[data-wv-pp-ract='follow']"));
@@ -590,7 +645,7 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         const px = (n) => Math.round(n * 10) / 10;
         const frame = () => new Promise((r) => win.requestAnimationFrame(() => r(undefined)));
         const check = (what) => {
-            for (const id of [R.Thoraval.id, R.Lohse.id]) {
+            for (const id of [R.Thoranel.id, R.Lostrel.id]) {
                 const row = rowOf(id);
                 const yr = row.querySelector(".cell.phd");
                 assert.match(txt(yr), /^\d{4}$/, what + ": a year in the cell");
@@ -631,10 +686,10 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
             check("the year column at 121 px of a whole row");
             const floor = parseFloat(win.getComputedStyle(head("phd")).minWidth);
             // The measured floor, into the scaffold's log (as the pending tally).
-            const note = "[wv-test] PhD year floor: " + floor + " px (a year: " + px(textRect(rowOf(R.Lohse.id).querySelector(".cell.phd")).width) + " px)";
+            const note = "[wv-test] PhD year floor: " + floor + " px (a year: " + px(textRect(rowOf(R.Lostrel.id).querySelector(".cell.phd")).width) + " px)";
             try { if (typeof globalThis.debug === "function") globalThis.debug(note); } catch (e) {}
             assert.isAbove(rect(head("phd")).width, floor + 20, "121 px of a whole row: wider than the floor (" + floor + " px)");
-            for (const id of [R.Thoraval.id, R.Lohse.id]) assert.strictEqual(win.getComputedStyle(rowOf(id).querySelector(".cell.phd")).minWidth, floor + "px", "the rows' floor is the header's");
+            for (const id of [R.Thoranel.id, R.Lostrel.id]) assert.strictEqual(win.getComputedStyle(rowOf(id).querySelector(".cell.phd")).minWidth, floor + "px", "the rows' floor is the header's");
         }
         finally {
             wv._wvPeopleColReset(win);

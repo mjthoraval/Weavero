@@ -86,7 +86,11 @@ describe("Weavero — four-type classification", function () {
         // The four-type split added `note` to the scope but not to
         // _isGroupActive, so a dropdown with only Notes unticked never
         // activated the group and did nothing (2026-09-10).
-        it("every single-kind exclusion activates the group, all-on does not", function () {
+        // Only while a search is typed (G-20261220-13: alone it emptied the list).
+        let savedQS;
+        beforeEach(function () { savedQS = plugin()._currentQuickSearchValue; plugin()._currentQuickSearchValue = "x"; });
+        afterEach(function () { plugin()._currentQuickSearchValue = savedQS; });
+        it("every single-kind exclusion activates the group while a search is typed, all-on does not", function () {
             for (const k of ["parent", "attachment", "note", "annotation"]) {
                 const g = plugin()._emptyFilterGroup();
                 g.quickSearchScope = { parent: true, attachment: true, note: true, annotation: true };

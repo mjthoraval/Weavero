@@ -31,18 +31,19 @@ const UNDO_NOT_MIGRATED = [
     "preview-fit", "stale-preview", "pin-anchor", "sticky-heads", "pane-lock",
     "window-pane-prefs", "stuck-drop-row", "pane-drag-no-collapse", "collections-tree-aids", "hidden-collections",
     "group-fold", "hid-mgr-titles", "title-migration", "collections-search-toggle", "collection-tree-gestures",
-    "menu-ghost-workaround", "reader-find-key", "edit-undo-menu", "layout-menu", "taskbar-identity",
+    "menu-ghost-workaround", "edit-undo-menu", "taskbar-identity",
     "overlay-badge", "overlay-focus-follow", "restore-trace-mark", "restore-tracing", "managed-window",
     "context-pane-guard", "collection-select-guard", "main-window-indicators", "previous-instance-teardown", "styles",
     "tree-click-delegate", "count-tooltip", "items-list-context-menu", "collections-context-menu", "tab-external-repositioner",
-    "tab-split", "multi-open-consolidation", "bookmarks-toolbar-button", "pane-observer", "defpane",
+    "tab-split", "multi-open-consolidation", "bookmarks-toolbar-button", "pane-observer",
     "items-list-filter", "items-list-filter-view", "row-count-redraw", "tabs-menu-library-sort", "libraries-box-highlight",
     "root-classes", "compact-title-bar", "max-span", "reinject-sidebars", "note-editor-sweeps",
-    "default-attachment", "default-child-menu", "legacy-prompt", "default-attachment-reassert", "item-count-breakdown",
+    "default-attachment", "default-child-menu", "legacy-prompt", "default-attachment-reassert",
     // Added on the dev line while wireundo was open, with a plugin-wide hand-written undo
-    // (_wvRemoveExpandScroll, _wvPpCmarkDestroy, _wvSfTeardown, _wvProgressWindowTeardown):
-    // listed at the devline merge (2026-11-27) until they move into the table.
-    "expand-scroll", "people-cmark", "search-folders", "progress-window",
+    // (_wvSfTeardown): listed at the devline merge (2026-11-27) until it moves into the table.
+    // expand-scroll, people-cmark and progress-window left it with their gates (DEC-42,
+    // 2026-12-19).
+    "search-folders",
     // The same for bmpane's entry (its undo: _wvBmpTeardown), listed at the same merge; since the
     // bookmarks layouts (bm-layouts.ts, 2026-12-05) "bookmarks-layout", the same undo.
     "bookmarks-layout",

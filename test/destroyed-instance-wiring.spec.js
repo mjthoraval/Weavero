@@ -66,6 +66,6 @@ describe("Weavero — a destroyed instance wires nothing", () => {
         const initSrc = wvT.src("init");
         const awaits = (initSrc.match(/\bawait\b/g) || []).length;
         assert.isAtLeast(awaits, 3, "init awaits its phases");
-        assert.strictEqual((initSrc.match(/if \(gone\(\)\) return;/g) || []).length, awaits, "init stops after each awaited phase");
+        assert.strictEqual((initSrc.match(/if \(gone\d*\(\)\) return;/g) || []).length, awaits, "init stops after each awaited phase");
     });
 });

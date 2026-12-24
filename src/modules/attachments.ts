@@ -65,17 +65,25 @@
 // automatic tag; Zotero opens its usual best attachment. Nothing to repair.
 
 import { wvMainWins } from "../lib/windows";
-import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvL10n, wvStr, wvAttr } from "../lib/l10n";
 import { wvHtmlEl, wvPopupHost } from "../lib/dom";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
+import { wvTabSessionErrText } from "../lib/tab-session";
 declare const Zotero: any;
 
 /** Zotero's own item-pane sections the default-child marks go on (found by
  *  their pane id: the note editor's links box holds sections of its own). */
 const DEFPANE_ATT_SEL = 'attachments-box[data-pane="attachments"]';
 const DEFPANE_NOTES_SEL = 'notes-box[data-pane="notes"]';
+/** An Attachments or Notes section, as _wvDefPaneRefresh redraws it. */
+interface WvDefPaneSection extends Element {
+    _item?: unknown;
+    _renderStage?: string;
+    updateRows?: () => unknown;
+    _forceRenderAll?: () => unknown;
+}
 /** The item pane's right-click menu on those sections' rows. */
 const DEFPANE_MENU_ID = "wv-defpane-menu";
 /** The items list's ▷ (`_wvWireDefattMarker`), drawn the same in the pane. */
@@ -128,7 +136,7 @@ const DEFATT_AUTO_GLYPH = "▷";
  *
  *  LANDSCAPE — full dated chronology + the audit of MJT's precursor A&T
  *  script are PUBLIC: docs/default-attachment.md (published at
- *  mjthoraval.github.io/Weavero/default-attachment; private
+ *  mjthoraval.github.io/Weavero/features/default-attachment; private
  *  posting plan stays in ../../work/defatt-history-and-audit.md). Code
  *  comments keep constraints, not history. The facts a maintainer of
  *  THIS file needs:
@@ -147,8 +155,11 @@ const DEFATT_AUTO_GLYPH = "▷";
  *    the getAttachments hoist. Wording stays deliberately DISTINCT (our
  *    "Default" vs their "Primary"); merge contingency in
  *    work/upstream-collision-checklist.md.
- *  - PikaPei's plugin stores LOCAL numeric-itemID prefs (no sync) — see
- *    the migration section below; we import, never touch.
+ *  - PikaPei's plugin stored LOCAL numeric-itemID prefs (no sync) up to
+ *    1.0.0; since 1.1.0 a new pick is ITS OWN automatic tag on the chosen
+ *    file attachment ("default-attach", renamable). A different tag from
+ *    ours, so the two never clear each other's. See the migration section
+ *    below; we import both kinds, never touch either.
  *
  *  WARNING: the tag IS the storage. Changing this constant orphans every
  *  already-marked child — cheap now, expensive after release. */
@@ -157,6 +168,31 @@ export const OPEN_BY_DEFAULT_TAG = "▶️ wv-defatt";
 /** Zotero tag types: 0 = manual (user-typed), 1 = automatic (machine-added,
  *  hideable via the tag selector's Display Automatic toggle). */
 const TAG_TYPE_AUTOMATIC = 1;
+
+/** PikaPei/zotero-default-attachment's store, READ-ONLY to Weavero (v1.1.0
+ *  src/modules/default-attachment.ts:6-21, addon/prefs.js): its pref prefix,
+ *  under which `.mappings` holds 1.0.0's picks and `.tagName` / `.useTag`
+ *  name or switch off its tag; and the tag's default name. The compat tier
+ *  (test/plugin-compat.spec.js) trips if its bundle stops using these. */
+const RIVAL_PREF = "extensions.zotero.defaultattachment";
+const RIVAL_DEFAULT_TAG = "default-attach";
+
+/** The import question's toast, and the attribute that tells it from the
+ *  result notice shown under the same id once the user has answered. */
+const DEFATT_NOTICE_ID = "wv-defatt-notice";
+const DEFATT_QUESTION_ATTR = "data-wv-defatt-question";
+
+/** Remove the import question from every main window (the result notice of
+ *  an answer stays): detection found nothing left to ask. */
+function wvDefattWithdrawQuestion(): void {
+    for (const w of wvMainWins()) {
+        try {
+            const el = w.document && w.document.getElementById(DEFATT_NOTICE_ID);
+            if (el && el.hasAttribute(DEFATT_QUESTION_ATTR)) el.remove();
+        }
+        catch (e) { /* a closing window */ }
+    }
+}
 
 /** Save options for every marker write.
  *
@@ -185,12 +221,42 @@ const MARKER_SAVE_OPTS = { skipDateModifiedUpdate: true };
  *  then calls methods that may have been renamed, throws, and silently
  *  degrades to upstream behaviour. Cost me a debugging round on
  *  2026-08-03; a version stamp forces a clean unwire+rewire instead. */
-const WIRE_VERSION = 11;  // 11: getNotes hoist + the menu entry shared with the item pane; 10: menu bubble-up guard (#8); 9: hoist + ▷ marker; 8: reparent guard
+const WIRE_VERSION = 12;  // 12: the hoists keep another plugin's patch; 11: getNotes hoist + the menu entry shared with the item pane; 10: menu bubble-up guard (#8); 9: hoist + ▷ marker; 8: reparent guard
 
 // Reentrancy latch for the getAttachments hoist: the automatic-winner
 // computation itself calls getAttachments, and the wrap must serve THAT
 // call raw (sync, single-threaded, so a module flag suffices).
 let _wvHoistBusy = false;
+
+/** A function of Weavero's, marked with the one it was put over. */
+interface WvDefattFn { (this: unknown, ...args: unknown[]): unknown; _wvDefattOrig?: WvDefattFn }
+
+/** Weavero's function on top of `host[member]`, over what is there NOW: another
+ *  plugin's patch made since stays below it and is still called, as for
+ *  getBestAttachment (review 2026-12-23: this rebuilt from the function saved first,
+ *  and dropped the patch). A function of ours found there (the other plugin put back
+ *  what it had found) is replaced, not stacked on; one left BELOW a foreign patch
+ *  stands aside: `make`'s `acts` answers false for it. Kept on the host under `fnKey`
+ *  (ours) and `origKey` (below it). Guard: test/default-attachment-foreign.spec.js. */
+function wvDefattLayerOn(host: Record<string, unknown>, member: string, fnKey: string, origKey: string, make: (orig: WvDefattFn, acts: () => boolean) => WvDefattFn): void {
+    const top = host[member] as WvDefattFn;
+    if (typeof top !== "function" || top === host[fnKey]) return;
+    let orig = top;
+    while (typeof orig._wvDefattOrig === "function") orig = orig._wvDefattOrig;
+    const fn: WvDefattFn = make(orig, () => host[fnKey] === fn);
+    fn._wvDefattOrig = orig;
+    host[origKey] = orig;
+    host[fnKey] = fn;
+    host[member] = fn;
+}
+
+/** Take it off: what it was put over goes back, unless another plugin's patch is on
+ *  top, which then stays, ours below it standing aside. */
+function wvDefattLayerOff(host: Record<string, unknown>, member: string, fnKey: string, origKey: string): void {
+    if (typeof host[origKey] === "function" && host[member] === host[fnKey]) host[member] = host[origKey];
+    delete host[origKey];
+    delete host[fnKey];
+}
 
 class _AttachmentsMixin {
     [k: string]: any;
@@ -517,6 +583,19 @@ class _AttachmentsMixin {
      *  Notes and linked URLs are intentionally NOT returned here (callers
      *  expect a file); `viewItems` handles those. */
     _wvWireDefaultAttachment(): void {
+        this._wvWireDefattBest();
+        // Reparent guard rides the same wiring entry point (versioned
+        // internally, so re-asserts are no-op).
+        try { this._wvWireReparentGuard(); } catch (e) {}
+        // Derived-fields invalidator too (idempotent).
+        try { this._wvWireDerivedInvalidator(); } catch (e) {}
+        this._wvWireDefattHoists();
+        // ▷ MARKER (items list) — see _wvWireDefattMarker.
+        try { this._wvWireDefattMarker(); } catch (e) {}
+    }
+
+    /** getBestAttachment and its plural (_wvWireDefaultAttachment). */
+    _wvWireDefattBest(): void {
         try {
             const proto: any = Zotero.Item && Zotero.Item.prototype;
             if (!proto) return;
@@ -637,94 +716,87 @@ class _AttachmentsMixin {
             }
             proto._wvDefaultAttWired = WIRE_VERSION;
             Zotero.debug("[Weavero] default-child override installed (v" + WIRE_VERSION + ")");
-            // Reparent guard rides the same wiring entry point (versioned
-            // internally, so re-asserts are no-op).
-            try { this._wvWireReparentGuard(); } catch (e) {}
-            // Derived-fields invalidator too (idempotent).
-            try { this._wvWireDerivedInvalidator(); } catch (e) {}
-            // HOIST (upstream zotero#3333's getAttachments sort, user-approved
-            // 2026-08-05): the effective opener sorts FIRST in every consumer
-            // of getAttachments — the item pane's attachments section and the
-            // expanded items-tree children both follow it. Two prefs: the
-            // explicit default (defattSortFirstDefault) and, when no explicit
-            // pick applies, the AUTOMATIC winner (defattSortFirstAuto). Pure
-            // reorder — same ids, nothing added or dropped — so exports and
-            // other consumers see the same set.
-            try {
-                if (!proto._wvDefattGetAttsFn || proto.getAttachments !== proto._wvDefattGetAttsFn) {
-                    const origGetAtts = proto._wvDefattOrigGetAtts || proto.getAttachments;
-                    proto._wvDefattOrigGetAtts = origGetAtts;
-                    proto.getAttachments = function (includeTrashed: any) {
-                        const ids = origGetAtts.call(this, includeTrashed);
-                        try {
-                            if (_wvHoistBusy || !Array.isArray(ids) || ids.length < 2) return ids;
-                            const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                            if (!lp || lp._wvDestroyed || !lp._wvDefaultChildEnabled()) return ids;
-                            if (!this.isRegularItem || !this.isRegularItem()) return ids;
-                            _wvHoistBusy = true;
-                            let hoistID: any = null;
-                            try {
-                                // Derived-fields layer (2026-08-06): one
-                                // resident {pickID, autoID} per parent
-                                // replaces the per-call child walks.
-                                const d = lp._wvDefattDerived(this);
-                                if (Zotero.Prefs.get("weavero.defattSortFirstDefault") !== false
-                                        && d.pickID != null && ids.includes(d.pickID)) {
-                                    hoistID = d.pickID;
-                                }
-                                if (hoistID == null
-                                        && Zotero.Prefs.get("weavero.defattSortFirstAuto") !== false
-                                        && d.autoID != null && ids.includes(d.autoID)) {
-                                    hoistID = d.autoID;
-                                }
-                            } finally { _wvHoistBusy = false; }
-                            if (hoistID != null && ids[0] !== hoistID) {
-                                const rest = ids.filter((x: any) => x !== hoistID);
-                                return [hoistID, ...rest];
-                            }
-                        } catch (e) { _wvHoistBusy = false; }
-                        return ids;
-                    };
-                    proto._wvDefattGetAttsFn = proto.getAttachments;
-                }
-            } catch (e) { Zotero.debug("[Weavero] getAttachments hoist wire err: " + e); }
-            // The same hoist for a default NOTE (2026-11-20; MJT on the item
-            // pane plan, "with default first same as in the items list"). The
-            // items list opens a parent onto notes then attachments
-            // (itemTreeRow.js getChildItems) and the item pane's Notes section
-            // lists getNotes() (notesBox.js render): one rule serves both, as
-            // the getAttachments hoist serves the attachments. No automatic
-            // winner among notes, so defattSortFirstDefault alone.
-            try {
-                if (!proto._wvDefattGetNotesFn || proto.getNotes !== proto._wvDefattGetNotesFn) {
-                    const origGetNotes = proto._wvDefattOrigGetNotes || proto.getNotes;
-                    proto._wvDefattOrigGetNotes = origGetNotes;
-                    proto.getNotes = function (this: any) {
-                        const ids = origGetNotes.apply(this, arguments);
-                        try {
-                            if (_wvHoistBusy || !Array.isArray(ids) || ids.length < 2) return ids;
-                            const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                            if (!lp || lp._wvDestroyed || !lp._wvDefaultChildEnabled()) return ids;
-                            if (Zotero.Prefs.get("weavero.defattSortFirstDefault") === false) return ids;
-                            if (!this.isRegularItem || !this.isRegularItem()) return ids;
-                            _wvHoistBusy = true;
-                            let pick: any = null;
-                            try { pick = lp._wvDefattDerived(this).pickID; }
-                            finally { _wvHoistBusy = false; }
-                            if (pick != null && ids[0] !== pick && ids.includes(pick)) {
-                                return [pick, ...ids.filter((x: any) => x !== pick)];
-                            }
-                        } catch (e) { _wvHoistBusy = false; }
-                        return ids;
-                    };
-                    proto._wvDefattGetNotesFn = proto.getNotes;
-                }
-            } catch (e) { Zotero.debug("[Weavero] getNotes hoist wire err: " + e); }
-            // ▷ MARKER (items list) — see _wvWireDefattMarker.
-            try { this._wvWireDefattMarker(); } catch (e) {}
         } catch (e) {
             Zotero.debug("[Weavero] _wvWireDefaultAttachment err: " + e);
         }
+    }
+
+    /** The default first in getAttachments and getNotes (_wvWireDefaultAttachment). */
+    _wvWireDefattHoists(): void {
+        const proto: any = Zotero.Item && Zotero.Item.prototype;
+        if (!proto) return;
+        // HOIST (upstream zotero#3333's getAttachments sort, user-approved
+        // 2026-08-05): the effective opener sorts FIRST in every consumer
+        // of getAttachments — the item pane's attachments section and the
+        // expanded items-tree children both follow it. Two prefs: the
+        // explicit default (defattSortFirstDefault) and, when no explicit
+        // pick applies, the AUTOMATIC winner (defattSortFirstAuto). Pure
+        // reorder — same ids, nothing added or dropped — so exports and
+        // other consumers see the same set.
+        try {
+            wvDefattLayerOn(proto, "getAttachments", "_wvDefattGetAttsFn", "_wvDefattOrigGetAtts", (origGetAtts, acts) => {
+                return function (this: any, ...args: unknown[]) {
+                    const ids = origGetAtts.apply(this, args) as number[];
+                    try {
+                        if (!acts() || _wvHoistBusy || !Array.isArray(ids) || ids.length < 2) return ids;
+                        const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
+                        if (!lp || lp._wvDestroyed || !lp._wvDefaultChildEnabled()) return ids;
+                        if (!this.isRegularItem || !this.isRegularItem()) return ids;
+                        _wvHoistBusy = true;
+                        let hoistID: any = null;
+                        try {
+                            // Derived-fields layer (2026-08-06): one
+                            // resident {pickID, autoID} per parent
+                            // replaces the per-call child walks.
+                            const d = lp._wvDefattDerived(this);
+                            if (Zotero.Prefs.get("weavero.defattSortFirstDefault") !== false
+                                    && d.pickID != null && ids.includes(d.pickID)) {
+                                hoistID = d.pickID;
+                            }
+                            if (hoistID == null
+                                    && Zotero.Prefs.get("weavero.defattSortFirstAuto") !== false
+                                    && d.autoID != null && ids.includes(d.autoID)) {
+                                hoistID = d.autoID;
+                            }
+                        } finally { _wvHoistBusy = false; }
+                        if (hoistID != null && ids[0] !== hoistID) {
+                            const rest = ids.filter((x: any) => x !== hoistID);
+                            return [hoistID, ...rest];
+                        }
+                    } catch (e) { _wvHoistBusy = false; }
+                    return ids;
+                };
+            });
+        } catch (e) { Zotero.debug("[Weavero] getAttachments hoist wire err: " + e); }
+        // The same hoist for a default NOTE (2026-11-20; MJT on the item
+        // pane plan, "with default first same as in the items list"). The
+        // items list opens a parent onto notes then attachments
+        // (itemTreeRow.js getChildItems) and the item pane's Notes section
+        // lists getNotes() (notesBox.js render): one rule serves both, as
+        // the getAttachments hoist serves the attachments. No automatic
+        // winner among notes, so defattSortFirstDefault alone.
+        try {
+            wvDefattLayerOn(proto, "getNotes", "_wvDefattGetNotesFn", "_wvDefattOrigGetNotes", (origGetNotes, acts) => {
+                return function (this: any, ...args: unknown[]) {
+                    const ids = origGetNotes.apply(this, args) as number[];
+                    try {
+                        if (!acts() || _wvHoistBusy || !Array.isArray(ids) || ids.length < 2) return ids;
+                        const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
+                        if (!lp || lp._wvDestroyed || !lp._wvDefaultChildEnabled()) return ids;
+                        if (Zotero.Prefs.get("weavero.defattSortFirstDefault") === false) return ids;
+                        if (!this.isRegularItem || !this.isRegularItem()) return ids;
+                        _wvHoistBusy = true;
+                        let pick: any = null;
+                        try { pick = lp._wvDefattDerived(this).pickID; }
+                        finally { _wvHoistBusy = false; }
+                        if (pick != null && ids[0] !== pick && ids.includes(pick)) {
+                            return [pick, ...ids.filter((x: any) => x !== pick)];
+                        }
+                    } catch (e) { _wvHoistBusy = false; }
+                    return ids;
+                };
+            });
+        } catch (e) { Zotero.debug("[Weavero] getNotes hoist wire err: " + e); }
     }
 
     // ---- Derived-fields layer (2026-08-06) --------------------------------
@@ -777,7 +849,7 @@ class _AttachmentsMixin {
             const g: any = Zotero;
             if (g._wvDefattDerivedObsID) return;
             const obs = {
-                notify: (_ev: string, type: string, ids: any[]) => {
+                notify: (_ev: string, _type: string, ids: any[]) => {
                     try {
                         const lp: any = Zotero.Weavero && Zotero.Weavero.plugin;
                         const m: Map<number, any> = lp && lp._wvDerivedDefatt;
@@ -826,7 +898,16 @@ class _AttachmentsMixin {
     _wvUnwireDefaultAttachment(): void {
         try {
             const proto: any = Zotero.Item && Zotero.Item.prototype;
-            if (!proto || !proto._wvDefaultAttWired) return;
+            if (!proto) return;
+            // The rest first, each by its own top-of-chain rule: another plugin's patch
+            // over getBestAttachment ends this function early below, and left them on
+            // after a disable (review 2026-12-23).
+            wvDefattLayerOff(proto, "getAttachments", "_wvDefattGetAttsFn", "_wvDefattOrigGetAtts");
+            wvDefattLayerOff(proto, "getNotes", "_wvDefattGetNotesFn", "_wvDefattOrigGetNotes");
+            // Derived-fields layer: observer + resident map go with us.
+            try { this._wvUnwireDerivedInvalidator(); } catch (e) {}
+            this._wvUnwireDefattMarker();
+            if (!proto._wvDefaultAttWired) return;
             // Unwind ONLY when our wrapper is the outermost one. If another
             // plugin wrapped over us, restoring our stashed original would
             // silently delete THEIR patch — the same trap PikaPei's own
@@ -852,22 +933,6 @@ class _AttachmentsMixin {
             delete proto._wvDefaultAttFn;
             delete proto._wvDefaultAttPluralFn;
             delete proto._wvDefaultAttWired;
-            // Hoist wrap: same top-of-chain rule.
-            if (typeof proto._wvDefattOrigGetAtts === "function"
-                && proto.getAttachments === proto._wvDefattGetAttsFn) {
-                proto.getAttachments = proto._wvDefattOrigGetAtts;
-            }
-            delete proto._wvDefattOrigGetAtts;
-            delete proto._wvDefattGetAttsFn;
-            if (typeof proto._wvDefattOrigGetNotes === "function"
-                && proto.getNotes === proto._wvDefattGetNotesFn) {
-                proto.getNotes = proto._wvDefattOrigGetNotes;
-            }
-            delete proto._wvDefattOrigGetNotes;
-            delete proto._wvDefattGetNotesFn;
-            // Derived-fields layer: observer + resident map go with us.
-            try { this._wvUnwireDerivedInvalidator(); } catch (e) {}
-            this._wvUnwireDefattMarker();
         } catch (e) {
             Zotero.debug("[Weavero] _wvUnwireDefaultAttachment err: " + e);
         }
@@ -905,12 +970,7 @@ class _AttachmentsMixin {
                 }
                 for (const itp of protos) {
                     try {
-                        if (typeof itp._wvDefattOrigRenderCell === "function"
-                            && itp._renderCell === itp._wvDefattRenderFn) {
-                            itp._renderCell = itp._wvDefattOrigRenderCell;
-                        }
-                        delete itp._wvDefattOrigRenderCell;
-                        delete itp._wvDefattRenderFn;
+                        wvDefattLayerOff(itp, "_renderCell", "_wvDefattRenderFn", "_wvDefattOrigRenderCell");
                     } catch (e) {}
                 }
             }
@@ -921,15 +981,17 @@ class _AttachmentsMixin {
      *
      *  PikaPei's Default Attachment adds its own "Set Default" entry. With
      *  both plugins enabled the menu shows two near-identical actions, and
-     *  clicking theirs writes only THEIR pref — so no Weavero marker tag
-     *  appears and the choice does not sync. A real user hit exactly that on
-     *  2026-08-03 and reported the feature as broken.
+     *  clicking theirs writes only THEIR store (a pref up to 1.0.0, their own
+     *  tag since 1.1.0) — so no Weavero marker tag appears and, while
+     *  Weavero's pick stands, theirs is never opened. A real user hit exactly
+     *  that on 2026-08-03 and reported the feature as broken.
      *
      *  Weavero's entry supersedes theirs (it covers notes and linked URLs
      *  too, and every selection that shows theirs also shows ours), so while
      *  Weavero's feature is ON we hide theirs. Element ids read from their
-     *  v1.0.0 bundle: `${addonRef}-set-default-menuitem` / `-separator` with
-     *  addonRef "defaultattachment".
+     *  v1.0.0 bundle and unchanged in v1.1.0 (src/modules/menu.ts:16-17):
+     *  `${addonRef}-set-default-menuitem` / `-separator` with addonRef
+     *  "defaultattachment".
      *
      *  TIMING: they set `hidden` themselves on EVERY popupshowing, so a hide
      *  from inside our own popupshowing handler only sticks if our listener
@@ -1211,13 +1273,11 @@ class _AttachmentsMixin {
                         proto = Object.getPrototypeOf(proto);
                     }
                     if (!proto) continue;
-                    if (proto._wvDefattRenderFn && proto._renderCell === proto._wvDefattRenderFn) continue;
-                    const origRender = proto._wvDefattOrigRenderCell || proto._renderCell;
-                    proto._wvDefattOrigRenderCell = origRender;
-                    proto._renderCell = function (index: any, data: any, column: any, isFirstColumn: any) {
-                        const cell = origRender.apply(this, arguments);
+                    wvDefattLayerOn(proto, "_renderCell", "_wvDefattRenderFn", "_wvDefattOrigRenderCell", (origRender, acts) => function (this: any, ...args: unknown[]) {
+                        const [index, , , isFirstColumn] = args;
+                        const cell = origRender.apply(this, args) as any;
                         try {
-                            if (!isFirstColumn) return cell;
+                            if (!isFirstColumn || !acts()) return cell;
                             const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
                             if (!lp || lp._wvDestroyed || !lp._wvDefaultChildEnabled()) return cell;
                             if (Zotero.Prefs.get("weavero.defattMarkAuto") === false) return cell;
@@ -1244,8 +1304,7 @@ class _AttachmentsMixin {
                             txt.parentNode.insertBefore(g, txt);
                         } catch (e) {}
                         return cell;
-                    };
-                    proto._wvDefattRenderFn = proto._renderCell;
+                    });
                 } catch (e) {}
             }
         } catch (e) { Zotero.debug("[Weavero] _wvWireDefattMarker err: " + e); }
@@ -1269,24 +1328,45 @@ class _AttachmentsMixin {
      *  plugin and QUEUE THE QUESTION of what to do with it. Nothing is
      *  imported here — see `_wvApplyLegacyChoice`.
      *
-     *  That plugin stores everything OUT OF BAND, in one pref:
-     *      extensions.zotero.defaultattachment.mappings
-     *      -> JSON  { "<parentItemID>": <attachmentItemID>, ... }
-     *  (verified against its shipped bundle). Those are LOCAL numeric item
-     *  IDs, not sync keys, so the mapping is only meaningful in the profile
-     *  that wrote it — which is why it doesn't survive a restore or another
-     *  machine, and why importing converts it into a synced tag.
+     *  That plugin has TWO stores, both read here (`_wvLegacyPicks`):
+     *   - 1.0.0, out of band, in one pref:
+     *       extensions.zotero.defaultattachment.mappings
+     *       -> JSON  { "<parentItemID>": <attachmentItemID>, ... }
+     *     LOCAL numeric item IDs, not sync keys, so the mapping is only
+     *     meaningful in the profile that wrote it. 1.1.0 still reads it and
+     *     still writes it in a library where it cannot tag.
+     *   - 1.1.0 (2026-10-28), in the library: its own automatic tag on the
+     *     chosen FILE attachment, synced. Missed until 2026-11-28: the import
+     *     read the pref only, so a pick made with 1.1.0 was never offered.
+     *  (Both verified against its v1.1.0 source and shipped bundle.)
      *
      *  Runs ONCE per decision, guarded by `weavero.defaultChildMigrated`,
-     *  which is set only when the user ANSWERS. Without that guard an import
-     *  would resurrect choices the user has since cleared, because the old
-     *  pref is never touched.
+     *  which is set when the user ANSWERS -- or when the picks, synced in,
+     *  show an Import made on another computer (`_wvLegacyDetect`). Without
+     *  that guard an import would resurrect choices the user has since
+     *  cleared, because the old plugin's pref and tags are never touched.
      *
      *  WEAVERO NEVER WRITES TO THAT PLUGIN'S DATA — not here, not on import,
-     *  not on any path. Its pref is read-only to us, so choosing to keep
-     *  using that plugin always works: turn Weavero's feature off and it
-     *  behaves exactly as it did before Weavero was installed. */
-    async _wvMigrateDefaultAttachmentPlugin(): Promise<any> {
+     *  not on any path. Its pref and its tag are read-only to us, so choosing
+     *  to keep using that plugin always works: turn Weavero's feature off and
+     *  it behaves exactly as it did before Weavero was installed.
+     *
+     *  The run is kept on the instance (`_wvLegacyDetection`): the window's
+     *  question waits for it (`_wvShowLegacyPrompt`). */
+    _wvMigrateDefaultAttachmentPlugin(): Promise<any> {
+        const P: any = this;
+        const run: Promise<any> = P._wvLegacyDetect();
+        P._wvLegacyDetection = run;
+        return run;
+    }
+
+    /** The detection itself (`_wvMigrateDefaultAttachmentPlugin`). Async since
+     *  it reads that plugin's tag picks, waiting for libraries to load
+     *  (`_wvLegacyPicks`); it stops, writing nothing, when Weavero was shut
+     *  down or reloaded meanwhile (src-ts-core.md: liveness after every
+     *  await). */
+    async _wvLegacyDetect(): Promise<any> {
+        const P: any = this;
         const result: any = { ran: false, found: 0, migrated: 0, skipped: 0 };
         try {
             // Feature off: skip WITHOUT setting the run-once guard, so the
@@ -1303,13 +1383,96 @@ class _AttachmentsMixin {
             //
             // So this run only COUNTS what is there and queues the question.
             // Nothing is imported, and the run-once guard is not spent, until
-            // the user answers (see `_wvApplyLegacyChoice`).
-            const found = this._wvCountLegacyMappings();
+            // the user answers (see `_wvApplyLegacyChoice`) -- or the picks
+            // show an Import made on another computer (below).
+            //
+            // It counts only the picks that still NEED Weavero ("todo" in
+            // `_wvLegacyPickState`). Its tag syncs, and so does Weavero's
+            // mark: on a second computer every pick can be Weavero's already,
+            // or be superseded by a Weavero choice, and a pick in a library
+            // the user cannot edit can never be written. Counting those asked
+            // at every start (review of defatt11.1, 2026-11-28). A count an
+            // earlier start queued is withdrawn when nothing is left to ask,
+            // and so is a question already on screen.
+            const { picks, stopped } = await this._wvLegacyPicks();
+            if (stopped || wvLivePlugin() !== P) {
+                result.stopped = true;
+                return result;
+            }
+            // found: still to do (asked about). imported: its child carries
+            // Weavero's mark already, what an Import writes. waiting: Weavero
+            // cannot write it YET ("readOnly", or unreadable now: "error").
+            let found = 0, imported = 0, waiting = 0;
+            for (const p of picks) {
+                const state = this._wvLegacyPickState(p).state;
+                if (state === "todo") found++;
+                else if (state === "alreadyMarked") imported++;
+                else if (state === "readOnly" || state === "error") waiting++;
+            }
             result.found = found;
+            result.imported = imported;
+            result.waiting = waiting;
             if (found) {
                 Zotero.Prefs.set("weavero.defaultChildLegacyPending", found);
                 Zotero.debug("[Weavero] legacy default-attachment data found: "
                     + found + " pick(s) — awaiting the user's choice");
+            }
+            else {
+                Zotero.Prefs.clear("weavero.defaultChildLegacyPending");
+                // A question an earlier count put on screen has nothing left
+                // to do: answering it gave "Imported 0 picks", or switched
+                // Weavero's feature off for nothing (review of defatt11.2).
+                wvDefattWithdrawQuestion();
+                // Picks imported -- their child carries Weavero's mark too --
+                // and none left to do: an Import was made, on another computer
+                // as a rule, since the plugin's tag and Weavero's mark sync
+                // while this guard is a LOCAL pref. Take it as the answer here
+                // too. Without that, a computer that never answered kept
+                // looking at every start, and once the user cleared one of
+                // those Weavero picks (only Weavero's mark goes, the plugin's
+                // tag stays) it offered the pick back, and Import wrote the
+                // cleared choice into the synced library (review of
+                // defatt11.2, 2026-11-28).
+                // ONLY that is proof. A pick a DIFFERENT Weavero choice
+                // supersedes is not: that choice may have been made on its
+                // own, with no question answered anywhere, and taking it as
+                // the answer dropped every pick made later with that plugin
+                // (review of defatt11.3). It neither asks nor answers; cleared
+                // later, it is offered.
+                // A pick Weavero cannot write yet (`waiting`: "readOnly", or
+                // "error") keeps the question open, so it is offered once it
+                // can be written. ACCEPTED TRADE-OFF (review of defatt11.4):
+                // two rare cases pull opposite ways, and this rule takes the
+                // first. Spending the guard beside a waiting pick would drop
+                // that pick for good on this computer. Keeping it open brings
+                // the defatt11.2 bug back here: a computer that never answered,
+                // with picks imported elsewhere AND one waiting (one Zotero
+                // would not let Weavero write; since My Library only, a
+                // group's picks never wait), keeps looking at every start; once the user
+                // clears one of the imported Weavero choices, on any computer
+                // (only Weavero's mark goes, that plugin's tag stays), a later
+                // start here counts that pick as "todo" and asks, and Import
+                // writes the cleared choice back into the synced library. It
+                // lasts until the guard is spent: by an answer here that spends
+                // it (`_wvApplyLegacyChoice`), or by a start that finds picks
+                // imported, none to do and none waiting. The answering
+                // computer makes no such promise: `_wvApplyLegacyChoice`
+                // spends the guard on any Import that wrote a pick, waiting
+                // picks or not, so a pick still waiting there is not offered
+                // later.
+                // Other trade-offs: the same child picked in both plugins,
+                // each on its own, reads as an Import too; once spent, picks
+                // made with that plugin LATER are no longer offered here (the
+                // README tells the user to reset this pref to be asked once
+                // more). Stale pref ids ("missing", "trashed", "reparented")
+                // count for nothing either way.
+                if (imported && !waiting) {
+                    Zotero.Prefs.set("weavero.defaultChildMigrated", true);
+                    Zotero.Prefs.set("weavero.defaultChildLegacyChoice", "synced");
+                    result.synced = true;
+                    Zotero.debug("[Weavero] legacy default-attachment picks imported elsewhere ("
+                        + imported + "): taken as answered");
+                }
             }
         } catch (e) {
             Zotero.debug("[Weavero] _wvMigrateDefaultAttachmentPlugin err: " + e);
@@ -1326,7 +1489,8 @@ class _AttachmentsMixin {
      *
      *  Fires only when the pref becomes TRUE and no decision has been
      *  recorded; detection itself returns early while the feature is off, so
-     *  toggling cannot produce a recurring prompt. */
+     *  toggling cannot produce a recurring prompt. When it becomes FALSE, a
+     *  question on screen is withdrawn from every main window. */
     _wvWireDefaultChildPrefWatch(): void {
         try {
             // The observer HANDLE lives on the Zotero global, like every other
@@ -1351,7 +1515,13 @@ class _AttachmentsMixin {
                         // Resolve live — this observer outlives builds.
                         const lp: any = Zotero.Weavero && Zotero.Weavero.plugin;
                         if (!lp || lp._wvDestroyed) return;
-                        if (!lp._wvDefaultChildEnabled()) return;
+                        if (!lp._wvDefaultChildEnabled()) {
+                            // Switched off: a question on screen goes too
+                            // (`_wvShowLegacyPrompt` asks nothing while the
+                            // feature is off); it comes back with the feature.
+                            wvDefattWithdrawQuestion();
+                            return;
+                        }
                         if (Zotero.Prefs.get("weavero.defaultChildMigrated")) return;
                         Promise.resolve(lp._wvMigrateDefaultAttachmentPlugin()).then(() => {
                             const w = Zotero.getMainWindow();
@@ -1376,17 +1546,218 @@ class _AttachmentsMixin {
         try { delete g._wvDefChildPrefObs; delete g._wvDefChildPrefObsVer; } catch (e) {}
     }
 
-    /** How many picks the old plugin stores. READ-ONLY, like every other
-     *  access Weavero makes to that pref. */
-    _wvCountLegacyMappings(): number {
+    /** The tag that plugin marks a pick with, read the way it reads it
+     *  (v1.1.0 default-attachment.ts:12-21, useTag / markerTag): its
+     *  `.tagName` pref trimmed, "default-attach" when unset or blank; null
+     *  when its `.useTag` pref is false, since it then ignores its tags and
+     *  reads its pref picks only (getPreferredAttachment, :77). Without the
+     *  plugin installed both prefs are unset, so the defaults apply -- the
+     *  case of a library synced from a computer that has it. READ-ONLY. */
+    _wvRivalDefaultTag(): string | null {
         try {
-            const raw: any = Zotero.Prefs.get("extensions.zotero.defaultattachment.mappings", true);
-            if (!raw) return 0;
-            const m = JSON.parse(String(raw));
-            if (!m || typeof m !== "object" || Array.isArray(m)) return 0;
-            return Object.keys(m).length;
+            if (Zotero.Prefs.get(RIVAL_PREF + ".useTag", true) === false) return null;
+            const name = String(Zotero.Prefs.get(RIVAL_PREF + ".tagName", true) ?? "").trim();
+            return name || RIVAL_DEFAULT_TAG;
         } catch (e) {
-            return 0;
+            return RIVAL_DEFAULT_TAG;
+        }
+    }
+
+    /** Every pick that plugin holds, ONE per parent item, as
+     *  { parentID, attID, source: "pref" | "tag" }, plus whether its pref was
+     *  unparsable. READ-ONLY, like every access Weavero makes to its data.
+     *
+     *  Its pref picks are listed as stored, unvalidated (the import checks
+     *  each). Its tag picks follow its own reader (v1.1.0
+     *  default-attachment.ts:50-59, getTaggedAttachment): a non-trashed FILE
+     *  attachment carrying the tag (any tag type), the first in the parent's
+     *  getAttachments() order when several do. For a parent with both kinds
+     *  the precedence is the plugin's (getPreferredAttachment, :76-82):
+     *  where it can tag (an editable library with editable files) the tag
+     *  wins (:78-79); elsewhere its pref pick wins while it is VALID and the
+     *  tag pick takes over when it is not (:81, `getMappedAttachment(parent)
+     *  ?? getTaggedAttachment(parent)`; getMappedAttachment, :61-69, returns
+     *  null for a child gone, trashed or moved to another item). Keeping a
+     *  stale pref pick there hid the tag pick the plugin opens (review of
+     *  defatt11.2, 2026-11-28). A library the user cannot edit is not
+     *  scanned for tags: Weavero could not write its mark there either.
+     *
+     *  MY LIBRARY ONLY (MJT 2026-12-20 12:18, "My Library only
+     *  (Recommended)"). A group's picks were made by whoever used that plugin
+     *  in the group, and importing them wrote Weavero's mark into the shared
+     *  library for every member. So neither store reaches beyond My Library:
+     *  only My Library is scanned for its tag, and a pref pick whose item
+     *  lives in a group is dropped here (`otherLibrary` counts them, for the
+     *  log). Neither is counted, asked about or written, and that plugin's
+     *  data in the group stays as it is. `_wvLegacyPickState` refuses any
+     *  pick outside My Library as well, so no caller can write to a group.
+     *
+     *  Every library a pick lives in has its items LOADED on return. Zotero
+     *  loads items per library, lazily (zotero.js init loads collections and
+     *  searches only; Library.waitForDataLoad), and Items.get on an id that
+     *  is registered but not loaded yet THROWS (UnloadedDataException,
+     *  dataObjects.js get). Detection runs right after Zotero's init, before
+     *  a group -- or My Library -- may have its items: one tag pick there
+     *  threw out of this scan, detection reported 0 (the pref picks lost with
+     *  it) and the import rejected as a whole (review of defatt11.1,
+     *  2026-11-28; bookmarks.ts `_bmPreloadTargets` meets the same trap).
+     *
+     *  `stopped`: Weavero was shut down or reloaded during one of those
+     *  waits. No pick is returned then, and the caller acts on none. */
+    async _wvLegacyPicks(): Promise<{ picks: any[], unparsable: boolean, otherLibrary: number, stopped?: boolean }> {
+        const P: any = this;
+        const byParent = new Map<string, any>();
+        let unparsable = false;
+        let otherLibrary = 0;
+        const userLib = Zotero.Libraries.userLibraryID;
+        const gone = () => wvLivePlugin() !== P;
+        const stop = () => ({ picks: [] as any[], unparsable, otherLibrary, stopped: true });
+        // Its getMappedAttachment (v1.1.0 default-attachment.ts:61-69): a
+        // pref pick counts while its child exists, is not in the trash and
+        // still has that parent.
+        const prefPickValid = (p: any, parent: any): boolean => {
+            try {
+                if (!p || !p.attID || !parent) return false;
+                const a: any = Zotero.Items.get(Number(p.attID));
+                return !!(a && !a.deleted && a.parentItemID === parent.id);
+            }
+            catch (e) {
+                return false;
+            }
+        };
+        const waited = new Set<number>();
+        const ensureLoaded = async (libraryID: number) => {
+            if (waited.has(libraryID)) return;
+            waited.add(libraryID);
+            try {
+                const lib: any = Zotero.Libraries.get(libraryID);
+                if (lib && typeof lib.waitForDataLoad === "function") await lib.waitForDataLoad("item");
+            }
+            catch (e) {
+                Zotero.debug("[Weavero] legacy picks: items of library " + libraryID + " not loaded: " + wvTabSessionErrText(e));
+            }
+        };
+        let raw: any = null;
+        try { raw = Zotero.Prefs.get(RIVAL_PREF + ".mappings", true); } catch (e) { /* absent */ }
+        if (raw) {
+            let m: any = null;
+            try { m = JSON.parse(String(raw)); } catch (e) { unparsable = true; }
+            if (m && typeof m === "object" && !Array.isArray(m)) {
+                for (const k of Object.keys(m)) {
+                    // Its ids are local: their library is known without
+                    // loading the item (getLibraryAndKeyFromID). An id this
+                    // profile does not know stays listed (the import reports
+                    // it "missing"); one in a group is dropped (My Library
+                    // only, above).
+                    let lk: any = null;
+                    try { lk = Zotero.Items.getLibraryAndKeyFromID(Number(m[k])); }
+                    catch (e) { /* the import reports it */ }
+                    if (lk && lk.libraryID !== userLib) {
+                        otherLibrary++;
+                        continue;
+                    }
+                    byParent.set(String(k), { parentID: k, attID: m[k], source: "pref" });
+                    if (lk) await ensureLoaded(lk.libraryID);
+                    if (gone()) return stop();
+                }
+            }
+        }
+        const tag = this._wvRivalDefaultTag();
+        let tagID: any = false;
+        // false = no item anywhere carries that tag: no query at all.
+        try { if (tag) tagID = Zotero.Tags.getID(tag); } catch (e) { /* tags not loaded */ }
+        if (tagID) {
+            const kids = new Map<number, any[]>();
+            // My Library only (above): a group's tag picks are not even read.
+            const userLibrary = Zotero.Libraries.get(userLib);
+            for (const lib of (userLibrary ? [userLibrary] : [])) {
+                let editable = false;
+                try { editable = !!(lib as any).editable; } catch (e) {}
+                if (!editable) continue;
+                let ids: number[] = [];
+                try { ids = (await Zotero.Tags.getTagItems(lib.libraryID, tagID)) || []; } catch (e) {}
+                if (gone()) return stop();
+                if (!ids.length) continue;
+                await ensureLoaded(lib.libraryID);
+                if (gone()) return stop();
+                for (const id of ids) {
+                    try {
+                        const it: any = Zotero.Items.get(id);
+                        if (!it || it.deleted || !it.parentItemID || !this._wvIsFileAttachment(it)) continue;
+                        const list = kids.get(it.parentItemID) || [];
+                        list.push(it);
+                        kids.set(it.parentItemID, list);
+                    }
+                    catch (e) {
+                        Zotero.debug("[Weavero] legacy picks: tagged item " + id + " skipped: " + wvTabSessionErrText(e));
+                    }
+                }
+            }
+            for (const [pid, list] of kids) {
+                let parent: any = null;
+                try { parent = Zotero.Items.get(pid); } catch (e) { /* same library: loaded above */ }
+                let pick = list[0];
+                if (list.length > 1) {
+                    try {
+                        const order: number[] = parent.getAttachments();
+                        const rank = (a: any) => { const i = order.indexOf(a.id); return i < 0 ? order.length : i; };
+                        pick = list.slice().sort((a, b) => rank(a) - rank(b))[0];
+                    } catch (e) { /* children not loaded: keep the first */ }
+                }
+                const key = String(pid);
+                let tagWins = true;
+                try { tagWins = !!(parent.library.editable && parent.library.filesEditable); } catch (e) {}
+                if (!tagWins && byParent.has(key) && prefPickValid(byParent.get(key), parent)) continue;
+                byParent.set(key, { parentID: pid, attID: pick.id, source: "tag" });
+            }
+        }
+        if (otherLibrary) {
+            Zotero.debug("[Weavero] legacy picks: " + otherLibrary
+                + " pref pick(s) in a group library left alone (My Library only)");
+        }
+        return { picks: [...byParent.values()], unparsable, otherLibrary };
+    }
+
+    /** What one of that plugin's picks (from `_wvLegacyPicks`, whose
+     *  libraries are loaded) still asks of Weavero. READ-ONLY.
+     *    "todo"          -- Weavero can mark its child: the only state
+     *                       detection counts and the import writes;
+     *    "alreadyMarked" -- its child carries Weavero's mark already (both
+     *                       tags synced from a computer that imported);
+     *    "superseded"    -- the item has a DIFFERENT Weavero choice, never
+     *                       overwritten: `_wvSetDefaultChild` clears siblings,
+     *                       so importing would silently replace a deliberate
+     *                       choice;
+     *    "missing" / "trashed" / "reparented" -- its ids are LOCAL and may
+     *                       be stale (item deleted, merged, or re-parented);
+     *    "otherLibrary"  -- its child is not in My Library: never counted,
+     *                       asked about or written (My Library only,
+     *                       `_wvLegacyPicks`; this is the second lock);
+     *    "readOnly"      -- Zotero would refuse the write (item.js
+     *                       isEditable: the library, or a stored file in a
+     *                       group whose files the user cannot edit);
+     *    "error"         -- its item could not be read. */
+    _wvLegacyPickState(pick: any): { state: string, att: any } {
+        try {
+            // The library first, from the id alone: `Items.get` THROWS for an item
+            // of a group not loaded yet, which would read as "error" (waiting)
+            // instead of "otherLibrary" (DEC-defatt-S1; review of 2026-12-20).
+            let idLib: { libraryID: number } | false | null = null;
+            try { idLib = Zotero.Items.getLibraryAndKeyFromID(pick.attID) as { libraryID: number } | false; } catch (e) {}
+            if (idLib && idLib.libraryID !== Zotero.Libraries.userLibraryID) return { state: "otherLibrary", att: null };
+            const att: any = Zotero.Items.get(pick.attID);
+            if (!att) return { state: "missing", att: null };
+            if (att.libraryID !== Zotero.Libraries.userLibraryID) return { state: "otherLibrary", att };
+            if (att.deleted) return { state: "trashed", att };
+            if (String(att.parentID) !== String(pick.parentID)) return { state: "reparented", att };
+            if (this._wvIsDefaultChild(att)) return { state: "alreadyMarked", att };
+            if (this._wvParentHasDefault(att)) return { state: "superseded", att };
+            if (!att.isEditable()) return { state: "readOnly", att };
+            return { state: "todo", att };
+        }
+        catch (e) {
+            Zotero.debug("[Weavero] legacy pick " + (pick && pick.attID) + " unreadable: " + wvTabSessionErrText(e));
+            return { state: "error", att: null };
         }
     }
 
@@ -1420,12 +1791,37 @@ class _AttachmentsMixin {
      *  and answered once. Weavero writes NOTHING to the other plugin's pref
      *  in any branch. */
     async _wvApplyLegacyChoice(choice: string): Promise<any> {
+        const P: any = this;
+        // An answer in progress, until this call ends: no window asks
+        // meanwhile (`_wvShowLegacyPrompt`). The pending count stays queued
+        // until the end, so a main window that finished loading during an
+        // Import asked again from its window load -- Keep using Default
+        // Attachment there switched the feature off right after the import,
+        // Import there ran a second one beside it (review of defatt11.4). A
+        // counter, not a flag: one answer's end must not lift another's.
+        P._wvLegacyAnswering = (Number(P._wvLegacyAnswering) || 0) + 1;
         const res: any = { choice, migrated: 0, superseded: 0 };
         try {
+            // Answered: the question leaves EVERY main window, not only the
+            // one answered in (whose toast removed itself), and before the
+            // import's first await; with the counter above, no other window
+            // can answer meanwhile. On Zotero 11 a cold start restores several
+            // main windows, each asking from its window load: Import there ran
+            // the import again ("Imported 0 picks"), Keep using Default
+            // Attachment there switched the feature off right after an import
+            // (review of defatt11.3).
+            wvDefattWithdrawQuestion();
             if (choice === "import") {
                 const imp = await this._wvImportLegacyMappings();
+                // Shut down or reloaded meanwhile: record no answer, the next
+                // instance asks again.
+                if (imp.stopped || wvLivePlugin() !== this) {
+                    res.stopped = true;
+                    return res;
+                }
                 res.migrated = imp.migrated;
                 res.superseded = imp.superseded;
+                res.alreadyMarked = imp.alreadyMarked;
                 // `found` feeds the importedNothing check below; it was never
                 // copied, so a fully failed import still spent the run-once
                 // offer (survey 2026-10-06).
@@ -1450,8 +1846,19 @@ class _AttachmentsMixin {
             // error): the offer would never come back and the user would be
             // told nothing went wrong. Their data is untouched in the other
             // plugin's pref, so retrying later is safe and correct.
+            // A pick already Weavero's, or superseded by a Weavero choice, is
+            // RESOLVED, not failed: an import that found only those has
+            // nothing left to do. Keeping the offer for them asked again at
+            // every start, with an "Imported 0 picks" toast, on a computer
+            // that received both plugins' tags by sync (review of defatt11.1,
+            // 2026-11-28). A pick Weavero cannot write (stale ids, a library
+            // the user cannot edit) keeps the offer, as before: detection does
+            // not ask about it, so it comes back only if it becomes writable
+            // -- and while one is not writable YET, detection does not take
+            // picks imported beside it as the answer (`_wvLegacyDetect`).
+            const resolved = (Number(res.alreadyMarked) || 0) + (Number(res.superseded) || 0);
             const importedNothing = choice === "import"
-                && res && res.found > 0 && res.migrated === 0;
+                && res && res.found > 0 && res.migrated === 0 && resolved < res.found;
             if (choice !== "other" && !importedNothing) {
                 Zotero.Prefs.set("weavero.defaultChildMigrated", true);
             }
@@ -1462,6 +1869,9 @@ class _AttachmentsMixin {
         } catch (e) {
             Zotero.debug("[Weavero] _wvApplyLegacyChoice err: " + e);
         }
+        finally {
+            P._wvLegacyAnswering = Math.max(0, (Number(P._wvLegacyAnswering) || 0) - 1);
+        }
         return res;
     }
 
@@ -1470,6 +1880,19 @@ class _AttachmentsMixin {
      *
      *  Called from window load (and from startup for windows already open),
      *  because detection runs before any main window may exist.
+     *
+     *  Shows what THIS start's detection found: it waits for that run first
+     *  (`_wvLegacyDetection`). Detection is async (it waits for libraries to
+     *  load), and on Zotero 11 the boot window's onMainWindowLoad comes when
+     *  its first library view has loaded (libraryView.js ->
+     *  Plugins.notifyMainWindowLoad), which can be while detection still
+     *  runs: the window read the count an EARLIER start had queued and showed
+     *  a question with nothing left to do (review of defatt11.2, 2026-11-28).
+     *  A question already on screen is withdrawn by detection itself when it
+     *  finds nothing to ask (`wvDefattWithdrawQuestion`), from every main
+     *  window once answered (`_wvApplyLegacyChoice`), and when the feature is
+     *  switched off (`_wvWireDefaultChildPrefWatch`); nothing is asked while
+     *  it is off, nor while an answer runs (`_wvLegacyAnswering`).
      *
      *  A DECISION, not a notice, and deliberately so: importing writes tags
      *  to the user's library and queues those items for sync. Doing that
@@ -1484,11 +1907,30 @@ class _AttachmentsMixin {
      *  offering "keep using it" for a plugin that is gone would be nonsense,
      *  and the wording changes to match. */
     async _wvShowLegacyPrompt(win: any): Promise<void> {
+        const P: any = this;
         try {
+            // The latest run: a pref flip can start another while this waits.
+            let seen: any = null;
+            while (P._wvLegacyDetection && P._wvLegacyDetection !== seen) {
+                seen = P._wvLegacyDetection;
+                try { await seen; } catch (e) { /* detection logs its own */ }
+            }
+            if (wvLivePlugin() !== P) return;
+            // Not while the feature is off: detection does not run then, so
+            // the count is an EARLIER start's, and Import would write inert
+            // marks and spend the offer the README promises back when the
+            // feature returns (the pref watch asks then). Review of
+            // defatt11.3.
+            if (!this._wvDefaultChildEnabled()) return;
+            // Not while an answer runs (`_wvApplyLegacyChoice`): the pending
+            // count is still queued, and a second answer would act on it.
+            // Nothing below awaits, so no answer can start between here and
+            // the toast.
+            if (P._wvLegacyAnswering) return;
             const n = Number(Zotero.Prefs.get("weavero.defaultChildLegacyPending") || 0);
             if (!n) return;
-            const doc = win && win.document;
-            if (!doc || doc.getElementById("wv-defatt-notice")) return;
+            const doc = win && !win.closed && win.document;
+            if (!doc || doc.getElementById(DEFATT_NOTICE_ID)) return;
 
             const active = this._wvRivalDefaultPluginActive(win);
             const lines = active
@@ -1503,6 +1945,7 @@ class _AttachmentsMixin {
                 const lp: any = Zotero.Weavero && Zotero.Weavero.plugin;
                 if (!lp) return;
                 Promise.resolve(lp._wvApplyLegacyChoice(choice)).then((r: any) => {
+                    if (wvLivePlugin() !== lp) return;
                     const msg = choice === "import"
                         ? [wvStr("weavero-defatt-imported", { count: Number(r.migrated) || 0, tag: OPEN_BY_DEFAULT_TAG }),
                            wvStr("weavero-defatt-imported-note")]
@@ -1513,7 +1956,7 @@ class _AttachmentsMixin {
                             : [wvStr("weavero-defatt-skipped"),
                                wvStr("weavero-defatt-skipped-hint")];
                     lp._wvToast(wvStr("weavero-defatt-result-title"), msg,
-                        { id: "wv-defatt-notice", accent: "info", win, autoCloseMs: 15000 });
+                        { id: DEFATT_NOTICE_ID, accent: "info", win, autoCloseMs: 15000 });
                 }).catch(() => {});
             };
 
@@ -1528,80 +1971,74 @@ class _AttachmentsMixin {
                 });
             }
 
-            this._wvToast(wvStr("weavero-defatt-legacy-title"), lines, {
-                id: "wv-defatt-notice",
+            const box: any = this._wvToast(wvStr("weavero-defatt-legacy-title"), lines, {
+                id: DEFATT_NOTICE_ID,
                 accent: "info",
                 win,
                 actions,
             });
+            if (box) box.setAttribute(DEFATT_QUESTION_ATTR, "true");
         } catch (e) {
             Zotero.debug("[Weavero] _wvShowLegacyPrompt err: " + e);
         }
     }
 
-    /** Read the legacy pref and mark every entry it can, WITHOUT touching the
+    /** Read that plugin's picks (its pref AND, since its 1.1.0, its tag --
+     *  `_wvLegacyPicks`) and mark every one it can, WITHOUT touching the
      *  run-once guard. Kept separate from `_wvMigrateDefaultAttachmentPlugin`
      *  so the import itself stays callable and testable independently of the
      *  guard that decides *when* it runs.
      *
      *  Reports `unresolved` — entries that could NOT be turned into a Weavero
      *  mark, with the reason: their attachment is gone, trashed, or
-     *  re-parented. Weavero leaves the legacy pref alone in every case, so
-     *  those picks simply stay where they are; the README explains removing
-     *  that data by hand. `skipped` counts them plus entries that were already
-     *  marked or superseded (both harmless). */
+     *  re-parented, in a library the user cannot edit ("readOnly"), or its
+     *  write failed. Weavero leaves that plugin's pref and tags alone in every
+     *  case, so those picks simply stay where they are; the site page
+     *  features/default-attachment explains removing that data by hand.
+     *  `skipped` counts them plus entries that were already marked or
+     *  superseded (both harmless). */
     async _wvImportLegacyMappings(): Promise<any> {
         const out: any = {
             found: 0, migrated: 0, skipped: 0,
             alreadyMarked: 0, superseded: 0, unresolved: [],
         };
-        let raw: any = null;
-        try {
-            // `true` = global pref name, matching how that plugin writes it.
-            raw = Zotero.Prefs.get("extensions.zotero.defaultattachment.mappings", true);
-        } catch (e) { /* pref absent — nothing to migrate */ }
-        if (!raw) return out;
-
-        let mappings: any = null;
-        try { mappings = JSON.parse(String(raw)); } catch (e) {
-            Zotero.debug("[Weavero] default-attachment migration: unparsable pref");
-            // An unparsable pref is unresolved by definition: nothing in it
-            // can be trusted, so nothing is imported from it.
-            out.unresolved.push({ parentID: null, attID: null, reason: "unparsable" });
+        const { picks, unparsable, stopped } = await this._wvLegacyPicks();
+        if (stopped) {
+            // Weavero went away while the libraries loaded: write nothing.
+            out.stopped = true;
             return out;
         }
-        if (!mappings || typeof mappings !== "object" || Array.isArray(mappings)) return out;
+        if (unparsable) {
+            Zotero.debug("[Weavero] default-attachment migration: unparsable pref");
+            // An unparsable pref is unresolved by definition: nothing in it
+            // can be trusted, so nothing is imported from it (its tag picks
+            // still are).
+            out.unresolved.push({ parentID: null, attID: null, reason: "unparsable" });
+        }
 
-        for (const parentID of Object.keys(mappings)) {
+        for (const pick of picks) {
+            const { parentID, attID } = pick;
             out.found++;
-            const attID = mappings[parentID];
             try {
-                const att = Zotero.Items.get(attID);
-                // Validate before writing: the ids are LOCAL and may be stale
-                // (item deleted, merged, or re-parented).
-                let reason = "";
-                if (!att) reason = "missing";
-                else if (att.deleted) reason = "trashed";
-                else if (String(att.parentID) !== String(parentID)) reason = "reparented";
-                if (reason) {
-                    out.skipped++;
-                    out.unresolved.push({ parentID, attID, reason });
-                    continue;
-                }
-                if (this._wvIsDefaultChild(att)) {
+                // Validate before writing (`_wvLegacyPickState`): stale local
+                // ids, a child already marked, and a DIFFERENT Weavero choice
+                // for the item -- an explicit Weavero pick supersedes the
+                // legacy one; that is not lost information, it was overridden
+                // on purpose -- are never written.
+                const { state, att } = this._wvLegacyPickState(pick);
+                if (state === "alreadyMarked") {
                     out.skipped++;
                     out.alreadyMarked++;
                     continue;
                 }
-                // The user already has a DIFFERENT Weavero choice for this
-                // parent. Never overwrite it: the legacy value is older and
-                // unsynced, and _wvSetDefaultChild clears siblings, so
-                // importing would silently replace a deliberate choice. An
-                // explicit Weavero pick supersedes the legacy one; that is not
-                // lost information, it was overridden on purpose.
-                if (this._wvParentHasDefault(att)) {
+                if (state === "superseded") {
                     out.skipped++;
                     out.superseded++;
+                    continue;
+                }
+                if (state !== "todo") {
+                    out.skipped++;
+                    out.unresolved.push({ parentID, attID, reason: state });
                     continue;
                 }
                 // Honour the result: a failed write (read-only library, DB
@@ -1870,6 +2307,8 @@ class _AttachmentsMixin {
                     CE && CE.whenDefined("attachments-box").then(() => {
                         try {
                             const lp: any = wvLivePlugin();
+                            // Switched off meanwhile (DEC-42, the entry's gate): nothing to wire.
+                            if (lp && typeof lp._wvGateOpen === "function" && !lp._wvGateOpen("defpane")) return;
                             if (lp && !win.closed) lp._wvDefPaneWireOrder(win);
                         } catch (e) {}
                     });
@@ -2049,28 +2488,32 @@ class _AttachmentsMixin {
     /** Every main window's sections redrawn by Zotero (their order may
      *  change) and re-marked. */
     _wvDefPaneRefreshAll(): void {
-        for (const win of wvMainWins()) {
-            try {
-                const doc = win.document;
-                for (const box of doc.querySelectorAll(DEFPANE_ATT_SEL)) {
-                    try {
-                        // Only a section Zotero has drawn (asyncRender sets
-                        // the stage): a hidden one draws itself when shown.
-                        if (box._item && box._renderStage === "final" && typeof box.updateRows === "function") {
-                            Promise.resolve(box.updateRows()).catch(() => {});
-                        }
-                    } catch (e) {}
-                }
-                for (const box of doc.querySelectorAll(DEFPANE_NOTES_SEL)) {
-                    try {
-                        if (box._item && typeof box._forceRenderAll === "function") {
-                            Promise.resolve(box._forceRenderAll()).catch(() => {});
-                        }
-                    } catch (e) {}
-                }
-                this._wvDefPaneDecorate(doc);
-            } catch (e) {}
-        }
+        for (const win of wvMainWins()) this._wvDefPaneRefresh(win);
+    }
+
+    /** One main window's (also the wiring table's `gateRedraw` for "defpane",
+     *  DEC-42: switched on live, the order comes back at once). */
+    _wvDefPaneRefresh(win: Window): void {
+        try {
+            const doc = win.document;
+            for (const box of doc.querySelectorAll<WvDefPaneSection>(DEFPANE_ATT_SEL)) {
+                try {
+                    // Only a section Zotero has drawn (asyncRender sets
+                    // the stage): a hidden one draws itself when shown.
+                    if (box._item && box._renderStage === "final" && typeof box.updateRows === "function") {
+                        Promise.resolve(box.updateRows()).catch(() => {});
+                    }
+                } catch (e) {}
+            }
+            for (const box of doc.querySelectorAll<WvDefPaneSection>(DEFPANE_NOTES_SEL)) {
+                try {
+                    if (box._item && typeof box._forceRenderAll === "function") {
+                        Promise.resolve(box._forceRenderAll()).catch(() => {});
+                    }
+                } catch (e) {}
+            }
+            this._wvDefPaneDecorate(doc);
+        } catch (e) {}
     }
 
     /** One of the feature's options changed (prefs-observers.ts): the

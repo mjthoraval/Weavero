@@ -893,4 +893,28 @@ describe("Weavero — item-pane sections widen to the children and annotations",
         assert.isOk(await wvT.waitFor(() => block("tags-box") && sec("tags-box").querySelector(".head .wv-scope-counts"), 5000), "back after init");
         set("tags", false); set("related", false);
     });
+
+    // The G5 Settings (setg5k triage, 2026-12-09): Item Links' and Backlinks' defaults hung on
+    // "What a section lists" (Tags and Related's switch), so a user who turned that off got
+    // every Links / Backlinks default unticked in a new window. Each kind answers to its own
+    // section's switch, as under Relations in 1.3.x.
+    it("Item Links' and Backlinks' defaults do not follow the Tags and Related switch", async function () {
+        // Every level on reads as no restriction (inc []): one level off, so the defaults name a level and
+        // a switch that wrongly gates the cells (every cell false: inc [], loop / broken -1) shows.
+        // Backlinks' attachments and notes levels are OFF by default (since 1.0; kept by the G5 Settings,
+        // work/settings-redesign-2026-12-09.html): set them on, so annotations is the one level off.
+        await wvT.withPref("weavero.paneScope.backlinks.att", true, () => wvT.withPref("weavero.paneScope.backlinks.note", true, () =>
+        wvT.withPref("weavero.paneScope.links.ann", false, () => wvT.withPref("weavero.paneScope.backlinks.ann", false, async () => {
+            const on = { links: wv._wvScopeDefaults("links"), backlinks: wv._wvScopeDefaults("backlinks") };
+            assert.deepEqual(on.links.inc, ["note"], "fixture: Links' defaults list notes' links only");
+            assert.deepEqual(on.backlinks.inc, ["own", "att", "note"], "fixture: Backlinks' defaults without annotations");
+            await wvT.withPref("weavero.enableTagsRelatedScope", false, async () => {
+                assert.deepEqual(wv._wvScopeDefaults("links"), on.links, "Links' defaults unchanged");
+                assert.deepEqual(wv._wvScopeDefaults("backlinks"), on.backlinks, "Backlinks' defaults unchanged");
+            });
+        }))));
+        assert.include(wv._wvPrefGateKeys("paneScope.links.note"), "enableLinks", "Links' cells under Item Links' switch");
+        assert.include(wv._wvPrefGateKeys("paneScope.backlinks.own"), "enableBacklinks", "Backlinks' cells under Backlinks' switch");
+        assert.notInclude(wv._wvPrefGateKeys("paneScope.links.pin.note"), "enableTagsRelatedScope", "a Links pin too");
+    });
 });

@@ -2,10 +2,10 @@
 
 // One hover and click area per in-text citation in a PDF (WV-TEMP-CITEZONES;
 // MJT 2026-11-25; upstream register #76). Zotero 11 makes a citation's areas
-// from the structure data, one per text node: a font change split "Thoraval
+// from the structure data, one per text node: a font change split "Thoranel
 // et al. 2012" into three areas to the same reference, and a node that stops
 // short left "Clerc (2004" without its ")" and "Van Dam & Le" outside. The
-// geometry below is the one measured in MJT's two papers (x 241-278 "Thoraval",
+// geometry below is the one measured in MJT's two papers (x 241-278 "Thoranel",
 // 283-306 italic "et al.", 311-331 "2012"). Contracts (lib/cite-zones.ts):
 //  - merge: same references, same line, only a space between;
 //  - right: the rest of a word the area stops inside, then a ")" it opened;
@@ -52,20 +52,20 @@ describe("Weavero — one area per in-text citation (WV-TEMP-CITEZONES)", functi
     });
 
     it("three areas of one citation, split at the italic \"et al.\", become one; the PDF link on the year goes", function () {
-        const L = line([["(Thoroddsen 2002; ", ""], ["Thoraval", "a"], [" ", ""], ["et al.", "b"], [" ", ""], ["2012", "c"], ["; Thoroddsen et al. 2012)", ""]]);
-        const ref = "THORAVAL, M.-J. et al. 2012 Microbubble formation. Phys. Rev. Lett. 108, 264506.";
+        const L = line([["(Thoroddsen 2002; ", ""], ["Thoranel", "a"], [" ", ""], ["et al.", "b"], [" ", ""], ["2012", "c"], ["; Thoroddsen et al. 2012)", ""]]);
+        const ref = "THORANEL, M.-J. et al. 2012 Microbubble formation. Phys. Rev. Lett. 108, 264506.";
         const ovs = [cit(L.marks.a, "R44", ref), cit(L.marks.b, "R44", ref), cit(L.marks.c, "R44", ref),
             { type: "internal-link", source: "annotation", sig: "", rects: [[L.marks.c[0] - 1, Y1 - 1, L.marks.c[2] + 1, Y2 + 1]], refText: "" }];
         const p = plan(ovs, L.chars);
-        assert.deepEqual(p[0], [[L.marks.a[0], Y1, L.marks.c[2], Y2]], "one area from \"Thoraval\" to \"2012\"");
+        assert.deepEqual(p[0], [[L.marks.a[0], Y1, L.marks.c[2], Y2]], "one area from \"Thoranel\" to \"2012\"");
         assert.isNull(p[1]);
         assert.isNull(p[2]);
         assert.isNull(p[3], "the PDF link inside it is dropped");
     });
 
     it("two citations next to each other stay two: other references, or text between", function () {
-        const L = line([["(", ""], ["Thoroddsen 2002", "a"], ["; ", ""], ["Thoraval et al. 2012", "b"], [")", ""]]);
-        const p = plan([cit(L.marks.a, "R1", "THORODDSEN, S. T. 2002 ..."), cit(L.marks.b, "R2", "THORAVAL, M.-J. et al. 2012 ...")], L.chars);
+        const L = line([["(", ""], ["Thoroddsen 2002", "a"], ["; ", ""], ["Thoranel et al. 2012", "b"], [")", ""]]);
+        const p = plan([cit(L.marks.a, "R1", "THORODDSEN, S. T. 2002 ..."), cit(L.marks.b, "R2", "THORANEL, M.-J. et al. 2012 ...")], L.chars);
         assert.isUndefined(p[0]);
         assert.isUndefined(p[1]);
         const M = line([["Smith 2004", "a"], [", ", ""], ["see", ""], [" ", ""], ["Smith 2004", "b"]]);
@@ -155,8 +155,8 @@ describe("Weavero — one area per in-text citation (WV-TEMP-CITEZONES)", functi
 
         /** A page as the reader holds it: in its compartment. */
         function page() {
-            const L = line([["Thoraval", "a"], [" ", ""], ["et al.", "b"], [" ", ""], ["2012", "c"]]);
-            const ref = { text: "THORAVAL, M.-J. et al. 2012 ...", position: { pageIndex: 5, rects: [[50, 700, 300, 710]] } };
+            const L = line([["Thoranel", "a"], [" ", ""], ["et al.", "b"], [" ", ""], ["2012", "c"]]);
+            const ref = { text: "THORANEL, M.-J. et al. 2012 ...", position: { pageIndex: 5, rects: [[50, 700, 300, 710]] } };
             const ov = (r) => ({ type: "citation", source: "sdt", references: [ref], position: { pageIndex: 0, rects: [r] } });
             return Cu.cloneInto({
                 viewBox: [0, 0, 612, 792],
@@ -172,7 +172,7 @@ describe("Weavero — one area per in-text citation (WV-TEMP-CITEZONES)", functi
             assert.notStrictEqual(out, Cu.waiveXrays(pd), "a new page object");
             assert.strictEqual(out.overlays.length, 1, "one citation area");
             assert.strictEqual(Cu.getGlobalForObject(out.overlays), g, "built in the reader's compartment");
-            assert.strictEqual(out.overlays[0].references[0].text.slice(0, 8), "THORAVAL", "its references kept");
+            assert.strictEqual(out.overlays[0].references[0].text.slice(0, 8), "THORANEL", "its references kept");
             assert.strictEqual(Cu.waiveXrays(pd).overlays.length, 3, "the page's own overlays untouched");
             assert.strictEqual(Cu.unwaiveXrays(out.chars), Cu.unwaiveXrays(Cu.waiveXrays(pd).chars), "the characters shared, not copied");
         });

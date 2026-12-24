@@ -14,6 +14,8 @@ Link a note or an annotation to any item, page or passage, and follow the link b
 
 Links become clickable in annotation comments across the items tree, the right item pane, the reader sidebar, the in-PDF popup, the link badges over annotation icons, and in notes. Each surface has its own switch. Out of the box `https://`, `http://` and `zotero://` are recognized; seventeen more schemes (`mailto:`, `obsidian://`, `vscode://`, `slack://`, `notion://`, …) can be turned on one by one.
 
+A web address in a note can stay ordinary text: right-click it, *Keep as Plain Text* ([Notes](notes.md#web-addresses-you-do-not-want-as-links)).
+
 ### Two display modes
 
 - **Inline**: URLs, markdown and app links render directly in the comment; an icon opens a popup with the full formatted view when the row is clipped.
@@ -32,9 +34,9 @@ Links become clickable in annotation comments across the items tree, the right i
 
 The right-click menus copy standard `zotero://open` / `zotero://select` links: they work without Weavero and from other apps.
 
-- *Items list*: **Copy Item Link** (`zotero://select/.../items/<key>`; with several items selected, one per line).
+- *Items list*: **Copy As → zotero://select Link** (`zotero://select/.../items/<key>`; with several items selected, one link that selects them all). **zotero://select Links (Separate Links per Item)** copies one link per line instead.
 - *Collections tree*: **Copy Collection Link** / **Copy Saved Search Link**.
-- *Reader (right-click on the page)*: **Copy Link to This Page** in a PDF (`zotero://open/.../items/<key>?page=N`, N being the page you clicked, even in spread or continuous-scroll layouts), or **Copy Link to This Location** in an EPUB or web snapshot (`?cfi=…` / `?sel=…` for the element under the pointer). With text selected it becomes **Copy Link to Selected Text**: in an EPUB or a snapshot, a `?cfi=` / `?sel=` link to the exact passage; in a PDF it stays at the page (no `?rects=` link form exists yet: [zotero/zotero#4508](https://github.com/zotero/zotero/issues/4508)).
+- *Reader (right-click on the page)*: **Copy Link to This Page** in a PDF (`zotero://open/.../items/<key>?page=N`, N being the page you clicked, even in spread or continuous-scroll layouts), or **Copy Link to This Location** in an EPUB or web snapshot (`?cfi=…` / `?sel=…` for the element under the pointer). With text selected it becomes **Copy Link to Selected Text**: in an EPUB or a snapshot, a `?cfi=` / `?sel=` link to the exact passage; in a PDF, a link that opens the page and, with Weavero, goes to the words and highlights them. In a PDF, with no text selected, **Copy Link to This Position** also keeps the exact point you clicked; without Weavero, that link opens the page.
 
 ### The links Weavero opens
 
@@ -50,7 +52,7 @@ Weavero's `zotero://` handler also opens `…/collections/<key>` and `…/search
 
 ### Link previews
 
-Rest the pointer on a citation and Zotero shows a picture of the reference page. Weavero marks every line of the cited entry there with a light red tint, where Zotero boxes only its first line in dark red, and the DOIs and web links in the picture are clickable. A link to a bare point on the page keeps Zotero's dot. *Settings → Weavero → Extras → Link Previews*.
+Rest the pointer on a citation and Zotero shows a picture of the reference page. Weavero marks every line of the cited entry there with a light red tint, where Zotero boxes only its first line in dark red, and the DOIs and web links in the picture are clickable. A link to a bare point on the page keeps Zotero's dot. *Settings → Weavero → Links and Files → Link Navigation and Previews*.
 
 Built on Zotero's own reader ([`zotero/reader`](https://github.com/zotero/reader), AGPL-3.0); it implements an idea first raised in [this 2022 forum request](https://forums.zotero.org/discussion/100095) for interconnected split views and reader windows.
 
@@ -79,6 +81,10 @@ Features built around Zotero's related-items relations (`dc:relation`) and its l
 - **Open Related Item** in the reader's annotation right-click menu (Open in Reader / In New Window, for each related item).
 - **A Related column** in the items list (an icon column): the number of related items of each row.
 - **The Related hover card**: rest on (or Tab to) a Related row (Zotero's own, a widened part's, a count popup's) for a card showing both ends of the relation, each with its lineage (paper › file › annotation, with the annotation's text and comment), so you can tell which paper an annotation, a file or a note belongs to. A paper (or file) both ends share is drawn once, at the card's top; the same in the Item Links and Backlinks cards.
+
+### A book and its chapters
+
+The *Related* section can say how two items are related: **Part of** (the book a chapter belongs to), **Contains** (a book's chapters, in reading order) and **Related** (everything else). Weavero recognizes a chapter and its book by itself once they are related; right-click a row for *Set Type*, or an item for *Add Relation*. Details: [Typed relations](../relations.md).
 
 ### Linked-libraries highlight
 
@@ -136,7 +142,7 @@ Click a row (or press Enter) to follow it (a note opens in a tab); Ctrl/Cmd+clic
 
 ### Broken links
 
-A link whose item is gone, or whose group library is not in this profile, is not counted. The header counts them apart, at the end of its line, by the links icon with an × in red, and each is listed grayed in its place, with the reason; click that count to see only them, Alt+click to hide them (whether they show in a new window is set in Settings). A broken link comes back on its own when such an item lands.
+A link whose item is gone, or whose group library is not in this profile, is not counted. The header counts them apart, at the end of its line, by the links icon with an × in red, and each is listed grayed in its place, with the reason; click that count to see only them, Alt+click to hide them (they show in a new window). A broken link comes back on its own when such an item lands.
 
 Only references to Zotero items count: a web URL is the *Has External Link* filter's business; the *Has Item Links* filter finds the items whose Item Links column would show a number. Every Item Link is the same entry its target's Backlinks section lists.
 
@@ -146,8 +152,40 @@ The item pane's *Tags*, *Related*, *Item Links* and *Backlinks* sections count, 
 
 At the other end of the title's line, *Item Links* and *Backlinks* count what does not add up to it: the Zotero links (the links icon with a Z) and the note citations (the links icon with a closing quote mark) when both are there, the internal links (the links icon with a U-turn), and in *Item Links* the broken links (the links icon with an ×).
 
-These counts filter the section as the items list's filter does: click one to show only those (two clicked: either), Alt+click to hide them, the same gesture again to clear. A filter stays while you move between items, in each main window; a new window, and every window after a restart, starts from the defaults set in Settings (*Links and Relations*, *Relations*: by default *Tags*, *Related* and *Backlinks* show the item's own only, *Item Links* everything).
+These counts filter the section as the items list's filter does: click one to show only those (two clicked: either), Alt+click to hide them, the same gesture again to clear. A filter stays while you move between items, in each main window; a new window, and every window after a restart, starts from the defaults: *Tags*, *Related* and *Backlinks* show the item's own only, *Item Links* everything. *Reset Filters to Default*, in the section's right-click menu, goes back to them.
 
 *Tags* and *Related* keep Zotero's own list at the top, editable as ever, under a "This item" heading while parts are listed, and add under it one heading per attachment, annotation and note that has any, with its tags or related items hung under it on a guide line (as in the count popups); filtered out, Zotero's own list is set aside. Click a heading, or one of its tags, to go to that attachment, note or annotation (an annotation opens in the reader); click a related item to open it, as in the Related section.
 
-*Settings → Weavero → Links and Relations → Relations and Linked Items* turns these counts and lists off in *Tags* and *Related*, which are then as Zotero draws them; *Item Links* and *Backlinks* each have their own switch, which also covers their hover cards.
+*Settings → Weavero → Literature → References → Count and list the children's tags and related items in the Tags and Related sections* turns these counts and lists off, and the two sections are then as Zotero draws them; *Item Links* and *Backlinks* each have their own switch (*Links and Files → Related Items and Item Links*), which also covers their hover cards.
+
+## In Settings {#settings}
+
+In Weavero's Settings each option has one line; this section holds the rest, band by band. The **Learn more** link beside a band opens it here.
+
+### Clickable Links {#settings-links}
+
+- **Display Mode**: How links and markdown appear in comments and notes — **Inline** renders fully; **Icon & popup** keeps text plain and opens a popup (lighter).
+- **Markdown in comments**: Markdown: ****bold****, **italic**, ~~strike~~, ``code``, `[label](url)`. App-link schemes are picked just below.
+- **App Link Schemes**: Which schemes Weavero recognizes as app links in comments and notes. Active only when **App links** is on above.
+- **Open without confirmation dialog**: Skip Firefox’s “Allow this site to open the … link?” prompt for the enabled schemes.
+- **Allow links to files on other computers (network shares)**: Each link asks once before it opens; Weavero remembers the links you open. Turning this off forgets them.
+
+### Link Navigation and Previews {#settings-linknav}
+
+- **Icons over annotations in the Document view**: Link / related-item badges drawn on the page over annotations that have a link or related items. Uncheck to keep the document free of overlays.
+- **Internal-Link Navigation**: **Ctrl/Cmd+click** an internal link (figure, equation, citation) to send its target to a split pane; **Shift+click** sends it to a separate window. When no split is open yet, create a:
+- **Mark the whole reference in link previews**: When the pointer rests on a citation, the preview of the reference list marks every line of the cited entry with a light red tint, in place of Zotero’s dark box on its first line. Off: Zotero’s preview as it is. Default on.
+
+### Copy Links {#settings-copylinks}
+
+- **Copy Links**: Right-click items that copy `zotero://` deep links to the clipboard.
+- **“Copy zotero://select Link” / “Copy zotero://open Link” in the item menus**: Copies a `zotero://select/…` link that navigates to the item.
+
+### Related Items and Item Links {#settings-related}
+
+- **“Add Related…” in the items-list menu**: Opens the select-items dialog and links the chosen items as related peers (multi-annotation aware).
+- **Chain badge on annotation rows with related items**: A chain icon next to annotations that have related items; click it for the list.
+- **“Backlinks” section in the item pane**: What links here: the annotation comments and notes that carry a Zotero link (zotero://) or a note citation of the selected item, grouped by their item, with the text around the link. Also in the reader’s and note tabs’ context pane, and the “Has Backlinks” filter.
+- **“Item Links” section in the item pane**: Where the selected item links out: the Zotero links (zotero://) and note citations (the citations and annotations Zotero’s note editor adds to a note) written in its notes and annotation comments, grouped by the note or annotation that carries them, with the text around each. A link whose item is gone, or whose group library is not in this profile, is listed grayed and not counted. Also in the reader’s and note tabs’ context pane, and the card shown when the pointer rests on a Zotero link or a note citation in a note, an annotation comment or the items list.
+- **“Open Related Item” submenu in the reader**: Open in Reader / In New Window entries for each related item, in the annotation context menu.
+- **Tint linked-libraries rows in the item pane**: Highlights the displayed item’s library row in the Libraries and Collections section.

@@ -64,7 +64,7 @@ describe("Weavero — the outline's cursor shows one ring", () => {
     });
 
     it("a focused row that is not the cursor keeps its focus ring", () => {
-        withRows((iw, cur, other) => {
+        withRows((iw, _cur, other) => {
             lock(other, () => {
                 assert.equal(iw.getComputedStyle(other).outlineStyle, "solid", "the focus ring");
                 assert.equal(iw.getComputedStyle(other.firstChild).outlineStyle, "none", "no cursor ring on its words");

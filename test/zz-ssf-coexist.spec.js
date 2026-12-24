@@ -19,8 +19,8 @@
 //       plugin alone; Weavero enabled again over it.
 // Each step records what it sees -- who owns each member (by the global its function lives in),
 // the rows, the folder rows' twisties, Weavero's features -- in WV_SSF_OUT (default
-// D:\tmp\ssf\findings-<Zotero major>.json) and a picture of the collections pane in
-// D:\tmp\ssf\png, then asserts what must hold for the two to coexist (one assertion per scenario
+// <WV_TEST_OUT, else the system temp folder>/ssf/findings-<Zotero major>.json) and a picture of
+// the collections pane in WV_SSF_PNG (default <same folder>/ssf/png), then asserts what must hold for the two to coexist (one assertion per scenario
 // listing every broken invariant). Runs only with WV_SSF_XPI set (the reviewed XPI), in the
 // runner's temp profile; the plugin is uninstalled and every fixture erased at the end.
 
@@ -352,8 +352,11 @@ describe("Weavero — plugin compat: Saved Search Folders coexistence (real XPI)
         win = Zotero.getMainWindow();
         major = parseInt(String(Zotero.version), 10) || 0;
         // "{major}" in WV_SSF_OUT / WV_SSF_PNG: one run on both Zotero versions keeps both records.
-        outPath = winPath((env("WV_SSF_OUT") || "D:/tmp/ssf/findings-{major}.json").replace("{major}", String(major)));
-        pngDir = winPath((env("WV_SSF_PNG") || "D:/tmp/ssf/png").replace("{major}", String(major)));
+        // WV_TEST_OUT: the folder for the specs' extra records (.claude/rules/tests.md); else the system temp folder.
+        const outBase = env("WV_TEST_OUT") || PathUtils.tempDir;
+        const asPath = (p) => Zotero.isWin ? winPath(p) : p;
+        outPath = asPath((env("WV_SSF_OUT") || PathUtils.join(outBase, "ssf", "findings-{major}.json")).replace("{major}", String(major)));
+        pngDir = asPath((env("WV_SSF_PNG") || PathUtils.join(outBase, "ssf", "png")).replace("{major}", String(major)));
         try { await IOUtils.makeDirectory(pngDir, { createAncestors: true, ignoreExisting: true }); } catch (e) {}
         AM = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs").AddonManager;
         wvAddon = await AM.getAddonByID(WV_ID);
@@ -775,7 +778,6 @@ describe("Weavero — plugin compat: Saved Search Folders coexistence (real XPI)
         /** @type {any} */ const BC = F.BC = {};
         const broken = [];
         await ssfDisable();
-        const cv = cvOf();
         await step(BC, "state", async () => ({ members: members(), summary: summary(), shot: await shot("BC1-plugin-off-after-reload") }));
         const mem = (BC.state && BC.state.members) || members();
         const stale = heldBy(mem, /^(weavero-old|dead|ssf)/);

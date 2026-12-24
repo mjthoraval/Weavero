@@ -11,6 +11,9 @@ export interface WvBmNode {
     children?: WvBmNode[];
     srcLibraryID?: number;
     srcItemKey?: string;
+    /** The library's group, and what bm-groupkey.ts keeps beside it. */
+    srcGroupID?: number;
+    wvSrcLibHint?: unknown;
     _section?: string;
 }
 
@@ -24,6 +27,14 @@ function isPlace(n: WvBmNode): boolean {
     return n.type === "position" || n.type === "page" || n.type === "text";
 }
 
+/** The source goes whole: a group's ID left behind brings its library back at the next start (lib/bm-groupkey.ts). */
+function dropSource(n: WvBmNode): void {
+    delete n.srcLibraryID;
+    delete n.srcItemKey;
+    delete n.srcGroupID;
+    delete n.wvSrcLibHint;
+}
+
 /** Make `node` (changed in place) stand on its own in the library: each place
  *  names its document, unless it already names one; any other record needs no
  *  source; a folder loses its section mark, which only a document's list has. */
@@ -33,9 +44,9 @@ export function wvBmForLibrary(node: WvBmNode, doc: WvBmDocRef): void {
         for (const c of node.children || []) if (c) wvBmForLibrary(c, doc);
     }
     if (!isPlace(node)) {
-        delete node.srcLibraryID;
-        delete node.srcItemKey;
+        dropSource(node);
     } else if (!node.srcItemKey) {
+        dropSource(node);
         node.srcLibraryID = doc.libraryID;
         node.srcItemKey = doc.itemKey;
     }
@@ -46,8 +57,7 @@ export function wvBmForLibrary(node: WvBmNode, doc: WvBmDocRef): void {
 export function wvBmForDocument(node: WvBmNode, doc: WvBmDocRef): void {
     for (const c of node.children || []) if (c) wvBmForDocument(c, doc);
     if (isPlace(node) && node.srcItemKey === doc.itemKey && node.srcLibraryID === doc.libraryID) {
-        delete node.srcLibraryID;
-        delete node.srcItemKey;
+        dropSource(node);
     }
 }
 

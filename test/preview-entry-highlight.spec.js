@@ -818,7 +818,7 @@ describe("Weavero — the reference entry around a preview's target", () => {
         // No PDF link on the spot: the page is drawn with no mark (the build is asked for none).
         pv._pdfPages[2].overlays = [];
         const asked = [];
-        wv._wvPrevHlBuild = function (reader, view, popup, noMark) { asked.push(!!noMark); return Promise.resolve(null); };
+        wv._wvPrevHlBuild = function (_reader, _view, _popup, noMark) { asked.push(!!noMark); return Promise.resolve(null); };
         try {
             pv._wvPrevHlSeq = 2;
             // fixed-wait: as above.

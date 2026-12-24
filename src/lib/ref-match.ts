@@ -53,6 +53,12 @@ export interface WvRefItem {
     itemType?: string;
     /** The Archive ID field (Zotero's `archiveID`, a preprint's: "arXiv:2101.12345"). */
     archiveID?: string;
+    /** The Publication field and its base-mapped kin (`publicationTitle`: a journal, a
+     *  proceedings' or a book's title), and the Journal Abbr field (1.4.0-tworefs). */
+    publicationTitle?: string;
+    journalAbbreviation?: string;
+    /** The Issue field (1.4.0-tworefs). */
+    issue?: string;
 }
 
 interface WvRefRec {
@@ -98,6 +104,54 @@ interface WvRefRec {
     pre: number;
     /** Zotero's item type name, "" when not known. */
     type: string;
+    /** The volume and the first page, compact ("" when the item has none), the issue as
+     *  the numbers it spans (issueSpan; null when it has none or not a number), and the
+     *  journal's names, compact, of JOURNAL_MIN characters or more (its Publication and its
+     *  Journal Abbr): what tells apart two works a step found with the same evidence
+     *  (tieBreak, 1.4.0-tworefs). */
+    vol: string;
+    page: string;
+    iss: [number, number] | null;
+    jns: string[];
+}
+
+/** A journal name shorter than this (compact) is never looked for in an entry: "Small",
+ *  "Cell" and "Nature" are words a title holds. */
+const JOURNAL_MIN = 7;
+
+/** The numbers an issue field spans: "14-17" [14, 17], "5/6" [5, 6], "05" [5, 5]; null for
+ *  none or a name ("Suppl.", "S1"): no evidence. An entry prints the first number of a range
+ *  (tieBreak), so a range compared whole ("1417") counted against the right item (review of
+ *  tworefs, 2026-12-17, finding 2b). */
+function issueSpan(v: unknown): [number, number] | null {
+    const m = (typeof v === "string" || typeof v === "number" ? String(v) : "").trim().match(/^(?:no\.?\s*)?(\d{1,4})(?:\s*[-–/]\s*(\d{1,4}))?$/i);
+    if (!m) return null;
+    const a = Number(m[1]), b = m[2] ? Number(m[2]) : a;
+    return b >= a ? [a, b] : [a, a];
+}
+
+/** Are two DOIs the same one cut short? An entry's DOI broken at a line end ("10.1017/jfm.2016."
+ *  then "123" on the next line) is cleaned to a prefix of the item's: no evidence either way
+ *  (review of tworefs, 2026-12-17, finding 2c). */
+function doiCut(a: string, b: string): boolean {
+    return a !== b && (a.startsWith(b) || b.startsWith(a));
+}
+
+/** Does `j` (a journal name, compact) stand in the entry's words `ws` as whole words, outside
+ *  the words `skip` marks (the title the step found)? A name of ONE word ("Science", "Polymer")
+ *  only where a journal stands, followed by a number (its volume): alone it is a word of a
+ *  title or a publisher's name ("Elsevier Science"). Never inside a link or a DOI: the caller
+ *  hands the words without them (review of tworefs, 2026-12-17, finding 2a: "science" in a
+ *  sciencedirect.com link gave a point to the item in Science). */
+function journalIn(ws: ReadonlyArray<string>, skip: ReadonlyArray<boolean>, j: string): boolean {
+    for (let i = 0; i < ws.length; i++) {
+        if (skip[i] || !j.startsWith(ws[i])) continue;
+        let s = "", k = i;
+        while (k < ws.length && !skip[k] && s.length < j.length) s += ws[k++];
+        if (s !== j) continue;
+        if (k - i > 1 || /^\d/.test(ws[k] || "")) return true;
+    }
+    return false;
 }
 
 /** A character of a script written without spaces between words, or by syllable
@@ -156,6 +210,8 @@ export interface WvRefSelf {
     cts?: string[];
     /** Its arXiv identifiers (1.3.0-refkeys.1). */
     axs?: string[];
+    /** Its year, when known (1.4.0-xloop, R39: wvRefMatch's future-year guard). */
+    year?: number;
 }
 
 export type WvRefHow = "doi" | "arxiv" | "title" | "volpage" | "approx";
@@ -214,6 +270,10 @@ const DOI_ONE_RX = new RegExp(DOI_BODY, "i");
 const DOI_GOES_ON = /^(?:[\p{L}\p{N}]|[-._/:;(<+][\p{L}\p{N}])/u;
 /** A publisher link's page after the DOI ("doi/10.1002/x.1/full"): the DOI ends there. */
 const DOI_LINK_PAGE = /^\/(?:full|abs|abstract|pdf|epdf|pdfdirect|fulltext|meta|summary|html|epub)(?![\p{L}\p{N}])/iu;
+/** A volume (or issue) and a page glued after the DOI ("...AtomizSpr.2015013352(26):983-1007",
+ *  refs1 P3, 2026-12-19): the DOI ends there. Not a SICI's "(199601)39:7<...>" or
+ *  "(1999)127<1374...": those hold more digits, or no ":" right after the ")". */
+const DOI_THEN_VOL_PAGE = /^\(\d{1,4}\)\s*:\s*\d/;
 
 /** Letters and digits only, lower case, accents dropped, ligatures split
  *  (Reference Checker's `compact`); since 1.2.1-refs.8 the dotless ı as i:
@@ -274,6 +334,16 @@ const SERIES_AFTER = /^\s*[-–—,.:]?\s*(?:[Pp]art\s*(?:\d+|[IVXivx]+)\b|[IVXl
  *  and their mark ("(eds.)", "editors", "(Hrsg.)", "(dir.)", "(Org.)", "a cura di"), or the
  *  title right away; a quote before the title allowed. */
 const CONTAINER_BEFORE = /(?:^|[.,;:)\]»”"]\s*)(?:In|in|IN|Dans|dans|En|en|Im|im|В|в)\s*:?\s+(?:.{0,140}?(?:\((?:[Ee]ds?|[Ee]ditors?|[Hh]rsg|[Dd]ir|[Cc]oord|[Oo]rgs?|[Rr]ed|ред)\.?\)|\b[Ee]ds?\.|\b[Ee]ditors?\b|\b[Ee]dited by\b|\ba cura di\b|\b[Hh]rsg\.\s*v\.)[^\p{L}\d]{0,4})?[«"“„‘']?\s*$/u;
+
+/** A colon after a title that leads into the series or office that issued it, not into a
+ *  subtitle (1.4.0-xloop, R37): "The motions of underground waters: U. S. Geol. Survey
+ *  Water-Supply Paper 67, 1902" (the r4 old papers), "...: U.S. Geol. Survey Bull. 936-1"
+ *  (the r5 set's USGS list) -- the abbreviations before it as old scans' OCR spells them
+ *  ("TT. S.", "U. 8."), then a survey, a department, a bulletin, a report, a memoir, a
+ *  circular, a professional or water-supply paper, a technical note. Asked only for an item
+ *  with no creator (wvRefMatch judge): such records are what a library holds of these
+ *  series, and nothing else tells the title found inside the entry from a longer one. */
+const VENUE_AFTER_COLON = /^[”"’'»]?\s*:\s*(?:[\p{Lu}\d][\p{L}\d]{0,3}[.,;]?\s*){0,4}(?:Geol(?:ogical)?\b|Surv(?:ey)?\b|Dep(?:artmen)?t\b|Bull(?:etin)?\b|Rep(?:or)?t\b|Rep\.|Mem(?:oir)?\b|Circ(?:ular)?\b|Prof(?:essional|\.)\s+Paper\b|Water-?\s?[Ss]upply\b|Tech(?:nical|\.)\s*(?:Note|Rep|Memo))/u;
 
 /** The pages of the citing work an entry ends with (back-references: biblatex's "(p. 115,
  *  184)", "(cit. on pp. 3, 5)", amsalpha's "↑249, 255"). */
@@ -395,13 +465,18 @@ function arxivIdsOf(it: WvRefItem, dois: string[]): string[] {
 }
 
 /** The years written in `s` (1600-2099), a letter after one allowed ("2018a");
- *  since 1.2.1-citd.1 also a year as an old scan's OCR spells it (ocrYearsRead). */
+ *  since 1.2.1-citd.1 also a year as an old scan's OCR spells it (ocrYearsRead).
+ *  Since 1.4.0-xloop (R37) never the digits of an arXiv identifier, as the DOI step
+ *  already reads none (wvRefMatch plainOf): "1811" of "arxiv.org/abs/1811.02692" or
+ *  "arXiv:1811.02692" is its month, not a year -- the r5 set's Buneci entry read
+ *  ["1811"] against the item's 2018 and the title step refused it. */
 export function wvRefYears(s: any): string[] {
     const t = String(s || "");
     // The matcher asks it several times per entry: the last answers kept.
     if (t === yearsMemo[0]) return yearsMemo[1].slice();
     const out: string[] = [];
-    const u = ACCESS_WORD.test(t) ? t.replace(ACCESSED_RX, " ") : t;
+    let u = ACCESS_WORD.test(t) ? t.replace(ACCESSED_RX, " ") : t;
+    if (AX_HINT.test(u)) u = u.replace(AX_RX, " ");
     for (const m of ocrYearsRead(u).matchAll(/(?<!\d)(1[6-9]\d\d|20\d\d)(?!\d)/g)) if (out.indexOf(m[1]) < 0) out.push(m[1]);
     yearsMemo[0] = t; yearsMemo[1] = out;
     return out.slice();
@@ -446,15 +521,27 @@ export function wvRefVolPages(s: any): string[] {
         const k = wvRefCompact(v) + "|" + wvRefCompact(p);
         if (out.indexOf(k) < 0) out.push(k);
     };
-    // Up to ten digits: PNAS's article numbers, "118, e2103215118" (1.2.1-refs.8).
-    const rx = /(?<![\d.])(\d{1,4})\s*(?:\([^()]{1,12}\))?\s*[,:]\s*(?:pp?\.\s*)?([A-Za-z]?\d{1,10})(?![\d])/g;
+    // Up to ten digits: PNAS's article numbers, "118, e2103215118" (1.2.1-refs.8). A volume may
+    // carry its section's capital ("Phys. Lett. 92A, 271", "Phys. Lett. 64A, 1"), read without it:
+    // the record's volume is "92" (xloop 2026-12-13).
+    // The volume may follow the journal's abbreviation with no space ("Rep. Prog. Phys.63, 727",
+    // "Phys. Rev. Lett.127, 115703": a period after a letter); a period after a digit is a
+    // decimal ("8.0, 104") and starts no volume (xloop round 18).
+    // A page may be PTEP's article number, a capital inside it ("2019 (8), 083A04"; the Review of
+    // Particle Physics, "2022 (2022) 083C01"; xloop round 21).
+    // AIP's PDFs of 1995-2005 set the brackets in a font whose text reads "(" as "„" and ")" as
+    // "...", so "69(3), 865 (1997)" comes out "69„3..., 865 ~1997!" (refs1 P1, 2026-12-19: Eggers,
+    // Rev. Mod. Phys., lost its title match to the refyear rule for want of this pair).
+    const rx = /(?<!\d)(?<!(?<!\p{L})\.)(\d{1,4})(?:[A-E](?![\p{L}\d]))?\s*(?:\([^()]{1,12}\)|„[^()„,]{1,8}?(?:\.\.\.|…))?\s*[,:]\s*(?:pp?\.\s*)?(\d{3}[A-Z]\d{2}(?![\d\p{L}])|[A-Za-z]?\d{1,10})(?![\d])/gu;
     let m: RegExpExecArray | null;
     while ((m = rx.exec(t))) {
         put(m[1], m[2]);
         // The next pair may start at this one's page ("1966, 9, 1153").
         rx.lastIndex = m.index + m[0].length - m[2].length;
     }
-    for (const y of t.matchAll(/(?<![\d.])(\d{1,4})\s*\(\s*(?:1[6-9]\d\d|20\d\d)\s*\)\s*(?:pp?\.\s*)?([A-Za-z]?\d{1,7})(?![\d])/g)) put(y[1], y[2]);
+    for (const y of t.matchAll(/(?<![\d.])(\d{1,4})\s*\(\s*(?:1[6-9]\d\d|20\d\d)\s*\)\s*(?:pp?\.\s*)?(\d{3}[A-Z]\d{2}(?![\d\p{L}])|[A-Za-z]?\d{1,7})(?![\d])/gu)) put(y[1], y[2]);
+    // The issue named between them (xloop round 15): "Rev. Math. Phys. 2 no. 3, 251-353", "12, No. 4: 77".
+    for (const y of t.matchAll(/(?<![\d.])(\d{1,4})\s*,?\s*(?:no|No|NO|n|N|nr|Nr)\.?\s*\d{1,4}\s*[,:]\s*(?:pp?\.\s*)?([A-Za-z]?\d{1,7})(?![\d])/g)) put(y[1], y[2]);
     // A law report or law review between the volume and the page (1.2.1-citd.1, the r5 set's
     // law papers): "403 U.S. 388", "5 U.S. (1 Cranch) 137", "78 N.Y.U. L. REV. 1309", "28 Yale
     // L.J. 1", "[1911] 1 KB 410", "2018 SCC 30", "102 DLR (4th) 456" -- abbreviations (a capital
@@ -608,7 +695,22 @@ function firstAuthorNear(raw: string, first: string, more?: string[]): boolean {
     if (!first || first.length < 4) return false;
     const max = first.length >= 8 ? 2 : 1;
     for (const c of leadAuthor(raw).cands) if (c.length >= 3 && editDistance(c, first, max) <= max) return true;
-    return false;
+    return lostLetters(raw, first);
+}
+
+/** Is the entry's lead surname `first` with one or two letters lost at each space? A font whose
+ *  "c" and "ff" map to no text cuts a name into pieces ("Gi ord, S. A." for Gifford, "Iu i, A." for
+ *  Iucci, "S hre k, F." for Schreck, "San hez-Palen ia, L." for Sanchez-Palencia; Bloch et al. 2008
+ *  and Castro Neto et al. 2009, RMP arXiv; xloop round 14). The pieces, in order, are the whole name
+ *  with 1-2 letters between them; the first starts with a capital, the next ones lower-case, up to the
+ *  comma. Only where firstAuthorNear is asked: the year and the volume and page agree. */
+function lostLetters(raw: string, first: string): boolean {
+    const t = String(raw || "").replace(LEAD_OFF, "");
+    const m = t.match(/^(\p{Lu}[\p{Ll}'’-]*(?:-\p{Lu}[\p{Ll}'’-]*)?(?: \p{Ll}[\p{Ll}'’-]*(?:-\p{Lu}[\p{Ll}'’-]*)?){1,3})\s?,\s+\p{Lu}/u);
+    if (!m) return false;
+    const pieces = m[1].split(" ").map((p) => wvRefCompact(p)).filter(Boolean);
+    if (pieces.length < 2 || pieces.join("").length < 3) return false;
+    return new RegExp("^" + pieces.join(".{1,2}") + "$", "u").test(first);
 }
 
 /** An entry's label ("[7]", "(7)", "7.", old APS "@7#"), and since 1.2.1-citd.1 the signal a
@@ -616,6 +718,20 @@ function firstAuthorNear(raw: string, first: string, more?: string[]): boolean {
  *  "Vgl.", "Siehe", "Voir", "Véase", "Ver", "Cfr.", "Vide"): the r5 set's law, history and
  *  religion papers cite so ("15. Cf. Ariella Azoulay, The Civil Contract of Photography ..."). */
 const LEAD_OFF = /^\s*(?:\[\s*\d{1,4}\s*\]|\(\s*\d{1,4}\s*\)|@\d{1,4}#|\d{1,4}[.)]?)?\s*(?:(?:See(?:\s+also|\s+generally)?|see(?:\s+also|\s+generally)?|Cf\.|cf\.|Compare|Vgl\.|vgl\.|Siehe|Voir(?:\s+aussi)?|Véase(?:\s+también)?|Ver|Cfr\.|Vide|Vid\.)(?:,?\s+e\.\s?g\.)?,?\s+(?=\p{Lu}))?/u;
+
+/** An entry whose author is a collaboration (authorIn): names, "and", "/" and "&" up to
+ *  "Collaboration(s)", a roman part number allowed after it, then a comma, period or semicolon
+ *  (not a colon: "Smith J. Collaboration: a review" is a title). */
+const COLLAB_RX = /^(?:the\s+)?[\p{L}\p{N}][\p{L}\p{N}\s/&+.-]{0,60}?\bcollaborations?(?:\s+collaborations?)?(?:\s+[IVXL]{1,5})?\s*[,.;]/iu;
+
+/** Does the entry open with a surname a font split after its capital ("M Cann, E., 2006" for McCann, its
+ *  "c" lost too; "Y an, J.", "U hoa, B.", "W uns h, B.": Castro Neto et al. 2009 RMP arXiv, xloop round 11)?
+ *  A lone capital, one space, a word -- never "W. Liwei" or "M, H. K.". The name read from that capital
+ *  is then a candidate too, for the whole name ("Y an" is Yan) or a near one with the year and the
+ *  volume and page agreeing ("M Cann"; firstAuthorNear). */
+function splitCapital(t: string, toks: Array<{ w: string; start: number; end: number }>): boolean {
+    return toks.length > 1 && toks[0].w.length === 1 && /^\p{Lu}$/u.test(t.slice(toks[0].start, toks[0].end)) && t.slice(toks[0].end, toks[1].start) === " " && /^\p{L}/u.test(t.slice(toks[1].start));
+}
 
 function firstAuthorIs1(raw: string, first: string): boolean {
     if (!first) return false;
@@ -640,6 +756,7 @@ function firstAuthorIs1(raw: string, first: string): boolean {
         return false;
     };
     if (joined(starts[0])) return true;
+    if (splitCapital(t, toks) && joined(0)) return true;
     const k = starts[0];
     // A CJK surname the library keeps apart from the given name ("荒井" + "秀典",
     // "龙" + "花楼"): the entry's first name starts with it (1.2.1-citd.1).
@@ -679,6 +796,7 @@ function leadAuthor(raw: string): { cands: string[]; initial: string; comma: boo
     const starts = toks.map((x, i) => ((x.w.length >= 2 || CJK_RX.test(x.w)) && !/^\d+$/.test(x.w) ? i : -1)).filter((i) => i >= 0);
     if (starts.length) joins(starts[0]);
     if (starts.length > 1 && starts[1] === starts[0] + 1) joins(starts[1]);
+    if (splitCapital(t, toks)) joins(0);
     let initial = "", comma = false;
     if (toks.length && toks[0].w.length === 1 && /^\p{L}$/u.test(toks[0].w) && !CJK_RX.test(toks[0].w)) {
         initial = toks[0].w;
@@ -745,6 +863,21 @@ function yearIn(ys: number[], r: WvRefRec): boolean {
 }
 
 /** The record an item becomes. */
+/** A markup tag in a title: "<i>", "</sub>", "<mml:math xmlns:mml=...>", "<span class="nocase">";
+ *  never "a < b" (a tag starts with a letter right after "<"). */
+const TAG_RX = /<\/?([A-Za-z][\w:.-]*)(?:\s[^<>]*)?\/?>/g;
+/** Zotero's own tags in a title; any other name is a tag only with a prefix ("mml:mi"), closed in
+ *  itself ("<br/>") or by its twin in the title: "<pT>" alone is a word of it, an average (review
+ *  of 1.4.0, 2026-12-18). */
+const OWN_TAGS = new Set(["i", "b", "u", "em", "strong", "sub", "sup", "sc", "span", "br"]);
+
+function untag(title: string): string {
+    const open = new Set<string>(), shut = new Set<string>();
+    for (const m of title.matchAll(TAG_RX)) (m[0][1] === "/" ? shut : open).add(m[1]);
+    return title.replace(TAG_RX, (t: string, name: string) =>
+        OWN_TAGS.has(name) || name.includes(":") || t.endsWith("/>") || (open.has(name) && shut.has(name)) ? "" : t);
+}
+
 function recOf(it: WvRefItem): WvRefRec {
     const dois: string[] = [];
     const push = (d: string) => { if (d && dois.indexOf(d) < 0) dois.push(d); };
@@ -755,26 +888,40 @@ function recOf(it: WvRefItem): WvRefRec {
     const vol = wvRefCompact(it.volume);
     const pg = firstPage(it.pages);
     const title = String(it.title || "");
-    const ct = wvRefCompact(title);
+    // The title's text without its markup (xloop 2026-12-13): Zotero keeps rich text in a title
+    // -- <i>, <b>, <sub>, <sup>, <span>, <sc> (the Crossref translator's removeUnsupportedMarkup)
+    // -- and a record may carry MathML: "<i>Planck</i> 2018 results", "Determining<i>H</i>
+    // <sub>0</sub>with Bayesian hyper-parameters". Compacted with its tags, the title never
+    // met an entry (the new set's refs-numbered-03, outline-34, outline-40).
+    const plain = title.indexOf("<") >= 0 ? untag(title) : title;
+    const ct = wvRefCompact(plain);
     // Other forms of the title: without a leading roman numeral (a Phil. Mag.
     // or Proc. R. Soc. article number), without the subtitle.
     const alts: string[] = [];
-    const bare = title.replace(/^\s*[IVXLC]{1,7}\.\s+/, "");
-    const head = title.split(/\s*[:—–]\s+|\s+-\s+/)[0];
+    const bare = plain.replace(/^\s*[IVXLC]{1,7}\.\s+/, "");
+    const head = plain.split(/\s*[:—–]\s+|\s+-\s+/)[0];
     // Most titles have no numeral and no subtitle: each form is the title itself,
     // compact already (`ct`, never an alternative) -- not normalized three times more
     // (the index build's main-thread time, work/refs-marks-speed-2026-11-21.md).
-    for (const t of [bare, head, bare === title ? title : bare.split(/\s*[:—–]\s+|\s+-\s+/)[0]]) {
-        if (t === title) continue;
+    for (const t of [bare, head, bare === plain ? plain : bare.split(/\s*[:—–]\s+|\s+-\s+/)[0]]) {
+        if (t === plain) continue;
         const a = wvRefCompact(t);
         if (a.length >= MIN_APPROX && a !== ct && alts.indexOf(a) < 0) alts.push(a);
     }
     const first = wvRefCompact(it.first);
     const vps: string[] = [];
     if (vol && pg) vps.push(vol + "|" + pg);
+    // A volume the record writes with a leading zero ("02", World Scientific's Rev. Math. Phys.),
+    // printed without it ("Rev. Math. Phys. 2 no. 3, 251"; xloop round 15).
+    if (vol && pg && /^0+\d/.test(vol)) vps.push(vol.replace(/^0+/, "") + "|" + pg);
+    // A first page with a letter before its number -- Physical Review's Rapid Communication
+    // "R2493", a Letter "L7" -- is often printed without it ("Shor, P., 1995, Phys. Rev. A 52,
+    // 2493", the new set's outline-12; xloop 2026-12-13).
+    if (vol && /^[a-z]\d{2,}$/.test(pg)) vps.push(vol + "|" + pg.slice(1));
     for (const d of dois) {
         const k = doiVolPage(d);
         if (k && vps.indexOf(k) < 0) vps.push(k);
+        for (const j of doiMonthKeys(d)) if (vps.indexOf(j) < 0) vps.push(j);
     }
     // The year in the volume's place: an entry that leaves the volume out
     // ("Proc. R. Soc. A, 2006, 973-999", "Phys. Rev. Lett., 2016, 064501")
@@ -796,6 +943,8 @@ function recOf(it: WvRefItem): WvRefRec {
         first, forms: surnameForms(it.first, first), year, oyear, years,
         vps, pdf: !!it.pdf, alts, ord: 0, cw: titleWeight(ct),
         axs: arxivIdsOf(it, dois), pre: type === "preprint" ? 0 : dois.every((d) => d.startsWith(AX_DOI)) ? 1 : 2, type,
+        vol, page: pg, iss: issueSpan(it.issue),
+        jns: [it.publicationTitle, it.journalAbbreviation].map(wvRefCompact).filter((j, k, a) => j.length >= JOURNAL_MIN && a.indexOf(j) === k),
     };
 }
 
@@ -812,6 +961,14 @@ function surnameForms(raw: any, first: string): string[] {
     if (ws.length >= 2) {
         if (PARTICLES.has(ws[0])) put(ws.slice(1).join(""));
         if (ws[ws.length - 1].length === 1) put(ws.slice(0, -1).join(""));
+        // A collaboration the record names with its article ("The ATLAS Collaboration"), cited
+        // without it; a record whose surname holds the whole name ("Alexander Bais" for F. A. Bais,
+        // a Crossref record), cited by its last word -- both asked where the volume and page agree
+        // (xloop round 15, the new set's outline-21 and outline-33).
+        if (ws[0] === "the") put(ws.slice(1).join(""));
+        // A given name of 3 letters or more only: "J Fairchild" is an initial, and a last-word form
+        // there let a one-word title ("Speleothems", 2007) take a 2006 chapter (round 15, survey).
+        else if (ws.length === 2 && ws[0].length >= 3 && ws[1].length >= 3 && !PARTICLES.has(ws[0])) put(ws[1]);
     }
     // Since 1.2.1-citd.1: an umlaut written out ("Mueller" for Müller), a Cyrillic name in
     // Latin letters ("Fomin I.V." for Фомин: Russian journals print every reference so in a
@@ -832,6 +989,22 @@ function doiVolPage(d: string): string {
     if (m) return m[1] + "|" + m[2];
     m = d.match(/^10\.(?:1088|1209)\/\d{4}-\d{3}[\dx]\/(\d{1,4})\/(?:\d{1,3}\/)?([a-z]?\d{1,7})$/);
     return m ? m[1] + "|" + m[2] : "";
+}
+
+/** The keys of a journal whose volume is its year and whose pages start again every month -- JHEP
+ *  and JCAP: Crossref writes volume 2017, the paper prints the month ("JHEP 09 (2017) 157", "JHEP
+ *  05, 062") or the year's last two digits and the month ("JCAP 1107, 034"). The month is in the DOI
+ *  only ("10.1007/jhep09(2017)157", "10.1088/1126-6708/2002/05/062", "10.1088/1475-7516/2011/07/034");
+ *  the page alone names twelve papers a year (xloop round 17, the new set's refs-numbered-17 and -03). */
+function doiMonthKeys(d: string): string[] {
+    let mm = "", yyyy = "", pg = "";
+    const a = d.match(/^10\.1007\/jhep(\d\d)\((\d{4})\)(\d{1,4})$/);
+    const b = d.match(/^10\.1088\/(?:1126-6708|1475-7516)\/(\d{4})\/(\d\d)\/(\d{1,4})$/);
+    if (a) { mm = a[1]; yyyy = a[2]; pg = a[3]; }
+    else if (b) { yyyy = b[1]; mm = b[2]; pg = b[3]; }
+    else return [];
+    if (+mm < 1 || +mm > 12) return [];
+    return [mm + "|" + pg, String(+mm) + "|" + pg, yyyy.slice(2) + mm + "|" + pg];
 }
 
 /** A title shorter than MIN_TITLE that is still looked for (by its first
@@ -867,10 +1040,13 @@ function keysOf(r: WvRefRec): Array<[keyof WvRefIndex, string]> {
 /** Add or replace an item. */
 export function wvRefIndexPut(ix: WvRefIndex, it: WvRefItem) {
     if (!it || typeof it.id !== "number") return;
-    wvRefIndexDrop(ix, it.id);
-    const r = recOf(it);
+    putRec(ix, recOf(it));
+}
+
+function putRec(ix: WvRefIndex, r: WvRefRec, keys = keysOf(r)) {
+    wvRefIndexDrop(ix, r.id);
     ix.items.set(r.id, r);
-    for (const [m, k] of keysOf(r)) add(ix[m] as Map<string, Set<number>>, k, r.id);
+    for (const [m, k] of keys) add(ix[m] as Map<string, Set<number>>, k, r.id);
     ix.seq++;
     r.ord = ix.seq;
 }
@@ -914,10 +1090,28 @@ function recSame(a: WvRefRec, b: WvRefRec): boolean {
  *  the other in one task (review 2026-12-02, refs-ui-1; guard
  *  test/unit/ref-match.unit.ts "wvRefIndexUpdate"). */
 export function wvRefIndexUpdate(ix: WvRefIndex, id: number, it: WvRefItem | null): boolean {
-    if (!it || typeof it.id !== "number") return wvRefIndexDrop(ix, id);
-    const old = ix.items.get(it.id);
-    if (old && recSame(old, recOf(it))) return false;
-    wvRefIndexPut(ix, it);
+    return wvRefIndexSwap(ix, wvRefIndexReady(ix, id, it));
+}
+
+/** Item `id`'s change worked out ahead of its swap (wvRefIndexSwap): the slow part of an
+ *  update, done as a large sync's items are read, 400 at a time -- 20,000 of them changed in
+ *  one task took 0.9 s (refrev141, 2026-12-23). `was`: the record it was compared with. */
+export interface WvRefReady { id: number; it: WvRefItem | null; was: WvRefRec | undefined; rec: WvRefRec | null; keys: Array<[keyof WvRefIndex, string]>; same: boolean }
+
+export function wvRefIndexReady(ix: WvRefIndex, id: number, it: WvRefItem | null): WvRefReady {
+    if (!it || typeof it.id !== "number") return { id, it: null, was: undefined, rec: null, keys: [], same: false };
+    const was = ix.items.get(it.id), rec = recOf(it);
+    const same = !!was && recSame(was, rec);
+    return { id: it.id, it, was, rec, keys: same ? [] : keysOf(rec), same };
+}
+
+/** That change put in the index: true when the index changed. Worked out again when the index
+ *  took another record of the item since. */
+export function wvRefIndexSwap(ix: WvRefIndex, r: WvRefReady): boolean {
+    if (!r.rec) return wvRefIndexDrop(ix, r.id);
+    const now = ix.items.get(r.id) === r.was ? r : wvRefIndexReady(ix, r.id, r.it);
+    if (now.same) return false;
+    putRec(ix, now.rec!, now.keys);
     return true;
 }
 
@@ -936,6 +1130,8 @@ export function wvRefSelfOf(ix: WvRefIndex, ids: number[]): WvRefSelf {
         for (const d of r.dois) if (self.dois.indexOf(d) < 0) self.dois.push(d);
         if (r.ct.length >= MIN_TITLE && self.cts.indexOf(r.ct) < 0) self.cts.push(r.ct);
         for (const a of r.axs) if (self.axs.indexOf(a) < 0) self.axs.push(a);
+        // The latest of its records' dates: the guard is only ever loosened by it.
+        if (r.year && (!self.year || Number(r.year) > self.year)) self.year = Number(r.year);
     }
     return self;
 }
@@ -978,16 +1174,123 @@ function dePUA(s: string): string {
     });
 }
 
-/** Find the item `text` (one reference, as written) names. Null when none. */
+// ---- a ditto author (1.4.0-xloop, R37) ------------------------------------------------
+// A list that repeats the previous entry's authors by a mark: "—. 1983. The Art of Telling"
+// (Chicago), "———," "-----." "________." (Italian ABNT-like lists), or a blank before the
+// comma (amsalpha's "[BNW12b] , Pairings, duality, ...", an AER list's ", Raphael Schoenle,
+// ..."). The entry's own text is what the user sees; the text MATCHED is the previous
+// entry's first author put in the mark's place (wvRefDittoText), so the author checks of
+// every step read the work's real first author. The 2026-11-25 benchmark against Citation
+// Graph: 7 works of the r5 set refused for it.
+
+/** An entry's label: "[BNW12b]", "(12)", "12." or "12" before a space. */
+const DITTO_LABEL = "\\s*(?:\\[[^\\]\\n]{1,24}\\]|\\(\\d{1,4}\\)|\\d{1,4}[.)]?(?=\\s))?\\s*";
+/** A mark for the previous authors: dashes or underscores (one em dash or bar at least, two
+ *  hyphens, en dashes or underscores), then punctuation or a word. */
+const DITTO_MARK_RX = new RegExp("^(" + DITTO_LABEL + ")(?:[\\u2014\\u2015\\u2E3A\\u2E3B]+|[\\u2013-]{2,}|_{2,}|\\u2013(?=\\s*[.,]))(?=\\s*[.,:;]|\\s+\\S)", "u");
+/** No author at all before the comma: the text starts with it, or a bracketed label does. */
+const DITTO_BLANK_RX = /^(\s*(?:\[[^\]\n]{1,24}\]\s*)?)(?=,\s*\p{L})/u;
+const DITTO_LABEL_RX = new RegExp("^" + DITTO_LABEL, "u");
+/** No author, the year in brackets first: SIAM's "(1989), Quantum computational networks, Proc. Roy.
+ *  Soc. London Ser. A, 425, pp. 73-90." after "D. Deutsch (1985), ..." (xloop 2026-12-13, Shor 1997 SIAM
+ *  J. Comput., arXiv quant-ph/9508027: 6 such entries unmatched). */
+const DITTO_YEAR_RX = new RegExp("^(" + DITTO_LABEL + ")(?=\\((?:1[6-9]|20)\\d\\d[a-z]?\\)\\s*[,.:])", "u");
+
+/** The previous entry's first author as written ("Jacek Brodzki", "Kermode", "CITTALIA",
+ *  "Stephen M. Gersten"): from its start (the label off) to a comma, a semicolon, a colon, a
+ *  bracket, a quote, a digit, "and" / "&", or a period after a word of two letters or more
+ *  (not an initial's); "" when that is no name (no word of two letters, over 60 characters). */
+function dittoAuthor(prev: string): string {
+    const t = prev.replace(DITTO_LABEL_RX, "");
+    if (!/^\p{L}/u.test(t)) return "";
+    let end = 0;
+    for (; end < t.length && end <= 60; end++) {
+        const ch = t[end];
+        if (/[,;:()[\]"“”«»„\d]/.test(ch)) break;
+        if (ch === "." && end >= 2 && /\p{L}\p{L}$/u.test(t.slice(0, end))) break;
+        if (/\s/.test(ch) && /^\s+(?:and|&|und|et|e|y)\s/i.test(t.slice(end))) break;
+    }
+    if (end > 60) return "";
+    const a = t.slice(0, end).trim();
+    return /\p{L}{2}/u.test(a) ? a : "";
+}
+
+/** The text to MATCH for entry `text` of a list, `prev` the text matched for the entry
+ *  before it (so a run of dittos goes back to the last name written): a ditto mark or a
+ *  blank author put back as the previous entry's first author; otherwise `text` itself. */
+export function wvRefDittoText(prev: string | null | undefined, text: string | null | undefined): string {
+    const t = text || "";
+    if (!prev) return t;
+    const m = DITTO_MARK_RX.exec(t) || DITTO_BLANK_RX.exec(t);
+    const y = m ? null : DITTO_YEAR_RX.exec(t);
+    if (!m && !y) return t;
+    const a = dittoAuthor(dePUA(prev));
+    if (!a) return t;
+    return m ? m[1] + a + t.slice(m[0].length) : y![1] + a + " " + t.slice(y![0].length);
+}
+
+/** wvRefDittoText over a whole list, in its order: the texts to match. */
+export function wvRefDittoTexts(texts: string[]): string[] {
+    const out: string[] = [];
+    let prev = "";
+    for (const x of texts) {
+        prev = wvRefDittoText(prev, x);
+        out.push(prev);
+    }
+    return out;
+}
+
+/** Find the item `text` (one reference, as written) names. Null when none.
+ *  Since 1.4.0-xloop (R39) never, by its text alone (a title, a volume and page, an
+ *  approximate title), a periodical piece dated more than a year after the citing paper
+ *  (`self.year`) that the entry's own years do not date: a paper cannot cite an article
+ *  written after it, a year allowed for an online-first or issue year (Citation Graph's
+ *  titleMatch guard, narrowed: see `later`). An identifier the entry writes (a DOI, an arXiv
+ *  id) and an entry that names an earlier version of the work ("in press", "submitted", a
+ *  preprint: EARLIER_VERSION_RX) still name it. A guard: on the refsacc sets and the r5 set
+ *  it changed no mark (2026-12-13). */
 export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMatch | null {
-    const raw = dePUA(String(text || ""));
-    const c = wvRefCompact(raw);
-    if (c.length < MIN_TITLE) return null;
+    // Copies of one work are never rivals (foldWorks, 1.4.0-reflib140).
+    const m = foldWorks(ix, refMatch(ix, String(text || ""), self), excludedOf(self));
+    const sy: number = self && self.year ? self.year : 0;
+    if (!m || !sy ||m.how === "doi" || m.how === "arxiv") return m;
+    // A periodical piece (a volume and a page) the entry's own years do not date: a book's
+    // later edition is cited by the year of the edition read (Batchelor 1967 for the library's
+    // 2000 printing -- 29 right marks of the survey's 1959-2016 papers), and an entry that
+    // writes the item's year is its own evidence (a citing record with a wrong date).
+    const later = (id: number) => {
+        const r = ix.items.get(id);
+        if (!r || !r.years.length || !r.vps.length || Math.min(...r.years) <= sy + 1) return false;
+        return !yearNear(wvRefYears(String(text || "")).map(Number), r);
+    };
+    if (!m.ids.some(later) || EARLIER_VERSION_RX.test(String(text || ""))) return m;
+    let ids = m.ids.filter((id) => !later(id));
+    // The other works it could be: the first of them when nothing is left of the one shown
+    // (one title and author, dated 2022 and 2005, cited in 2010: the 2005 one; refrev141).
+    const rest = (m.ambiguous || []).filter((id) => m.ids.indexOf(id) < 0 && !later(id));
+    if (!ids.length) {
+        const r = rest.length ? ix.items.get(rest.shift()!) : undefined;
+        if (!r) return null;
+        ids = copiesOf(ix, r, excludedOf(self)).filter((id) => !later(id));
+    }
+    return rest.length ? { ids, how: m.how, ambiguous: [ids[0]].concat(rest) } : { ids, how: m.how };
+}
+
+/** The citing paper's guard as a test of a record: the paper itself, or a record with its
+ *  DOI, its title or its arXiv identifier. */
+function excludedOf(self?: WvRefSelf): (r: WvRefRec) => boolean {
     const sIds = new Set(self && self.ids || []);
     const sDois = new Set(self && self.dois || []);
     const sCts = new Set(self && self.cts || []);
     const sAxs = new Set(self && self.axs || []);
-    const excluded = (r: WvRefRec) => sIds.has(r.id) || r.dois.some((d) => sDois.has(d)) || (!!r.ct && sCts.has(r.ct)) || r.axs.some((a) => sAxs.has(a));
+    return (r: WvRefRec) => sIds.has(r.id) || r.dois.some((d) => sDois.has(d)) || (!!r.ct && sCts.has(r.ct)) || r.axs.some((a) => sAxs.has(a));
+}
+
+function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | null {
+    const raw = dePUA(text);
+    const c = wvRefCompact(raw);
+    if (c.length < MIN_TITLE) return null;
+    const excluded = excludedOf(self);
     // The entry's words, all of them and those of its first characters: a
     // surname is looked for as a word (1.2.1-refs.7; see hasSurname).
     const ws = wordsOf(raw);
@@ -1022,6 +1325,72 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
     // yearNear); named yearPts, the module's yearIn being refyear's (ys, r) test.
     const firstEv = (r: WvRefRec) => (r.first && firstAuthorIs(raw, r.first, r.forms) ? 2 : 0);
     const yearPts = (r: WvRefRec, years: number[]) => (!r.years.length ? 0 : yearIn(years, r) ? 2 : yearNear(years, r) ? 1 : 0);
+    // Of DIFFERENT works a step found with the same evidence, those the entry's journal,
+    // volume, pages, issue, year and DOI fit best (1.4.0-tworefs, MJT 2026-12-17 13:58: "the
+    // tie is broken by journal, volume and pages"); the step's order kept. Each field the
+    // entry and the item both carry is a point for the item when they agree, a point
+    // against it when they differ; a field one side lacks is no evidence either way. The
+    // journal only for: an entry abbreviates it in ways a record cannot list.
+    // `title`: the compact title the step found, taken out of the entry before the journal
+    // is looked for ("The physics of nature", in Nature).
+    let tie: { vp: string[]; pages: string[]; iss: Map<string, string[]>; years: number[]; dois: string[] } | null = null;
+    const tieBreak = (tied: WvRefRec[], title?: string): WvRefRec[] => {
+        if (tied.length < 2) return tied;
+        if (!tie) {
+            const t = raw.replace(BACKREF_RX, " ");
+            const vp = wvRefVolPages(t);
+            const iss = new Map<string, string[]>();
+            const add = (v: string, n: string) => {
+                const l = iss.get(v) || [];
+                if (l.indexOf(n) < 0) l.push(n);
+                iss.set(v, l);
+            };
+            // "27(5)", "27 (5-6)", "12, No. 4", "2 no. 3": a volume and its issue; never a year
+            // in brackets ("554 (2006) 85").
+            for (const m of t.matchAll(/(?<![\d.])(\d{1,4})\s*\(\s*(\d{1,4})(?:\s*[-–/]\s*\d{1,4})?\s*\)/g)) {
+                if (!(m[2].length === 4 && +m[2] >= 1600)) add(wvRefCompact(m[1]), wvRefCompact(m[2]));
+            }
+            for (const m of t.matchAll(/(?<![\d.])(\d{1,4})\s*,?\s*(?:no|No|NO|nr|Nr|issue|Issue)\.?\s*(\d{1,4})(?!\d)/g)) add(wvRefCompact(m[1]), wvRefCompact(m[2]));
+            tie = { vp, pages: vp.map((k) => k.split("|")[1]), iss, years: plainOf().years, dois: wholeDOIs0() };
+        }
+        const e = tie;
+        // The journal is looked for in the entry's words outside its links, DOIs and arXiv
+        // identifiers (plainOf), the title the step found left out.
+        const jw = plainOf().ws;
+        const skip = jw.map(() => false);
+        if (title) {
+            const at = jw.join("").indexOf(title);
+            if (at >= 0) {
+                let o = 0;
+                jw.forEach((w, k) => { if (o < at + title.length && o + w.length > at) skip[k] = true; o += w.length; });
+            }
+        }
+        const score = (r: WvRefRec): number => {
+            let s = 0;
+            // Volume and first page: both printed (2), the page alone (1), other pages only (-1).
+            if (r.vps.length && e.vp.length) s += r.vps.some((k) => e.vp.indexOf(k) >= 0) ? 2 : r.page && e.pages.indexOf(r.page) >= 0 ? 1 : -1;
+            // The issue, where the entry prints the item's volume with one: its number inside
+            // the item's span (a range, a double issue).
+            const ei = r.vol ? e.iss.get(r.vol) : undefined;
+            const iss = r.iss;
+            if (iss && ei) s += ei.some((n) => +n >= iss[0] && +n <= iss[1]) ? 1 : -1;
+            if (r.years.length && e.years.length) s += yearIn(e.years, r) ? 1 : yearNear(e.years, r) ? 0 : -1;
+            // A DOI the entry writes that is none of the item's (an equal one was step 1's); one
+            // cut short is no evidence.
+            if (r.dois.length && e.dois.length) {
+                if (r.dois.some((d) => e.dois.indexOf(d) >= 0)) s += 1;
+                else if (!r.dois.some((d) => e.dois.some((x) => doiCut(d, x)))) s -= 1;
+            }
+            if (r.jns.some((j) => journalIn(jw, skip, j))) s += 1;
+            return s;
+        };
+        const pts = tied.map(score);
+        const top = Math.max(...pts);
+        return tied.filter((_r, k) => pts[k] === top);
+    };
+    // The DOIs the entry writes (step 1's wholeDOIs, read before it for the tie of step 1).
+    let dois0: string[] | null = null;
+    const wholeDOIs0 = (): string[] => dois0 || (dois0 = wvRefDOIs(raw));
     // What an identifier names (steps 1 and 1b), `cands` its items in the index's order:
     // ONE work -- its copies (copiesOf), led for an arXiv identifier by the record it
     // names best (`pre`: the preprint before a journal version whose Extra carries it) --
@@ -1039,8 +1408,8 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
         const years = plainOf().years;
         const ev = leads.map((r) => firstEv(r) + yearPts(r, years));
         const top = Math.max(...ev);
-        const at = ev.indexOf(top);
-        const tied = leads.filter((r, k) => ev[k] === top);
+        const tied = tieBreak(leads.filter((_r, k) => ev[k] === top));
+        const at = leads.indexOf(tied[0]);
         const others = new Set<number>();
         works.forEach((g, k) => { if (k !== at) for (const r of g) others.add(r.id); });
         const ids = copiesOf(ix, leads[at], excluded).filter((id) => !others.has(id));
@@ -1112,7 +1481,7 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
         // The map disagrees with the compact text (cannot tell): as before, taken.
         if (rawEnds.length !== c.length || k < 1 || k > c.length) return true;
         const after = raw.slice(rawEnds[k - 1], rawEnds[k - 1] + 24);
-        if (DOI_LINK_PAGE.test(after)) return true;
+        if (DOI_LINK_PAGE.test(after) || DOI_THEN_VOL_PAGE.test(after)) return true;
         return !DOI_GOES_ON.test(after);
     };
     const titles: Array<{ r: WvRefRec; i: number }> = [];
@@ -1172,7 +1541,20 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
         // name cannot be compared: a title that is no short one (titleWeight) with the
         // item's year (one off allowed) names it.
         if (r.years.length && r.cw >= SHORT_TITLE && crossScript(r) && yearNear(lead.years, r)) return true;
+        // A collaboration as the entry's author (xloop 2026-12-13): "[98] ATLAS Collaboration,
+        // Search for the Standard Model Higgs boson ...", "CDF and D0 Collaborations, ...", "DES
+        // Collaboration, ...", whose records name their first member (Aad, Aaltonen, Abbott). A
+        // title that is no short one, with the item's year (one off allowed), names it.
+        if (r.years.length && r.cw >= SHORT_TITLE && collab() && yearNear(lead.years, r)) return true;
         return false;
+    };
+    // The entry's author is a collaboration: the word in its first name part, before any title
+    // mark or year ("ATLAS Collaboration,", "BICEP2/Keck Array and Planck Collaborations,",
+    // "Planck Collaboration XV,").
+    let collabV: boolean | null = null;
+    const collab = (): boolean => {
+        if (collabV === null) collabV = COLLAB_RX.test(raw.replace(LEAD_OFF, ""));
+        return collabV;
     };
     // The entry's first name and the item's first author in different scripts.
     let leadScript: string | null = null;
@@ -1206,6 +1588,12 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
         // "27(5):104753" (the r5 set's French paper, Wild et al. 2004).
         const fits = (p: string) => pages.some((q) => q === p || (/^\d+$/.test(q) && q.length > p.length && q.length <= p.length + 4 && q.startsWith(p)));
         return r.vps.some((k) => fits(k.split("|")[1])) ? 1 : -1;
+    };
+    // The item's volume AND first page both printed (vpFit takes the page alone).
+    const vpBoth = (r: WvRefRec): boolean => {
+        if (vpFit(r) !== 1) return false;
+        const e: string[] = evp || [];
+        return r.vps.some((k) => e.indexOf(k) >= 0);
     };
     for (let i = 0; i + MIN_TITLE <= c.length; i++) {
         const ids = ix.byHead.get(c.substr(i, HEAD));
@@ -1256,7 +1644,9 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
                 const start = pos[i], end = pos[i + r.ct.length - 1] + 1;
                 const after = raw.slice(end, end + 30);
                 const before = raw.slice(Math.max(0, start - 30), start);
-                inside = /^[”"’'»]?\s*(?:[:–—]|\s-)\s*[\p{L}\d]/u.test(after) || /^[\p{L}\d]|^\s+\p{Ll}/u.test(after) || /\p{L}\s*$/u.test(before);
+                // An item with no creator: a colon into a series or a publisher is no subtitle (R37).
+                const sub = /^[”"’'»]?\s*(?:[:–—]|\s-)\s*[\p{L}\d]/u.test(after) && !(!r.first && VENUE_AFTER_COLON.test(after));
+                inside = sub || /^[\p{L}\d]|^\s+\p{Ll}/u.test(after) || /\p{L}\s*$/u.test(before);
             }
             // The book or volume a chapter is in (1.2.1-citd.1): a title after "In" / "in" /
             // "dans" / "En" opening a part of the entry, its editors between ("MARCHETTI,
@@ -1292,8 +1682,16 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
             if (numeral && !r.years.length) return "refuse";
             if (numeral && !entryYears.length) return "refuse";
             // A title another work also bears: the item's first author is not
-            // in the entry at all (1.2.1-refs.8).
-            if (!authorIn(r)) return "refuse";
+            // in the entry at all (1.2.1-refs.8) -- unless the entry also prints
+            // the item's volume, first page and year, which no other work of
+            // that title shares: the citing paper dropped or reordered the
+            // authors ("Faber, S, Z. Hu, ... (2013), "Controlling colloidal phase
+            // transitions with critical Casimir forces," Nat. Commun. 4, 1584."
+            // for Nguyen et al.; xloop round 19). A long title takes a year within one: a
+            // journal's online date a year before its issue ("Hyunyoung, O.; ... Particle-Laden
+            // drop impacting on solid surfaces. J. Dispersion Sci. Technol. 2004, 25, 449-456"
+            // for Ok et al., dated 2005-01; refs1 P2, 2026-12-19: given name written first).
+            if (!authorIn(r) && !(vpBoth(r) && entryYears.length && (yearIn(entryYears, r) || (r.cw >= SHORT_TITLE && yearNear(entryYears, r))))) return "refuse";
             // Volume and page as evidence between titles (1.2.1-citd.1): a short title found
             // inside a longer one, the entry's pages and the item's disagreeing, is another
             // work ("Sørensen K, Brand H (2014) Health literacy lost in translations? ...
@@ -1344,8 +1742,10 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
                 if (e > top) { best = r; top = e; tied = [r]; }
                 else if (e === top) tied.push(r);
             }
-            const ids = copiesOf(ix, best, excluded);
-            return tied.length > 1 ? { ids, how: "title", ambiguous: tied.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "title" };
+            // `best` leads `tied` (a better one starts it again).
+            const won = tieBreak(tied, best.ct);
+            const ids = copiesOf(ix, won[0], excluded);
+            return won.length > 1 ? { ids, how: "title", ambiguous: won.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "title" };
         };
         for (const { r, i } of titles) {
             const v = judge(r, i);
@@ -1454,8 +1854,9 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
         }
     }
     if (vpBest) {
-        const ids = copiesOf(ix, vpBest, excluded);
-        return vpTied.length > 1 ? { ids, how: "volpage", ambiguous: vpTied.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "volpage" };
+        const won = tieBreak(vpTied);
+        const ids = copiesOf(ix, won[0], excluded);
+        return won.length > 1 ? { ids, how: "volpage", ambiguous: won.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "volpage" };
     }
 
     // 4. An approximate title, the first author and the year agreeing.
@@ -1475,6 +1876,16 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
         }
         return false;
     };
+    // Every year an approximate title writes is one the entry writes (1.4.0-xloop, with R37's
+    // ditto author): the characters a year changes are few, and the r5 set's "________.
+    // Rapporto annuale ... Atlante Sprar Anno 2012/2013 ... 2013" took the library's "...
+    // Anno 2011/2012" report of that series. Years only: other numbers are written other ways
+    // ("Volume I" for the library's "Volume 1", a series number "(PMS-30)" left out -- three
+    // right marks of the survey and the r4 old papers the first version, every number, lost).
+    const numbersIn = (r: WvRefRec): boolean => {
+        const ys = r.title.match(/(?<!\d)(?:1[6-9]|20)\d\d(?!\d)/g);
+        return !ys || ys.every((y) => entryYears.indexOf(Number(y)) >= 0);
+    };
     let bestA: WvRefRec | null = null;
     let bestErr = 1;
     // Every candidate within the step's tolerance, for the tie (APPROX_TIE).
@@ -1493,6 +1904,7 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
             const max = Math.floor(r.ct.length * APPROX_ERR);
             const d = wvRefApproxDistance(r.ct, c, max);
             if (d > max) continue;
+            if (!numbersIn(r)) continue;
             const err = d / r.ct.length;
             approx.push({ r, err });
             if (!bestA || err < bestErr || (err === bestErr && r.ct.length > bestA.ct.length)) { bestA = r; bestErr = err; }
@@ -1502,15 +1914,16 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
         // Other works within APPROX_TIE of the best's share of wrong characters: a tie,
         // the best first, then by their share (1.3.0-refkeys.1).
         const a0: WvRefRec = bestA;
-        const ids = copiesOf(ix, a0, excluded);
-        const seen = new Set<number>(ids);
+        const seen = new Set<number>(copiesOf(ix, a0, excluded));
         const tied: WvRefRec[] = [a0];
         for (const x of approx.slice().sort((p, q) => p.err - q.err)) {
             if (seen.has(x.r.id) || x.err - bestErr > APPROX_TIE) continue;
             for (const id of copiesOf(ix, x.r, excluded)) seen.add(id);
             tied.push(x.r);
         }
-        return tied.length > 1 ? { ids, how: "approx", ambiguous: tied.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "approx" };
+        const won = tieBreak(tied);
+        const ids = copiesOf(ix, won[0], excluded);
+        return won.length > 1 ? { ids, how: "approx", ambiguous: won.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "approx" };
     }
 
     // 5. A title of 5 to 9 letters and digits (1.2.1-refs.8; r3's "[23] Ross
@@ -1538,7 +1951,7 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
     }
 }
 
-/** `r` and its copies: the items sharing one of its DOIs, or its exact
+/** `r` and its copies: the items of its work sharing one of its DOIs, or its exact
  *  title with the same first author and year (each where both have one). */
 function copiesOf(ix: WvRefIndex, r: WvRefRec, excluded: (r: WvRefRec) => boolean): number[] {
     const out = [r.id];
@@ -1547,15 +1960,32 @@ function copiesOf(ix: WvRefIndex, r: WvRefRec, excluded: (r: WvRefRec) => boolea
         const o = ix.items.get(id);
         if (o && !excluded(o)) out.push(id);
     };
-    for (const d of r.dois) for (const id of ix.byDOI.get(d) || []) take(id);
-    if (r.ct.length >= MIN_TITLE) {
-        for (const id of ix.byTitle.get(r.ct) || []) {
+    // Never another work under the DOI, a chapter's book (otherWork): the book has the PDF and was
+    // the item shown, chosen and opened for a reference to the chapter (refrev141). One paper
+    // recorded in Chinese and in English cannot be told so by its words: a copy, as before.
+    const cjk = (x: WvRefRec) => CJK_RX.test(x.ct + x.first);
+    for (const d of r.dois) {
+        for (const id of ix.byDOI.get(d) || []) {
             const o = ix.items.get(id);
-            if (!o) continue;
-            if (r.first && o.first && r.first !== o.first) continue;
-            if (r.year && o.year && r.year !== o.year) continue;
-            if (r.dois.length && o.dois.length && !o.dois.some((d) => r.dois.indexOf(d) >= 0)) continue;
-            take(id);
+            if (o && (!otherWork(r, o) || cjk(r) !== cjk(o))) take(id);
+        }
+    }
+    if (r.ct.length >= MIN_TITLE) {
+        // Followed from copy to copy (1.4.0-reflib140): "Schroll RD" and "Robert D. Schroll"
+        // meet through a third copy's "Schroll" (sameFirst). No DOI and no year against any
+        // copy taken, so no chain joins two works.
+        const cands = Array.from(ix.byTitle.get(r.ct) || []);
+        const held: WvRefRec[] = [r];
+        for (let grew = true; grew;) {
+            grew = false;
+            for (const id of cands) {
+                if (out.indexOf(id) >= 0) continue;
+                const o = ix.items.get(id);
+                if (!o || excluded(o) || !held.every((h) => titleCopy(h, o, true)) || !held.some((h) => titleCopy(h, o))) continue;
+                take(id);
+                held.push(o);
+                grew = true;
+            }
         }
     }
     // Since 1.3.0-refkeys.1: the same arXiv identifier on two records that carry no DOI
@@ -1583,4 +2013,94 @@ function otherWork(a: WvRefRec, b: WvRefRec): boolean {
     if (nameForms(a.first, a.forms).indexOf(b.first) >= 0 || nameForms(b.first, b.forms).indexOf(a.first) >= 0) return false;
     if (a.ct.length < MIN_TITLE || b.ct.length < MIN_TITLE) return false;
     return a.ct.indexOf(b.ct) < 0 && b.ct.indexOf(a.ct) < 0;
+}
+
+/** `a` and `b`, of one compact title, are copies of one work: no DOI against another
+ *  (two records that each carry a DOI share one), the same first author and the same year,
+ *  each where both have one. Since 1.4.0-reflib140 (MJT 2026-12-21, "Why 3 items are
+ *  matching when I can find only 1 in my library?": one paper in My Library and twice in a
+ *  group, offered as three works to choose from), the first author is one person written
+ *  two ways (sameFirst) and the year either record's original date too (sameYear).
+ *  `noFirst`: the title, the DOIs and the year only (copiesOf's chain). */
+function titleCopy(a: WvRefRec, b: WvRefRec, noFirst?: boolean): boolean {
+    if (a.ct !== b.ct || a.ct.length < MIN_TITLE) return false;
+    if (a.dois.length && b.dois.length && !b.dois.some((d) => a.dois.indexOf(d) >= 0)) return false;
+    return (noFirst || sameFirst(a, b)) && sameYear(a, b);
+}
+
+/** One first author, or one record without any: the same compact surname, one of the
+ *  other's forms (nameForms: a particle left out, an initial kept, Strutt for Rayleigh),
+ *  or a whole name in the surname's field -- a creator typed in one field, "Schroll RD"
+ *  or "Robert D. Schroll" -- that starts or ends with the other's surname (3 letters at
+ *  least). Asked for records of one title only, never to find an item. */
+function sameFirst(a: WvRefRec, b: WvRefRec): boolean {
+    if (!a.first || !b.first || a.first === b.first) return true;
+    const fa = nameForms(a.first, a.forms), fb = nameForms(b.first, b.forms);
+    if (fa.some((f) => fb.indexOf(f) >= 0)) return true;
+    const [s, l] = a.first.length <= b.first.length ? [a.first, b.first] : [b.first, a.first];
+    return s.length >= 3 && (l.startsWith(s) || l.endsWith(s));
+}
+
+/** One year, or a record without one: the dates' years, either one's original date with
+ *  them (a reprint filed by its first printing's year in one library). */
+function sameYear(a: WvRefRec, b: WvRefRec): boolean {
+    if (!a.years.length || !b.years.length) return true;
+    return a.years.some((y) => b.years.indexOf(y) >= 0);
+}
+
+/** Are two items of the index copies of one work (copiesOf's rule, either way)? Never two
+ *  works one identifier names (otherWork: a book and a chapter given the book's DOI). */
+function sameWork(ix: WvRefIndex, a: WvRefRec, b: WvRefRec): boolean {
+    if (a.id === b.id) return true;
+    if (otherWork(a, b)) return false;
+    if (a.dois.some((d) => b.dois.indexOf(d) >= 0)) return true;
+    if (titleCopy(a, b)) return true;
+    const ca = copiesOf(ix, a, () => false);
+    if (ca.indexOf(b.id) >= 0) return true;
+    return copiesOf(ix, b, () => false).indexOf(a.id) >= 0;
+}
+
+/** `ids` cut into WORKS (1.4.0-reflib140): copies of one work -- one paper in several
+ *  libraries, or twice in one -- are one group, in `ids`' order, each group in its first
+ *  item's place. An id the index does not hold is a group of its own. */
+export function wvRefWorkGroups(ix: WvRefIndex, ids: readonly number[]): number[][] {
+    const groups: Array<{ ids: number[]; recs: WvRefRec[] }> = [];
+    for (const id of ids) {
+        if (groups.some((g) => g.ids.indexOf(id) >= 0)) continue;
+        const r = ix.items.get(id);
+        const g = r ? groups.find((x) => x.recs.some((o) => sameWork(ix, o, r))) : undefined;
+        if (g) { g.ids.push(id); if (r) g.recs.push(r); }
+        else groups.push({ ids: [id], recs: r ? [r] : [] });
+    }
+    return groups.map((g) => g.ids);
+}
+
+/** A match whose `ambiguous` works are cut again into works (wvRefWorkGroups): copies of
+ *  the matched work join its `ids` (with their own copies, the citing paper's left out:
+ *  `excluded`), each other work keeps one item, and an answer left with one work is no
+ *  longer ambiguous -- the card asks the user to choose only between DIFFERENT works. */
+function foldWorks(ix: WvRefIndex, m: WvRefMatch | null, excluded: (r: WvRefRec) => boolean): WvRefMatch | null {
+    if (!m || !m.ambiguous || m.ambiguous.length < 2) return m;
+    const groups = wvRefWorkGroups(ix, m.ids.slice(0, 1).concat(m.ambiguous.filter((id) => id !== m.ids[0])));
+    const ids = m.ids.slice();
+    const lead = groups[0].map((id) => ix.items.get(id)).filter((r): r is WvRefRec => !!r);
+    for (const id of groups[0]) {
+        const r = ix.items.get(id);
+        if (!r) { if (ids.indexOf(id) < 0) ids.push(id); continue; }
+        // A copy by copiesOf's DOI branch may be another work carrying the same DOI (a book's
+        // chapter): it joins only as sameWork says, never undoing the matcher's split (idHit).
+        for (const c of copiesOf(ix, r, excluded)) {
+            const o = ix.items.get(c);
+            if (ids.indexOf(c) < 0 && o && lead.some((x) => sameWork(ix, x, o))) ids.push(c);
+        }
+    }
+    const rest = groups.slice(1).map((g) => g[0]).filter((id) => ids.indexOf(id) < 0);
+    return rest.length ? { ids, how: m.how, ambiguous: [ids[0]].concat(rest) } : { ids, how: m.how };
+}
+
+/** Item `id` and its copies in the index, as a match names them (copiesOf); [] when the
+ *  index does not hold it (1.4.0-twoitems: the item a user chose for a reference). */
+export function wvRefCopiesOfItem(ix: WvRefIndex, id: number): number[] {
+    const r = ix.items.get(id);
+    return r ? copiesOf(ix, r, () => false) : [];
 }

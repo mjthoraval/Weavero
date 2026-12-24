@@ -1,4 +1,4 @@
-/* global describe, it, before, assert, Zotero */
+/* global describe, it, before, assert, Zotero, Services, wvT */
 
 // The tabs-menu file-type and settings popups, one builder each for the main
 // window's tabs menu and the reader window's tab list (survey 2026-10-06 §4,
@@ -87,36 +87,175 @@ describe("Weavero — tabs-menu popups: one builder for the main window and the 
         }
     });
 
-    // Zotero's item-type CSS has no rule for the Linked File pseudo-kind, so
-    // its tile drew the generic document icon -- Other File's -- while the
-    // library filter shows the page with the link badge (2026-10-23, "make
-    // sure that all icons are consistent across all filter popups").
-    it("the Linked File tile shows the library filter's linked-file icon, not the generic document", () => {
+    // One "any filter on" test behind every funnel mark (issue #78 plan commit
+    // 5): the main funnel's dot read the file type alone, while the reader's
+    // funnel and the toolbar button read the library choice too -- a
+    // library-only choice lit two marks of three.
+    it("a library-only choice lights the main funnel's dot, the reader's and the popup's clear bar: one test for all", () => {
+        const doc = win.document;
+        const host = el("div"), anchor = el("button"), btn = el("button", "wv-tabs-menu-filetype-btn"), rbtn = el("button", "wv-wtl-filetype-btn");
+        host.appendChild(anchor);
+        host.appendChild(btn);
+        for (const n of [host, rbtn]) doc.documentElement.appendChild(n);
+        const saved = { ft: wv._tabsMenuFileTypeFilter, lf: wv._tabsMenuLibraryFilter };
+        wv._tabsMenuFileTypeFilter = { include: new Set(), exclude: new Set() };
+        wv._tabsMenuLibraryFilter = new Map([[Zotero.Libraries.userLibraryID, "include"]]);
+        try {
+            assert.isFunction(wv._wvTabsFilterAnyActive, "_wvTabsFilterAnyActive");
+            assert.isTrue(wv._wvTabsFilterAnyActive(), "a library choice is a filter");
+            wv._refreshFileTypeFilterButtonState(host);
+            assert.isTrue(btn.classList.contains("wv-active"), "the main funnel's dot");
+            wv._wvWTRefreshFunnelState(win);
+            assert.isTrue(rbtn.classList.contains("wv-active"), "the reader funnel's dot");
+            withStubs({ _wvRegroupTabsMenu: () => {} }, () => {
+                wv._toggleTabsMenuFileTypePopup(win, host, anchor);
+                const pop = host.querySelector("#wv-tabs-menu-filetype-popup");
+                assert.notStrictEqual(pop.querySelector(".wv-filter-clear-btn").style.visibility, "hidden", "the clear bar shows");
+                wv._toggleTabsMenuFileTypePopup(win, host, anchor);
+            });
+            wv._tabsMenuLibraryFilter.clear();
+            assert.isFalse(wv._wvTabsFilterAnyActive(), "nothing chosen: no filter");
+            wv._refreshFileTypeFilterButtonState(host);
+            wv._wvWTRefreshFunnelState(win);
+            assert.isFalse(btn.classList.contains("wv-active"), "the main dot goes");
+            assert.isFalse(rbtn.classList.contains("wv-active"), "the reader dot goes");
+            for (const m of ["_refreshFileTypeFilterButtonState", "_wvWTRefreshFunnelState"]) {
+                assert.include(String(wv[m]), "_wvTabsFilterAnyActive", m + " reads the one test");
+            }
+        } finally {
+            lib.wvDismissOff(wv, "_wvFileTypeOutsideClose");
+            for (const n of [host, rbtn]) n.remove();
+            wv._tabsMenuFileTypeFilter = saved.ft;
+            wv._tabsMenuLibraryFilter = saved.lf;
+        }
+    });
+
+    // The Linked File tile is Zotero's linked-file item-type artwork (the page
+    // with the chain badge), drawn like its neighbours. History: with
+    // `data-item-type="attachmentLinkedFile"` Zotero's CSS had no rule and drew
+    // the generic document, Other File's (2026-10-23, "make sure that all icons
+    // are consistent across all filter popups"); then the library filter's
+    // monochrome copy in currentColor painted full white beside the neighbours'
+    // 60 % white in the dark theme (MJT 2026-12-11, "Why so bright?",
+    // 1.4.0-rtab.2: max luminance 251 against 170).
+    it("the Linked File tile is Zotero's linked-file artwork, painted in its neighbours' tones, light and dark", async () => {
         const doc = win.document;
         const host = el("div"), anchor = el("button");
+        host.style.cssText = "position:fixed;left:20px;top:20px;width:420px;height:140px;z-index:99999;";
         host.appendChild(anchor);
         doc.documentElement.appendChild(host);
         const saved = { ft: wv._tabsMenuFileTypeFilter, lf: wv._tabsMenuLibraryFilter };
         wv._tabsMenuFileTypeFilter = { include: new Set(), exclude: new Set() };
         wv._tabsMenuLibraryFilter = new Map();
+        const savedHooks = [wv._refreshFileTypeFilterButtonState, wv._wvRegroupTabsMenu];
+        const ownHooks = ["_refreshFileTypeFilterButtonState", "_wvRegroupTabsMenu"].map((n) => Object.prototype.hasOwnProperty.call(wv, n));
+        wv._refreshFileTypeFilterButtonState = () => {};
+        wv._wvRegroupTabsMenu = () => {};
+        /** Luminance extremes of what is drawn in `node`'s box (wvT.picture). */
+        const tones = async (node) => {
+            const r = node.getBoundingClientRect();
+            const bmp = await wvT.picture(win, new win.DOMRect(Math.floor(r.left), Math.floor(r.top), Math.ceil(r.width), Math.ceil(r.height)), 1, "rgb(255,0,255)");
+            const c = /** @type {any} */ (el("canvas"));
+            c.width = bmp.width; c.height = bmp.height;
+            const g = c.getContext("2d");
+            g.drawImage(bmp, 0, 0);
+            const d = g.getImageData(0, 0, c.width, c.height).data;
+            let min = 255, max = 0;
+            for (let k = 0; k < d.length; k += 4) {
+                const L = 0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2];
+                if (L < min) min = L;
+                if (L > max) max = L;
+            }
+            return { min: Math.round(min), max: Math.round(max) };
+        };
+        // Every check of both themes is collected, then asserted at once.
+        // The theme pref is put back as it was found (a run may pin it).
+        const darkPref = "ui.systemUsesDarkTheme";
+        const darkWas = Services.prefs.prefHasUserValue(darkPref) ? Services.prefs.getIntPref(darkPref) : null;
+        const problems = [], seen = {};
         try {
-            withStubs({ _refreshFileTypeFilterButtonState: () => {}, _wvRegroupTabsMenu: () => {} }, () => {
+            for (const dark of [0, 1]) {
+                const mode = dark ? "dark" : "light";
+                Services.prefs.setIntPref("ui.systemUsesDarkTheme", dark);
+                assert.ok(await wvT.waitFor(() => win.matchMedia("(prefers-color-scheme: dark)").matches === !!dark, 3000, 50), mode);
                 wv._toggleTabsMenuFileTypePopup(win, host, anchor);
-                const pop = host.querySelector("#wv-tabs-menu-filetype-popup");
-                const i = types().findIndex((d) => d.value === "attachmentLinkedFile");
-                assert.isAtLeast(i, 0, "the pseudo-kind is listed");
-                const tile = pop.querySelectorAll(".wv-filter-opt-icon")[i];
-                const img = tile.querySelector("img.wv-filter-svg");
-                assert.isOk(img, "an image tile, like the library filter's");
-                assert.strictEqual(img.getAttribute("src"), types()[i].icon, "the same icon data");
-                assert.isNull(tile.querySelector(".icon-item-type"), "not Zotero's generic item-type icon");
-                wv._toggleTabsMenuFileTypePopup(win, host, anchor);
-            });
+                try {
+                    const pop = host.querySelector("#wv-tabs-menu-filetype-popup");
+                    const i = types().findIndex((d) => d.value === "attachmentLinkedFile");
+                    assert.isAtLeast(i, 0, "the pseudo-kind is listed");
+                    const tiles = [...pop.querySelectorAll(".wv-filter-opt-icon")];
+                    const ic = tiles[i].firstElementChild;
+                    const bg = win.getComputedStyle(ic).backgroundImage;
+                    if (!ic.classList.contains("icon-item-type")) problems.push(mode + ": not drawn by Zotero's item-type rules as its neighbours (<" + ic.localName + " class=" + ic.className + ">)");
+                    if (ic.getAttribute("data-item-type") !== "attachmentLink") problems.push(mode + ": data-item-type " + ic.getAttribute("data-item-type") + ", not Zotero's linked-file type");
+                    if (!bg.includes("/" + mode + "/attachment-link")) problems.push(mode + ": not Zotero's " + mode + " linked-file file (" + bg.slice(0, 120) + ")");
+                    // Painted like the neighbours: no lighter (dark) nor darker
+                    // (light) than the brightest / darkest other item-type tile.
+                    const others = [];
+                    for (let k = 0; k < types().length; k++) if (k !== i) others.push(await tones(tiles[k].firstElementChild));
+                    const lf = await tones(ic);
+                    const hi = Math.max(...others.map((t) => t.max)), lo = Math.min(...others.map((t) => t.min));
+                    seen[mode] = { lf, neighbours: { hi, lo } };
+                    if (lf.max > hi + 8) problems.push(mode + ": brighter than its neighbours, max " + lf.max + " > " + hi);
+                    if (lf.min < lo - 8) problems.push(mode + ": darker than its neighbours, min " + lf.min + " < " + lo);
+                } finally {
+                    wv._toggleTabsMenuFileTypePopup(win, host, anchor);
+                }
+            }
+            assert.deepEqual(problems, [], JSON.stringify(seen));
         } finally {
+            if (darkWas === null) Services.prefs.clearUserPref(darkPref);
+            else Services.prefs.setIntPref(darkPref, darkWas);
             lib.wvDismissOff(wv, "_wvFileTypeOutsideClose");
             host.remove();
+            ["_refreshFileTypeFilterButtonState", "_wvRegroupTabsMenu"].forEach((n, k) => { if (ownHooks[k]) wv[n] = savedHooks[k]; else delete wv[n]; });
             wv._tabsMenuFileTypeFilter = saved.ft;
             wv._tabsMenuLibraryFilter = saved.lf;
+        }
+    });
+
+    // MJT 2026-12-16 22:03 ("Fix if needed"): the gear's and the funnel's popups of the REAL tabs menu, opened
+    // by a click on their button. They open from a menu, so below the button, as the items funnel's does (a side
+    // pane's filter opens beside its pane: DEC-53). FAILS on 1.4.0-dev.23: 3 px over the button.
+    it("in the real tabs menu each popup opens just below its button: no overlap, a gap like the other funnels', its near edge on the button's, also right to left", async () => {
+        const doc = win.document, root = doc.documentElement;
+        const panel = doc.getElementById("zotero-tabs-menu-panel");
+        if (!panel) wvT.absent("#zotero-tabs-menu-panel");
+        const R = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(v => +v.toFixed(2)); };
+        const seen = [], problems = [];
+        try {
+            for (const dir of ["ltr", "rtl"]) {
+                if (dir === "rtl") root.style.direction = "rtl";
+                panel.openPopup(doc.getElementById("tab-bar-container"), "after_start", 0, 0, false, false);
+                assert.ok(await wvT.waitFor(() => panel.state === "open" && doc.getElementById("wv-tabs-menu-settings-btn") && doc.getElementById("wv-tabs-menu-filetype-btn"), 5000, 50), "fixture: the tabs menu open, its two buttons");
+                for (const [kind, near] of [["settings", "start"], ["filetype", "end"]]) {
+                    const btn = /** @type {any} */ (doc.getElementById("wv-tabs-menu-" + kind + "-btn"));
+                    btn.click();
+                    const pop = await wvT.waitFor(() => panel.querySelector("#wv-tabs-menu-" + kind + "-popup"), 3000, 50);
+                    assert.ok(pop, kind + ": open");
+                    const b = R(btn), q = R(pop), gap = +(q[1] - b[3]).toFixed(2);
+                    const side = (near === "start") === (dir === "ltr") ? 0 : 2;
+                    const off = +(q[side] - b[side]).toFixed(2);
+                    seen.push({ kind, dir, btn: b, pop: q, gap, off, dirNow: win.getComputedStyle(btn).direction });
+                    if (gap < 0) problems.push(kind + " " + dir + ": over its button by " + -gap + " px");
+                    if (gap > 4) problems.push(kind + " " + dir + ": " + gap + " px under its button");
+                    if (Math.abs(off) > 1) problems.push(kind + " " + dir + ": its near edge " + off + " px from the button's");
+                    btn.click();
+                    assert.ok(await wvT.waitFor(() => !panel.querySelector("#wv-tabs-menu-" + kind + "-popup"), 3000, 50), kind + ": closed by its button");
+                }
+                panel.hidePopup();
+                await wvT.waitFor(() => panel.state === "closed", 5000, 50);
+            }
+            const line = "[wv-test] tabs menu popups placement: " + JSON.stringify(seen);
+            try { Zotero.debug(line); } catch (e) {}
+            try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (e) {}
+            assert.deepEqual(problems, [], JSON.stringify(seen));
+        }
+        finally {
+            root.style.removeProperty("direction");
+            try { panel.hidePopup(); } catch (e) {}
+            lib.wvDismissOff(wv, "_wvFileTypeOutsideClose");
+            lib.wvDismissOff(wv, "_wvSettingsOutsideClose");
         }
     });
 
@@ -137,8 +276,12 @@ describe("Weavero — tabs-menu popups: one builder for the main window and the 
             const pop = host.querySelector("#wv-tabs-menu-settings-popup");
             assert.isOk(pop, "the main popup");
             const boxes = pop.querySelectorAll(".wv-tabs-menu-settings-cb");
-            assert.strictEqual(boxes.length, 2, "two rows");
-            assert.deepEqual([...pop.querySelectorAll(".wv-tabs-menu-settings-label")].map(l => l.textContent), ["Sort Tabs by Library", "Show Annotations Count"]);
+            // Issue #78 N3: the display toggles, then "Search All Sessions" and
+            // "Search Saved Windows and Groups" (both gears, MJT 2026-12-12 03:15),
+            // then the main panel's "Also Filter the Tab Bar"; their own specs:
+            // tabs-search-all-sessions, tabs-search-saved, tabs-bar-filter-option.
+            assert.strictEqual(boxes.length, 5, "five rows");
+            assert.deepEqual([...pop.querySelectorAll(".wv-tabs-menu-settings-label")].map(l => l.textContent), ["Sort Tabs by Library", "Show Annotations Count", "Search All Sessions", "Search Saved Windows and Groups", "Also Filter the Tab Bar"]);
             boxes[0].checked = true; boxes[0].dispatchEvent(new win.Event("change", { bubbles: true }));
             assert.isTrue(wv._tabsMenuGroupByLibrary, "the field follows the box");
             assert.isTrue(P.get("weavero.tabsMenuGroupByLibrary"), "and the pref");
@@ -152,6 +295,8 @@ describe("Weavero — tabs-menu popups: one builder for the main window and the 
                 const pop2 = wrapper.querySelector("#wv-wtl-settings-popup");
                 assert.isOk(pop2, "the reader popup");
                 const boxes2 = pop2.querySelectorAll(".wv-tabs-menu-settings-cb");
+                assert.deepEqual([...pop2.querySelectorAll(".wv-tabs-menu-settings-label")].map(l => l.textContent), ["Sort Tabs by Library", "Show Annotations Count", "Search All Sessions", "Search Saved Windows and Groups"],
+                    "the reader window's gear: no tab-bar row (its strip is Weavero's own)");
                 assert.isTrue(boxes2[0].checked, "the shared toggle shows");
                 boxes2[1].checked = true; boxes2[1].dispatchEvent(new win.Event("change", { bubbles: true }));
                 assert.isTrue(wv._tabsMenuShowAnnotationCount);

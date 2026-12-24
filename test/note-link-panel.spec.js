@@ -11,7 +11,8 @@
 //    that stay is kept, one undo step;
 //  - the same for the text of a link that is there already, whole, however
 //    its words are formatted; a link right beside it stays as it is;
-//  - the panel leaves the page when Weavero is turned off.
+//  - the panel leaves the page when Weavero is turned off;
+//  - all of it is in sight however narrow the note's pane is (Apply was cut off at 320 px).
 // The pure part: test/unit/note-link-edit.unit.ts.
 
 describe("Weavero — the note editor's link panel keeps the note", function () {
@@ -87,6 +88,8 @@ describe("Weavero — the note editor's link panel keeps the note", function () 
         select(from + 2, from + 2);
         expect(await wvT.waitFor(() => { const a = ed.d.querySelector(".popup.link-popup a"); return !!a && a.getAttribute("href") === url("beside"); }, 5000, 60),
             "the editor's own popup, hidden, on this link").to.equal(true);
+        // The browser reports the caret's move a moment later; an edit mode asked for before it is dropped by the editor (its link plugin's update()).
+        await wvT.sleep(100);   // fixed-wait: that report has no signal
         return from;
     }
     /** The panel as the link's menu opens it (Edit Link). */
@@ -150,6 +153,7 @@ describe("Weavero — the note editor's link panel keeps the note", function () 
             + "<p>Some <strong>heavy words</strong> then <em>slanted ones</em> done.</p>"
             + '<p>Linked <a href="' + url("old") + '">see ' + cit + " there</a> tail.</p>"
             + '<p>Mixed <a href="' + url("mix") + '">one <strong>two</strong> three</a><a href="' + url("beside") + '">beside</a> tail.</p>'
+            + "<p>Wide " + "plain words ".repeat(20) + "end.</p>"
             + "</div>");
         await note.saveTx();
         ed = await openInPane();
@@ -212,6 +216,28 @@ describe("Weavero — the note editor's link panel keeps the note", function () 
         expect(r.ok, "the link is in the saved note").to.equal(true);
         expect(r.block.textContent).to.equal("code one\ncode two");
         expect(p.locked).to.equal(true);
+    });
+
+    it("the note changed under the panel: nothing is written, the panel stays with the typed address and says why", async function () {
+        const from = at("First passage"), before = view().state.doc.textContent;
+        const p = await panelOnSelection(from, from + "First passage".length);
+        view().dispatch(view().state.tr.insertText("Now. ", from));   // as a synced change: the same editor, the text moved
+        p.apply("First passage", url("late"));
+        expect(overlay(), "the panel is still there").to.equal(p.o);
+        expect(p.address.value).to.equal(url("late"));
+        const why = p.o.querySelector(".why");
+        expect(why && why.textContent, "the reason").to.match(/not written/);
+        const b = p.o.getBoundingClientRect(), r = why.getBoundingClientRect(), a = p.o.querySelector("button.apply").getBoundingClientRect();
+        expect(r.right <= b.right + 1 && r.height > 0 && a.top >= r.bottom, "above the buttons, inside the panel").to.equal(true);
+        const core = ed.d.querySelector(".editor-core").getBoundingClientRect();
+        expect(a.bottom <= core.bottom + 1 && a.top >= core.top - 1, "Apply is in sight").to.equal(true);
+        p.apply("First passage", url("late"));
+        expect(p.o.querySelectorAll(".why").length, "said once").to.equal(1);
+        expect(!!ed.d.querySelector('.ProseMirror a[href="' + url("late") + '"]'), "no link").to.equal(false);
+        p.o.querySelector("button:not(.apply)").click();
+        expect(overlay(), "Cancel closes it").to.equal(null);
+        view().dispatch(view().state.tr.delete(from, from + "Now. ".length));
+        expect(view().state.doc.textContent).to.equal(before);
     });
 
     it("formatted text of one paragraph: a changed word is written, the formatting stays; one undo", async function () {
@@ -297,6 +323,117 @@ describe("Weavero — the note editor's link panel keeps the note", function () 
         const p = fields(await wvT.waitFor(overlay, 5000, 50));
         expect([p.shown, p.address.value]).to.deep.equal(["beside", url("beside")]);
         p.o.remove();
+    });
+
+    /** The note's page `w` px wide (and `h` high), for `fn`. */
+    async function sized(w, h, fn) {
+        const was = ed.f.getAttribute("style");
+        Object.assign(ed.f.style, { width: w + "px", minWidth: "0", maxWidth: "none", flex: "none" });
+        if (h) Object.assign(ed.f.style, { height: h + "px", minHeight: "0", maxHeight: "none" });
+        try {
+            expect(await wvT.waitFor(() => ed.wj.innerWidth === w && (!h || ed.wj.innerHeight === h), 5000, 50), "fixture: the page's size").to.equal(true);
+            return await fn(ed.d.querySelector(".editor-core"));
+        }
+        finally {
+            if (overlay()) overlay().remove();
+            if (was === null) ed.f.removeAttribute("style"); else ed.f.setAttribute("style", was);
+        }
+    }
+    /** Every field and button of the panel is inside the page, and Cancel and Apply can be pressed there. */
+    function inSight(p, core, what) {
+        const c = core.getBoundingClientRect();
+        for (const el of [p.o, p.text, p.address, ...p.o.querySelectorAll("button")]) {
+            const r = el.getBoundingClientRect(), n = what + ": " + (el.textContent || el.className || "field");
+            expect(r.left >= c.left && r.right <= c.left + core.clientWidth, n + ", across " + Math.round(r.left) + "-" + Math.round(r.right) + " of " + core.clientWidth).to.equal(true);
+            expect(r.top >= c.top && r.bottom <= c.top + core.clientHeight, n + ", down " + Math.round(r.top) + "-" + Math.round(r.bottom) + " of " + core.clientHeight).to.equal(true);
+        }
+        for (const b of p.o.querySelectorAll("button")) {
+            const r = b.getBoundingClientRect();
+            expect(ed.d.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b, what + ": " + b.textContent + " can be pressed").to.equal(true);
+        }
+        expect(core.scrollWidth <= core.clientWidth, what + ": no sideways scrolling").to.equal(true);
+    }
+    /** The place of the long paragraph that is the farthest right in the page. */
+    function rightmost() {
+        const from = at("Wide "), to = from + "Wide ".length + "plain words ".length * 20;
+        let best = from, x = -1;
+        for (let k = from; k < to; k++) { const l = view().coordsAtPos(k).left; if (l > x) { x = l; best = k; } }
+        return { pos: best, x };
+    }
+
+    for (const w of [600, 320, 240]) {
+        it("a page " + w + " px wide: the whole panel in sight, at the left edge and near the right one; long texts scroll in their fields", async function () {
+            await sized(w, 0, async (core) => {
+                let p = await panelOnSelection(at("Some "), at("Some ") + 4);
+                inSight(p, core, "at the left edge");
+                const width = Math.round(p.o.getBoundingClientRect().width), height = p.o.getBoundingClientRect().height;
+                if (w === 600) expect(width, "its usual width").to.equal(380);
+                p.address.value = p.text.value = "https://example.org/" + "long-".repeat(60);
+                expect(p.address.scrollWidth > p.address.clientWidth && p.text.scrollWidth > p.text.clientWidth, "the fields scroll").to.equal(true);
+                expect([Math.round(p.o.getBoundingClientRect().width), p.o.getBoundingClientRect().height], "the panel keeps its size").to.deep.equal([width, height]);
+                p.o.remove();
+                const r = rightmost();
+                expect(r.x > core.clientWidth - 150, "fixture: a word near the right edge").to.equal(true);
+                p = await panelOnSelection(r.pos, r.pos + 1);
+                inSight(p, core, "near the right edge");
+            });
+        });
+    }
+
+    it("a link at the bottom of a low page: the panel is over it, Cancel and Apply in sight", async function () {
+        await sized(320, 240, async (core) => {
+            const from = at(" tail.");
+            select(from + 1, from + 1);
+            const c = core.getBoundingClientRect(), y = view().coordsAtPos(from + 1).bottom;
+            core.scrollTop += y - (c.top + core.clientHeight) + 4;
+            const p = await panelOnSelection(from + 1, from + 5);
+            await wvT.sleep(100);   // fixed-wait: the address field's focus, which may scroll
+            inSight(p, core, "at the bottom");
+            expect(p.o.getBoundingClientRect().bottom <= view().coordsAtPos(from + 1).top, "the link is not covered").to.equal(true);
+        });
+    });
+
+    it("nothing written, at the bottom of a low page: the reason, which scrolls when it is long, and the buttons in sight", async function () {
+        await sized(320, 240, async (core) => {
+            const from = at("Wide "), to = from + "Wide ".length + "plain words ".length * 20;
+            core.scrollTop = 1e6;
+            const p = await panelOnSelection(to, to + 3);
+            view().dispatch(view().state.tr.insertText("Now. ", from));   // as a synced change
+            p.apply(null, url("late"));
+            await wvT.sleep(100);   // fixed-wait: the address field's focus, which may scroll
+            const why = p.o.querySelector(".why");
+            expect(why, "the reason").to.be.ok;
+            // The longest of the six languages is a third longer than the English one.
+            for (const more of ["", " " + why.textContent.slice(0, Math.ceil(why.textContent.length / 3))]) {
+                why.textContent += more;
+                p.o.querySelector("button.apply").click();
+                inSight(p, core, more ? "longer" : "the reason said");
+                const r = why.getBoundingClientRect(), a = p.o.querySelector("button.apply").getBoundingClientRect();
+                expect(why.scrollWidth <= why.clientWidth && r.bottom <= a.top && why.clientHeight >= 34, "two lines of it at least, nothing over the buttons").to.equal(true);
+                why.scrollTop = 1e6;
+                expect(Math.abs(why.scrollHeight - why.clientHeight - why.scrollTop) <= 1, "its end can be reached").to.equal(true);
+            }
+            view().dispatch(view().state.tr.delete(from, from + "Now. ".length));
+        });
+    });
+
+    it("the caret's line scrolled out of sight, above or below: the panel is in sight all the same", async function () {
+        await sized(320, 240, async (core) => {
+            for (const [word, to, where] of /** @type {Array<[string, number, string]>} */ ([["Cited here", 1e6, "above"], [" tail.", 0, "below"]])) {
+                const from = at(word) + 1;
+                select(from, from + 4);
+                await wvT.waitFor(() => !ed.d.querySelector(".popup.link-popup"), 5000, 60);
+                await wvT.sleep(100);   // fixed-wait: the focus may scroll the note to the caret, with no signal
+                core.scrollTop = to;
+                const l = view().coordsAtPos(from), c = core.getBoundingClientRect();
+                expect(where === "above" ? l.bottom < c.top : l.top > c.top + core.clientHeight, "fixture: " + where).to.equal(true);
+                ed.wj._currentEditorInstance._editorCore.pluginState.link.toggle();
+                const p = fields(await wvT.waitFor(overlay, 10000, 50));
+                await wvT.sleep(100);   // fixed-wait: the address field's focus, which may scroll
+                inSight(p, core, where);
+                p.o.remove();
+            }
+        });
     });
 
     // Last: it takes Weavero off the open editors (put back in after()).

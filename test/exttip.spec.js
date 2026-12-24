@@ -68,7 +68,7 @@ describe("Weavero — external-link URL tip", () => {
             _window: {
                 document: win.document,
                 getComputedStyle: win.getComputedStyle.bind(win),
-                setTimeout: (fn, ms) => { timers.push(ms); return timers.length; },
+                setTimeout: (_fn, ms) => { timers.push(ms); return timers.length; },
                 clearTimeout: () => {},
             },
         };
@@ -105,7 +105,7 @@ describe("Weavero — external-link URL tip", () => {
             _window: {
                 document: win.document,
                 getComputedStyle: win.getComputedStyle.bind(win),
-                setTimeout: (fn, ms) => { timers.push(ms); return timers.length; },
+                setTimeout: (_fn, ms) => { timers.push(ms); return timers.length; },
                 clearTimeout: () => {},
             },
         };

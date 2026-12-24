@@ -223,6 +223,16 @@ export function wvZoteroText(id: string, args?: any): string {
     catch (e) { return ""; }
 }
 
+/** A menu label of Zotero's own Fluent (`<id>.label`, or another attribute), for the same action elsewhere. "" when missing. */
+export function wvZoteroMenuText(id: string, attr = "label"): string {
+    try {
+        const [m] = (Zotero as unknown as { ftl: { formatMessagesSync(k: Array<{ id: string }>): Array<{ attributes?: Array<{ name: string; value: string }> | null } | null> } })
+            .ftl.formatMessagesSync([{ id }]);
+        return (m && m.attributes || []).find((a) => a.name === attr)?.value || "";
+    }
+    catch (e) { return ""; }
+}
+
 /** A label that is ZOTERO's own word for the same thing, read through
  *  Zotero (Zotero.getString / Zotero.ftl): it follows Zotero's language
  *  already. Marked `data-wv-zotero-label` for test/menus-l10n.spec.js. */
@@ -249,4 +259,10 @@ export function wvL10nRelease() {
     englishL10n = null;
     stub = null;
     memo.clear();
+}
+
+/** Two texts in the order of the interface's language, by Zotero's own comparison (Zotero.localeCompare: numbers by
+ *  their value, accents and case aside). */
+export function wvLocaleCompare(a: string, b: string): number {
+    try { return Zotero.localeCompare(a, b); } catch (e) { return a.localeCompare(b); }
 }

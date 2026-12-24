@@ -52,7 +52,7 @@ describe("Weavero — a drop highlight left by a lost drag clears (WV-TEMP-13303
     it("items list: a change of rows clears it (the highlight is by index)", async function () {
         const view = ZP.itemsView;
         leave(view, view.getRowIndexByID(item.id));
-        await wvT.waitFor(() => greyRows(view) === 1, 3000);
+        assert.isOk(await wvT.waitFor(() => greyRows(view) === 1, 3000), "the grey row is painted");
         await view.refresh();
         assert.isNull(view._dropRow, "cleared when the rows changed");
         await wvT.waitFor(() => greyRows(view) === 0, 3000);
@@ -83,7 +83,7 @@ describe("Weavero — a drop highlight left by a lost drag clears (WV-TEMP-13303
         const iv = ZP.itemsView, cv = ZP.collectionsView;
         leave(iv, iv.getRowIndexByID(item.id));
         leave(cv, 0);
-        await wvT.waitFor(() => greyRows(iv) === 1 && greyRows(cv) === 1, 3000);
+        assert.isOk(await wvT.waitFor(() => greyRows(iv) === 1 && greyRows(cv) === 1, 3000), "the grey row is painted");
         drag("dragover", outside());
         assert.isNull(iv._dropRow, "items list");
         assert.isNull(cv._dropRow, "collections pane");
@@ -216,7 +216,7 @@ describe("Weavero — a drop highlight left by a lost drag clears (WV-TEMP-13303
                 wv._wvTeardownStuckDropRowFix();
                 zoteroDragOver(view, row);
                 assert.strictEqual(view._dropRow, row, "Zotero's onDragOver made the row the drop target");
-                await wvT.waitFor(() => greyRows(view) === 1, 3000);
+                assert.isOk(await wvT.waitFor(() => greyRows(view) === 1, 3000), "the grey row is painted");
                 replay();
                 await wvT.sleep(1000);
                 assert.strictEqual(view._dropRow, row, "without the fix the row is still the drop target a second later");
@@ -227,7 +227,7 @@ describe("Weavero — a drop highlight left by a lost drag clears (WV-TEMP-13303
                 // Fix ON: same events, the row clears.
                 wv._wvWireStuckDropRowFix(win);
                 zoteroDragOver(view, row);
-                await wvT.waitFor(() => greyRows(view) === 1, 3000);
+                assert.isOk(await wvT.waitFor(() => greyRows(view) === 1, 3000), "the grey row is painted");
                 replay();
                 await wvT.waitFor(() => view._dropRow === null && greyRows(view) === 0, 3000);
                 assert.isNull(view._dropRow, "with the fix it is cleared");
@@ -246,7 +246,7 @@ describe("Weavero — a drop highlight left by a lost drag clears (WV-TEMP-13303
             if (wv._wvDragRingSessions) wv._wvDragRingSessions.length = 0;   // the replays above recorded sessions of their own
             const before = 0;
             zoteroDragOver(view, row);
-            await wvT.waitFor(() => greyRows(view) === 1, 3000);
+            assert.isOk(await wvT.waitFor(() => greyRows(view) === 1, 3000), "the grey row is painted");
             sequences["dev.54: the next event lands on the item pane, no leave for the row"]();
             await wvT.waitFor(() => view._dropRow === null, 3000);
             // No native drag session in a test: the session closes 1.5 s after its last event.
@@ -279,7 +279,7 @@ describe("Weavero — a drop highlight left by a lost drag clears (WV-TEMP-13303
             wv._wvWireStuckDropRowFix(win);
             if (wv._wvDragRingSessions) wv._wvDragRingSessions.length = 0;
             zoteroDragOver(view, row);
-            await wvT.waitFor(() => greyRows(view) === 1, 3000);
+            assert.isOk(await wvT.waitFor(() => greyRows(view) === 1, 3000), "the grey row is painted");
             const pane = win.document.getElementById("zotero-item-pane") || outside();
             drag("dragenter", pane, null);                                  // Weavero clears here
             assert.isNull(view._dropRow);

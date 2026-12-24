@@ -153,16 +153,17 @@ describe("Weavero — the Feeds tab's default follows the bookmarks layout (v125
             + Array.from(bar().children).map(e => e.id || e.className).join(" > "));
     });
 
-    it("the default follows each switch: the tabs on, v125 off, the Extras master off shows v125's", async function () {
+    // Bookmarks layouts' own switch since the G5 Settings (MJT 2026-12-09): the Extras master until then.
+    it("the default follows each switch: the tabs on, v125 off, the layouts switch off shows v125's", async function () {
         assert.isFalse(U().prefHasUserValue(FEEDS), "fixture: not set by hand");
         Zotero.Prefs.set(LAYOUT, "tabs");
         await settle(() => defOn(), "the tabs: the default on");
         assert.isTrue(wv._wvPref("leftTabFeeds"), "on in the tabs with the default");
-        await wvT.withPref("weavero.enableVisualExtras", false, async () => {
-            await settle(() => wv._wvBmLayout().id === "v125", "Extras off: v125 shown");
-            assert.isFalse(defOn(), "Extras off: v125's default, off");
+        await wvT.withPref("weavero.bookmarksLayouts", false, async () => {
+            await settle(() => wv._wvBmLayout().id === "v125", "layouts off: v125 shown");
+            assert.isFalse(defOn(), "layouts off: v125's default, off");
         });
-        await settle(() => defOn(), "Extras back on: the tabs' default, on");
+        await settle(() => defOn(), "layouts back on: the tabs' default, on");
         Zotero.Prefs.set(LAYOUT, "v125");
         await settle(() => !defOn(), "v125: the default off");
         await settle(oldLook, "v125 with the default: the old look");

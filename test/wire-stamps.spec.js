@@ -334,6 +334,48 @@ describe("Weavero — wire stamps are build-keyed (hot-upgrade rewiring)", () =>
         assert.deepEqual(offenders, [], "a stamp that survives destroy() skips the re-wire (2026-08-25 / 2026-10-07)");
     });
 
+    // Issue #78 plan H11: the List all Tabs wrapper carried a boolean stamp and
+    // its give-back assigned a bound copy of the native back onto the panel -- a
+    // function of Weavero's global left in a slot Zotero calls after a disable.
+    it("the List all Tabs wrapper is tag-stamped, peels an older one and is given back by delete", function () {
+        const panel = win.document.getElementById("zotero-tabs-menu-panel");
+        if (!panel) wvT.absent("#zotero-tabs-menu-panel");
+        wvT.method("_setupTabsMenuLibrarySort");
+        wvT.method("_teardownTabsMenuLibrarySort");
+        const proto = Object.getPrototypeOf(panel);
+        assert.isFunction(proto.refreshList, "Zotero's refreshList is a prototype method");
+        const stale = function _wvStaleFromOldBuild() { throw new Error("stale wrapper ran"); };
+        try {
+            assert.strictEqual(panel._wvLibrarySortInstalled, wv._wvWireTag(), "stamped with this instance's tag");
+            // A boolean-era build's wrapper and its saved copy.
+            panel.refreshList = stale;
+            panel._wvLibrarySortInstalled = true;
+            panel._wvOrigRefreshList = stale;
+            wv._setupTabsMenuLibrarySort(win);
+            assert.strictEqual(panel._wvLibrarySortInstalled, wv._wvWireTag());
+            assert.notStrictEqual(panel.refreshList, stale, "the old wrapper is peeled");
+            assert.isFalse(Object.prototype.hasOwnProperty.call(panel, "_wvOrigRefreshList"), "no saved copy kept");
+            let err = null;
+            try { panel.refreshList(); } catch (e) { err = e; }
+            assert.notMatch(String(err || ""), /stale wrapper ran/, "the new wrapper is not chained on the old one");
+            // Teardown: the own property goes, Zotero's method shows through.
+            wv._teardownTabsMenuLibrarySort(win);
+            assert.isUndefined(Object.getOwnPropertyDescriptor(panel, "refreshList"), "given back by delete");
+            assert.strictEqual(panel.refreshList, proto.refreshList);
+            assert.isUndefined(panel._wvLibrarySortInstalled);
+            // A pre-1.4 give-back left `refreshList.bind(panel)` on the panel, stamp removed.
+            panel.refreshList = proto.refreshList.bind(panel);
+            wv._setupTabsMenuLibrarySort(win);
+            wv._teardownTabsMenuLibrarySort(win);
+            assert.isUndefined(Object.getOwnPropertyDescriptor(panel, "refreshList"), "the old bound copy goes too");
+        }
+        finally {
+            if (Object.getOwnPropertyDescriptor(panel, "refreshList")
+                && !panel._wvLibrarySortInstalled) delete panel.refreshList;
+            wv._setupTabsMenuLibrarySort(win);
+        }
+    });
+
     it("re-running the wiring under the CURRENT tag is a no-op (idempotent)", () => {
         wv._setupItemsListFilterIn(win);
         const sf = iv.setFilter, cc = iv.changeCollectionTreeRow, ccs = iv.changeCollectionTreeRows;

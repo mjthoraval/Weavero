@@ -97,16 +97,33 @@ function libOf(store: WvNdStore, lk: string, create: boolean): WvNdLib | null {
     return l || null;
 }
 
+/** Each pair list's pairs by identity, made at its first add. Comparing a new pair with
+ *  every stored one took over a second for 5,000 pairs, at every start too (2026-12-23). */
+const BY_ID = new WeakMap<WvNdPair[], Map<string, WvNdPair>>();
+
+function byId(pairs: WvNdPair[]): Map<string, WvNdPair> {
+    let m = BY_ID.get(pairs);
+    // Another length: the list was changed elsewhere (a removal makes a new list).
+    if (!m || m.size !== pairs.length) {
+        BY_ID.set(pairs, m = new Map());
+        for (const q of pairs) { const id = wvNdPairId(q.a, q.b); if (!m.has(id)) m.set(id, q); }
+    }
+    return m;
+}
+
 /** Add one normalised pair; false when it was there already (the earlier date stays). */
 export function wvNdAddPair(store: WvNdStore, lk: string, p: WvNdPair): boolean {
     const l = libOf(store, lk, true)!;
+    const m = byId(l.pairs);
     const id = wvNdPairId(p.a, p.b);
-    for (const q of l.pairs) {
-        if (wvNdPairId(q.a, q.b) !== id) continue;
+    const q = m.get(id);
+    if (q) {
         if (p.t && (!q.t || p.t < q.t)) q.t = p.t;
         return false;
     }
-    l.pairs.push({ ...p });
+    const added = { ...p };
+    l.pairs.push(added);
+    m.set(id, added);
     return true;
 }
 

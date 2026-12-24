@@ -19,17 +19,21 @@
 
 describe("Weavero — References from the full text (a PDF never opened)", function () {
     this.timeout(240000);
-    const Cu = Components.utils;
     const made = [];
-    let wv, win, ZT, X, Xpdf, Y, Q, Qpdf, Q2, Q2pdf, reader = null;
+    let wv, win, ZT, X, Xpdf, Y, Q, Qpdf, Q2, Q2pdf, Q3, Q3pdf, reader = null;
     let fpBefore = null;
-    const NOTE = "From the PDF’s full text. Open the PDF for the precise list.";
+    const NOTE = "From the PDF’s full text. Open the PDF for the precise list.", MARK = "From the PDF’s full text. Click to open the PDF for the precise list.";
+    const NO_TEXT = "This PDF’s text cannot be read, so its references cannot be listed.";
 
     const X_ENTRY = ["Adams, J., Brown, K. & Clark, L. 2016 Drop impact on a heated plate in a vacuum chamber.", "J. Test Mech. 812, 101-120."];
     const Y_ENTRY = ["Davis, M. & Evans, P. 2019 Bubble entrapment beneath falling droplets of viscous oil.", "Phys. Rev. Test 4, 053601."];
     const W_ENTRY = ["Quinn, R. 2017 Capillary waves on a stretched liquid sheet at high speed.", "J. Test Mech. 820, 1-20."];
 
-    function fixturePDF(title, entries) {
+    /** Lines of signs: what Zotero reads of a PDF whose fonts do not name their letters (chpdf140). */
+    const SIGNS = Array.from({ length: 40 }, (_, i) => "'()*+,-.*+/0" + i % 10 + "2()3'4546478 $%& !#\"' ()*+ ,-./ :;<=>? 45+,-6 #!( &%$#");
+
+    /** `signs`: both pages hold SIGNS and nothing else; "scan": a drawing on each page, no text at all. */
+    function fixturePDF(title, entries, /** @type {boolean | string} */ signs = false) {
         const esc = s => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
         const line = (x, y, size, text) => "BT /F1 " + size + " Tf " + x + " " + y + " Td (" + esc(text) + ") Tj ET\n";
         let p1 = line(72, 740, 14, title);
@@ -39,6 +43,9 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
         let p2 = line(72, 740, 12, "References");
         y = 715;
         entries.forEach(([a, c], i) => { p2 += line(72, y, 9, "[" + (i + 1) + "]"); p2 += line(90, y, 9, a); y -= 11; p2 += line(90, y, 9, c); y -= 15; });
+        // Not the same lines on both pages: Zotero leaves out what every page repeats (a running header).
+        if (signs) [p1, p2] = [0, 1].map(p => SIGNS.map((t, i) => line(72, 740 - 15 * i, 10, p ? t.slice(5 + i % 7) + t.slice(0, 5 + i % 7) : t)).join(""));
+        if (signs === "scan") [p1, p2] = ["0.8 g 72 300 400 420 re f\n", "0.6 g 72 200 380 500 re f\n"];
         const objs = [
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
@@ -90,6 +97,16 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
         }
     }
     const cacheOf = (att, name) => PathUtils.join(Zotero.Attachments.getStorageDirectory(att).path, name);
+    /** `att`'s full-text cache made, and no longer changing (Zotero indexes an import twice). */
+    async function settled(att) {
+        let s0 = "";
+        assert.ok(await until(async () => {
+            const a = await wv._wvCbFtStampOf(att);
+            await wvT.sleep(1500);
+            s0 = await wv._wvCbFtStampOf(att);
+            return !!a && a === s0;
+        }, 30000, 100), "fixture: the full-text cache of " + att.id + " settled (" + s0 + ")");
+    }
     const sdtThere = () => !!(/** @type {any} */ (Zotero).SDT && wv._wvCbSdtUsable());
     /** The Cited by pass's state, for a failure's message. */
     const cbState = () => { try { return JSON.stringify(Object.assign({}, wv._wvCbStatsObj(), { waits: wv._wvCbIdles ? wv._wvCbIdles.size : null })); } catch (e) { return "stats err: " + e; } };
@@ -106,7 +123,9 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
     const libDet = () => Array.from(win.document.querySelectorAll("item-details")).find(d => (/** @type {any} */ (d).tabType === "library" || d.closest("#zotero-item-pane")) && d.getBoundingClientRect().width > 0);
     const libSec = () => { const d = libDet(); return d ? /** @type {any} */ (d.querySelector('item-pane-custom-section[data-pane$="weavero-references"]')) : null; };
     const libRows = () => { const s = libSec(); return s ? Array.from(s.querySelectorAll(".wv-refs-sec-row")) : []; };
-    const note = () => { const s = libSec(); return s ? s.querySelector(".wv-refs-sec-approx") : null; };
+    /** What the section says of its list: the ⓘ after its title (the full text's list), or the line where the list
+     *  would be (a text that cannot be read). */
+    const note = () => { const s = libSec(); return s ? s.querySelector(".head .title-box > .wv-sh-info") || s.querySelector(".wv-refs-sec-approx") : null; };
     const kinds = () => libRows().map(r => { const m = r.querySelector(".wv-refs-mark"); return m ? m.getAttribute("data-wv-refs-kind") : null; });
     /** What Zotero holds back of the library pane's References, for a failure's message. */
     const owed = () => {
@@ -186,14 +205,7 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
         await Zotero.Fulltext.indexItems([Qpdf.id, Q2pdf.id], { complete: true });
         for (const att of [Qpdf, Q2pdf]) {
             assert.isTrue(await IOUtils.exists(cacheOf(att, ".zotero-ft-cache")), "fixture: the full-text cache");
-            let s0 = "";
-            assert.ok(await until(async () => {
-                const a = await wv._wvCbFtStampOf(att);
-                await wvT.sleep(1500);
-                const b = await wv._wvCbFtStampOf(att);
-                s0 = b;
-                return !!a && a === b;
-            }, 30000, 100), "fixture: the full-text cache settled (" + s0 + ")");
+            await settled(att);
         }
         await wv._wvRefsIndexEnsure();
         await wv._wvRefsFlush();
@@ -248,11 +260,21 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
         assert.deepEqual(JSON.parse(cs.dataset.l10nArgs), { state: "counted", total: 3 }, "the header counts them");
         const n = note();
         assert.ok(n, "the note");
-        assert.equal(n.textContent, NOTE);
-        assert.strictEqual(n.parentNode, libSec().querySelector(".wv-refs-sec"), "in the section's own box");
-        assert.ok(n.compareDocumentPosition(libSec().querySelector(".wv-refs-sec-list")) & 4, "above the list");
-        assert.include(win.getComputedStyle(n).contain, "inline-size", "never wider than the pane");
-        assert.notEqual(win.getComputedStyle(n).color, win.getComputedStyle(libRows()[0].querySelector(".wv-refs-sec-text")).color, "muted");
+        // A tooltip, no line over the list (MJT 2026-12-23 21:16, "The explanation probably should be in a tooltip,
+        // so that the space is used more efficiently"): the title's and the ⓘ's, whose press opens the PDF.
+        assert.equal(libSec().querySelector(".head .title").getAttribute("title"), NOTE);
+        assert.deepEqual([n.getAttribute("title"), n.getAttribute("aria-label"), n.getAttribute("role"), n.getAttribute("tabindex")], [MARK, MARK, "button", "0"]);
+        assert.isNull(libSec().querySelector(".wv-refs-sec-approx"), "no line");
+        assert.isAbove(n.getBoundingClientRect().width, 0, "drawn");
+        const opened = [];
+        wv._wvRefsOpenChild = async (_rd, id) => { opened.push(id); return true; };
+        try {
+            n.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            n.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        }
+        finally { delete wv._wvRefsOpenChild; }
+        assert.deepEqual(opened, [Qpdf.id, Qpdf.id], "a click and Enter open the PDF");
+        assert.isTrue(libSec().querySelector("collapsible-section").open, "and do not fold the section");
         // No position anywhere: nothing of this list can mark a PDF.
         const ents = wv._wvRefsEntriesNow.get(Qpdf.id);
         assert.ok(ents && ents.length === 3 && ents.every(e => Array.isArray(e.rects) && !e.rects.length), "entries with no positions: " + JSON.stringify(ents && ents.map(e => e.rects)));
@@ -303,5 +325,79 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
         assert.ok(await wvT.waitFor(() => ZT.selectedID === "zotero-pane" || String(ZT.selectedType).startsWith("library"), 5000, 50), "back on the library");
         await preciseIn("the library pane after the tab closed", Q2pdf);
         assert.deepEqual(kinds(), ["pdf", "nopdf", "web"], "the same answers");
+    });
+
+    // chpdf140 (2026-12-22): two of eight papers of Chinese journals, and old Latin ones, read as signs.
+    it("a PDF whose text cannot be read: one line says so where the list would be, in the library and in the reader; another PDF of the item with a list is shown instead", async function () {
+        ZT.select("zotero-pane");
+        Q3 = await article({ title: "WV-TEST a paper whose text cannot be read", date: "2023", _first: "Tester" });
+        made.push(Q3);
+        Q3pdf = await importPDF("wv-rft-q3", fixturePDF("", [], true), Q3.id);
+        made.push(Q3pdf);
+        await Zotero.Fulltext.indexItems([Q3pdf.id], { complete: true });
+        await settled(Q3pdf);
+        assert.notMatch(await IOUtils.readUTF8(cacheOf(Q3pdf, ".zotero-ft-cache")), /\p{L}{2}/u, "fixture: Zotero reads signs, no word");
+        await passFor(Q3pdf);
+        await win.ZoteroPane.selectItem(X.id);
+        await win.ZoteroPane.selectItem(Q3.id);
+        const said = () => { const n = note(); return libSec() && !libSec().hidden && n && n.textContent === NO_TEXT; };
+        assert.ok(await wvT.waitFor(said, 15000, 100), "the line, in the library (section " + !!libSec() + ", hidden " + (libSec() && libSec().hidden) + ", note " + (note() && note().textContent) + ")");
+        assert.equal(libRows().length, 0, "no row");
+        const cs = /** @type {any} */ (libSec().querySelector("collapsible-section"));
+        assert.equal(JSON.parse(cs.dataset.l10nArgs).state, "none", "the header counts nothing");
+        assert.isFalse(!!cs.empty, "not an empty section: it opens on the line");
+        if (sdtThere()) {
+            reader = await wvT.openReaderTab(Q3pdf.id);
+            const ctxWas = !!win.ZoteroContextPane.collapsed;
+            win.ZoteroContextPane.collapsed = false;
+            // This tab's own pane: another tab's may be in the deck still, with the same box.
+            const sec = () => { const d = win.document.querySelector('#zotero-context-pane item-details[data-tab-id="' + reader.tabID + '"]'), x = d && d.querySelector('item-pane-custom-section[data-pane$="weavero-references"]'); return x && !x.hidden && x.getBoundingClientRect().width > 0 ? x : null; };
+            assert.ok(await wvT.waitFor(() => { const n = sec() && sec().querySelector(".wv-refs-sec-approx"); return n && n.textContent === NO_TEXT; }, 40000, 200), "the line, beside the open PDF: " + (sec() && sec().textContent.slice(0, 200)));
+            assert.equal(sec().querySelectorAll(".wv-refs-sec-row").length, 0, "no row there either");
+            win.ZoteroContextPane.collapsed = ctxWas;
+            wvT.closeReaderTab(reader); reader = null;
+            assert.ok(await wvT.waitFor(() => ZT.selectedID === "zotero-pane" || String(ZT.selectedType).startsWith("library"), 5000, 50), "back on the library");
+            await IOUtils.remove(cacheOf(Q3pdf, ".zotero-sdt-cache"), { ignoreAbsent: true });
+        }
+        // A second PDF of the same item, readable: its list, not the line.
+        const other = await importPDF("wv-rft-q3b", fixturePDF("WV-TEST a paper whose text cannot be read", [X_ENTRY, Y_ENTRY, W_ENTRY]), Q3.id);
+        made.push(other);
+        await Zotero.Fulltext.indexItems([other.id], { complete: true });
+        await settled(other);
+        await passFor(other);
+        const p = wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(Q3.id); if (p) p.at = 0;
+        await win.ZoteroPane.selectItem(X.id);
+        await win.ZoteroPane.selectItem(Q3.id);
+        assert.ok(await wvT.waitFor(() => libRows().length === 3 && note() && note().getAttribute("title") === MARK, 15000, 100), "the readable PDF's list (rows " + libRows().length + ", note " + (note() && note().textContent) + ")");
+    });
+
+    // The master's decision of 2026-12-22 23:53: the same line for a scan, Latin ones too, once its pages have been read.
+    it("a scan with no text at all: the same line beside the open PDF and then in the library; nothing is said before it has been read", async function () {
+        if (!sdtThere()) wvT.absent("Zotero's structured document text");
+        ZT.select("zotero-pane");
+        const S = await article({ title: "WV-TEST a scanned paper", date: "1956", _first: "Tester" });
+        made.push(S);
+        const pdf = await importPDF("wv-rft-scan", fixturePDF("", [], "scan"), S.id);
+        made.push(pdf);
+        await win.ZoteroPane.selectItem(X.id);
+        await win.ZoteroPane.selectItem(S.id);
+        const said = () => { const n = note(); return libSec() && !libSec().hidden && n && n.textContent === NO_TEXT; };
+        const seen = () => { const p = wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(S.id); return p && !p.busy && p.at; };
+        assert.ok(await wvT.waitFor(seen, 10000, 50), "the library's look at the PDF over");
+        if (!(await IOUtils.exists(cacheOf(pdf, ".zotero-ft-cache")))) assert.notOk(said(), "no text read yet: no line");
+        reader = await wvT.openReaderTab(pdf.id);
+        const ctxWas = !!win.ZoteroContextPane.collapsed;
+        win.ZoteroContextPane.collapsed = false;
+        const sec = () => { const d = win.document.querySelector('#zotero-context-pane item-details[data-tab-id="' + reader.tabID + '"]'), x = d && d.querySelector('item-pane-custom-section[data-pane$="weavero-references"]'); return x && !x.hidden && x.getBoundingClientRect().width > 0 ? x : null; };
+        assert.ok(await wvT.waitFor(() => { const n = sec() && sec().querySelector(".wv-refs-sec-approx"); return n && n.textContent === NO_TEXT; }, 40000, 200), "the line, beside the open scan: " + (sec() && sec().textContent.slice(0, 200)));
+        assert.equal(sec().querySelectorAll(".wv-refs-sec-row").length, 0, "no row");
+        win.ZoteroContextPane.collapsed = ctxWas;
+        wvT.closeReaderTab(reader); reader = null;
+        assert.ok(await wvT.waitFor(() => ZT.selectedID === "zotero-pane" || String(ZT.selectedType).startsWith("library"), 5000, 50), "back on the library");
+        assert.ok(await until(() => IOUtils.exists(cacheOf(pdf, ".zotero-sdt-cache")), 30000), "Zotero wrote the scan's structure cache");
+        const p = wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(S.id); if (p) p.at = 0;
+        await win.ZoteroPane.selectItem(X.id);
+        await win.ZoteroPane.selectItem(S.id);
+        assert.ok(await wvT.waitFor(said, 15000, 100), "the line, in the library (section " + !!libSec() + ", hidden " + (libSec() && libSec().hidden) + ", note " + (note() && note().textContent) + ")");
     });
 });

@@ -82,6 +82,41 @@ describe("Weavero -- a saved tab group whose library is not loaded keeps its mem
 
     after(async function () { await wvT.erase(a, b); });
 
+    it("open, with a member's library not loaded: no pass takes it out, Save and Close keeps both", async () => {
+        const id = mkSaved([a, b]);
+        await wv._wvTabGroupReopen(win, id, { noFocus: true });
+        await settle();
+        assert.lengthOf(mainTabs(id), 2, "fixture: an open group of two");
+        stubUnloaded(b, true);
+        await settle();
+        assert.deepEqual(keys(id), [a.key, b.key].sort(), "after a pass");
+        wv._wvTabGroupSaveAndClose(win, id);
+        assert.isTrue(group(id).saved === true);
+        assert.deepEqual(keys(id), [a.key, b.key].sort(), "saved");
+    });
+
+    it("a deleted group from Ctrl+Shift+T whose library does not load: its entry stays, no empty group is left", async () => {
+        const top = { kind: "group", groupID: "wv-gone", name: NAME, color: "blue", members: [a, b].map((i) => ({ libraryID: i.libraryID, itemKey: i.key })), seq: 1 };
+        const stack = wv._wvClosedStack;
+        const named = () => wv._tabGroupsGet().filter((g) => g.name === NAME);
+        wv._wvClosedStack = [top];
+        try {
+            stubUnloaded(b, true);
+            assert.isTrue(wv._wvClosedReopenLast(win), "the key is Weavero's");
+            await settle();
+            assert.include(wv._wvClosedStack, top, "it can be tried again");
+            assert.lengthOf(named(), 0);
+            if (unstub) unstub();
+            stubUnloaded(b, false);
+            assert.isTrue(wv._wvClosedReopenLast(win));
+            await settle();
+            assert.notInclude(wv._wvClosedStack, top, "reopened: the entry is used");
+            assert.lengthOf(named(), 1);
+            assert.lengthOf(mainTabs(named()[0].id), 2);
+        }
+        finally { wv._wvClosedStack = stack; }
+    });
+
     it("reopened in the main window: both documents open, both stay members", async () => {
         const id = mkSaved([a, b]);
         const st = stubUnloaded(b, false);
@@ -175,6 +210,39 @@ describe("Weavero -- a saved tab group whose library is not loaded keeps its mem
                 await wvT.waitFor(() => rw.closed, 5000);
             }
             finally { await wvT.erase(host); }
+        });
+
+        it("reopened in a reader window, asked again while its tabs come: one set of tabs; none came: still saved", async () => {
+            const host = await wvT.createTestPDFItem("wv-unloaded-group-host2");
+            const had = own(wv, "_wvWTMountTab"), mount = wv._wvWTMountTab;
+            try {
+                await Zotero.Reader.open(host.id, null, /** @type {any} */ ({ openInWindow: true }));
+                const rw = await wvT.waitFor(() => {
+                    const w = /** @type {any} */ (Services.wm.getMostRecentWindow("zotero:reader"));
+                    return w && w._wvWT && w._wvWT.tabs.length ? w : null;
+                }, 15000);
+                assert.isOk(rw, "a reader window");
+                const id = mkSaved([a, b]);
+                const n = () => rw._wvWT.tabs.filter((t) => wv._wvTabGroupStamp(t) === id).length;
+                wv._wvWTMountTab = async () => null;
+                await wv._wvTabGroupReopenInReader(rw, id, { noFocus: true });
+                await settle();
+                assert.isTrue(group(id) && group(id).saved === true, "nothing opened: it can be tried again");
+                assert.deepEqual(keys(id), [a.key, b.key].sort());
+                let again = null;
+                wv._wvWTMountTab = async function (...x) {
+                    if (!again) again = wv._wvTabGroupReopenInReader(rw, id, { noFocus: true });   // the second click
+                    return mount.apply(wv, x);
+                };
+                await wv._wvTabGroupReopenInReader(rw, id, { noFocus: true });
+                await again;
+                await settle();
+                assert.strictEqual(n(), 2);
+                assert.notOk(group(id).saved);
+                rw.close();
+                await wvT.waitFor(() => rw.closed, 5000);
+            }
+            finally { restoreOwn(wv, "_wvWTMountTab", had, mount); await wvT.erase(host); }
         });
     }
 

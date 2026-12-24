@@ -655,7 +655,7 @@ export const bmLayoutTree: WvBmLayout = {
     // The window's teardown (the library bookmarks off, disable): the class layers off whatever
     // the columns say -- a column the view list no longer reaches could keep them on Zotero's
     // CollectionTree (review of bml.1, should-fix 2; guard zzz-disable-leftovers.spec.js).
-    teardownWin(p, win) { bmtUnwrapClass(win as WvBmtWin); },
+    teardownWin(_p, win) { bmtUnwrapClass(win as WvBmtWin); },
     // No tools in the column: the heading's menu has them (Add Bookmark, New Folder, the sort).
     toolsBox: () => null,
     row2Box: () => null,

@@ -31,6 +31,9 @@ scripts.
   lazily (`*-unloaded`) — minimal reload work.
 - The selected tab of each window, the focused window, window geometry
   (multi-monitor placement), and the reader sidebar (open + width).
+- **A row clicked just after the list appears stays selected.** Weavero's columns arrive about a second after the
+  list, and Zotero then refreshes it (`src/lib/select-keep.ts`). Click a row in that second, wait three seconds: the
+  same row is selected. Until 1.4.0-dev.101 such a click was undone or ignored in 15 of 15 restarts (2026-12-22).
 - The named tab-sessions store is byte-identical (the active session must NOT
   absorb a half-restored workspace).
 - Companion plugins (Better BibTeX, Better Notes) are active and error-free
@@ -122,8 +125,10 @@ checked, or the dev bridge.
 2. **Run `cycle.js`.** It backs up `<profile>/session.json` and
    `<data dir>/weavero/*.json` into `<data dir>/weavero/restart-test/backup-<stamp>/`,
    writes `before.json`, turns on startup logging (`debug.store`), and
-   restarts Zotero. If the repo is not at the default path, set
-   `Zotero._wvRestartOpts = { root: "<path>\\test\\restart\\" }` first.
+   restarts Zotero. Set `Zotero._wvRestartRoot = "<checkout>\\test\\restart"`
+   (the absolute path in your checkout) first: there is no default path, and
+   without it the script changes nothing and says so. The after run reads the
+   path back from `pending.json`.
 3. **Wait for Zotero to come back**, then **run `cycle.js` again.** It waits
    for the restore to settle (two identical window/tab digests 3 s apart, up to
    90 s), writes `after.json`, diffs, and prints the verdict. The same report

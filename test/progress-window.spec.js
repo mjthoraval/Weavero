@@ -21,10 +21,19 @@ describe("Weavero — the progress window has real minimize and maximize buttons
     let opened = [];
     let user32 = null;
 
+    // Switch gating (DEC-42): the main window's openDialog layer follows the setting a task
+    // after it changes (window-wiring.ts _wvGateSync): wait for it on both sides of a test.
+    const layerFollows = () => wvT.waitFor(() => {
+        const on = Zotero.Prefs.get(KEY) !== false;
+        return isNative(Zotero.getMainWindow().openDialog) !== on ? true : null;
+    }, 5000);
     const withPref = async (value, fn) => {
         const had = Zotero.Prefs.get(KEY);
-        try { Zotero.Prefs.set(KEY, value); return await fn(); }
-        finally { try { if (had === undefined) Zotero.Prefs.clear(KEY); else Zotero.Prefs.set(KEY, had); } catch (_) {} }
+        try { Zotero.Prefs.set(KEY, value); await layerFollows(); return await fn(); }
+        finally {
+            try { if (had === undefined) Zotero.Prefs.clear(KEY); else Zotero.Prefs.set(KEY, had); } catch (_) {}
+            if (value === false) await layerFollows();
+        }
     };
 
     const progressWins = () => {
@@ -225,7 +234,10 @@ describe("Weavero — the progress window has real minimize and maximize buttons
             const win = Zotero.getMainWindow();
             try {
                 await withPref(on, async () => {
-                    assert.isFalse(isNative(win.openDialog), "Weavero's layer is on the window's openDialog");
+                    if (on) assert.isFalse(isNative(win.openDialog), "Weavero's layer is on the window's openDialog");
+                    // Switch gating (DEC-42): off, the layer comes off a task later -- the call
+                    // goes to Zotero's own openDialog, which must open the window just the same.
+                    else assert.isOk(await wvT.waitFor(() => isNative(win.openDialog), 5000), "the layer still on with the setting off");
                     const f = win.openDialog;
                     let w2 = null;
                     let err = null;
@@ -245,6 +257,8 @@ describe("Weavero — the progress window has real minimize and maximize buttons
                 });
             }
             finally { closeOpenedBy(); }
+            // The setting back on: the layer again (the gate pass), before the next test.
+            assert.isOk(await wvT.waitFor(() => !isNative(win.openDialog), 5000), "the layer did not come back");
         });
     }
 

@@ -287,8 +287,8 @@ describe("Weavero — tab-level undo choice", () => {
         sc.className = "";   // no Weavero pane selected...
         wv._wvUndoRun = origRun;
         const revealed = [];
-        wv._wvReaderActivateOutlineTakeover = (r, d, on) => { revealed.push("outline:" + on); d.getElementById("sidebarContainer").classList.add("wv-outline-tab-on"); };
-        wv._wvReaderSetBmActive = (r, d, on) => { revealed.push("bm:" + on); };
+        wv._wvReaderActivateOutlineTakeover = (_r, d, on) => { revealed.push("outline:" + on); d.getElementById("sidebarContainer").classList.add("wv-outline-tab-on"); };
+        wv._wvReaderSetBmActive = (_r, _d, on) => { revealed.push("bm:" + on); };
         assert.isNull(await wv._wvTabUndoRedo(reader, idoc, "undo"), "nothing to do");
         sc.className = "wv-outline-tab-on";
         reader._internalReader._state.sidebarOpen = false;

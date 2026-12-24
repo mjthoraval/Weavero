@@ -19,15 +19,16 @@
 // popup's width, the entry cap --menuitem-max-width / 42em, the entries whose
 // words are cut). Findings never fail a test; a surface that cannot be opened
 // does. They are written as JSON to $WV_L10N_FIT_OUT, else to
-// D:\tmp\l10n-fit\<locale>-<Zotero major>.json (Windows); a PNG per surface
-// under D:\tmp\l10n-fit\png\<locale>\ (drawSnapshot of the window; a popup
+// <dir>/l10n-fit/<locale>-<Zotero major>.json, <dir> being $WV_TEST_OUT or the
+// system temp folder; a PNG per surface under <dir>/l10n-fit/png/<locale>/
+// (drawSnapshot of the window; a popup
 // gets its place on the screen instead, drawSnapshot never paints one).
 // The report and its method: work/l10n-fit-2026-11-26.md (private).
 //
 // It runs only when asked: named in WV_TEST_ENTRIES (a targeted run), or with
 // WV_L10N_FIT set -- the full suite and CI leave it pending (PENDING_ALLOWLIST).
-// python D:/tmp/wv-scripts/l10nfit-run.py <worktree> en-US:z11 de:z11 ... runs it
-// in several languages.
+// WV_TEST_LOCALE=<locale> (.claude/rules/tests.md) runs it in another
+// language; one targeted run per language.
 
 describe("Weavero — l10n fit audit: Weavero's text in the UI language", function () {
     this.timeout(900000);
@@ -592,8 +593,11 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
         try {
             if (Services.env.exists("WV_L10N_FIT_OUT")) OUT = Services.env.get("WV_L10N_FIT_OUT");
         } catch (e) {}
-        if (Zotero.isWin) {
-            const base = PathUtils.join("D:\\tmp", "l10n-fit");
+        {
+            // WV_TEST_OUT: the folder for the specs' extra records (.claude/rules/tests.md); else the system temp folder.
+            let outDir = "";
+            try { if (Services.env.exists("WV_TEST_OUT")) outDir = Services.env.get("WV_TEST_OUT"); } catch (e) {}
+            const base = PathUtils.join(outDir || PathUtils.tempDir, "l10n-fit");
             try {
                 await IOUtils.makeDirectory(base, { createAncestors: true, ignoreExisting: true });
                 if (!OUT) OUT = PathUtils.join(base, LOC + "-" + ZV + ".json");
@@ -676,27 +680,30 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
             const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
             await until(() => !prefsOpen(), 8000);
             try { Zotero.Prefs.clear("weavero._prefsCollapsed"); } catch (e) {}
+            try { Zotero.Prefs.clear("weavero._prefsOpenG5"); } catch (e) {}
+            try { Zotero.Prefs.clear("weavero._prefsOpenG11"); } catch (e) {}
             const pw = Zotero.Utilities.Internal.openPreferences("general");
             try {
                 const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find(k => /weavero@mjthoraval/.test(k));
                 assert.ok(await until(() => !!paneID(), 15000), "Weavero's pane registered in Settings");
                 await pw.Zotero_Preferences.navigateToPane(paneID());
-                assert.ok(await until(() => pw.document.querySelector(".wv-nav .wv-nav-tab"), 15000), "Weavero's pane rendered");
+                assert.ok(await until(() => pw.document.querySelector(".wv-pane .wv-tophead"), 15000), "Weavero's pane rendered");
                 await sleep(1200);
                 for (const d of pw.document.querySelectorAll("details")) { try { /** @type {any} */ (d).open = true; } catch (e) {} }
                 await settle(pw, 500);
-                const ms = pw.document.querySelector(".wv-nav").closest(".main-section");
+                // The G5 groups open (folded at the first open) so every line is measured.
+                for (const g of pw.document.querySelectorAll(".wv-g5")) { if (g.classList.contains("wv-collapsed")) { const a = /** @type {HTMLElement | null} */ (g.querySelector(".wv-collapse-arrow")); if (a) a.click(); } }
+                // And their sub-groups (Q10: folded until opened).
+                for (const g of pw.document.querySelectorAll(".wv-g11.wv-sub-collapsed")) { const a = /** @type {HTMLElement | null} */ (g.querySelector(".wv-collapse-arrow")); if (a) a.click(); }
+                const ms = pw.document.querySelector(".main-section.wv-pane");
                 assert.ok(ms, "the pane's section");
                 Sx.window = [pw.innerWidth, pw.innerHeight];
                 audit(Sx, ms, { sub: "pane", frame: pw.document.getElementById("prefs-content") || null });
-                const tops = new Set([...ms.querySelectorAll(".wv-nav .wv-nav-tab")].filter(visible).map(t => Math.round(t.getBoundingClientRect().top)));
-                Sx.notes.push("section strip rows: " + tops.size);
-                if (tops.size > 1) add(Sx, { sub: "pane", type: "nav-rows", key: ".wv-nav", text: "", rows: tops.size });
-                const secs = [...ms.querySelectorAll("groupbox[id^='wv-sec-']")];
+                const secs = [...ms.querySelectorAll("groupbox[id^='wv-g5-'], groupbox[id^='wv-sec-']")];
                 for (const g of secs) {
                     try { g.scrollIntoView({ block: "start" }); } catch (e) {}
                     await settle(pw, 250);
-                    await snap(Sx, "settings-" + g.id.replace("wv-sec-", ""), pw, { left: 0, top: 0, width: pw.innerWidth, height: pw.innerHeight });
+                    await snap(Sx, "settings-" + g.id.replace(/^wv-(sec|g5)-/, ""), pw, { left: 0, top: 0, width: pw.innerWidth, height: pw.innerHeight });
                 }
             }
             finally {
@@ -1254,8 +1261,8 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
                     await wv._wvPeopleLoad();
                     const line = (fact, value) => ({ fact, value, source: "me", status: "chosen" });
                     const recs = [];
-                    for (const [last, first, inst, country, phd, fol] of [["Wvfitlohse", "Detlef", "University of Twente", "NL", "1992", false],
-                        ["Wvfitbird", "James", "Brown University", "US", "", false], ["Wvfitthoraval", "Marie-Jean", "LadHyX, École polytechnique", "FR", "2013", true]]) {
+                    for (const [last, first, inst, country, phd, fol] of [["Wvfitlonse", "Dorvin", "University of Twente", "NL", "1992", false],
+                        ["Wvfitbird", "Jamis", "Brown University", "US", "", false], ["Wvfitthoranel", "Mette-Jane", "QuiLab, École des ruisseaux", "FR", "2009", true]]) {
                         const rr = await wv._wvPeopleCreate(last, first);
                         if (inst) rr.lines.push(line("institution", inst));
                         if (country) rr.lines.push(line("country", country));
@@ -1263,7 +1270,7 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
                         rr.followed = !!fol;
                         recs.push(rr);
                     }
-                    DATA.push("Detlef", "James", "Marie-Jean", "Twente", "Brown University", "LadHyX");
+                    DATA.push("Dorvin", "Jamis", "Mette-Jane", "Twente", "Brown University", "QuiLab");
                     await wv._wvPeopleSave(recs);
                     try { await wv._wvPeopleLibIndexBuild(); } catch (e) {}
                     wv._wvPeopleTabOpen(win, {});
@@ -1320,8 +1327,12 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
             const iv = () => ZP.itemsView;
             const showRow = async (id) => {
                 const cv = ZP.collectionsView;
-                assert.ok(await wvT.waitFor(() => cv.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id);
+                // Select FIRST, then check (MJT 2026-12-06, feedsel): a row the current left-pane tab hides is not in the
+                // tree until the select switches the tab to the one that shows it; the retry covers a row a refresh is still adding.
                 await cv.selectByID(id);
+                for (let k = 0; k < 150 && !(cv.selectedTreeRow && cv.selectedTreeRow.id === id); k++) { await wvT.sleep(100); await cv.selectByID(id); }   // fixed-wait: a row a refresh is still adding, bounded at 15 s
+                assert.ok(await wvT.waitFor(() => cv.getRowIndexByID(id) !== false, 15000, 100), "collection-tree row " + id);
+                assert.ok(await wvT.waitFor(() => cv.selectedTreeRow && cv.selectedTreeRow.id === id, 15000, 50), "collection-tree row " + id + " selected");
                 await iv().waitForLoad();
                 await wvT.waitFor(() => iv().collectionTreeRows && iv().collectionTreeRows[0] && iv().collectionTreeRows[0].id === id, 10000, 50);
             };
@@ -1363,7 +1374,7 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
                 const sec = await wvT.waitFor(() => { const s = pane && pane.querySelector('item-pane-custom-section[data-pane$="weavero-feeds"]'); return s && !s.hidden ? s : null; }, 10000, 100);
                 assert.ok(sec, "Why relevant shown for the feed item");
                 try { await pane.querySelector("item-details").scrollToPane(wv._wvFdSecKey, "instant"); } catch (e) {}
-                await wvT.waitFor(() => sec.querySelector(".wv-fd-sec .wv-fd-reason"), 10000, 100);
+                assert.isOk(await wvT.waitFor(() => sec.querySelector(".wv-fd-sec .wv-fd-reason"), 10000, 100), "Why Relevant drawn with its reasons");
                 await settle(win, 400);
                 audit(Sx, sec, { sub: "why-relevant", frame: pane });
                 await snap(Sx, "feeds-why-relevant", win, pane.getBoundingClientRect());

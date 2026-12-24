@@ -101,6 +101,58 @@ describe("Weavero — reader sidebar toolbar and popup geometry", function () {
         idoc.querySelector("#viewAnnotations").click();
     });
 
+    // MJT 2026-12-16 22:04, on the annotations funnel: "I actually like the reader format, on the right".
+    // The Bookmarks tab's filter takes the same place. FAILS on 1.4.0-dev.23: 4 px, not 6, and without room
+    // on the sidebar's other side.
+    it("the Annotations and the Bookmarks filters open at the same place: 6 px beside the sidebar, level with their funnel; slid back inside the window without room", async function () {
+        const R = (r) => [r.left, r.top, r.right, r.bottom].map(v => +v.toFixed(1));
+        const side = idoc.getElementById("sidebarContainer");
+        const measure = (label, pop, btn) => {
+            const g = { label, pop: R(pop.getBoundingClientRect()), fun: R(btn.getBoundingClientRect()), side: R(view.Element.prototype.getBoundingClientRect.call(side)), vw: idoc.documentElement.clientWidth };
+            const line = "[wv-test] reader funnels placement: " + JSON.stringify(g);
+            try { Zotero.debug(line); } catch (e) {}
+            try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (e) {}
+            return g;
+        };
+        const beside = (g) => {
+            assert.approximately(g.pop[0] - g.side[2], 6, 1, "6 px past the sidebar: " + JSON.stringify(g));
+            assert.approximately(g.pop[1], g.fun[1], 1, "its top on the funnel's: " + JSON.stringify(g));
+        };
+        try {
+            idoc.querySelector("#viewAnnotations").click();
+            const al = await waitFor(() => { const b = end().querySelector(".wv-al-btn"); return b && b.getBoundingClientRect().width > 0 && b; }, 5000, "the annotations funnel shown");
+            wv._wvOpenReaderFilterPopup(reader, idoc, al, { kind: "list", place: "beside" });
+            const ap = await waitFor(() => { const p = idoc.getElementById("wv-reader-filter-popup-v2"); return p && p.getBoundingClientRect().width > 0 && p; }, 5000, "the annotations filter");
+            beside(measure("annotations", ap, al));
+            try { wv._wvCloseReaderFilterPopup(idoc); } catch (e) {}
+            if (idoc.getElementById("wv-reader-filter-popup-v2")) ap.remove();
+
+            idoc.querySelector(".wv-bm-reader-tab").click();
+            const funnel = await waitFor(() => { const f = end().querySelector(".wv-bm-filter-btn"); return f && f.getBoundingClientRect().width > 0 && f; }, 5000, "the Bookmarks funnel shown");
+            const open = async (label) => {
+                wv._wvReaderToggleBmChipPopup(reader, idoc, funnel);
+                const pop = await waitFor(() => { const p = idoc.querySelector(".wv-bm-chip-popup"); return p && p.getBoundingClientRect().width > 0 && p; }, 5000, label + ": the popup");
+                const g = measure(label, pop, funnel);
+                wv._wvReaderToggleBmChipPopup(reader, idoc, funnel);
+                assert.isNull(idoc.querySelector(".wv-bm-chip-popup"), "a second press closes it");
+                return g;
+            };
+            beside(await open("bookmarks"));
+            // No room: the sidebar reports an end edge 60 px from the window's end.
+            const sr = side.getBoundingClientRect();
+            side.getBoundingClientRect = () => new view.DOMRect(sr.left, sr.top, idoc.documentElement.clientWidth - 60 - sr.left, sr.height);
+            const g = await open("bookmarks, no room");
+            assert.approximately(g.pop[2], g.vw - 6, 1.5, "no room: slid back inside the window: " + JSON.stringify(g));
+            assert.approximately(g.pop[1], g.fun[1], 1, "no room: still level with its funnel: " + JSON.stringify(g));
+        }
+        finally {
+            try { delete side.getBoundingClientRect; } catch (e) {}
+            // The tests after this one start on the Annotations tab.
+            idoc.querySelector("#viewAnnotations").click();
+            await waitFor(() => end().querySelector(".search-box"), 5000, "back on the Annotations tab");
+        }
+    });
+
     it("the Bookmarks actions appear instantly, and Zotero's search box leaves the slot in the same style flush", async function () {
         const sc = idoc.getElementById("sidebarContainer");
         const actions = end().querySelector(".wv-bm-sidebar-actions");

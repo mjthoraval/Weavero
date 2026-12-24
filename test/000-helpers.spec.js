@@ -32,14 +32,26 @@
     // a budget of `ms` during which the machine lost `lag` gets min(lag, (LAG_CAP - 1) * ms) more. A test
     // that fails with LOAD_LAG_MS of lag or more is labelled "under load" and rerun alone at the end of the
     // run (the root hooks after `runnerHooks` below).
-    const LAG_PERIOD = 250, LAG_FLOOR = 50, LAG_CAP = 4, LOAD_LAG_MS = 2000;
+    // The disk's lag too (attrows141, 2026-12-23): beside other runs one small write took up to 11.7 s on mjt. Zotero's
+    // main thread is free meanwhile, but its transaction stays open and all that reads the database queues behind it,
+    // Weavero's lists too. One transaction held beyond DB_FLOOR ms counts as lag from there on, never twice with a
+    // stall; the figures name it ("database held"), so a transaction of Weavero's own that never ends shows as one.
+    const LAG_PERIOD = 250, LAG_FLOOR = 50, LAG_CAP = 4, LOAD_LAG_MS = 2000, DB_FLOOR = 500;
     // The runner page's own timers, taken now: a spec that stubs or replaces the page's setTimeout later
     // must not stop the harness's clocks.
     const rawSetTimeout = globalThis.setTimeout.bind(globalThis);
     const rawSleep = (ms) => new Promise((r) => rawSetTimeout(r, ms));
+    /** A promise or any thenable, whatever global made it (no instanceof); a value that
+     *  cannot be read (a dead wrapper) is not one. */
+    const isThenable = (v) => {
+        try { return (typeof v === "object" || typeof v === "function") && typeof v.then === "function"; } catch (e) { return false; }
+    };
     const lag = (() => {
         const now = () => performance.now();
-        let total = 0, last = now();
+        let total = 0, last = now(), db = 0;
+        /** The transaction open now: its id, when first seen, its entry in `stalls` once over DB_FLOOR.
+         *  @type {{ id: any, since: number, stall: [number, number]|null }|null} */
+        let held = null;
         /** @type {Array<[number, number]>} [end time, length] of each late tick, newest last. */
         const stalls = [];
         const tick = () => {
@@ -50,6 +62,18 @@
                 stalls.push([t, late]);
                 if (stalls.length > 5000) stalls.splice(0, 1000);
             }
+            let id = null;
+            try { id = /** @type {any} */ (Zotero.DB)._transactionID || null; } catch (e) {}
+            if (!id) { held = null; return; }
+            if (!held || held.id !== id) { held = { id, since: t, stall: null }; return; }
+            const over = t - held.since - DB_FLOOR;
+            if (over <= 0) return;
+            // This tick's part of it, without what was just counted as a stall.
+            const more = Math.max(0, Math.min(over, LAG_PERIOD + Math.max(0, late)) - (late > LAG_FLOOR ? late : 0));
+            total += more;
+            db += more;
+            if (held.stall) { held.stall[0] = t; held.stall[1] = over; }
+            else { held.stall = [t, over]; stalls.push(held.stall); }
         };
         let timer = null;
         try {
@@ -68,6 +92,8 @@
             now,
             /** The lag measured since the run started, in ms. */
             total: total_,
+            /** Of it, what the database held by one transaction makes, in ms. */
+            db: () => db,
             /** The longest single stall since `t0` (a `now()` value), in ms. */
             maxStall(t0) {
                 let m = pending();
@@ -112,22 +138,46 @@
          *  function" (per-window-apply-state.spec.js, Zotero 10 full run,
          *  2026-11-19; never alone). */
         async openMainWindow(timeoutMs) {
-            const win = Zotero.getMainWindow(), ms = timeoutMs || 25000, t0 = Date.now();
-            const views = (w) => !!(w && w.ZoteroPane && w.ZoteroPane.itemsView && w.ZoteroPane.collectionsView
-                && typeof w.ZoteroPane.collectionsView.selectLibrary === "function");
-            if (wvT.nativeWindows()) {
-                const before = Zotero.getMainWindows();
-                win.ZoteroPane.newWindow();
-                return wvT.waitFor(() => {
-                    const w = Zotero.getMainWindows().find(x => !before.includes(x));
-                    return views(w) ? w : null;
-                }, ms);
+            const win = Zotero.getMainWindow(), ms = timeoutMs || 25000, t0 = Date.now(), before = Zotero.getMainWindows();
+            const open = async () => {
+                if (wvT.nativeWindows()) {
+                    win.ZoteroPane.newWindow();
+                    return wvT.waitFor(() => {
+                        const w = Zotero.getMainWindows().find(x => !before.includes(x));
+                        return wvT.paneViewsReady(w) ? w : null;
+                    }, ms);
+                }
+                const wv = wvT.plugin();
+                const s = wv._wvSpawnMainWindowStart();
+                const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: ms, timerWin: win, dropOnTimeout: true });
+                if (!w) return null;
+                return wvT.waitFor(() => (wvT.paneViewsReady(w) ? w : null), Math.max(1000, ms - (Date.now() - t0)));
+            };
+            const got = await open();
+            // Zotero 11 puts the new window's starting collection back a moment after its lists are ready (libraryView.js load ->
+            // restoreLibraryTabState): over the collection a spec chose meanwhile (per-window-apply-state.spec.js, 2026-12-23).
+            if (got && wvT.nativeWindows() && typeof got.ZoteroPane.waitForLibraryView === "function") {
+                // Its answer is the window's view: kept nowhere, or a closed window stays alive (reader-leak.spec.js).
+                let placed = false;
+                const done = () => { placed = true; };
+                got.ZoteroPane.waitForLibraryView(got.Zotero_Tabs.selectedID).then(done, done);
+                await wvT.waitFor(() => placed || null, ms);
             }
-            const wv = wvT.plugin();
-            const s = wv._wvSpawnMainWindowStart();
-            const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: ms, timerWin: win, dropOnTimeout: true });
-            if (!w) return null;
-            return wvT.waitFor(() => (views(w) ? w : null), Math.max(1000, ms - (Date.now() - t0)));
+            // The caller gets no window to close: one that came too late does not stay for the next specs.
+            if (!got) await wvT.closeMainWindowsBut(before);
+            return got;
+        },
+        /** Main window `w` has both its pane views (openMainWindow says why both). */
+        paneViewsReady(w) {
+            return !!(w && w.ZoteroPane && w.ZoteroPane.itemsView && w.ZoteroPane.collectionsView
+                && typeof w.ZoteroPane.collectionsView.selectLibrary === "function");
+        },
+        /** Closes every main window but those of `keep`: what a test that failed before its own close() left open.
+         *  A window left open failed four later specs (macOS, Zotero 10, 2026-12-22). */
+        async closeMainWindowsBut(keep) {
+            const extra = () => Zotero.getMainWindows().filter(w => w && !keep.includes(w));
+            for (const w of extra()) { try { w._wvSavedParkClose = true; w.close(); } catch (e) {} }
+            await wvT.waitFor(() => (extra().length ? null : true), 10000);
         },
         /** What stands down on a Zotero with its own windows (zotero#6035):
          *  the specs of Weavero's extra windows, reader windows and window
@@ -168,6 +218,8 @@
             // A reader or note opened in a window is a main window there.
             /^Weavero — menus take their words from weavero\.ftl a reader window and a note window link weavero\.ftl/,
             /^Weavero — a disable leaves no Weavero code in Zotero Zotero 9\/10: /,
+            /^Weavero — List all Tabs: the funnel's and the gear's popups are never cut by the menu a reader window's tab list/,
+            /^Weavero — List all Tabs: the clear button of Search Tabs follows the field a reader window's list/,
             /^Weavero — a closed reader or window is not kept alive three reader windows/,
             // A document opened in a window is a main window's reader tab there
             // (reader.js _openInNewWindow): its pane is the context pane, whose
@@ -183,6 +235,9 @@
             // window's tab. Issue #96 there: the same spec's main-window suite, on every Zotero.
             /^Weavero — macOS keeps its own title bar on reader and note windows \(#96\)/,
             /^Weavero — a reader window's Move to Tab button follows a reload/,
+            /^Weavero — a reader window is named after the tab it shows/,
+            /^Weavero — no saved tab of a reader window is lost/,
+            /^Weavero — a dead reader in Zotero's list a reader window's item pane/,
         ],
         /** The shared helpers the plugin publishes (src/lib), or null. */
         lib() { return (Zotero.Weavero && Zotero.Weavero.lib) || null; },
@@ -227,8 +282,47 @@
             if (typeof p[name] !== "function") wvT.absent("plugin." + name);
             return p[name];
         },
+        /** A TRUSTED key in `w`, as a real one: the window's own default actions run (Tab moves the focus, Enter presses the
+         *  focused button), which no dispatched event does. `mods`: { shift, ctrl, alt }. */
+        realKey(w, key, mods) {
+            const C = /** @type {any} */ (Components);
+            const t = C.classes["@mozilla.org/text-input-processor;1"].createInstance(C.interfaces.nsITextInputProcessor);
+            if (!t.beginInputTransactionForTests(w)) throw new Error("wvT.realKey: the text input processor is busy");
+            const codes = { Tab: 9, Enter: 13, Escape: 27, " ": 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35 };
+            const K = (k, code, keyCode) => new w.KeyboardEvent("", { key: k, code, keyCode });
+            const held = [];
+            if (mods && mods.shift) held.push(K("Shift", "ShiftLeft", 16));
+            if (mods && mods.ctrl) held.push(K("Control", "ControlLeft", 17));
+            if (mods && mods.alt) held.push(K("Alt", "AltLeft", 18));
+            for (const m of held) t.keydown(m);
+            const ev = K(key, key === " " ? "Space" : key, codes[key] || 0);
+            t.keydown(ev);
+            t.keyup(ev);
+            for (const m of held.reverse()) t.keyup(m);
+        },
+        /** A trusted press and release in the middle of `el`, no real pointer moved: Zotero 10 has it on windowUtils, Zotero
+         *  11 (Firefox 153) on the window. `mods`: { shift, ctrl }. */
+        realClick(w, el, mods) {
+            const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, u = w.windowUtils;
+            const modifiers = (mods && mods.ctrl ? 2 : 0) + (mods && mods.shift ? 4 : 0);   // nsIDOMWindowUtils MODIFIER_CONTROL, MODIFIER_SHIFT
+            for (const t of ["mousedown", "mouseup"]) {
+                if (typeof u.sendMouseEvent === "function") u.sendMouseEvent(t, x, y, 0, 1, modifiers);
+                else w.synthesizeMouseEvent(t, x, y, { button: 0, clickCount: 1, modifiers });
+            }
+        },
         /** A plugin method's source, for source contracts. */
         src(name) { return String(wvT.method(name)); },
+
+        /** A pattern for a piece of the BUILT code, `text` as src/ has it. esbuild adds a number to a variable's or a
+         *  function's name once any module has the same name at its top level (`rows` -> `rows2` when people-epmc.ts got
+         *  a `rows`, 1.4.0-dev.177: reader-tablist-keys went red, the code was right), and a "never holds" check then
+         *  passes without looking. So: every name but a member's (`.x`) or a word in quotes may carry digits, and a
+         *  shorthand `{ keep }` may be `{ keep: keep2 }`. For a text with a local's name in it: assert.match(src, wvT.code("f(reader)")). */
+        code(text, flags) {
+            const esc = (s) => s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
+            return new RegExp(text.replace(/("[^"]*"?|'[^']*'?)|(\.[A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)|([^"'.A-Za-z_$]+|\.)/g,
+                (_m, quoted, member, name, rest) => name ? "(?:" + esc(name) + ": )?" + esc(name) + "\\d*" : esc(quoted || member || rest)), flags || "");
+        },
 
         /** Run the EXPRESSION `code` in a content window's own realm (a note editor's page) and return its value.
          *  Never `Cu.waiveXrays(win).eval(code)`: the note editor page of Zotero 10.0.10 and 11.0-beta.8 refuses
@@ -298,15 +392,62 @@
             return { over: () => lag.now() - t0 > lag.stretch(n, l0) };
         },
         /** Poll `cb` until truthy (its value) or `timeout` ms of healthy time (null): the
-         *  machine's lag during the wait extends it, at most to 4 x timeout. */
+         *  machine's lag during the wait extends it, at most to 4 x timeout. `cb` is
+         *  SYNCHRONOUS: a predicate that returns a promise (an `async` one, `() => foo()` of
+         *  an async foo, a `.then`) throws at once -- a promise is truthy, so the wait
+         *  used to end on the first call, unretried (nondup.spec.js, recently-closed.spec.js,
+         *  T5 waitfor-audit 2026-12-20). Poll an async check with a loop of your own on
+         *  wvT.budget + wvT.sleep. Both times are numbers: a message given as the third argument (29 places,
+         *  2026-12-23) polled without a pause and was never shown, the result unchecked. */
         async waitFor(cb, timeout = 15000, interval = 150) {
+            if (![timeout, interval].every((n) => typeof n === "number" && n >= 0)) {
+                throw new TypeError("wvT.waitFor(cb, timeout, interval): both times are numbers of milliseconds, not "
+                    + JSON.stringify([timeout, interval]) + ". A message goes to the assertion: assert.isOk(await wvT.waitFor(cb, 5000), \"what\").");
+            }
             const start = lag.now(), l0 = lag.total();
             for (;;) {
                 let v = null;
                 try { v = cb(); } catch (e) {}
+                if (v && isThenable(v)) {
+                    // Settle it unseen: a rejection would otherwise be reported as unhandled.
+                    try { v.then(null, () => {}); } catch (e) {}
+                    throw new TypeError("wvT.waitFor: the predicate returned a promise, which is truthy, so the wait"
+                        + " would end at once without retrying. Pass a synchronous predicate, or poll an async check"
+                        + " with a loop of your own on wvT.budget(ms) + wvT.sleep (test/000-helpers.spec.js). Predicate: "
+                        + String(cb).slice(0, 160));
+                }
                 if (v) return v;
                 if (lag.now() - start > lag.stretch(timeout, l0)) return null;
                 await rawSleep(interval);
+            }
+        },
+
+        /** What the error `e` is: its message, or, for one without (a promise Gecko rejects with an nsresult),
+         *  all it says of itself, so that a red never has to be guessed (people-lt-pane.spec.js, 2026-12-24). */
+        errorText(e) {
+            let m = "";
+            try { m = String((e && e.message) || ""); } catch (x) {}
+            if (m) return m;
+            const at = [];
+            try { at.push(String(e)); } catch (x) {}
+            try { if (e && e.name && !at.join().includes(e.name)) at.push(String(e.name)); } catch (x) {}
+            try { if (e && e.stack) at.push("at " + String(e.stack).split("\n")[0]); } catch (x) {}
+            return "no message; " + (at.join(" ") || "an empty error");
+        },
+        /** `rect` of window `w` as drawn, an ImageBitmap (WindowGlobalParent.drawSnapshot). Zotero refuses a picture
+         *  now and then (NS_ERROR_LOSS_OF_SIGNIFICANT_DATA: 1 of 240 rounds of feeds-graphical.spec.js, 2026-12-23),
+         *  which says nothing of what is drawn: it is asked again, for `ms` of healthy time, then the error names the
+         *  last refusal. What the picture shows is the caller's to judge: a wrong one is never asked again here. */
+        async picture(w, rect, scale = 1, background = "white", ms = 8000) {
+            const b = this.budget(ms);
+            for (let n = 1; ; n++) {
+                try { return await w.browsingContext.currentWindowGlobal.drawSnapshot(rect, scale, background); }
+                catch (e) {
+                    const why = this.errorText(e);
+                    Zotero.debug("[wv-test] picture refused (" + n + "): " + why);
+                    if (b.over()) throw new Error("no picture of the window, refused " + n + " times: " + why);
+                }
+                await rawSleep(50);
             }
         },
 
@@ -350,6 +491,16 @@
             for (const off of offsets) xref += String(off).padStart(10, "0") + " 00000 n \n";
             const trailer = "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n" + xrefPos + "\n%%EOF\n";
             return body + xref + trailer;
+        },
+        /** Chooses the entry `mi` of an OPEN menu the way a click or Enter does, and waits for the menu to
+         *  close: Zotero hides the menu and sends the command again a moment later (customElements.js,
+         *  setTimeout), while its MenuManager drops the entry's listener at the first idle moment after the
+         *  close (menuManager.js, requestIdleCallback). A made-up `command` event lost that race 20 times in
+         *  104 on Zotero 10.0.11 and 11.0, this never in 104 (2026-12-22). */
+        async chooseEntry(mi) {
+            const popup = mi.closest("menupopup");
+            popup.activateItem(mi);
+            await wvT.waitFor(() => popup.state === "closed" || !popup.isConnected, 5000, 20);
         },
         /** Import that PDF as a standalone attachment (the temp file is
          *  removed at the end of the run). Returns the attachment item. */
@@ -480,9 +631,24 @@
             await it.saveTx();
             return it;
         },
+        /** Wait until no closing window still holds an editor on this note. An editor saves its text as its window
+         *  unloads, in a transaction of its own, and only then leaves Zotero.Notes: a note erased before that makes
+         *  the save fail, and Zotero calls crash() -- see "ZOTERO CRASHED" below. An editor that stays open is not
+         *  waited for. */
+        async noteEditorsClosed(note, ms) {
+            const closing = () => ((Zotero.Notes && Zotero.Notes._editorInstances) || []).some((i) => {
+                try { if (!i._item || i._item.id !== note.id) return false; } catch (e) { return false; }
+                // The editor is in a frame: it is the window around it that says it is closed first.
+                try { const f = i._iframeWindow, bc = /** @type {any} */ (f && f.browsingContext), top = bc && bc.topChromeWindow; return !top || top.closed; } catch (e) { return true; }
+            });
+            return !!(await wvT.waitFor(() => (closing() ? null : true), ms || 5000, 25));
+        },
         /** Erase items, ignoring ones already gone. */
         async erase(...items) {
-            for (const it of items) { try { if (it) await it.eraseTx(); } catch (e) {} }
+            for (const it of items) {
+                try { if (it && it.id && it.isNote && it.isNote()) await wvT.noteEditorsClosed(it); } catch (e) {}
+                try { if (it) await it.eraseTx(); } catch (e) {}
+            }
         },
 
         /** Drop readers whose window is gone from Zotero.Reader._readers
@@ -618,6 +784,13 @@
             // user's, set off the defaults only (folded, height and Bookmarks only
             // before the tabs); the root hook below puts the first window's back.
             "_wvBmp",
+            // The List all Tabs list's generation (tabs.ts `_wvTmPanelDrop`, the
+            // refreshList wrapper, `_wvRegroupTabsMenu`): a counter a records pass
+            // checks to stop, moved by every list rebuild and by every peel of the
+            // wrapper -- a re-wire too, which creates it on a panel that never had
+            // one. Whether a snapshot sees it is the panel's history (a re-run of
+            // the init path after the window-* specs, 2026-12-12).
+            "_wvTmGen",
         ]),
         /** A wiring recording made platform- and theme-neutral, for the
          *  characterizations recorded on Windows in dark mode: the 0.22.0
@@ -713,7 +886,7 @@
 
         /** Pending tests this run may legitimately have, by full title. */
         PENDING_ALLOWLIST: [
-            { re: /^Weavero — plugin compat: /, why: "companion plugin not installed in this run (npm run test:compat installs it)" },
+            { re: /^Weavero — plugin compat: /, why: "companion plugin not installed in this run (npm run test:compat installs it), or its strict_max_version is below this Zotero" },
             { re: /^Weavero — nothing calls a previous instance after a reload or a disable .* (after a reload|after a second reload|after a disable)/, why: "runner: no jsdebugger.sys.mjs in this Zotero, so no Debugger to watch the previous instance (zz-stale-instance-calls.spec.js says so in the log)" },
             { re: /^Weavero — split view: inside each side 4\. a note side at the floor keeps its toolbar's context-pane toggle/, why: "companion run only: Better Notes adds buttons to the note toolbar, which pushes the toggle past a 142px side (known limit, tracking registers)" },
             { re: /^Weavero — public API: a plugin that draws comments itself \(declareCommentRenderer\) /, why: "companion run only: Annotation Markdown is installed and draws the sidebar comment itself, so the suite's baseline (Weavero's own preview) is absent" },
@@ -722,6 +895,7 @@
             { re: /^Weavero — hidden collections in every library tab \(Zotero 11\) /, why: "version: needs a Zotero with library tabs and onLibraryViewLoad (11.0-beta.7+)" },
             { re: /^Weavero — the detailed item count in every library tab \(Zotero 11\) /, why: "version: needs a Zotero with library tabs" },
             { re: /^Weavero — note editor under Zotero 11's CSP the page carries Zotero's CSP/, why: "version: the note editor page has a CSP from Zotero 10.0.10 and 11.0-beta.8 only (note-editor 2a79d175, a17b7c5)" },
+            { re: /^Weavero — Recently Closed \(list, View menu, List All Tabs section\) (Zotero 11: |nothing is recorded while quitting|a disable gives Zotero\.Session)/, why: "version: Zotero.Session.addClosedWindow is Zotero 11's (Zotero 9/10 record through the managed main window and the closed stack)" },
             { re: /^Weavero — People tab in Zotero's session on a Zotero with its own windows/, why: "version: Zotero.Session.addClosedWindow and the window-lifetime hooks are Zotero 11's" },
             { re: /^Weavero — the Researchers tab at a start on a Zotero with its own windows/, why: "version: needs a Zotero with its own windows (Zotero.Session.getPendingPaneStates)" },
             { re: /^Weavero — the Researchers tab at a start Zotero 9 and 10: the guard is waited for/, why: "version: Zotero 9/10 only (a Zotero with its own windows does not wait for the guard)" },
@@ -750,6 +924,7 @@
             { re: /^Weavero — any tab pinned by Zotero's own Pin Tab /, why: "version: needs Zotero to pin any tab (zotero b08cc35a50, the beta after 11.0-beta.4)" },
             { re: /^Weavero — Move to Session a Weavero-pinned tab stays on Zotero 9\/10/, why: "version: Zotero pins the tab itself there (t.pinned); the pinned-tab test covers it" },
             { re: /^Weavero — a session switch keeps every tab of the session it leaves on a Zotero whose extra windows Weavero opens/, why: "version: Zotero 9/10's extra windows (Zotero 11 opens a session's windows itself and the switch waits for them)" },
+            { re: /^Weavero — a session switch keeps every tab of the session it leaves Zotero 11: /, why: "version: needs a Zotero with its own windows (Zotero.Session.getPendingPaneStates)" },
             { re: /^Weavero — Move to Session on a Zotero with its own windows /, why: "version: needs a Zotero with its own windows (a Zotero 9/10 main window always keeps its library tab)" },
             { re: /^Weavero — context-menu handlers ignore bubbled submenu events Move Tab > Move to Session a reader window's tab menu is not rebuilt/, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows a reader window is a main window)" },
             { re: /^Weavero — Move to Session from a reader window \(Zotero 9\/10\) /, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows a reader window is a main window)" },
@@ -786,6 +961,7 @@
             { re: / \(Windows\)$/, why: "platform: Windows only" },
             // Unlisted until macOS CI got past its crash (2026-11-09).
             { re: /^Weavero — File \/ Edit menubar entries for the window commands (opened from the hamburger|the menubar keeps Settings, Plugins and Exit|the hamburger's New Reader Window shows only)/, why: "platform: macOS has no hamburger (_applyCompactTitleBar skips it; the menu bar is the system's)" },
+            { re: /^Weavero — the hamburger's New Tab does what Ctrl\+T does/, why: "platform: macOS has no hamburger (_applyCompactTitleBar skips it; the menu bar is the system's)" },
             { re: /^Weavero — tab-level undo choice a NEW main window gets the Edit hook/, why: "platform: Windows only, multi-main on" },
             { re: /^Weavero — window identity, lone window/, why: "needs the lone-window case" },
             { re: /^Weavero — menus take their words from weavero\.ftl the menubar's File and Edit entries$/, why: "platform: macOS, the menu bar is the system's and does not open from script" },
@@ -832,7 +1008,7 @@
     // synchronously, to <temp>/wv-test-quit-trace.txt -- observers only: a
     // probe that wrapped window.close() changed the timing and the quit
     // stopped happening.
-    let traceWrite = (line) => {};
+    let traceWrite = (_line) => {};
     try {
         const tracePath = PathUtils.join(PathUtils.tempDir, "wv-test-quit-trace.txt");
         const write = (line) => {
@@ -850,7 +1026,7 @@
         traceWrite = write;
         write("RUN START");
         for (const t of ["quit-application-requested", "quit-application-granted", "last-window-closing"]) {
-            Services.obs.addObserver({ observe: (s, topic, data) => write("OBS " + topic + " data=" + data + " :: " + stack()) }, t);
+            Services.obs.addObserver({ observe: (_s, topic, data) => write("OBS " + topic + " data=" + data + " :: " + stack()) }, t);
         }
         Services.ww.registerNotification({
             observe: (subject, topic) => {
@@ -1012,6 +1188,7 @@
             self._wvTimerFired = false;
             self._wvT0 = lag.now();
             self._wvL0 = lag.total();
+            self._wvD0 = lag.db();
             return origRun.call(this, function (err) {
                 const l = Math.max(0, lag.total() - self._wvL0);
                 self._wvLag = l;
@@ -1072,11 +1249,13 @@
         }
     }
 
-    function recordFailure(r) {
+    function recordFailure(r, err) {
         const isTest = r.type === "test";
         const t0 = isTest && typeof r._wvBeginT === "number" ? r._wvBeginT : r._wvT0;
         const l0 = isTest && typeof r._wvBeginL === "number" ? r._wvBeginL : r._wvL0;
         const l = typeof l0 === "number" ? Math.max(0, lag.total() - l0) : 0;
+        const d0 = isTest && typeof r._wvBeginD === "number" ? r._wvBeginD : r._wvD0;
+        const dbHeld = typeof d0 === "number" ? Math.max(0, lag.db() - d0) : 0;
         const stall = typeof t0 === "number" ? lag.maxStall(t0) : 0;
         const underLoad = l >= LOAD_LAG_MS;
         const title = titleOf(r);
@@ -1086,14 +1265,16 @@
         if (isTest && underLoad) keepForRerun(r);
         load.failures.push(rec);
         sayLoad("[wv-test] failure" + (underLoad ? " UNDER LOAD" : "") + " (machine lag " + secs(l) + ", longest stall "
-            + secs(stall) + "): " + title + (underLoad ? (isTest ? " -- rerun alone at the end of the run" : " -- a hook, not rerun") : ""));
+            + secs(stall) + (dbHeld ? ", database held " + secs(dbHeld) : "") + "): " + title + (underLoad ? (isTest ? " -- rerun alone at the end of the run" : " -- a hook, not rerun") : ""));
+        // The reporter's line shows the message alone: an error without one says here what it is.
+        if (err && !err.message) sayLoad("[wv-test] failure without a message: " + title + ": " + wvT.errorText(err));
         if (isCleanupHook(r) && !load.dirtyNext) load.dirtyNext = "a cleanup that failed: " + title;
         return rec;
     }
     runnerHooks.push((runner) => {
         RUNNER = runner;
-        runner.on("test", (t) => { try { t._wvBeginT = lag.now(); t._wvBeginL = lag.total(); } catch (e) {} });
-        runner.on("fail", (r) => { try { if (r) recordFailure(r); } catch (e) {} });
+        runner.on("test", (t) => { try { t._wvBeginT = lag.now(); t._wvBeginL = lag.total(); t._wvBeginD = lag.db(); } catch (e) {} });
+        runner.on("fail", (r, err) => { try { if (r) recordFailure(r, err); } catch (e) {} });
     });
 
     // The pause between spec files (5. above).
@@ -1542,7 +1723,7 @@
             + ", retried: " + wvT.retried.length + (retryAttempts ? " (" + retryAttempts + " retried attempts)" : "")
             + ", under load: " + underLoad.length + ", flakes under load: " + passedAlone
             + (load.reruns.length ? " (" + passedAlone + " passed alone on rerun, " + (load.reruns.length - passedAlone) + " failed again)" : "")
-            + ", machine lag: " + secs(lag.total())
+            + ", machine lag: " + secs(lag.total()) + " (database held: " + secs(lag.db()) + ")"
             + ", stretched: " + load.stretched.length + ", slow cleanups: " + load.slowCleanups.length
             + ", root hook failures: " + load.rootHookFailures.length + ", dirty starts: " + load.dirtyStarts.length
             + (load.pauses ? ", paused: " + load.pauses + "x, " + (load.pausedMs / 60000).toFixed(1) + " min" : "");
@@ -1577,5 +1758,87 @@ describe("Weavero — harness readiness", () => {
         assert.isNotOk(Z._weaveroInitError, "init rejected: " + Z._weaveroInitError);
         assert.isOk(Z.Weavero.lib, "Zotero.Weavero.lib");
         assert.isFunction(globalThis.wvT && globalThis.wvT.absent, "the shared helpers are a global");
+    });
+});
+
+// The heartbeat sees the main thread only: a database write that waits on a busy disk leaves it free, while all that
+// reads the database queues behind it (people-attrows, 2026-12-23: 2 to 6 s a transaction, "machine lag 0.0 s").
+describe("Weavero — harness: a wait's budget does not count the time a database transaction is held", () => {
+    it("what comes once a long transaction ends is waited for; a wait with the database free ends at its budget", async function () {
+        this.timeout(30000);
+        let done = false;
+        // fixed-wait: the write held for a set time IS the case.
+        const held = Zotero.DB.executeTransaction(async () => { await new Promise((r) => setTimeout(r, 4000)); }).then(() => { done = true; });
+        const got = await wvT.waitFor(() => done, 2000, 20);
+        await held;
+        assert.isTrue(got, "the wait of 2 s outlasted the transaction of 4 s");
+        await wvT.waitFor(() => !Zotero.DB.inTransaction(), 10000, 20);
+        const b = Date.now();
+        assert.isNull(await wvT.waitFor(() => false, 1000, 20));
+        assert.isBelow(Date.now() - b, 3000, "not longer than its budget otherwise");
+    });
+});
+
+// wvT.waitFor's predicate is synchronous: one that returns a promise used to end the wait at
+// once (a promise is truthy), so the test waited for nothing (T5 waitfor-audit, 2026-12-20).
+describe("Weavero — harness: wvT.picture asks again for a refused picture", () => {
+    const refusal = () => new (/** @type {any} */ (Components).Exception)("", 0x80460003);   // NS_ERROR_LOSS_OF_SIGNIFICANT_DATA
+    /** A window whose first `no` pictures are refused. */
+    const windowOf = (no, asked) => ({ browsingContext: { currentWindowGlobal: { drawSnapshot: async (...a) => {
+        asked.push(a);
+        if (asked.length <= no) throw refusal();
+        return "picture " + asked.length;
+    } } } });
+    it("refused twice, given the third time, each time asked for the same; one given at once is asked for once", async () => {
+        const asked = [], once = [];
+        assert.strictEqual(await wvT.picture(windowOf(2, asked), "rect", 2, "black"), "picture 3");
+        assert.deepEqual(asked, [["rect", 2, "black"], ["rect", 2, "black"], ["rect", 2, "black"]]);
+        assert.strictEqual(await wvT.picture(windowOf(0, once), "rect"), "picture 1");
+        assert.deepEqual(once, [["rect", 1, "white"]]);
+    });
+    it("always refused: it ends, and the error names the refusal", async () => {
+        let e = null;
+        try { await wvT.picture(windowOf(Infinity, []), "rect", 1, "white", 120); } catch (x) { e = /** @type {any} */ (x); }
+        assert.ok(e, "it threw");
+        assert.match(e.message, /^no picture of the window, refused \d+ times: .*NS_ERROR_LOSS_OF_SIGNIFICANT_DATA/);
+    });
+    it("an error without a message says what it is; one with a message, its message", () => {
+        assert.strictEqual(refusal().message, "", "fixture: an error without a message");
+        assert.match(wvT.errorText(refusal()), /^no message; .*NS_ERROR_LOSS_OF_SIGNIFICANT_DATA/);
+        assert.strictEqual(wvT.errorText(new Error("what")), "what");
+        for (const e of [undefined, null, "", {}, new Error("")]) assert.match(wvT.errorText(e), /^no message; ./, String(e));
+    });
+});
+
+describe("Weavero — harness: wvT.waitFor refuses a predicate that returns a promise", () => {
+    const refused = async (cb) => {
+        try { await wvT.waitFor(cb, 2000, 20); }
+        catch (e) { return String(e && /** @type {any} */ (e).message); }
+        return null;
+    };
+    it("an async predicate throws at once, with what to do instead", async () => {
+        let calls = 0;
+        const msg = await refused(async () => { calls++; return false; });
+        assert.isString(msg, "it threw");
+        assert.include(msg, "returned a promise", msg);
+        assert.include(msg, "wvT.budget", "it names the loop to use");
+        assert.strictEqual(calls, 1, "no retry");
+    });
+    it("a plain predicate that returns a promise or a .then throws too", async () => {
+        assert.include(await refused(() => Promise.resolve(true)), "returned a promise");
+        assert.include(await refused(() => Promise.resolve(1).then(() => true)), "returned a promise");
+        assert.include(await refused(() => ({ then() {} })), "returned a promise", "any thenable");
+        // A rejected one is settled by the guard, not reported as unhandled.
+        assert.include(await refused(() => Promise.reject(new Error("x"))), "returned a promise");
+    });
+    it("a synchronous predicate is unchanged: its value, after retries; null on timeout; a throw is a no", async () => {
+        let n = 0;
+        const el = { then: undefined, id: "x" };
+        assert.strictEqual(await wvT.waitFor(() => (++n >= 3 ? el : null), 2000, 10), el, "the value it returned, on its third call");
+        assert.strictEqual(n, 3, "retried until truthy");
+        assert.isNull(await wvT.waitFor(() => false, 60, 10), "null on timeout");
+        let m = 0;
+        assert.strictEqual(await wvT.waitFor(() => { if (++m < 2) throw new Error("not yet"); return "ok"; }, 2000, 10), "ok", "a throw counts as not yet");
+        assert.strictEqual(await wvT.waitFor(() => 7, 100), 7, "a number");
     });
 });

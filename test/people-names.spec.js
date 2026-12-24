@@ -1,4 +1,5 @@
 /* global describe, it, before, after, assert, Zotero, PathUtils, IOUtils, wvT */
+// The answers of the sources here were recorded, then renamed: names, ids and addresses are invented.
 
 // The Researchers tab: a researcher's name and its other forms (people.ts,
 // branch people4; MJT 2026-11-24, reviewing 1.3.0-dev.85):
@@ -22,7 +23,7 @@
 // Nothing goes to the network: the answers below were RECORDED from the live
 // services on 2026-11-24 (public researchers only, a generic User-Agent) and
 // trimmed to what is read -- except ORCID's credit name: neither recorded record
-// (ORCID's demonstration record, Josiah Carberry; Alban Sauret) had one, so the
+// (ORCID's demonstration record, Josiah Carberry; Aldwin Saubrel) had one, so the
 // credit-name below is written in the shape of the recorded given-names
 // ({ value }), per ORCID's personal-details-3.0.xsd.
 
@@ -44,44 +45,49 @@ describe("Weavero — Researchers: the name, edited; its other forms", function 
     // ORCID pub.orcid.org/v3.0/0000-0002-1825-0097/record (ORCID's public demonstration
     // record): person.name and person["other-names"] ("Also known as").
     const ORCID_CARBERRY = {"person":{"name":{"given-names":{"value":"Josiah"},"family-name":{"value":"Carberry"},"credit-name":null,"visibility":"public"},"other-names":{"other-name":[{"content":"Josiah Stinkney Carberry","visibility":"public","display-index":3},{"content":"J. Carberry","visibility":"public","display-index":2},{"content":"J. S. Carberry","visibility":"public","display-index":1}]},"researcher-urls":{"researcher-url":[]}},"activities-summary":{}};
-    // ORCID pub.orcid.org/v3.0/0000-0001-7874-5983/record: the name, no other names.
-    const ORCID_SAURET = {"person":{"name":{"given-names":{"value":"Alban"},"family-name":{"value":"Sauret"},"credit-name":null,"visibility":"public"},"other-names":{"other-name":[]},"researcher-urls":{"researcher-url":[]}},"activities-summary":{}};
-    // OpenAlex api.openalex.org/authors/A5030022491?select=id,display_name,display_name_alternatives,orcid
-    const OA_SAURET = {"id":"https://openalex.org/A5030022491","display_name":"Alban Sauret","display_name_alternatives":["A Sauret","A. SAURET","A. Sauret","Alban Sauret","Sauret, A","Sauret, Alban"],"orcid":"https://orcid.org/0000-0001-7874-5983"};
-    // OpenAlex api.openalex.org/authors/orcid:0000-0003-4138-2255?select=... (Detlef Lohse)
-    const OA_LOHSE = {"id":"https://openalex.org/A5066010665","display_name":"Detlef Lohse","display_name_alternatives":["D Lohse","D. LOHSE","D. Lohse","DETLEF LOHSE","Detlef Lohse","Lohse, D.","Lohse, D. (Detlef)","Lohse, D.L.","Lohse, Detlef"],"orcid":"https://orcid.org/0000-0003-4138-2255"};
+    // ORCID pub.orcid.org/v3.0/0000-0000-0007-1029/record: the name, no other names.
+    const ORCID_SAUBREL = {"person":{"name":{"given-names":{"value":"Aldwin"},"family-name":{"value":"Saubrel"},"credit-name":null,"visibility":"public"},"other-names":{"other-name":[]},"researcher-urls":{"researcher-url":[]}},"activities-summary":{}};
+    // OpenAlex api.openalex.org/authors/A9900007111?select=id,display_name,display_name_alternatives,orcid
+    const OA_SAUBREL = {"id":"https://openalex.org/A9900007111","display_name":"Aldwin Saubrel","display_name_alternatives":["A Saubrel","A. SAUBREL","A. Saubrel","Aldwin Saubrel","Saubrel, A","Saubrel, Aldwin"],"orcid":"https://orcid.org/0000-0000-0007-1029"};
+    // OpenAlex api.openalex.org/authors/orcid:0000-0000-0007-1053?select=... (Dorvin Lostrel)
+    const OA_LOSTREL = {"id":"https://openalex.org/A9900007102","display_name":"Dorvin Lostrel","display_name_alternatives":["D Lostrel","D. LOSTREL","D. Lostrel","DORVIN LOSTREL","Dorvin Lostrel","Lostrel, D.","Lostrel, D. (Dorvin)","Lostrel, D.L.","Lostrel, Dorvin"],"orcid":"https://orcid.org/0000-0000-0007-1053"};
     // Wikidata, WDQS's answer to the people4 query by ORCID 0000-0002-1825-0097
     // (Josiah Carberry, Q6290611): his aliases (en, es) and English label, one a row.
     const WD_CARBERRY = {"head":{"vars":["p","pOrcid","pIdref","pOa","pBirth","pName","rel","o","oLabel","oOrcid","oIdref","oOa"]},"results":{"bindings":[{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q6290611"},"pOrcid":{"type":"literal","value":"0000-0002-1825-0097"},"pName":{"xml:lang":"en","type":"literal","value":"Josiah S. Carberry"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q6290611"},"pOrcid":{"type":"literal","value":"0000-0002-1825-0097"},"pName":{"xml:lang":"es","type":"literal","value":"Josiah Stinkney Carberry"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q6290611"},"pOrcid":{"type":"literal","value":"0000-0002-1825-0097"},"pName":{"xml:lang":"es","type":"literal","value":"Josiah Carberry"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q6290611"},"pOrcid":{"type":"literal","value":"0000-0002-1825-0097"},"pName":{"xml:lang":"en","type":"literal","value":"Josiah Stinkney Carberry"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q6290611"},"pOrcid":{"type":"literal","value":"0000-0002-1825-0097"},"pName":{"xml:lang":"en","type":"literal","value":"Josiah Carberry"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q6290611"},"pOrcid":{"type":"literal","value":"0000-0002-1825-0097"},"pName":{"xml:lang":"en","type":"literal","value":"J. S. Carberry"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q6290611"},"pOrcid":{"type":"literal","value":"0000-0002-1825-0097"},"pName":{"xml:lang":"en","type":"literal","value":"J. Carberry"}}]}};
-    // Wikidata, the QLever mirror's answer to the same query by Detlef Lohse's ORCID iD:
+    // Wikidata, the QLever mirror's answer to the same query by Dorvin Lostrel's ORCID iD:
     // the UNION's rows -- a link a row, a name a row -- side by side.
-    const WD_LOHSE = {"head":{"vars":["p","pOrcid","pIdref","pOa","pBirth","pName","rel","o","oLabel","oOrcid","oIdref","oOa"]},"results":{"bindings":[{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P184"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q121135"},"oLabel":{"type":"literal","value":"Siegfried Großmann","xml:lang":"en"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P184"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q121135"},"oLabel":{"type":"literal","value":"Siegfried Großmann","xml:lang":"mul"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q47431842"},"oLabel":{"type":"literal","value":"Devaraj van der Meer","xml:lang":"en"},"oOrcid":{"type":"literal","value":"0000-0003-4420-9714"},"oIdref":{"type":"literal","value":"200283456"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q47272469"},"oLabel":{"type":"literal","value":"Stephan Gekle","xml:lang":"mul"},"oOrcid":{"type":"literal","value":"0000-0001-5597-1160"},"oIdref":{"type":"literal","value":"203601505"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q47272469"},"oLabel":{"type":"literal","value":"Stephan Gekle","xml:lang":"en"},"oOrcid":{"type":"literal","value":"0000-0001-5597-1160"},"oIdref":{"type":"literal","value":"203601505"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"pName":{"type":"literal","value":"Detlef Lohse","xml:lang":"mul"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q1201308"},"pOrcid":{"type":"literal","value":"0000-0003-4138-2255"},"pIdref":{"type":"literal","value":"154994677"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"pName":{"type":"literal","value":"Detlef Lohse","xml:lang":"en"}}]}};
+    const WD_LOSTREL = {"head":{"vars":["p","pOrcid","pIdref","pOa","pBirth","pName","rel","o","oLabel","oOrcid","oIdref","oOa"]},"results":{"bindings":[{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P184"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007112"},"oLabel":{"type":"literal","value":"Sievert Großwind","xml:lang":"en"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P184"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007112"},"oLabel":{"type":"literal","value":"Sievert Großwind","xml:lang":"mul"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007114"},"oLabel":{"type":"literal","value":"Devrin van der Meld","xml:lang":"en"},"oOrcid":{"type":"literal","value":"0000-0000-0007-115X"},"oIdref":{"type":"literal","value":"900071079"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007113"},"oLabel":{"type":"literal","value":"Stevan Geldorn","xml:lang":"mul"},"oOrcid":{"type":"literal","value":"0000-0000-0007-1141"},"oIdref":{"type":"literal","value":"900071060"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"rel":{"type":"uri","value":"http://www.wikidata.org/prop/direct/P185"},"o":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007113"},"oLabel":{"type":"literal","value":"Stevan Geldorn","xml:lang":"en"},"oOrcid":{"type":"literal","value":"0000-0000-0007-1141"},"oIdref":{"type":"literal","value":"900071060"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"pName":{"type":"literal","value":"Dorvin Lostrel","xml:lang":"mul"}},{"p":{"type":"uri","value":"http://www.wikidata.org/entity/Q999007111"},"pOrcid":{"type":"literal","value":"0000-0000-0007-1053"},"pIdref":{"type":"literal","value":"900071028"},"pBirth":{"datatype":"http://www.w3.org/2001/XMLSchema#dateTime","type":"literal","value":"1963-09-15T00:00:00Z"},"pName":{"type":"literal","value":"Dorvin Lostrel","xml:lang":"en"}}]}};
 
-    // The mocked services for the Refresh of Sauret's record (A5030022491).
+    // The mocked services for the Refresh of Saubrel's record (A9900007111).
     const answer = (url) => {
         const err = (status) => { const e = /** @type {any} */ (new Error("HTTP " + status)); e.status = status; return e; };
-        if (url.startsWith("https://api.openalex.org/authors/A5030022491")) return clone(OA_SAURET);
+        if (url.startsWith("https://api.openalex.org/authors/A9900007111")) return clone(OA_SAUBREL);
         if (url.startsWith("https://api.openalex.org/works?filter=author.id:")) return { meta: { count: 0 }, results: [] };
-        if (url === "https://pub.orcid.org/v3.0/0000-0001-7874-5983/record") return clone(ORCID_SAURET);
+        if (url.startsWith("https://api.openalex.org/awards?")) return { results: [] };
+        if (url === "https://pub.orcid.org/v3.0/0000-0000-0007-1029/record") return clone(ORCID_SAUBREL);
         if (url.startsWith("https://theses.fr/api/v1/personnes/recherche/")) return { totalHits: 0, personnes: [] };
+        if (url.startsWith("https://www.idref.fr/services/id2idref/")) return { sudoc: null };
         if (url.startsWith("https://query.wikidata.org/sparql") || url.startsWith("https://qlever.dev/api/wikidata")) return { head: {}, results: { bindings: [] } };
         throw err(404);
     };
 
-    // ---- the records (synthetic names, but Sauret's: the recorded answers are his) -----
+    // ---- the records (synthetic names, but Saubrel's: the recorded answers are his) -----
     // R1 Quillfeather, Ada: ORCID iD; another form "Ada Q. Bramblewood" (ORCID);
     //    advisor of R2 (R2's link names her by her ORCID iD).
     // R2 Ziegenhals, Clara: advisor link to R1.
-    // R3 Sauret, Alban: OpenAlex A5030022491, nothing else yet.
+    // R3 Saubrel, Aldwin: OpenAlex A9900007111, nothing else yet.
     const R1ORCID = "0000-0002-0000-0011";
     const mkRecs = () => {
         const line = (fact, value, source, more) => Object.assign({ fact, value, source, status: "suggested" }, more || {});
         const r1 = lib.wvPpNewRecord("p-ppn-r1", "Quillfeather", "Ada", new Date("2026-01-01T10:00:00Z"));
         lib.wvPpMerge(r1, [line("orcid", R1ORCID, "orcid"), line("name.other", "Ada Q. Bramblewood", "orcid")], "2026-06-01");
         const r2 = lib.wvPpNewRecord("p-ppn-r2", "Ziegenhals", "Clara", new Date("2026-02-01T10:00:00Z"));
-        lib.wvPpMerge(r2, [line("link.advisor", "Ada Quillfeather", "thesesfr", { ref: { orcid: R1ORCID } })], "2026-06-01");
-        const r3 = lib.wvPpNewRecord("p-ppn-r3", "Sauret", "Alban", new Date("2026-03-01T10:00:00Z"));
-        lib.wvPpMerge(r3, [line("openalex", "A5030022491", "openalex")], "2026-06-01");
+        lib.wvPpMerge(r2, [line("link.advisor", "Ada Quillfeather", "thesesfr", { ref: { orcid: R1ORCID } }),
+            // The same person linked by the user (link.linked): the Links card keeps that kind on the page, where the
+            // advisor is a chip of the family card (ppage140 cut 4, dev.47).
+            line("link.linked", "Ada Quillfeather", "me", { status: "chosen", ref: { orcid: R1ORCID } })], "2026-06-01");
+        const r3 = lib.wvPpNewRecord("p-ppn-r3", "Saubrel", "Aldwin", new Date("2026-03-01T10:00:00Z"));
+        lib.wvPpMerge(r3, [line("openalex", "A9900007111", "openalex")], "2026-06-01");
         return [r1, r2, r3];
     };
     let recs = null;
@@ -139,11 +145,11 @@ describe("Weavero — Researchers: the name, edited; its other forms", function 
         withCredit.person.name["credit-name"] = { value: "Josiah S. Carberry" };
         assert.include(forms(lib.wvPpFromOrcid(withCredit, "0000-0002-1825-0097")), "Josiah S. Carberry|orcid|confirmed", "the credit name");
         assert.ok(orc.filter(l => l.fact === "name.other").every(l => l.url === "https://orcid.org/0000-0002-1825-0097"), "each links to the ORCID record");
-        const oa = lib.wvPpFromOpenAlexAuthor(clone(OA_SAURET));
-        assert.deepEqual(forms(oa.lines), ["Alban Sauret|openalex|suggested", "A Sauret|openalex|suggested"],
-            "one line per FORM: \"A Sauret\", \"A. SAURET\", \"A. Sauret\", \"Sauret, A\" are one; \"Sauret, Alban\" is the display name");
-        const lo = lib.wvPpFromOpenAlexAuthor(clone(OA_LOHSE));
-        assert.deepEqual(forms(lo.lines).map(s => s.split("|")[0]), ["Detlef Lohse", "D Lohse", "Lohse, D. (Detlef)", "Lohse, D.L."]);
+        const oa = lib.wvPpFromOpenAlexAuthor(clone(OA_SAUBREL));
+        assert.deepEqual(forms(oa.lines), ["Aldwin Saubrel|openalex|suggested", "A Saubrel|openalex|suggested"],
+            "one line per FORM: \"A Saubrel\", \"A. SAUBREL\", \"A. Saubrel\", \"Saubrel, A\" are one; \"Saubrel, Aldwin\" is the display name");
+        const lo = lib.wvPpFromOpenAlexAuthor(clone(OA_LOSTREL));
+        assert.deepEqual(forms(lo.lines).map(s => s.split("|")[0]), ["Dorvin Lostrel", "D Lostrel", "Lostrel, D. (Dorvin)", "Lostrel, D.L."]);
         const q1 = lib.wvPpWikidataQuery({ orcid: "0000-0002-1825-0097" });
         assert.include(q1, "skos:altLabel ?pName", "the aliases");
         assert.include(q1, "UNION", "names and links in one query, as rows that add up");
@@ -152,20 +158,20 @@ describe("Weavero — Researchers: the name, edited; its other forms", function 
         assert.equal(wc.qid, "Q6290611");
         assert.deepEqual(forms(wc.lines), ["Josiah S. Carberry|wikidata|suggested", "Josiah Stinkney Carberry|wikidata|suggested", "Josiah Carberry|wikidata|suggested",
             "J. S. Carberry|wikidata|suggested", "J. Carberry|wikidata|suggested"], "each alias once, whatever its language");
-        const wl = lib.wvPpFromWikidata(clone(WD_LOHSE));
-        assert.deepEqual(forms(wl.lines), ["Detlef Lohse|wikidata|suggested"]);
-        assert.deepEqual(wl.lines.filter(l => l.fact === "link.advisor").map(l => l.value), ["Siegfried Großmann"], "the links' rows read as before");
-        assert.deepEqual(wl.lines.filter(l => l.fact === "link.student").map(l => l.value).sort(), ["Devaraj van der Meer", "Stephan Gekle"]);
+        const wl = lib.wvPpFromWikidata(clone(WD_LOSTREL));
+        assert.deepEqual(forms(wl.lines), ["Dorvin Lostrel|wikidata|suggested"]);
+        assert.deepEqual(wl.lines.filter(l => l.fact === "link.advisor").map(l => l.value), ["Sievert Großwind"], "the links' rows read as before");
+        assert.deepEqual(wl.lines.filter(l => l.fact === "link.student").map(l => l.value).sort(), ["Devrin van der Meld", "Stevan Geldorn"]);
         assert.deepEqual(wl.lines.filter(l => l.fact === "birth.year").map(l => l.value), ["1963"]);
         // The record's own variants of people2/3 (OpenAlex's names, the only writer
         // of that list) become OpenAlex's forms; the name itself is not one.
-        const old = lib.wvPpNormalizeRecord({ id: "p-old", last: "Sauret", first: "Alban", variants: ["A Sauret", "Alban Sauret", "Sauret, Alban J."], lines: [] });
-        assert.deepEqual(forms(old.lines), ["A Sauret|openalex|suggested", "Sauret, Alban J.|openalex|suggested"]);
+        const old = lib.wvPpNormalizeRecord({ id: "p-old", last: "Saubrel", first: "Aldwin", variants: ["A Saubrel", "Aldwin Saubrel", "Saubrel, Aldwin J."], lines: [] });
+        assert.deepEqual(forms(old.lines), ["A Saubrel|openalex|suggested", "Saubrel, Aldwin J.|openalex|suggested"]);
         assert.deepEqual(old.variants, [], "moved, not kept twice");
         // A form that came again later is never "new" (forms add up, no conflict).
-        const r = lib.wvPpNewRecord("p-x", "Sauret", "Alban");
+        const r = lib.wvPpNewRecord("p-x", "Saubrel", "Aldwin");
         lib.wvPpMerge(r, clone(oa.lines), "2026-11-01");
-        lib.wvPpMerge(r, [{ fact: "name.other", value: "Sauret, Al.", source: "wikidata" }], "2026-11-02");
+        lib.wvPpMerge(r, [{ fact: "name.other", value: "Saubrel, Al.", source: "wikidata" }], "2026-11-02");
         assert.isTrue(r.lines.filter(l => l.fact === "name.other").every(l => !l.isNew), "no new mark on a form");
     });
 
@@ -222,8 +228,8 @@ describe("Weavero — Researchers: the name, edited; its other forms", function 
     });
 
     it("Refresh fills Other names from every source and from your items (\"your items\"); opening a page fetches nothing; a rejected form stays rejected; the forms count in your libraries and in Publications", async function () {
-        const it1 = await wvT.createItem("journalArticle", { title: "WV-TEST ppn Sauret A" });
-        it1.setCreators([{ lastName: "Sauret", firstName: "A.", creatorType: "author" }]);
+        const it1 = await wvT.createItem("journalArticle", { title: "WV-TEST ppn Saubrel A" });
+        it1.setCreators([{ lastName: "Saubrel", firstName: "A.", creatorType: "author" }]);
         await it1.saveTx();
         made.push(it1);
         await wv._wvPeopleLibIndexBuild();
@@ -236,21 +242,47 @@ describe("Weavero — Researchers: the name, edited; its other forms", function 
         await wv._wvPeopleRefresh("p-ppn-r3");
         assert.isAbove(calls.length, 0, "the Refresh asked the (stubbed) services");
         const f = () => r3.lines.filter(l => l.fact === "name.other").map(l => l.value + "|" + l.source + "|" + l.status).sort();
-        assert.deepEqual(f(), ["A Sauret|openalex|suggested", "Sauret, A.|items|suggested"], "OpenAlex's other form and the item's spelling; the name itself is none of them");
-        const row = () => q("[data-wv-pp-fact='name.other'] .wv-pp-val[data-value='A Sauret']");
+        assert.deepEqual(f(), ["A Saubrel|openalex|suggested", "Saubrel, A.|items|suggested"], "OpenAlex's other form and the item's spelling; the name itself is none of them");
+        const row = () => q("[data-wv-pp-fact='name.other'] .wv-pp-val[data-value='Saubrel, A.']");
         assert.ok(await wvT.waitFor(() => row(), 3000, 30), "drawn");
         assert.deepEqual(Array.from(row().querySelectorAll(".wv-pp-src")).map(c => [c.getAttribute("data-source"), txt(c).split(" · ")[0]]),
-            [["openalex", "OpenAlex"], ["items", "your items"]], "one form, its two sources");
-        assert.equal(r3.last + "|" + r3.first, "Sauret|Alban", "the name itself unchanged");
+            [["items", "your items"]], "the item's spelling; that OpenAlex read it in papers too is not said");
+        assert.equal(r3.last + "|" + r3.first, "Saubrel|Aldwin", "the name itself unchanged");
         // In your libraries / Publications by the forms.
         const stat = () => { const s = wv._wvPeopleLibStats(); const x = s && s.get("p-ppn-r3"); return x ? x.n : null; };
         assert.ok(await wvT.waitFor(() => stat() === 1, 5000, 50), "the item counts: " + stat());
         // Reject the form: both its lines; the item no longer counts.
         row().querySelector("[data-wv-pp-do='reject']").click();
         assert.ok(await wvT.waitFor(() => r3.lines.filter(l => l.fact === "name.other").every(l => l.status === "rejected"), 3000, 30), "rejected, every source of it");
-        assert.ok(await wvT.waitFor(() => stat() === 0, 5000, 50), "\"Sauret, A.\" is no longer him: " + stat());
+        assert.ok(await wvT.waitFor(() => stat() === 0, 5000, 50), "\"Saubrel, A.\" is no longer him: " + stat());
         await wv._wvPeopleRefresh("p-ppn-r3");
         assert.isTrue(r3.lines.filter(l => l.fact === "name.other").every(l => l.status === "rejected"), "a Refresh never brings it back");
+    });
+
+    it("a name in Chinese characters that a source writes beside the Latin one is a name of its own: on the page, in the search, and for the items whose author is written so", async function () {
+        const it4 = await wvT.createItem("journalArticle", { title: "WV-TEST ppn Han" });
+        it4.setCreators([{ lastName: "奎", firstName: "艾达", creatorType: "author" }, { name: "林小满", creatorType: "author" }]);
+        await it4.saveTx();
+        made.push(it4);
+        // As a record saved before: the two names in one form.
+        const r4 = lib.wvPpNormalizeRecord({ id: "p-ppn-r4", last: "Ostrowick", first: "Ada", lines: [{ fact: "name.other", value: "Ostrowick, Ada (奎艾达)", source: "orcid", status: "confirmed" }] });
+        recs.push(r4);
+        try {
+            await wv._wvPeopleLibIndexBuild();
+            await openOn(null);
+            wv._wvPeopleTabOpen(win, { personID: "p-ppn-r4" });
+            const val = () => q("[data-wv-pp-fact='name.other'] .wv-pp-vtext");
+            assert.ok(await wvT.waitFor(() => q(".wv-pp-main[data-wv-pp-mode='view']") && val(), 3000, 30), "on her page, not in the edit mode");
+            assert.deepEqual(qa("[data-wv-pp-fact='name.other'] .wv-pp-val").map(e => e.getAttribute("data-value")), ["奎艾达"], "the name in characters alone; her own name is not another form of it");
+            assert.equal(txt(val()), "奎艾达");
+            assert.match(val().getAttribute("title"), /ORCID/, "its source on hover");
+            for (const [last, first] of [["奎", "艾达"], ["奎艾达", ""]]) assert.deepEqual(wv._wvPeopleFindByName(last, first).map(x => [x.rec.id, x.match]), [["p-ppn-r4", "exact"]], last + "+" + first);
+            const stat = () => { const s = wv._wvPeopleLibStats(); const x = s && s.get("p-ppn-r4"); return x ? x.n : null; };
+            assert.ok(await wvT.waitFor(() => stat() === 1, 5000, 50), "the item counts: " + stat());
+            lib.wvPpAct(r4, "name.other", "奎艾达", "reject");
+            assert.deepEqual(wv._wvPeopleFindByName("奎", "艾达"), [], "removed: nobody");
+        }
+        finally { recs.splice(recs.indexOf(r4), 1); }
     });
 
     // ---- the name, edited ---------------------------------------------------------------
@@ -271,11 +303,14 @@ describe("Weavero — Researchers: the name, edited; its other forms", function 
         assert.deepEqual([r1.last, r1.first, r1.nameBy], ["Byrne", "Ada", "me"], "the record, the user's name");
         assert.isFalse(r1.lines.some(l => l.fact === "name.other" && /Quillfeather, Ada|Ada Quillfeather$/.test(l.value)), "the old name REPLACED, not kept as a form");
         assert.ok(q(".wv-pp-head [data-wv-pp-namesrc='me']"), "marked as the user's");
-        assert.deepEqual(rowNames(), ["Byrne, Ada", "Sauret, Alban", "Ziegenhals, Clara"], "the list, sorted again");
+        assert.deepEqual(rowNames(), ["Byrne, Ada", "Saubrel, Aldwin", "Ziegenhals, Clara"], "the list, sorted again");
         wv._wvPeopleTabOpen(win, { personID: "p-ppn-r2" });
-        assert.ok(await wvT.waitFor(() => q("[data-wv-pp-fact='link.advisor'] .wv-pp-vtext"), 3000, 30));
-        assert.equal(txt(q("[data-wv-pp-fact='link.advisor'] .wv-pp-vtext")), "Byrne, Ada", "the Links row of the student follows");
-        assert.deepEqual(qa("[data-wv-pp-sec='tree'] .wv-pp-lt-card[data-wv-pp-node='advisor'] .wv-pp-lt-name").map(e => e.textContent), ["Byrne, Ada"], "the family tree too");
+        // The Links card's row (link.linked; the advisor left the card for the family card in ppage140 cut 4, dev.47).
+        assert.ok(await wvT.waitFor(() => q("[data-wv-pp-fact='link.linked'] .wv-pp-vtext"), 3000, 30));
+        assert.equal(txt(q("[data-wv-pp-fact='link.linked'] .wv-pp-vtext")), "Byrne, Ada", "the Links row of the student follows");
+        assert.isNull(q("[data-wv-pp-fact='link.advisor']"), "the advisor is the family card's chip, not a Links row");
+        // The family card's mentors (people-lineage.ts _wvLtSummary, ppside140).
+        assert.deepEqual(qa("[data-wv-pp-sec='family'] [data-wv-lt-sum='up'] .wv-pp-coname").map(e => e.textContent), ["Byrne, Ada"], "the family card too");
         // On disk (the write lands a moment after the redraw).
         let d1 = null;
         for (let i = 0; i < 60 && !(d1 && d1.nameBy === "me"); i++) {
@@ -328,12 +363,12 @@ describe("Weavero — Researchers: the name, edited; its other forms", function 
 
     it("a Refresh never changes a name the user typed", async function () {
         const r3 = recs[2];
-        assert.ok(await wv._wvPeopleRename("p-ppn-r3", "Sauret-Martin", "A."), "renamed");
-        assert.deepEqual([r3.last, r3.first, r3.nameBy], ["Sauret-Martin", "A.", "me"]);
+        assert.ok(await wv._wvPeopleRename("p-ppn-r3", "Saubrel-Martin", "A."), "renamed");
+        assert.deepEqual([r3.last, r3.first, r3.nameBy], ["Saubrel-Martin", "A.", "me"]);
         await wv._wvPeopleRefresh("p-ppn-r3");
-        assert.deepEqual([r3.last, r3.first, r3.nameBy], ["Sauret-Martin", "A.", "me"], "OpenAlex and ORCID say Alban Sauret; the typed name stays");
-        assert.include(r3.lines.filter(l => l.fact === "name.other").map(l => l.value), "Alban Sauret", "the sources' name is another form now");
+        assert.deepEqual([r3.last, r3.first, r3.nameBy], ["Saubrel-Martin", "A.", "me"], "OpenAlex and ORCID say Aldwin Saubrel; the typed name stays");
+        assert.include(r3.lines.filter(l => l.fact === "name.other").map(l => l.value), "Aldwin Saubrel", "the sources' name is another form now");
         assert.isFalse(await wv._wvPeopleRename("p-ppn-r3", "", "x"), "an empty last name refused");
-        assert.equal(r3.last, "Sauret-Martin");
+        assert.equal(r3.last, "Saubrel-Martin");
     });
 });

@@ -137,7 +137,12 @@ describe("Weavero — each wiring entry owns its undo (unwire, then wire again, 
             if (added.length) problems.push("the undo ADDED: " + added.join(" | "));
             try { wv._wvWireMainEntry(win, id); }
             catch (x) { problems.push("wiring it again threw: " + x); }
-            const c2 = census(win, targets);
+            // An undo may REMOVE what it built and the wire build it anew (layout-menu's View >
+            // Layout items, gating 2026-12-20): the census then reads the new elements too, from
+            // the records the second wire made. They carry the same labels (#id), so whatever is
+            // missing on them still shows as lost.
+            const targets2 = targets.concat(wv._wvMainWireOwned(win, id).filter(r => r.target && !targets.includes(r.target)).map(r => r.target));
+            const c2 = census(win, targets2);
             const plus = minus(c2, c0), lost = minus(c0, c2);
             if (plus.length || lost.length) problems.push("wired again, the census differs: +[" + plus.join(" | ") + "] -[" + lost.join(" | ") + "]");
             try { assert.deepEqual(wvT.wiringSnapshot(win), snap0); }

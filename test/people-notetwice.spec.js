@@ -1,0 +1,703 @@
+/* global describe, it, before, after, afterEach, assert, Zotero, Services, Components, wvT, PathUtils, IOUtils */
+
+// notetwice141 (master, 2026-12-23): the note at the right of a researcher's publications while another of Zotero's
+// editors has it. Zotero loses words typed in one note open in two of its editors (each saves its copy over the other's
+// a second after the last key: measured with real keys, 23 Dec, 10.0.11 and 11.0), so our pane is never the second one
+// that writes: read-only, with a line and the way to the other; to be typed in again when the other has gone; and the
+// library pane's editor left behind another page of it is closed first, its words saved. On the real Researchers page,
+// with key events of the browser's own text input. Made-up names; the items go with the file.
+
+describe("Weavero — Researchers: a note open in another editor too", function () {
+    this.timeout(180000);
+    let wv, win, doc, rec, paper, other, note, size, saves, obs, news;
+    const wins = new Set();
+    const { classes: Cc, interfaces: Ci } = Components;
+    const W1 = "W8817400001", START = "Reading note";
+    const DARK = "ui.systemUsesDarkTheme";
+    const until = (fn, what, ms = 15000) => wvT.waitFor(() => { try { return fn() ? true : null; } catch (e) { return null; } }, ms, 30).then((v) => assert.isOk(v, typeof what === "function" ? what() : what));
+    const q = (s) => { const r = wv._wvPeopleRootOf(win); return r ? r.querySelector(s) : null; };
+    const row = (k) => doc.getElementById("wv-pp-wtbl-row-" + (wv._wvPeopleWtProbe(win) || { lines: [] }).lines.indexOf(k));
+    const hit = (el) => { for (const t of ["mousedown", "mouseup"]) el.dispatchEvent(new win.MouseEvent(t, { bubbles: true, cancelable: true, button: 0, view: win })); };
+    const box = () => q(".wv-pp-ip .wv-pp-ip-zot[data-wv-pp-ip-zot='note']");
+    const ours = () => { const b = box(); return b ? b.querySelector("note-editor") : null; };
+    const lib = () => doc.getElementById("zotero-note-editor");
+    const line = () => { const b = box(), l = b && b.querySelector(".wv-pp-twice"); return l && !l.hidden && l.getClientRects().length ? l : null; };
+    const inst = (ed) => (ed ? ed.getCurrentInstance() : null);
+    const page = (ed) => ed.querySelector("iframe").contentWindow;
+    const core = (i) => { const p = i._iframeWindow.wrappedJSObject._currentEditorInstance; return p && p.instanceID === i.instanceID ? p._editorCore : null; };
+    const text = (ed) => { const i = inst(ed), c = i && core(i); return c && c.view ? String(c.view.state.doc.textContent) : ""; };
+    const saved = () => String(note.getNote()).replace(/<[^>]*>/g, "").trim();
+    const editors = () => Zotero.Notes._editorInstances.filter((i) => i._item && i._item.id === note.id);
+    const writers = () => editors().filter((i) => !i._readOnly);
+    const why = (ed) => () => JSON.stringify({ ed: !!ed(), ro: inst(ed()) && inst(ed())._readOnly, text: ed() && text(ed()), line: !!line(), saved: saved(), all: editors().map((i) => [i.viewMode, i._readOnly, i.instanceID]), here: ed() && inst(ed()) && inst(ed()).instanceID, page: (() => { try { const w = page(ed()), p = w.wrappedJSObject._currentEditorInstance; return [w.document.URL, w.document.readyState, p && p.instanceID, !!(p && p._editorCore)]; } catch (e) { return String(e); } })(), pane: doc.getElementById("zotero-item-pane").mode });
+    const writable = (ed, words) => until(() => inst(ed()) && !inst(ed())._readOnly && !core(inst(ed())).readOnly && words.test(text(ed())), () => "to be typed in: " + why(ed)(), 40000);
+    const closedToKeys = (words = /Reading/) => until(() => line() && inst(ours()) && inst(ours())._readOnly && core(inst(ours())).readOnly && words.test(text(ours())), () => "ours read-only, with its line: " + why(ours)());
+
+    const tips = new WeakMap();
+    /** `s` typed at the end of the note in `ed`, letter by letter, through the window's text input. */
+    async function keys(ed, s, gap = 25) {
+        // Its page is drawn a moment after Zotero has its editor.
+        await until(() => core(inst(ed)).view && page(ed).document.querySelector(".ProseMirror"), "the note's page");
+        const w = page(ed), d = w.document, pm = d.querySelector(".ProseMirror"), takes = !core(inst(ed)).readOnly;
+        // A tab just selected gives the focus to its own part a moment later: until the note has kept it.
+        for (let kept = 0, n = 0; kept < 4 && n < 60; n++) {
+            const c = w.browsingContext.topChromeWindow, there = d.activeElement === pm && !!c.document.activeElement && c.document.activeElement.closest("note-editor") === ed;
+            kept = there ? kept + 1 : 0;
+            if (!there) { c.focus(); ed.querySelector("iframe").focus(); w.focus(); pm.focus(); }
+            await wvT.sleep(50);   // fixed-wait: the focus is to stay for a while.
+        }
+        d.getSelection().selectAllChildren(pm.lastElementChild); d.getSelection().collapseToEnd();
+        await wvT.sleep(40);   // fixed-wait: the editor takes the selection in at the next turn.
+        let tip = tips.get(w);
+        if (!tip) { tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor); tips.set(w, tip); }
+        for (const ch of s) {
+            assert.isOk(tip.beginInputTransactionForTests(w), "the keyboard");
+            const e = new w.KeyboardEvent("", { key: ch, code: ch === " " ? "Space" : "Key" + ch.toUpperCase(), keyCode: ch.toUpperCase().charCodeAt(0) });
+            tip.keydown(e); tip.keyup(e);
+            await wvT.sleep(gap);
+        }
+        // A key nobody received proves nothing: a page behind another tab takes none.
+        if (takes) await until(() => text(ed).includes(s.trim()), () => "the keys have landed: " + s + " in " + text(ed), 3000);
+    }
+    const libraryTab = () => win.Zotero_Tabs.select("zotero-pane");
+    /** An item selected in the library, as a user does, and drawn in its item pane. */
+    async function inLibrary(it) {
+        libraryTab();
+        await win.ZoteroPane.selectItem(it.id);
+        const ip = doc.getElementById("zotero-item-pane");
+        await until(() => (it.isNote() ? ip.mode === "note" && inst(lib()) && lib().item.id === it.id && text(lib()) : ip.mode === "item"), "in the library's pane");
+    }
+    /** The note's row on the page of its author's publications, selected. */
+    async function onPage() {
+        wv._wvPeopleTabOpen(win, { personID: rec.id });
+        await until(() => row(W1) && row(W1).querySelector(".wv-pp-wtw"), "the publication");
+        await until(() => !wv._wvPpLibT && !wv._wvPpLibBuilding && !wv._wvPpRenderPending && row(W1), "at rest");
+        if (!row(note.id)) { hit(row(W1).querySelector(".wv-pp-wtw")); await until(() => row(note.id), "its note"); }
+        hit(row(note.id));
+        await until(() => inst(ours()) && text(ours()), "Zotero's editor in the pane");
+    }
+    async function offPage() { try { wv._wvPeopleTabClose(win); } catch (e) {} await until(() => !ours(), "the page closed"); }
+    async function newNote() {
+        note = new Zotero.Item("note");
+        note.libraryID = paper.libraryID; note.parentID = paper.id;
+        note.setNote("<p>" + START + "</p>");
+        await note.saveTx();
+        await wv._wvPeopleLibIndexBuild();
+        saves = [];
+    }
+
+    before(async function () {
+        wv = wvT.plugin();
+        for (const m of ["_wvPaKidPane", "_wvPeopleWtProbe", "_wvPeopleTabOpen"]) wvT.method(m);
+        win = Zotero.getMainWindow(); doc = win.document;
+        for (const w of Services.wm.getEnumerator(null)) wins.add(w);
+        size = [win.outerWidth, win.outerHeight];
+        win.resizeTo(1500, 1100);
+        const item = async (title, doi) => {
+            const it = new Zotero.Item("journalArticle");
+            it.setField("title", title); it.setField("DOI", doi); it.setField("date", "2028");
+            it.setCreators([{ creatorType: "author", lastName: "Quillfeather", firstName: "Odalys" }]);
+            await it.saveTx();
+            return it;
+        };
+        paper = await item("WV-TEST a note twice", "10.5555/wv-nt-1");
+        other = await item("WV-TEST another paper", "10.5555/wv-nt-2");
+        rec = await wv._wvPeopleCreate("Quillfeather", "Odalys");
+        rec.check = false;
+        await wv._wvPeopleSave([rec]);
+        await wv._wvPeopleCacheWrite(rec.id, { v: 1, date: "2026-12-20T16:40:00.000Z", raw: {}, worksCount: 1,
+            works: [{ id: W1, doi: "10.5555/wv-nt-1", title: "WV-TEST a note twice", year: 2028, venue: "Journal of Examples", authors: ["Odalys Quillfeather"], nAuthors: 1, type: "journalArticle", volume: "", issue: "", pages: "", cited: 1 }] });
+        // Every save of the note, and the editor it came from.
+        obs = Zotero.Notifier.registerObserver({ notify(/** @type {string} */ ev, /** @type {string} */ type, /** @type {any[]} */ ids, /** @type {any} */ extra) { if (note && type === "item" && ev === "modify" && ids.includes(note.id)) { saves.push(extra && extra[note.id] && extra[note.id].noteEditorID); news = extra && extra[note.id]; } } }, ["item"], "wv-notetwice-spec");
+    });
+
+    after(async function () {
+        try { Zotero.Notifier.unregisterObserver(obs); } catch (e) {}
+        try { Services.prefs.clearUserPref(DARK); } catch (e) {}
+        try { wv._wvPeopleTabClose(win); } catch (e) {}
+        const open = () => JSON.stringify(Zotero.Notes._editorInstances.map((i) => [i.viewMode, i._item && i._item.id, i._readOnly, i.instanceID]));
+        // A step that does not end is named.
+        const step = async (what, p) => { const late = {}; if (await Promise.race([p, wvT.sleep(40000).then(() => late)]) === late) throw new Error("clean-up stopped at: " + what + "; editors " + open()); };   // fixed-wait: the longest a step may take.
+        libraryTab();
+        await step("select", win.ZoteroPane.selectItem(other.id));
+        if (rec) await step("the researcher", wv._wvPeopleRemove(rec.id));
+        await step("the papers", wvT.erase(paper, other));
+        try { win.resizeTo(size[0], size[1]); } catch (e) {}
+    });
+
+    afterEach(async function () {
+        // A window a failed test left open.
+        for (const e of Services.wm.getEnumerator(null)) { const w = /** @type {any} */ (e); if (w !== win && !wins.has(w) && (w.ZoteroPane || /note/.test(String(w.location)))) w.close(); }
+        try { await offPage(); } catch (e) {}
+        try { const T = win.Zotero_Tabs; for (const t of T._tabs.filter((x) => x.type.startsWith("note"))) T.close(t.id); } catch (e) {}
+        try { await inLibrary(other); } catch (e) {}
+        // The page draws the rows in view only: a note too many and the next one has none.
+        await wvT.erase(...paper.getNotes().map((id) => Zotero.Items.get(id)));
+    });
+
+    const outDir = () => { try { return Services.env.exists("WV_TEST_OUT") ? PathUtils.join(Services.env.get("WV_TEST_OUT"), "notetwice") : ""; } catch (e) { return ""; } };
+    async function png(name, el) {
+        const dir = outDir();
+        if (!dir) return;
+        for (const dark of [0, 1]) {
+            Services.prefs.setIntPref(DARK, dark);
+            await wvT.sleep(500);   // fixed-wait: the scheme's change is drawn.
+            const r = el.getBoundingClientRect();
+            const bmp = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(r.left, r.top, r.width, Math.min(r.height, 620)), 1, "white");
+            const c = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+            c.width = bmp.width; c.height = bmp.height;
+            c.getContext("2d").drawImage(bmp, 0, 0);
+            const bin = atob(c.toDataURL("image/png").split(",")[1]);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            await IOUtils.makeDirectory(dir, { ignoreExisting: true });
+            await IOUtils.write(PathUtils.join(dir, name + (dark ? "-dark" : "-light") + "-z" + String(Services.appinfo.version).split(".")[0] + ".png"), bytes);
+        }
+        Services.prefs.clearUserPref(DARK);
+        await wvT.sleep(300);   // fixed-wait: the scheme's change is drawn.
+    }
+
+    it("shown by the library's pane: ours is read-only, takes no key, follows, writes nothing, and its button leads there", async function () {
+        await newNote();
+        await inLibrary(note);
+        const theirs = inst(lib());
+        await onPage();
+        await closedToKeys();
+        assert.match(line().textContent, /^This note is also open elsewhere\. Edit it there\./);
+        assert.isFalse(inst(lib())._readOnly, "Zotero's own editor as it was");
+        assert.strictEqual(inst(lib()), theirs, "the same one");
+        await keys(ours(), "xyz");
+        assert.strictEqual(text(ours()), START, "no key taken");
+        await png("line", q(".wv-pp-bpane"));
+        // Typed in the library's, a pause of a second between two bursts: ours follows, and saves nothing.
+        libraryTab();
+        await keys(lib(), " one two");
+        await until(() => /one two/.test(saved()), "saved");
+        await keys(lib(), " three");
+        await until(() => /one two three/.test(saved()), "saved again");
+        await until(() => text(ours()) === START + " one two three", why(ours));
+        await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+        assert.strictEqual(saved(), START + " one two three");
+        assert.strictEqual(text(lib()), START + " one two three");
+        assert.isTrue(saves.every((x) => x === theirs.instanceID), "every save is the library editor's");
+        wv._wvPeopleTabOpen(win, {});
+        await until(() => line(), "the line");
+        line().querySelector("button").click();
+        await until(() => win.Zotero_Tabs.selectedID === "zotero-pane" && doc.getElementById("zotero-item-pane").mode === "note", "the library, at the note");
+        assert.strictEqual(lib().item.id, note.id);
+    });
+
+    it("behind another page of the library's pane: that editor is closed, its words kept; ours is typed in at once; and the way back", async function () {
+        await newNote();
+        await inLibrary(note);
+        await keys(lib(), " before");
+        await win.ZoteroPane.selectItem(paper.id);   // within the second: not saved yet
+        await until(() => doc.getElementById("zotero-item-pane").mode === "item", "the paper");
+        assert.isOk(inst(lib()), "Zotero keeps it behind");
+        await onPage();
+        await writable(ours, /Reading note before$/);
+        assert.isNull(line(), "no line");
+        assert.strictEqual(editors().length, 1, "one editor of the note");
+        await keys(ours(), " ours");
+        await until(() => saved() === START + " before ours", () => saved());
+        // The same note again in the library, as a user selects it: drawn anew, with the new words, to be typed in.
+        await inLibrary(note);
+        await writable(lib, /before ours$/);
+        await keys(lib(), " theirs");
+        await until(() => saved() === START + " before ours theirs", () => saved());
+        await until(() => inst(ours()) && inst(ours())._readOnly && text(ours()) === START + " before ours theirs", why(ours));
+        // Note, paper, note, straight after: nothing else between.
+        await win.ZoteroPane.selectItem(paper.id);
+        wv._wvPeopleTabOpen(win, {});
+        await writable(ours, /theirs$/);
+        assert.isNull(line(), "no line");
+        await inLibrary(paper);
+        await inLibrary(note);
+        await writable(lib, /ours theirs$/);
+        await keys(lib(), " end");
+        await until(() => saved() === START + " before ours theirs end", () => saved());
+        await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+        assert.strictEqual(saved(), START + " before ours theirs end");
+    });
+
+    it("that editor is left alone while it is not sure: a citation being chosen in it; then closed when it can be", async function () {
+        await newNote();
+        await inLibrary(note);
+        await inLibrary(paper);
+        const i = inst(lib());
+        let open = true;
+        /** @type {any} */ (i)._citationDialogWindow = { get closed() { return !open; }, close() { open = false; } };
+        await onPage();
+        await closedToKeys();
+        assert.strictEqual(inst(lib()), i, "as it was");
+        assert.isTrue(open, "its window still open");
+        open = false;
+        await writable(ours, /Reading/);
+        await until(() => !line(), "no line");
+        assert.isNotOk(inst(lib()), "closed");
+    });
+
+    it("a hidden editor whose words cannot be saved in time is left open, and ours yields", async function () {
+        await newNote();
+        await inLibrary(note);
+        await inLibrary(paper);
+        const i = inst(lib());
+        await wvT.pageEval(page(lib()), "(function () { const v = window._currentEditorInstance._editorCore.view; v.dispatch(v.state.tr.insertText(' late', v.state.doc.content.size - 1)); })()");
+        const real = i._save;
+        let go = () => {};
+        const gate = new Promise((r) => { go = () => r(undefined); });
+        i._save = async function (...a) { await gate; return real.apply(this, a); };
+        try {
+            await onPage();
+            await closedToKeys();
+            assert.strictEqual(inst(lib()), i, "still open");
+            assert.notMatch(saved(), /late/);
+        }
+        finally { go(); delete i._save; }
+        await until(() => /late/.test(saved()), "its words are saved");
+        await writable(ours, /Reading note late$/);
+    });
+
+    for (const [where, how] of [["a note tab", false], ["a window", true]]) {
+        it("ours first, a word just typed, then " + where + " of the same note: nothing is lost, ours yields; closed in the middle of a word, ours goes on", async function () {
+            await newNote();
+            await onPage();
+            await writable(ours, /Reading/);
+            await keys(ours(), " ours");
+            const had = new Set(editors());
+            await win.ZoteroPane.openNote(note.id, { openInWindow: how });
+            let theirs = null;
+            await until(() => { theirs = editors().find((i) => !had.has(i) && i !== inst(ours()) && !i._readOnly && core(i) && core(i).view); return theirs && /ours/.test(core(theirs).view.state.doc.textContent); }, () => "the other editor, with our word: " + why(ours)(), 40000);
+            await until(() => saved() === START + " ours", () => saved());
+            await until(() => inst(ours()) && inst(ours())._readOnly, () => "ours yields: " + why(ours)());
+            assert.deepEqual(writers(), [theirs], "one editor writes");
+            const ed = theirs._iframeWindow.browsingContext.embedderElement.closest("note-editor");
+            await keys(ed, " theirs");
+            // Closed at once: Zotero saves what it holds as it closes.
+            const w = theirs._iframeWindow.browsingContext.topChromeWindow;
+            if (w === win) win.Zotero_Tabs.close(theirs.tabID); else w.close();
+            wv._wvPeopleTabOpen(win, {});
+            await writable(ours, /ours theirs$/);
+            await until(() => !line(), "no line");
+            await keys(ours(), " again");
+            await until(() => saved() === START + " ours theirs again", () => saved());
+            await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+            assert.strictEqual(saved(), START + " ours theirs again");
+        });
+    }
+
+    it("ours first, the database held by something long: the other editor opens with our word, and the letters typed in it at once stay", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        await keys(ours(), " ours");
+        let free = () => {};
+        const held = new Promise((r) => { free = () => r(undefined); });
+        const long = Zotero.DB.executeTransaction(async () => { await held; });
+        try {
+            const had = new Set(editors());
+            win.ZoteroPane.openNote(note.id, { openInWindow: false });
+            let theirs = null;
+            await until(() => { theirs = editors().find((i) => !had.has(i) && i !== inst(ours()) && !i._readOnly && core(i) && core(i).view); return !!theirs; }, "the other editor", 40000);
+            assert.match(core(theirs).view.state.doc.textContent, /Reading note ours/, "our word, not in the database yet");
+            const ed = theirs._iframeWindow.browsingContext.embedderElement.closest("note-editor");
+            await keys(ed, " at once");
+            free(); await long;
+            await until(() => inst(ours()) && inst(ours())._readOnly && !(/** @type {any} */ (note)).hasChanged(), "ours yields, its word written");
+            await wvT.sleep(400);   // fixed-wait: a page drawn anew would lose them here.
+            assert.match(text(ed), /ours at once$/);
+            await keys(ed, " more");
+            await until(() => saved() === START + " ours at once more", () => saved());
+            await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+            assert.strictEqual(saved(), START + " ours at once more");
+            assert.strictEqual(text(ed), START + " ours at once more");
+            const db = String(await Zotero.DB.valueQueryAsync("SELECT note FROM itemNotes WHERE itemID=?", [note.id]));
+            assert.match(db, /ours at once more/, "in the database");
+        }
+        finally { free(); }
+    });
+
+    it("ours first, a save of it half-way when the other editor starts: the words typed since are in the other one too", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        let free = () => {}, half = false;
+        const held = new Promise((r) => { free = () => r(undefined); });
+        const it_ = /** @type {any} */ (note), save = it_.save;
+        // Written, its transaction not over yet.
+        it_.save = async function (...a) { const r = await save.apply(this, a); if (!half) { half = true; await held; } return r; };
+        try {
+            await keys(ours(), " first");
+            await until(() => half, "the first word being saved");
+            await keys(ours(), " second");
+            const had = new Set(editors());
+            win.ZoteroPane.openNote(note.id, { openInWindow: false });
+            let theirs = null;
+            await until(() => { theirs = editors().find((i) => !had.has(i) && i !== inst(ours()) && !i._readOnly && core(i) && core(i).view); return !!theirs; }, "the other editor", 40000);
+            free();
+            await until(() => inst(ours()) && inst(ours())._readOnly && saved() === START + " first second", () => saved());
+            const ed = theirs._iframeWindow.browsingContext.embedderElement.closest("note-editor");
+            await until(() => text(ed) === START + " first second", () => text(ed));
+            await keys(ed, " third");
+            await until(() => saved() === START + " first second third", () => saved());
+        }
+        finally { free(); delete it_.save; }
+    });
+
+    it("news of an older save that reaches ours late leaves the word just typed; a change made elsewhere is taken in", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const old = JSON.parse(JSON.stringify(page(ours()).wrappedJSObject.getDataSync(false)));
+        const late = () => Zotero.Notifier.trigger("modify", "item", [note.id], { [note.id]: { noteEditorID: "closed", state: old.state } });
+        await keys(ours(), " ours");
+        await late();
+        await wvT.sleep(300);   // fixed-wait: a page takes the news in a moment later.
+        assert.strictEqual(text(ours()), START + " ours");
+        await until(() => saved() === START + " ours", () => saved(), 40000);
+        await keys(ours(), " on");
+        await late();
+        await until(() => saved() === START + " ours on", () => saved(), 40000);
+        await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+        assert.strictEqual(saved(), START + " ours on");
+        note.setNote("<p>Changed elsewhere</p>");
+        await note.saveTx();
+        await until(() => text(ours()) === "Changed elsewhere", () => text(ours()));
+    });
+
+    it("news of a save of ours that reaches the library's editor late, opened on the note right after: the word just typed there stays", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        await keys(ours(), " ours");
+        await until(() => saved() === START + " ours" && saves.length > 0, () => saved() + " " + saves.length, 40000);
+        const id = inst(ours()).instanceID, one = { [note.id]: Object.assign({}, news) };
+        assert.strictEqual(one[note.id].noteEditorID, id);
+        // Two saves close to each other: the news of the first changes nothing in ours.
+        await keys(ours(), " on");
+        await Zotero.Notifier.trigger("modify", "item", [note.id], one);
+        await until(() => saved() === START + " ours on", () => saved(), 40000);
+        await wvT.sleep(400);   // fixed-wait: a page takes the news in a moment later.
+        assert.strictEqual(text(ours()), START + " ours on");
+        const two = { [note.id]: Object.assign({}, news) };
+        await inLibrary(note);
+        await writable(lib, /ours on$/);
+        await keys(lib(), " theirs");
+        await Zotero.Notifier.trigger("modify", "item", [note.id], two);
+        await wvT.sleep(300);   // fixed-wait: the same.
+        assert.strictEqual(text(lib()), START + " ours on theirs");
+        await until(() => saved() === START + " ours on theirs", () => saved(), 40000);
+        await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+        assert.strictEqual(saved(), START + " ours on theirs");
+        await until(() => text(ours()) === START + " ours on theirs", why(ours));
+    });
+
+    /** The note `it` changed by nobody's editor, as a sync writes it: in a transaction of its own. */
+    const outside = (it, html) => Zotero.DB.executeTransaction(async () => { it.setNote(html); await it.save({ skipDateModifiedUpdate: true, skipSelect: true }); });
+
+    it("the note put back from outside to a text ours had saved before: taken in, and the next key goes on from it", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        await keys(ours(), " ours");
+        await until(() => saved() === START + " ours", () => saved(), 40000);
+        const mine = note.getNote();
+        // Typed on in a window, then ours again, the same pane, from what was written there.
+        const pane = ours(), had = new Set(editors());
+        await win.ZoteroPane.openNote(note.id, { openInWindow: true });
+        let theirs = null;
+        await until(() => { theirs = editors().find((i) => !had.has(i) && i !== inst(ours()) && !i._readOnly && core(i) && core(i).view); return !!theirs; }, "its window", 40000);
+        await until(() => inst(ours()) && inst(ours())._readOnly, why(ours));
+        await keys(theirs._iframeWindow.browsingContext.embedderElement.closest("note-editor"), " theirs");
+        await until(() => saved() === START + " ours theirs", () => saved(), 40000);
+        theirs._iframeWindow.browsingContext.topChromeWindow.close();
+        await writable(ours, /ours theirs$/);
+        assert.strictEqual(ours(), pane, "the same pane");
+        await outside(note, mine);
+        await until(() => text(ours()) === START + " ours", why(ours));
+        await keys(ours(), " on");
+        await until(() => saved() === START + " ours on", () => saved(), 40000);
+        // The same editor all along: changed from outside, and back.
+        const last = note.getNote();
+        for (const html of ["<p>Changed elsewhere</p>", last, "", last]) {
+            await outside(note, html);
+            const words = html.replace(/<[^>]*>/g, "").trim();
+            await until(() => inst(ours()) && core(inst(ours())) && text(ours()) === words, () => "'" + words + "': " + why(ours)());
+            await wvT.sleep(1200);   // fixed-wait: an echo would come a second after.
+            assert.strictEqual(saved(), words);
+        }
+        await writable(ours, /ours on$/);
+        await keys(ours(), " end");
+        await until(() => saved() === START + " ours on end", () => saved(), 40000);
+    });
+
+    it("another note in ours while a save of the first still waits: that text given to the second from outside is taken in; the first again at once has its last words", async function () {
+        await newNote();
+        const first = note, second = new Zotero.Item("note");
+        second.libraryID = paper.libraryID; second.parentID = paper.id; second.setNote("<p>Second note</p>");
+        await second.saveTx();
+        await onPage();
+        await until(() => row(second.id), "the second's row");
+        await writable(ours, /Reading/);
+        const holdDB = () => { let free = () => {}; const held = new Promise((r) => { free = () => r(undefined); }); return { free, over: Zotero.DB.executeTransaction(async () => { await held; }) }; };
+        let h = holdDB();
+        try {
+            await keys(ours(), " ours");
+            hit(row(second.id));
+            await until(() => inst(ours()) && !inst(ours())._readOnly && text(ours()) === "Second note", why(ours));
+            h.free(); await h.over;
+            await until(() => saved() === START + " ours", () => saved(), 40000);
+            await wvT.sleep(200);   // fixed-wait: that save's end is heard.
+            await outside(second, first.getNote());
+            await until(() => text(ours()) === START + " ours", () => "the second: " + why(ours)());
+            // To and fro, the first's words not in the database yet.
+            hit(row(first.id));
+            await writable(ours, /ours$/);
+            h = holdDB();
+            await keys(ours(), " two");
+            hit(row(second.id));
+            await wvT.sleep(300);   // fixed-wait: a user's two clicks.
+            hit(row(first.id));
+            await wvT.sleep(700);   // fixed-wait: an editor opened too early would be drawn, with the older text.
+            h.free(); await h.over;
+            await writable(ours, /ours two$/);
+            await keys(ours(), " three");
+            await until(() => saved() === START + " ours two three", () => saved(), 40000);
+        }
+        finally { h.free(); }
+    });
+
+    it("the other editor's save while ours is still being drawn read-only: its words are shown", async function () {
+        await newNote();
+        await inLibrary(note);
+        const theirs = inst(lib());
+        // Its page is kept from drawing our editor until that save is over: the news comes in between.
+        const proto = /** @type {any} */ (Zotero).EditorInstance.prototype, init = proto.init;
+        let held = null, missed = false;
+        proto.init = function (...a) {
+            const r = init.apply(this, a), w = this._iframeWindow;
+            if (!held && this._readOnly && this._item === note) {
+                held = (async () => {
+                    let data = null;
+                    const stop = (e) => { if (!data && e.data && e.data.message && e.data.message.action === "init") { data = JSON.parse(JSON.stringify(e.data)); e.stopImmediatePropagation(); } };
+                    w.addEventListener("message", stop, true);
+                    // A word typed there just before: saved now.
+                    await wvT.pageEval(page(lib()), "(function () { const v = window._currentEditorInstance._editorCore.view; v.dispatch(v.state.tr.insertText(' late', v.state.doc.content.size - 1)); })()");
+                    assert.strictEqual(saved(), START, "ours was made from the text before it");
+                    theirs.saveSync();
+                    await until(() => data && saved() === START + " late" && saves.length, "saved, the page not drawn", 8000);
+                    await wvT.sleep(100);   // fixed-wait: the news of the save reaches every editor.
+                    missed = !core(this);
+                    w.removeEventListener("message", stop, true);
+                    w.postMessage(Components.utils.cloneInto(data, w), "*");
+                })();
+            }
+            return r;
+        };
+        try { await onPage(); await held; }
+        finally { proto.init = init; }
+        assert.isTrue(missed, "the news came before the page was drawn");
+        await until(() => text(ours()) === START + " late", why(ours), 6000);
+        assert.isOk(line(), "with its line");
+    });
+
+    it("ours with a word not saved yet, another note opened elsewhere: ours goes on, its words are written", async function () {
+        await newNote();
+        const second = new Zotero.Item("note");
+        second.libraryID = paper.libraryID; second.parentID = paper.id; second.setNote("<p>Second note</p>");
+        await second.saveTx();
+        await onPage();
+        await writable(ours, /Reading/);
+        await keys(ours(), " ours");
+        await win.ZoteroPane.openNote(second.id, { openInBackground: false });
+        wv._wvPeopleTabOpen(win, {});
+        const db = async () => String(await Zotero.DB.valueQueryAsync("SELECT note FROM itemNotes WHERE itemID=?", [note.id]));
+        let there = "";
+        for (let n = 0; n < 100 && !/note ours/.test(there); n++) { there = await db(); await wvT.sleep(50); }
+        assert.match(there, /note ours/, "in the database");
+        // The page may have been drawn anew, its tab left and come back.
+        await writable(ours, /note ours$/);
+        await keys(ours(), " on");
+        await until(() => saved() === START + " ours on", () => saved());
+    });
+
+    it("Weavero's own edits of a note (a heading's id, a link, a link taken off, a citation): none runs in ours while it yields, none made elsewhere is undone", async function () {
+        const uri = Zotero.URI.getItemURI(other);
+        const cite = '<span class="citation" data-citation="' + encodeURIComponent(JSON.stringify({ citationItems: [{ uris: [uri] }], properties: {} })) + '">(added)</span>';
+        const edits = (ed) => {
+            const w = page(ed), wj = w.wrappedJSObject, ctx = wv._getNoteEditorLinkPlugin(w.document);
+            const link = wv._applyNoteLinkPanel(w.document, wv._noteLinkSpot(ctx.view, w.document.querySelector(".ProseMirror a")), "new words", "https://example.com/new");
+            wv._unlinkNoteLink([...w.document.querySelectorAll(".ProseMirror a")].find((a) => /plain/.test(a.textContent)), w.document);
+            const off = ![...w.document.querySelectorAll(".ProseMirror a")].some((a) => /plain/.test(a.textContent));
+            return { id: JSON.parse(wj.__wvHeadingEnsureId(0)), link, off, cite: JSON.parse(wj.__wvZoteroCite(JSON.stringify([{ insertAt: 2, html: cite }]))) };
+        };
+        const has = () => { const h = note.getNote(); return { id: /<h1[^>]* id="wv-/.test(h), link: /example\.com\/new/.test(h) && /new words/.test(h), off: !/example\.com\/b/.test(h) && /be plain/.test(h), cite: (h.match(/class="citation"/g) || []).length }; };
+        const wired = (ed) => until(() => typeof page(ed).wrappedJSObject.__wvZoteroCite === "function" && page(ed).document.querySelector(".ProseMirror a"), "Weavero's part of the page");
+        for (const behind of [false, true]) {
+            await newNote();
+            note.setNote('<h1>Heading</h1><p>A <a href="https://example.com/a" rel="noopener noreferrer nofollow">link here</a>.</p><p>One <a href="https://example.com/b" rel="noopener noreferrer nofollow">to be plain</a>.</p><p>' + START + "</p>");
+            await note.saveTx();
+            await inLibrary(note);
+            await wired(lib());
+            if (behind) await win.ZoteroPane.selectItem(paper.id);
+            await onPage();
+            if (behind) await writable(ours, /Reading/); else await closedToKeys();
+            await wired(ours());
+            const was = note.getNote();
+            if (!behind) {
+                const no = edits(ours());
+                assert.deepEqual(no, { id: { error: "read-only" }, link: false, off: false, cite: { error: "read-only" } });
+                await wvT.sleep(1500);   // fixed-wait: a save would come a second after.
+                assert.strictEqual(note.getNote(), was);
+            }
+            // The library's (its tab in front), or ours when nothing else has the note.
+            const ed = behind ? ours() : lib();
+            if (!behind) libraryTab();
+            const yes = edits(ed);
+            assert.isTrue(yes.id.written && yes.link && yes.off && yes.cite.added === 1, JSON.stringify(yes));
+            await wvT.sleep(1050);   // fixed-wait: typing goes on as the edits are saved, the worst moment.
+            await keys(ed, " and on");
+            await until(() => /Reading note and on/.test(saved()), () => saved());
+            await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+            assert.deepEqual(has(), { id: true, link: true, off: true, cite: 1 });
+            assert.match(saved(), /Reading note and on/);
+            if (!behind) await until(() => /new words/.test(text(ours())) && /and on/.test(text(ours())), why(ours));
+            await offPage();
+            await inLibrary(other);
+        }
+    });
+
+    it("the button leads to a note tab; another note in ours, then this one again", async function () {
+        await newNote();
+        const first = note;
+        const second = new Zotero.Item("note");
+        second.libraryID = paper.libraryID; second.parentID = paper.id; second.setNote("<p>Second note</p>");
+        await second.saveTx();
+        await win.ZoteroPane.openNote(first.id, { openInWindow: false });
+        await until(() => editors().some((i) => i.viewMode === "tab"), "its tab");
+        const tab = win.Zotero_Tabs.selectedID;
+        await onPage();
+        await closedToKeys();
+        hit(row(second.id));
+        await until(() => inst(ours()) && !inst(ours())._readOnly && text(ours()) === "Second note" && !line(), why(ours));
+        await keys(ours(), " typed");
+        hit(row(first.id));   // within the second
+        await closedToKeys();
+        await until(() => /Second note typed/.test(second.getNote()), "the second's words");
+        line().querySelector("button").click();
+        await until(() => win.Zotero_Tabs.selectedID === tab, "the note's tab");
+        win.Zotero_Tabs.close(tab);
+        wv._wvPeopleTabOpen(win, {});
+        await writable(ours, /Reading/);
+    });
+
+    it("a note in a library that cannot be written in is read-only without a line; nothing is left on Zotero's register when Weavero ends", async function () {
+        await newNote();
+        await onPage();
+        const ed = ours(), b = box();
+        wv._wvNtOpen(win, b, ed, note, false);
+        await until(() => inst(ours()) && !line(), "no line");
+        const N = Zotero.Notes, was = N.registerEditorInstance;
+        wv._wvNtDestroy();
+        try { assert.notStrictEqual(N.registerEditorInstance, was, "given back"); assert.isNotOk((/** @type {any} */ (N)._wvWraps || {}).registerEditorInstance, "no layer left"); }
+        finally { wv._wvNtWire(); }
+    });
+
+    const toggle = () => q(".wv-pp-ip [data-wv-pp-ip-act='toggle-pane']");
+    const seen = (el) => !!el && el.getClientRects().length > 0;
+    const press = (el) => { el.focus(); el.click(); };
+
+    it("the pane collapsed in the middle of a word, then opened again: the word is saved, the same editor goes on; the library's in the meantime", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const id = inst(ours()).instanceID;
+        await png("note", q(".wv-pp-bpane"));
+        try {
+            await keys(ours(), " ours");
+            press(toggle());
+            await until(() => !seen(box()) && seen(toggle()), "collapsed, its button there");
+            await until(() => saved() === START + " ours", () => saved(), 40000);
+            press(toggle());
+            await until(() => seen(box()), "open again");
+            assert.strictEqual(inst(ours()).instanceID, id, "the same editor");
+            await writable(ours, /ours$/);
+            await keys(ours(), " again");
+            await until(() => saved() === START + " ours again", () => saved(), 40000);
+            // Collapsed, and the note typed in the library's pane, which then shows something else.
+            press(toggle());
+            await inLibrary(note);
+            await writable(lib, /ours again$/);
+            await keys(lib(), " theirs");
+            await until(() => saved() === START + " ours again theirs", () => saved(), 40000);
+            await win.ZoteroPane.selectItem(paper.id);
+            wv._wvPeopleTabOpen(win, {});
+            await until(() => seen(toggle()) && inst(ours()), "the page");
+            assert.isFalse(seen(box()), "still collapsed");
+            press(toggle());
+            await writable(ours, /theirs$/);
+            await until(() => seen(box()) && !line(), "open, without the line");
+            await keys(ours(), " last");
+            await until(() => saved() === START + " ours again theirs last", () => saved(), 40000);
+            assert.lengthOf(writers(), 1, "one editor that writes");
+        }
+        finally { wv._wvPpIfShut(win, false); Zotero.Prefs.clear("weavero.people.ipaneShut"); }
+    });
+
+    it("the line at the pane's narrowest, and under the list: whole, its button in the pane, the note in view under it", async function () {
+        await newNote();
+        await inLibrary(note);
+        await onPage();
+        await closedToKeys();
+        const m = q(".wv-pp-main[data-wv-pp-record]"), R = (el) => el.getBoundingClientRect();
+        const ways = [{ name: "least", on: q(".wv-pp-wgrid").parentElement, st: { "--wv-pp-ipw": "260px" }, wide: 260 }, { name: "under", on: m, st: { flex: "none", "min-width": "0", "max-width": "600px", width: "600px" }, wide: 0 }];
+        for (const { name, on, st, wide } of ways) {
+            const was = Object.keys(st).map((k) => on.style.getPropertyValue(k));
+            for (const k of Object.keys(st)) on.style.setProperty(k, st[k]);
+            try {
+                await until(() => (wide ? Math.abs(R(q(".wv-pp-ip")).width - wide) < 2 : R(q(".wv-pp-ip")).top > R(q(".wv-pp-wtable")).bottom - 2), name);
+                await wvT.sleep(300);   // fixed-wait: the container queries.
+                const P = R(q(".wv-pp-ip")), l = line(), L = R(l), b = R(l.querySelector("button")), t = l.querySelector(".wv-pp-pophold-text"), E = R(ours()), nav = q(".wv-pp-ip > .wv-pp-ip-nav");
+                const at = name + " " + JSON.stringify([P, L, b, R(t), E]);
+                assert.isAtMost(l.scrollWidth, l.clientWidth, "nothing cut: " + at);
+                assert.isAtMost(t.scrollWidth, t.clientWidth + 1, "its words whole: " + at);
+                assert.isAtLeast(b.left, L.left, at);
+                assert.isAtMost(b.right, (seen(nav) ? R(nav).left : P.right) + 0.5, "its button beside the icons: " + at);
+                assert.isAtMost(b.bottom, L.bottom + 0.5, at);
+                assert.isAtLeast(E.top, L.bottom - 0.5, "the note under it: " + at);
+                assert.isAtMost(E.bottom, P.bottom + 0.5, "to the pane's end: " + at);
+                assert.isAtLeast(E.height, 60, "room to read: " + at);
+                await png("line-" + name, q(".wv-pp-bpane"));
+            }
+            finally { Object.keys(st).forEach((k, n) => on.style.setProperty(k, was[n])); }
+        }
+    });
+
+    // What the user loses when the library's editor behind another page has been closed: measured for the report.
+    if (outDir()) it("measured: the library editor's undo and scroll, note -> paper -> note, without and with our pane between", async function () {
+        const out = [];
+        for (const between of [false, true]) {
+            await newNote();
+            note.setNote("<p>" + Array.from({ length: 120 }, (_, i) => "line " + i).join("</p><p>") + "</p>");
+            await note.saveTx();
+            await inLibrary(note);
+            await writable(lib, /line 119/);
+            await keys(lib(), " word");
+            await until(() => / word/.test(saved()), "saved");
+            const sc = () => page(lib()).document.querySelector(".editor-core");
+            sc().scrollTop = 700;
+            await wvT.sleep(200);   // fixed-wait: scrolled.
+            const m = () => ({ undo: !!page(lib()).wrappedJSObject.canUndo(), scroll: sc().scrollTop });
+            const a = m();
+            await inLibrary(paper);
+            if (between) { await onPage(); await writable(ours, /line 119/); await inLibrary(paper); }
+            await inLibrary(note);
+            await writable(lib, /line 119/);
+            await wvT.sleep(300);   // fixed-wait: drawn.
+            out.push({ between, before: a, after: m() });
+            await offPage();
+        }
+        await IOUtils.makeDirectory(outDir(), { ignoreExisting: true });
+        await IOUtils.writeUTF8(PathUtils.join(outDir(), "undo-scroll-z" + String(Services.appinfo.version).split(".")[0] + ".json"), JSON.stringify(out, null, 1));
+    });
+});

@@ -159,6 +159,13 @@ describe("Weavero — Settings prefs have registered defaults", () => {
             ["people.sort=last", "people.show=all", "people.filters={}", "people.names.list=last", "people.names.title=last", "people.names.links=last", "people.names.tree=last"]);
     });
 
+    // A researcher's page (ppcols140, MJT 2026-12-20): the tracks' split (per mille, two halves) and the
+    // Publications' item pane width (px, 0 = the default) -- integer prefs on the default branch.
+    it("the researcher page's split and item pane width have registered integer defaults", () => {
+        const int = (k) => { try { return db.getIntPref("weavero." + k); } catch (e) { return undefined; } };
+        assert.deepEqual(["people.split", "people.ipaneW", "people.sideW", "people.ltPaneW"].map(k => k + "=" + int(k)), ["people.split=500", "people.ipaneW=0", "people.sideW=0", "people.ltPaneW=0"]);
+    });
+
     it("the three that regressed are specifically covered", () => {
         // enableReadStatusFilter ran while its checkbox showed unchecked.
         assert.strictEqual(defaultOf("enableReadStatusFilter"), true);

@@ -587,12 +587,13 @@ class _OpenStateMixin {
             const docs: Document[] = [];
             for (const w of wvMainWins() as OsWin[]) { try { if (w && !w.closed && w.document) docs.push(w.document); } catch (e) {} }
             for (const w of readerWins()) { try { if (w.document) docs.push(w.document); } catch (e) {} }
-            try {
-                for (const r of Zotero.Reader._readers || []) {
+            for (const r of Zotero.Reader._readers || []) {
+                // Each in its own try: a dead reader left in the list throws (reader.ts _wvReaderPaneSync).
+                try {
                     const d = r && r._iframeWindow && r._iframeWindow.document;
                     if (d && docs.indexOf(d) < 0) docs.push(d);
-                }
-            } catch (e) {}
+                } catch (e) {}
+            }
             const cache = new Map<string, WvOpenPlace[]>();
             for (const d of docs) {
                 let els: Element[] = [];

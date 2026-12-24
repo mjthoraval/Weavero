@@ -41,13 +41,20 @@
 //
 // THE SECTION: "Cited by" in the item pane (library and reader), right after
 // References (backlinks.ts WV_SIDENAV_ORDER); a row per citing WORK -- its copies
-// in other libraries folded into it (citations.1) -- (Zotero's icon and display
-// title of its best copy, the first creator and year after it, "also in" the
-// other copies' libraries, the library's badge when it is in another library),
+// in other libraries folded into it (citations.1) -- drawn as a References row
+// (refs.ts wvRefsSecRowEl, MJT 2026-12-20 22:26: the mark, "Authors Year. Title.
+// Journal" of its best copy on two lines, "also in" the other copies' libraries,
+// the library's badge on the mark when no copy is in the item's library),
 // the References rows' buttons, and a click opens the citing PDF at its entry for
 // the item, a quarter down the view (refs.ts _wvRefsShowEntry). 50 rows, then
-// "Show N more" a hundred at a time; the header counts them all. Hidden while
-// nothing cites the item.
+// "Show N more" a hundred at a time. Hidden while nothing cites the item.
+//
+// TWO PARTS, each under its heading (citehead140; MJT 2026-12-22 15:06, "there is a confusion ...
+// between the data in my library and the data available from online sources"; 15:47 "OK" to option
+// A): "In your libraries", the papers above and those of yours found in OpenAlex's list, and "Only
+// on OpenAlex", with its day. A paper is in one of them only, so the header is one total and its
+// parts add up, split by References' marks as filters; while OpenAlex's list is long and only partly
+// read, the header is OpenAlex's own count under its name instead (lib/cited-online.ts wvCoHead).
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
@@ -56,23 +63,39 @@ import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSvgEl } from "../lib/svg";
 import { wvLibBadgeEl } from "../lib/library-badge";
-import { wvPaperGlyphUri, wvPaperGlyphBody, WV_LINK_VIEWBOX } from "../lib/link-glyph";
+import { wvHeadIconUri, wvPaperHeadBody, wvPaperSideBody, WV_PAPER_SIDE_VIEWBOX } from "../lib/link-glyph";
 import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvStr } from "../lib/l10n";
-import { wvHtmlEl, wvSetBoolAttr, winOf } from "../lib/dom";
-import { wvStoreRead, wvStoreWrite, wvStoreRemove, wvStoreDir } from "../lib/store";
+import { wvHtmlEl, wvSetBoolAttr, winOf, wvTitleInto, wvTitlePlain } from "../lib/dom";
+import { wvRowStop } from "../lib/row-stop";
+import { wvStoreRead, wvStoreWrite, wvStoreRemove, wvStoreDir, wvStoreSettled } from "../lib/store";
 import { WvSectionDesc } from "./backlinks";
-import { WV_REFS_ICONS, wvRefsLibIcon, wvRefsLibNames, BADGE_AT, wvRefsExternal, wvRefsExternalSig, wvRefsMarkExternal, wvRefsBtnOff, wvRefsBtnCSS } from "./refs";
-import { WV_LF_SECTION_BUTTONS, WvLfList, WvLfView, wvLfMarkEl } from "./list-filter";
-import { WvLfRow, WvLfField } from "../lib/list-filter";
-import { WvRefIndex, wvRefMatch, wvRefIndexGet, wvRefSelfOf } from "../lib/ref-match";
+import { WV_REFS_ICONS, wvRefsLibIcon, wvRefsLibNames, wvRefsExternal, wvRefsExternalSig, wvRefsMarkExternal, wvRefsBtnOff, refsOnControl, wvRefsSecRowEl, wvRefsSecStyle, wvRefsDotInit, wvRefsRowMenu, wvRefsBtnBusy, refsChipKind, refsChipPass, refsHoldPaneScroll, wvRefsTop } from "./refs";
+import type { WvRefsHit, WvRefsChipState, WvRefsChipCounts, WvRefsChipsOf } from "./refs";
+import type { WvRefSelf } from "../lib/ref-match";
+import type { WvAtIds } from "../lib/add-target";
+import { wvShFit, wvShTip } from "../lib/section-head";
+import { WV_LF_MIN_ROWS, WV_LF_SECTION_BUTTONS, WvLfList, WvLfView, wvLfMarkEl, wvLfSortKey } from "./list-filter";
+import { WvLfRow, WvLfField, wvLfFold, wvLfSourcePass } from "../lib/list-filter";
+import { WvRefIndex, wvRefMatch, wvRefIndexGet, wvRefSelfOf, wvRefDittoTexts, wvRefCopiesOfItem, wvRefDOIs, wvRefCleanDOI } from "../lib/ref-match";
+import { WV_PP_API } from "../lib/people-sources";
+import { wvPpToday, wvPpWorksDate } from "../lib/people-record";
+import { WvCoWork, WvCoRow, wvCoDoi, wvCoWorkId, wvCoCited, wvCoHttpStatus, WvCoWhy, wvCoWhy, wvCoAfter, wvCoAsk, wvCoPage, wvCoAuthors, wvCoRefText, wvCoUrl, wvCoSplit, wvCoMerge, wvCoHead, wvCoNext } from "../lib/cited-online";
+import { WvSfSel, wvSfOn } from "../lib/people-srcfilter";
+import { wvCkFile, wvCkFresh, wvCkDoc, wvCkRead, wvCkTidy } from "../lib/cited-keep";
+import type { WvRefsEntry } from "./refs";
+import { wvRcApply, wvRcHash } from "../lib/ref-choices";
 import { wvRefList } from "../lib/ref-list";
 import { wvSdtModule, wvSdtOpen, wvSdtVersionOk } from "../lib/sdt";
+import { wvNetOn } from "../lib/net-gate";
+import { WV_NET_IDS } from "../lib/net-sources";
+import { wvPpSrcMark } from "./people-srctip";
+import { wvOpenHow, wvOpenTip } from "../lib/open-how";
 import {
     WvCbIndex, WvCbRec, WvCbItemKeys, WvCbSteps, WvCbTokenSink, WvCbWork, WvCbEntriesDoc, wvCbIndexNew, wvCbPut, wvCbDrop, wvCbCiters, wvCbShardOf, wvCbShardLoad,
     wvCbTextEntries, wvCbSectionsSteps, wvCbChunksSteps, WV_CB_MAX_TEXT_ENTRIES,
     wvCbEntryTokens, wvCbFilterOfSteps, wvCbFilterEncodeSteps, wvCbFilterDecode, wvCbItemKeys, wvCbMayCite,
-    wvCbEntryKeys, wvCbEntryKeysSteps, wvCbEntriesUsable, wvCbWorksSteps, wvCbRun, WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS,
+    wvCbEntryKeys, wvCbEntryKeysSteps, wvCbEntriesUsable, wvCbWorksSteps, wvCbRun, wvCbUnsure, WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS,
 } from "../lib/ref-citedby";
 
 declare const Zotero: any;
@@ -264,21 +287,23 @@ function sigOf(r: { title: string; dois: string[]; first: string; year: string; 
 }
 
 /** The section's icon: a page with an arrow into it -- papers citing this one
- *  (lib/link-glyph.ts wvPaperGlyphUri; References' points out), in the grey of
- *  Weavero's other section icons. */
-function secIcon(color: string, size: number): string {
-    return wvPaperGlyphUri(color, size, "in");
+ *  (lib/link-glyph.ts wvPaperHeadBody; References' points out), in the grey of
+ *  Weavero's other section icons.,
+ *  drawn on the 16-px grid it is shown at (hicon140; WV_HEAD_VIEWBOX, as Zotero's own heads):
+ *  until then the 24-unit glyph at 16 px, its 2-unit lines at 1.33 px. */
+function secIcon(color: string): string {
+    return wvHeadIconUri((p) => wvPaperHeadBody(p, "in"), color);
 }
 /** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
  *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
 function sideIcon(ink: string, amber: string): string {
-    return wvAmberHalfIconUri(20, WV_LINK_VIEWBOX, (p) => wvPaperGlyphBody(p, "in"), ink, amber);
+    return wvAmberHalfIconUri(20, WV_PAPER_SIDE_VIEWBOX, (p) => wvPaperSideBody(p, "in"), ink, amber);
 }
 
 const CB_SECTION: WvSectionDesc = {
     paneID: SEC_PANE_ID,
     inst: "_wvCbSecKey", glob: "_wvCbSecKey", at: "_wvCbSecUnregAt", timer: "_wvCbSecTimer",
-    header: { l10nID: "weavero-citedby-header", icon: secIcon("#5a5a5a", 16), darkIcon: secIcon("#c8c8c8", 16) },
+    header: { l10nID: "weavero-citedby-header", icon: secIcon("#5a5a5a"), darkIcon: secIcon("#c8c8c8") },
     sidenav: { l10nID: "weavero-citedby-sidenav", icon: sideIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: sideIcon("#c8c8c8", WV_AMBER_DARK) },
     bodyXHTML: '<html:div class="wv-cb-sec"></html:div>',
     hooks: { init: "_wvCbSecInit", destroy: "_wvCbSecDestroy", itemChange: "_wvCbSecItemChange", render: "_wvCbSecRender", asyncRender: "_wvCbSecAsyncRender" },
@@ -288,23 +313,21 @@ const CB_SECTION: WvSectionDesc = {
     buttons: WV_LF_SECTION_BUTTONS,
 };
 
-/** Zotero's row geometry (src-ts.md "Item-pane sections take Zotero's row
- *  geometry"), the References rows' buttons over the row's end. */
+/** The rows are the References section's (refs.ts wvRefsSecRowEl and its SEC_CSS, injected by
+ *  _wvCbSecInit: Zotero's row geometry, the mark, the two-line text, the buttons); here only what
+ *  Citing Papers adds -- the journal's italics, the "Also in" line, Show N more, the progress line. */
 const SEC_CSS = `
 .wv-cb-sec { display: flex; flex-direction: column; gap: 4px; contain: inline-size; }
-.wv-cb-list { display: flex; flex-direction: column; }
-.wv-cb-row { display: flex; align-items: flex-start; gap: 4px; padding: 4px; border-radius: 5px; cursor: default; contain: inline-size; position: relative; }
-.wv-cb-row:hover { background: var(--fill-quinary, rgba(128,128,128,0.12)); }
-.wv-cb-row .wv-cb-icon { flex: none; width: 16px; height: 16px; position: relative; }
-.wv-cb-row .wv-cb-icon > .icon { display: block; width: 16px; height: 16px; }
-/* A library's badge with its corner at BADGE_AT on the 16-px icon -- where the References
-   marks carry theirs (refs.ts; one badge on every surface, MJT 2026-11-20). */
-.wv-cb-row .wv-cb-icon > .wv-cb-libbadge { position: absolute; width: 8px; height: 8px; inset-inline-start: ${BADGE_AT.x * 16}px; top: ${BADGE_AT.y * 16}px; filter: drop-shadow(0 0 0.7px #1c1c1e) drop-shadow(0 0 0.7px #1c1c1e); pointer-events: none; }
-.wv-cb-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-/* Three lines: the journal joined the author and year (MJT 2026-11-21, "I want to see also the
-   journal where it is published") and two lines cut it from most titles. */
-.wv-cb-text { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
-.wv-cb-meta { color: var(--fill-secondary, GrayText); }
+.wv-cb-list, .wv-cb-online { display: flex; flex-direction: column; }
+/* A line, a list with nothing to say: gone, over the display above. */
+.wv-cb-sec [hidden] { display: none; }
+.wv-cb-state { padding: 4px; color: var(--fill-secondary, GrayText); overflow-wrap: anywhere; }
+.wv-cb-more[data-wv-cb-online="next"] { text-decoration: underline; }
+/* The "Also in" line under the text, level with it: the row a grid of the References row's two
+   columns (the mark, the text), the line in the second -- the same places as References' flex
+   row (geometry measured by cited-by.spec.js). */
+.wv-refs-sec-row.wv-cb-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 4px; row-gap: 2px; align-items: start; }
+.wv-cb-row > .wv-cb-libs { grid-column: 2; }
 .wv-cb-pub { font-style: italic; }
 /* The other libraries holding a copy: a line of their own, never cut with the citation, each a
    chip with the library's badge (MJT 2026-11-21, "the 'also in' information should be in a
@@ -316,27 +339,153 @@ const SEC_CSS = `
 .wv-cb-more { padding: 4px; border-radius: 5px; color: var(--fill-secondary, GrayText); cursor: default; }
 .wv-cb-more:hover { background: var(--fill-quinary, rgba(128,128,128,0.12)); }
 .wv-cb-more:focus-visible { outline: 2px solid var(--color-focus-outer, Highlight); outline-offset: -2px; }
+.wv-cb-kept { padding: 4px; color: var(--fill-secondary, GrayText); font-variant-numeric: tabular-nums; }
+.wv-cb-again { border-radius: 3px; text-decoration: underline; cursor: default; }
+.wv-cb-again:hover { color: var(--fill-primary, CanvasText); }
+.wv-cb-again:focus-visible { outline: 2px solid var(--color-focus-outer, Highlight); }
 .wv-cb-note { padding: 2px 4px; color: var(--fill-secondary, GrayText); font-size: 0.92em; }
 .wv-cb-note[hidden] { display: none; }
-.wv-cb-btns { position: absolute; inset-inline-end: 4px; top: 2px; display: none; gap: 1px; padding-inline-start: 4px; border-radius: 4px;
-  background-color: var(--material-sidepane, Canvas); background-image: linear-gradient(var(--fill-quinary, rgba(128,128,128,0.12)), var(--fill-quinary, rgba(128,128,128,0.12))); }
-.wv-cb-row:hover .wv-cb-btns, .wv-cb-row:focus-within .wv-cb-btns { display: flex; }
-/* A row whose document is open keeps its marked button at rest, alone (as the
-   References section's rows, refs.ts; MJT 2026-12-06). */
-.wv-cb-row:not(:hover, :focus-within):has(.wv-refs-btn[data-wv-open]) .wv-cb-btns { display: flex; }
-.wv-cb-row:not(:hover, :focus-within) .wv-cb-btns > .wv-refs-btn:not([data-wv-open]) { display: none; }
-${wvRefsBtnCSS(".wv-cb-btns")}
-.wv-cb-btns svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1; }
-.wv-cb-btns svg .wv-fill { fill: currentColor; stroke: none; }
 `;
 
 /** The sections' bodies and their redraw (onInit's `refresh`). */
 const secBodies: Map<any, () => any> = new Map();
-/** How many rows a section's body shows for its item ("Show N more" adds a
- *  page), and the list its rows were drawn from (a page is added from that
- *  list only): the works and the filter line's answer over them (`vsig`). The
- *  pages start again when the filter changes (`fsig`). */
-const secShown: WeakMap<any, { item: number; shown: number; works?: WvCbWork[]; vsig?: string; fsig: string }> = new WeakMap();
+/** How many rows a section's body shows for its item ("Show N more" adds a page). The
+ *  pages start again when what is asked of the list changes (`fsig`: the filter line and the chips). */
+interface CbShown { item: number; shown: number; fsig: string }
+const secShown: WeakMap<Element, CbShown> = new WeakMap();
+/** The sections out of view, watched until they are in it (_wvCbOnlineWhenSeen): what ends the watch. */
+const seenWatch: WeakMap<Element, () => void> = new WeakMap();
+/** The header's filter chips, per window, for the session (as References', refs.ts secChips). */
+const cbChips: WeakMap<Window, WvRefsChipState> = new WeakMap();
+/** The filter by source, per window and for the session as the chips are (MJT 2026-12-23 21:17). The sources are
+ *  the two ways a citing paper is known here: the reference lists read in your PDFs, and OpenAlex. */
+const cbSrc: WeakMap<Window, WvSfSel> = new WeakMap();
+const cbSrcOf = (doc: Document): WvSfSel | null => (doc.defaultView && cbSrc.get(doc.defaultView)) || null;
+type CbSource = "pdf" | "openalex";
+const CB_SOURCES: readonly CbSource[] = ["pdf", "openalex"];
+const cbSrcName = (k: CbSource): string => (k === "pdf" ? wvStr("weavero-citedby-source-pdf", null, null) : "OpenAlex");
+/** Where row `r` comes from; `both`: the works of the index that OpenAlex lists too (CbModel). */
+const cbSourcesOf = (r: CbRow, both: ReadonlySet<CbRow>): CbSource[] => (cbCo(r) ? ["openalex"] : both.has(r) ? ["pdf", "openalex"] : ["pdf"]);
+/** The last line of a row's tooltip: its sources. */
+const cbSrcLine = (src: CbSource[]): string => wvStr("weavero-citedby-sources", { count: src.length, sources: src.map(cbSrcName).join(", ") }, null);
+const cbChipsOf = (doc: Document): WvRefsChipState => (doc.defaultView && cbChips.get(doc.defaultView)) || { inc: [], exc: [] };
+/** What each drawn row stands for: the row is kept as it is while this is the same. */
+const rowSig: WeakMap<Element, string> = new WeakMap();
+/** A row of yours: its tooltip for a sources line. OpenAlex's answer adds a source to a row that stays (_wvCbRowsSync). */
+const rowTip: WeakMap<Element, (sources: string) => string> = new WeakMap();
+
+/** The online part's state per cited item (_wvCbOnlineLoad), kept on disk too (_wvCbKeep): OpenAlex's id of
+ *  the item (`wid`), its count of citing works (`count`), how many were read (`read`) and the day,
+ *  the next page's cursor (`next`, "" at the end), the works read (`works`) and which of them are
+ *  papers of yours (`hits`, References' match by work id, made again when the libraries change:
+ *  `mkey`), a draw counter (`rev`). */
+interface WvCbOnline { state: "idle" | "busy" | "done"; /** The item's DOI it answers for. */ doi: string; wid: string; count: number; read: number; date: string; next: string; works: WvCoWork[]; rev: number; started: boolean;
+    /** OpenAlex's cited_by_count from the work lookup (-1 before it), and that day (YYYY-MM-DD). */
+    cited: number; citedDate: string;
+    /** The last ask failed (offline...): not asked again by itself, only at a click. `limited`: it was
+     *  OpenAlex's "too many requests" (HTTP 429), said in the line. `unknown`: OpenAlex does not have
+     *  the item. `why`: the failure's reason. */
+    why?: WvCoWhy;
+    failed: boolean; limited: boolean; unknown: boolean;
+    /** The pages read, the works they list, and whether the list goes on past what OpenAlex gives without a key. */
+    pages: number; listed: number; capped: boolean;
+    /** When its first page was asked (ms; `date` is that day): from then on it is kept (lib/cited-keep.ts). `again`: "Ask Again"
+     *  was pressed, and what is shown stays until the new answer is whole. */
+    at: number; again: boolean;
+    hits: Map<string, WvRefsHit>; mkey: string; matching: boolean }
+const cbOnlineNew = (doi: string): WvCbOnline => ({ state: "idle", doi, wid: "", count: 0, read: 0, date: "", next: "", works: [], rev: 0, started: false, cited: -1, citedDate: "", failed: false, limited: false, unknown: false, pages: 0, listed: 0, capped: false, at: 0, again: false, hits: new Map(), mkey: "", matching: false });
+/** A row of the section: a citing work of the index of your PDFs, or one that came through OpenAlex. */
+type CbRow = WvCbWork | WvCoRow<WvRefsHit>;
+const cbCo = (r: CbRow): WvCoRow<WvRefsHit> | null => "co" in r ? r : null;
+/** Is it a paper of yours? */
+const cbYours = (r: CbRow): boolean => { const c = cbCo(r); return !c || !!c.hit; };
+/** A row's key in its list: OpenAlex's id of the work, whether it is yours by now or not, else its best copy's. */
+const cbKeyOf = (r: CbRow): number | string => { const c = cbCo(r); return c ? "o" + c.co.id : (r as WvCbWork).ids[0]; };
+/** The drawn rows' keys (cbKeyOf): a row drawn anew keeps its place, and the keyboard on it. */
+const rowKey: WeakMap<Element, number | string> = new WeakMap();
+/** What the section draws (_wvCbModel): the rows, how many are yours and how many only on OpenAlex, the
+ *  header. */
+interface CbModel { key: string; works: WvCbWork[]; rows: CbRow[]; yours: number; only: number; head: { state: "counted" | "openalex" | "none"; count: number }; counts: WvRefsChipCounts | null;
+    /** The works of the index that OpenAlex lists too, and how many rows each source gives. */
+    both: Set<CbRow>; src: Record<CbSource, number> }
+/** The last items' models. */
+const cbModels: Map<number, CbModel> = new Map();
+const onlineOf: Map<number, WvCbOnline> = new Map();
+/** An error as text for the debug output (never "[object Object]"). */
+const cbErrText = (e: unknown): string => wvCoWhy(e).text;
+/** Items whose online part is in memory, at most (the oldest asked dropped first; read from the disk again). */
+const ONLINE_KEEP = 50;
+/** "Ask Again" reads again the pages that were read, this many at most (200 works each). */
+const AGAIN_PAGES = 5;
+/** The answers kept on disk (netset141; lib/cited-keep.ts): cited-by/online/<a hash of the DOI>.jsonlz4. */
+const CB_KEPT_DIR = "online";
+const cbKeptDir = (): string => PathUtils.join(wvStoreDir(), CB_DIR, CB_KEPT_DIR);
+/** By DOI: the read of its file under way, null once there is known to be none to use. */
+const keptLook: Map<string, Promise<void> | null> = new Map();
+/** The folder is looked over for old answers this long after one is read or written, this often at most (ms). */
+const KEPT_TIDY_MS = 60000;
+const KEPT_TIDY_EVERY_MS = 6 * 3600000;
+let keptTidyAt = 0;
+/** After OpenAlex's "too many requests", no item asks by itself for this long (a click still does). */
+const OA_LIMIT_MS = 10 * 60 * 1000;
+let oaLimitUntil = 0;
+/** The Researcher pages' OpenAlex figure of a work, by DOI: its `cited` at the last Refresh and that
+ *  Refresh's date (people.ts caches; the Cited column's own numbers, MJT 2026-12-20 22:40). */
+interface CbOaRec { cited: number; date: string }
+/** Built from every researcher's cache on first need (_wvCbOaBuild); `key` says which caches. */
+let oaRecs: { key: string; map: Map<string, CbOaRec> } | null = null;
+let oaRecsBuilding: string | null = null;
+/** OpenAlex's figures for the header: its count and date, where they come from, and how many works
+ *  its list gives (-1 before the list is asked). */
+interface CbOaFig { cited: number; date: string; src: "researcher" | "live"; listed: number }
+type CbPpCache = { date?: unknown; worksDate?: unknown; works?: Array<{ doi?: unknown; cited?: unknown } | null> } | null;
+type CbPeople = { _wvPeopleLoad(): Promise<Array<{ id: string }>>; _wvPeopleCachePath(id: string): string;
+    _wvPeopleDB?: { people?: unknown[] } | null; _wvPpCacheMem?: Map<string, unknown>; _wvPpCacheGen?: number; _wvDestroyed?: boolean };
+/** What the online part reads of a section's draw (_wvCbSecDraw) and of its context (_wvCbSecCtx). */
+type CbOnlineCtx = { wvLib?: boolean; _window?: Window; itemID?: number };
+type CbOnlineDraw = { doc: Document; ctx: CbOnlineCtx | null; split: boolean; words: string[] };
+type CbDraw = CbOnlineDraw & { item: Zotero.Item; busy: boolean; pct: number; unloaded?: boolean };
+/** What the section says of OpenAlex under the list (_wvCbOnlineLine). */
+interface CbLine { act: "" | "find" | "busy" | "next" | "limit"; text: string; note: string; oa: boolean }
+/** The libraries' state as the matches of OpenAlex's works depend on it. */
+const cbLibKey = (ix: WvRefIndex): string => ix.seq + ":" + ix.items.size;
+/** A library change is matched against OpenAlex's works this long after it is seen (ms). */
+const REMATCH_MS = 1000;
+/** References' header chips (refs.ts), shared. */
+type CbChipsLive = { _wvRefsChipsDraw(o: WvRefsChipsOf): void; _wvRefsChipsClear(body: Element): void };
+/** The plugin's members the online rows call, read through wvLivePlugin. */
+type CbOnlineLive = {
+    _wvCbOnlineGo(id: number, again?: boolean): void;
+    _launchURL(url: string): void;
+    _wvRefsRowSelect(row: Element): void;
+    _wvRefsWebMenu(reader: unknown, entry: WvRefsEntry, anchor: Element, at?: number[], report?: boolean): void;
+    _wvRefsMarkTip(reader: unknown, hit: WvRefsHit | null, entry: WvRefsEntry, selfDOIs: string[], statusOnly: boolean): string;
+    _wvRefsAct(reader: unknown, act: string, ids: number[], view: string, btn?: Element): Promise<boolean>;
+    _wvRefsMenu(reader: unknown, ids: number[], view: string, btn: Element, opts?: { at?: number[]; entry?: WvRefsEntry | null; report?: "references" | "cited-by" }): void;
+    _wvRefsBadge(hit: WvRefsHit | null): { kind: "user" | "group"; name: string } | null;
+    _wvRefsViewItem(row: Element, ids: number[], e: MouseEvent): Promise<boolean>;
+    _wvRefsCanSplit(reader: unknown): boolean;
+    _wvRefsMatchText(ix: WvRefIndex, text: string, self: WvRefSelf, citingLib: number | null): WvRefsHit | null;
+    _wvRmListInit?(list: Element, scope: string): void;
+    _wvLfListKeys(body: Element, list: Element): void;
+    _wvLfView(body: Element, doc: Document, list: WvLfList): WvLfView;
+    _wvLfCitesOn(): boolean;
+    _wvLfItemFacet(id: number, order: number, text: string, year: number): WvLfRow;
+    _wvRmRowInit?(row: Element, info: { kind: "ref" | "cb"; key: string; ids: number[]; reader: unknown; add?: { ids: WvAtIds | null; hint: string } | null }): void;
+    _wvRmClick?(row: Element, e: MouseEvent): boolean;
+    _wvRmContext?(row: Element, e: { screenX: number; screenY: number }): boolean;
+    _wvRefsWebTip(reader: unknown, entry: WvRefsEntry, selfDOIs: string[]): string;
+    // OpenAlex's one request path (people.ts _wvOaGet, oakey140): the user's key, the polite 429
+    // rule, a spent budget or refused key held; and its line for a refusal that stands.
+    _wvOaHoldNow(): unknown;
+    _wvOaKeyed(): boolean;
+    _wvOaGet(url: string): Promise<unknown>;
+    _wvOaLimitLine(doc: Document, parent: Element): Element | null;
+    _wvAmRefIds?(reader: unknown, entry: WvRefsEntry, own: { url?: string; doi?: string }): WvAtIds | null;
+    _wvAmRowButton?(doc: Document, btn: Element, win: unknown, ids: WvAtIds | null): boolean;
+    _wvAmAdd?(win: unknown, ids: WvAtIds | null, hint: string): Promise<unknown>;
+};
+const cbLive = () => wvLivePlugin() as unknown as CbOnlineLive | null;
 
 /** A PDF attachment the index reads. */
 interface WvCbCand { id: number; parent: number; lib: number; key: string; linkMode: number; path: string; storageHash: string }
@@ -881,6 +1030,17 @@ class _CitedByMixin {
         (this as any)._wvCbSliceAt = Date.now();
     }
 
+    /** Await `io` (our own writes) with the slice's clock stopped, when one runs: a slow
+     *  disk is not main-thread work. Counted as work until 2026-12-23, a flush made
+     *  "slices" of up to 2.8 s on a busy machine (226 ms of processor time, the main thread
+     *  never held over 40 ms), and the pause after each is three times its length. */
+    async _wvCbOffSlice<T>(io: () => Promise<T>): Promise<T> {
+        const on = !!(this as any)._wvCbSliceAt;
+        if (on) this._wvCbIoWait();
+        try { return await io(); }
+        finally { if (on) this._wvCbIoDone(); }
+    }
+
     _wvCbStatsObj(): any {
         const P: any = this;
         return P._wvCbStatsO || (P._wvCbStatsO = { slices: 0, workMs: 0, maxSliceMs: 0, over: 0, gentle: 0, passes: 0, read: { sdt: 0, ft: 0, none: 0 }, skipped: 0, total: 0, done: 0, lastPassMs: 0, readMs: 0,
@@ -1000,7 +1160,7 @@ class _CitedByMixin {
             for (const b of blocks) content.push(b);
         }
         if (opts.pace) await opts.pace();
-        const r = wvRefList({ schemaVersion: rd.header.schemaVersion, metadata: md, catalog, content }, { title: opts.title || "" });
+        const r = wvRefList({ schemaVersion: rd.header.schemaVersion, metadata: md, catalog, content }, { title: opts.title || "", strict: true });
         return r.entries.map((e) => e.text);
     }
 
@@ -1016,18 +1176,34 @@ class _CitedByMixin {
     }
 
     /** Match `entries` against the library index: [[entry, id, copies...], ...];
-     *  each entry's filter tokens put in `tokens` (lib/ref-citedby.ts). */
-    async _wvCbMatchAll(rix: WvRefIndex, entries: string[], self: any, pace?: () => Promise<void>, tokens?: { add(t: string): unknown }): Promise<number[][]> {
+     *  each entry's filter tokens put in `tokens` (lib/ref-citedby.ts). With `rec`, its
+     *  record: the uncertain entries (`u`) and the choices applied (`k`) put there. The
+     *  user's choices (modules/ref-choices.ts) as they are at the start, all along. */
+    async _wvCbMatchAll(rix: WvRefIndex, entries: string[], self: any, pace?: () => Promise<void>, tokens?: { add(t: string): unknown }, rec?: WvCbRec): Promise<number[][]> {
         const out: number[][] = [];
+        const own: number[] = self.ids || [];
+        const rc = this._wvRcOf(own);
+        const sig = this._wvRcSigOf(own);
+        if (rec && sig) rec.k = sig;
+        const unsure: number[] = [];
+        // The texts to match: a ditto author put back (R37); the filter tokens stay the entries' own.
+        const mts = wvRefDittoTexts(entries);
         for (let i = 0; i < entries.length; i++) {
             if (pace) {
                 await pace();
                 if (this._wvCbHalt()) break;
             }
-            const m = wvRefMatch(rix, entries[i], self);
-            if (m && m.ids.length) out.push([i].concat(m.ids));
+            const m = wvRefMatch(rix, mts[i], self);
+            const live = rc ? rc.get(wvRcHash(mts[i])) : undefined;
+            const pick = live ? wvRcApply(m, live, (id) => wvRefCopiesOfItem(rix, id), new Set(own)) : null;
+            if (pick) out.push([i].concat(pick.ids));
+            else if (m && m.ids.length) {
+                out.push([i].concat(m.ids));
+                if (m.ambiguous && m.ambiguous.length > 1) unsure.push(i);
+            }
             if (tokens) wvCbEntryTokens(entries[i], tokens);
         }
+        if (rec && unsure.length) rec.u = unsure;
         return out;
     }
 
@@ -1096,7 +1272,7 @@ class _CitedByMixin {
         }
         this._wvCbStatsObj().readMs += Date.now() - t0;
         const tokens = new WvCbTokenSink();
-        rec.c = await this._wvCbMatchAll(rix, entries || [], self, () => pace(), tokens);
+        rec.c = await this._wvCbMatchAll(rix, entries || [], self, () => pace(), tokens, rec);
         await pace();
         if (!tokens.size) return { rec, filt: "", entries: entries || [] };
         // In steps too: a book's filter, 100,000 tokens, took 46 ms to make.
@@ -1120,13 +1296,49 @@ class _CitedByMixin {
         const rec: WvCbRec = { s: st.s, src: ent.src, p: c.parent, l: c.lib, g: gen, c: [] };
         const self = wvRefSelfOf(rix, c.parent ? [c.id, c.parent] : [c.id]);
         const tokens = withFilter ? new WvCbTokenSink() : undefined;
-        rec.c = await this._wvCbMatchAll(rix, ent.x, self, () => pace(), tokens);
+        rec.c = await this._wvCbMatchAll(rix, ent.x, self, () => pace(), tokens, rec);
         if (!tokens) return { rec };
         await pace();
         if (!tokens.size) return { rec, filt: "" };
         const f = await this._wvCbSteps(wvCbFilterOfSteps(tokens), pace);
         const filt = f ? await this._wvCbSteps(wvCbFilterEncodeSteps(f), pace) : null;
         return { rec, filt: filt || "" };
+    }
+
+    /** Was the record `rec` of PDF `att` matched with the choices its paper has now? */
+    _wvCbChoicesSame(rec: WvCbRec, att: number): boolean {
+        return (rec.k || "") === this._wvRcSigOf(rec.p ? [att, rec.p] : [att]);
+    }
+
+    /** The user's choices for the references of `ids` (citing papers, PDFs) moved
+     *  (modules/ref-choices.ts): their records matched again at once from the stored entries, so
+     *  Cited by follows the choice, then its sections drawn again. Outside the pass, which may
+     *  be running: a record is put only when nothing replaced it meanwhile. An index not loaded
+     *  yet needs nothing: the next pass compares each record's choices (_wvCbChoicesSame). */
+    async _wvCbChoicesMoved(ids: number[]): Promise<void> {
+        const P = this as unknown as { _wvDestroyed?: boolean; _wvCbIx?: WvCbIndex | null; _wvRefsIx?: WvRefIndex | null; _wvCbEpoch?: number };
+        const ix = P._wvCbIx, rix = P._wvRefsIx;
+        if (!ids.length || !ix || !rix || !this._wvCbOn()) return;
+        const of = new Set(ids);
+        const atts = Array.from(ix.recs).filter(([att, r]) => of.has(att) || of.has(r.p)).map(([att]) => att);
+        const ep = P._wvCbEpoch || 0;
+        const gone = () => !!P._wvDestroyed || !this._wvCbOn() || (P._wvCbEpoch || 0) !== ep || P._wvCbIx !== ix;
+        let at = Date.now();
+        const pace = async () => { if (Date.now() - at >= WV_CB_SLICE_MS) { await wvSleep(0); at = Date.now(); } };
+        const read: number[] = [];
+        for (const att of atts) {
+            const had = ix.recs.get(att);
+            if (!had || had.src === "none" || this._wvCbChoicesSame(had, att)) continue;
+            const res = await this._wvCbReMatchOne(rix, { id: att, parent: had.p, lib: had.l } as WvCbCand, { src: had.src, s: had.s, path: "" }, had.g, pace, false);
+            if (gone()) return;
+            // Its entries are not stored: its file is read, by a pass of it alone.
+            if (!res) { read.push(att); continue; }
+            if (ix.recs.get(att) !== had) continue;
+            wvCbPut(ix, att, res.rec);
+            this._wvCbDirty(att);
+        }
+        if (read.length) void this._wvCbPass("reference choice", read).catch(() => {});
+        this._wvCbSecRefreshAll();
     }
 
     // ---- the pass ----------------------------------------------------------------
@@ -1227,7 +1439,7 @@ class _CitedByMixin {
                     regen = true;
                     P._wvCbFullGen = ix.gen;
                     Zotero.debug("[Weavero] cited by: the weekly full match, generation " + ix.gen);
-                    await this._wvCbFlushSigs();
+                    await this._wvCbOffSlice(() => this._wvCbFlushSigs());
                     if (this._wvCbHalt()) return;
                 }
             }
@@ -1271,12 +1483,15 @@ class _CitedByMixin {
                     else this._wvCbEntRemove(c.id);
                     // A cache that could not be read (a lock, an antivirus scan): no
                     // stamp, so the next pass reads it again; its matches kept meanwhile.
-                    if (r.failed && had) r.rec.c = had.c;
+                    if (r.failed && had) { r.rec.c = had.c; r.rec.u = had.u; r.rec.k = had.k; }
                     st.read[r.rec.src]++;
                     read++;
                     res = r;
                 }
                 wvCbPut(ix, c.id, res.rec);
+                // The user chose an item for one of its references while it was matched: again,
+                // after this pass.
+                if (res.rec.src !== "none" && res.rec.s && !this._wvCbChoicesSame(res.rec, c.id)) (P._wvCbNewPdfs || (P._wvCbNewPdfs = new Set())).add(c.id);
                 // Every record put is written: a re-match changes no filter (the
                 // weekly one, a library change's), and its shard was never written --
                 // the match lost at the next start, the old generation's records
@@ -1310,7 +1525,7 @@ class _CitedByMixin {
                     for (let k = 0; k < batch.length; k++) {
                         const c = batch[k], sp = stamps[k];
                         const had = ix.recs.get(c.id);
-                        if (had && had.s === sp.s && had.g >= ix.gen && had.p === c.parent && had.l === c.lib) { st.skipped++; if (!only) st.done++; continue; }
+                        if (had && had.s === sp.s && had.g >= ix.gen && had.p === c.parent && had.l === c.lib && (had.src === "none" || this._wvCbChoicesSame(had, c.id))) { st.skipped++; if (!only) st.done++; continue; }
                         if (!(await doOne(c, sp))) return;
                         if (!only) st.done++;
                         if (Date.now() - lastSec > SEC_REFRESH_MS) { lastSec = Date.now(); this._wvCbSecRefreshAll(); }
@@ -1451,7 +1666,7 @@ class _CitedByMixin {
         if (!keys.length) return out;
         // The filters written first: one taken out of the pending ones but not
         // yet in its file would count as missing (read again for nothing).
-        await this._wvCbFlush();
+        await this._wvCbOffSlice(() => this._wvCbFlush());
         const pending: Map<number, string | null> = P._wvCbFiltPending || new Map();
         const seen = new Set<number>();
         const test = async (att: number, enc: string) => {
@@ -1541,10 +1756,10 @@ class _CitedByMixin {
                 Zotero.debug("[Weavero] cited by: " + ix.recs.size + " records without signatures, matched again (generation " + ix.gen + ")");
                 const att = ix.recs.keys().next().value;
                 if (att !== undefined) this._wvCbDirty(att);
-                await this._wvCbFlush();
+                await this._wvCbOffSlice(() => this._wvCbFlush());
             }
             if (P._wvDestroyed || P._wvCbIx !== ix || P._wvCbSigs !== sigs) return changed;
-            await this._wvCbFlushSigs();
+            await this._wvCbOffSlice(() => this._wvCbFlushSigs());
         }
         return changed;
     }
@@ -1818,6 +2033,8 @@ class _CitedByMixin {
         const P: any = this;
         try {
             P._wvBlEnsureFtl(doc.defaultView);
+            // The References rows' sheet first: the rows are theirs (refs.ts wvRefsSecRowEl).
+            wvRefsSecStyle(doc);
             wvInjectStyle(doc, SEC_STYLE_ID, SEC_CSS);
             secBodies.set(body, refresh);
             P._wvLfSectionInit(body, doc);
@@ -1825,7 +2042,11 @@ class _CitedByMixin {
     }
 
     _wvCbSecDestroy({ body }: any) {
-        try { secBodies.delete(body); } catch (e) {}
+        try {
+            secBodies.delete(body); secShown.delete(body);
+            const host = body.querySelector(":scope > .wv-cb-sec"), stop = host ? seenWatch.get(host) : undefined;
+            if (stop) stop();
+        } catch (e) {}
         try { (this as any)._wvLfSectionDestroy(body); } catch (e) {}
     }
 
@@ -1833,8 +2054,8 @@ class _CitedByMixin {
         try {
             const ok = !!(item && item.isRegularItem && item.isRegularItem());
             const works = ok ? this._wvCbWorksOf(item) : null;
-            setEnabled(!!(works && works.length));
-            if (works) this._wvCbSecHeader(body, doc, setL10nArgs, works.length);
+            setEnabled(ok && this._wvCbShowOf(item, works));
+            if (works) this._wvCbSecHeader(body, doc, setL10nArgs, item, works);
             // Not loaded yet: load it; its end shows the section.
             else if (ok && this._wvCbOn()) this._wvCbLoad().then(() => { const lp: any = wvLivePlugin(); if (lp) lp._wvCbSecRefreshAll(); }, () => {});
         } catch (e) { try { setEnabled(false); } catch (e2) {} }
@@ -1845,7 +2066,7 @@ class _CitedByMixin {
             const works = item ? this._wvCbWorksOf(item) : null;
             if (!works) return;
             this._wvCbSecBuild(body, doc, item, works);
-            this._wvCbSecHeader(body, doc, setL10nArgs, works.length);
+            this._wvCbSecHeader(body, doc, setL10nArgs, item, works);
         } catch (e) { Zotero.debug("[Weavero] cited by section err: " + e); }
     }
 
@@ -1871,84 +2092,1077 @@ class _CitedByMixin {
             if (!body.isConnected) return;
             const works = this._wvCbWorksOf(item);
             if (!works) return;
-            try { setEnabled(!!works.length); } catch (e) {}
+            try { setEnabled(this._wvCbShowOf(item, works)); } catch (e) {}
             this._wvCbSecBuild(body, doc, item, works);
-            this._wvCbSecHeader(body, doc, setL10nArgs, works.length);
+            this._wvCbSecHeader(body, doc, setL10nArgs, item, works);
         } catch (e) { Zotero.debug("[Weavero] cited by section err: " + e); }
     }
 
-    /** "Cited by · 3 in your library". */
-    _wvCbSecHeader(body: any, doc: any, setL10nArgs: any, n: number) {
-        try { setL10nArgs(JSON.stringify({ state: n ? "counted" : "none", count: n })); } catch (e) {}
+    /** The header: "8 Citing Papers", one total whose parts -- the chips' -- add up;
+     *  "1,240 Citing Papers on OpenAlex" while OpenAlex's list is not read to its end (_wvCbModel,
+     *  lib/cited-online.ts wvCoHead). Until 1.4.0-citehead140 it gave two counts of different things
+     *  side by side, "4 in your libraries · 7 on OpenAlex", for 8 papers. The head's tooltip: OpenAlex's
+     *  count and its day -- the Researcher pages' own (their Cited column) when a researcher's list
+     *  holds the item's DOI, else the one OpenAlex gave at the first ask -- and when OpenAlex's list
+     *  gives fewer works than its count (its index lags) or more (a newer list). */
+    _wvCbSecHeader(body: Element, doc: Document, setL10nArgs: (s: string) => void, item: Zotero.Item, works: WvCbWork[]) {
+        const m = this._wvCbModel(item, works);
+        const shown = works.length > 0 || this._wvCbShowOf(item, works);
+        try { setL10nArgs(JSON.stringify(m.head)); } catch (e) {}
         try {
-            const sec = body && body.closest && body.closest("collapsible-section");
-            if (sec) { if ("empty" in sec) sec.empty = !n; else wvSetBoolAttr(sec, "empty", !n); }
-            if (sec && doc && doc.l10n && typeof doc.l10n.translateElements === "function") {
-                const p = doc.l10n.translateElements([sec]);
-                if (p && typeof p.catch === "function") p.catch(() => {});
+            const sec = body.closest("collapsible-section") as (Element & { empty?: boolean }) | null;
+            if (!sec) return;
+            if ("empty" in sec) sec.empty = !shown; else wvSetBoolAttr(sec, "empty", !shown);
+            const head = sec.querySelector(":scope > .head");
+            if (head) {
+                const oa = shown ? this._wvCbOaFigures(item) : null;
+                if (oa) {
+                    head.setAttribute("title", this._wvCbOaTip(oa));
+                    head.setAttribute("data-wv-cb-oa", oa.src);
+                }
+                else if (head.hasAttribute("data-wv-cb-oa")) { head.removeAttribute("title"); head.removeAttribute("data-wv-cb-oa"); }
             }
+            const l10n = doc.l10n as unknown as { translateElements?(els: Element[]): Promise<void> | void } | null;
+            const p = l10n && typeof l10n.translateElements === "function" ? l10n.translateElements([sec]) : null;
+            // The title's words are there only then: the head is laid out again.
+            if (p) p.then(() => { if (body.isConnected) wvShFit(body); }, () => {});
         } catch (e) {}
     }
 
-    /** The rows, one per work (_wvCbWorksOf): Zotero's icon and display title of
-     *  its best copy (as Related draws an item), the first creator and year after
-     *  it, muted, and "also in <library>" for its other copies; the library's
-     *  badge on the icon when the best copy is in another library than the item;
-     *  the References rows' buttons while the row is under the pointer. A click
-     *  opens the paper at its entry for the item; a right-click, the ⋯ menu.
-     *  WV_CB_FIRST_ROWS rows, then a "Show N more" row adding WV_CB_PAGE_ROWS at a
-     *  time: a work cited by thousands of PDFs draws a page, never all of them
-     *  (plan §0's bounds). While a pass runs, a line says how far it is.
-     *  The filter line (list-filter.ts, citations M4) filters and sorts the WHOLE
-     *  list first; the rows and the pages are then the result's, the header still
-     *  counting every work. */
-    _wvCbSecBuild(body: any, doc: any, item: any, works: WvCbWork[]) {
-        const P: any = this;
-        const view: WvLfView = P._wvLfView(body, doc, this._wvCbLfList(item, works));
-        const seq: WvCbWork[] = view.rows;
-        const draw = this._wvCbSecDraw(body, doc, item);
-        draw.words = view.words;
+    /** What the section of `item` shows, from the works citing it in your PDFs (`works`) and what
+     *  OpenAlex's list gave so far (`onlineOf`): ONE list (citerow141; MJT 2026-12-23 21:08, "I prefer
+     *  having all the Citing Papers in one single list"), newest first, yours first within a year, then
+     *  OpenAlex's order (lib/cited-online.ts wvCoSplit, wvCoMerge). Kept for the last items until either
+     *  moves. */
+    _wvCbModel(item: Zotero.Item, works: WvCbWork[]): CbModel {
+        const st = this._wvCbOnlineOf(item);
+        const oa = this._wvCbOaFigures(item);
+        const count = st && st.started ? st.count : oa ? oa.cited : -1;
+        const key = (st ? st.wid + ":" + st.rev + ":" + (st.started ? 1 : 0) + (st.next || st.capped ? 1 : 0) : "-") + "|" + count;
+        const was = cbModels.get(item.id);
+        if (was && was.works === works && was.key === key) return was;
+        let rows: CbRow[] = works, yours = works.length, only = 0;
+        const both = new Set<CbRow>();
+        if (st && st.works.length) {
+            const ids = new Map<number, WvCbWork>();
+            for (const w of works) for (const id of w.ids) ids.set(id, w);
+            for (const h of st.hits.values()) for (const id of h.ids) { const w = ids.get(id); if (w) { both.add(w); break; } }
+            const parts = wvCoSplit(st.works, st.hits, ids);
+            rows = wvCoMerge(works, parts.yours);
+            yours = rows.length;
+            only = parts.only.length;
+            rows = wvCoMerge(rows, parts.only);
+        }
+        const started = !!(st && st.started), more = !!(st && (st.next || st.capped));
+        const head = wvCoHead({ yours, only, started, more, count });
+        // The chips count the rows of the list, and find yours among them: also while OpenAlex's list is read
+        // in part and the total is its own (the line under the list says how far it is read).
+        let counts: WvRefsChipCounts | null = null;
+        if (head.state === "counted" || (started && rows.length)) {
+            counts = { pdf: 0, nopdf: 0, web: 0, away: 0 };
+            for (const r of rows) {
+                const hit = this._wvCbRowHit(r, item);
+                counts[refsChipKind({ hit })]++;
+                if (hit && hit.away != null) counts.away++;
+            }
+        }
+        const src = { pdf: works.length, openalex: rows.length - works.length + both.size };
+        const m: CbModel = { key, works, rows, yours, only, head, counts, both, src };
+        cbModels.delete(item.id);
+        cbModels.set(item.id, m);
+        if (cbModels.size > 8) cbModels.delete(cbModels.keys().next().value as number);
+        return m;
+    }
+
+    /** What a row is in your libraries, as the chips read it (refs.ts refsChipPass): a work of the index
+     *  has a PDF, the one that cites the item; `away`: its library when no copy is in the item's. */
+    _wvCbRowHit(r: CbRow, item: Zotero.Item): { pdf: boolean; away: number | null } | null {
+        const co = cbCo(r);
+        if (co) return co.hit;
+        const ix = (this as unknown as { _wvRefsIx?: WvRefIndex | null })._wvRefsIx;
+        const libOf = (id: number): number | null => {
+            const rec = ix ? ix.items.get(id) : null;
+            if (rec) return rec.lib;
+            try { return (Zotero.Items.get(id) as Zotero.Item).libraryID; } catch (e) { return null; }
+        };
+        const ids = (r as WvCbWork).ids;
+        return { pdf: true, away: ids.some((id) => libOf(id) === item.libraryID) ? null : libOf(ids[0]) };
+    }
+
+    /** The section's one list (citerow141, _wvCbModel), a row per work in the References rows' form
+     *  (_wvCbSecRow, _wvCbOnlineRow): the dot alone says which are yours, as in References. Until then the
+     *  papers only OpenAlex knows stood under a heading of their own (citehead140, 2026-12-22).
+     *  WV_CB_FIRST_ROWS rows, then a "Show N more" line adding WV_CB_PAGE_ROWS at a time: a work cited by
+     *  thousands of PDFs draws a page, never all of them (plan §0's bounds); the line says how many of
+     *  yours are behind it. Under the list, OpenAlex's line (_wvCbOnlineLine), then the day of its answer
+     *  (_wvCbKeptLine), or what there is to say. While a pass reads your PDFs, a last line says how far it is.
+     *  A row stays the same element while what it shows is the same: a page that arrives, a filter or
+     *  another library's items add and remove rows around it. OpenAlex's papers take their places among
+     *  yours, above rows that may be under the pointer: those the user holds stay drawn, and the pane is
+     *  scrolled by what was added, so none of them moves on the screen (_wvCbKeepPlace). */
+    _wvCbSecBuild(body: Element, doc: Document, item: Zotero.Item, works: WvCbWork[]) {
+        const P = this as unknown as CbOnlineLive;
+        const m = this._wvCbModel(item, works);
+        const st = this._wvCbOnlineOf(item);
+        if (!st) void this._wvCbKeptLook(item);
+        const chips = m.counts ? cbChipsOf(doc) : { inc: [], exc: [] };
+        // The filter by source, where its funnel can be: a list too short for a magnifier is never narrowed by it.
+        const src = m.rows.length >= WV_LF_MIN_ROWS ? cbSrcOf(doc) : null;
+        const chipSig = [chips, src || { inc: [], exc: [] }].map((x) => x.inc.join("+") + "/" + x.exc.join("+")).join("|");
+        const lf = this._wvCbLfList(item, works, chips, src);
+        lf.src = {
+            sources: CB_SOURCES.map((k) => ({ key: k, name: cbSrcName(k), tip: wvStr("weavero-citedby-source-tip", { source: k }, null), count: m.src[k] })), sel: src,
+            set: (next) => {
+                if (doc.defaultView) { if (next) cbSrc.set(doc.defaultView, next); else cbSrc.delete(doc.defaultView); }
+                const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
+                if (lp) lp._wvCbSecRedraw(body);
+            },
+        };
         let state = secShown.get(body);
-        if (!state || state.item !== item.id || state.fsig !== view.fsig) { state = { item: item.id, shown: WV_CB_FIRST_ROWS, fsig: view.fsig }; secShown.set(body, state); }
-        const upto = Math.min(state.shown, seq.length);
-        const sig = this._wvCbSecSig(item, seq, upto, draw) + "|" + works.length + "|" + view.sig;
-        let host: any = body.querySelector(":scope > .wv-cb-sec");
-        if (!host) host = wvHtmlEl(doc, "div", "wv-cb-sec", undefined, body);
-        if (host.getAttribute("data-wv-cb-sig") === sig && host.querySelector(":scope > .wv-cb-list")) { state.works = works; state.vsig = view.sig; return; }
+        let host = body.querySelector(":scope > .wv-cb-sec");
+        const drawn = !!host && host.getAttribute("data-wv-cb-item") === String(item.id) && !!host.querySelector(":scope > .wv-cb-list");
+        // Before the head changes: the sort and the magnifier that come with a longer list can make it taller.
+        const held = drawn && !!state && state.item === item.id ? this._wvCbKeepPlace(host as Element) : null;
+        const view = P._wvLfView(body, doc, lf);
+        const seq = view.rows as CbRow[];
+        const draw = this._wvCbSecDraw(body, doc, item) as CbDraw;
+        draw.words = view.words;
+        const fsig = view.fsig + "|" + chipSig;
+        const same = !!state && state.item === item.id && state.fsig === fsig;
+        if (!state || !same) { state = { item: item.id, shown: WV_CB_FIRST_ROWS, fsig }; secShown.set(body, state); }
+        // The list moved and its order is still being computed (a long list, sorted): the rows drawn stay
+        // until it is there, rather than the unsorted list for a moment.
+        const wait = view.busy && same && drawn;
+        const place = same && !wait ? held : null;
+        // The rows the user holds stay drawn, however many come before them.
+        if (place && place.hold.size) {
+            for (let i = seq.length - 1; i >= state.shown; i--) if (place.hold.has(cbKeyOf(seq[i]))) { state.shown = i + 1; break; }
+        }
+
+        // What to draw, as text: nothing is touched while it is what is drawn.
+        const tail = item.id + "|" + (draw.split ? "s" : "") + "|" + wvRefsExternalSig() + "|" + draw.words.join(" ");
+        const want = wait ? [] : seq.slice(0, state.shown).map((r) => ({ r, sig: this._wvCbRowSig(r, item) + "|" + tail, src: cbSourcesOf(r, m.both) }));
+        const narrowed = view.active || chipSig !== "/|/";
+        const left = Math.max(0, seq.length - state.shown);
+        let mine = 0;
+        if (m.only) for (let i = state.shown; i < seq.length; i++) if (cbYours(seq[i])) mine++;
+        const page = Math.min(WV_CB_PAGE_ROWS, left);
+        const moreText = !left ? "" : mine ? wvStr("weavero-citedby-more-yours", { count: page, left, mine }, null) : wvStr("weavero-citedby-more", { count: page }, null);
+        const line = this._wvCbOnlineLine(item, st);
+        const kept = this._wvCbKeptLine(m, st);
+        const askWord = !kept || !st || !wvNetOn("openalex") || (st.state === "busy" && !st.again) ? "" : wvStr(st.again ? "weavero-citedby-asking" : "weavero-citedby-again", null, null);
+        const none = narrowed && !seq.length && !view.busy;
+        const pass = this._wvCbStatsObj() as { done: number; total: number };
+        const note = draw.busy ? wvStr("weavero-citedby-building", { done: pass.done, total: pass.total }, null) : "";
+        const sig = [want.map((x) => x.sig + "+" + x.src.length).join(","), moreText, line.act, line.text, line.note, kept, askWord, none ? "none" : "", draw.pct, view.sig].join("\n");
+
+        if (!host) host = wvHtmlEl(doc, "div", "wv-cb-sec", undefined, body) as Element;
+        this._wvCbOnlineAuto(item, host, st);
+        if (st) this._wvCbOnlineRematchSoon(item, st);
+        const nodoi = wvNetOn("openalex") && !this._wvCbOnlineDoi(item) ? wvStr("weavero-citedby-online-nodoi", null, null) : "";
+        wvShTip(body, nodoi ? { title: nodoi, mark: nodoi } : null);
+        if (host.getAttribute("data-wv-cb-sig") === sig && drawn) {
+            this._wvCbChipsDraw(body, doc, m, chips);
+            return;
+        }
         host.setAttribute("data-wv-cb-sig", sig);
-        state.works = works;
-        state.vsig = view.sig;
-        host.textContent = "";
-        const list = wvHtmlEl(doc, "div", "wv-cb-list", undefined, host);
-        P._wvLfListKeys(body, list);
-        if (view.active && !seq.length && !view.busy) wvHtmlEl(doc, "div", "wv-lf-none", wvStr("weavero-lf-none", { kind: "citedBy" }, null), list);
-        for (let i = 0; i < upto; i++) this._wvCbSecRow(list, seq[i], draw);
+        if (!drawn) {
+            for (const c of Array.from(host.children)) c.remove();
+            host.setAttribute("data-wv-cb-item", String(item.id));
+            this._wvCbSecFrame(body, host, draw);
+        }
+        const at = (cls: string) => host!.querySelector(cls) as HTMLElement;
+        if (!wait) {
+            const list = at(":scope > .wv-cb-list"), more = at(":scope > .wv-cb-more-rows");
+            this._wvCbRowsSync(list, want, draw);
+            for (const n of Array.from(list.querySelectorAll(":scope > .wv-lf-none"))) n.remove();
+            if (none) {
+                const box = wvHtmlEl(doc, "div", "wv-lf-none", wvStr("weavero-lf-none", { kind: "citedBy" }, null) + " ", list);
+                this._wvCbPress(wvHtmlEl(doc, "span", "wv-cb-again wv-cb-unfilter", wvStr("weavero-tabs-filter-clear", null, null), box), (lp) => lp._wvCbUnfilter(body));
+            }
+            // Hidden, not empty: the section's gaps are its children's.
+            list.hidden = !want.length && !none;
+            more.hidden = !left;
+            more.classList.toggle("wv-cb-more", left > 0);
+            more.textContent = moreText;
+        }
+        const box = at(":scope > .wv-cb-online");
+        this._wvCbOnlineLineDraw(box, line, doc);
+        at(".wv-cb-kept").hidden = !kept;
+        at(".wv-cb-kept-day").textContent = kept;
+        at(".wv-cb-kept > .wv-cb-again").textContent = askWord;
+        at(".wv-cb-kept > .wv-cb-again").hidden = !askWord;
+        box.hidden = !line.text && !line.note && !line.oa && !kept;
+        const noteEl = at(":scope > .wv-cb-note");
+        noteEl.textContent = note;
+        noteEl.hidden = !note;
         // A row left out because its group's items were not loaded yet: the same
         // works next time are drawn again, not skipped as drawn (citedby-6: the
         // section kept "3 Citing Papers" with fewer rows after the group loaded).
         if (draw.unloaded) host.removeAttribute("data-wv-cb-sig");
-        this._wvCbSecMore(body, host, list, seq, state, draw);
-        const note = wvHtmlEl(doc, "div", "wv-cb-note", undefined, host);
-        const st = this._wvCbStatsObj();
-        if (draw.busy) note.textContent = wvStr("weavero-citedby-building", { done: st.done, total: st.total }, null);
-        else note.hidden = true;
+        this._wvCbChipsDraw(body, doc, m, chips);
+        if (place) place.settle();
     }
 
-    /** The works as the filter line takes them (list-filter.ts WvLfList): newest
-     *  first as wvCbWorks gives them; a row's facet from its best copy (every
-     *  work has a PDF: the one that cites the item). */
-    _wvCbLfList(item: any, works: WvCbWork[]): WvLfList {
-        const P: any = this;
+    /** `el` as a button of the section: a click, Enter or Space does `go` on the live plugin. */
+    _wvCbPress(el: Element, go: (lp: _CitedByMixin) => void) {
+        el.setAttribute("role", "button");
+        el.setAttribute("tabindex", "0");
+        const fire = (e: Event) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
+            if (lp) go(lp);
+        };
+        el.addEventListener("click", (e: Event) => { if ((e as MouseEvent).button === 0) fire(e); });
+        el.addEventListener("keydown", (e: Event) => { const k = (e as KeyboardEvent).key; if (k === "Enter" || k === " ") fire(e); });
+    }
+
+    /** Nothing passes: every filter of the list off -- the chips, the sources, the search's words. */
+    _wvCbUnfilter(body: Element) {
+        const win = body.ownerDocument.defaultView;
+        if (win) { cbChips.delete(win); cbSrc.delete(win); }
+        (this as unknown as { _wvLfClearSearch(b: Element): void })._wvLfClearSearch(body);
+        this._wvCbSecRedraw(body);
+    }
+
+    /** The section's boxes, once per item: the list, its "Show N more", OpenAlex's lines, then the pass's note. */
+    _wvCbSecFrame(body: Element, host: Element, draw: CbDraw) {
+        const { doc, item } = draw;
+        const P = this as unknown as CbOnlineLive;
+        const press = (el: Element, go: (lp: _CitedByMixin) => void) => this._wvCbPress(el, go);
+        const list = wvHtmlEl(doc, "div", "wv-cb-list", undefined, host);
+        P._wvLfListKeys(body, list);
+        // The LIBRARY's pane: several rows selected at once, as the References' (refs-multi.ts).
+        if (draw.ctx && draw.ctx.wvLib && typeof P._wvRmListInit === "function") P._wvRmListInit(list, "c" + item.id);
+        press(wvHtmlEl(doc, "div", "wv-cb-more-rows", undefined, host), (lp) => lp._wvCbSecShowMore(body, doc, item));
+        const box = wvHtmlEl(doc, "div", "wv-cb-online", undefined, host);
+        wvHtmlEl(doc, "div", "wv-cb-state", undefined, box);
+        press(wvHtmlEl(doc, "div", "wv-cb-more wv-cb-online-go", undefined, box), (lp) => lp._wvCbOnlinePress(body, item));
+        // The answer's day, and a newer one (netset141): one element whatever it says, so the keyboard stays on it.
+        const kept = wvHtmlEl(doc, "div", "wv-cb-kept", undefined, box);
+        wvHtmlEl(doc, "span", "wv-cb-kept-day", undefined, kept);
+        kept.appendChild(doc.createTextNode(" "));
+        const again = wvHtmlEl(doc, "span", "wv-cb-again", undefined, kept);
+        again.setAttribute("title", wvStr("weavero-citedby-again-tip", null, null));
+        press(again, (lp) => lp._wvCbOnlineGo(item.id, true));
+        wvHtmlEl(doc, "div", "wv-cb-note", undefined, host);
+    }
+
+    /** `list`'s rows as `want` says, in that order: the rows already drawn for the same thing kept as
+     *  they are, the others made, those not wanted removed. */
+    _wvCbRowsSync(list: Element, want: Array<{ r: CbRow; sig: string; src: CbSource[] }>, draw: CbDraw) {
+        const sigs = new Set(want.map((x) => x.sig));
+        const have = new Map<string, Element>();
+        for (const row of Array.from(list.querySelectorAll(":scope > [data-wv-lf-row]"))) {
+            const k = rowSig.get(row);
+            if (k !== undefined && sigs.has(k) && !have.has(k)) have.set(k, row); else row.remove();
+        }
+        let at = list.firstElementChild;
+        for (const x of want) {
+            let row = have.get(x.sig) || null;
+            if (!row) {
+                const co = cbCo(x.r);
+                row = co ? this._wvCbOnlineRow(list, co.co, draw, co.hit) : this._wvCbSecRow(list, x.r as WvCbWork, draw) as Element | null;
+                // Its library's items not loaded yet (`draw.unloaded`), or gone: no row.
+                if (!row) continue;
+                rowSig.set(row, x.sig);
+                rowKey.set(row, cbKeyOf(x.r));
+                if (at) list.insertBefore(row, at);
+            }
+            else {
+                if (row === at) at = at.nextElementSibling; else list.insertBefore(row, at);
+                const tip = rowTip.get(row);
+                if (tip) row.setAttribute("title", tip(cbSrcLine(x.src)));
+            }
+        }
+        wvRowStop(list);
+    }
+
+    /** What a row shows, as text (_wvCbRowsSync). */
+    _wvCbRowSig(r: CbRow, item: Zotero.Item): string {
+        const co = cbCo(r);
+        if (co) return "o" + co.co.id + ":" + (co.hit ? co.hit.ids.join("+") + (co.hit.pdf ? "p" : "") + (co.hit.amb ? "?" : "") + (co.hit.away == null ? "" : "a" + co.hit.away) : "-");
+        const w = r as WvCbWork;
+        return w.ids.join("+") + ":" + w.att + (this._wvCbUnsureRow(w, item.id) ? "?" : "") + ":" + w.year + w.ct;
+    }
+
+    /** Before rows are added or removed for a reason that is not a press on the filter: what must not move on
+     *  the screen. That is the row under the pointer -- a line's: the row before it; for a pointer lower down
+     *  in the pane, what it is on --, else the focused or a selected row in view, else, the list's start being
+     *  above the view, the first row in it. `settle` scrolls the pane so that it is where it was; Zotero's own
+     *  spacer gives the room at the pane's end (refs.ts refsHoldPaneScroll). `hold`: the rows the user holds
+     *  (the pointer, the focus, the selection, that first row), by key: they stay drawn. */
+    _wvCbKeepPlace(host: Element): { hold: Set<number | string>; settle: () => void } {
+        const hold = new Set<number | string>();
+        const out = { hold, settle: () => {} };
+        try {
+            const doc = host.ownerDocument;
+            const det = host.closest("item-details") as (Element & { _paneParent?: Element }) | null;
+            const pane = det && det._paneParent;
+            const rows = Array.from(host.querySelectorAll("[data-wv-lf-row]"));
+            if (!rows.length) return out;
+            const keep = (r: Element | undefined) => { const k = r ? rowKey.get(r) : undefined; if (k !== undefined) hold.add(k); };
+            const focused = rows.find((r) => r.contains(doc.activeElement));
+            const sel = rows.filter((r) => r.hasAttribute("data-wv-refs-sel"));
+            keep(focused);
+            sel.forEach(keep);
+            const focusKey = focused && focused === doc.activeElement ? rowKey.get(focused) : undefined;
+            const rowOf = (key: number | string | undefined): HTMLElement | undefined => key === undefined ? undefined
+                : Array.from(host.querySelectorAll("[data-wv-lf-row]")).find((r) => rowKey.get(r) === key) as HTMLElement | undefined;
+            // A row put elsewhere in the list, or drawn anew, lets go of the keyboard: back on it.
+            const refocus = () => {
+                const f = focused && doc.activeElement !== focused ? rowOf(focusKey) : undefined;
+                if (f && f !== doc.activeElement) { f.setAttribute("tabindex", "0"); f.focus({ preventScroll: true }); }
+            };
+            out.settle = refocus;
+            if (!pane) return out;
+            const box = (el: Element) => el.getBoundingClientRect();
+            const view = box(pane);
+            let k = -1, other: Element | null = null;
+            const under = Array.from(pane.querySelectorAll(":hover")).pop();
+            if (under && host.contains(under)) {
+                k = rows.findIndex((r) => r.contains(under));
+                if (k >= 0) keep(rows[k]);
+                else k = Math.max(0, rows.filter((r) => r.compareDocumentPosition(under) & 4 /* FOLLOWING */).length - 1);
+            }
+            else if (under && host.compareDocumentPosition(under) & 4) other = under;
+            else {
+                const seen = (r: Element) => { const b = box(r); return b.bottom > view.top && b.top < view.bottom; };
+                const held = [focused, ...sel].find((r) => !!r && seen(r));
+                if (held) k = rows.indexOf(held);
+                else if (box(host).top >= view.top) return out;
+                else {
+                    k = rows.findIndex((r) => box(r).bottom > view.top);
+                    if (k >= 0) keep(rows[k]);
+                    // The whole section above the view: what is under it stays.
+                    else { other = host.closest("item-pane-custom-section")?.nextElementSibling || null; k = rows.length - 1; }
+                }
+            }
+            // The nearest row still there, should this one go.
+            const near: Array<{ el: Element; key?: number | string; y: number }> = other ? [{ el: other, y: box(other).top }]
+                : rows.slice(k).concat(rows.slice(0, k).reverse()).map((el) => ({ el, key: rowKey.get(el), y: box(el).top }));
+            out.settle = () => {
+                refocus();
+                try {
+                    let d = 0;
+                    for (const x of near) {
+                        const el = x.el.isConnected ? x.el : rowOf(x.key);
+                        if (el) { d = box(el).top - x.y; break; }
+                    }
+                    if (Math.abs(d) < 0.5) return;
+                    refsHoldPaneScroll(host, d);
+                    pane.scrollTop += d;
+                } catch (e) {}
+            };
+        } catch (e) {}
+        return out;
+    }
+
+    /** The header's chips: References' own marks, counts and gestures (refs.ts _wvRefsChipsDraw), over
+     *  the list; none before there is a list to count (_wvCbModel). */
+    _wvCbChipsDraw(body: Element, doc: Document, m: CbModel, st: WvRefsChipState) {
+        const P = this as unknown as CbChipsLive;
+        if (!m.counts) { P._wvRefsChipsClear(body); return; }
+        P._wvRefsChipsDraw({
+            body, doc, counts: m.counts, st,
+            now: () => cbChipsOf(doc),
+            apply: (next) => {
+                if (doc.defaultView) cbChips.set(doc.defaultView, next);
+                const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
+                if (lp) lp._wvCbSecRedraw(body);
+            },
+        });
+    }
+
+    /** The item's DOI, bare and lower-case ("" for none): its DOI field, else one its Extra names. */
+    _wvCbOnlineDoi(item: Zotero.Item): string {
+        let s = "";
+        try { s = String(item.getField("DOI") || ""); } catch (e) {}
+        if (!s) {
+            // Extra's "DOI:" line, as Zotero writes it; else a DOI alone there. One among several may be another paper's.
+            try {
+                const extra = String(item.getField("extra") || ""), line = /^[ \t]*DOI[ \t]*:(.*)$/im.exec(extra);
+                const all = wvRefDOIs(line ? line[1] : extra);
+                s = line || all.length === 1 ? all[0] || "" : "";
+            }
+            catch (e) {}
+        }
+        return wvCoDoi(wvRefCleanDOI(s));
+    }
+
+    /** OpenAlex's line under the list (citefmt140 cut 2; MJT 2026-12-20 22:26, "OpenAlex citing works you
+     *  don't have are added below yours, loaded on demand"; among yours since citerow141): what a press does (`act`, ""
+     *  for no line) -- "find", ask OpenAlex, before anything was asked; "busy", it is asked, the same line, so no
+     *  row moves; "next", the next page; "limit", asked again -- and what there is to say in plain words
+     *  (`note`): no answer, only a part without a key. `oa`: OpenAlex's own line for a refusal that
+     *  stands. What its answer was is said with its day (_wvCbKeptLine). */
+    _wvCbOnlineLine(item: Zotero.Item, st: WvCbOnline | undefined): CbLine {
+        const say = (id: string, args: Record<string, unknown> | null = null) => wvStr("weavero-citedby-" + id, args, null);
+        // OpenAlex turned off in Settings (netset141): what is kept stays, marked in its line; nothing to ask for.
+        if (!wvNetOn("openalex")) return { act: "", text: "", note: "", oa: false };
+        const doi = this._wvCbOnlineDoi(item);
+        if (!doi) return { act: "", text: "", note: "", oa: false };   // said by the title's tooltip and the ⓘ
+        // The answer kept on disk is being read: a moment with nothing to say.
+        if (!st && (keptLook.get(doi) ?? null) !== null) return { act: "", text: "", note: "", oa: false };
+        if (!st) return { act: "find", text: say("online-find"), note: "", oa: false };
+        if (st.state === "busy" && !st.again) return { act: "busy", text: say("online-busy"), note: "", oa: false };
+        if (st.unknown) return { act: "", text: "", note: "", oa: false };
+        // A refusal that stands (a spent budget, a refused key): OpenAlex's own line (people.ts
+        // _wvOaLimitLine, its words name the key in Settings), then what the press asks again; a
+        // per-second refusal that outlasted the polite retries: the line says it.
+        const oa = st.limited && !!(this as unknown as CbOnlineLive)._wvOaHoldNow();
+        const why = { why: st.why ? st.why.kind : "other", status: String(st.why ? st.why.status : 0) };
+        const note = !st.failed || st.limited ? "" : say("online-failed", why);
+        if (st.limited && !oa) return { act: "limit", text: say("online-limit"), note, oa };
+        if (!st.started) return { act: "find", text: say("online-find"), note, oa };
+        if (st.next) return { act: "next", text: say("online-next", { count: wvCoNext(st.count, st.read) }), note, oa };
+        if (st.capped) return { act: "", text: "", note: say("online-capped", { read: st.read, count: st.count }), oa };
+        return { act: "", text: "", note, oa };
+    }
+
+    /** The last line under the list, before "Ask Again": that OpenAlex is where the papers you do not have come from,
+     *  and the day it answered -- what their heading said until citerow141 -- or how far its list is read, or what
+     *  its answer was when it adds no paper: none, only yours, or not the paper ("" before an answer). As
+     *  References' line for Crossref (refs-online.ts). */
+    _wvCbKeptLine(m: CbModel, st: WvCbOnline | undefined): string {
+        if (!st || !(st.started || st.unknown)) return "";
+        const say = (id: string, args: Record<string, unknown> = {}) => wvStr("weavero-citedby-" + id, { source: wvPpSrcMark("openalex", "OpenAlex"), date: st.date, ...args }, null);
+        if (st.unknown) return say("online-unknown");
+        if (st.next) return say("kept-part", { read: st.read, count: st.count });
+        if (m.only) return say("kept");
+        return say(st.works.length ? "online-allyours" : "online-zero");
+    }
+
+    _wvCbOnlineLineDraw(box: Element, line: CbLine, doc: Document) {
+        const said = box.querySelector(":scope > .wv-cb-state") as HTMLElement, go = box.querySelector(":scope > .wv-cb-online-go") as HTMLElement;
+        const old = box.querySelector(":scope > .wv-oa-limit");
+        if (old) old.remove();
+        const own = line.oa ? (this as unknown as CbOnlineLive)._wvOaLimitLine(doc, box) : null;
+        if (own) box.insertBefore(own, said);
+        said.textContent = line.note;
+        said.hidden = !line.note;
+        go.hidden = !line.act;
+        // Not a line to press while there is nothing to do: out of the way of who looks for one.
+        go.classList.toggle("wv-cb-more", !!line.act);
+        if (line.act) go.setAttribute("data-wv-cb-online", line.act); else go.removeAttribute("data-wv-cb-online");
+        go.textContent = line.text;
+        // Whom the press asks: in the tooltip (MJT 2026-12-23 21:49, "The source should always go to tooltip"); the other words name it.
+        if (line.act === "find") go.setAttribute("title", wvStr("weavero-citedby-source-tip", { source: "openalex" }, null)); else go.removeAttribute("title");
+    }
+
+    /** OpenAlex's first page asked by itself once the section is open and in view (MJT 2026-12-20 22:41 via
+     *  the master: "use the full data"; lazy, per item; Settings' switch
+     *  citedByOnlineAuto, off in the test runner, leaves it to the press) -- never while an answer is kept
+     *  (30 days; MJT 2026-12-23 06:34, "Automatic, kept 30 days"), never again after a failure,
+     *  nor for any item while OpenAlex's limit holds. */
+    _wvCbOnlineAuto(item: Zotero.Item, host: Element, st: WvCbOnline | undefined) {
+        if (st || Date.now() < oaLimitUntil || !this._wvCbOnlineDoi(item) || this._wvCbKeptLook(item) !== null || !this._wvCbOaAuto()) return;
+        if (!this._wvCbSecInView(host)) { this._wvCbOnlineWhenSeen(host); return; }
+        const id = item.id;
+        wvTimeout(() => { const lp = cbLive(); if (lp && !onlineOf.has(id)) lp._wvCbOnlineGo(id); }, 0);
+    }
+
+    /** The section is out of view -- its pane or itself closed, or further down: looked at again once it is in it. Zotero
+     *  draws nothing anew when the pane is opened (measured 2026-12-23): OpenAlex was then not asked before another
+     *  item was selected. Two observers: a section of no size counts as seen for the one of the view, which then says
+     *  nothing when the pane opens on it; the one of the size says nothing when it is scrolled to. */
+    _wvCbOnlineWhenSeen(host: Element) {
+        const win = winOf(host) as (Window & { ResizeObserver?: typeof ResizeObserver; IntersectionObserver?: typeof IntersectionObserver }) | null;
+        if (!win || !win.ResizeObserver || !win.IntersectionObserver || seenWatch.has(host)) return;
+        const look = () => {
+            const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
+            if (lp && host.isConnected && !lp._wvCbSecInView(host)) return;
+            stop();
+            const state = host.parentElement ? secShown.get(host.parentElement) : undefined;
+            const item = lp && state ? Zotero.Items.get(state.item) as Zotero.Item | false : false;
+            if (lp && item && host.isConnected) lp._wvCbOnlineAuto(item, host, lp._wvCbOnlineOf(item));
+        };
+        const size = new win.ResizeObserver(look), view = new win.IntersectionObserver(look, { threshold: [0, 0.01] });
+        const stop = () => { size.disconnect(); view.disconnect(); seenWatch.delete(host); };
+        seenWatch.set(host, stop);
+        size.observe(host);
+        view.observe(host);
+    }
+
+    /** The line's press: OpenAlex asked, or the next page of its list, its rows put in their places and
+     *  the list drawn that much longer. */
+    _wvCbOnlinePress(body: Element, item: Zotero.Item) {
+        const state = secShown.get(body);
+        const go = body.querySelector(".wv-cb-online-go");
+        const act = go ? go.getAttribute("data-wv-cb-online") : "";
+        if (!state || state.item !== item.id) return;
+        if (act === "next") state.shown += WV_CB_PAGE_ROWS;
+        // Every page read, and OpenAlex refused to be asked again: that is what the press asks for.
+        const st = this._wvCbOnlineOf(item);
+        this._wvCbOnlineGo(item.id, !!st && st.started && !st.next);
+    }
+
+    /** What OpenAlex answered for `item` so far. An answer for another DOI than the item's now (corrected since) is
+     *  dropped, one on its way too: it is about another paper (safe140, 2026-12-22). So is one too old to be kept, in a
+     *  Zotero open for weeks, and one cut short for want of a key (_wvCbCutShort) -- both only
+     *  while OpenAlex can be asked: what a service gave stays when it is turned off (MJT 2026-12-23 06:36). */
+    _wvCbOnlineOf(item: Zotero.Item): WvCbOnline | undefined {
+        const st = onlineOf.get(item.id);
+        if (!st || (st.doi === this._wvCbOnlineDoi(item) && (st.state === "busy" || !wvNetOn("openalex") || (!this._wvCbCutShort(st) && (!st.at || wvCkFresh(st, Date.now())))))) return st;
+        this._wvCbOnlineForget(item.id);
+        return undefined;
+    }
+
+    /** Did the list stop at what OpenAlex gives without a key, and there is a key now? Not used any more, in memory nor from
+     *  the disk: its line would say "without a key", with nothing to press (found in review, 2026-12-23). OpenAlex's
+     *  cursor, the way past the first 10,000, starts at the first page. */
+    _wvCbCutShort(a: { capped: boolean }): boolean { return a.capped && (this as unknown as CbOnlineLive)._wvOaKeyed(); }
+
+    /** The next page of the works citing item `id` asked of OpenAlex (the first one at the first ask); `again`: the
+     *  whole answer asked for again. */
+    _wvCbOnlineGo(id: number, again = false) {
+        let item: Zotero.Item | null = null;
+        try { item = Zotero.Items.get(id) || null; } catch (e) {}
+        if (!item) return;
+        const st = this._wvCbOnlineOf(item);
+        if (st && st.state === "busy") return;
+        void this._wvCbOnlineLoad(item, again).catch(() => {});
+    }
+
+    /** Ask OpenAlex for the next page of the works citing `item` (its DOI -> its OpenAlex id and
+     *  count, once; then works?filter=cites:<id>, 200 a page: _wvCbOnlinePage). The first time, the answer
+     *  kept on disk is what is asked for, when there is one (_wvCbKeptLook). `again` ("Ask Again"): the answer
+     *  asked for anew, as many pages as were read (AGAIN_PAGES at most); what is shown stays until the new
+     *  one is whole, and stays if it does not come. A failure puts the state back and marks it failed --
+     *  offline, "too many requests" (no item asks by itself for OA_LIMIT_MS), a paper OpenAlex does not have --
+     *  and the section says which (_wvCbOnlineLine); the next press asks again. */
+    async _wvCbOnlineLoad(item: Zotero.Item, again = false): Promise<boolean> {
+        const P = this as unknown as { _wvDestroyed?: boolean };
+        const doi = this._wvCbOnlineDoi(item);
+        if (!doi) return false;
+        let st = this._wvCbOnlineOf(item);
+        const look = st ? null : this._wvCbKeptLook(item);
+        if (look !== null) {
+            await look;
+            // Corrected meanwhile, or asked by another call.
+            if (P._wvDestroyed || this._wvCbOnlineDoi(item) !== doi) return false;
+            st = this._wvCbOnlineOf(item);
+            if (st) return st.state !== "busy";
+        }
+        if (!wvNetOn("openalex")) return false;
+        if (!st) this._wvCbOnlineSet(item.id, st = cbOnlineNew(doi));
+        if (st.state === "busy") return false;
+        const anew = again && (st.started || st.unknown);
+        if (st.started && !st.next && !anew) return false;
+        const was = st.state, to = anew ? cbOnlineNew(doi) : st;
+        // The new answer whole, or OpenAlex's word that it does not have the paper: in the place of the old one, and
+        // on disk -- unless the item's DOI was corrected meanwhile.
+        const settle = (): boolean => {
+            if (onlineOf.get(item.id) !== st) return false;
+            to.rev = (st as WvCbOnline).rev + 1;
+            if (to !== st) onlineOf.set(item.id, to);
+            this._wvCbKeep(to);
+            return true;
+        };
+        const now = () => { to.at = Date.now(); to.date = wvPpToday(); };
+        st.state = "busy";
+        st.again = anew;
+        this._wvCbSecRefreshAll();
+        try {
+            if (!to.wid) {
+                const j = await this._wvCbOaGet(WV_PP_API.openalexWorkId(doi));
+                to.wid = wvCoWorkId(j);
+                if (!to.wid) { to.unknown = true; throw new Error("OpenAlex has no work for doi:" + doi); }
+                to.cited = wvCoCited(j);
+                to.citedDate = wvPpToday();
+            }
+            // Nobody cites it on OpenAlex: no list to ask for.
+            if (to.cited === 0) { to.count = 0; to.next = ""; now(); }
+            else {
+                const until = anew ? Math.min(st.pages, AGAIN_PAGES) : 0;
+                do {
+                    const first = !to.pages;
+                    await this._wvCbOnlinePage(item, to);
+                    if (first) now();
+                } while (to.next && to.pages < until && !P._wvDestroyed);
+            }
+            if (P._wvDestroyed) return false;
+            to.started = true;
+            to.state = "done";
+            to.failed = false;
+            to.limited = false;
+            return settle();
+        }
+        catch (e) {
+            st.state = was;
+            st.again = false;
+            st.failed = true;
+            st.why = wvCoWhy(e);
+            // "Too many requests" (after _wvOaGet's polite tries) or a refusal it holds: said in the line,
+            // and no item asks by itself for a while -- never a storm of asks against a limit.
+            const oaWhy = e && typeof e === "object" ? (e as { wvOa?: unknown }).wvOa : undefined;
+            st.limited = wvCoHttpStatus(e) === 429 || oaWhy === "budget" || oaWhy === "rate" || oaWhy === "key";
+            if (st.limited) oaLimitUntil = Date.now() + OA_LIMIT_MS;
+            st.rev++;
+            // works/doi:… answers 404 for a DOI OpenAlex does not have.
+            if (!to.wid && wvCoHttpStatus(e) === 404) to.unknown = true;
+            if (to.unknown) { to.failed = true; to.why = st.why; now(); settle(); }
+            Zotero.debug("[Weavero] cited by online: OpenAlex " + (to.unknown ? "does not have the paper (" : "did not answer (") + st.why.text + ")");
+            return false;
+        }
+        finally { this._wvCbSecRefreshAll(); }
+    }
+
+    /** The next page of OpenAlex's list into `st` (lib/cited-online.ts wvCoAsk), through _wvCbOaGet, each of its works
+     *  looked up in your libraries (_wvCbOnlineMatch). */
+    async _wvCbOnlinePage(item: Zotero.Item, st: WvCbOnline): Promise<void> {
+        const ask = wvCoAsk(st.next, st.pages, (this as unknown as CbOnlineLive)._wvOaKeyed());
+        const page = wvCoPage(await this._wvCbOaGet(WV_PP_API.openalexCiting(st.wid, ask)));
+        if (!page) throw new Error("not a list");
+        // Into its own map, put in `st.hits` with the page: a look-up again of the pages before may replace
+        // `st.hits` meanwhile (_wvCbOnlineRematchSoon), and what was written into the old one was lost.
+        const got = new Map<string, WvRefsHit>();
+        const mkey = await this._wvCbOnlineMatch(item, page.works, got);
+        for (const [id, h] of got) st.hits.set(id, h);
+        // The pages before were looked up in another state of the libraries: all again soon.
+        if (!st.works.length) st.mkey = mkey;
+        else if (st.mkey !== mkey) st.mkey = "";
+        // Works of one year have no order of their own: a page by number can give one again.
+        const had = new Set(st.works.map((w) => w.id));
+        const fresh = page.works.filter((w) => !had.has(w.id));
+        st.works = st.works.concat(fresh);
+        st.read += fresh.length;
+        st.count = page.count;
+        st.pages++;
+        st.listed += page.listed;
+        Object.assign(st, wvCoAfter(ask, page, st.listed));
+        Zotero.debug("[Weavero] cited by online: " + page.works.length + " works from OpenAlex for item " + item.id + " (" + st.hits.size + " of the " + st.read + " read in your libraries; " + page.count + " in all)");
+    }
+
+    /** `st` in memory for item `id`, the oldest beyond ONLINE_KEEP let go. */
+    _wvCbOnlineSet(id: number, st: WvCbOnline) {
+        onlineOf.set(id, st);
+        while (onlineOf.size > ONLINE_KEEP) onlineOf.delete(onlineOf.keys().next().value as number);
+    }
+
+    // ---- the answers kept on disk (netset141; lib/cited-keep.ts) --------------------
+
+    /** The answer kept for `item`'s DOI, looked for once and shown when it is there: the read under way, or null when it
+     *  is over -- and then, with nothing in memory, there is none. Asks nothing of OpenAlex. */
+    _wvCbKeptLook(item: Zotero.Item): Promise<void> | null {
+        const doi = this._wvCbOnlineDoi(item);
+        if (!doi || onlineOf.has(item.id)) return null;
+        const was = keptLook.get(doi);
+        if (was !== undefined) return was;
+        const me: Promise<void> = this._wvCbKeptRead(item, doi).catch((e) => { Zotero.debug("[Weavero] cited by online: a kept answer not read (" + cbErrText(e) + ")"); return false; }).then((found) => {
+            // Found: looked for again once it has left the memory.
+            if (keptLook.get(doi) === me) { if (found) keptLook.delete(doi); else keptLook.set(doi, null); }
+            const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
+            if (lp) lp._wvCbSecRefreshAll();
+        });
+        keptLook.set(doi, me);
+        this._wvCbKeptTidySoon();
+        return me;
+    }
+
+    async _wvCbKeptRead(item: Zotero.Item, doi: string): Promise<boolean> {
+        const path = PathUtils.join(cbKeptDir(), wvCkFile(doi)), off = !wvNetOn("openalex");
+        const r = await wvStoreRead(path, { retries: 0, decompress: true, onParseError: "keep" });
+        const a = r.status === "ok" ? wvCkRead(r.doc, doi, Date.now(), off) : null;
+        if (!a || (!off && this._wvCbCutShort(a))) {
+            // Too old, cut short for want of a key there is now, or no answer at all.
+            if (r.status === "ok" || r.status === "parse-error") await wvStoreRemove(path);
+            return false;
+        }
+        const st: WvCbOnline = Object.assign(cbOnlineNew(doi), a, { state: a.unknown ? "idle" as const : "done" as const, started: !a.unknown, failed: a.unknown });
+        if (st.works.length) st.mkey = await this._wvCbOnlineMatch(item, st.works, st.hits);
+        // Forgotten, asked or corrected meanwhile.
+        if (!keptLook.has(doi) || onlineOf.has(item.id) || this._wvCbOnlineDoi(item) !== doi) return false;
+        this._wvCbOnlineSet(item.id, st);
+        return true;
+    }
+
+    /** Keep the answer `st` on disk (not on a disk nearly full: the index's own rule). */
+    _wvCbKeep(st: WvCbOnline) {
+        keptLook.delete(st.doi);
+        if (!this._wvCbDiskOk()) return;
+        void wvStoreWrite(PathUtils.join(cbKeptDir(), wvCkFile(st.doi)), wvCkDoc(st), { pretty: null, compress: true });
+        this._wvCbKeptTidySoon();
+    }
+
+    /** The old answers of the folder removed a little later (_wvCbKeptTidy). */
+    _wvCbKeptTidySoon() {
+        const P = this as unknown as { _wvCbKeptT?: number | null };
+        if (P._wvCbKeptT || Date.now() - keptTidyAt < KEPT_TIDY_EVERY_MS) return;
+        P._wvCbKeptT = wvTimeout(() => {
+            P._wvCbKeptT = null;
+            keptTidyAt = Date.now();
+            const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
+            if (lp) lp._wvCbKeptTidy().catch(() => {});
+        }, KEPT_TIDY_MS);
+    }
+
+    /** The answers past their time, and the oldest beyond the folder's limits, removed (lib/cited-keep.ts wvCkTidy).
+     *  Returns how many. */
+    async _wvCbKeptTidy(maxFiles?: number, maxBytes?: number): Promise<number> {
+        const dir = cbKeptDir();
+        let paths: string[] = [];
+        try { if (await IOUtils.exists(dir)) paths = await IOUtils.getChildren(dir); } catch (e) {}
+        const files: Array<{ name: string; size: number; at: number }> = [];
+        for (const p of paths) {
+            try { const s = await IOUtils.stat(p); files.push({ name: p, size: Number(s.size) || 0, at: Number(s.lastModified) || 0 }); } catch (e) {}
+        }
+        const old = wvCkTidy(files, Date.now(), maxFiles, maxBytes, !wvNetOn("openalex"));
+        for (const p of old) await wvStoreRemove(p);
+        if (old.length) Zotero.debug("[Weavero] cited by online: " + old.length + " of " + files.length + " kept answers removed (their time or the folder's limits)");
+        return old.length;
+    }
+
+    /** Every answer forgotten, on disk too (the suite). */
+    async _wvCbKeptForget(): Promise<void> {
+        this._wvCbOnlineForget();
+        await wvStoreSettled(cbKeptDir());
+        try { await IOUtils.remove(cbKeptDir(), { recursive: true, ignoreAbsent: true }); } catch (e) {}
+        keptLook.clear();
+    }
+
+    /** Which of `works` are papers of your libraries, into `hits` (by work id): by DOI against the works
+     *  your PDFs give for `item`, else by References' matcher (refs.ts _wvRefsMatchText) on the work as
+     *  a reference list prints it (lib/cited-online.ts wvCoRefText), the cited item as "self" -- a work
+     *  never matches the item it cites -- its library as the citing one, for the badge. A few at a time
+     *  between idle moments, never one long task. Returns the libraries' state it answers for. */
+    async _wvCbOnlineMatch(item: Zotero.Item, works: WvCoWork[], hits: Map<string, WvRefsHit>): Promise<string> {
+        const P = this as unknown as { _wvRefsIx?: WvRefIndex | null; _wvRefsIndexEnsure(): Promise<WvRefIndex | null> } & CbOnlineLive;
+        const rix = P._wvRefsIx || await P._wvRefsIndexEnsure();
+        if (!rix) return "";
+        const key = cbLibKey(rix);
+        const byDoi = new Map<string, WvRefsHit>();
+        for (const w of this._wvCbWorksOf(item) || []) {
+            for (const id of w.ids) {
+                const r = wvRefIndexGet(rix, id);
+                for (const d of (r && r.dois) || []) byDoi.set(String(d).toLowerCase(), { ids: w.ids.slice(), how: "doi", pdf: true, away: this._wvCbRowHit(w, item)!.away, others: 0 });
+            }
+        }
+        const self = wvRefSelfOf(rix, [item.id]);
+        let t0 = Date.now();
+        for (const w of works) {
+            if (Date.now() - t0 > WV_CB_SLICE_MS) { await wvSleep(0); t0 = Date.now(); }
+            let hit = (w.doi && byDoi.get(w.doi)) || null;
+            if (!hit && self) { try { hit = P._wvRefsMatchText(rix, wvCoRefText(w), self, item.libraryID); } catch (e) {} }
+            if (hit) hits.set(w.id, hit); else hits.delete(w.id);
+        }
+        return key;
+    }
+
+    /** The libraries changed since OpenAlex's works were looked up in them (a paper added, removed, its
+     *  DOI filled in): looked up again a moment later, and a paper that is yours now moves to the first
+     *  part. Asks nothing of OpenAlex. */
+    _wvCbOnlineRematchSoon(item: Zotero.Item, st: WvCbOnline) {
+        const rix = (this as unknown as { _wvRefsIx?: WvRefIndex | null })._wvRefsIx;
+        if (!rix || st.matching || st.state === "busy" || !st.works.length || st.mkey === cbLibKey(rix)) return;
+        st.matching = true;
+        wvTimeout(() => {
+            const lp = wvLivePlugin() as unknown as (_CitedByMixin & { _wvDestroyed?: boolean }) | null;
+            if (!lp || lp._wvDestroyed || onlineOf.get(item.id) !== st) { st.matching = false; return; }
+            const was = JSON.stringify(Array.from(st.hits));
+            const hits = new Map<string, WvRefsHit>(), works = st.works.slice();
+            lp._wvCbOnlineMatch(item, works, hits).then((key) => {
+                st.matching = false;
+                // A page that came meanwhile keeps its own answers, and is looked up with the others once more: they
+                // may be of another state of the libraries.
+                const more = st.works.slice(works.length);
+                for (const w of more) { const h = st.hits.get(w.id); if (h) hits.set(w.id, h); }
+                st.mkey = more.length ? "" : key;
+                st.hits = hits;
+                if (JSON.stringify(Array.from(hits)) !== was) { st.rev++; lp._wvCbSecRefreshAll(); }
+                // The libraries moved again meanwhile: once more, or that change would wait for the next draw.
+                if (key) lp._wvCbOnlineRematchSoon(item, st);
+            }, () => { st.matching = false; });
+        }, REMATCH_MS);
+    }
+
+    /** THE one OpenAlex request of Citing Papers: OpenAlex's one path (people.ts _wvOaGet, oakey140,
+     *  MJT 2026-12-20 22:51 "Both"; master 23:20, "one OpenAlex path"): the user's own key, the polite
+     *  rule on a per-second 429, a spent budget or refused key held with no network, its error tagged
+     *  `wvOa`. */
+    _wvCbOaGet(url: string): Promise<unknown> {
+        return (this as unknown as CbOnlineLive)._wvOaGet(url);
+    }
+
+    /** Is `item`'s Citing Papers section shown? When either source has rows (MJT 2026-12-20 22:41,
+     *  "use the full data"): the papers of your libraries citing it (`works`, null while the index
+     *  is not read), else OpenAlex's -- asked, or not asked yet and not known to be none (the
+     *  Researcher pages' record of 0 citations is none). A limit reached, or no answer, shows the
+     *  section, its line saying so and asking again at a press. With Settings' switch off
+     *  (citedByOnlineAuto) the same items: the section is where the user asks OpenAlex, by its line
+     *  (netgate141; the master 2026-12-23 02:16). With OpenAlex itself off (netset141) nothing can be asked: shown for the
+     *  papers it gave before, else hidden. */
+    _wvCbShowOf(item: Zotero.Item, works: WvCbWork[] | null): boolean {
+        if (works && works.length) return true;
+        if (!works || !this._wvCbOn()) return false;
+        const doi = this._wvCbOnlineDoi(item);
+        if (!doi) return false;
+        const st = this._wvCbOnlineOf(item);
+        if (!wvNetOn("openalex")) { if (!st) void this._wvCbKeptLook(item); return !!st && st.works.length > 0; }
+        if (st) return st.state === "busy" || st.limited || st.works.length > 0 || (!st.started && !st.unknown);
+        // A kept answer of "none" keeps the section hidden: not shown for the moment its file is read.
+        if (this._wvCbKeptLook(item) !== null) return false;
+        const rec = this._wvCbOaRecord(doi);
+        // Not known: shown, OpenAlex's answer then keeps or hides it.
+        return rec ? rec.cited > 0 : true;
+    }
+
+    /** Does the online part ask OpenAlex by itself (Settings' switch citedByOnlineAuto, true by
+     *  default; the test runner sets it false: no network in the suite)? Never with the section off, its gate, nor with
+     *  OpenAlex off. */
+    _wvCbOaAuto(): boolean {
+        try { return this._wvCbOn() && wvNetOn("openalex") && this._wvPref("citedByOnlineAuto") !== false; } catch (e) { return false; }
+    }
+
+    /** Is the section holding `host` open and in the item pane's view (Zotero's own test,
+     *  itemDetails.js isPaneVisible)? OpenAlex is asked by itself only then. Zotero's test looks at the place alone: in a
+     *  closed pane on Zotero 10 a section of no size passes it, so the size is asked for here (test/pane-closed.spec.js). */
+    _wvCbSecInView(host: Element): boolean {
+        try {
+            const sec = host.closest("collapsible-section") as (Element & { open?: boolean }) | null;
+            if (!sec || sec.open === false || !sec.getBoundingClientRect().width) return false;
+            const pane = host.closest("item-pane-custom-section") as HTMLElement | null;
+            const det = host.closest("item-details") as (Element & { isPaneVisible?(id: string): boolean }) | null;
+            if (det && pane && typeof det.isPaneVisible === "function") return !!det.isPaneVisible(pane.dataset.pane || "");
+            return !!(host as HTMLElement).isConnected;
+        } catch (e) { return false; }
+    }
+
+    /** What OpenAlex answered for item `id` so far (the suite). */
+    _wvCbOnlineState(id: number): WvCbOnline | undefined { return onlineOf.get(id); }
+
+    /** Let go of what OpenAlex answered, item `id`'s or every item's, in memory (_wvCbKeptForget: on disk too). */
+    _wvCbOnlineForget(id?: number) {
+        if (id == null) { onlineOf.clear(); keptLook.clear(); cbModels.clear(); oaRecs = null; oaLimitUntil = 0; }
+        else { onlineOf.delete(id); cbModels.delete(id); }
+    }
+
+    /** OpenAlex's figures for `item`'s header (_wvCbSecHeader), null while none is known: the
+     *  Researcher pages' record first (_wvCbOaRecord), else the online part's work lookup. */
+    _wvCbOaFigures(item: Zotero.Item): CbOaFig | null {
+        const doi = this._wvCbOnlineDoi(item);
+        if (!doi) return null;
+        const st = this._wvCbOnlineOf(item);
+        const listed = st && st.started ? st.count : -1;
+        const rec = this._wvCbOaRecord(doi);
+        if (rec) return { cited: rec.cited, date: rec.date, src: "researcher", listed };
+        if (st && st.cited >= 0) return { cited: st.cited, date: st.citedDate, src: "live", listed };
+        return null;
+    }
+
+    /** The head's tooltip: OpenAlex's count in the Researcher pages' words ("Cited 3 times
+     *  (OpenAlex, 2026-11-26)"), then what its list gave when that differs. */
+    _wvCbOaTip(oa: CbOaFig): string {
+        const lines = [wvStr("weavero-people-ip-cited", { count: oa.cited, date: oa.date }, null)];
+        if (oa.listed >= 0 && oa.listed < oa.cited) lines.push(wvStr("weavero-citedby-oa-lag", { listed: oa.listed, cited: oa.cited }, null));
+        else if (oa.listed > oa.cited) lines.push(wvStr("weavero-citedby-oa-more", { listed: oa.listed }, null));
+        return lines.join("\n");
+    }
+
+    /** Which researcher caches the record index reflects: people.ts bumps `_wvPpCacheGen` at each
+     *  cache write; the count of researchers catches one added or removed. */
+    _wvCbOaKey(): string {
+        const P = this as unknown as CbPeople;
+        const db = P._wvPeopleDB;
+        return (P._wvPpCacheGen || 0) + ":" + (db && Array.isArray(db.people) ? db.people.length : -1);
+    }
+
+    /** The Researcher pages' record of the work with `doi` (its Cited column), null for none. Never
+     *  waits: the index of every researcher's cache is built in the background on first need
+     *  (_wvCbOaBuild), and its end draws the sections again. */
+    _wvCbOaRecord(doi: string): CbOaRec | null {
+        const key = this._wvCbOaKey();
+        if (!(oaRecs && oaRecs.key === key) && oaRecsBuilding !== key) {
+            oaRecsBuilding = key;
+            void this._wvCbOaBuild().catch(() => {});
+        }
+        return (oaRecs && oaRecs.map.get(doi)) || null;
+    }
+
+    /** Read every researcher's cache (people.ts: the in-memory copy when there is one, else the
+     *  file), one between idle moments, and keep each work's `cited` by DOI -- the newest list's
+     *  when two researchers list the same work. A failure keeps an empty index for these caches. */
+    async _wvCbOaBuild(): Promise<void> {
+        const P = this as unknown as CbPeople;
+        const map = new Map<string, CbOaRec>();
+        try {
+            const people = await P._wvPeopleLoad();
+            for (const rec of people || []) {
+                if (P._wvDestroyed) return;
+                const mem = P._wvPpCacheMem;
+                let cache: CbPpCache;
+                if (mem && mem.has(rec.id)) { cache = mem.get(rec.id) as CbPpCache; await wvSleep(0); }
+                else {
+                    const r = await wvStoreRead(P._wvPeopleCachePath(rec.id), { retries: 0, decompress: true });
+                    cache = r.status === "ok" ? r.doc as CbPpCache : null;
+                }
+                if (!cache || !Array.isArray(cache.works)) continue;
+                // The day these works were read: a list kept by a Refresh that could not read it is not the newest.
+                const date = wvPpWorksDate(cache).slice(0, 10);
+                for (const w of cache.works) {
+                    if (!w || typeof w.cited !== "number" || !Number.isFinite(w.cited)) continue;
+                    const d = wvCoDoi(w.doi);
+                    if (!d) continue;
+                    const cur = map.get(d);
+                    if (!cur || date > cur.date) map.set(d, { cited: w.cited, date });
+                }
+            }
+        }
+        catch (e) { Zotero.debug("[Weavero] cited by: the researchers' records not read (" + cbErrText(e) + ")"); }
+        finally { oaRecsBuilding = null; }
+        oaRecs = { key: this._wvCbOaKey(), map };
+        this._wvCbSecRefreshAll();
+    }
+
+    /** One work that came through OpenAlex: a References row (refs.ts wvRefsSecRowEl), "Authors Year. Title.
+     *  Journal" as a reference list prints it. A work in none of your libraries: the grey ring and
+     *  References' words for it, plain text as every row (its title was a link until citerow141; MJT
+     *  2026-12-23 21:07, "Why the CIted by section is not formatted the same as the references section?"),
+     *  and the buttons of a References row not in your libraries -- Add to "<target>" (add-missing.ts,
+     *  the row button), Open in Browser: its DOI's page, else OpenAlex's; the grey ring's card on the dot
+     *  and on a right-click. A work in your libraries that is not a row of yours (`st.hits`: a citing paper
+     *  whose PDF the index has not read): References' dot, badge and buttons for that item, its menu. In the
+     *  library pane, the rows join refmulti's selection (refs-multi.ts), as the References rows. */
+    _wvCbOnlineRow(list: Element, w: WvCoWork, draw: CbOnlineDraw, hit: WvRefsHit | null): HTMLElement {
+        const P = this as unknown as CbOnlineLive;
+        const { doc, ctx } = draw;
+        const url = wvCoUrl(w);
+        const authors = wvCoAuthors(w.authors, wvStr("weavero-refs-card-et-al", null, null));
+        const who = [authors, w.year].filter((s) => !!s).join(" ");
+        const titleEnd = /[.?!…]$/.test(w.title) ? "" : ".";
+        // One of yours: as its item is printed, the same words as every row of its part.
+        let own: Zotero.Item | null = null;
+        if (hit) { try { own = Zotero.Items.get(hit.ids[0]) || null; } catch (e) {} }
+        const cite = own ? this._wvCbCiteParts(own) : null;
+        const whole = cite ? this._wvCbCiteText(cite) : ((who ? who + ". " : "") + wvTitlePlain(w.title) + titleEnd + (w.pub ? " " + w.pub : "")).trim();
+        const entry: WvRefsEntry = { text: whole, rects: [], url };
+        // The cards without the library pane's "Go to the Reference in …": this work's reference to
+        // the item is in no PDF of yours.
+        const menuCtx = ctx && ctx.wvLib ? Object.assign({}, ctx, { wvLib: false }) : ctx;
+        const { row, mark, btns } = wvRefsSecRowEl(doc, list, {
+            kind: hit ? (hit.pdf ? "pdf" : "nopdf") : "web", badge: hit ? P._wvRefsBadge(hit) : null, uncertain: !!(hit && hit.amb),
+            // The References dot's words, saying what a click on it does (it opens the row's menu).
+            markTip: P._wvRefsMarkTip(ctx, hit, entry, [], false), tip: whole + "\n" + cbSrcLine(["openalex"]),
+            openTip: wvOpenTip(wvOpenHow(hit ? { ids: hit.ids, url, pdf: hit.pdf } : { ids: null, url })),
+            cls: { row: "wv-cb-online-row", text: "wv-cb-text", btns: "wv-cb-btns" },
+        }, (t) => {
+            if (cite) {
+                wvTitleInto(t, cite.head);
+                if (cite.pub) wvHtmlEl(doc, "span", "wv-cb-pub", cite.pub, t);
+                if (draw.words.length) wvLfMarkEl(t, draw.words);
+                return;
+            }
+            wvTitleInto(t, (who ? who + ". " : "") + w.title + titleEnd);
+            if (w.pub) { t.appendChild(doc.createTextNode(" ")); wvHtmlEl(doc, "span", "wv-cb-pub", w.pub, t); }
+            if (draw.words.length) wvLfMarkEl(t, draw.words);
+        });
+        row.setAttribute("data-wv-cb-work", w.id);
+        if (w.doi) row.setAttribute("data-wv-cb-doi", w.doi);
+        if (hit) row.setAttribute("data-wv-cb-inlib", String(hit.ids[0]));
+        const ids = !hit && typeof P._wvAmRefIds === "function" ? P._wvAmRefIds(ctx, entry, { url, doi: w.doi }) : null;
+        const withAdd = !!ids && typeof P._wvAmRowButton === "function";
+        // The References rows' buttons; no ⋯: the dot opens the menu (MJT 2026-12-20 22:29-22:33).
+        const acts = hit ? (hit.pdf ? ["tab"].concat(P._wvRefsCanSplit(ctx) ? ["split"] : [], ["window"]) : ["library"])
+            : (withAdd ? ["add"] : []).concat(["web"]);
+        const dotClick = wvRefsDotInit(mark, () => { const w0 = ctx && ctx._window; return w0 && w0.document ? w0.document : doc; }, () => {
+            const lp = cbLive();
+            if (!lp) return;
+            if (hit) lp._wvRefsMenu(menuCtx, hit.ids, "none", mark, { entry, report: "cited-by" });
+            else lp._wvRefsWebMenu(menuCtx, entry, mark);
+        });
+        if (ctx && ctx.wvLib && typeof P._wvRmRowInit === "function") {
+            P._wvRmRowInit(row, { kind: "ref", key: "o" + w.id, ids: hit ? hit.ids.slice() : [], reader: ctx, add: hit ? null : { ids, hint: whole } });
+        }
+        for (const a of acts) {
+            const b = wvHtmlEl(doc, "span", "wv-refs-btn", undefined, btns);
+            b.setAttribute("role", "button");
+            b.setAttribute("data-wv-cb-act", a);
+            // Add: its icon and words, the menu entry's, for the window's default target (add-missing.ts).
+            if (a === "add" && withAdd) { P._wvAmRowButton!(doc, b, ctx && ctx._window, ids); continue; }
+            // The globe: References' tooltip, which names the page it opens.
+            b.setAttribute("title", a === "web" ? P._wvRefsWebTip(ctx, entry, []) : wvStr("weavero-refs-act-" + a, null, "title"));
+            const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", width: 16, height: 16 }, b);
+            for (const [tagName, attrs] of WV_REFS_ICONS[a] || []) wvSvgEl(doc, tagName, attrs, svg);
+        }
+        row.addEventListener("click", (e: MouseEvent) => {
+            try {
+                if (e.button !== 0) return;
+                const lp = cbLive();
+                if (!lp) return;
+                const tg = e.target as Element | null;
+                if (dotClick(e)) return;
+                const btn = tg && tg.closest ? tg.closest(".wv-refs-btn") : null;
+                if (btn) {
+                    e.stopPropagation();
+                    const act = String(btn.getAttribute("data-wv-cb-act"));
+                    if (act === "add") { if (typeof lp._wvAmAdd === "function") wvRefsBtnBusy(btn, () => lp._wvAmAdd!(ctx && ctx._window, ids, whole)); return; }
+                    if (act === "web") { lp._launchURL(url); return; }
+                    if (hit) void lp._wvRefsAct(menuCtx, act, hit.ids, "none", btn).catch(() => {});
+                    return;
+                }
+                // Shift / Ctrl (Cmd) + click: several rows (refs-multi.ts).
+                if (ctx && ctx.wvLib) { if (!(typeof lp._wvRmClick === "function" && lp._wvRmClick(row, e))) lp._wvRefsRowSelect(row); }
+            } catch (er) {}
+        });
+        // A double-click, as on every list of papers (lib/open-how.ts): the file of a paper you have, the page of one you lack.
+        row.addEventListener("dblclick", (e: MouseEvent) => {
+            try {
+                if (e.button !== 0 || refsOnControl(e)) return;
+                const lp = cbLive();
+                if (!lp) return;
+                if (hit) lp._wvRefsViewItem(row, hit.ids.slice(), e).catch((er: unknown) => Zotero.debug("[Weavero] cited-by dblclick err: " + (er instanceof Error ? er.message : "")));
+                else lp._launchURL(url);
+            } catch (er) {}
+        });
+        wvRefsRowMenu(row, mark, (at) => {
+            const lp = cbLive();
+            if (!lp) return;
+            // On a selection of several: the menu for several (refs-multi.ts).
+            if (ctx && ctx.wvLib && typeof lp._wvRmContext === "function" && lp._wvRmContext(row, { screenX: at[0], screenY: at[1] })) return;
+            if (ctx && ctx.wvLib) lp._wvRefsRowSelect(row);
+            if (hit) lp._wvRefsMenu(menuCtx, hit.ids, "none", row, { at, entry, report: "cited-by" });
+            else lp._wvRefsWebMenu(menuCtx, entry, row, at, false);
+        });
+        return row;
+    }
+
+    /** The rows as the filter line takes them (list-filter.ts WvLfList), those the header's chips keep, newest
+     *  first; a row's facet from its best copy (every work of the index has a PDF: the one that cites the
+     *  item), a paper only on OpenAlex from what OpenAlex says. In every order, of rows with one key yours
+     *  come first (`tie`). */
+    _wvCbLfList(item: Zotero.Item, works: WvCbWork[], chips?: WvRefsChipState, src?: WvSfSel | null): WvLfList {
+        const P = this as unknown as CbOnlineLive;
+        const m = this._wvCbModel(item, works);
         const sorts: WvLfField[] = ["year"];
         if (P._wvLfCitesOn()) sorts.push("cited");
         sorts.push("title", "author", "added");
+        const byChip = !!chips && (chips.inc.length > 0 || chips.exc.length > 0), on = byChip || wvSfOn(src);
+        const pass = (r: CbRow): boolean => (!byChip || refsChipPass({ hit: this._wvCbRowHit(r, item) }, chips!)) && wvLfSourcePass(src, cbSourcesOf(r, m.both));
+        const sigOf = (x: { inc: string[]; exc: string[] } | null | undefined): string => (x ? x.inc.join("+") + "/" + x.exc.join("+") : "");
+        // A facet's place is the whole list's, whatever the chips keep: facets are kept per list.
+        const place = on ? new Map(m.rows.map((r, i) => [r, i] as [CbRow, number])) : null;
         return {
-            kind: "citedBy", item: item.id, rows: works, total: works.length, key: works, variant: "",
-            fid: (w: WvCbWork, i: number) => i,
-            facet: (w: WvCbWork, i: number) => {
-                const f: WvLfRow = P._wvLfItemFacet(w.ids[0], i, "", w.year);
-                f.pdf = true;
-                return f;
+            kind: "citedBy", item: item.id, rows: on ? m.rows.filter(pass) : m.rows,
+            total: m.rows.length, key: m.rows, variant: on ? sigOf(chips) + "|" + sigOf(src) : "",
+            fid: cbKeyOf,
+            facet: (r: CbRow, i: number) => {
+                const at = place ? place.get(r) || 0 : i;
+                const co = cbCo(r);
+                if (!co) {
+                    const w = r as WvCbWork;
+                    const f = P._wvLfItemFacet(w.ids[0], at, "", w.year);
+                    f.pdf = true;
+                    return f;
+                }
+                if (co.hit) {
+                    const f = P._wvLfItemFacet(co.hit.ids[0], at, "", co.year);
+                    f.pdf = !!co.hit.pdf;
+                    return f;
+                }
+                const w = co.co;
+                return { hay: wvLfFold([w.title, w.authors.join("; "), w.year, w.pub].join("\n")), year: co.year, type: "", pdf: false, lib: false, added: 0, cites: 0, order: at, tie: 1,
+                    title: wvLfSortKey(w.title), first: wvLfSortKey((w.authors[0] || "").split(" ").pop() || "") };
             },
             natural: { field: "year", dir: "desc" }, sorts, libChips: false, pdfChip: true, redraw: "_wvCbSecRedraw",
         };
@@ -1966,7 +3180,7 @@ class _CitedByMixin {
     }
 
     /** What every row of a section needs: its context, Split's availability,
-     *  Zotero's icon module, the pass's progress; the filter's words to mark
+     *  the pass's progress; the filter's words to mark
      *  (`words`, set by the build). */
     _wvCbSecDraw(body: any, doc: any, item: any): any {
         const P: any = this;
@@ -1976,16 +3190,14 @@ class _CitedByMixin {
         const split = this._wvRefsCanSplit(ctx);
         const st = this._wvCbStatsObj();
         const busy = !!P._wvCbRunning && st.total > 0 && st.done < st.total;
-        let icons: any = null;
-        try { const w = doc.defaultView; icons = w && w.require ? w.require("components/icons") : null; } catch (e) {}
-        return { doc, item, ctx, split, icons, busy, pct: busy ? Math.floor(100 * st.done / st.total) : -1, words: [] as string[] };
+        return { doc, item, ctx, split, busy, pct: busy ? Math.floor(100 * st.done / st.total) : -1, words: [] as string[] };
     }
 
-    /** The section's drawn state: the rows shown (each work's copies and PDF), split, progress. */
-    _wvCbSecSig(item: any, works: WvCbWork[], upto: number, draw: any): string {
-        let sig = item.id + "|" + works.length + "|" + upto + "|" + (draw.split ? "s" : "") + "|" + draw.pct + "|" + wvRefsExternalSig() + "|";
-        for (let i = 0; i < upto; i++) sig += works[i].ids.join("+") + ":" + works[i].att + ",";
-        return sig;
+    /** Is the paper of row `w` only one of the possible citers of item `cited`: the reference in
+     *  it fits several works of the libraries, and the user chose none? */
+    _wvCbUnsureRow(w: WvCbWork, cited: number): boolean {
+        const ix = (this as unknown as { _wvCbIx?: WvCbIndex | null })._wvCbIx;
+        return !!ix && wvCbUnsure(ix, w.att, cited);
     }
 
     /** Where `it` was published, as its Cited by row names it: the journal -- or
@@ -2000,12 +3212,35 @@ class _CitedByMixin {
         return s.trim();
     }
 
+    /** A paper as its Citing Papers row prints it, the way a reference list does: `head`, "Authors
+     *  Year. Title." -- the References card's authors (refs.ts _wvRefsCardAuthors: three, then "et
+     *  al."; else Zotero's first creator), the year, the display title, its full stop unless it
+     *  ends with one, "?" or "!" -- then the journal (`pub`, _wvCbPubOf), "" for none. */
+    _wvCbCiteParts(it: Zotero.Item): { head: string; pub: string } {
+        const P = this as unknown as { _wvRefsCardAuthors(item: Zotero.Item): string };
+        let authors = "", year = "", title = "";
+        try { authors = String(P._wvRefsCardAuthors(it) || ""); } catch (e) {}
+        if (!authors) { try { authors = String(it.getField("firstCreator") || ""); } catch (e) {} }
+        try { const m = String(it.getField("date", true, true) || "").match(/\d{4}/); year = m ? m[0] : ""; } catch (e) {}
+        try { title = String(it.getDisplayTitle() || "").trim(); } catch (e) {}
+        if (!title) title = wvStr("weavero-common-untitled");
+        const who = [authors, year].filter((s) => !!s).join(" ");
+        const head = (who ? who + ". " : "") + title + (/[.?!…]$/.test(title) ? "" : ".");
+        const pub = this._wvCbPubOf(it);
+        return { head: pub ? head + " " : head, pub };
+    }
+
+    /** _wvCbCiteParts as one string: the row's tooltip, the whole of what its two lines may cut. */
+    _wvCbCiteText(c: { head: string; pub: string }): string {
+        return (wvTitlePlain(c.head) + c.pub).trim();
+    }
+
     /** One work's row in `list`; null when its best copy cannot be loaded -- a
      *  group's items not loaded yet: loaded then, and the section drawn again
      *  (refs.ts _wvRefsItemNow; citedby-6 / refs-ui-4). */
     _wvCbSecRow(list: any, w: WvCbWork, draw: any): any {
         const P: any = this;
-        const { doc, item, ctx, split, icons } = draw;
+        const { doc, item, ctx, split } = draw;
         // Marked from the read that failed, before its library's load is asked. The
         // second Zotero.Items.get this replaces ran after the ask: a load that
         // marks the library loaded at once (the guard's stand-in; Zotero's own
@@ -2015,59 +3250,57 @@ class _CitedByMixin {
         // meets a row whose library is not loaded yet").
         const it: any = this._wvRefsItemNow(w.ids[0], () => { draw.unloaded = true; });
         if (!it || it.deleted) return null;
-        const row = wvHtmlEl(doc, "div", "wv-cb-row", undefined, list);
-        row.setAttribute("data-wv-lf-row", "");
+        const rix: WvRefIndex | null = P._wvRefsIx || null;
+        const libOf = (id: number): number | null => {
+            try { const r = rix ? rix.items.get(id) : null; return r ? r.lib : Zotero.Items.get(id).libraryID; } catch (e) { return null; }
+        };
+        // The References row's form (refs.ts wvRefsSecRowEl; MJT 2026-12-20 22:26, "Why use a
+        // different format compared to the references?", "References' format (Recommended)"): the
+        // mark, then the paper as a reference list prints one -- "Authors Year. Title. Journal" --
+        // on two lines, the whole of it in the row's tooltip. Every work here has a PDF (the one
+        // that cites the item): the dot of a paper in your libraries with one; the library's badge
+        // when none of its copies is in the item's library (References' rule, refs.ts _wvRefsBadge
+        // with the item's library as the citing one); the dashes while the reference in its PDF
+        // could name another item too (_wvCbUnsureRow; until 22:26 a dashed mark at the row's end).
+        const cite = this._wvCbCiteParts(it);
+        const whole = this._wvCbCiteText(cite);
+        const away = w.ids.some((id) => libOf(id) === item.libraryID) ? null : it.libraryID;
+        const hit: WvRefsHit = { ids: w.ids.slice(), how: "cited-by", pdf: true, away, others: 0 };
+        const unsure = this._wvCbUnsureRow(w, item.id);
+        const m = cbModels.get(item.id);
+        const openTip = wvOpenTip(wvOpenHow({ ids: w.ids, url: "", pdf: true }));
+        const tipOf = (sources: string): string => ctx && ctx.wvLib ? whole + "\n" + sources : wvStr("weavero-citedby-row", { title: whole + "\n" + sources }, null);
+        // The References dot's words, saying what a click on it does (it opens the row's menu).
+        let markTip = P._wvRefsMarkTip(ctx, hit, null, []) as string;
+        if (unsure) markTip += "\n" + wvStr("weavero-citedby-uncertain", null, null);
+        const { row, mark, btns } = wvRefsSecRowEl(doc, list, {
+            kind: "pdf", badge: away == null ? null : P._wvRefsBadge(hit), uncertain: unsure, markTip,
+            // The reader's pane: a click opens the paper at its reference to the item, said under
+            // the citation; the library's pane selects the row (below), the citation alone.
+            tip: tipOf(cbSrcLine(cbSourcesOf(w, m ? m.both : new Set()))),
+            openTip,
+            cls: { row: "wv-cb-row", text: "wv-cb-text", btns: "wv-cb-btns" },
+        }, (t) => {
+            wvTitleInto(t, cite.head);
+            // The journal in italics, as a reference list sets it (MJT 2026-11-21, "I want to see
+            // also the journal where it is published").
+            if (cite.pub) wvHtmlEl(doc, "span", "wv-cb-pub", cite.pub, t);
+            // The filter's words in the title, the authors and the journal (list-filter.ts).
+            if (draw.words && draw.words.length) wvLfMarkEl(t, draw.words);
+        });
+        rowTip.set(row, (sources) => tipOf(sources) + (openTip ? "\n" + openTip : ""));
         row.setAttribute("data-wv-cb-item", String(it.id));
         row.setAttribute("data-wv-cb-att", String(w.att));
         row.setAttribute("data-wv-cb-src", w.src);
         if (w.ids.length > 1) row.setAttribute("data-wv-cb-copies", w.ids.slice(1).join(","));
-        const ic = wvHtmlEl(doc, "span", "wv-cb-icon", undefined, row);
-        try {
-            const el = icons && typeof icons.getCSSItemTypeIcon === "function" ? icons.getCSSItemTypeIcon(it.getItemTypeIconName()) : null;
-            if (el) ic.appendChild(el);
-        } catch (e) {}
-        if (it.libraryID !== item.libraryID) {
-            try {
-                const lib = Zotero.Libraries.get(it.libraryID);
-                const kind = lib && lib.libraryType;
-                if (kind === "user" || kind === "group") {
-                    wvLibBadgeEl(doc, kind, ic).setAttribute("class", "wv-cb-libbadge");
-                    ic.setAttribute("data-wv-cb-lib", kind);
-                }
-            } catch (e) {}
-        }
-        let title = "";
-        try { title = String(it.getDisplayTitle() || ""); } catch (e) {}
-        const body = wvHtmlEl(doc, "span", "wv-cb-body", undefined, row);
-        const tx = wvHtmlEl(doc, "span", "wv-cb-text", undefined, body);
-        tx.appendChild(doc.createTextNode(title || wvStr("weavero-common-untitled")));
-        let creator = "", year = "";
-        try { creator = String(it.getField("firstCreator") || ""); } catch (e) {}
-        try { const m = String(it.getField("date", true, true) || "").match(/\d{4}/); year = m ? m[0] : ""; } catch (e) {}
-        const pub = this._wvCbPubOf(it);
-        if (creator || pub || year) {
-            tx.appendChild(doc.createTextNode(" "));
-            const meta = wvHtmlEl(doc, "span", "wv-cb-meta", undefined, tx);
-            let first = true;
-            for (const [part, cls] of [[creator, ""], [pub, "wv-cb-pub"], [year, ""]]) {
-                if (!part) continue;
-                if (!first) meta.appendChild(doc.createTextNode(" · "));
-                first = false;
-                if (cls) wvHtmlEl(doc, "span", cls, part, meta);
-                else meta.appendChild(doc.createTextNode(part));
-            }
-        }
-        // The filter's words in the title, the author and the journal (list-filter.ts).
-        if (draw.words && draw.words.length) wvLfMarkEl(tx, draw.words);
         // The other copies' libraries, as the References card names a reference's
         // (MJT 2026-11-21, a paper with copies in My Library and a group showed twice):
-        // a line of chips under the citation, each with its library's badge.
+        // a line of chips under the citation, each with its library's badge -- the row's
+        // second line of its own, under the text, never cut with it.
         if (w.ids.length > 1) {
-            const rix: WvRefIndex | null = P._wvRefsIx || null;
             const libs: number[] = [];
             for (const id of w.ids.slice(1)) {
-                let lib: number | null = null;
-                try { const r = rix ? rix.items.get(id) : null; lib = r ? r.lib : Zotero.Items.get(id).libraryID; } catch (e) { lib = null; }
+                const lib = libOf(id);
                 if (lib != null && lib !== it.libraryID && libs.indexOf(lib) < 0) libs.push(lib);
             }
             let line: any = null;
@@ -2076,7 +3309,7 @@ class _CitedByMixin {
                 try { name = String(Zotero.Libraries.getName(lib) || ""); const L: any = Zotero.Libraries.get(lib); kind = L ? L.libraryType : ""; } catch (e) {}
                 if (!name) continue;
                 if (!line) {
-                    line = wvHtmlEl(doc, "span", "wv-cb-libs", undefined, body);
+                    line = wvHtmlEl(doc, "span", "wv-cb-libs", undefined, row);
                     wvHtmlEl(doc, "span", "wv-cb-libs-label", wvStr("weavero-citedby-also-label"), line);
                 }
                 const chip = wvHtmlEl(doc, "span", "wv-cb-lib", undefined, line);
@@ -2086,13 +3319,11 @@ class _CitedByMixin {
                 wvHtmlEl(doc, "span", "wv-cb-lib-name", name, chip);
             }
         }
-        row.setAttribute("title", wvStr("weavero-citedby-row", { title }, null));
-        const btns = wvHtmlEl(doc, "span", "wv-cb-btns", undefined, row);
-        // The References rows' buttons for a reference with a file -- Tab, Window,
-        // Split, ⋯ -- in the same order (one set on every surface, MJT 2026-11-20);
-        // Show in Library is in the ⋯ menu, as there.
-        // Split before Window (MJT 2026-11-20, "Open in split view should be before the open in new window").
-        const acts = ["tab"].concat(split ? ["split"] : [], ["window", "more"]);
+        // The References rows' buttons for a reference with a file -- Tab, Split, Window -- in the
+        // same order (one set on every surface, MJT 2026-11-20; Split before Window, "Open in split
+        // view should be before the open in new window"). No ⋯: the dot opens the menu, Show in
+        // Library in it, as References' (MJT 2026-12-20 22:29-22:33, wvRefsDotInit below).
+        const acts = ["tab"].concat(split ? ["split"] : [], ["window"]);
         // The citing PDF opened in another application (Zotero's setting): New Tab and
         // Split View greyed, saying why; the row's click opens it there (refs-ui-3 / citedby-7).
         let ext = false;
@@ -2110,11 +3341,17 @@ class _CitedByMixin {
             for (const [tagName, attrs] of (a === "library" ? wvRefsLibIcon(it.id) : WV_REFS_ICONS[a]) || []) wvSvgEl(doc, tagName, attrs, svg);
         }
         const citedID = item.id, citingID = it.id, attID = w.att, copies = w.ids.slice();
+        if (ctx && ctx.wvLib && typeof P._wvRmRowInit === "function") P._wvRmRowInit(row, { kind: "cb", key: "c" + citingID, ids: copies.slice(), reader: ctx });
+        const dotClick = wvRefsDotInit(mark, () => { const w0 = ctx && ctx._window; return w0 && w0.document ? w0.document : doc; }, () => {
+            const lp: any = wvLivePlugin();
+            if (lp) void lp._wvCbAct(ctx, "more", citingID, attID, mark, copies).catch(() => {});
+        });
         row.addEventListener("click", (e: any) => {
             try {
                 if (e.button !== 0) return;
                 const lp: any = wvLivePlugin();
                 if (!lp) return;
+                if (dotClick(e)) return;
                 const btn = e.target && e.target.closest ? e.target.closest(".wv-refs-btn") : null;
                 if (btn) {
                     e.stopPropagation();
@@ -2123,119 +3360,94 @@ class _CitedByMixin {
                     if (p && typeof p.catch === "function") p.catch(() => {});
                     return;
                 }
+                // The LIBRARY's pane: a click selects the row, nothing opens (MJT 2026-12-20
+                // ~16:59, "Click selects", the References rows' rule, refs.ts _wvRefsSecRow). The
+                // landing at the citation is the menus' "Go to the Reference in …"
+                // (_wvRefsGoToItem); until then the click opened the citing PDF at it and the
+                // double-click raced it for the same file. A reader's pane keeps the landing.
+                // Shift / Ctrl (Cmd) + click: several rows (refs-multi.ts).
+                if (ctx && ctx.wvLib) { if (!(typeof lp._wvRmClick === "function" && lp._wvRmClick(row, e))) lp._wvRefsRowSelect(row); return; }
+                // The second click of a double-click is the double-click's (below):
+                // run again, the landing raced Zotero's opening of the same file.
+                if (e.detail > 1) return;
                 const p = lp._wvCbOpenAt(ctx, attID, citedID);
                 if (p && typeof p.catch === "function") p.catch(() => {});
             } catch (er) {}
         });
-        row.addEventListener("contextmenu", (e: any) => {
+        // A double-click: the citing work's file, as the items list opens one (refs.ts
+        // _wvRefsViewItem, MJT 2026-12-20 15:36); the single click above ran first.
+        row.addEventListener("dblclick", (e: MouseEvent) => {
             try {
-                e.preventDefault();
-                e.stopPropagation();
-                const lp: any = wvLivePlugin();
-                // Every copy, best first: the menu's "Also in" entries (refs.ts _wvRefsMenu).
-                if (lp) lp._wvRefsMenu(ctx, copies, "none", row, { at: [e.screenX, e.screenY], opens: true });
+                if (e.button !== 0) return;
+                const lp = wvLivePlugin() as unknown as { _wvRefsViewItem(row: Element, ids: number[], e: MouseEvent): Promise<boolean> } | null;
+                if (!lp) return;
+                lp._wvRefsViewItem(row, copies, e).catch((er: unknown) => Zotero.debug("[Weavero] cited-by dblclick err: " + (er instanceof Error ? er.message : "")));
             } catch (er) {}
+        });
+        wvRefsRowMenu(row, mark, (at) => {
+            const lp: any = wvLivePlugin();
+            if (!lp) return;
+            // On a selection of several: the menu for several (refs-multi.ts).
+            if (ctx && ctx.wvLib && typeof lp._wvRmContext === "function" && lp._wvRmContext(row, { screenX: at[0], screenY: at[1] })) return;
+            if (ctx && ctx.wvLib) lp._wvRefsRowSelect(row);
+            // Every copy, best first: the menu's "Also in" entries (refs.ts _wvRefsMenu); on the
+            // library's pane, "Go to the Reference in …" at the citing PDF (`goAtt`).
+            lp._wvRefsMenu(ctx, copies, "none", row, { at, opens: true, report: "cited-by", goAtt: attID });
         });
         return row;
     }
 
-    /** The "Show N more" row after `list` while works are left to show: N the
-     *  next page (WV_CB_PAGE_ROWS, or what is left); removed when none is. */
-    _wvCbSecMore(body: any, host: any, list: any, works: WvCbWork[], state: { item: number; shown: number }, draw: any) {
-        let more: any = host.querySelector(":scope > .wv-cb-more");
-        const left = works.length - state.shown;
-        if (left <= 0) { if (more) more.remove(); return; }
-        if (!more) {
-            more = wvHtmlEl(draw.doc, "div", "wv-cb-more");
-            list.after(more);
-            more.setAttribute("role", "button");
-            more.setAttribute("tabindex", "0");
-            const item = draw.item, doc = draw.doc;
-            const go = (e: any) => {
-                try {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const lp: any = wvLivePlugin();
-                    if (lp) lp._wvCbSecShowMore(body, doc, item);
-                } catch (er) {}
-            };
-            more.addEventListener("click", (e: any) => { if (e.button === 0) go(e); });
-            more.addEventListener("keydown", (e: any) => { if (e.key === "Enter" || e.key === " ") go(e); });
-        }
-        more.textContent = wvStr("weavero-citedby-more", { count: Math.min(WV_CB_PAGE_ROWS, left) }, null);
-    }
-
-    /** "Show N more": the next page of rows added to the section of `body` --
-     *  from the list its rows were drawn from; when the list changed since (a
-     *  pass running moved it), the section is drawn again from the list now,
-     *  a page longer: a page of the new list after rows of the old one doubled
-     *  rows and left others out (review of M1, 2026-11-21). The same for the
-     *  filter line's answer over the list (its own result moved: `vsig`). */
-    _wvCbSecShowMore(body: any, doc: any, item: any) {
-        const P: any = this;
+    /** "Show N more" under the list: a page of its rows more. The rows drawn stay (_wvCbRowsSync),
+     *  whatever moved in the list since: a page of a new list after rows of the old one doubled rows and
+     *  left others out (review of M1, 2026-11-21). */
+    _wvCbSecShowMore(body: Element, doc: Document, item: Zotero.Item) {
         try {
-            const host: any = body && body.querySelector(":scope > .wv-cb-sec");
-            const list: any = host && host.querySelector(":scope > .wv-cb-list");
             const state = secShown.get(body);
             const works = this._wvCbWorksOf(item);
-            if (!list || !works || !state || state.item !== item.id) return;
-            const view: WvLfView = P._wvLfView(body, doc, this._wvCbLfList(item, works));
-            if (state.works !== works || state.vsig !== view.sig || state.fsig !== view.fsig) {
-                state.shown += WV_CB_PAGE_ROWS;
-                host.removeAttribute("data-wv-cb-sig");
-                this._wvCbSecBuild(body, doc, item, works);
-                return;
-            }
-            const seq: WvCbWork[] = view.rows;
-            const draw = this._wvCbSecDraw(body, doc, item);
-            draw.words = view.words;
-            const from = state.shown, to = Math.min(seq.length, from + WV_CB_PAGE_ROWS);
-            for (let i = from; i < to; i++) this._wvCbSecRow(list, seq[i], draw);
-            state.shown = from + WV_CB_PAGE_ROWS;
-            // A row left out because its library's items were not loaded yet: no signature, so
-            // the redraw after the load draws it (as _wvCbSecBuild; citedby-6). Written
-            // unconditionally, it made that redraw a no-op and the row never came (merge review
-            // 2026-12-04).
-            if (draw.unloaded) host.removeAttribute("data-wv-cb-sig");
-            else host.setAttribute("data-wv-cb-sig", this._wvCbSecSig(item, seq, Math.min(state.shown, seq.length), draw) + "|" + works.length + "|" + view.sig);
-            this._wvCbSecMore(body, host, list, seq, state, draw);
-        } catch (e) { Zotero.debug("[Weavero] cited by show more err: " + e); }
+            if (!works || !state || state.item !== item.id) return;
+            state.shown += WV_CB_PAGE_ROWS;
+            this._wvCbSecBuild(body, doc, item, works);
+        } catch (e) { Zotero.debug("[Weavero] cited by show more err: " + cbErrText(e)); }
     }
 
     /** A row's button on the citing paper (`citingID`, its PDF `attID`; `copies`:
-     *  every copy of the work, best first, for the ⋯ menu's "Also in"). */
+     *  every copy of the work, best first, for the ⋯ menu's "Also in"). The ⋯ opens the card, which
+     *  has no Report a Problem: the row's right-click menu has it (DEC-43 Q2 revised, MJT 2026-12-20
+     *  12:14, "Right-click menus only"). */
     async _wvCbAct(ctx: any, act: string, citingID: number, attID: number, btn?: any, copies?: number[]): Promise<boolean> {
         const P: any = this;
         let it: any = null, att: any = null;
         // Loaded first when their library's items are not (refs-ui-4).
         try { it = await this._wvRefsItemLoad(citingID); att = attID ? await this._wvRefsItemLoad(attID) : null; } catch (e) {}
-        if (!it) return false;
         const win = this._wvRefsHostWin(ctx);
-        if (act === "more") { this._wvRefsMenu(ctx, copies && copies.length ? copies : [citingID], "none", btn); return true; }
+        if (!it) { this._wvRefsNotOpened(win, "weavero-misc-item-gone", ""); return false; }
+        if (act === "more") { this._wvRefsMenu(ctx, copies && copies.length ? copies : [citingID], "none", btn, { goAtt: attID }); return true; }
         if (act === "library") return this._wvRefsShowInLibrary(it, win);
         const target = att || it;
-        // Its file first, fetched when missing (refs.ts _wvRefsEnsureFile; refs-ui-2).
-        if (!(await this._wvRefsEnsureFile(target))) return false;
-        if (act === "tab") return this._wvRefsOpenTab(target, win);
-        if (act === "window") {
-            const spec = await P._wvOpenSpecOf(target);
-            if (!spec || spec.kind !== "reader") return this._wvRefsShowInLibrary(it, win);
-            // Open already: reached, another window first (modules/open-state.ts), as the
-            // References rows' Window (refs.ts _wvRefsAct).
-            if (!wvRefsExternal(spec.item) && await P._wvOpenReachFor(win, spec.item.id, "window")) return true;
-            return !!(await P._wvOpenSpecWhere(win, spec, "window"));
-        }
-        if (act === "split") {
-            if (!this._wvRefsCanSplit(ctx)) return false;
-            // From the library's pane: beside the library tab of the pane's own
-            // window (the row's), as Ctrl+Enter in the items list (refs.ts _wvRefsSplit).
-            let w = ctx._window;
-            if (ctx.wvLib && btn && btn.nodeType) { const bw = winOf(btn); if (bw && bw.Zotero_Tabs) w = bw; }
-            const src = ctx.wvLib ? this._wvRefsLibTabOf(w, btn) : ctx.tabID;
-            if (await P._wvOpenTarget(w, { item: target }, "beside", src)) return true;
-            return this._wvRefsOpenTab(target, w);
-        }
-        return false;
+        // Its file first, fetched when missing; a file that is not there, or nothing opened, is said
+        // (refs.ts _wvRefsOpenSaid; refs-ui-2, small141).
+        return this._wvRefsOpenSaid(target, win, async () => {
+            if (act === "tab") return this._wvRefsOpenTab(target, win);
+            if (act === "window") {
+                const spec = await P._wvOpenSpecOf(target);
+                if (!spec || spec.kind !== "reader") return this._wvRefsShowInLibrary(it, win);
+                // Open already: reached, another window first (modules/open-state.ts), as the
+                // References rows' Window (refs.ts _wvRefsAct).
+                if (!wvRefsExternal(spec.item) && await P._wvOpenReachFor(win, spec.item.id, "window")) return true;
+                return !!(await P._wvOpenSpecWhere(win, spec, "window"));
+            }
+            if (act === "split") {
+                if (!this._wvRefsCanSplit(ctx)) return false;
+                // From the library's pane: beside the library tab of the pane's own
+                // window (the row's), as Ctrl+Enter in the items list (refs.ts _wvRefsSplit).
+                let w = ctx._window;
+                if (ctx.wvLib && btn && btn.nodeType) { const bw = winOf(btn); if (bw && bw.Zotero_Tabs) w = bw; }
+                const src = ctx.wvLib ? this._wvRefsLibTabOf(w, btn) : ctx.tabID;
+                if (await P._wvOpenTarget(w, { item: target }, "beside", src)) return true;
+                return this._wvRefsOpenTab(target, w);
+            }
+            return false;
+        });
     }
 
     /** The citing PDF `attID` open in a tab (or reached where it is open, a Zotero
@@ -2249,29 +3461,34 @@ class _CitedByMixin {
         const P: any = this;
         try {
             const att = await this._wvRefsItemLoad(attID);
-            if (!att) return false;
             const win = this._wvRefsHostWin(ctx);
+            if (!att) { this._wvRefsNotOpened(win, "weavero-misc-item-gone", ""); return false; }
             const spec = await P._wvOpenSpecOf(att);
             if (!spec || spec.kind !== "reader") return false;
             // Its file first, fetched when missing: Zotero.Reader.open never downloads
             // (refs.ts _wvRefsEnsureFile; review 2026-12-02, refs-ui-2).
-            if (!(await this._wvRefsEnsureFile(spec.item))) return false;
+            // Not there, or no tab: said (refs.ts _wvRefsOpenSaid, small141).
             // Zotero opens it in another application (its setting): opened there, as its
             // own double-click does, not nothing (refs-ui-3 / citedby-7).
-            if (wvRefsExternal(spec.item)) return this._wvRefsOpenExternal(spec, win);
+            if (wvRefsExternal(spec.item)) return this._wvRefsOpenSaid(spec.item, win, () => this._wvRefsOpenExternal(spec, win));
             // Open already: reached wherever it is, this window first (modules/open-state.ts;
             // the open-state design's question 1). A Zotero 10 reader window (no tab of a
             // main window): reached, and landed in its reader (open-state.ts
             // _wvOpenReaderAt). It only came forward, at no entry, until review
             // 2026-12-06 (guard refs-open-state.spec.js, Zotero 10).
-            let tab: { id: string } | null = null;
-            const reached: { tabID: string | null } | null = await P._wvOpenReachFor(win, spec.item.id, "tab");
-            if (reached && reached.tabID) tab = { id: reached.tabID };
-            else if (!reached) {
-                tab = await P._wvOpenTabFor(win, spec, null);
-                if (!tab) return false;
-                win.Zotero_Tabs.select(tab.id);
-            }
+            const at: { tab: { id: string } | null; reached: { tabID: string | null } | null } = { tab: null, reached: null };
+            const opened = await this._wvRefsOpenSaid(spec.item, win, async () => {
+                at.reached = await P._wvOpenReachFor(win, spec.item.id, "tab");
+                if (at.reached && at.reached.tabID) at.tab = { id: at.reached.tabID };
+                else if (!at.reached) {
+                    at.tab = await P._wvOpenTabFor(win, spec, null);
+                    if (!at.tab) return false;
+                    win.Zotero_Tabs.select(at.tab.id);
+                }
+                return true;
+            });
+            if (!opened) return false;
+            const { tab, reached } = at;
             let reader: any = null;
             const end = Date.now() + 20000;
             while (Date.now() < end && !P._wvDestroyed) {
@@ -2281,32 +3498,16 @@ class _CitedByMixin {
                 await wvSleep(150);
             }
             if (!reader || P._wvDestroyed) return !!reader || !!reached;
-            await this._wvRefsPrepare(reader);
-            const entry = this._wvCbEntryFor(reader, citedID);
-            if (!entry) return true;
-            this._wvRefsShowEntry(reader, entry);
-            // A reader just opened puts back its last view once its pages are
-            // there, and on Zotero 10.0.8 that came after the landing: the PDF
-            // stayed at its top (cited-by.spec.js, 2026-11-20). Landed again,
-            // once, when the entry is not in view a moment later.
-            await wvSleep(800);
-            if (!P._wvDestroyed && !this._wvCbEntryInView(reader)) this._wvRefsShowEntry(reader, entry);
+            // The one landing (reader-panels.ts _wvReaderLand): the last word over the place the
+            // reader puts back by itself, the user's own scroll meanwhile respected.
+            let entry: any = null;
+            await P._wvReaderLand(reader, async () => {
+                await this._wvRefsPrepare(reader);
+                entry = this._wvCbEntryFor(reader, citedID);
+                return entry && entry.rects && entry.rects[0] ? wvRefsTop(entry) : null;
+            }, (v: any) => this._wvRefsEntryMark(reader, v, entry));
             return true;
         } catch (e) { Zotero.debug("[Weavero] cited by open err: " + e); return false; }
-    }
-
-    /** Is the entry mark of _wvRefsShowEntry in `reader`'s view (its first box
-     *  inside the view's scroll container)? False without a mark. */
-    _wvCbEntryInView(reader: any): boolean {
-        try {
-            const v = this._wvRefsViewOf(reader);
-            const doc = v && v._iframeWindow && v._iframeWindow.document;
-            const b = doc && doc.querySelector(".wv-refs-entryhl-box");
-            const cont = doc && doc.getElementById("viewerContainer");
-            if (!b || !cont) return false;
-            const r = b.getBoundingClientRect(), c = cont.getBoundingClientRect();
-            return r.top >= c.top - 1 && r.bottom <= c.bottom + 1;
-        } catch (e) { return false; }
     }
 
     /** The entry of `reader`'s list that names item `citedID` (any copy), or null. */
@@ -2319,8 +3520,11 @@ class _CitedByMixin {
             const self = this._wvRefsSelf(rix, reader);
             let citingLib: number | null = null;
             try { const a = Zotero.Items.get(reader.itemID); citingLib = a ? a.libraryID : null; } catch (e) {}
-            for (const e of entries) {
-                const h = this._wvRefsMatchText(rix, e.text, self, citingLib);
+            // The texts to match: a ditto author put back (R37), as the rows' marks have them.
+            const mts = wvRefDittoTexts(entries.map((x) => (x && x.text) || ""));
+            for (let k = 0; k < entries.length; k++) {
+                const e = entries[k];
+                const h = this._wvRefsMatchText(rix, mts[k], self, citingLib);
                 if (h && h.ids.indexOf(citedID) >= 0 && e.rects && e.rects.length) return e;
             }
         } catch (e) {}
@@ -2337,7 +3541,7 @@ class _CitedByMixin {
                 // never (refs.ts _wvRefsSecRefreshFor).
                 if (el && el.item) {
                     const works = el.item.isRegularItem && el.item.isRegularItem() ? this._wvCbWorksOf(el.item) : null;
-                    const show = !!(works && works.length);
+                    const show = !!works && this._wvCbShowOf(el.item, works);
                     if (el.hidden === show) el.hidden = !show;
                 }
                 const p = refresh();
@@ -2375,13 +3579,18 @@ class _CitedByMixin {
                 delete g._wvCbPrefObs;
             }
             g._wvCbPrefObsVer = tag;
-            g._wvCbPrefObs = CB_PREFS.map((k) => Zotero.Prefs.registerObserver("weavero." + k, () => {
+            const watch = (k: string, act: (lp: any) => void) => Zotero.Prefs.registerObserver("weavero." + k, () => {
                 try {
                     const lp: any = wvLivePlugin();
                     if (!lp || lp._wvWireTag() !== tag) return;
-                    lp._wvCbApplyPrefs();
+                    act(lp);
                 } catch (e) {}
-            }));
+            });
+            g._wvCbPrefObs = CB_PREFS.map((k) => watch(k, (lp) => lp._wvCbApplyPrefs()));
+            // The switch for OpenAlex: the sections on screen follow it at once; the index is as it was.
+            g._wvCbPrefObs.push(watch("citedByOnlineAuto", (lp) => lp._wvCbSecRefreshAll()));
+            // A service turned off or on (netset141): the section, and the Researchers tab where its facts are marked.
+            for (const id of WV_NET_IDS) g._wvCbPrefObs.push(watch("sources." + id, (lp) => { if (id === "openalex") lp._wvCbSecRefreshAll(); lp._wvPeopleRenderAll(); }));
         } catch (e) { Zotero.debug("[Weavero] cited by pref watch err: " + e); }
     }
 
@@ -2428,6 +3637,7 @@ class _CitedByMixin {
         wvClearTimeout(P._wvCbNewT); P._wvCbNewT = null;
         wvClearTimeout(P._wvCbLibT); P._wvCbLibT = null;
         wvClearTimeout(P._wvCbTgtT); P._wvCbTgtT = null;
+        wvClearTimeout(P._wvCbKeptT); P._wvCbKeptT = null;
         // Every pacing wait (one handle per wait, _wvCbPace): the pass waiting
         // goes on at once and stops at its next check (the setting, the
         // instance): a wait that never ends would leave it "running" for good,
@@ -2444,6 +3654,8 @@ class _CitedByMixin {
         P._wvCbNewPdfs = null; P._wvCbSdtMod = undefined;
         P._wvCbChanged = null; P._wvCbFullAt = 0; P._wvCbFullGen = 0; P._wvCbWorksCache = null;
         if (P._wvCbWorksRun) { P._wvCbWorksRun.stop = true; P._wvCbWorksRun = null; }
+        onlineOf.clear();
+        keptLook.clear();
     }
 
     /** destroy(): the section, the observers, the timers, the index in memory.

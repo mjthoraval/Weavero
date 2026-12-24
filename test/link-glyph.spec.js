@@ -48,7 +48,8 @@ describe("Weavero — one links glyph: the logo's chain, without needle or threa
 	it("the Has External Link tile draws the box with the arrow out, every node unfilled (the tile CSS floods fill)", function () {
 		const svg = wv._makeLinkTileSvg(doc);
 		assert.isTrue(svg.classList.contains("wv-filter-svg"));
-		assert.deepEqual(pathsOf(svg), lib.WV_EXTLINK_PATHS);
+		// Its 16-px drawing since micon140 (menu-icon-grid.spec.js): the same box and arrow.
+		assert.deepEqual(pathsOf(svg), lib.WV_EXTLINK_PATHS_16);
 		assert.notInclude(svg.outerHTML, lib.WV_LINK_CHAIN_PATHS[0], "not the chain");
 		assert.strictEqual(svg.querySelectorAll("rect").length, 0, "not the old rectangles");
 		for (const n of svg.querySelectorAll("g, path")) assert.strictEqual(n.getAttribute("fill"), "none", n.tagName + " sets fill=none itself");
@@ -72,7 +73,8 @@ describe("Weavero — one links glyph: the logo's chain, without needle or threa
 		if (!col) this.skip();
 		const svg = decodeURIComponent(String(col.iconPath).replace(/^data:image\/svg\+xml,/, ""));
 		for (const d of lib.WV_LINK_CHAIN_PATHS) assert.include(svg, d);
-		assert.include(svg, lib.WV_BACKLINK_ARROW_PATH);
+		// The 16-px column head carries the section head's arrow in (micon140).
+		assert.include(svg, lib.WV_HEAD_ARROW.in.head);
 		assert.notInclude(svg, RELATED_PATH_HEAD, "Zotero's related.svg path means Related");
 		assert.include(svg, 'stroke="context-fill"', "themes through the header's context paint");
 	});
@@ -83,8 +85,8 @@ describe("Weavero — one links glyph: the logo's chain, without needle or threa
 		assert.isOk(col, "the Links column is registered");
 		const svg = decodeURIComponent(String(col.iconPath).replace(/^data:image\/svg\+xml,/, ""));
 		for (const d of lib.WV_LINK_CHAIN_PATHS) assert.include(svg, d);
-		assert.include(svg, lib.WV_OUTLINK_ARROW_PATH);
-		assert.notInclude(svg, lib.WV_BACKLINK_ARROW_PATH, "not the arrow in");
+		assert.include(svg, lib.WV_HEAD_ARROW.out.head);
+		assert.notInclude(svg, lib.WV_HEAD_ARROW.in.head, "not the arrow in");
 		assert.include(svg, 'stroke="context-fill"');
 	});
 

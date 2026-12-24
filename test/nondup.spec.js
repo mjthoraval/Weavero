@@ -88,9 +88,14 @@ describe("Weavero — Not Duplicates in Duplicate Items", function () {
         const s = await wv._wvNdStoreForTest();
         assert.strictEqual(s.libraries.u.pairs.length, 1, "one pair stored");
         const file = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "nondup.json");
-        const ok = await wvT.waitFor(async () => {
+        // A loop of our own: wvT.waitFor does not await an async predicate (its promise is
+        // truthy, so the 5 s wait was one read, never awaited -- T5 waitfor-audit, 2026-12-20).
+        const holds = async () => {
             try { return JSON.parse(await IOUtils.readUTF8(file)).libraries.u.pairs.length === 1; } catch (e) { return false; }
-        }, 5000);
+        };
+        const b = wvT.budget(5000);
+        let ok = await holds();
+        while (!ok && !b.over()) { await wvT.sleep(50); ok = await holds(); }
         assert.isOk(ok, "nondup.json holds the pair");
         await clearMarks();
     });
@@ -620,6 +625,33 @@ describe("Weavero — Not Duplicates in Duplicate Items", function () {
             await wv._wvNdStoreForTest(true);
             await clearMarks();
         }
+    });
+
+    // Finding 8: Remove Mark looked every stored pair up on its own, each absent item twice
+    // in the database. FAILS before the fix: 870 lookups for 30 absent items.
+    it("Remove Mark looks each item of the stored pairs up once", async function () {
+        const A = await article(nonce + " once"), B = await article(nonce + " once");
+        const store = await wv._wvNdStoreForTest();
+        const keys = Array.from({ length: 30 }, (_, i) => "YYYY" + String(1000 + i));
+        const pairs = [];
+        for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) pairs.push({ a: keys[i], b: keys[j] });
+        store.libraries.u = { pairs: pairs.slice() };
+        await wv._wvNdMarkItems(win, [A, B]);
+        const orig = Z.Relations.getByPredicateAndObject;
+        let calls = 0;
+        try {
+            Z.Relations.getByPredicateAndObject = function (...args) { calls++; return orig.apply(this, args); };
+            // The list's own refresh afterwards looks up once more: counted apart, by its own pass.
+            const refresh = wv._wvNdRefreshAll;
+            let n1 = 0;
+            wv._wvNdRefreshAll = async () => { n1 = calls; };
+            try { assert.strictEqual(await wv._wvNdUnmarkItems(win, [A, B]), 1, "the one pair of A and B"); }
+            finally { delete wv._wvNdRefreshAll; if (wv._wvNdRefreshAll !== refresh) wv._wvNdRefreshAll = refresh; }
+            assert.isAtMost(n1, 30, "lookups for 30 absent items");
+        }
+        finally { Z.Relations.getByPredicateAndObject = orig; }
+        assert.strictEqual((await wv._wvNdStoreForTest()).libraries.u.pairs.length, pairs.length, "the other pairs stay");
+        await clearMarks();
     });
 
     it("a union another plugin refuses under Weavero's layer adds nothing to the forest (review 2026-12-04)", function () {

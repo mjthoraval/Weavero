@@ -162,12 +162,13 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
         assert.include(body, "the 18,680 PDFs that have none yet", "the PDFs without a cache");
         assert.include(body, "about 6.5–12 hours of background work", "a time range");
         assert.include(body, "only while you are not using the computer", "only while the user is away (citations M5 priority)");
-        assert.include(body, "one processor core is busy while it runs");
-        assert.include(body, "What you open in Zotero never waits for it.");
         assert.include(body, "about 2.2–3.3 GB more", "a disk range");
         assert.include(body, "Nothing is synced or uploaded");
         assert.include(body, "Zotero’s own cache (.zotero-sdt-cache)");
         assert.include(body, "can be deleted at any time");
+        // One line per point (MJT 2026-12-20 16:45); the longer wording is in the guide, behind "Learn more".
+        for (const line of body.split(/\n+/)) assert.isBelow(line.length, 140, "one line: " + line);
+        assert.equal(t.guide, "https://mjthoraval.github.io/Weavero/features/references#dialog-sdt-build");
     });
 
     // ---- the option, off by default ---------------------------------------------------------
@@ -188,7 +189,7 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
         const cb = frag.querySelector("#wv-sdt-build");
         assert.ok(cb, "the checkbox");
         assert.isFalse(cb.hasAttribute("preference"), "never bound natively: on only through the warning");
-        assert.equal(cb.closest("#wv-sdt-build-block").getAttribute("data-gated-by"), "enableLinksAndRelations enableRelations enableReferences");
+        assert.equal(cb.closest("#wv-sdt-build-block").getAttribute("data-gated-by"), "enableReferences", "under References' own switch (the G5 Settings: the old section switches are not read)");
     });
 
     it("offered exactly where Zotero has Zotero.SDT.ensure (feature test; Zotero 10.0.8 has it too); without it: nothing at all", async function () {
@@ -263,7 +264,7 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
         assert.equal(c.est.pdfs, c.cands.filter(x => !x.has && x.bytes > 0).length, "every PDF of the library without a cache");
         // The warning shown is built from these figures; Cancel: off.
         const shown = [];
-        stub("_wvSbPrompt", async (win, text) => { shown.push(text); return false; });
+        stub("_wvSbPrompt", async (_win, text) => { shown.push(text); return false; });
         assert.isFalse(await wv._wvSbAskOn(null));
         assert.equal(shown.length, 1);
         assert.strictEqual(Zotero.Prefs.get(PREF), false, "Cancel: still off");
@@ -314,6 +315,7 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
         // "library changed" and "new PDFs" passes, armed earlier in the run of the suite) call the
         // same stub and can land inside the run -- a full gate counted 2 (Zotero 11.0-beta.14,
         // 2026-12-17; green alone and in the same order again).
+        assert.deepEqual(rechecks, [D.id, A.id]);
         const runPasses = cbPasses.filter(p => p.why === "structure data built" && p.list && p.list.some(id => ids.has(id)));
         assert.equal(runPasses.length, 1, "the run's Cited by passes; all recorded: " + JSON.stringify(cbPasses.map(p => [p.why, p.list && p.list.length])));
         assert.sameMembers(runPasses[0].list, [D.id, A.id]);
@@ -483,7 +485,7 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
         assert.deepEqual(Array.from(wv._wvSbSkipLibs()), []);
     });
 
-    it("Settings: the box under References, unchecked; checked -> the warning (Cancel: unchecked, off); Build -> on, a status line, Pause / Resume, Stop -> off", async function () {
+    it("Settings: the box under References, unchecked; checked -> the warning (Cancel: unchecked, off); Build -> on, a status line, Pause / Resume while live or paused, Stop -> off", async function () {
         if (!wv._wvSbApi()) this.skip(); // version: Zotero without Zotero.SDT.ensure (hidden: the case below)
         const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
         assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
@@ -503,6 +505,10 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
             // The pane's script binds after the fragment is in (prefs/index.ts start()): a click
             // before that would only tick the box.
             assert.ok(await wvT.waitFor(() => block.getAttribute("data-wv-bound") === "true", 15000, 50), "the pane's script bound the box");
+            // The G5 Settings fold every group until opened (2026-12-09): open the one around the block
+            // the way a deep link does (prefs/index.ts, the "wv-prefs-reveal" event).
+            assert.ok(await wvT.waitFor(() => !!pw.document.querySelector(".main-section.wv-pane[data-wv-fold-ready]"), 15000, 50), "the folds bound");
+            pw.document.dispatchEvent(new pw.CustomEvent("wv-prefs-reveal", { detail: "#wv-sdt-build-block" }));
             assert.notEqual(pw.getComputedStyle(block).display, "none", "shown: the API is there");
             assert.isFalse(cb.checked, "unchecked");
             const status = pw.document.getElementById("wv-sdt-build-status");
@@ -524,13 +530,25 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
             answer = true;
             cb.click();
             assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PREF) === true, 15000, 50), "Build: on");
-            assert.ok(await wvT.waitFor(() => cb.checked && !status.hidden && !btns.hidden && !pause.hidden && !stop.hidden, 5000, 50), "checked, a status line, the buttons");
-            assert.equal(pause.getAttribute("data-l10n-id"), "weavero-sdt-build-pause");
-            pause.click();
+            assert.ok(await wvT.waitFor(() => cb.checked && !status.hidden && !btns.hidden, 5000, 50), "checked, a status line, the button row");
+            // Pause and Stop only while there is a run (a count, a build, a wait for an idle
+            // computer) or while paused: up to date, they read as a build under way (MJT
+            // 2026-12-20 16:42, "Is it currently being built?").
+            const live = () => Zotero.Prefs.get(PAUSE) === true || !!wv._wvSbRunning
+                || ["scanning", "running", "waiting"].includes(String((wv._wvSbStO && wv._wvSbStO.state) || ""));
+            assert.ok(await wvT.waitFor(() => pause.hidden === !live() && stop.hidden === !live(), 3000, 50),
+                "Pause and Stop follow the run: live " + live() + ", state " + (wv._wvSbStO && wv._wvSbStO.state) + ", hidden " + pause.hidden + "/" + stop.hidden);
+            if (!pause.hidden) {
+                assert.equal(pause.getAttribute("data-l10n-id"), "weavero-sdt-build-pause");
+                pause.click();
+            }
+            else Zotero.Prefs.set(PAUSE, true); // the run already over: paused from elsewhere
             assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PAUSE) === true, 5000, 50), "Pause");
-            assert.ok(await wvT.waitFor(() => pause.getAttribute("data-l10n-id") === "weavero-sdt-build-resume" && status.getAttribute("data-l10n-id") === "weavero-sdt-build-status-paused", 5000, 50), "Resume offered, the line says paused");
+            assert.ok(await wvT.waitFor(() => !pause.hidden && !stop.hidden && pause.getAttribute("data-l10n-id") === "weavero-sdt-build-resume" && status.getAttribute("data-l10n-id") === "weavero-sdt-build-status-paused", 5000, 50), "paused: Resume and Stop shown, the line says paused");
             pause.click();
             assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PAUSE) === false, 5000, 50), "Resume");
+            Zotero.Prefs.set(PAUSE, true); // Stop shown whatever the run's state
+            assert.ok(await wvT.waitFor(() => !stop.hidden, 5000, 50), "Stop shown while paused");
             stop.click();
             assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PREF) === false && !cb.checked && !btns.hidden && pause.hidden && stop.hidden, 5000, 50), "Stop: off, unchecked, Details… alone");
         }
@@ -539,6 +557,109 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
             await wvT.waitFor(() => !prefsOpen(), 8000, 50);
             Zotero.Prefs.set(PREF, false);
             Zotero.Prefs.set(PAUSE, false);
+            await quiet();
+            await idle();
+            unstub("_wvSbPrompt");
+        }
+    });
+
+    // g5cf.4 (MJT 2026-12-10 09:24, "Ok" to: "Should Structure Data get a box before its name that
+    // opens the cost window first, like its own checkbox does?"): the band's box IS the option --
+    // the same path (the warning first; Cancel leaves both off), the two in sync both ways -- and
+    // the Literature group's box never starts a build nor counts it.
+    it("Settings: the Structure Data band's box is the option -- the warning first, Cancel off, in sync both ways; the Literature group box never touches it", async function () {
+        if (!wv._wvSbApi()) this.skip(); // version: Zotero without Zotero.SDT.ensure (the band keeps its slot: the case below)
+        const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
+        assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
+        calls = [];
+        ensureStub();
+        fixtureOnly();
+        let answer = false, prompted = 0;
+        stub("_wvSbPrompt", async () => { prompted++; return answer; });
+        const LIT = ["enableReferences", "referencesBibliographyMarks", "referencesSection", "referencesCitedBy", "enableFeeds", "enablePeople"];
+        const MEM = "weavero._g5AggOn";
+        const saved = LIT.map(k => [k, Zotero.Prefs.get("weavero." + k)]);
+        const savedMem = Zotero.Prefs.get(MEM);
+        const pw = Zotero.Utilities.Internal.openPreferences("general");
+        try {
+            const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find(k => /weavero@mjthoraval/.test(k));
+            assert.ok(await wvT.waitFor(() => !!paneID(), 10000, 50), "Weavero's pane registered");
+            await pw.Zotero_Preferences.navigateToPane(paneID());
+            const doc = pw.document;
+            const block = await wvT.waitFor(() => doc.getElementById("wv-sdt-build-block"), 15000, 50);
+            assert.ok(await wvT.waitFor(() => block.getAttribute("data-wv-bound") === "true", 15000, 50), "the pane's script bound the option");
+            assert.ok(await wvT.waitFor(() => !!doc.querySelector(".main-section.wv-pane[data-wv-fold-ready]"), 15000, 50), "the folds bound");
+            doc.dispatchEvent(new pw.CustomEvent("wv-prefs-reveal", { detail: "#wv-sdt-build-block" }));
+            const cb = /** @type {HTMLInputElement} */ (doc.getElementById("wv-sdt-build"));
+            const lab = doc.querySelector('.wv-pane .wv-g11[data-wv-head="g11-sdtdata"] > label');
+            const boxes = /** @type {NodeListOf<HTMLInputElement>} */ (lab.querySelectorAll(":scope > checkbox"));
+            assert.equal(boxes.length, 1, "one box on the band");
+            const band = boxes[0];
+            assert.isTrue(band.classList.contains("wv-g11-sdt") && !band.classList.contains("wv-g11-slot"), "the build box, not the empty slot: " + band.className);
+            assert.isFalse(band.classList.contains("wv-g5-agg"), "not a G5 aggregate box");
+            assert.isTrue(!!(band.compareDocumentPosition(lab.querySelector(":scope > h2")) & pw.Node.DOCUMENT_POSITION_FOLLOWING), "before the name");
+            assert.equal(pw.getComputedStyle(band).visibility, "visible", "shown");
+            assert.ok(band.getAttribute("aria-labelledby") && doc.getElementById(band.getAttribute("aria-labelledby")), "named by the band's title");
+            assert.isFalse(band.checked || cb.checked, "both unchecked");
+            // Ticked from the band: the warning; Cancel -> both off, nothing built.
+            band.click();
+            assert.ok(await wvT.waitFor(() => prompted === 1 && !wv._wvSbAsking, 15000, 50), "the band's box showed the warning (prompted " + prompted + ")");
+            // fixed-wait: a check that nothing comes on after Cancel -- no state to wait for.
+            await wvT.sleep(100);
+            assert.isFalse(band.checked, "Cancel: the band's box unchecked");
+            assert.isFalse(cb.checked, "Cancel: the option unchecked");
+            assert.strictEqual(Zotero.Prefs.get(PREF), false, "Cancel: referencesBuildStructure false");
+            assert.deepEqual(calls, [], "no build started");
+            // Build from the band: both on.
+            answer = true;
+            band.click();
+            assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PREF) === true, 15000, 50), "Build: on");
+            assert.ok(await wvT.waitFor(() => band.checked && cb.checked, 5000, 50), "both checked");
+            assert.equal(prompted, 2, "the warning each time");
+            // Unticked from the band: stopped, both off.
+            band.click();
+            assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PREF) === false && !band.checked && !cb.checked, 5000, 50), "the band's untick stops it: both off");
+            await quiet();
+            await idle();
+            // The other way: the option's own box moves the band's.
+            cb.click();
+            assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PREF) === true && band.checked, 15000, 50), "the option on: the band's box ticked");
+            assert.equal(prompted, 3);
+            cb.click();
+            assert.ok(await wvT.waitFor(() => Zotero.Prefs.get(PREF) === false && !band.checked, 5000, 50), "the option off: the band's box empty");
+            await quiet();
+            await idle();
+            // The Literature group's box: its state ignores the option, its toggles never touch it.
+            const g = /** @type {HTMLInputElement} */ (doc.querySelector("#wv-g5-literature .wv-g5-agg"));
+            const st = () => !g.checked ? "off" : g.classList.contains("wv-g5-mixed") ? "mixed" : "on";
+            for (const k of LIT) Zotero.Prefs.set("weavero." + k, true);
+            assert.ok(await wvT.waitFor(() => st() === "on", 5000, 50), "fixture: every Literature switch on, the group ticked");
+            Zotero.Prefs.set(PREF, true);
+            assert.ok(await wvT.waitFor(() => band.checked, 5000, 50), "the pane took the option on (the band's box ticked)");
+            assert.equal(st(), "on", "the option on changes nothing in the group's box");
+            Zotero.Prefs.set(PREF, false);
+            await quiet();
+            await idle();
+            Zotero.Prefs.clear(MEM);
+            const before = prompted;
+            g.click();
+            assert.ok(await wvT.waitFor(() => st() === "off" && LIT.every(k => Zotero.Prefs.get("weavero." + k) === false), 5000, 50), "the group unticked: its switches off");
+            assert.strictEqual(Zotero.Prefs.get(PREF), false, "the option untouched");
+            g.click();
+            assert.ok(await wvT.waitFor(() => st() === "on" && LIT.every(k => Zotero.Prefs.get("weavero." + k) === true), 5000, 50), "the group ticked again: its switches back");
+            assert.strictEqual(Zotero.Prefs.get(PREF), false, "the option still off: the group never starts a build");
+            assert.equal(prompted, before, "and never shows the warning");
+            // The pref was set on and off above from outside Settings: the boxes follow it at the
+            // pane's 1-s refresh (bindSdtBuild's sync), the option's own box too.
+            assert.ok(await wvT.waitFor(() => !band.checked && !cb.checked, 3000, 50), "the band's box (and the option's) empty: " + band.checked + " / " + cb.checked);
+        }
+        finally {
+            try { pw.close(); } catch (e) {}
+            await wvT.waitFor(() => !prefsOpen(), 8000, 50);
+            Zotero.Prefs.set(PREF, false);
+            Zotero.Prefs.set(PAUSE, false);
+            for (const [k, v] of saved) { try { if (v === undefined) Zotero.Prefs.clear("weavero." + k); else Zotero.Prefs.set("weavero." + k, v); } catch (e) {} }
+            try { if (savedMem === undefined) Zotero.Prefs.clear(MEM); else Zotero.Prefs.set(MEM, savedMem); } catch (e) {}
             await quiet();
             await idle();
             unstub("_wvSbPrompt");
@@ -557,6 +678,11 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
             const block = await wvT.waitFor(() => pw.document.getElementById("wv-sdt-build-block"), 15000, 50);
             assert.ok(block);
             assert.ok(await wvT.waitFor(() => pw.getComputedStyle(block).display === "none", 5000, 50), "hidden");
+            // g5cf.4: and the Structure Data band keeps its empty slot, no build box.
+            const lab = pw.document.querySelector('.wv-pane .wv-g11[data-wv-head="g11-sdtdata"] > label');
+            assert.ok(await wvT.waitFor(() => !!lab.querySelector(":scope > checkbox.wv-g11-slot"), 5000, 50), "the band's empty slot");
+            assert.isNull(lab.querySelector(":scope > checkbox.wv-g11-sdt"), "no build box");
+            assert.equal(lab.querySelectorAll(":scope > checkbox").length, 1, "one slot only");
         }
         finally {
             try { pw.close(); } catch (e) {}

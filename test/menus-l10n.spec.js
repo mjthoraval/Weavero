@@ -668,7 +668,7 @@ describe("Weavero — menus take their words from weavero.ftl", function () {
         // selector from the English text.
         lib.wvL10nStub((id) => (/^weavero-menu-reader-copy-link/.test(id) ? "Copier le lien « " + id + " » \"x\"" : null));
         const listeners = [];
-        const ps = { addEventListener: (t, fn) => listeners.push(fn), removeEventListener: () => {} };
+        const ps = { addEventListener: (_t, fn) => listeners.push(fn), removeEventListener: () => {} };
         try {
             const reader = { type: "pdf", itemID: A.id, _item: A, _window: win, _popupset: ps,
                 _internalReader: { _state: { primaryViewStats: { pageIndex: 0 } } } };
@@ -687,7 +687,7 @@ describe("Weavero — menus take their words from weavero.ftl", function () {
 
     it("the reader sidebar's add entries get their icons whatever their labels say", () => {
         const listeners = [];
-        const ps = { addEventListener: (t, fn) => listeners.push(fn), removeEventListener: () => {} };
+        const ps = { addEventListener: (_t, fn) => listeners.push(fn), removeEventListener: () => {} };
         const label = "Ajouter le texte « sélectionné » au \"plan\"";
         wv._wvReaderStampMenuIcon({ _window: win, _popupset: ps }, label, "chrome://zotero/skin/16/universal/note.svg");
         const popup = doc.createXULElement("menupopup");

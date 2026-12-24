@@ -205,10 +205,16 @@ describe("Weavero — collections-pane toggle button", () => {
         assert.strictEqual(btn().parentNode, doc.getElementById("zotero-items-toolbar"), "collapsed: first in the items toolbar");
         assert.strictEqual(btn().parentNode.firstElementChild, btn());
         if (!doc.hidden) {
-            const leftCollapsed = Math.round(btn().getBoundingClientRect().left);
-            assert.isAtMost(Math.abs(leftCollapsed - leftOpen), 1, "same screen position (" + leftOpen + " vs " + leftCollapsed + ")");
-            const gap = Math.round(btn().nextElementSibling.getBoundingClientRect().left - btn().getBoundingClientRect().right);
-            assert.strictEqual(gap, 8, "8 px to New Item, the toolbar rhythm");
+            // Parked, the button is centred in the pane stub (option A; MJT 2026-12-15 21:39, "a: centred, update
+            // test", q:20261215-2139-3537bc02-4): its centre 18 px from the library view's start, as the item pane's
+            // side navigation centres its buttons, so it moves 4 px from its open place (8 px, the toolbar padding);
+            // New Item starts 8 px after the 37-px stub's divider (src/modules/pane-stub.ts).
+            const viewLeft = doc.getElementById("zotero-trees").getBoundingClientRect().left;
+            const b = btn().getBoundingClientRect();
+            const centre = Math.round(b.left + b.width / 2 - viewLeft);
+            assert.isAtMost(Math.abs(centre - 18), 1, "centred in the stub (open at " + leftOpen + ", parked at " + Math.round(b.left) + ", centre " + centre + " px into the view)");
+            const fromDivider = Math.round(btn().nextElementSibling.getBoundingClientRect().left - viewLeft) - 37;
+            assert.strictEqual(fromDivider, 8, "New Item 8 px after the stub's divider, the toolbar rhythm");
         }
         btn().doCommand();
         assert.strictEqual(state(), "open/open", "a second press brings it back");
@@ -233,8 +239,8 @@ describe("Weavero — collections-pane toggle button", () => {
         const trees = doc.getElementById("zotero-trees");
         assert.ok(trees, "#zotero-trees");
         if (pane.hasAttribute("collapsed")) wv._wvCollectionsPaneToggle(win);
-        const tb = doc.getElementById("zotero-toolbar-collection-tree");
-        const inset = Math.round(parseFloat(win.getComputedStyle(tb).paddingInlineStart)) || 8;
+        // Centred in the pane stub (MJT 2026-12-15 21:39): (36 - 28) / 2 = 4 px into the view, the side navigation's.
+        const inset = 4;
         const was = trees.style.marginInlineStart;
         try {
             // The library view moved away from the window's start, as a split's right
@@ -318,6 +324,64 @@ describe("Weavero — collections-pane toggle button", () => {
             await waitFor(() => btn().parentNode === lb, 3000, "open again: the toggle back in row 1's bar");
             assert.notStrictEqual(win.getComputedStyle(lb).display, "none", "open again: row 1's bar is drawn");
         }));
+
+    // Red before the fix (G-20261221-1): Zotero's own key maps name each button of the toolbar, the toggle was never
+    // reached and a keyboard user could reopen the pane only through View.
+    it("collapsed, the keyboard reaches it: the previous arrow from New Item, back with the next, Enter reopens the pane", async () => {
+        const add = doc.getElementById("zotero-tb-add");
+        const Z = /** @type {any} */ (Zotero);
+        const key = (el, k, o) => { const e = new win.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, o || {})); el.dispatchEvent(e); return e; };
+        // Where New Item can be used: a spec before this one may have left the Trash selected, where Zotero disables it.
+        await win.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
+        await waitFor(() => !add.disabled, 5000, "fixture: New Item enabled in My Library");
+        if (!pane.hasAttribute("collapsed")) wv._wvCollectionsPaneToggle(win);
+        await waitFor(() => btn() && btn().parentNode === add.parentNode, 5000, "fixture: parked beside New Item");
+        try {
+            add.focus();
+            assert.strictEqual(doc.activeElement, add, "fixture: New Item has the focus");
+            assert.isTrue(key(add, Z.arrowPreviousKey).defaultPrevented);
+            assert.strictEqual(doc.activeElement, btn(), "the previous arrow: on the toggle");
+            key(btn(), Z.arrowNextKey);
+            assert.strictEqual(doc.activeElement, add, "the next arrow: back on New Item");
+            key(add, Z.arrowPreviousKey);
+            key(btn(), "Tab", { shiftKey: true });
+            assert.strictEqual(doc.activeElement && doc.activeElement.id, "zotero-tb-sync", "Shift+Tab: where New Item's goes");
+            btn().focus();
+            key(btn(), "Enter");
+            assert.isFalse(pane.hasAttribute("collapsed"), "Enter reopens the pane");
+            assert.strictEqual(doc.activeElement, btn(), "and the toggle keeps the focus");
+        }
+        finally { if (pane.hasAttribute("collapsed")) wv._wvCollectionsPaneToggle(win); }
+    });
+
+    // Found by the full suite on dev.257 (2026-12-23): Zotero disables New Item in the Trash, a read-only group and the
+    // feeds, and its keys pass over a disabled button (zoteroPane.js moveFocus sends the key on from it): the toggle
+    // beside it was passed over too, and the pane could be reopened only with the mouse or through View.
+    it("collapsed in the Trash, where New Item is disabled, Shift+Tab from the search reaches it", async () => {
+        const add = doc.getElementById("zotero-tb-add"), cv = win.ZoteroPane.collectionsView, L = Zotero.Libraries.userLibraryID;
+        const key = (el, k, o) => el.dispatchEvent(new win.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, o || {})));
+        const drop = doc.getElementById("zotero-tb-search-dropmarker");
+        assert.ok(drop, "fixture: the search's menu button, Zotero's stop after New Item");
+        try {
+            await cv.selectTrash(L);
+            await waitFor(() => add.disabled, 5000, "fixture: New Item disabled in the Trash");
+            if (!pane.hasAttribute("collapsed")) wv._wvCollectionsPaneToggle(win);
+            await waitFor(() => btn() && btn().parentNode === add.parentNode, 5000, "fixture: parked beside New Item");
+            key(drop, "Tab", { shiftKey: true });
+            assert.strictEqual(doc.activeElement, btn(), "Shift+Tab from the search: on the toggle");
+            key(btn(), /** @type {any} */ (Zotero).arrowNextKey);
+            assert.strictEqual(doc.activeElement, btn(), "the next arrow: no button there can be used, it stays");
+            key(btn(), "Tab", { shiftKey: true });
+            assert.strictEqual(doc.activeElement && doc.activeElement.id, "zotero-tb-sync", "Shift+Tab again: where New Item's goes");
+            key(drop, "Tab", { shiftKey: true });
+            key(btn(), "Enter");
+            assert.isFalse(pane.hasAttribute("collapsed"), "Enter reopens the pane");
+        }
+        finally {
+            if (pane.hasAttribute("collapsed")) wv._wvCollectionsPaneToggle(win);
+            await cv.selectLibrary(L);
+        }
+    });
 
     it("side-pane splitters stop at the minimum width while the setting is on; off gives Zotero's snap back", async () => {
         const cs = doc.getElementById("zotero-collections-splitter"), is = doc.getElementById("zotero-items-splitter");
@@ -458,13 +522,14 @@ describe("Weavero — collections-pane toggle button", () => {
         Zotero.Prefs.set("weavero.collectionsPaneToggle", true);
         await waitFor(() => !!btn(), 3000, "button back on pref change");
         assert.isTrue(splitter.hasAttribute("wv-thin"), "and thin again");
-        const master = Zotero.Prefs.get("weavero.enableVisualExtras");
+        // Since the G5 Settings (MJT 2026-12-09): the old Extras section switch is no longer read.
         try {
             Zotero.Prefs.set("weavero.enableVisualExtras", false);
-            await waitFor(() => !btn(), 3000, "button removed with the Extras master off");
+            await wvT.sleep(300); // fixed-wait: the pref observer's pass, had it reacted
+            assert.isOk(btn(), "the old Extras switch leaves the button");
         }
-        finally { Zotero.Prefs.set("weavero.enableVisualExtras", master === undefined ? true : !!master); }
-        await waitFor(() => !!btn(), 3000, "button back with the master on");
+        finally { Zotero.Prefs.clear("weavero.enableVisualExtras"); }
+        await waitFor(() => !!btn(), 3000, "button still there");
     });
 
     // The collections search box opens on a line of its own at the pane's
@@ -790,6 +855,25 @@ describe("Weavero — collections-pane toggle button", () => {
                 await wvT.waitFor(() => !win.ZoteroPane.getLibraryView(tab.id) && !doc.getElementById(tab.id), 8000);
             }
         }
+    });
+
+    // Red before the fix (2026-12-22, zzz-disable-leftovers): the listener was the toggle's, so a toggle that went
+    // another way left it on Zotero's New Item, after a disable too.
+    it("one key listener of Weavero's on New Item, whatever became of the toggle before; none once it is off", () => {
+        const els = Components.classes["@mozilla.org/eventlistenerservice;1"].getService(Components.interfaces.nsIEventListenerService);
+        const add = doc.getElementById("zotero-tb-add");
+        const n = () => els.getListenerInfoFor(add).filter((l) => l.type === "keydown" && String(l.listenerObject).includes("parked()")).length;
+        wv._wvApplyCollectionsPaneToggle(win);
+        assert.strictEqual(n(), 1);
+        btn().remove();
+        wv._wvApplyCollectionsPaneToggle(win);
+        assert.strictEqual(n(), 1, "a new toggle: the old one's listener went");
+        try {
+            btn().remove();
+            wv._wvCollPaneToggleOff(win);
+            assert.strictEqual(n(), 0, "off");
+        }
+        finally { wv._wvApplyCollectionsPaneToggle(win); }
     });
 
     it("re-applying never duplicates the button", () => {

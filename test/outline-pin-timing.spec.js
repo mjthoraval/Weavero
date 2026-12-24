@@ -40,7 +40,7 @@ describe("Weavero — outline pin timing", () => {
 	describe("PDF", () => {
 		it("draws synchronously when the page view is built, with the drag wiring", () => {
 			const calls = [];
-			override("_wvReaderShowPin", (reader, position, bmId, opts) => { calls.push({ position, opts }); });
+			override("_wvReaderShowPin", (_reader, position, _bmId, opts) => { calls.push({ position, opts }); });
 			wv._wvOutlineShowEntryPin(pdfReader(true), {}, 1, "KEY", "wvo-1", POS);
 			assert.lengthOf(calls, 1, "no beat, no timer");
 			assert.equal(calls[0].position, POS);
@@ -49,7 +49,7 @@ describe("Weavero — outline pin timing", () => {
 
 		it("waits for the page view when it is not built yet, then draws", async () => {
 			const calls = [];
-			override("_wvReaderShowPin", (reader, position) => { calls.push(position); });
+			override("_wvReaderShowPin", (_reader, position) => { calls.push(position); });
 			const reader = pdfReader(false);
 			wv._wvOutlineShowEntryPin(reader, {}, 1, "KEY", "wvo-1", POS);
 			assert.lengthOf(calls, 0, "nothing to draw into yet");
@@ -62,7 +62,7 @@ describe("Weavero — outline pin timing", () => {
 
 		it("a later outline click cancels a pending wait", async () => {
 			const calls = [];
-			override("_wvReaderShowPin", (reader, position) => { calls.push(position); });
+			override("_wvReaderShowPin", (_reader, position) => { calls.push(position); });
 			const reader = pdfReader(false);
 			wv._wvOutlineShowEntryPin(reader, {}, 1, "KEY", "wvo-1", POS);
 			reader._wvOutlineNavTime = 2;   // what _wvOutlineNavigate stamps on the next click
@@ -77,7 +77,7 @@ describe("Weavero — outline pin timing", () => {
 			let attempts = 0;
 			const notes = [];
 			override("_wvOutlineShowDomEntryPin", () => ++attempts >= 3);
-			override("_wvReaderPanelNote", (idoc, text) => { notes.push(text); });
+			override("_wvReaderPanelNote", (_idoc, text) => { notes.push(text); });
 			wv._wvOutlineShowDomEntryPinWhenReady({ _type: "epub", _wvOutlineNavTime: 1 }, {}, {}, POS);
 			assert.equal(attempts, 1, "first try at once");
 			await wait(500);
@@ -101,7 +101,7 @@ describe("Weavero — outline pin timing", () => {
 			let attempts = 0;
 			const notes = [];
 			override("_wvOutlineShowDomEntryPin", () => { attempts++; return false; });
-			override("_wvReaderPanelNote", (idoc, text) => { notes.push(text); });
+			override("_wvReaderPanelNote", (_idoc, text) => { notes.push(text); });
 			wv._wvOutlineShowDomEntryPinWhenReady({ _type: "snapshot", _wvOutlineNavTime: 1 }, {}, {}, POS);
 			assert.equal(attempts, 1);
 			assert.lengthOf(notes, 1);
@@ -112,7 +112,7 @@ describe("Weavero — outline pin timing", () => {
 			let attempts = 0;
 			const notes = [];
 			override("_wvOutlineShowDomEntryPin", () => { attempts++; return false; });
-			override("_wvReaderPanelNote", (idoc, text) => { notes.push(text); });
+			override("_wvReaderPanelNote", (_idoc, text) => { notes.push(text); });
 			const reader = { _type: "epub", _wvOutlineNavTime: 1 };
 			wv._wvOutlineShowDomEntryPinWhenReady(reader, {}, {}, POS);
 			reader._wvOutlineNavTime = 2;

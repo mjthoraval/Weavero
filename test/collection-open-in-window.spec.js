@@ -994,4 +994,48 @@ describe("Weavero — open a collection in a new window; right-click keeps the s
         }
         finally { try { if (nw) nw.close(); } catch (e) {} await new Promise(r => win.setTimeout(r, 500)); }
     });
+
+    // 69bfb2f78: the passes that hold a clean window on My Library counted from the window's start; a tree that came later
+    // than the ten of them (2.5 s) found none left, and the window showed the collection another window viewed last.
+    it("a new window whose collections tree comes late still lands on My Library", async function () {
+        this.timeout(60000);
+        if (wvT.nativeWindows()) return;   // Zotero 11 opens and fills its own windows: Weavero's passes stand down (tabs.ts _wvSpawnMainWindowStart)
+        const name = "_wvInitDevMainWindow";
+        const own = Object.prototype.hasOwnProperty.call(wv, name), init = wvT.method(name);
+        const LIB = "L" + Zotero.Libraries.userLibraryID, C = "C" + coll.id;
+        let nw = null, asked = 0, late = true;
+        // Zotero has its tree as ever; Weavero's passes find none until each of the ten has looked.
+        wv[name] = function (w, group) {
+            nw = w;
+            const zp = w.ZoteroPane;
+            // A plain property on Zotero 10, computed on 11.
+            let from = zp, d = null, own2 = zp.collectionsView;
+            while (from && !(d = Object.getOwnPropertyDescriptor(from, "collectionsView"))) from = Object.getPrototypeOf(from);
+            Object.defineProperty(zp, "collectionsView", { configurable: true, enumerable: true,
+                get() {
+                    if (late && /enforceLib/.test(String(new Error().stack))) { asked++; return null; }
+                    return d && d.get ? d.get.call(zp) : own2;
+                },
+                set(v) { if (d && d.set) d.set.call(zp, v); else own2 = v; } });
+            return init.call(wv, w, group);
+        };
+        try {
+            wv._wvOpenEmptyMainWindow();
+            await waitFor(() => nw && nw.ZoteroPane.collectionsView && nw.ZoteroPane.collectionsView.selection, 20000, "a new window");
+            const at = () => { const v = nw.ZoteroPane.collectionsView, r = v.getRow(v.selection.focused); return r && r.id; };
+            await waitFor(() => at(), 10000, "a row selected in it");
+            // The row another window viewed last, as Zotero restores it.
+            await nw.ZoteroPane.collectionsView.selectByID(C);
+            assert.strictEqual(at(), C, "fixture: the new window on the other window's collection");
+            await waitFor(() => asked >= 11, 10000, "the ten passes and the first look, without a tree");
+            late = false;
+            const ok = await wvT.waitFor(() => at() === LIB || null, 5000, 50);
+            assert.isOk(ok, "My Library (" + LIB + "), not " + at());
+        }
+        finally {
+            if (own) wv[name] = init; else delete wv[name];
+            try { if (nw) nw.close(); } catch (e) {}
+            await wvT.waitFor(() => Zotero.getMainWindows().length === 1 || null, 10000, 50);
+        }
+    });
 });

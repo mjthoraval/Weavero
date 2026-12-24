@@ -23,6 +23,13 @@
     //   refsvc and speed-work merges (work/TODO.md).
     // OFF: noImplicitAny -- the explicit `any` count is held by a ratchet
     //   instead (scripts/check-any.mjs, run by prebuild).
+    // ON: noUnusedLocals / noUnusedParameters (tidy140, 2026-12-19). An unused
+    //   parameter is renamed `_name`, never removed (hooks, events and Zotero
+    //   overrides pass it by position). After a merge brings new ones:
+    //   `node scripts/fix-unused.mjs --apply` until it writes nothing, then do
+    //   its "manual" list by hand (header of scripts/fix-unused.mjs).
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "strict": false,
     "noImplicitAny": false,
     "strictNullChecks": false,

@@ -375,11 +375,12 @@ describe("Weavero — public API: openLink for every scheme (version 2)", functi
         assert.deepEqual(launched, ["mailto:someone@example.org"]);
     });
 
-    it("web links turned off in Settings, or Links and Relations off: false", async () => {
+    // Comment links' own switch since the G5 Settings (MJT 2026-12-09): Links and Relations until then.
+    it("web links turned off in Settings, or comment links off: false", async () => {
         await wvT.withPref("weavero.enableInlineUrls", false, async () => {
             assert.isFalse(await api.openLink("https://www.zotero.org"));
         });
-        await wvT.withPref("weavero.enableLinksAndRelations", false, async () => {
+        await wvT.withPref("weavero.commentLinks", false, async () => {
             assert.isFalse(await api.openLink("https://www.zotero.org"));
         });
         assert.deepEqual(launched, []);

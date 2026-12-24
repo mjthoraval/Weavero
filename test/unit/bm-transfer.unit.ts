@@ -55,6 +55,14 @@ describe("bm-transfer: the source of a place", () => {
         expect(f).to.not.have.property("_section");
         expect(b).to.not.have.property("_section");
     });
+    // joinrev141 (2026-12-23): the group's ID stayed (lib/bm-groupkey.ts stamps it at every write), and brought the library back at the next start.
+    it("a source goes whole, its group with it", () => {
+        const src = { srcLibraryID: 5, srcItemKey: "DOCUMENT", srcGroupID: 77, wvSrcLibHint: 3 };
+        const back: Rec = { type: "page", ...src }, out: Rec = { type: "url", ...src }, other: Rec = { type: "page", ...src, srcItemKey: "ANOTHER1" };
+        wvBmForDocument(back, DOC); wvBmForLibrary(out, DOC); wvBmForDocument(other, DOC);
+        expect([back, out]).to.deep.equal([{ type: "page" }, { type: "url" }]);
+        expect(other.srcGroupID).to.equal(77);
+    });
     it("back to the document: only the source that names this document goes", () => {
         const f = F("A", { type: "page", srcLibraryID: 5, srcItemKey: "DOCUMENT" }, F("B", { type: "text", srcLibraryID: 5, srcItemKey: "DOCUMENT" }),
             { type: "page", srcLibraryID: 6, srcItemKey: "DOCUMENT" });

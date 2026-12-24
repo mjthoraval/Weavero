@@ -2,14 +2,14 @@
   "manifest_version": 2,
   "name": "Weavero",
   "version": "1.3.11",
-  "description": "A Zotero plugin with filters, clickable links, bookmarks, tabs management and other improvements.",
+  "description": "Connect your whole Zotero library for easier navigation in your research: follow a paper to its references and to the works that cite it, open cited papers from the citations in your PDFs, link notes and annotations to any item or page, and find your way with filters, bookmarks, outlines, tab groups and windows.",
   "author": "mjthoraval",
   "homepage_url": "https://github.com/mjthoraval/Weavero",
   "applications": {
     "zotero": {
       "id": "weavero@mjthoraval",
       "update_url": "https://github.com/mjthoraval/Weavero/releases/download/release/update.json",
-      "strict_min_version": "9.0",
+      "strict_min_version": "10.0",
       "strict_max_version": "11.*"
     }
   },

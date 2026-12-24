@@ -55,8 +55,11 @@ import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSvgEl } from "../lib/svg";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, wvPopupHost, winOf } from "../lib/dom";
+import { wvRowStopWire } from "../lib/row-stop";
 import { wvMenuItem } from "../lib/menu";
 import { wvMainWins } from "../lib/windows";
+import { WV_SH_CSS, wvShArm, wvShDispose, wvShDrop } from "../lib/section-head";
+import { WV_LS_BUTTON, WV_LS_CSS, WvLsFilter, wvLsDrop, wvLsRemove, wvLsSync } from "./list-source";
 import {
     WvLfRow, WvLfQuery, WvLfChipsOn, WvLfChipSet, WvLfField, WvLfDir, WvLfOrderSpec, WvLfSortLike, WV_LF_FIELDS, WV_LF_FIELD_DIR,
     wvLfFold, wvLfParse, wvLfQueryEmpty, wvLfMarkWords, wvLfChips, wvLfChipsNone, wvLfChipsActive, wvLfOrderSteps, wvLfMarks,
@@ -117,9 +120,6 @@ const SORT_LAB = "wv-lf-sortlab";
 const SORT_DIR = "wv-lf-sortdir";
 /** The reader's chip chevron (reader-panels.ts RP_OUTLINE_CHEVRON), 8 px. */
 const CHEVRON_PATH = "M0 2.70711L4 6.70711L8 2.70711L7.29289 2L4 5.29289L0.707107 2L0 2.70711Z";
-/** The narrowest a squeezed field label gets (_wvLfSortSqueeze): about two
- *  letters and the ellipsis at the chip's 10.5 px. */
-const LAB_MIN_PX = 22;
 /** A click right after a key press on a chip is that press (the button's own
  *  activation, if Gecko sends one): ignored (ms). */
 const KEY_CLICK_MS = 400;
@@ -154,6 +154,8 @@ export interface WvLfList {
     pdfChip: boolean;
     /** The live plugin's method that draws `body` again: (body) => void. */
     redraw: string;
+    /** The list's sources, for its funnel (list-source.ts); the section leaves the rows out itself (`rows`). */
+    src?: WvLsFilter | null;
 }
 
 /** What the section draws. */
@@ -286,16 +288,13 @@ function holdPaneScroll(el: any) {
  *  buttons as Zotero draws a toolbarbutton (_toolbarbutton.scss): open, the
  *  hover's fill; pressed -- its part narrows the list -- the `:active` /
  *  `[selected]` fill.
- *  The sort in the header: the reader's sort bar chips (reader-panels.ts
- *  .wv-outline-src-chip, .wv-ann-sortchip.wv-on) -- the dropdown a bordered
- *  pill, 10.5 px, its chevron at 8 px; the direction a filled pill, 11 px,
- *  semibold -- in the header's secondary text, as its title and buttons; the
- *  focus ring Zotero's (_mixins.scss focus-ring, which the section's own
- *  buttons get). Zotero's form-button look for every chrome <button> on Windows
- *  (scss/win/components/_button.scss: 28 px high, a gradient border drawn as
- *  background images) is undone: the chips stood 28 px tall in a 20-px header
- *  row (lfsort.1 probe). The box shrinks before the twisty and the magnifier (Zotero's
- *  header buttons do not shrink, _collapsibleSection.scss), the label by
+ *  The sort in the header: ONE bordered pill, 10.5 px, in the header's secondary text (MJT 2026-12-23
+ *  21:16, one line for both sections): the field's word and the reader's 8-px chevron, then, after a hair
+ *  line, the arrow of its direction -- two buttons side by side until then (lfsort.1), 24 px wider. The
+ *  focus ring is Zotero's (_mixins.scss focus-ring, which the section's own buttons get). Zotero's
+ *  form-button look for every chrome <button> on Windows (scss/win/components/_button.scss: 28 px high, a
+ *  gradient border drawn as background images) is undone. The word is short (weavero-lf-sort-short); its
+ *  tooltip has the whole name. Where the head puts it: lib/section-head.ts. A word gives way by
  *  ellipsis; it is capped at 9em, so the pane's minimum never grows with a
  *  long translation. */
 const LF_CSS = `
@@ -312,20 +311,19 @@ const LF_CSS = `
 .wv-lf-count:empty { display: none; }
 .wv-lf-fline { display: flex; align-items: flex-start; gap: 6px; }
 .wv-lf-fline > .wv-lf-count { margin-inline-start: auto; padding: 1px 0; }
-collapsible-section > .head > .${WV_LF_SORTBOX} { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; margin-inline: 4px 2px; }
+collapsible-section > .head > .${WV_LF_SORTBOX} { flex: none; min-width: 0; display: inline-flex; align-items: stretch; margin-inline: 3px 1px; }
 collapsible-section > .head > .${WV_LF_SORTBOX}[hidden] { display: none; }
 .${WV_LF_SORTBOX} > button { appearance: none; margin: 0; box-sizing: border-box; height: auto; min-height: 0; min-width: 0; font: inherit; color: var(--fill-secondary, GrayText);
-  background: transparent; white-space: nowrap; cursor: default; line-height: normal; }
+  background: transparent; white-space: nowrap; cursor: default; line-height: normal; border: 1px solid rgba(127,127,127,0.3); border-radius: 10px; }
 .${WV_LF_SORTBOX} > button[hidden] { display: none; }
-.${WV_LF_SORTBOX} > .${SORT_DROP} { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px;
-  border: 1px solid rgba(127,127,127,0.3); border-radius: 10px; font-size: 10.5px; font-weight: 500; }
+.${WV_LF_SORTBOX} > .${SORT_DROP} { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; font-size: 10.5px; font-weight: 500; }
+.${WV_LF_SORTBOX} > .${SORT_DROP}:has(+ .${SORT_DIR}:not([hidden])) { border-start-end-radius: 0; border-end-end-radius: 0; padding-inline-end: 4px; }
 .${SORT_DROP} > .${SORT_LAB} { flex: 0 1 auto; min-width: 0; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
 .${SORT_DROP} > .wv-lf-sortcaret { flex: none; display: inline-flex; opacity: 0.6; }
 .${SORT_DROP} > .wv-lf-sortcaret > svg { width: 8px; height: 8px; fill: currentColor; stroke: none; }
-.${WV_LF_SORTBOX} > .${SORT_DIR} { flex: none; padding: 2px 8px; border-radius: 9px; font-size: 11px; font-weight: 600;
-  border: 1px solid var(--color-panedivider, rgba(127,127,127,0.3)); background: var(--fill-quarternary, rgba(127,127,127,0.18)); }
+.${WV_LF_SORTBOX} > .${SORT_DIR} { flex: none; padding: 1px 5px 1px 3px; border-inline-start: none; border-start-start-radius: 0; border-end-start-radius: 0; font-size: 11px; font-weight: 600; }
 .${WV_LF_SORTBOX} > button:hover, .${WV_LF_SORTBOX} > .${SORT_DROP}[data-wv-lf-menu] { color: var(--fill-primary, CanvasText); }
-.${WV_LF_SORTBOX} > .${SORT_DROP}:hover, .${WV_LF_SORTBOX} > .${SORT_DROP}[data-wv-lf-menu] { background: rgba(127,127,127,0.14); }
+.${WV_LF_SORTBOX} > button:hover, .${WV_LF_SORTBOX} > .${SORT_DROP}[data-wv-lf-menu] { background: rgba(127,127,127,0.14); }
 @media (-moz-platform: windows) { .${WV_LF_SORTBOX} > button:focus-visible { outline: var(--color-focus-outer-border) solid var(--width-focus-outer-border); outline-offset: var(--width-focus-border); box-shadow: 0 0 0 var(--width-focus-border) var(--color-focus-border); } }
 @media not (-moz-platform: windows) { .${WV_LF_SORTBOX} > button:focus-visible { outline: none; box-shadow: 0 0 0 var(--width-focus-border) var(--color-focus-border); } }
 @media (forced-colors) { .${WV_LF_SORTBOX} > button { border-color: ButtonText; color: ButtonText; } }
@@ -343,7 +341,7 @@ collapsible-section > .head > toolbarbutton:is(.${WV_LF_BUTTON}, .${WV_LF_FBUTTO
 collapsible-section > .head > toolbarbutton:is(.${WV_LF_BUTTON}, .${WV_LF_FBUTTON})[data-wv-lf-on] { background-color: var(--fill-quarternary, rgba(128,128,128,0.3)); }
 @media (forced-colors) { collapsible-section > .head > toolbarbutton:is(.${WV_LF_BUTTON}, .${WV_LF_FBUTTON})[data-wv-lf-on] { outline: 1px solid SelectedItem; } }
 @media (forced-colors) { .wv-lf-chip[aria-pressed="true"] { outline: 1px solid SelectedItem; } mark.wv-lf-hl { background: Mark; color: MarkText; } }
-`;
+${WV_SH_CSS}${WV_LS_CSS}`;
 
 class _ListFilterMixin {
     [k: string]: any;
@@ -353,6 +351,7 @@ class _ListFilterMixin {
     _wvLfSectionInit(body: any, doc: any) {
         try {
             wvInjectStyle(doc, STYLE_ID, LF_CSS);
+            wvShArm(body);
             for (const t of WV_LF_SECTION_BUTTONS.map((b) => b.type)) {
                 const btn = this._wvLfButtonOf(body, t);
                 if (btn) wvSetBoolAttr(btn, "hidden", true);
@@ -368,6 +367,8 @@ class _ListFilterMixin {
             if (st) { if (st.run) st.run.stop = true; wvClearTimeout(st.debT); st.debT = null; st.list = null; }
             lfStates.delete(body);
             lfBodies.delete(body);
+            wvShDrop(body);
+            wvLsDrop(body);
         } catch (e) {}
     }
 
@@ -447,8 +448,12 @@ class _ListFilterMixin {
             if (WV_LF_FILTERS_UI) this._wvLfButtonState(this._wvLfButtonOf(body, WV_LF_FBUTTON), able, st.openF, chipsOn);
             const sort = this._wvLfSortOf(list);
             this._wvLfSortSync(body, doc, list, able ? sort : null);
+            const bar = (view: WvLfView | null, on: boolean) => {
+                this._wvLfBarSync(body, doc, st, list, view, on);
+                wvLsSync(body, able && list.src ? list.src : null, on && st.openQ);
+            };
             if (!able) {
-                this._wvLfBarSync(body, doc, st, list, null, false);
+                bar(null, false);
                 return plain;
             }
             wvInjectStyle(doc, STYLE_ID, LF_CSS);
@@ -456,7 +461,7 @@ class _ListFilterMixin {
             const needOrder = active || !wvLfSortSame(sort, this._wvLfNaturalOf(list));
             const openF = WV_LF_FILTERS_UI && st.openF;
             if (!needOrder && !st.openQ && !openF) {
-                this._wvLfBarSync(body, doc, st, list, null, false);
+                bar(null, false);
                 return plain;
             }
             const lkey = keyIdOf(list.key) + "|" + list.variant;
@@ -477,7 +482,7 @@ class _ListFilterMixin {
                 fsig: needOrder ? fsig : "",
                 sig: (needOrder ? rkey : "") + (busy ? "|busy" : "") + "|" + rows.length,
             };
-            this._wvLfBarSync(body, doc, st, list, view, true);
+            bar(view, true);
             return view;
         }
         catch (e) { Zotero.debug("[Weavero] list filter view err: " + e); return plain; }
@@ -704,9 +709,9 @@ class _ListFilterMixin {
             if (!sort) { if (box) wvSetBoolAttr(box, "hidden", true); return; }
             wvInjectStyle(doc, STYLE_ID, LF_CSS);
             if (!box) box = this._wvLfSortBuild(body, doc, tag);
-            // Before Weavero's header buttons (the funnel while the chips are on,
-            // the magnifier), else before the twisty.
-            const at = head.querySelector(":scope > ." + WV_LF_SECTION_BUTTONS[0].type) || head.querySelector(":scope > .twisty");
+            // Before Weavero's header buttons (the source filter's lit funnel, the funnel
+            // while the chips are on, the magnifier), else before the twisty.
+            const at = head.querySelector(":scope > ." + WV_LS_BUTTON) || head.querySelector(":scope > ." + WV_LF_SECTION_BUTTONS[0].type) || head.querySelector(":scope > .twisty");
             if (at) { if (box.nextElementSibling !== at) head.insertBefore(box, at); }
             else if (box.parentNode !== head) head.appendChild(box);
             wvSetBoolAttr(box, "hidden", false);
@@ -716,15 +721,10 @@ class _ListFilterMixin {
             const drop: any = box.querySelector(":scope > ." + SORT_DROP);
             const lab: any = drop && drop.querySelector(":scope > ." + SORT_LAB);
             const dir: any = box.querySelector(":scope > ." + SORT_DIR);
-            if (lab) {
-                lab.textContent = wvStr("weavero-lf-sort-short", { field: sort.field }, null);
-                // A squeeze made for the last label (_wvLfSortSqueeze) is the next
-                // fit pass's to make again.
-                lab.style.removeProperty("max-width");
-            }
+            if (lab) lab.textContent = wvStr("weavero-lf-sort-short", { field: sort.field }, null);
             if (drop) {
                 drop.setAttribute("data-wv-lf-field", sort.field);
-                if (!drop.hasAttribute("data-wv-lf-menu")) drop.setAttribute("title", wvStr("weavero-lf-sort-button", null, "title"));
+                if (!drop.hasAttribute("data-wv-lf-menu")) drop.setAttribute("title", wvStr("weavero-lf-sort-button", null, "title") + "\n" + wvStr("weavero-lf-sort", { field: sort.field }, "label"));
             }
             if (dir) {
                 const has = wvLfFieldHasDir(sort.field);
@@ -803,32 +803,6 @@ class _ListFilterMixin {
         wire(drop, "menu");
         wire(dir, "flip");
         return box;
-    }
-
-    /** Give `over` px of the header to the title's line: the field's label of
-     *  `head`'s sort narrowed (ellipsis), never under LAB_MIN_PX. What could not
-     *  be given back is returned. A pass that measures again first releases
-     *  (_wvLfSortRelease). References' header chips use it to stay on the
-     *  header's line (refs.ts _wvRefsChipsPlace; lfsort.1: the label yields
-     *  before the chips move). */
-    _wvLfSortSqueeze(head: any, over: number): number {
-        try {
-            const lab: any = head && head.querySelector(":scope > ." + WV_LF_SORTBOX + ":not([hidden]) > ." + SORT_DROP + " > ." + SORT_LAB);
-            if (!lab || !(over > 0)) return over;
-            const w = lab.getBoundingClientRect().width;
-            const take = Math.min(over, Math.max(0, w - LAB_MIN_PX));
-            if (take <= 0) return over;
-            lab.style.maxWidth = Math.floor(w - take) + "px";
-            return over - take;
-        } catch (e) { return over; }
-    }
-
-    /** The field's label of `head`'s sort at its own width again. */
-    _wvLfSortRelease(head: any) {
-        try {
-            const lab: any = head && head.querySelector(":scope > ." + WV_LF_SORTBOX + " > ." + SORT_DROP + " > ." + SORT_LAB);
-            if (lab && lab.style.maxWidth) lab.style.removeProperty("max-width");
-        } catch (e) {}
     }
 
     /** The search line: Zotero's magnifier drawn, the field, the count; its
@@ -953,6 +927,16 @@ class _ListFilterMixin {
         if (want) this._wvLfFocusLine(body, part);
     }
 
+    /** The search of `body` cleared, its line left as it is; the caller draws. */
+    _wvLfClearSearch(body: any) {
+        const st = lfStates.get(body);
+        if (!st) return;
+        this._wvLfClearPart(st, "q");
+        const input = body.querySelector(":scope > .wv-lf-bar > .wv-lf-qline .wv-lf-input");
+        if (input) input.value = "";
+        st.openQ = !!input;
+    }
+
     /** The focus into line `part`: the search's field, the first chip. */
     _wvLfFocusLine(body: any, part: WvLfPart) {
         try {
@@ -1043,10 +1027,17 @@ class _ListFilterMixin {
      *  element it builds. */
     _wvLfListKeys(body: any, list: any) {
         try {
+            wvRowStopWire(list);
             list.addEventListener("keydown", (e: any) => {
                 try {
                     const row = e.target && e.target.closest ? e.target.closest("[data-wv-lf-row]") : null;
                     if (!row || e.target !== row) return;
+                    // A multi-selectable list (the LIBRARY's References / Cited by, refs-multi.ts): its
+                    // keys first -- the items list's Up / Down / Shift / Ctrl / Space / Ctrl+A / Enter.
+                    if (list.getAttribute("aria-multiselectable") === "true") {
+                        const lp = wvLivePlugin() as unknown as { _wvRmKey?(ev: KeyboardEvent, r: Element, l: Element): boolean } | null;
+                        if (lp && typeof lp._wvRmKey === "function" && lp._wvRmKey(e, row, list)) return;
+                    }
                     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                         const rows = Array.from(body.querySelectorAll("[data-wv-lf-row]")) as any[];
                         const k = rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1);
@@ -1062,11 +1053,17 @@ class _ListFilterMixin {
                         if (next) { next.setAttribute("tabindex", "-1"); next.focus(); }
                         return;
                     }
-                    if (e.key === "Enter") {
+                    // A paper's row (References, Citing Papers): Enter opens the paper, as its
+                    // double-click and as Enter in every list of papers (citehead140 part 2); the
+                    // library's pane selects it too (refs.ts). Space is its click: the place in the
+                    // PDF in the reader's pane, the selection in the library's.
+                    const paper = row.classList.contains("wv-refs-sec-row");
+                    if (e.key === "Enter" || (e.key === " " && paper)) {
                         e.preventDefault();
                         e.stopPropagation();
                         const t = row.querySelector(".wv-cb-text, .wv-refs-sec-text") || row;
-                        t.dispatchEvent(new (winOf(row)).MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+                        const [type, detail] = paper && e.key === "Enter" ? ["dblclick", 2] as const : ["click", 1] as const;
+                        t.dispatchEvent(new (winOf(row)).MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail }));
                     }
                 } catch (er) {}
             });
@@ -1254,7 +1251,9 @@ class _ListFilterMixin {
      *  every window, the state. */
     _wvLfDestroy() {
         lfFacets = new WeakMap();
+        wvShDispose();
         for (const body of Array.from(lfBodies)) {
+            wvLsRemove(body);
             const st = lfStates.get(body);
             if (st) { if (st.run) st.run.stop = true; wvClearTimeout(st.debT); }
             try { const bar = body.querySelector(":scope > .wv-lf-bar"); if (bar) bar.remove(); } catch (e) {}

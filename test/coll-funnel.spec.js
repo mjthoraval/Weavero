@@ -354,6 +354,7 @@ describe("Weavero — the funnel above the collections pane", function () {
         assert.equal(marks.length, 1, "one ▾");
         const mark = marks[0];
         const ss = win.getComputedStyle(stem);
+        // WV_AMBER_LIGHT #b07400 (since g5cf.6, MJT 2026-12-10 16:23), WV_AMBER_DARK #fbbf24.
         assert.include(["rgb(176, 116, 0)", "rgb(251, 191, 36)"], ss.fill, "the stem is Weavero's amber (light or dark)");
         assert.match(ss.clipPath, /^inset\(44%( 0px)*\)$/, "clipped to the stem");
         const R = (el) => el.getBoundingClientRect();
@@ -479,7 +480,7 @@ describe("Weavero — the funnel above the collections pane", function () {
             blur();
             await stays("the empty box stays open under the press");
             const byPress = panel.state;
-            if (byPress === "closed") panel.openPopup(btn, "after_end", 0, 0, false, false);
+            if (byPress === "closed") panel.openPopup(btn, "", 0, 0, false, false);   // "": its own position, as a press opens it (cfPlace)
             assert.ok(await wvT.waitFor(() => panel.state === "open" || null, 5000, 50), "the panel opened (after the press it was " + byPress + ")");
             assert.isTrue(held(), "held while the panel is open");
             // The release of the press that brought the panel: the hold is the open panel's, it stays.
@@ -573,6 +574,22 @@ describe("Weavero — the funnel above the collections pane", function () {
             try { await cfSearchClose(); } catch (e) {}
         }
     }));
+
+    // a246b0926: the open search makes the toolbar's divs `display: contents !important` (constants.ts), and the
+    // bookmarks' boxes, divs, came back in this tab: New Folder, Sort and a second magnifier, the row on two lines.
+    it("the Collections tab's search open: the bookmarks' tools and magnifier stay out of the toolbar", async function () {
+        await set(null);
+        await cfSearchClose();
+        const boxes = () => [".wv-lt-bmtools", ".wv-lt-bmsearch"].map(c => cfBar().querySelector(":scope > " + c));
+        const shown = () => boxes().flatMap(b => [b, ...b.querySelectorAll("*")]).filter(el => el.getClientRects().length).map(el => el.className || el.localName);
+        assert.isTrue(boxes().every(Boolean), "fixture: the tabs layout, both boxes in the toolbar");
+        assert.deepEqual(shown(), [], "the search closed");
+        try {
+            await cfSearchOpenNow();
+            assert.deepEqual(shown(), [], "the search open");
+        }
+        finally { await cfSearchClose(); }
+    });
 
     it("a filter on with the search closed: the funnel stays, lit, right before the magnifier (20 px at the narrowest pane)", underV125(async function () {
         // FAILS on 1.3.0-dev.118 at the open search: the lit funnel stays on row 1 instead of ending the
@@ -1255,16 +1272,107 @@ describe("Weavero — the funnel above the collections pane", function () {
         }
     });
 
-    it("the panel draws the window's state; a chip's click shows only, Alt+click hides; its footer: Use as Default, Reset to Default", async () => {
-        const lib = wvT.lib();
-        const btn = lib.wvViewEl(doc, "zotero-collections-toolbar").querySelector(".wv-cf-tb-button");
-        const panel = btn.querySelector(":scope > panel");
+    // The panel's redesign (DEC-31 / DEC-33, work/coll-funnel-redesign-2026-12-09.html rounds 3 and 3b;
+    // MJT 2026-12-09/10): the main funnel's head bar, the kinds as icon tiles in one OR card (Special Rows
+    // one tile, the six rows in its tooltip; the saved-search folders after a divider), My Library a tile,
+    // the group libraries through a field built as the main funnel's Tag field, the dot and count while
+    // groups are hidden, Escape in Zotero's search-box order, 8 px around the content as Zotero's tabs menu.
+    /** Fluent's bidi isolation marks around a variable out, for a comparison with plain text. */
+    const plain = (t) => String(t || "").replace(/[⁨⁩]/g, "");
+    const cfBtn = () => wvT.lib().wvViewEl(doc, "zotero-collections-toolbar").querySelector(".wv-cf-tb-button");
+    const cfPanel = () => cfBtn().querySelector(":scope > panel");
+    const cfClick = (el, alt) => el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, altKey: !!alt }));
+    const cfKey = (el, key, alt) => {
+        const ev = new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, altKey: !!alt });
+        el.dispatchEvent(ev);
+        return ev;
+    };
+    /** Opens the funnel's panel as popups.spec.js does: the collections search opened first when the
+     *  funnel has no frame to open from. Returns what to undo. */
+    const cfOpen = async () => {
+        const btn = cfBtn(), panel = cfPanel();
+        const bar = btn.parentNode;
+        const field = bar.querySelector("[id^='zotero-collections-search']"), sbtn = bar.querySelector("[id^='zotero-tb-collections-search']");
+        let opened = false;
+        if (win.getComputedStyle(btn).display === "none" && field && sbtn) {
+            await wvT.sleep(400);   // fixed-wait: the magnifier swallows a click for 350 ms after a close (pane.ts)
+            sbtn.click();
+            await settle(() => field.classList.contains("visible"), "fixture: the collections search opened");
+            opened = true;
+        }
+        // The press first: its mousedown chooses where the panel opens (coll-funnel.ts cfPlace); a
+        // synthetic one opens nothing itself.
+        btn.dispatchEvent(new win.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+        if (panel.state === "closed") panel.openPopup(btn, "", 0, 0, false, false);   // "": its own position, as a press opens it (cfPlace)
+        await settle(() => panel.state === "open", "fixture: the funnel's panel opened");
+        return async () => {
+            try { panel.hidePopup(); } catch (e) {}
+            await wvT.waitFor(() => panel.state === "closed" || null, 3000, 50);
+            try { if (opened && field.classList.contains("visible")) { field.value = ""; field.blur(); win.ZoteroPane.hideCollectionSearch(); } } catch (e) {}
+        };
+    };
+    /** The 8 px around a popup's content (Zotero's tabs menu, _tabsMenuPanel.scss `--panel-padding:
+     *  8px`): the content part's computed padding, and the gap measured between that part's inner edge
+     *  and the content box. Numbers for the failure line and the report. */
+    const frameOf = (popup, inner) => {
+        const out = { varPad: win.getComputedStyle(popup).getPropertyValue("--panel-padding").trim(), innerPad: win.getComputedStyle(inner).padding };
+        const part = popup.shadowRoot && popup.shadowRoot.querySelector("[part~='content']");
+        if (part) {
+            const cs = win.getComputedStyle(part);
+            out.partPad = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].join(" ");
+            const pr = part.getBoundingClientRect(), ir = inner.getBoundingClientRect();
+            const bl = parseFloat(cs.borderLeftWidth) || 0, bt = parseFloat(cs.borderTopWidth) || 0;
+            const br = parseFloat(cs.borderRightWidth) || 0;
+            out.gapLeft = +(ir.left - pr.left - bl).toFixed(2);
+            out.gapTop = +(ir.top - pr.top - bt).toFixed(2);
+            out.gapRight = +(pr.right - br - ir.right).toFixed(2);
+        }
+        const r = popup.getBoundingClientRect();
+        out.popup = Math.round(r.width) + " x " + Math.round(r.height);
+        return out;
+    };
+
+    it("the panel draws the window's state as the main funnel's: a head bar, the kinds as icon tiles, My Library a tile, the groups a field; a tile's click shows only, Alt+click hides; its footer: Use as Default, Reset to Default", async () => {
+        const btn = cfBtn();
+        const panel = cfPanel();
         const chip = (row, v) => panel.querySelector(".wv-cf-chip[data-cf-row='" + row + "'][data-cf-value='" + v + "']");
-        const click = (el, alt) => el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, altKey: !!alt }));
+        const click = cfClick;
         try {
             wv._wvCfRenderPanel(win, panel);
-            assert.ok(chip("kinds", "collections") && chip("kinds", "searches") && chip("kinds", "feeds") && chip("kinds", "special"), "the four kinds");
-            assert.ok(chip("libs", "u") && chip("libs", gKey()), "My Library and the group");
+            // The head bar, the main funnel's: title, the hint, Clear and x (hidden while nothing is on).
+            const head = panel.querySelector(".wv-cf-inner > .wv-filter-popup-headbar");
+            assert.ok(head, "the main funnel's head bar, first in the panel");
+            assert.strictEqual(head.querySelector(".wv-filter-popup-headtitle").textContent, "Filter Collections");
+            assert.match(head.querySelector(".wv-filter-head-hint").textContent, /Alt/, "the Alt+click hint in the top bar");
+            const clearBtn = head.querySelector(".wv-filter-clear-btn"), xBtn = head.querySelector(".wv-filter-clear-icon");
+            assert.ok(clearBtn && xBtn, "Clear and x");
+            assert.strictEqual(win.getComputedStyle(clearBtn).visibility, "hidden", "nothing on: no Clear");
+            assert.isNull(panel.querySelector(".wv-cf-row, .wv-cf-hint"), "no chip rows or bottom hint of the old panel");
+            // The kinds: icon tiles in one grey OR card.
+            const card = panel.querySelector(".wv-filter-or-group[data-cf-row='kinds']");
+            assert.ok(card, "the kinds' card");
+            for (const v of ["collections", "searches", "feeds", "special"]) {
+                const t = chip("kinds", v);
+                assert.ok(t && card.contains(t), "the " + v + " tile in the card");
+                assert.isTrue(t.classList.contains("wv-filter-opt-icon"), v + ": an icon tile, as the main funnel's");
+                assert.ok(t.querySelector("img.wv-cf-icon"), v + ": its icon");
+                assert.strictEqual(t.textContent.trim(), "", v + ": icon only, the name in the tooltip");
+                assert.ok(t.getAttribute("title"), v + ": a tooltip");
+            }
+            assert.match(chip("kinds", "special").getAttribute("title"), /Duplicate Items.*Unfiled Items.*Trash/, "Special Rows: one tile, its rows named in the tooltip");
+            if (wv._wvCfSfOn()) {
+                const f = chip("secs", "folders");
+                assert.ok(f && card.contains(f), "the saved-search folders' tile in the card");
+                assert.isTrue(!!f.previousElementSibling && f.previousElementSibling.classList.contains("wv-filter-vertical-separator"), "after Zotero's divider");
+            }
+            assert.ok(panel.querySelector(".wv-filter-group-header[data-section='libraries']"), "the dashed separator before the libraries");
+            const libCard = panel.querySelector(".wv-filter-or-group[data-cf-row='libs']");
+            assert.ok(libCard && libCard.contains(chip("libs", "u")), "My Library: a tile of its own");
+            assert.isNull(libCard.querySelector("[data-cf-value='" + gKey() + "']"), "no group tile: the groups go through the field");
+            assert.ok(panel.querySelector(".wv-cf-groups-input"), "the groups' field");
+            const gRow = panel.querySelector(".wv-cf-groups-list .wv-cf-group-opt[data-cf-value='" + gKey() + "']");
+            assert.ok(gRow, "the group in the field's list");
+            assert.isTrue(panel.querySelector(".wv-cf-groups-list").hidden, "the list hidden while the field has no focus");
             assert.isFalse(btn.classList.contains("wv-cf-active"), "nothing filtered: the funnel not lit");
             click(chip("kinds", "feeds"), true);
             await settle(() => !has("F1"), "Alt+click: Feeds hidden");
@@ -1280,9 +1388,489 @@ describe("Weavero — the funnel above the collections pane", function () {
             click(use);
             await settle(() => !!Zotero.Prefs.get(DEF), "Use as Default wrote the default");
             assert.deepEqual(JSON.parse(String(Zotero.Prefs.get(DEF))).kinds, { inc: ["collections"] });
+            // Clear, in the top bar: everything shown in this window.
+            const clr = panel.querySelector(".wv-filter-popup-headbar .wv-filter-clear-btn");
+            assert.notStrictEqual(win.getComputedStyle(clr).visibility, "hidden", "a filter on: Clear shown");
+            click(clr);
+            await settle(() => has("S" + srch.id) && has("F1"), "Clear: every kind back");
+            assert.isNull(chip("kinds", "collections").getAttribute("data-selected"), "the tile redrawn off");
         }
         finally {
             try { panel.hidePopup(); } catch (e) {}
+            await reset(false);
+        }
+    });
+
+    it("the group field: typing narrows with the main funnel's ranking, Enter picks the highlighted row, the pick a pill; the dot and the count while groups are hidden; Alt+click excludes, a pill's Alt+click turns it, its x takes it back", async () => {
+        const panel = cfPanel();
+        const extra = [];
+        const input = () => panel.querySelector(".wv-cf-groups-input");
+        const list = () => panel.querySelector(".wv-cf-groups-list");
+        const listed = () => [...list().querySelectorAll(".wv-cf-group-opt")].map(b => b.getAttribute("data-cf-value"));
+        const pill = (k) => panel.querySelector(".wv-cf-groups-pills .wv-filter-selected-pill[data-cf-value='" + k + "']");
+        const libsSt = () => wv._wvCfState(win).libs;
+        const type = (text) => { const i = input(); i.dispatchEvent(new win.FocusEvent("focus")); i.value = text; i.dispatchEvent(new win.Event("input", { bubbles: true })); };
+        try {
+            // Three more groups for the ranking: exact, then starting with, then containing.
+            const gExact = await mkGroup("WVCF zq"), gPre = await mkGroup("WVCF zq two"), gSub = await mkGroup("Other WVCF zq");
+            extra.push(gExact, gPre, gSub);
+            const k = (g) => "g" + g.groupID;
+            wv._wvCfRenderPanel(win, panel);
+            assert.isNull(panel.querySelector(".wv-cf-groups-dot"), "nothing hidden: no dot");
+            assert.notMatch(panel.querySelector(".wv-cf-groups-wrap").getAttribute("title") || "", /hidden/, "nothing hidden: no count");
+            input().dispatchEvent(new win.FocusEvent("focus"));
+            assert.isFalse(list().hidden, "the list shows while the field has focus");
+            for (const g of [G, gExact, gPre, gSub]) assert.include(listed(), k(g), "every group listed for an empty text");
+            type("wvcf zq");
+            assert.deepEqual(listed(), [k(gExact), k(gPre), k(gSub)], "exact, then starting with, then containing; the others out");
+            cfKey(input(), "ArrowDown");
+            cfKey(input(), "ArrowDown");
+            assert.strictEqual(list().querySelector(".wv-filter-opt-active").getAttribute("data-cf-value"), k(gPre), "the arrows move the highlight");
+            cfKey(input(), "Enter");
+            await settle(() => libsSt().inc.includes(k(gPre)), "Enter: the highlighted group shown only");
+            assert.ok(pill(k(gPre)), "the pick is a pill");
+            assert.match(panel.querySelector(".wv-cf-groups-pills .wv-filter-selected-line-label").textContent, /Any Group Library/);
+            assert.strictEqual(input().value, "", "the text cleared by the pick");
+            assert.notInclude(listed(), k(gPre), "a picked group leaves the list");
+            // The dot and the count: every other group hidden.
+            const total = wv._wvCfLibraries().filter(l => l.group).length;
+            assert.ok(panel.querySelector(".wv-cf-groups-mark .wv-cf-groups-dot"), "groups hidden: the accent dot on the field's icon");
+            assert.strictEqual(plain(panel.querySelector(".wv-cf-groups-wrap").getAttribute("title")), (total - 1) + " of " + total + " groups hidden in this window");
+            await settle(() => !has("L" + G.libraryID) && has("L" + gPre.libraryID), "the tree: only that group of the groups");
+            // A pill's Alt+click turns it into a hide.
+            cfClick(pill(k(gPre)), true);
+            await settle(() => libsSt().exc.includes(k(gPre)) && !libsSt().inc.length, "Alt+click on the pill: hidden instead");
+            assert.strictEqual(pill(k(gPre)).getAttribute("data-exclude"), "true");
+            assert.match(panel.querySelector(".wv-cf-groups-pills .wv-filter-selected-line-label").textContent, /^Group Library$/);
+            assert.strictEqual(plain(panel.querySelector(".wv-cf-groups-wrap").getAttribute("title")), "1 of " + total + " groups hidden in this window");
+            // Its x takes it back.
+            cfClick(pill(k(gPre)).querySelector(".wv-filter-selected-pill-x"));
+            await settle(() => !libsSt().exc.length && !libsSt().inc.length, "the pill's x: nothing on");
+            assert.isNull(panel.querySelector(".wv-cf-groups-pills"), "no pill left");
+            assert.isNull(panel.querySelector(".wv-cf-groups-dot"), "no dot left");
+            // Alt+click on a row of the list hides that group.
+            input().dispatchEvent(new win.FocusEvent("focus"));
+            cfClick(list().querySelector(".wv-cf-group-opt[data-cf-value='" + gKey() + "']"), true);
+            await settle(() => libsSt().exc.includes(gKey()) && !has("L" + G.libraryID), "Alt+click on a row: the group hidden, out of the tree");
+            assert.ok(pill(gKey()) && pill(gKey()).getAttribute("data-exclude") === "true", "a hide pill");
+            // A text matching nothing.
+            type("zzqq-no-such-group");
+            assert.ok(list().querySelector(".wv-cf-groups-empty"), "a text matching nothing says so");
+        }
+        finally {
+            try { panel.hidePopup(); } catch (e) {}
+            await reset(false);
+            for (const g of extra) { try { await g.eraseTx(); made.splice(made.indexOf(g), 1); } catch (e) {} }
+        }
+    });
+
+    it("Escape in the group field, as Zotero's search boxes: the first clears the text, the next hides the list, the next is the panel's", async () => {
+        const panel = cfPanel();
+        let close = null;
+        try {
+            close = await cfOpen();
+            const input = panel.querySelector(".wv-cf-groups-input"), list = panel.querySelector(".wv-cf-groups-list");
+            assert.ok(input && list, "the field and its list (the spec's group exists)");
+            input.dispatchEvent(new win.FocusEvent("focus"));
+            input.value = "wvcf";
+            input.dispatchEvent(new win.Event("input", { bubbles: true }));
+            assert.isFalse(list.hidden, "fixture: the list shown, a text in the field");
+            let ev = cfKey(input, "Escape");
+            assert.isTrue(ev.defaultPrevented, "the first Escape taken");
+            assert.strictEqual(input.value, "", "the first Escape clears the text");
+            assert.isFalse(list.hidden, "the list stays");
+            assert.strictEqual(panel.state, "open");
+            ev = cfKey(input, "Escape");
+            assert.isTrue(ev.defaultPrevented, "the second Escape taken");
+            assert.isTrue(list.hidden, "the second Escape hides the list");
+            assert.strictEqual(panel.state, "open", "the panel stays");
+            ev = cfKey(input, "Escape");
+            assert.isFalse(ev.defaultPrevented, "the third Escape left to the panel (Gecko closes it on a real key: docs/real-input-testing.md)");
+        }
+        finally {
+            if (close) await close();
+            await reset(false);
+        }
+    });
+
+    // Pinned group tiles (DEC-31 "pinned group tiles beside it"; DEC-33 "after the build: pins"; MJT
+    // 2026-12-19 #9 "Right-click pins": Zotero's way, a right-click entry as its Pin Section). Branch funpins.
+    /** The pin menu after a right-click on `el`, its one entry; null when no menu came. */
+    const pinMenuOf = async (el) => {
+        el.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 200, screenY: 200 }));
+        const menu = doc.getElementById("wv-cf-pin-menu");
+        if (!menu) return null;
+        await wvT.waitFor(() => menu.state === "open" || null, 3000, 50);
+        return { menu, mi: menu.querySelector("menuitem.wv-cf-pin-mi") };
+    };
+    /** Runs the menu's entry (delivered asynchronously on an item of an open menu: tests.md) and waits for `pred`. */
+    const pinRun = async (m, pred, what) => {
+        if (m.menu.state === "open") m.mi.doCommand();
+        else m.mi.dispatchEvent(new win.CustomEvent("command", { bubbles: true }));
+        await settle(pred, what);
+        try { m.menu.hidePopup(); } catch (e) {}
+    };
+
+    it("pins: a right-click on a group of the field's list pins it as a tile after My Library, named, out of the list and the pills; a click shows only, Alt+click hides; Clear keeps it; the tile's right-click unpins", async () => {
+        const panel = cfPanel();
+        let close = null;
+        const pins = () => wv._wvCfState(win).pins;
+        const libCard = () => panel.querySelector(".wv-filter-or-group[data-cf-row='libs']");
+        const pinTile = () => libCard().querySelector(".wv-cf-pin[data-cf-value='" + gKey() + "']");
+        const listRow = () => panel.querySelector(".wv-cf-groups-list .wv-cf-group-opt[data-cf-value='" + gKey() + "']");
+        try {
+            close = await cfOpen();
+            assert.deepEqual(pins(), [], "fixture: nothing pinned");
+            panel.querySelector(".wv-cf-groups-input").dispatchEvent(new win.FocusEvent("focus"));
+            const row = listRow();
+            assert.ok(row, "the group in the field's list");
+            const m = await pinMenuOf(row);
+            assert.ok(m && m.mi, "a right-click on the row opens the pin menu with one entry");
+            assert.strictEqual(m.mi.getAttribute("data-l10n-id"), "weavero-cf-pin", "its entry: Pin Library");
+            await pinRun(m, () => pins().includes(gKey()), "Pin Library pins the group in this window");
+            await settle(() => !!pinTile(), "the panel drawn again: the group's tile");
+            const t = pinTile();
+            const mine = libCard().querySelector(".wv-cf-chip[data-cf-value='u']");
+            assert.strictEqual(t.previousElementSibling, mine, "the tile right after My Library's");
+            assert.strictEqual(t.querySelector(".wv-cf-pin-label").textContent, G.name, "the tile carries the group's name");
+            assert.ok(t.querySelector("img.wv-cf-icon"), "and the group icon");
+            assert.match(plain(t.getAttribute("title")), /right-click to unpin/, "its tooltip says how to unpin");
+            assert.isNull(listRow(), "a pinned group leaves the field's list");
+            assert.isFalse(cfBtn().classList.contains("wv-cf-active"), "a pin filters nothing: the funnel not lit");
+            assert.isTrue(has("L" + G.libraryID), "a pin filters nothing: the group still in the tree");
+            assert.isDefined(wv._wvCfCapture(win), "the window departs from the default: its own state");
+            // Click = show only; the tile's state; no pill for it.
+            cfClick(pinTile(), false);
+            await settle(() => wv._wvCfState(win).libs.inc.includes(gKey()) && !has("T" + L), "the tile's click: only that group");
+            assert.strictEqual(pinTile().getAttribute("data-selected"), "true", "the tile shows the pick");
+            assert.isNull(panel.querySelector(".wv-cf-groups-pills [data-cf-value='" + gKey() + "']"), "no pill: the tile shows it");
+            // Alt+click = hide.
+            cfClick(pinTile(), true);
+            await settle(() => wv._wvCfState(win).libs.exc.includes(gKey()) && !has("L" + G.libraryID), "Alt+click on the tile: the group hidden");
+            assert.strictEqual(pinTile().getAttribute("data-excluded"), "true");
+            // Clear: every row back, the pin kept.
+            cfClick(panel.querySelector(".wv-filter-popup-headbar .wv-filter-clear-btn"));
+            await settle(() => has("L" + G.libraryID) && has("T" + L), "Clear: everything shown");
+            assert.deepEqual(pins(), [gKey()], "Clear keeps the pin");
+            assert.ok(pinTile(), "the tile still there");
+            // The tile's right-click: Unpin Library.
+            const m2 = await pinMenuOf(pinTile());
+            assert.ok(m2 && m2.mi, "a right-click on the tile opens the pin menu");
+            assert.strictEqual(m2.mi.getAttribute("data-l10n-id"), "weavero-cf-unpin", "its entry: Unpin Library");
+            await pinRun(m2, () => !pins().length, "Unpin Library takes the pin off");
+            await settle(() => !pinTile() && !!panel.querySelector(".wv-cf-groups-list .wv-cf-group-opt[data-cf-value='" + gKey() + "']"), "the tile gone, the group back in the list");
+            // A pill's right-click pins too.
+            await wv._wvCfChip(win, "libs", gKey(), true);
+            wv._wvCfRenderPanel(win, panel);
+            const pill = panel.querySelector(".wv-cf-groups-pills .wv-filter-selected-pill[data-cf-value='" + gKey() + "']");
+            assert.ok(pill, "fixture: the group hidden, a pill");
+            const m3 = await pinMenuOf(pill);
+            assert.ok(m3 && m3.mi && m3.mi.getAttribute("data-l10n-id") === "weavero-cf-pin", "a pill's right-click: Pin Library");
+            await pinRun(m3, () => pins().includes(gKey()), "pinned from its pill");
+            await settle(() => !!pinTile() && pinTile().getAttribute("data-excluded") === "true", "the tile keeps the group's hide");
+            assert.isNull(panel.querySelector(".wv-cf-groups-pills [data-cf-value='" + gKey() + "']"), "the pill gone: the tile shows it");
+        }
+        finally {
+            try { const pm = doc.getElementById("wv-cf-pin-menu"); if (pm) pm.hidePopup(); } catch (e) {}
+            if (close) await close();
+            await reset(false);
+        }
+    });
+
+    it("pins go with the window: its session record and saved state, back from them; Use as Default carries them to a new window; a group deleted leaves no tile, its key kept", async function () {
+        const panel = cfPanel();
+        let w2 = null, gone = null;
+        try {
+            gone = await mkGroup("WVCF pin gone");
+            const kGone = "g" + gone.groupID;
+            await wv._wvCfPin(win, gKey(), true);
+            await wv._wvCfPin(win, kGone, true);
+            assert.deepEqual(wv._wvCfState(win).pins, [gKey(), kGone], "two pins, in pin order");
+            const cap = wv._wvCfCapture(win);
+            assert.deepEqual(cap, { pins: [gKey(), kGone] }, "the window's own state holds the pins, in their order");
+            assert.deepEqual(wv._wvTabSessionCaptureMainState(win).collFunnel, cap, "in the session record");
+            assert.deepEqual(wv._wvWinStateCapture(win).collFunnel, cap, "in the window's saved state");
+            await wv._wvCfRestore(win, null);
+            assert.deepEqual(wv._wvCfState(win).pins, [], "a session without them: none");
+            await wv._wvTabSessionApplyMainState(win, { collFunnel: cap });
+            assert.deepEqual(wv._wvCfState(win).pins, [gKey(), kGone], "back from the session record");
+            wv._wvCfRenderPanel(win, panel);
+            assert.deepEqual([...panel.querySelectorAll(".wv-cf-pin")].map(t => t.getAttribute("data-cf-value")), [gKey(), kGone], "two tiles, in pin order");
+            // A group deleted: no tile, the key kept.
+            // Not while a refresh of this window's tree runs: the session apply above puts the
+            // saved-search folders back through a tree reload it does not await (search-folders.ts
+            // _wvSfRestore -> _wvSfReload), and that refresh read the groups at its start. The group
+            // erased under it came back with its rows when it ended; drawing them read the erased
+            // group ("Group (7) has been disabled", collectionTree refresh -> Zotero.crash), and
+            // every later spec met "Please restart Zotero" (runs b140fp, b140fptR; probe f1403p4,
+            // 2026-12-20: refresh from +26 to +54 ms, the erase at +27..40 ms).
+            await settle(() => !wv._wvSfRefreshPending && !wv._wvSfReloadDiag(cv).busy, "fixture: the session apply's tree reload over before the erase");
+            await gone.eraseTx();
+            made.splice(made.indexOf(gone), 1);
+            gone = null;
+            wv._wvCfRenderPanel(win, panel);
+            assert.deepEqual([...panel.querySelectorAll(".wv-cf-pin")].map(t => t.getAttribute("data-cf-value")), [gKey()], "the deleted group's tile gone");
+            assert.include(wv._wvCfState(win).pins, kGone, "its key kept where it is stored");
+            assert.deepEqual(wv._wvCfPinned(win), [gKey()], "the pins in use: the live group only");
+            // Use as Default: a new window starts with the pin.
+            await wv._wvCfUseAsDefault(win);
+            assert.deepEqual(JSON.parse(String(Zotero.Prefs.get(DEF))).pins, [gKey(), kGone], "the default holds the pins");
+            w2 = await wvT.openMainWindow();
+            assert.ok(w2, "a second main window");
+            try { win.focus(); } catch (e) {}
+            assert.deepEqual(wv._wvCfPinned(w2), [gKey()], "a new window starts with the default's pins");
+            // Reset to Default after an unpin: the default's pins back.
+            await wv._wvCfPin(win, gKey(), false);
+            assert.deepEqual(wv._wvCfPinned(win), [], "unpinned here");
+            await wv._wvCfResetToDefault(win);
+            assert.deepEqual(wv._wvCfPinned(win), [gKey()], "Reset to Default: the default's pin back");
+        }
+        finally {
+            if (w2) { try { w2.close(); } catch (e) {} await wvT.waitFor(() => !Zotero.getMainWindows().includes(w2), 10000); }
+            try { win.focus(); } catch (e) {}
+            if (gone) { try { await gone.eraseTx(); made.splice(made.indexOf(gone), 1); } catch (e) {} }
+            await reset(false);
+        }
+    });
+
+    it("8 px around the content, as Zotero's tabs menu (_tabsMenuPanel.scss), the tiles as tight as before", async () => {
+        const panel = cfPanel();
+        let close = null;
+        try {
+            close = await cfOpen();
+            const inner = panel.querySelector(".wv-cf-inner");
+            const f = frameOf(panel, inner);
+            const input = panel.querySelector(".wv-cf-groups-input");
+            input.dispatchEvent(new win.FocusEvent("focus"));
+            await wvT.sleep(150);   // fixed-wait: one layout pass for the list shown
+            const fOpen = frameOf(panel, inner);
+            say("[wv-test] coll-funnel frame (list closed): " + JSON.stringify(f) + "; list open: " + JSON.stringify(fOpen));
+            assert.strictEqual(f.varPad, "8px", "--panel-padding on the funnel's panel: " + JSON.stringify(f));
+            assert.strictEqual(f.innerPad, "0px", "the content box itself adds none: " + JSON.stringify(f));
+            if (f.partPad !== undefined) {
+                assert.strictEqual(f.partPad, "8px 8px 8px 8px", "the content part's padding: " + JSON.stringify(f));
+                for (const s of ["gapLeft", "gapTop", "gapRight"]) assert.approximately(f[s], 8, 0.5, s + ": " + JSON.stringify(f));
+            }
+            const tile = panel.querySelector(".wv-cf-tile");
+            assert.strictEqual(Math.round(tile.getBoundingClientRect().width), 26, "the 26-px tile, unchanged");
+        }
+        finally {
+            if (close) await close();
+            await reset(false);
+        }
+    });
+
+    // MJT 2026-12-16 22:04: "I actually like the reader format, on the right. So change back the filter in
+    // the collections pane to the right, so that it does not overlap with the pane itself". The reader's
+    // annotations funnel opens 6 px past its sidebar's edge, level with its button: so does this panel past
+    // the collections pane's edge. Level with the button and that near the pane, it stays attached (MJT
+    // 2026-12-11 05:45, "Better align, either top right or bottom of the button": until 1.4.0-g5cf.8 it was
+    // ~30 px right of and below the funnel). To 1.4.0-dev.23 it opened on the funnel's own end edge, over
+    // the pane's last 8 px. The reference for the height is a plain menupopup opened `end_before` on the
+    // funnel (Zotero's Tag Selector menu). The visible box is the panel's content part (the panel's own box
+    // takes its shadow's room on Windows).
+    it("the panel opens beside the pane: none of it over the pane, 6 px past its edge, its top on the funnel's; mirrored right to left; under the funnel when the window has no room there; the same from the keyboard", async () => {
+        const panel = cfPanel();
+        const R = (r) => [r.left, r.top, r.right, r.bottom].map(v => +v.toFixed(1));
+        const geo = () => {
+            const btn = cfBtn();
+            const part = (panel.shadowRoot && panel.shadowRoot.querySelector("[part~='content']")) || panel;
+            const pane = paneEl(), bar = btn.closest("toolbar");
+            return { pos: panel.getAttribute("position"), dir: win.getComputedStyle(panel).direction, inner: win.innerWidth,
+                // The real rects (the no-room case stubs the funnel's on the element itself).
+                part: R(part.getBoundingClientRect()), btn: R(win.Element.prototype.getBoundingClientRect.call(btn)), pane: R(win.Element.prototype.getBoundingClientRect.call(pane)), bar: R(bar.getBoundingClientRect()) };
+        };
+        /** The collections pane the funnel is in: the column the panel must stay off. */
+        const paneEl = () => cfBtn().closest("#zotero-collections-pane, [id^='zotero-collections-pane-tab']") || doc.getElementById("zotero-collections-pane");
+        const GAP = 6;
+        const beside = (g, label) => {
+            const rtl = g.dir === "rtl", j = JSON.stringify(g);
+            assert.strictEqual(g.pos, "end_before", label + ", beside the pane: " + j);
+            const over = Math.max(0, Math.min(g.part[2], g.pane[2]) - Math.max(g.part[0], g.pane[0]));
+            assert.strictEqual(over, 0, label + ", nothing of the panel over the pane: " + j);
+            assert.approximately(rtl ? g.pane[0] - g.part[2] : g.part[0] - g.pane[2], GAP, 1, label + ", 6 px between the pane and the panel: " + j);
+            assert.approximately(g.part[1], g.btn[1], 1.5, label + ", its top on the funnel's top: " + j);
+        };
+        const root = doc.documentElement;
+        let close = null;
+        /** The pane whose rect the no-room case stubs, null until then. */
+        let stubbed = null;
+        try {
+            // Left to right.
+            close = await cfOpen();
+            let g = geo();
+            say("[wv-test] coll-funnel placement ltr: " + JSON.stringify(g));
+            beside(g, "left to right");
+            await close(); close = null;
+            // The reference: Zotero's way, a menupopup opened end_before on the same button.
+            {
+                const ref = doc.createXULElement("menupopup");
+                ref.id = "wv-test-cf-ref-menu";
+                const mi = doc.createXULElement("menuitem"); mi.setAttribute("label", "Reference"); ref.appendChild(mi);
+                (doc.querySelector("popupset") || doc.documentElement).appendChild(ref);
+                try {
+                    const shown = new Promise((res) => ref.addEventListener("popupshown", res, { once: true }));
+                    ref.openPopup(cfBtn(), "end_before", 0, 0, true);
+                    await Promise.race([shown, wvT.sleep(3000)]);   // fixed-wait: a bound on the popupshown wait
+                    const refPart = (ref.shadowRoot && ref.shadowRoot.querySelector("[part~='content']")) || ref;
+                    const rr = R(refPart.getBoundingClientRect()), bb = R(cfBtn().getBoundingClientRect());
+                    const off = { ref: [rr[0] - bb[2], rr[1] - bb[1]], panel: [g.part[0] - g.btn[2], g.part[1] - g.btn[1]] };
+                    say("[wv-test] coll-funnel placement vs Zotero's end_before menu: " + JSON.stringify({ off, ref: rr, btn: bb, state: ref.state }));
+                    assert.strictEqual(ref.state, "open", "fixture: the reference menu opened");
+                    assert.approximately(off.panel[0] - off.ref[0], g.pane[2] + GAP - g.btn[2], 1.5, "moved from Zotero's menu to past the pane's edge: " + JSON.stringify({ off, g }));
+                    assert.approximately(off.panel[1], off.ref[1], 1.5, "the same y gap as Zotero's menu: " + JSON.stringify(off));
+                }
+                finally {
+                    try { ref.hidePopup(); } catch (e) {}
+                    ref.remove();
+                }
+            }
+
+            // Right to left: the window's direction forced, the pane on the right.
+            root.style.direction = "rtl";
+            await wvT.sleep(300);   // fixed-wait: one layout pass
+            close = await cfOpen();
+            g = geo();
+            say("[wv-test] coll-funnel placement rtl: " + JSON.stringify(g));
+            if (g.dir === "rtl" && g.pane[0] >= 340) {
+                beside(g, "right to left");
+            }
+            else assert.fail("fixture: the window did not lay itself out right to left: " + JSON.stringify(g));
+            await close(); close = null;
+            root.style.removeProperty("direction");
+            await wvT.sleep(300);   // fixed-wait: one layout pass
+
+            // No room between the pane and the window's end: Zotero's drop-down under the funnel.
+            // The window cannot be made narrow enough for this case: Zotero's items list and item pane
+            // keep minimum widths that held the pane at 273 px in a 1000-px window, even with their
+            // min-width dropped (g5cf6t, g5cf6s, 2026-12-10). So the pane reports an end edge 100 px
+            // from the window's end -- the rect the funnel's placement reads to decide -- and Gecko
+            // places the panel for real under the real funnel; the stub goes in the finally.
+            const fb = cfBtn(), pe = paneEl();
+            const real = pe.getBoundingClientRect();
+            stubbed = pe;
+            pe.getBoundingClientRect = () => new win.DOMRect(real.left, real.top, win.innerWidth - 100 - real.left, real.height);
+            close = await cfOpen();
+            g = geo();
+            say("[wv-test] coll-funnel placement no room: " + JSON.stringify(g));
+            assert.isBelow(g.inner - pe.getBoundingClientRect().right, 340, "fixture: the pane reports no room: " + JSON.stringify(g));
+            assert.strictEqual(g.pos, "after_end", "under the funnel when there is no room beside it: " + JSON.stringify(g));
+            assert.approximately(g.part[1], g.btn[3], 1, "under the funnel: " + JSON.stringify(g));
+            // End-aligned with the funnel when that keeps it on the screen; else Gecko slides it back onto the
+            // screen (the real funnel can sit ~192 px from the start: 192 - 340 < 0, g5cf6u). Where Gecko keeps
+            // it (nsMenuPopupFrame.cpp, mozilla-firefox main of 2026-12-11): GetConstraintRect takes the
+            // ANCHOR's screen and its AVAILABLE area (GetAvailRect: MenusCanOverlapOSBar is 0 on Windows and
+            // GTK, nsLookAndFeel.cpp), widened by the popup's input-region margin; FlipOrResize, with no
+            // horizontal flip for a panel, moves the popup's box to that start edge. The box's extra over the
+            // visible part (the panel's shadow room on Windows) IS that margin, so the visible part lands on
+            // availLeft itself, and the end-aligned part fits when its start is at or past availLeft (measured
+            // 12 Dec: box 4 px wider each side, part exactly on the edge, Windows and Linux).
+            // All in screen coordinates: on Linux (headless) the window's inner box starts at the screen's
+            // left edge, but a Windows 11 normal window has an invisible 8-px frame (src-ts-dom.md, "WINDOW
+            // GEOMETRY ACROSS MONITORS"), and a panel slid onto the screen reads window x -8 there (N7, 12 Dec:
+            // red 8 of 8 on Windows in window coordinates); a taskbar docked left moves availLeft (review of
+            // cfwin, 12 Dec).
+            const ws = win.screen;
+            const scr = { innerScreenX: +win.mozInnerScreenX.toFixed(1), innerScreenY: +win.mozInnerScreenY.toFixed(1), screenX: win.screenX,
+                screen: [ws.left, ws.top, ws.width, ws.height], avail: [ws.availLeft, ws.availTop, ws.availWidth, ws.availHeight],
+                outer: win.outerWidth, dpr: win.devicePixelRatio, sizemode: root.getAttribute("sizemode"), box: R(panel.getBoundingClientRect()) };
+            /** Window to screen coordinates, CSS px. */
+            const sx = (x) => x + win.mozInnerScreenX, sy = (y) => y + win.mozInnerScreenY;
+            const w = g.part[2] - g.part[0];
+            // Gecko takes the funnel's screen; `win.screen` is the one holding most of the window. A window
+            // across two monitors with the funnel on the other one: the screen checks would measure from the
+            // wrong edges, so only the reference menu (below, any screen layout) decides then.
+            const oneScreen = sx(g.btn[0]) >= ws.left && sx(g.btn[2]) <= ws.left + ws.width && sy(g.btn[1]) >= ws.top && sy(g.btn[3]) <= ws.top + ws.height;
+            /** Room between the available area's start and where the end-aligned visible part would start. */
+            const room = sx(g.btn[2]) - w - ws.availLeft;
+            /** A band this wide on either side of the edge is left open, both outcomes being Gecko's: the box's
+             *  extra over its visible part (if it were not the input-region margin, the edge would move by it)
+             *  and sub-pixel rounding (review of cfwin, 12 Dec). */
+            const band = Math.max(0, g.part[0] - scr.box[0]) + 1.5;
+            const partScreen = [sx(g.part[0]), sy(g.part[1]), sx(g.part[2]), sy(g.part[3])].map(v => +v.toFixed(1));
+            const ctx = () => JSON.stringify({ g, scr, oneScreen, room: +room.toFixed(1), band, partScreen });
+            say("[wv-test] coll-funnel placement no room, screen: " + ctx());
+            const endAligned = Math.abs(g.part[2] - g.btn[2]) <= 1, atEdge = Math.abs(partScreen[0] - ws.availLeft) <= 1.5;
+            if (oneScreen) {
+                if (room >= band) assert.isTrue(endAligned, "its end edge on the funnel's: " + ctx());
+                else if (room <= -band) assert.isTrue(atEdge, "slid back onto the screen, its start on the available area's start: " + ctx());
+                else assert.isTrue(endAligned || atEdge, "at the edge: end-aligned or on the available area's start: " + ctx());
+                // Inside the available area on both axes (a taskbar at the top or bottom too).
+                assert.isAtLeast(partScreen[0], ws.availLeft - 1, "on screen, start: " + ctx());
+                assert.isAtMost(partScreen[2], ws.availLeft + ws.availWidth + 1, "on screen, end: " + ctx());
+                assert.isAtLeast(partScreen[1], ws.availTop - 1, "on screen, top: " + ctx());
+                assert.isAtMost(partScreen[3], ws.availTop + ws.availHeight + 1, "on screen, bottom: " + ctx());
+            }
+            else say("[wv-test] coll-funnel placement no room: the funnel is not on the window's screen; the reference menu alone decides");
+            // And where Gecko puts Zotero's own menu of the same width, opened the same way (after_end) on the
+            // same funnel -- whatever the screens. Not inside the open band (the menu has no shadow room).
+            if (close) { await close(); close = null; }
+            if (!oneScreen || Math.abs(room) >= band) {
+                const ref = doc.createXULElement("menupopup");
+                ref.id = "wv-test-cf-ref-menu-noroom";
+                const mi = doc.createXULElement("menuitem"); mi.setAttribute("label", "Reference"); ref.appendChild(mi);
+                const openRef = async () => {
+                    const shown = new Promise((res) => ref.addEventListener("popupshown", res, { once: true }));
+                    ref.openPopup(cfBtn(), "after_end", 0, 0, false);
+                    await Promise.race([shown, wvT.sleep(3000)]);   // fixed-wait: a bound on the popupshown wait
+                    const p = (ref.shadowRoot && ref.shadowRoot.querySelector("[part~='content']")) || ref;
+                    return { part: R(p.getBoundingClientRect()), box: R(ref.getBoundingClientRect()), state: ref.state };
+                };
+                const hideRef = async () => {
+                    if (ref.state === "closed") return;
+                    const hidden = new Promise((res) => ref.addEventListener("popuphidden", res, { once: true }));
+                    try { ref.hidePopup(); } catch (e) {}
+                    await Promise.race([hidden, wvT.sleep(3000)]);   // fixed-wait: a bound on the popuphidden wait
+                };
+                try {
+                    (doc.querySelector("popupset") || doc.documentElement).appendChild(ref);
+                    // Sized so its visible part is the panel's width: the box's extra (shadow room) measured first.
+                    let r = await openRef();
+                    assert.strictEqual(r.state, "open", "fixture: the reference menu opened (first open, measuring its box): " + JSON.stringify(r));
+                    const extra = (r.box[2] - r.box[0]) - (r.part[2] - r.part[0]);
+                    await hideRef();
+                    ref.style.width = ref.style.minWidth = ref.style.maxWidth = (w + extra) + "px";
+                    r = await openRef();
+                    say("[wv-test] coll-funnel placement no room vs Zotero's after_end menu: " + JSON.stringify({ ref: r, extra, panel: g.part }));
+                    assert.strictEqual(r.state, "open", "fixture: the reference menu opened: " + JSON.stringify(r));
+                    assert.approximately(r.part[2] - r.part[0], w, 1.5, "fixture: the reference menu as wide as the panel: " + JSON.stringify({ ref: r, panel: g.part }));
+                    assert.approximately(g.part[0], r.part[0], 1.5, "the panel where Gecko puts Zotero's own menu of its width: " + JSON.stringify({ ref: r, panel: g.part, scr }));
+                }
+                finally {
+                    try { ref.hidePopup(); } catch (e) {}
+                    ref.remove();
+                }
+            }
+            // From the keyboard too (pre-merge review of g5cf-m, 2026-12-11): decided at mousedown
+            // only, a panel Enter or Space opened kept the last position, beside the pane.
+            if (close) { await close(); close = null; }
+            panel.setAttribute("position", "end_before");
+            fb.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            assert.strictEqual(panel.getAttribute("position"), "after_end", "Enter decides where the panel opens, as a press does");
+            try { if (panel.state !== "closed") panel.hidePopup(); } catch (e) {}
+            await wvT.waitFor(() => panel.state === "closed" || null, 3000, 50);
+            // With room again, after that fallback: the key alone puts it back beside the pane.
+            delete pe.getBoundingClientRect; stubbed = null;
+            for (const key of ["Enter", " "]) {
+                panel.setAttribute("position", "after_end");
+                panel.style.removeProperty("margin-left");
+                fb.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+                if (panel.state === "closed") panel.openPopup(fb, "", 0, 0, false, false);
+                await settle(() => panel.state === "open", "the panel opened from the keyboard");
+                g = geo();
+                say("[wv-test] coll-funnel placement keyboard: " + JSON.stringify(g));
+                beside(g, "from the keyboard (" + (key.trim() || "Space") + ")");
+                panel.hidePopup();
+                await wvT.waitFor(() => panel.state === "closed" || null, 3000, 50);
+            }
+        }
+        finally {
+            if (close) await close();
+            root.style.removeProperty("direction");
+            if (stubbed) {
+                try { delete stubbed.getBoundingClientRect; } catch (e) {}
+            }
+            await wvT.sleep(300);   // fixed-wait: one layout pass
             await reset(false);
         }
     });
@@ -1627,7 +2215,7 @@ describe("Weavero — the funnel above the collections pane", function () {
             assert.isTrue(!!(await cv.selectTrash(L)), "fixture: selectTrash reaches the Trash");
             await settle(() => focusedID() === "T" + L, "fixture: the Trash selected, a reveal in place");
             // Zotero's own tree asks it for its row types (collectionTree.jsx): only another name counts.
-            ZP.getVirtualCollectionStateForLibrary = function (libraryID, type) { asked.push(String(type)); return orig.apply(this, arguments); };
+            ZP.getVirtualCollectionStateForLibrary = function (_libraryID, type) { asked.push(String(type)); return orig.apply(this, arguments); };
             for (const type of INHERITED) assert.isFalse(await wv._wvHidReveal(win, { type, libraryID: L }), type + ": no reveal");
             const other = asked.filter((t) => !VIRTUAL.includes(t));
             assert.deepEqual(other, [], "never asked for an inherited name (asked: " + asked.join(", ") + ")");

@@ -127,6 +127,24 @@ describe("modules/sdt-build -- Your Libraries: an older count never published (r
         expect(p._wvSbTallyM, "the run's tally kept").to.equal(runs);
     });
 
+    // eafffc09a: destroy() during the count of a PDF just built. The old copy of the plugin made its Cited by batch and
+    // its timer again after destroy() had cleared them.
+    it("Weavero disabled or updated while a PDF just built is counted: the old copy starts nothing more", async () => {
+        const { p } = mk();
+        const built: number[] = [], after: number[] = [];
+        Object.assign(p, {
+            _wvSbCanGo: () => true, _wvSbOn: () => true, _wvSbTurn: async () => true, _wvSbWaitWhy: () => "",
+            _wvSbSkipLibs: () => new Set(), _wvCbDir: () => "S/none", _wvSbBuilt: (id: number) => { built.push(id); }, _wvDlAfterBuild: async (id: number) => { after.push(id); },
+            _wvSbSleep: async () => {}, _wvSbSchedule() {}, _wvSbCbFlush() {}, _wvSbEnsure: async () => true,
+        });
+        p._wvSbList = async () => AFTER;
+        let n = 0;
+        p._wvSbTallyHave = async () => { if (++n === 2) p._wvDestroyed = true; };
+        await p._wvSbRun("test");
+        expect(n, "two PDFs counted, the plugin gone during the second").to.equal(2);
+        expect([built.length, after.length], "only the first went on").to.deep.equal([1, 1]);
+    });
+
     it("a run under way that never publishes a tally: the count still publishes (the block does not stay empty)", async () => {
         const { p, release } = mk();
         p._wvSbRunning = true;   // a run Remove Built Data could not wait out, or stopped while scanning

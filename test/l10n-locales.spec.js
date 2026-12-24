@@ -54,10 +54,17 @@ describe("Weavero — translations: every locale file matches en-US", function (
         "weavero-note-link-edit-url": "URL, the same abbreviation (Zotero <locale> itemFields.url)",
         "weavero-refs-card-et-al": "the Latin abbreviation, written so in these languages' author lists",
         "weavero-sdt-build-size": "a size: numbers and the unit, MB or GB as German, Spanish and Chinese write them (French: Mo, Go)",
-        "weavero-sdt-build-size-one": "a size: a number and the unit, MB or GB as German, Spanish and Chinese write them (French: Mo, Go)",
+        "weavero-sdt-build-size-one": "a size: a number and the unit, KB, MB or GB as German, Spanish and Chinese write them (French: Ko, Mo, Go)",
         "weavero-sdt-stats-pdfs": "the file format's name (German writes PDFs too) and a count",
-        "weavero-people-work-cited-tip": "a source's name (OpenAlex) and a date",
+        "weavero-people-from-dated": "a source's name and a date",
         "weavero-people-s2-tip": "a source's name (Semantic Scholar), a date and an address",
+        "weavero-people-ip-doi": "DOI, the same abbreviation (Zotero <locale> itemFields.DOI)",
+        "weavero-search-in-site": "the sites' names alone (CNKI, Wanfang, VIP, Baidu Scholar: Search In, chsearch140), as these languages write them",
+        "weavero-people-note-window-title": "Zotero's own word for notes, the same in French (Zotero fr-FR pane-notes), and a name",
+        "weavero-people-lt-edge-of": "a link's label, translated elsewhere, and a family name",
+        "weavero-people-ds-gap-aft": "a source's name and a value translated elsewhere",
+        "weavero-notice-label": "the add-on's name, the label of the Weavero mark (lib/notice.ts)",
+        "weavero-dialog-title": "the add-on's name, a system dialog's title",
     };
     const WORDS = {
         "fr-FR": {
@@ -78,6 +85,9 @@ describe("Weavero — translations: every locale file matches en-US", function (
             "Session { $date }": "the same word in French", "S": "the initial of Session",
             "auto": "the same abbreviation in French",
             "Publications": "the same word in French (Zotero fr-FR: Mes publications)",
+            "{ $name } — Publications": "the same word in French, after the researcher's name (the Publications window's title, popwin140)",
+            "Citations": "the plural of Citation, the same word in French (the researcher's Citations tile, psplit140 add. 10)",
+            "Affiliations": "the same word in French (the card of a researcher's institutions with their years)",
         },
         "de": {
             "Extras": "Zotero de menubar.ftl: the Tools menu is Extras",
@@ -85,14 +95,17 @@ describe("Weavero — translations: every locale file matches en-US", function (
             "Editor": "Zotero de zotero.dtd (Editor)", "Text": "Zotero de reader-text-annotation-short",
             "Name": "Zotero de new-collection-name", "Name:": "Zotero de new-collection-name",
             "Tag": "Zotero de general-tag", "Tags": "Zotero de pane-tags", "+ Filter": "the same word in German",
+            "Tag: { $tag }": "Zotero de general-tag (the annotation filter's tag tooltip, psplit140 cut 8)",
             "Magenta": "Zotero de general-magenta", "Orange": "Zotero de general-orange",
             "Snapshot": "Zotero de preferences-reader-open-snapshots-using", "Video": "Zotero de file-type-video",
             "Flags": "the same word in German (a developer tool's column)", "Scan": "the same word in German",
             "Position": "the same word in German", "OK": "the button word in German",
             "Layout": "Zotero de standalone.dtd layout.label",
             "in: { $title }": "the same preposition in German", "in { $name }": "the same preposition in German",
+            "In { $library }": "the same preposition in German (a collection's path tooltip, psplit140)",
             "S": "the initial of Sitzung",
             "Feeds": "Zotero de pane.collections.feedLibraries (Feeds)",
+            "Preprint": "Zotero de itemTypes.preprint",
         },
         "es-ES": {
             "Ctrl": "Spanish Firefox and Zotero es-ES write Ctrl",
@@ -105,16 +118,22 @@ describe("Weavero — translations: every locale file matches en-US", function (
         "it-IT": {
             "Ctrl": "Italian Firefox and Zotero it-IT write Ctrl",
             "Tag": "Zotero it-IT general-tag", "Magenta": "Zotero it-IT general-magenta",
+            "Tag: { $tag }": "Zotero it-IT general-tag (the annotation filter's tag tooltip, psplit140 cut 8)",
             "Layout": "Zotero it-IT standalone.dtd layout.label", "OK": "Zotero it-IT zotero.general.ok",
             "Debug": "the same word in Italian (Zotero it-IT: Registro dei messaggi di debug)",
             "— in { $title }": "the same preposition in Italian", "{ $label } — in { $title }": "the same preposition in Italian",
             "in: { $title }": "the same preposition in Italian", "in { $name }": "the same preposition in Italian",
+            "In { $library }": "the same preposition in Italian (a collection's path tooltip, psplit140)",
+            "Abstract": "Zotero it-IT itemFields.abstractNote=Abstract (the Researchers pane's abstract, pabs140)",
+            "Preprint": "Zotero it-IT itemTypes.preprint",
         },
     };
     const SAME_IN = {
         "fr-FR": {
             "weavero-bl-chip": "→ annotation / → note: the same words in French; its references are translated",
             "weavero-rpanel-dialog-page": "Page: Zotero fr-FR reader-page",
+            "weavero-people-pane-wk-count": "publication(s): the same word in French",
+            "weavero-people-scope-least": "publications: the same word in French",
         },
     };
 
@@ -251,7 +270,7 @@ describe("Weavero — translations: every locale file matches en-US", function (
         // Gecko's own parser agrees: every message the reader found formats.
         const ids = [...en.msgs.keys()].filter(id => !id.startsWith("-"));
         const res = fmtAll(L10n("en-US"), en.msgs, ids, 2);
-        const lost = ids.filter((id, i) => !res[i]);
+        const lost = ids.filter((_id, i) => !res[i]);
         assert.deepEqual(lost, [], "en-US messages Gecko's Localization does not find");
     });
 
@@ -356,7 +375,8 @@ describe("Weavero — translations: every locale file matches en-US", function (
                     ["weavero-backlinks-header", { count: 2 }, "label"],
                     ["weavero-menu-tab-close", { count: 3 }, "label"],
                     ["weavero-common-cancel", null, null],
-                    ["weavero-pref-nav-tabs", null, null],
+                    // A Settings heading: the G5 pane's (the 1.3.x pane's nav messages went with it, 2026-12-09).
+                    ["weavero-pref-g11-citedby", null, null],
                 ];
                 for (const [id, args, attr] of sample) {
                     const [mt] = l10n.formatMessagesSync([{ id, args }]);

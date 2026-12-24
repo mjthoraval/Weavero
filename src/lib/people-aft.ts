@@ -125,6 +125,12 @@ export function wvAftFirstAgrees(a: string, b: string): boolean {
     return x[0] === y[0];
 }
 
+/** The year of a person's PhD: the end of their first PhD link that has one, "" without. */
+export function wvAftPhdYear(src: Pick<WvAftSource, "mentors">, pid: string): string {
+    const years = src.mentors(pid).filter((l) => l.type === "phd" && l.year).map((l) => l.year as number);
+    return years.length ? String(Math.min(...years)) : "";
+}
+
 const str = (v: any): string => (typeof v === "string" ? v : v == null ? "" : String(v));
 const num = (v: any): number => (typeof v === "number" && isFinite(v) ? v : Number(v) || 0);
 
@@ -249,3 +255,7 @@ export function wvAftSource(doc: any): WvAftSource | null {
         },
     };
 }
+
+/** The tree person carries an ORCID iD and it is none of `orcids`, the ones known of somebody: not them, whatever the name. */
+export const wvAftOtherOrcid = (p: { orcid: string }, orcids: readonly string[]): boolean =>
+    !!p.orcid && orcids.length > 0 && !orcids.some((o) => o.toUpperCase() === p.orcid.toUpperCase());

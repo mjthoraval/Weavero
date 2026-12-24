@@ -38,18 +38,18 @@ describe("Weavero — sidebar list keys: one key map for the outline and the Boo
         const reader = {};
         const m = {
             kind: "fake", viewClass: "view", rowClass: "row", active: "act", selected: "sel",
-            key: (p, r) => r.key,
+            key: (_p, r) => r.key,
             sel: (rd) => rd.sel || (rd.sel = new Set()),
             anchor: (rd) => (rd.anchor == null ? null : rd.anchor),
             setAnchor: (rd, k) => { rd.anchor = k; },
             setCursor: (rd, k) => { rd.cursor = k; },
-            cursor: (p, rd, rs) => rs.findIndex(r => r.classList.contains("act")),
-            navigate: (p, rd, d, r) => calls.push("nav:" + r.key),
-            edit: (p, rd, d, r) => calls.push("edit:" + r.key),
-            container: (p, rd, r) => ({ has: !!r.container, open: !!r.open }),
-            depth: (p, r) => r.depth || 0,
-            setOpen: (p, rd, d, r, open) => calls.push("open:" + r.key + ":" + open),
-            setSelectionOpen: (p, rd, d, open) => calls.push("selOpen:" + open),
+            cursor: (_p, _rd, rs) => rs.findIndex(r => r.classList.contains("act")),
+            navigate: (_p, _rd, _d, r) => calls.push("nav:" + r.key),
+            edit: (_p, _rd, _d, r) => calls.push("edit:" + r.key),
+            container: (_p, _rd, r) => ({ has: !!r.container, open: !!r.open }),
+            depth: (_p, r) => r.depth || 0,
+            setOpen: (_p, _rd, _d, r, open) => calls.push("open:" + r.key + ":" + open),
+            setSelectionOpen: (_p, _rd, _d, open) => calls.push("selOpen:" + open),
         };
         const inView = { closest: (sel) => (sel === ".view" ? view : null) };
         const outside = { closest: () => null };

@@ -2,7 +2,7 @@
 
 // Survey 2026-10-06 step 4 (branch next): the items-list filter's
 // row-provider translation is installed ONCE per instance as lib/wrap.ts
-// layers ("filter"; v9's null-safe probes "v9safe") that read the per-apply
+// layers ("filter") that read the per-apply
 // view `rp._wvFilterView = {keep, keepRowsLen}` -- an apply publishes a new
 // view and installs nothing. The manual-expand tracker is its own layer
 // ("userOpenTracking") UNDER the translation, left in place by filter
@@ -159,29 +159,29 @@ describe("Weavero — filter translation as wrap layers", () => {
         assert.include(wvT.src("_wvFilterApplyBegin"), "this._wvFilterTargetWin()");
         // A phase-published field is read by a later phase, never recomputed.
         assert.include(wvT.src("_wvFilterApplyPublish"), "keepRowsLen");
-        assert.notInclude(wvT.src("_wvFilterApplyPublish"), "rp._rows.slice");
+        assert.notMatch(wvT.src("_wvFilterApplyPublish"), wvT.code("rp._rows.slice"));
     });
 
     it("source contracts: one removal body, no per-apply own-property wrappers, tracker untouched by removal", () => {
         // The apply is phases over a context (step 4 split): scan them all.
         const applyS = WV_APPLY_PHASES.map((n) => wvT.src(n)).join("\n");
-        assert.notInclude(applyS, "rp.getRow = function");
-        assert.notInclude(applyS, "restoreField(");
-        assert.notInclude(applyS, "delete rp.getRow");
-        assert.include(wvT.src("_wvFilterApplyPrepare"), "this._wvFilterPatchInstall(rp, itemsView, isV9)");
-        assert.include(wvT.src("_wvFilterApplyPublish"), "rp._wvFilterView = { keep, keepRowsLen }");
+        assert.notMatch(applyS, wvT.code("rp.getRow = function"));
+        assert.notMatch(applyS, wvT.code("restoreField("));
+        assert.notMatch(applyS, wvT.code("delete rp.getRow"));
+        assert.match(wvT.src("_wvFilterApplyPrepare"), wvT.code("this._wvFilterPatchInstall(rp, itemsView)"));
+        assert.match(wvT.src("_wvFilterApplyPublish"), wvT.code("rp._wvFilterView = { keep, keepRowsLen }"));
         const removeS = wvT.src("_wvFilterPatchRemove");
         assert.notInclude(removeS, "userOpenTracking");
         assert.notInclude(removeS, "_wvUserOpenTrackingPatched");
         for (const name of ["_pauseFilterPatches", "_teardownItemsListFilterIn"]) {
-            assert.include(wvT.src(name), "this._wvFilterPatchRemove(rp, itemsView)", name + " uses the shared removal");
-            assert.notInclude(wvT.src(name), "delete rp.getRow", name);
+            assert.match(wvT.src(name), wvT.code("this._wvFilterPatchRemove(rp, itemsView)"), name + " uses the shared removal");
+            assert.notMatch(wvT.src(name), wvT.code("delete rp.getRow"), name);
         }
         const installS = wvT.src("_wvFilterPatchInstall");
-        assert.include(installS, 'wvWrap(rp, "getRow", "filter", tag');
-        assert.include(installS, "this._wvInstallUserOpenTracking(itemsView)", "the tracker goes in first (inner layer)");
-        assert.notInclude(installS, "const self = this", "long-lived wrappers resolve the live plugin");
-        assert.include(installS, "wvLivePlugin()");
-        assert.include(wvT.src("_wvInstallUserOpenTracking"), 'wvWrap(rp, "toggleOpenState", "userOpenTracking"');
+        assert.match(installS, wvT.code('wvWrap(rp, "getRow", "filter", tag'));
+        assert.match(installS, wvT.code("this._wvInstallUserOpenTracking(itemsView)"), "the tracker goes in first (inner layer)");
+        assert.notMatch(installS, wvT.code("const self = this"), "long-lived wrappers resolve the live plugin");
+        assert.match(installS, wvT.code("wvLivePlugin()"));
+        assert.match(wvT.src("_wvInstallUserOpenTracking"), wvT.code('wvWrap(rp, "toggleOpenState", "userOpenTracking"'));
     });
 });

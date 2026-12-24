@@ -78,6 +78,11 @@ describe("lib/prefs-reset -- the saved copy", () => {
         expect(doc.prefs).to.deep.equal({ ok: true });
         expect(doc.reset).to.deep.equal([]);
     });
+    it("never holds the user's keys for online services", () => {
+        const doc = wvPrDoc({ ok: true, openalexApiKey: "wvFAKEkey0000", semanticScholarApiKey: "wvFAKEkey0000" }, { kind: "before-reset", at, version: "" });
+        expect(doc.prefs).to.deep.equal({ ok: true });
+        expect(doc.types).to.deep.equal({ ok: "bool" });
+    });
     it("reads back what it wrote, through JSON", () => {
         const doc = wvPrDoc(prefs, { kind: "before-reset", at, version: "x" });
         const back = wvPrParse(JSON.parse(JSON.stringify(doc)));

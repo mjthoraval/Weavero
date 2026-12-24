@@ -173,14 +173,25 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         await wvT.erase(...made.slice().reverse());
         try { if (group) await group.eraseTx(); } catch (e) {}
         wv._wvSbMemo = null; wv._wvSbMemoIsDirty = false; wv._wvSbStO = null;
+        // Cited by back as its real settings want it. cbQuiet's `_wvCbOn` stub was in place
+        // when a case here switched References off and on (enableReferences is a Cited by
+        // setting): the settings' watch read the stub and took the section off, both times,
+        // and nothing put it back once the stub went. The plugin then ran with no Cited by
+        // section, and the next reload (zz-reader-window-wiring) found one more section in
+        // every reader window (gate dev31g z10, 2026-12-20). The plugin's own path for a
+        // setting switched back on.
+        if (typeof wv._wvCbApplyPrefs === "function") {
+            wv._wvCbApplyPrefs();
+            if (wv._wvCbOn()) assert.ok(await wvT.waitFor(() => !!wv._wvCbSecKey, 5000, 20), "the Cited by section registered again, as its settings want");
+        }
     });
 
     // ---- what it removes ------------------------------------------------------------------------
 
-    it("Weavero's stores it removes are lib/backup.ts's caches built from the library: cited-by/, sdt-build.json and the document layer's doc-layer/ -- never People's downloaded cache, the icons, the feed scores, nor any data", function () {
+    it("Weavero's stores it removes are lib/backup.ts's caches built from the library: cited-by/, sdt-build.json, the document layer's doc-layer/ and refs-online/, Crossref's reference lists -- never People's downloaded cache, the icons, the feed scores, nor any data", function () {
         const st = wv._wvSbCleanStores();
-        assert.deepEqual(st.map(s => s.rel), ["cited-by", "sdt-build.json", "doc-layer"]);
-        assert.deepEqual(st.map(s => s.dir), [true, false, true]);
+        assert.deepEqual(st.map(s => s.rel), ["cited-by", "sdt-build.json", "doc-layer", "refs-online"]);
+        assert.deepEqual(st.map(s => s.dir), [true, false, true, true]);
         for (const s of st) {
             assert.equal(L.wvBkClassify(s.dir ? s.rel + "/x.json" : s.rel), "cache", s.rel + " is a cache in lib/backup.ts");
             assert.equal(PathUtils.parent(s.path), wvDir(), s.rel + " right under weavero/");
@@ -261,7 +272,7 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         await plantPacks();
         await plantStores();
         let prompted = 0;
-        stub("_wvSbPrompt", async (win, text) => { prompted++; assert.include(text.body, "documents"); return false; });
+        stub("_wvSbPrompt", async (_win, text) => { prompted++; assert.include(text.body, "documents"); return false; });
         try {
             Zotero.Prefs.set(PREF, true);
             await wvT.sleep(150);
@@ -291,10 +302,14 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         await writeN(peopleCache(), 500, 66);
         const ownBytes = await L.wvBkSha256(await IOUtils.read(ownData()));
         const peopleBytes = await L.wvBkSha256(await IOUtils.read(peopleCache()));
+        // The fixture's new items armed Cited by's look at the library's changes; with Cited by on (next line) it wrote
+        // cited-by/sigs.json between the measure and the cleaning: 3 bytes more in the report (2026-12-23).
+        L.wvClearTimeout(wv._wvCbLibT);
+        wv._wvCbLibT = null;
         // Cited by on, its fresh pass recorded instead of run.
         stub("_wvCbOn", () => true);
         const asked = [];
-        stub("_wvCbSchedule", (ms, why) => { asked.push(why); });
+        stub("_wvCbSchedule", (_ms, why) => { asked.push(why); });
         // What is in memory: an index, its signatures and dirty shards; References' library looks.
         const ix = L.wvCbIndexNew();
         L.wvCbPut(ix, 999999, { s: "ft:1:1", src: "ft", p: 0, l: 1, g: 0, c: [[0, 1]] });
@@ -454,6 +469,8 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
             assert.isNotOk(wv._wvCbRunning, "no Cited by pass under way before this one");
             const pass = wv._wvCbPass("spec");
             assert.ok(await wvT.waitFor(() => hit, 30000, 10), "the pass is under way");
+            const old = wv._wvCbIx;
+            assert.ok(old, "the pass has its index in memory");
             const ep0 = wv._wvCbEpoch || 0;
             const clean = wv._wvSbCleanRun();
             assert.ok(await wvT.waitFor(() => (wv._wvCbEpoch || 0) !== ep0, 5000, 10), "the index was reset");
@@ -463,7 +480,12 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
             await pass;
             await wvT.sleep(600);
             assert.deepEqual((await walk(cbDir())).map(f => f.rel), [], "no file under cited-by/ after the pass ended");
-            assert.isNotOk(wv._wvCbIx, "and nothing published in memory");
+            // Weavero may have read the emptied store again since (the read ahead 8 s after References
+            // is switched on, refs.ts _wvRefsPreloadSoon; a Cited by section on screen): a fresh, empty
+            // index is right. The stopped pass's own index, or any record of it, is not.
+            const now = await wv._wvCbLoad();
+            assert.isFalse(now === old, "the stopped pass's index is not the one in memory");
+            assert.equal(now.recs.size, 0, "and none of its records is");
         }
         finally {
             open = true;
@@ -494,9 +516,13 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
             const block = await wvT.waitFor(() => pw.document.getElementById("wv-sdt-clean-block"), 15000, 50);
             assert.ok(block, "the block");
             assert.ok(await wvT.waitFor(() => block.getAttribute("data-wv-bound") === "true", 15000, 50), "the pane's script bound it");
+            // The G5 Settings fold every group until opened (2026-12-09): open the one around the block
+            // the way a deep link does (prefs/index.ts, the "wv-prefs-reveal" event).
+            assert.ok(await wvT.waitFor(() => !!pw.document.querySelector(".main-section.wv-pane[data-wv-fold-ready]"), 15000, 50), "the folds bound");
+            pw.document.dispatchEvent(new pw.CustomEvent("wv-prefs-reveal", { detail: "#wv-sdt-clean-block" }));
             assert.notEqual(pw.getComputedStyle(block).display, "none", "shown (the Cited by index is built without Zotero.SDT too)");
             assert.equal(block.previousElementSibling && block.previousElementSibling.id, "wv-sdt-build-block", "right after the build option");
-            assert.equal(block.getAttribute("data-wv-in"), "links relations");
+            assert.equal(block.getAttribute("data-wv-in"), "g5-literature g11-sdtdata", "under Literature > Structure Data (G5, setg5.11)");
             const line = pw.document.getElementById("wv-sdt-clean-size");
             const btn = /** @type {any} */ (pw.document.getElementById("wv-sdt-clean"));
             assert.equal(btn.getAttribute("data-l10n-id"), "weavero-sdt-clean-button");
@@ -544,7 +570,7 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
                     assert.isTrue(build.classList.contains("wv-disabled"), "fixture: References off greys the build option");
                     assert.isFalse(block.classList.contains("wv-disabled"), "Remove Built Data not greyed");
                     assert.notEqual(pw.getComputedStyle(block).pointerEvents, "none", "and takes clicks");
-                    assert.equal(block.getAttribute("data-gated-by"), "enableLinksAndRelations enableRelations enableReferences", "it still folds with its section");
+                    assert.equal(block.getAttribute("data-gated-by"), "enableReferences", "it still goes with its section in a search (G5: References' own switch)");
                     const btn = /** @type {any} */ (pw.document.getElementById("wv-sdt-clean"));
                     assert.ok(await wvT.waitFor(() => !btn.disabled, 15000, 50), "the button enabled: there is built data");
                     btn.click();
@@ -568,9 +594,12 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         let measured = 0;
         const real = Object.getPrototypeOf(wv)._wvSbCleanMeasure;
         stub("_wvSbCleanMeasure", (...a) => { measured++; return real.apply(wv, a); });
-        const FOLD = "weavero._prefsCollapsed";
+        // The G5 Settings fold every group and sub-group until opened, and remember the OPEN ones
+        // (prefs/index.ts, `_prefsOpenG5` / `_prefsOpenG11`; 2026-12-09): none open, so the block's
+        // group is folded -- an earlier test opened it by a deep link, and the 1.3.x fold keys
+        // (`_prefsCollapsed`, by section switch) no longer fold a G5 group.
         try {
-            await wvT.withPref(FOLD, "enableLinksAndRelations,enableRelations,enableReferences", async () => {
+            await wvT.withPref("weavero._prefsOpenG5", "", () => wvT.withPref("weavero._prefsOpenG11", "", async () => {
                 const pw = Zotero.Utilities.Internal.openPreferences("general");
                 try {
                     const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find(k => /weavero@mjthoraval/.test(k));
@@ -585,6 +614,7 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
                     // Unfolded (the fold's own classes off) and scrolled to: measured.
                     for (const el of pw.document.querySelectorAll(".wv-collapsed-sib")) el.classList.remove("wv-collapsed-sib");
                     for (const el of pw.document.querySelectorAll(".wv-collapsed")) el.classList.remove("wv-collapsed");
+                    for (const el of pw.document.querySelectorAll(".wv-collapsed-sub")) el.classList.remove("wv-collapsed-sub");
                     assert.ok(await wvT.waitFor(() => pw.getComputedStyle(block).display !== "none", 5000, 50), "unfolded");
                     block.scrollIntoView({ block: "center" });
                     assert.ok(await wvT.waitFor(() => measured > 0, 10000, 50), "measured once in view");
@@ -593,7 +623,7 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
                     try { pw.close(); } catch (e) {}
                     await wvT.waitFor(() => !prefsOpen(), 8000, 50);
                 }
-            });
+            }));
         }
         finally { unstub("_wvSbCleanMeasure"); }
     });

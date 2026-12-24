@@ -16,7 +16,7 @@
 //    before the I/O runs), the write is atomic (`tmpPath`), the directory
 //    is created, failures are logged, never thrown;
 //  - a read tells "missing", "parse-error" (the file is moved aside to
-//    `*.corrupt-<ts>` by default) and "io-error" (the file is KEPT; the
+//    `*.corrupt-<ts>` by default; "io-error" when that is refused) and "io-error" (the file is KEPT; the
 //    caller runs read-only) apart, retries a failed read once, and waits
 //    for the path's pending writes first so a read after a write sees it.
 
@@ -68,6 +68,32 @@ export interface WvStoreReadOptions {
      *  that does not parse: the read of its bytes works, the decompression
      *  does not. */
     decompress?: boolean;
+    /** "file": the read waits for the startup gate (below) only as long as it holds
+     *  THIS file -- while a staged restore may still replace it, or until the update
+     *  backup has taken its copy of it (backups.ts _wvBkBoot, wvStoreSetReadGate) --
+     *  and for the writes queued on it. Reads only: every write waits for the whole
+     *  gate. ptab140: the Researchers tab's record waited for the copy of every store
+     *  (1.6 s at an install on an empty test profile, up to the gate's 20 s cap). */
+    gate?: "file";
+}
+
+/** The part of the startup gate that holds a READ of `path`: a promise, or null for the
+ *  whole gate. Set by backups.ts for the update backup; none while a restore is staged. */
+let wvReadGate: ((path: string) => Promise<void> | null) | null = null;
+
+/** The per-file hold for reads (see WvStoreReadOptions.gate); null: none. */
+export function wvStoreSetReadGate(fn: ((path: string) => Promise<void> | null) | null): void {
+    wvReadGate = fn;
+}
+
+/** What a `gate: "file"` read of `path` waits for: the file's own hold while the gate is
+ *  on (never longer than the gate itself), else the whole gate. */
+function wvStoreFileGate(path: string): Promise<void> {
+    const whole = wvStoreGate();
+    if (wvGate === null || wvReadGate === null) return whole;
+    let own: Promise<void> | null = null;
+    try { own = wvReadGate(path); } catch (e) { own = null; }
+    return own !== null ? Promise.race([own, whole]) : whole;
 }
 
 // The STARTUP GATE (modules/backups.ts _wvBkBoot): while Weavero copies its data
@@ -232,7 +258,7 @@ export async function wvStoreRead(path: string, opts?: WvStoreReadOptions): Prom
     const retryDelay = (opts && opts.retryDelay != null) ? opts.retryDelay : 300;
     const onParseError = (opts && opts.onParseError) || "move-aside";
     const lz4 = !!(opts && opts.decompress);
-    try { await wvStoreGate(); } catch (e) {}
+    try { await (opts && opts.gate === "file" ? wvStoreFileGate(path) : wvStoreGate()); } catch (e) {}
     try { await wvStoreChain(path); } catch (e) {}
     let exists = false;
     try { exists = await IOUtils.exists(path); } catch (e) {}
@@ -266,7 +292,19 @@ export async function wvStoreRead(path: string, opts?: WvStoreReadOptions): Prom
         let movedTo: string | undefined;
         if (onParseError === "move-aside") {
             movedTo = path + ".corrupt-" + Date.now();
-            try { await IOUtils.move(path, movedTo); } catch (e2) { movedTo = undefined; }
+            try { await IOUtils.move(path, movedTo); }
+            catch (e2) {
+                // Refused (a lock, a folder's rights): the user's file is still there and the
+                // caller's next write would replace it. The answer is then the one that makes
+                // every store read-only, not "moved aside, start clean" (review 2026-12-23).
+                movedTo = undefined;
+                let there = true;
+                try { there = await IOUtils.exists(path); } catch (e3) {}
+                if (there) {
+                    try { Zotero.debug("[Weavero] store corrupt and not movable, kept (" + path + ")"); } catch (_) {}
+                    return { status: "io-error", doc: null, error: e };
+                }
+            }
         }
         try { Zotero.debug("[Weavero] store corrupt (" + path + ")" + (movedTo ? ", backed up to " + movedTo : "") + ": " + e); } catch (_) {}
         return { status: "parse-error", doc: null, error: e, movedTo };

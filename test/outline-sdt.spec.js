@@ -304,7 +304,7 @@ describe("Weavero — the Outline panel reads Zotero's structure data (outline2)
         const entry = wv._wvOutlineFlattenTree(r.tree).find(e => e.title === "2.1. Experimental set-up");
         const jumps = [], searches = [];
         const proto = Object.getPrototypeOf(wv);
-        wv._wvJumpToRect = function (pv, pageIndex, rects) { jumps.push({ pageIndex, rects: JSON.parse(JSON.stringify(rects)) }); return proto._wvJumpToRect.apply(this, arguments); };
+        wv._wvJumpToRect = function (_pv, pageIndex, rects) { jumps.push({ pageIndex, rects: JSON.parse(JSON.stringify(rects)) }); return proto._wvJumpToRect.apply(this, arguments); };
         wv._wvOutlineRecoverRect = function () { searches.push(Array.from(arguments).slice(1)); return proto._wvOutlineRecoverRect.apply(this, arguments); };
         try {
             wv._wvOutlineNavigate(natReader, natReader._iframeWindow.document, entry, null);
@@ -349,16 +349,20 @@ describe("Weavero — the Outline panel reads Zotero's structure data (outline2)
         wv._wvOutlineSdtRead = function () { reads++; return proto._wvOutlineSdtRead.apply(this, arguments); };
         try {
             const a = await wv._wvReaderFetchOutline(genReader);
+            // The reader's own panel, drawing at this moment (the test before opened it), reads the pack too: two reads
+            // side by side, both over before either is kept (mjt, 2026-12-23). From here on it is kept.
+            const first = reads;
+            assert.isAtLeast(first, 1, "read");
             const b = await wv._wvReaderFetchOutline(genReader);
-            assert.equal(reads, 1, "one read for one stamp");
+            assert.equal(reads, first, "one read for one stamp");
             assert.equal(a.sdtStamp, b.sdtStamp);
             const kept = await wv._wvOutlineSdtFor(genReader);
             assert.isNumber(kept.ms, "the read's time is kept with it");
-            assert.equal(reads, 1, "...and not read again for it");
+            assert.equal(reads, first, "...and not read again for it");
             // Zotero rewrites the pack (a rebuild: a new file time).
             await IOUtils.setModificationTime(packOf(genAtt), Date.now() + 5000);
             const c = await wv._wvReaderFetchOutline(genReader);
-            assert.equal(reads, 2, "the rebuilt pack is read again");
+            assert.isAbove(reads, first, "the rebuilt pack is read again");
             assert.notEqual(c.sdtStamp, a.sdtStamp, "a new stamp");
             assert.ok(c.alts && c.alts.extracted, "its outline");
         }

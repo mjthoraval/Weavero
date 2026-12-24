@@ -26,6 +26,14 @@
 //            choice; the code using it checks these first). Settings
 //            greys a box under exactly masters + gate, closed
 //            transitively: test/prefs-gates.spec.js holds them together.
+//   alsoOn   switches under which the setting ALSO acts, read raw, beyond
+//            its getter's masters (the shared link settings: the getter
+//            serves annotation comments under commentLinks, the note side
+//            reads the pref itself under enableNotes; DEC-47, MJT 2026-12-11
+//            12:05). Settings greys the box only when its masters AND these
+//            are all off: `_wvPrefGateKeys` puts them together as one OR
+//            token "a|b" (atoms sorted), which data-gated-by carries as is
+//            (prefs/index.ts bindMasterDisable). The getter is unchanged.
 //   devOnly  a feature still in testing: its default is `def` on a build
 //            whose version has a pre-release suffix ("1.3.0-dev.91",
 //            "1.3.0-peoplenet.1") and OFF on a release ("1.3.0"); a trial
@@ -75,6 +83,7 @@ export interface WvPrefRow {
     strings?: boolean;
     win?: boolean;
     gate?: string[];
+    alsoOn?: string[];
     devOnly?: boolean;
     betaOff?: boolean;
     layoutDef?: Record<string, boolean>;
@@ -100,95 +109,117 @@ export function wvIsBeta(version: any): boolean {
     return typeof version === "string" && /-beta\.\d+$/.test(version.trim());
 }
 
-const LR = "_getEnableLinksAndRelations";
-const VE = "_getEnableVisualExtras";
-const BM = "_getEnableBookmarks";
-const FI = "_getEnableFilters";
-const TW = "_getTabsAndWindowsMaster";
-const REL = "_getEnableRelations";
 const URI = "_getEnableUriUtilities";
+
+/** The six Settings-section switches of 1.3.x (Links and Relations, Relations,
+ *  Sort and Filters, Bookmarks, Tabs and Windows, Extras). Since the G5 Settings
+ *  (MJT 2026-12-09 17:52, "Ok for G5"; Q4 (a) 17:59) they are no longer read: each
+ *  feature has its own switch, a group box in Settings ticks or unticks them all,
+ *  and the migration (settings-migrate.ts) turned off the switches of every
+ *  feature a section had off. Their prefs stay in place, unread, so a downgrade
+ *  to 1.3.x finds the user's old state. Their getters answer true. */
+export const WV_OLD_SECTION_KEYS = ["enableLinksAndRelations", "enableRelations", "enableFilters", "enableBookmarks",
+    "enableTabsAndWindows", "enableVisualExtras"];
 
 /** The pref keys each master getter stands for (for the Settings parity
  *  spec): a row's masters, translated, plus its `gate`, closed through the
- *  rows of those keys. */
+ *  rows of those keys. A master that is a pref KEY (no leading "_") stands
+ *  for itself. */
 export const WV_MASTER_KEYS: Record<string, string[]> = {
-    _getEnableLinksAndRelations: ["enableLinksAndRelations"],
-    _getEnableVisualExtras: ["enableVisualExtras"],
-    _getEnableBookmarks: ["enableBookmarks"],
-    _getEnableFilters: ["enableFilters"],
-    _getTabsAndWindowsMaster: ["enableTabsAndWindows"],
-    _getEnableRelations: ["enableRelations"],
+    _getEnableLinksAndRelations: [],
+    _getEnableVisualExtras: [],
+    _getEnableBookmarks: [],
+    _getEnableFilters: [],
+    _getTabsAndWindowsMaster: [],
+    _getEnableRelations: [],
     _getEnableUriUtilities: ["enableUriUtilities"],
     _getEnableReaderBookmarks: ["enableReaderBookmarks"],
     _getEnableLibraryBookmarks: ["enableLibraryBookmarks"],
     _getEnableItemsTreeFilter: ["enableItemsTreeFilter"],
     _getCompactTitleBar: ["compactTitleBar"],
-    _wvMultiMainOn: ["enableTabsAndWindows", "newMainWindow"],
+    _wvMultiMainOn: ["newMainWindow"],
     // An older Zotero's answer, which prefs.html states; on a Zotero with its
     // own windows Settings re-gates the two rows under the master alone
     // (data-wv-native-gate, prefs/index.ts bindNativeWindows).
-    _wvAdvSearchWindowsOn: ["enableTabsAndWindows", "newMainWindow"],
+    _wvAdvSearchWindowsOn: ["newMainWindow"],
 };
 
 /** Keyed by the pref name under `extensions.zotero.weavero.`. */
 export const WV_PREFS: Record<string, WvPrefRow> = {
-    // ---- section masters
+    // ---- the old section switches (WV_OLD_SECTION_KEYS): registered, never read
     enableLinksAndRelations: { def: true },
     enableVisualExtras: { def: true },
     enableBookmarks: { def: true },
     enableFilters: { def: true },
     enableTabsAndWindows: { def: true, strings: true },
 
+    // ---- the ten feature switches of the G5 Settings (2026-12-09): features a
+    // section switch gated and that had no switch of their own. On by default; the
+    // migration turns one off where its old section was off.
+    commentLinks: { def: true },
+    expandScroll: { def: true },
+    hiddenCollections: { def: true },
+    readerCtrlF: { def: true },
+    outlineOptions: { def: true },
+    titleLines: { def: true },
+    itemsTreeColumns: { def: true },
+    bookmarksLayouts: { def: true },
+    windowIdentity: { def: true },
+    tabsMenu: { def: true },
+
     // ---- Links and Relations: display mode and surfaces
     inlineLinks: { def: true },
-    enableItemsList: { def: true, masters: [LR] },
-    enableRightPane: { def: true, masters: [LR] },
-    enableNotes: { def: true, masters: [LR] },
-    enableNotesPane: { def: true, masters: [LR] },
-    enableNotesList: { def: true, masters: [LR] },
-    enableReaderSidebar: { def: true, masters: [LR] },
-    enableReaderView: { def: true, masters: [LR] },
-    enableReaderViewIcons: { def: true, masters: [LR] },
-    enableCommentMarkdown: { def: true, masters: [LR] },
-    enableInlineUrls: { def: true, masters: [LR] },
-    enableAppLinks: { def: false, masters: [LR] },
+    enableItemsList: { def: true, masters: ["commentLinks"] },
+    enableRightPane: { def: true, masters: ["commentLinks"] },
+    enableNotes: { def: true },
+    // Each answers for itself, beside the editor's switch, as in 1.3.x (lib/settings-g5.ts WV_G5_OWN_SWITCHES).
+    enableNotesPane: { def: true },
+    enableNotesList: { def: true },
+    enableReaderSidebar: { def: true, masters: ["commentLinks"] },
+    enableReaderView: { def: true, masters: ["commentLinks"] },
+    enableReaderViewIcons: { def: true },
+    enableCommentMarkdown: { def: true, masters: ["commentLinks"] },
+    // The shared link settings: the getter serves comments (commentLinks); notes
+    // read the pref raw (note-editor.ts linkify, url.ts) under enableNotes (DEC-47).
+    enableInlineUrls: { def: true, masters: ["commentLinks"], alsoOn: ["enableNotes"] },
+    enableAppLinks: { def: false, masters: ["commentLinks"], alsoOn: ["enableNotes"] },
     // URI utilities, relations
-    enableUriUtilities: { def: true, masters: [LR] },
+    enableUriUtilities: { def: true },
     enableCopyItemLink: { def: true, masters: [URI] },
     enableCopyCollectionLink: { def: true, masters: [URI] },
-    enableRelations: { def: true, masters: [LR] },
-    enableAddRelatedMenu: { def: true, masters: [REL] },
-    enableChainBadge: { def: true, masters: [REL] },
-    enableOpenRelatedSubmenu: { def: true, masters: [REL] },
-    enableLibrariesHighlight: { def: true, masters: [REL] },
+    enableRelations: { def: true },
+    enableAddRelatedMenu: { def: true },
+    enableChainBadge: { def: true },
+    enableOpenRelatedSubmenu: { def: true },
+    enableLibrariesHighlight: { def: true },
     // Backlinks (issue #60): the item-pane section + the Has Backlinks chip.
-    enableBacklinks: { def: true, masters: [REL] },
+    enableBacklinks: { def: true },
     // Links (2026-10-27): the item-pane section of outgoing references.
-    enableLinks: { def: true, masters: [REL] },
+    enableLinks: { def: true },
     // The counts, filters and children's lists Weavero adds to Zotero's own
     // Tags and Related sections (pane-scope.ts _wvScopeOn; MJT 2026-11-03,
     // "users who don't like it can disable it"). Item Links and Backlinks
     // keep theirs: their sections' own switches.
-    enableTagsRelatedScope: { def: true, masters: [REL] },
+    enableTagsRelatedScope: { def: true },
     // References in your library (refs.ts, branch refs, 2026-11-18): Zotero's
     // citation popup marks the references you have and opens them; on by
     // default on the branch (the release default is MJT's call). Its two
     // parts under it: marks beside the reference list's entries, and a
     // References section in the reader's item pane.
-    enableReferences: { def: true, masters: [REL] },
-    referencesBibliographyMarks: { def: true, masters: [REL], gate: ["enableReferences"] },
-    referencesSection: { def: true, masters: [REL], gate: ["enableReferences"] },
+    enableReferences: { def: true },
+    referencesBibliographyMarks: { def: true, gate: ["enableReferences"] },
+    referencesSection: { def: true, gate: ["enableReferences"] },
     // Cited by (cited-by.ts, branch citedby, 2026-11-20): the item pane's
     // "Cited by" section -- the papers of your libraries whose reference lists
     // cite the item -- and the background index behind it. Part of References
     // (the same matcher and library index).
-    referencesCitedBy: { def: true, masters: [REL], gate: ["enableReferences"] },
+    referencesCitedBy: { def: true, gate: ["enableReferences"] },
     // The reference card's open buttons, each a tick (DEC-55, MJT 2026-12-17 13:22: "With options
     // in the settings to choose which of the 6 open options to show. All by default"; the sixth,
     // View in Library, is the library button, always there): refs.ts WV_REFS_CARD_ACT_PREFS.
     // No master and no gate: the card is also the Feeds card's (feeds-badge.ts _wvFdCardShow), which
-    // hangs on enableFeeds alone, and with [REL] the Feeds card lost every open button while
-    // Relations was off (review of card138, F1, 2026-12-17). Settings never greys their row
+    // hangs on enableFeeds alone: gated like References' other rows, the Feeds card would lose
+    // its open buttons with References off (review of card138, F1, 2026-12-17). Settings never greys their row
     // (prefs.html wv-refs-card-buttons-block, data-wv-no-grey). Guard: refs-card-buttons.spec.js,
     // feeds.spec.js, prefs-gates.spec.js.
     referencesCardTab: { def: true },
@@ -199,8 +230,8 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // Build Zotero's structure data for all PDFs (sdt-build.ts, citations M5; MJT
     // 2026-11-21: "The option should be off by default"). Settings turns it on only
     // after its warning (no native binding); Pause / Resume is the second pref.
-    referencesBuildStructure: { def: false, masters: [REL], gate: ["enableReferences"] },
-    referencesBuildStructurePaused: { def: false, masters: [REL], gate: ["enableReferences"] },
+    referencesBuildStructure: { def: false, gate: ["enableReferences"] },
+    referencesBuildStructurePaused: { def: false, masters: ["referencesBuildStructure"], gate: ["enableReferences"] },
     // What the item pane's Tags, Related, Links and Backlinks sections show
     // in a new window and after a restart (pane-scope.ts _wvScopeFilterFor):
     // per level -- the item itself, its attachments, notes, annotations, and
@@ -210,51 +241,52 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // the default for new windows and after restart"). The defaults are the
     // header button's before dev.112: Tags, Related and Backlinks the item
     // itself only; Links its notes' and annotations'.
-    "paneScope.tags.own": { def: true, masters: [REL] },
-    "paneScope.tags.att": { def: false, masters: [REL] },
-    "paneScope.tags.note": { def: false, masters: [REL] },
-    "paneScope.tags.ann": { def: false, masters: [REL] },
-    "paneScope.related.own": { def: true, masters: [REL] },
-    "paneScope.related.att": { def: false, masters: [REL] },
-    "paneScope.related.note": { def: false, masters: [REL] },
-    "paneScope.related.ann": { def: false, masters: [REL] },
-    "paneScope.links.note": { def: true, masters: [REL] },
-    "paneScope.links.ann": { def: true, masters: [REL] },
-    "paneScope.links.loop": { def: true, masters: [REL] },
+    "paneScope.tags.own": { def: true, masters: ["enableTagsRelatedScope"] },
+    "paneScope.tags.att": { def: false, masters: ["enableTagsRelatedScope"] },
+    "paneScope.tags.note": { def: false, masters: ["enableTagsRelatedScope"] },
+    "paneScope.tags.ann": { def: false, masters: ["enableTagsRelatedScope"] },
+    "paneScope.related.own": { def: true, masters: ["enableTagsRelatedScope"] },
+    "paneScope.related.att": { def: false, masters: ["enableTagsRelatedScope"] },
+    "paneScope.related.note": { def: false, masters: ["enableTagsRelatedScope"] },
+    "paneScope.related.ann": { def: false, masters: ["enableTagsRelatedScope"] },
+    "paneScope.links.note": { def: true, masters: ["enableLinks"] },
+    "paneScope.links.ann": { def: true, masters: ["enableLinks"] },
+    "paneScope.links.loop": { def: true, masters: ["enableLinks"] },
     // Shown by default (MJT 2026-10-30, "Always show broken links. The square
     // barred is too flashy to be the default"; hidden in dev.121-127).
-    "paneScope.links.broken": { def: true, masters: [REL] },
-    "paneScope.backlinks.own": { def: true, masters: [REL] },
-    "paneScope.backlinks.att": { def: false, masters: [REL] },
-    "paneScope.backlinks.note": { def: false, masters: [REL] },
-    "paneScope.backlinks.ann": { def: false, masters: [REL] },
-    "paneScope.backlinks.loop": { def: true, masters: [REL] },
+    "paneScope.links.broken": { def: true, masters: ["enableLinks"] },
+    "paneScope.backlinks.own": { def: true, masters: ["enableBacklinks"] },
+    "paneScope.backlinks.att": { def: false, masters: ["enableBacklinks"] },
+    "paneScope.backlinks.note": { def: false, masters: ["enableBacklinks"] },
+    "paneScope.backlinks.ann": { def: false, masters: ["enableBacklinks"] },
+    "paneScope.backlinks.loop": { def: true, masters: ["enableBacklinks"] },
     // Item Links' and Backlinks' two kinds of reference, Zotero links and
     // note citations: both checked or none, no filter; one alone, only those
     // (MJT 2026-11-02, "The new additions are missing from here").
-    "paneScope.links.zlinks": { def: true, masters: [REL] },
-    "paneScope.links.citations": { def: true, masters: [REL] },
-    "paneScope.backlinks.zlinks": { def: true, masters: [REL] },
-    "paneScope.backlinks.citations": { def: true, masters: [REL] },
+    "paneScope.links.zlinks": { def: true, masters: ["enableLinks"] },
+    "paneScope.links.citations": { def: true, masters: ["enableLinks"] },
+    "paneScope.backlinks.zlinks": { def: true, masters: ["enableBacklinks"] },
+    "paneScope.backlinks.citations": { def: true, masters: ["enableBacklinks"] },
 
     // ---- Extras (Visual extras)
-    enableAnnotationAddedBy: { def: true, masters: [VE] },
-    enableAddedByColors: { def: true, masters: [VE] },
-    enableRelatedColumn: { def: true, masters: [VE] },
-    enableBacklinksColumn: { def: true, masters: [VE] },
-    enableLinksColumn: { def: true, masters: [VE] },
-    enableExtLinksColumn: { def: true, masters: [VE] },
-    enableOpenExternalViewer: { def: true, masters: [VE] },
-    enablePluginsSearch: { def: true, masters: [VE] },
-    enableAnnotationsCountColumn: { def: true, masters: [VE] },
-    selectedTabRing: { def: true, masters: [VE] },
-    enableGroupLibraryGlyph: { def: true, masters: [VE] },
-    collectionsStickyParents: { def: true, masters: [VE] },
+    enableAnnotationAddedBy: { def: true },
+    // Not under the badge: Zotero's Added By column and the filter take the colours too, as in 1.3.x.
+    enableAddedByColors: { def: true },
+    enableRelatedColumn: { def: true, masters: ["itemsTreeColumns"] },
+    enableBacklinksColumn: { def: true, masters: ["itemsTreeColumns"] },
+    enableLinksColumn: { def: true, masters: ["itemsTreeColumns"] },
+    enableExtLinksColumn: { def: true, masters: ["itemsTreeColumns"] },
+    enableOpenExternalViewer: { def: true },
+    enablePluginsSearch: { def: true },
+    enableAnnotationsCountColumn: { def: true, masters: ["itemsTreeColumns"] },
+    selectedTabRing: { def: true },
+    enableGroupLibraryGlyph: { def: true },
+    collectionsStickyParents: { def: true },
     // Folders for saved searches, kept by Weavero (search-folders.ts, 2026-11-27): a
     // trial (MJT, "As a test to see if I will keep this solution later"), on in
     // pre-release builds only -- not in a public beta (betaOff, MJT 2026-11-28).
-    collectionsSearchFolders: { def: true, devOnly: true, betaOff: true, masters: [VE] },
-    collectionsSearchFoldersNames: { def: true, devOnly: true, masters: [VE], gate: ["collectionsSearchFolders"] },
+    collectionsSearchFolders: { def: true, devOnly: true, betaOff: true },
+    collectionsSearchFoldersNames: { def: true, devOnly: true, betaOff: true, gate: ["collectionsSearchFolders"] },
     // Zotero's feeds as a third tab of the collections column, [Collections][Bookmarks][Feeds]
     // (feeds-tab.ts, work/feeds-tab-2026-12-05.md; a trial since 1.3.0-lefttabs.4). On by default,
     // in releases too: MJT 2026-12-06, "The option I have just ticked should be ticked as a
@@ -267,14 +299,14 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // `choice` (branch feedschoice): a tick or an untick in Settings is kept apart and stands in for
     // the layout's default in every layout and across restarts. _wvLjMigrateOnce runs in onStartup,
     // before init's _wvPrefChoiceMigrate, so its one-time clear still comes first.
-    leftTabFeeds: { def: true, masters: [VE], layoutDef: { v125: false, button: false }, choice: "leftTabFeedsChoice" },
+    leftTabFeeds: { def: true, masters: ["bookmarksLayouts"], layoutDef: { v125: false, button: false }, choice: "leftTabFeedsChoice" },
     // Row 1 of layout D, the Bookmarks Toolbar (left-pins.ts), shown (MJT 2026-12-07, "It should also be possible to
     // hide the bookmarks toolbar. Then go back to the older design without row 1"; "Menu + Settings"): ONE setting for
     // every window. Off, the layout "Button and Section" is shown as "As in v1.2.5" (bm-layouts.ts _wvBmLayout).
-    "bmToolbar.shown": { def: true, masters: [VE, "_getEnableLibraryBookmarks"] },
+    "bmToolbar.shown": { def: true, masters: ["_getEnableLibraryBookmarks", "bookmarksLayouts"] },
     // The funnel above the collections pane (coll-funnel.ts, MJT 2026-11-27): a trial until
     // 1.3.0, on by default in the release (MJT 2026-12-08, "Funnel on too").
-    collectionsFunnel: { def: true, masters: [VE] },
+    collectionsFunnel: { def: true },
     // Its default's Settings boxes, "Shown by default" (kept in step with the JSON
     // `collFunnelDefault` both ways, coll-funnel.ts _wvCfSetDefault / _wvCfSyncDefaultFromPrefs):
     // a section's box is greyed with its own trial too.
@@ -283,58 +315,60 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     collFunnelShowFeeds: { def: true, gate: ["collectionsFunnel"] },
     collFunnelShowSpecial: { def: true, gate: ["collectionsFunnel"] },
     collFunnelShowFolders: { def: true, gate: ["collectionsFunnel", "collectionsSearchFolders"] },
-    collectionsPathTooltip: { def: true, masters: [VE] },
-    collectionsIndentGuides: { def: true, masters: [VE] },
-    collectionsPaneToggle: { def: true, masters: [VE] },
-    readerLayoutMenu: { def: true, masters: [VE] },
-    tagSelectorHandle: { def: true, masters: [VE] },
-    paneDragNoCollapse: { def: true, masters: [VE] },
-    enableTagsCountAuto: { def: true, masters: [VE] },
+    collectionsPathTooltip: { def: true },
+    collectionsIndentGuides: { def: true },
+    collectionsPaneToggle: { def: true },
+    readerLayoutMenu: { def: true },
+    tagSelectorHandle: { def: true },
+    paneDragNoCollapse: { def: true },
+    enableTagsCountAuto: { def: true, masters: ["itemsTreeColumns"] },
     // Pinned section headers in the item pane (pane.ts, 2026-11-03).
-    itemPaneStickyHeaders: { def: true, masters: [VE] },
+    itemPaneStickyHeaders: { def: true },
     // The Group Libraries line folded in the collections pane (group-fold.ts,
     // MJT 2026-11-22): what a tree takes when it is built -- a new window, a
     // new library tab, a restart --, as Zotero's own open rows
     // (`sourceList.persist`, one pref for every window). Not a setting: the
     // twisty writes it; Extras switches the fold off.
-    groupLibrariesCollapsed: { def: false, gate: ["enableVisualExtras"] },
+    groupLibrariesCollapsed: { def: false },
 
     // ---- Bookmarks
-    enableLibraryBookmarks: { def: true, masters: [BM] },
-    enableReaderBookmarks: { def: true, masters: [BM] },
+    enableLibraryBookmarks: { def: true },
+    enableReaderBookmarks: { def: true },
     autoHideEmptyReaderBookmarks: { def: false, masters: ["_getEnableReaderBookmarks"] },
     autoHideEmptyLibraryBookmarks: { def: false, masters: ["_getEnableLibraryBookmarks"] },
     // The Library scope tab lives in the reader Bookmarks tab (prefs.4).
     showLibraryBookmarksInReader: { def: true, masters: ["_getEnableReaderBookmarks"] },
 
     // ---- Filters (and the reader annotations pane they cascade into)
-    enableItemsTreeFilter: { def: true, masters: [FI] },
-    enableAnnSort: { def: true, masters: [FI] },
+    enableItemsTreeFilter: { def: true },
+    enableAnnSort: { def: true },
     enableReadStatusFilter: { def: true, masters: ["_getEnableItemsTreeFilter"] },
-    enableSelectionTarget: { def: true, masters: [FI] },
-    enableTabsLibraryFilter: { def: true, masters: [FI] },
-    enableTabsFileTypeFilter: { def: true, masters: [FI] },
+    enableSelectionTarget: { def: true },
+    enableTabsLibraryFilter: { def: true, masters: ["tabsMenu"] },
+    enableTabsFileTypeFilter: { def: true, masters: ["tabsMenu"] },
     // The reader annotations pane: one switch for all of it,
     // _wvAnnPaneEnabled -> Extras (prefs.4; Sort and Filters before).
     // The funnel above the reader has its own box beside the pane's
     // (MJT 2026-11-24, "separate settings options for each funnel").
-    enableReaderAnnFilter: { def: true, gate: ["enableVisualExtras"] },
-    enableAnnPaneFilter: { def: true, gate: ["enableVisualExtras"] },
+    enableReaderAnnFilter: { def: true },
+    enableAnnPaneFilter: { def: true },
     hideNativeAnnSelector: { def: false },
     annSelectorHidden: { def: false },
-    annSelectorHandle: { def: true, gate: ["enableVisualExtras"] },
-    annListShowHighlight: { def: true, gate: ["enableVisualExtras"] },
-    annListShowUnderline: { def: true, gate: ["enableVisualExtras"] },
-    annListShowNote: { def: true, gate: ["enableVisualExtras"] },
-    annListShowImage: { def: true, gate: ["enableVisualExtras"] },
-    annListShowInk: { def: true, gate: ["enableVisualExtras"] },
-    annListShowText: { def: true, gate: ["enableVisualExtras"] },
+    annSelectorHandle: { def: true },
+    // The pane's types: Settings filters the pane with the funnel off too (MJT
+    // 2026-09-21), so no master (G5 gave them the pane funnel's; setg5k, 9 Dec).
+    annListShowHighlight: { def: true },
+    annListShowUnderline: { def: true },
+    annListShowNote: { def: true },
+    annListShowImage: { def: true },
+    annListShowInk: { def: true },
+    annListShowText: { def: true },
 
     // ---- Reader. The outline options and the undo arrows sit under
     // Settings -> Extras and are greyed with it, so Extras switches them
     // off too (prefs.4, MJT 2026-10-17; they ignored it before).
-    enableOutlineTextHighlight: { def: true, masters: [VE] },
-    outlinePageNumbers: { def: true, masters: [VE] },
+    enableOutlineTextHighlight: { def: true, masters: ["outlineOptions"] },
+    outlinePageNumbers: { def: true, masters: ["outlineOptions"] },
     // Labels in the reader Bookmarks tab (prefs.4: greyed with it).
     bookmarkPageNumbers: { def: true, masters: ["_getEnableReaderBookmarks"] },
     readerOutlineTakeover: { def: true },
@@ -342,43 +376,49 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // A link preview tints the whole reference entry, lightly, in place of
     // Zotero's dark box on its first line (preview-highlight.ts; MJT
     // 2026-11-17). Off: Zotero's picture as it is.
-    previewEntryHighlight: { def: true, masters: [VE] },
+    previewEntryHighlight: { def: true },
 
     // ---- Notes (2026-11-03): the outline beside every note editor and
     // the heading fold arrows. Settings -> Extras greys them; they live in
     // the editors Weavero wires only under Links and Relations -> Notes:
     // Editor, so that switch gates them too.
-    noteOutline: { def: true, masters: [VE], gate: ["enableNotes"] },
-    noteFolding: { def: true, masters: [VE], gate: ["enableNotes"] },
+    noteOutline: { def: true, gate: ["enableNotes"] },
+    noteFolding: { def: true, gate: ["enableNotes"] },
     // The citation entries of a note's menu (note-cite.ts, 2026-11-09).
-    noteLinkCitations: { def: true, masters: [VE], gate: ["enableNotes"] },
+    noteLinkCitations: { def: true, gate: ["enableNotes"] },
 
     // ---- Tabs and Windows
-    compactTitleBar: { def: true, masters: [TW], strings: true },
+    compactTitleBar: { def: true, strings: true },
     compactTitleBarMain: { def: true, masters: ["_getCompactTitleBar"], strings: true },
     compactTitleBarReader: { def: true, masters: ["_getCompactTitleBar"], strings: true },
     compactTitleBarNote: { def: true, masters: ["_getCompactTitleBar"], strings: true },
     compactTitleBarPluginsManager: { def: true, masters: ["_getCompactTitleBar"], strings: true },
     noteOpenInDeckWindow: { def: true, strings: true, gate: ["compactTitleBarReader"] },
-    newMainWindow: { def: true, strings: true, gate: ["enableTabsAndWindows"] },
+    newMainWindow: { def: true, strings: true },
     advSearchShortcutNewWindow: { def: true, masters: ["_wvAdvSearchWindowsOn"] },
     advSearchWindowHidePanes: { def: true, gate: ["newMainWindow"] },
-    enableTabGroups: { def: true, masters: [TW] },
+    enableTabGroups: { def: true },
     // Split view: two tabs side by side (tab-split.ts; MJT 2026-11-10).
-    enableSplitView: { def: true, masters: [TW] },
-    windowTitleGlyphs: { def: false, masters: [TW] },
-    windowIcons: { def: true, masters: [TW], win: true },
-    separateTaskbarButtons: { def: false, masters: [TW], win: true },
+    enableSplitView: { def: true },
+    windowTitleGlyphs: { def: false, masters: ["windowIdentity"] },
+    windowIcons: { def: true, win: true, masters: ["windowIdentity"] },
+    separateTaskbarButtons: { def: false, win: true, masters: ["windowIdentity"] },
     // Zotero's progress window (Find Full Text, Retrieve Metadata) as a normal window with
     // minimize and maximize, its Minimize button minimizing (progress-window.ts; MJT
     // 2026-11-26). Read at each open and each click: no observer.
-    progressWindowButtons: { def: true, masters: [TW] },
+    progressWindowButtons: { def: true },
 
     // ---- Feeds (feeds.ts, branch feeds, MJT 2026-11-22): relevance in Zotero's
     // Feeds -- the Relevance column and its sort, Why relevant, the in-library
     // mark and chip; the journals signal under it.
     enableFeeds: { def: true },
     feedsJournals: { def: true, gate: ["enableFeeds"] },
+    // The other Relevance Features of the Feeds right-click (DEC-48 Q5 "S-E", page state SE1;
+    // feeds48): the followed researchers, the user's own papers (This Is Me), the keyword alerts.
+    // Off, the signal leaves the ranking; the lists stay as they are (lib/feeds-follow.ts wvFdRankView).
+    feedsFollowed: { def: true, gate: ["enableFeeds"] },
+    feedsOwnPapers: { def: true, gate: ["enableFeeds"] },
+    feedsKeywords: { def: true, gate: ["enableFeeds"] },
 
     // ---- People (people.ts, branch people, MJT 2026-11-22: "Start, cards
     // first"): the person button on the item pane's author rows, their
@@ -403,27 +443,47 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // Weavero's own checks at all (off in the test runner, whose config sets it).
     "updates.beta": { def: false },
     "updates.auto": { def: true },
+    // Citing Papers' online part asks OpenAlex by itself once the section is in view (cited-by.ts
+    // _wvCbOnlineAuto; citefmt140, MJT 2026-12-20 22:41 "use the full data"), with its row in Settings
+    // under the section's own (netgate140, MJT 2026-12-22 18:29, "Automatic, with a visible switch").
+    // The runner turns it off with a user value (zotero-plugin.config.ts), as updates.auto -- no
+    // network in the suite; the specs that stub OpenAlex turn it on.
+    citedByOnlineAuto: { def: true, gate: ["referencesCitedBy", "sources.openalex"] },
+    // Settings > Literature > Data Sources (netset141, MJT 2026-12-23 06:35, "One list, all on"): one per service of
+    // lib/net-sources.ts WV_NET_IDS; read by the one gate of every request, lib/net-gate.ts wvNetOn.
+    "sources.openalex": { def: true },
+    "sources.orcid": { def: true },
+    "sources.hal": { def: true },
+    "sources.zbmath": { def: true },
+    "sources.thesesfr": { def: true },
+    "sources.idref": { def: true },
+    "sources.wikidata": { def: true },
+    "sources.s2": { def: true },
+    "sources.epmc": { def: true },
+    "sources.inspire": { def: true },
+    "sources.anr": { def: true },
+    "sources.scholar": { def: true },
 
     // ---- registered here, read elsewhere (no `_get*` getter): the table is
     // also the one list of boolean DEFAULTS (_wvRegisterDefaultPrefs).
-    enableZoteroLinks: { def: true, gate: ["enableLinksAndRelations"] },
+    enableZoteroLinks: { def: true, masters: ["commentLinks"], alsoOn: ["enableNotes"] },
     previewLinkZones: { def: true },
     enableAppLinksSkipConfirm: { def: false, gate: ["enableAppLinks"] },
     // file:// links to another computer: off = refused; on = each link asks
     // once (url.ts _wvOpenRemoteFileLink; MJT 2026-11-23). Under the file
     // scheme's own switch.
     remoteFileLinks: { def: false, gate: ["enableFileScheme"] },
-    enableTabSessions: { def: true, gate: ["enableTabsAndWindows"] },
+    enableTabSessions: { def: true },
     // A session bookmark asks before it switches sessions (session-bookmarks.ts;
     // MJT Q1, 2026-12-06); the question's "Don't Ask Again" turns it off.
     sessionBookmarkConfirm: { def: true, gate: ["enableTabSessions"] },
     sessionAutoReopen: { def: true, gate: ["newMainWindow"] },
     sessionSortReverse: { def: false },
-    readerItemPane: { def: true, gate: ["enableTabsAndWindows"] },
+    readerItemPane: { def: true },
     // A pinned library tab shows its name beside its icon, as wide as the
     // name needs (tabs.ts `_wvSyncPinnedMirrors`; MJT 2026-11-21: Zotero 11's
     // icon-only pinned My Library tab was harder to find). Off: icon only.
-    pinnedLibraryTabName: { def: true, gate: ["enableTabsAndWindows"] },
+    pinnedLibraryTabName: { def: true },
     // The split view's corner label on a side whose item pane is closed
     // (tab-split.ts; MJT 2026-11-12).
     splitViewFooter: { def: true, gate: ["enableSplitView"] },
@@ -431,7 +491,7 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // item from the start (tab-split-follow.ts; MJT 2026-11-14). Off: a split
     // follows only once its own menu says so.
     splitViewFollow: { def: false, gate: ["enableSplitView"] },
-    readerUndoButtons: { def: true, gate: ["enableVisualExtras"] },
+    readerUndoButtons: { def: true },
     enableDefaultChild: { def: true },
     defattSortFirstDefault: { def: true },
     defattSortFirstAuto: { def: true },
@@ -441,8 +501,10 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // first. No master: it changes what a merge keeps, never a display.
     mergeNewestFirst: { def: true },
     filterBuildMode: { def: true },
-    itemCountBreakdown: { def: true, gate: ["enableFilters"] },
-    collapseAdvancedToQuickSearch: { def: true, gate: ["enableFilters"] },
+    itemCountBreakdown: { def: true },
+    // Its own switch (filter.ts reads only it); no tabsMenu gate since g5cf.5, when its
+    // Settings block moved to Library -> Filters (MJT 2026-12-10 09:38).
+    collapseAdvancedToQuickSearch: { def: true },
     annCardDateAdded: { def: false, gate: ["enableAnnSort"] },
     annCardDateModified: { def: false, gate: ["enableAnnSort"] },
 };
@@ -458,7 +520,11 @@ for (const d of URL_SCHEMES as any[]) WV_PREFS[d.pref] = { def: false, gate: ["e
 // is drawn in its section's header on every item, at 0 too (pane-scope.ts
 // _wvScopePinned); the cells the default row puts in a non-neutral state
 // are pinned whatever these say. All off by default.
-for (const k of wvScopePinPrefKeys()) WV_PREFS["paneScope." + k] = { def: false, masters: [REL] };
+// Each kind under its own section's switch: Item Links and Backlinks kept their own scopes under
+// Relations in 1.3.x; under "What a section lists" (Tags and Related only) a user who turned that
+// off lost their defaults (setg5k triage, 9 Dec).
+const WV_SCOPE_MASTER: Record<string, string> = { tags: "enableTagsRelatedScope", related: "enableTagsRelatedScope", links: "enableLinks", backlinks: "enableBacklinks" };
+for (const k of wvScopePinPrefKeys()) WV_PREFS["paneScope." + k] = { def: false, masters: [WV_SCOPE_MASTER[k.split(".")[0]]] };
 
 /** String and number defaults, registered beside the booleans. */
 export const WV_PREF_VALUES: Record<string, string | number> = {
@@ -534,7 +600,15 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     // people-table.ts wvPpColsParse; "{}" = the automatic rule, Name A to Z), and
     // how each place writes a name: "last" ("Last, First") or "first" ("First Last").
     "people.sort": "last",
+    // The user's own OpenAlex and Semantic Scholar keys are not here: beside this branch (key-check.ts _wvKeyPlaces).
+    // What each service last said of its key, and when (keycheck140, lib/key-check.ts): the key's tag, never the key;
+    // never in a backup.
+    keyChecks: "{}",
     "people.show": "all",
+    // The Researchers search's mode (rnotes140, lib/people-list.ts WV_PP_SEARCH_MODES): "all" -- every field and the
+    // notes, the default as Zotero's quick search's is "fields" -- or "name"; one for every tab and window, as
+    // Zotero's search.quicksearch-mode.
+    "people.searchMode": "all",
     "people.filters": "{}",
     "people.columns": "{}",
     // Citing my work's sort (citing.ts; lib/citing.ts WV_CT_SORTS): "new", "old",
@@ -544,6 +618,47 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     // pane is (JSON {w, c, s}; lib/people-list.ts wvPpPaneParse; "{}" = 320 px,
     // both open).
     "people.pane": "{}",
+    // The left pane's width in px (MJT 2026-12-20 22:02, "I need to be able to resize the left pane"; people-table.ts
+    // _wvPeopleSideW): 0 = 250 px; each window keeps its own, this is the next one's.
+    "people.sideW": 0,
+    // A researcher's page (ppcols140, MJT 2026-12-20): the profile track's share of the width in per mille
+    // (500 = two halves; people.ts PREF_SPLIT), and the Publications' item pane's width in px (0 = 340 px;
+    // people-ipane.ts WV_PP_IPANE_PREF). Each its drag handle's. One value for every
+    // page and window (test/people-split.spec.js).
+    "people.split": 500,
+    // The left column folded ("fold") or shown ("") (colfold140, MJT 2026-12-22 13:20): each window's own; this, the last
+    // one chosen, for a window that has none yet (people.ts PREF_SPLIT_STATE; test/people-colfold.spec.js).
+    "people.split.state": "",
+    "people.ipaneW": 0,
+    // The sections of that pane as the user folded them, "info:1,abstract:0" (paperinfo141; people-ipform.ts).
+    "people.ipaneFolds": "",
+    // The section of it every paper opens at, pinned as in Zotero's item pane ("": the top).
+    "people.ipanePin": "",
+    // The pane collapsed to its icons, as Zotero's own item pane can be: 1 (paperinfo141f, MJT 2026-12-23 21:47).
+    "people.ipaneShut": 0,
+    // The pane at the left of the academic family tree (ltpane140, MJT 2026-12-22 16:37; people-lt-pane.ts): "" open where
+    // there is room, "open" or "fold" the last choice, for a window that has none yet; its width in px (0 = 260).
+    "people.ltPane": "",
+    "people.ltPaneW": 0,
+    // The page's top / bottom split in the view mode (psplit140, MJT 2026-12-20 21:48): the Publications' share of
+    // the height in per mille (500 = two halves; people.ts PREF_PSPLIT); its row handle's
+    // (test/people-psplit.spec.js).
+    "people.psplit": 500,
+    // The Publications folded to their head ("fold") or given the page ("max"), "" the split (MJT 2026-12-20 22:20):
+    // each window's own; this, the last one chosen, for a window that has none yet (people.ts PREF_PSPLIT_STATE).
+    "people.psplit.state": "",
+    // The page's cards folded to their heads (ipcolor140 cut 2, MJT 2026-12-22 08:06): a comma list of their keys
+    // (people.ts PREF_CARDS_FOLDED), "" every card open; one value for every page and window
+    // (test/people-page-fold.spec.js).
+    "people.cards.folded": "",
+    // "Why relevant" folded to its header line ("fold") or open (""; whyrel140, MJT 2026-12-22 16:53; feeds.ts PREF_WHY_FOLDED): one value
+    // for every feed item and window (test/feeds-why.spec.js).
+    "feedsWhyFolded": "",
+    // The Publications table's columns (ppcols140 part 7; people-wtable.ts wvPpWtColsParse): JSON per column --
+    // width, ordinal, sortDirection, shown; "{}" = every column, newest first.
+    "people.workColumns": "{}",
+    // The Grants table's, the same form (grantstab141; people-gtable.ts); "{}": as at first, by certainty, the newest first.
+    "people.grantColumns": "{}",
     "people.names.list": "last",
     "people.names.title": "last",
     "people.names.links": "last",
@@ -566,15 +681,21 @@ class _PrefsTableMixin {
     _wvPrefsTable(): Record<string, WvPrefRow> { return WV_PREFS; }
 
     /** Every master pref KEY that switches `key`'s feature off: its row's
-     *  masters (translated) and gate, closed through their own rows. For
-     *  test/prefs-gates.spec.js; [] for a key without a row. */
+     *  masters (translated) and gate, closed through their own rows. A row
+     *  with `alsoOn` gives one "any of" token ("commentLinks|enableNotes"):
+     *  off only when all its switches are off. For test/prefs-gates.spec.js;
+     *  [] for a key without a row. */
     _wvPrefGateKeys(key: string): string[] {
         const out = new Set<string>();
         const walk = (k: string) => {
             const row = WV_PREFS[k];
             if (!row) return;
             const direct: string[] = [];
-            for (const m of row.masters || []) direct.push(...(WV_MASTER_KEYS[m] || ["?" + m]));
+            const mk: string[] = [];
+            for (const m of row.masters || []) mk.push(...(WV_MASTER_KEYS[m] || (m.startsWith("_") ? ["?" + m] : [m])));
+            // `alsoOn`: the masters and these switches as ONE "any of" token (DEC-47).
+            if (row.alsoOn && row.alsoOn.length) direct.push([...new Set([...mk, ...row.alsoOn])].sort().join("|"));
+            else direct.push(...mk);
             direct.push(...(row.gate || []));
             for (const d of direct) {
                 if (out.has(d)) continue;
@@ -620,8 +741,9 @@ class _PrefsTableMixin {
         const row = WV_PREFS[key];
         if (!row) { Zotero.debug("[Weavero] _wvPref: no table row for " + key); return false; }
         if (row.win && !Zotero.isWin) return false;
+        // A master is a getter ("_get...") or a pref key, read through its own row.
         for (const m of row.masters || []) {
-            if (!(this as any)[m]()) return false;
+            if (!(m.startsWith("_") ? (this as any)[m]() : this._wvPref(m))) return false;
         }
         try {
             const v = Zotero.Prefs.get("weavero." + key);

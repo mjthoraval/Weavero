@@ -23,7 +23,7 @@ finds, what Weavero does instead, and when Weavero's rule can retire.
 | Case | What Zotero misses | Weavero's rule | Status |
 |---|---|---|---|
 | [R1](#r1-a-numbered-reference-list-that-zotero-does-not-mark) | a numbered reference list | reads the list itself | in development (1.2.1) |
-| [R2](#r2-no-in-text-citations-a-page-picture-instead-of-the-reference) | the in-text citations, so a picture of the page is shown | the reference's text from its own list | in development (1.2.1) |
+| [R2](#r2-no-in-text-citations-a-picture-of-the-page-instead-of-the-reference) | the in-text citations, so a picture of the page is shown | the reference's text from its own list | in development (1.2.1) |
 | [R3](#r3-in-text-citations-and-figure-references-zotero-misses-or-misreads) | some in-text citations, false ones in mathematics, and figure / equation / section references | finds them in the page text and adds them to the page | in development (1.3.0) |
 
 ### R1: a numbered reference list that Zotero does not mark

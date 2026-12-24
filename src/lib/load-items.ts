@@ -31,3 +31,23 @@ export async function wvLoadLibraries(ids: number[]): Promise<boolean> {
         return false;
     }
 }
+
+/** What a tab's record needs of its item: the item, or only its library and key
+ *  while its library is not loaded. Zotero loads a group library when it is first
+ *  shown and `Zotero.Items.get` THROWS for its items until then, while ids and keys
+ *  are registered at startup (dataObjects.js): read through `get` alone, such a tab
+ *  was left out of the session, and a switch then closed it (review 2026-12-23).
+ *  Null for an item that is gone. Guards: test/session-switch-overlap.spec.js,
+ *  test/saved-group-unloaded.spec.js (a group's members). */
+export interface WvTabItemRef { libraryID: number; key: string; isNote?: () => boolean; getAttachmentLastPageIndex?: () => unknown }
+export function wvTabItemRef(itemID: unknown): WvTabItemRef | null {
+    const id = itemID as number;
+    try {
+        const item = Zotero.Items.get(id) as WvTabItemRef | false;
+        return item && item.key ? item : null;
+    }
+    catch (e) {
+        const lk = Zotero.Items.getLibraryAndKeyFromID(id) as WvTabItemRef | false;
+        return lk && lk.key ? { libraryID: lk.libraryID, key: lk.key } : null;
+    }
+}

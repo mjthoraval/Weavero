@@ -208,6 +208,9 @@ describe("Weavero — window buttons given when the window opens, never changed 
                     await wvT.sleep(300);
                 });
                 assert.deepEqual(calls, [], "no call into the native path on Weavero's start");
+                // Red before the fix (G-20261220-2): Weavero's title bar drawn under the window manager's.
+                assert.isNotOk(/** @type {any} */ (win)._wvPMChrome, "no second title bar in Zotero's own window");
+                assert.isNull(win.document.documentElement.getAttribute("customtitlebar"), "its frame stays the window manager's");
                 if (Zotero.isWin) assert.strictEqual(nativeStyle(win) & BOXES, 0, "Weavero on, the manager still open: still close only");
             }
             finally { try { wv._registerPluginsSearch(); } catch (e) {} }

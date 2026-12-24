@@ -34,7 +34,7 @@ import { wvStorePath, wvStoreRead, wvStoreWrite } from "../lib/store";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { wvMainWins, wvWinType } from "../lib/windows";
 import { wvSvgEl } from "../lib/svg";
-import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvStr } from "../lib/l10n";
 
 const NV_FILE = "note-view.json";
 const HEADINGS = "h1, h2, h3, h4, h5, h6";
@@ -42,14 +42,28 @@ const HEADINGS = "h1, h2, h3, h4, h5, h6";
 // narrow (MJT 2026-11-03); the user's choice per kind wins from then on.
 const OUTLINE_OPEN_DEFAULT: Record<string, boolean> = { tab: true, window: true, pane: false, context: false };
 const OUTLINE_W_DEF = 200, OUTLINE_W_MIN = 120, OUTLINE_W_MAX = 480;
-const NN_KEYS = ["noteNav:down", "noteNav:change", "noteNav:scroll", "noteNav:ctx", "noteNav:over", "noteNav:out"];
+// A note's window opened narrower than this starts with it closed: 200 px of outline, 320 of text (noteout140, 2026-12-22:
+// both note windows, Zotero's and a researcher's, open 400 px wide). The user's choice wins here too.
+const OUTLINE_WIN_MIN = 520;
+const NN_KEYS = ["noteNav:down", "noteNav:change", "noteNav:scroll", "noteNav:ctx", "noteNav:linkPopup", "noteNav:over", "noteNav:out"];
 // What Weavero adds to the note's own menu (#editor-menu), taken out again
 // on every open and close: Zotero rebuilds the menu's own items each time.
-const NN_MENU_ITEMS = ":scope > [id^='wv-note-heading-link'], :scope > [id^='wv-note-fold'], :scope > #wv-note-unfold-all, :scope > [id^='wv-note-cite']";
+const NN_MENU_ITEMS = ":scope > [id^='wv-note-heading-link'], :scope > [id^='wv-note-fold'], :scope > #wv-note-unfold-all, :scope > [id^='wv-note-cite'], :scope > [id^='wv-note-plain']";
 
 // Per-editor state, keyed by the <note-editor> element: never an expando on
 // Zotero's element, and gone with it.
 const nnState: WeakMap<any, any> = new WeakMap();
+
+// The note windows, true when opened under OUTLINE_WIN_MIN: read once, at the outline's first drawing, so a window narrowed
+// or widened by hand keeps its outline as it is.
+const nnNarrowWins = new WeakMap<Window, boolean>();
+/** Whether the note window `w` opened too narrow for the outline beside its text. */
+function nnOpenedNarrow(w: Window | null): boolean {
+    if (!w) return false;
+    let narrow = nnNarrowWins.get(w);
+    if (narrow === undefined && w.innerWidth > 0) { narrow = w.innerWidth < OUTLINE_WIN_MIN; nnNarrowWins.set(w, narrow); }
+    return !!narrow;
+}
 
 const OUTLINE_CSS = [
     // Below the note's toolbar, as the reader's sidebar sits below its
@@ -134,32 +148,32 @@ const NOTE_OUTLINE_KEYS: any = {
     rowClass: "wv-note-outline-row",
     active: "wv-note-outline-active",
     selected: "wv-note-outline-selected",
-    key: (p: any, row: any) => row.getAttribute("data-key"),
+    key: (_p: any, row: any) => row.getAttribute("data-key"),
     sel: (st: any) => st.sel,
     anchor: (st: any) => st.anchor,
     setAnchor: (st: any, key: any) => { st.anchor = key; },
     setCursor: (st: any, key: any) => { st.cursor = key || ""; },
-    cursor: (p: any, st: any, rows: any[]) => {
+    cursor: (_p: any, st: any, rows: any[]) => {
         let i = rows.findIndex((r: any) => r.getAttribute("data-key") === st.cursor);
         if (i < 0) i = rows.findIndex((r: any) => r.classList.contains("wv-note-outline-active"));
         return i;
     },
-    navigate: (p: any, st: any, doc: any, row: any) => {
+    navigate: (p: any, st: any, _doc: any, row: any) => {
         p._wvNoteOutlineGo(st.ne, st.iframe, Number(row.getAttribute("data-ord")), { flash: p._wvNnOutlineFlashOn() });
     },
-    edit: (p: any, st: any, doc: any, row: any) => { p._wvNnCaretTo(st.ne, st.iframe, row); },
-    container: (p: any, st: any, row: any) => {
+    edit: (p: any, st: any, _doc: any, row: any) => { p._wvNnCaretTo(st.ne, st.iframe, row); },
+    container: (_p: any, st: any, row: any) => {
         const has = !!row.querySelector(".wv-note-outline-twisty.wv-nn-kids");
         return { has, open: has && !st.shut.has(row.getAttribute("data-key")) };
     },
-    depth: (p: any, row: any) => Number(row.getAttribute("data-depth")) || 0,
-    setOpen: (p: any, st: any, doc: any, row: any, open: boolean) => {
+    depth: (_p: any, row: any) => Number(row.getAttribute("data-depth")) || 0,
+    setOpen: (p: any, st: any, _doc: any, row: any, open: boolean) => {
         const k = row.getAttribute("data-key");
         if (open) st.shut.delete(k);
         else st.shut.add(k);
         p._wvNoteOutlineRender(st.ne, st.iframe);
     },
-    setSelectionOpen: (p: any, st: any, doc: any, open: boolean) => {
+    setSelectionOpen: (p: any, st: any, _doc: any, open: boolean) => {
         // Close only what has something to close: a leaf marked closed would
         // come up closed the day it gets a sub-heading.
         const parents = new Set([...st.ne.querySelectorAll(".wv-note-outline-row")]
@@ -195,7 +209,7 @@ class _NoteNavMixin {
         if (!st) {
             st = { ctxOrd: -1, ctxAt: 0, pending: "", timer: null, foldTag: "", foldTagPending: "",
                 spyHoldUntil: 0, spyRaf: 0, current: -1, shut: new Set<string>(), cursor: "",
-                sel: new Set<string>(), anchor: null, query: "", ne: null, iframe: null };
+                sel: new Set<string>(), anchor: null, query: "", ne: null, iframe: null, noDraw: "" };
             nnState.set(ne, st);
         }
         return st;
@@ -241,7 +255,7 @@ class _NoteNavMixin {
 
     /** The list item holding `target`, as its index among the editor's
      *  `li` elements -- the page's listItemsOf order. */
-    _wvNnListOrdOf(idoc: any, target: any): number {
+    _wvNnListOrdOf(_idoc: any, target: any): number {
         try {
             let t = target;
             if (t && t.nodeType === 3) t = t.parentNode;
@@ -341,6 +355,12 @@ class _NoteNavMixin {
                 const p = wvLivePlugin();
                 if (p) p._wvNnOnContext(e, ne, iframe);
             }, true, tag);
+            // A press on Zotero's own link popup: its Unlink keeps an address
+            // plain (plain-addrs.ts _wvPaPopupPress, issue #90).
+            wvListen(idoc, "noteNav:linkPopup", "pointerdown", (e: Event) => {
+                const p = wvLivePlugin();
+                if (p) p._wvPaPopupPress(e, ne, iframe);
+            }, true, tag);
             wvListen(idoc, "noteNav:over", "mouseover", (e: any) => {
                 const p = wvLivePlugin();
                 if (p) p._wvNnHandleHover(e, iframe, true);
@@ -366,7 +386,7 @@ class _NoteNavMixin {
             this._wvNvLoad().then(() => {
                 const p = wvLivePlugin();
                 if (p) p._wvNnSync(ne, iframe, "init");
-            }).catch(() => {});
+            }).catch((e) => this._wvNnNoDraw(ne, "the store was not read: " + e));
         }
         catch (e) { Zotero.debug("[Weavero] note nav wire err: " + e); }
     }
@@ -450,7 +470,7 @@ class _NoteNavMixin {
 
     // ---- events
 
-    _wvNnOnMouseDown(e: any, ne: any, iframe: any) {
+    _wvNnOnMouseDown(e: any, _ne: any, iframe: any) {
         try {
             if (e.button !== 0) return;
             let t = e.target;
@@ -554,10 +574,13 @@ class _NoteNavMixin {
             const st = this._wvNnState(ne);
             // The link entries at the top, the note-wide ones at the end:
             // citations for every link, then Fold All / Unfold All.
+            // Keep as Plain Text / Make Clickable (plain-addrs.ts) go first,
+            // under the citation entries.
+            this._wvPaMenuAdd(ne, iframe, menu, st);
             this._wvNcMenuAdd(ne, iframe, menu, st);
             this._wvNnFoldMenuAdd(ne, iframe, menu);
             if (st.ctxOrd < 0 || Date.now() - st.ctxAt > 3000) return;
-            if (!this._wvNoteHeadingLinksOn()) return;
+            if (!this._wvNoteHeadingLinksOn() || (ne.item && ne.item.wvOwn)) return;   // wvOwn: a researcher's note, no Zotero item to link to (people-notes.ts)
             const ord = st.ctxOrd;
             const heads = this._wvNnHeadings(iframe);
             const h = heads[ord];
@@ -660,9 +683,10 @@ class _NoteNavMixin {
 
     _wvNnSync(ne: any, iframe: any, flags: string) {
         try {
-            if (this._wvDestroyed || !ne || !ne.isConnected) return;
+            if (this._wvDestroyed || !ne) return;
+            if (!ne.isConnected) { this._wvNnNoDraw(ne, "the editor is not in its window"); return; }
             const idoc = iframe && iframe.contentDocument;
-            if (!idoc) return;
+            if (!idoc) { this._wvNnNoDraw(ne, "the editor has no page"); return; }
             this._wvNnFoldRestore(ne, iframe);
             if (/fold|doc/.test(flags)) this._wvNnFoldPersist(ne, iframe);
             this._wvNoteOutlineRender(ne, iframe);
@@ -767,6 +791,19 @@ class _NoteNavMixin {
 
     // ---- the outline panel
 
+    /** One debug line when a draw of the outline fails, with the reason, once
+     *  per editor and reason in a row; never the note's text. An outline was
+     *  missing after a reload, once, and no log said why (notepanel141). */
+    _wvNnNoDraw(ne: Element, why: string) {
+        try {
+            const st = this._wvNnState(ne);
+            if (st.noDraw === why) return;
+            st.noDraw = why;
+            Zotero.debug("[Weavero] note outline not drawn (" + this._wvNnKind(ne) + " " + this._wvNnNoteKey(ne) + "): " + why);
+        }
+        catch (_) {}
+    }
+
     _wvNoteOutlineRender(ne: any, iframe: any) {
         const doc = ne.ownerDocument;
         let panel: any = ne.querySelector(".wv-note-outline");
@@ -782,11 +819,14 @@ class _NoteNavMixin {
             if (panel) panel.remove();
             this._wvNnEnsureToggle(ne, iframe, false);
             this._wvNnPageInset(iframe, 0);
+            // An empty editor never gets the code: not a failure.
+            if (ne.item && this._wvNoteOutlineOn()) this._wvNnNoDraw(ne, "the page's code is not there yet");
             return;
         }
         const heads = this._wvNnHeadings(iframe);
         const host = ne.querySelector("#note-editor");
-        if (!host || iframe.parentElement !== host) return;
+        if (!host || iframe.parentElement !== host) { this._wvNnNoDraw(ne, "its place in the editor was not found"); return; }
+        this._wvNnState(ne).noDraw = "";
         if (!panel) panel = this._wvNoteOutlineBuild(ne, iframe);
         if (panel.parentElement !== host || panel.nextElementSibling !== iframe) host.insertBefore(panel, iframe);
         this._wvNnEnsureToggle(ne, iframe, true);
@@ -958,6 +998,7 @@ class _NoteNavMixin {
         const kind = this._wvNnKind(ne);
         const o = this._wvNv && this._wvNv.outline && this._wvNv.outline.open;
         if (o && typeof o[kind] === "boolean") return o[kind];
+        if (kind === "window" && nnOpenedNarrow(ne.ownerDocument.defaultView)) return false;
         return !!OUTLINE_OPEN_DEFAULT[kind];
     }
 
@@ -1261,7 +1302,7 @@ class _NoteNavMixin {
             // before it is placed is lost (memory: XUL acceltext lost on move).
             wvPopupHost(doc).appendChild(menu);
             menu.addEventListener("popuphidden", (ev: any) => { if (ev.target === menu) menu.remove(); });
-            if (this._wvNoteHeadingLinksOn()) {
+            if (this._wvNoteHeadingLinksOn() && !(ne.item && ne.item.wvOwn)) {
                 for (const kind of ["select", "open"]) menu.appendChild(this._wvNnLinkMenuItem(doc, ne, heads, h, kind));
             }
             // The outline's own menu acts on the OUTLINE, as its twisties and

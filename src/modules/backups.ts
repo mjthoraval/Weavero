@@ -15,7 +15,9 @@
 //   - manual (Settings -> Back Up Now), pre-restore / pre-import (the state a
 //     restore or an import replaces: its undo point), import (an imported
 //     file, as a backup), and any "pre-<x>" a caller names (_wvBackupNow).
-//   Every reason but daily keeps its last 5 (WV_BK_KEEP_OTHER). A failed
+//   Every reason but daily keeps its last 5 (WV_BK_KEEP_OTHER), and "update"
+//   also the newest one from each main version (wvBkRetention); the first one
+//   made at a new main version has a reason of its own (wvBkUpdateReason). A failed
 //   backup removes only its own partial folder, never an older one, and says
 //   why (disk full, a file another program holds) in a notice and in Settings.
 //
@@ -40,13 +42,13 @@
 //   rejects); `dir` is the backup's folder. Serialised with every other backup
 //   operation of the instance.
 
-import { wvStoreDir, wvStoreSetGate, wvStoreRetry } from "../lib/store";
+import { wvStoreDir, wvStoreSetGate, wvStoreSetReadGate, wvStoreRetry } from "../lib/store";
 import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvStr } from "../lib/l10n";
 import {
     WvBkClass, WV_BK_SCHEMA, WV_BK_FORMAT, WV_BK_EXPORT_FORMAT, WV_BK_SETTINGS_FORMAT, WV_BK_FILE_CAP, WV_BK_TOTAL_CAP,
-    WV_BK_MAX_FILES, wvBkClassify, wvBkSkipDir, wvBkValidRel, wvBkValidReason, wvBkFolderName, wvBkParseName,
+    WV_BK_MAX_FILES, wvBkClassify, wvBkSkipDir, wvBkValidRel, wvBkUpdateReason, wvBkIsUpdate, wvBkValidReason, wvBkFolderName, wvBkParseName,
     wvBkLocalDay, wvBkKeepDaily, wvBkRetention, wvBkPrefExcluded, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords,
     wvBkSha256, wvBkSha256Sync, wvBkUtf8, wvBkFromUtf8, wvBkToBase64, wvBkFromBase64, wvBkErrorKind,
 } from "../lib/backup";
@@ -71,6 +73,28 @@ const DAILY_EVERY_MS = 60 * 60 * 1000;
 /** The startup gate opens after this whatever the copy is doing: Weavero
  *  without its stores is worse than an update backup cut short. */
 const GATE_TIMEOUT_MS = 20000;
+/** The startup's update copy reads these first: the Researchers tab's record and its
+ *  data (people.ts), which a reload brings back at once (ptab140). */
+const WV_BK_BOOT_FIRST = ["people-tabs.json", "people.json"];
+
+/** Which files the startup's update copy has taken (read into the copy, skipped, absent):
+ *  a read of one of them may go (store.ts `gate: "file"`); `end()` releases every file. */
+interface WvBkTaken { take(rel: string): void; end(): void; wait(rel: string): Promise<void> }
+function wvBkTakenTracker(): WvBkTaken {
+    const files = new Set<string>();
+    let all = false;
+    let waiters: Array<{ rel: string; go: () => void }> = [];
+    const flush = () => {
+        const keep: typeof waiters = [];
+        for (const w of waiters) { if (all || files.has(w.rel)) w.go(); else keep.push(w); }
+        waiters = keep;
+    };
+    return {
+        take(rel) { files.add(rel); flush(); },
+        end() { all = true; flush(); },
+        wait(rel) { return all || files.has(rel) ? Promise.resolve() : new Promise<void>((go) => { waiters.push({ rel, go }); }); },
+    };
+}
 /** A `.partial-` folder this old is a backup that died (a crash, a quit). */
 const PARTIAL_STALE_MS = 60 * 60 * 1000;
 /** Room kept free beside a backup. */
@@ -95,6 +119,21 @@ const STORE_L10N: Record<string, string> = {
 const DERIVED: Record<string, string[]> = {
     "feeds/settings.json": ["feeds/scores.json"],
 };
+
+const SESSIONS = "tab-sessions.json", AUTOSAVE_SESSION = "__wv_autosave__";   // sessions.ts
+/** The sessions a restore puts back, none of them current. The windows that open are not the backup's (session state
+ *  stays as it is): they were recorded over the session current at the backup, all its tabs lost (2026-12-23, real
+ *  restores on both Zoteros). `some`: there is a session to open. Guard: test/backups.spec.js. */
+function bkSessionsNoneCurrent(b: Uint8Array): { bytes: Uint8Array; some: boolean } {
+    let d: { activeSessionId?: string | null; switchingTo?: string; sessions?: Array<{ id?: string }> } | null = null;
+    try { d = JSON.parse(new TextDecoder().decode(b)); } catch (e) {}
+    if (!d || typeof d !== "object") return { bytes: b, some: false };   // sessions.ts says it is unreadable
+    const some = Array.isArray(d.sessions) && d.sessions.some((s) => !!s && s.id !== AUTOSAVE_SESSION);
+    if (!d.activeSessionId && !d.switchingTo) return { bytes: b, some };
+    d.activeSessionId = null;
+    delete d.switchingTo;
+    return { bytes: new TextEncoder().encode(JSON.stringify(d)), some };
+}
 
 interface WvBkFile { rel: string; bytes: Uint8Array; size: number; sha256: string; kind: WvBkClass }
 interface WvBkSnap { files: WvBkFile[]; skipped: Array<{ path: string; size: number; why: string }>; prefs: Record<string, any>; total: number }
@@ -269,10 +308,13 @@ class _BackupsMixin {
     /** The files of weavero/ of the given classes, read and hashed, and the
      *  prefs (`prefs`, or a snapshot now). Throws { kind, error } when a file
      *  cannot be read after two tries, or when the whole is over the cap. */
-    async _wvBkCollect(classes: WvBkClass[], prefs?: Record<string, any>): Promise<WvBkSnap> {
+    async _wvBkCollect(classes: WvBkClass[], prefs?: Record<string, any>, opts?: { pre?: Map<string, Uint8Array> }): Promise<WvBkSnap> {
         const want = new Set(classes);
         const snap: WvBkSnap = { files: [], skipped: [], prefs: prefs || wvBkPrefsSnapshot(), total: 0 };
         const root = wvStoreDir();
+        // `pre`: files the startup's update copy already took (_wvBkBootPreTake), as they are on
+        // disk still -- nothing writes a store while the startup gate is on.
+        const pre = (opts && opts.pre) || null;
         const walk = async (dir: string, prefix: string, depth: number) => {
             let kids: string[] = [];
             try { kids = await IOUtils.getChildren(dir); } catch (e) { return; }
@@ -293,7 +335,7 @@ class _BackupsMixin {
                 if (!wvBkValidRel(rel)) { snap.skipped.push({ path: rel, size: st.size, why: "name" }); continue; }
                 if (st.size > WV_BK_FILE_CAP) { snap.skipped.push({ path: rel, size: st.size, why: "too-large" }); continue; }
                 if (snap.files.length >= WV_BK_MAX_FILES) { snap.skipped.push({ path: rel, size: st.size, why: "too-many" }); continue; }
-                let bytes: Uint8Array | null = null, err: any = null;
+                let bytes: Uint8Array | null = (pre && pre.get(rel)) || null, err: any = null;
                 for (let i = 0; i < 3 && !bytes; i++) {
                     try { bytes = await IOUtils.read(child); }
                     catch (e) {
@@ -401,7 +443,8 @@ class _BackupsMixin {
         const o = opts || {};
         if (!wvBkValidReason(reason)) return { ok: false, dir: null, name: null, kind: "error", error: "reason " + reason };
         let snap: WvBkSnap;
-        try { snap = await this._wvBkCollect(o.classes || ["data", "session"], o.prefs); }
+        // `pre` (the startup's update copy): the files it took first (_wvBkBootPreTake).
+        try { snap = await this._wvBkCollect(o.classes || ["data", "session"], o.prefs, o.pre ? { pre: o.pre } : undefined); }
         catch (e) { const t = e as WvBkThrown; return { ok: false, dir: null, name: null, kind: (t && t.kind) || "error", error: String((t && t.error) || t) }; }
         if (o.skipEmpty && !snap.files.length && !Object.keys(snap.prefs).length) return { ok: true, dir: null, name: null, empty: true };
         return this._wvBkWrite(snap, reason, o, o.at);
@@ -600,7 +643,17 @@ class _BackupsMixin {
         if (pending && pending.settings) {
             const s = this._wvBkSettingsReadSync(pending.name);
             if (s.ok) {
+                // The defaults now, before init registers them: without one, a setting the backup
+                // does not hold passed for a name Gecko could not create again, and kept the value
+                // it was given since (2026-12-23). Default branch only; init registers them again.
+                // A setting newer than the backup goes to its default too: the switches the Settings
+                // migration wrote off would stay off, and the preview counts it as removed.
+                // Guard: test/backups.spec.js "a restore at a start of Zotero".
+                try { P._wvRegisterTableDefaults(); } catch (e) {}
                 try { pending.applied = wvBkPrefsApply(s.prefs, prefsNow); } catch (e) { pending.settingsProblem = "apply"; }
+                // Settings from before the G5 Settings: init's migration phase runs on
+                // them (settings-migrate.ts, "again after a restore").
+                if (pending.applied) { try { pending.g5Done = P._wvSettingsG5Done(); P._wvSettingsG5Rearm(s.prefs); } catch (e) {} }
             }
             else pending.settingsProblem = s.problem;
         }
@@ -613,6 +666,24 @@ class _BackupsMixin {
         // The same instance started twice (the specs' boot()): the second
         // waits for the first.
         try { if (P._wvBkBootPromise) chains.push(P._wvBkBootPromise); } catch (e) {}
+        // Reads that ask for it (store.ts `gate: "file"`) wait only as long as the startup holds
+        // THEIR file, not for the copy of every store (ptab140, MJT 2026-12-20: the Researchers
+        // tab came back seconds after an install). With a staged restore, every read waits for
+        // the whole gate, as before: its files replace the stores. Without one, a file is held
+        // until the previous instance's writes have settled and, when an update copy is due,
+        // until the copy has taken it (_wvBkBootPreTake: the Researchers tab's files first).
+        // No copy due (this version already recorded): no hold beyond the file's own writes.
+        // Writes always wait for the whole gate.
+        const taken = wvBkTakenTracker();
+        P._wvBkBootTaken = pending ? null : taken;
+        if (!pending) {
+            const root = wvStoreDir();
+            wvStoreSetReadGate((path: string) => {
+                if (!path || !path.startsWith(root)) return null;
+                return taken.wait(path.slice(root.length).replace(/\\/g, "/").replace(/^\/+/, ""));
+            });
+            if (claim === null) taken.end();
+        }
         P._wvBkBootTimedOut = P._wvBkBootPutting = false;
         let gateT: any = null;
         const work = this._wvBkBootAsync({ version: String(version || ""), reason, prefsNow, chains, pending, claim });
@@ -632,13 +703,44 @@ class _BackupsMixin {
             }, GATE_TIMEOUT_MS);
         });
         work.then(() => wvClearTimeout(gateT), () => wvClearTimeout(gateT));
-        wvStoreSetGate(Promise.race([work, timeout]));
+        const gate = Promise.race([work, timeout]);
+        gate.then(() => { taken.end(); wvStoreSetReadGate(null); }, () => { taken.end(); wvStoreSetReadGate(null); });
+        wvStoreSetGate(gate);
+    }
+
+    /** The startup's per-file read hold over: for the files `rels` (taken by the copy), or
+     *  every file (no more update copy to wait for). */
+    _wvBkBootTakenEnd(rels?: string[]) {
+        try {
+            const t: WvBkTaken | null = (this as unknown as { _wvBkBootTaken?: WvBkTaken | null })._wvBkBootTaken || null;
+            if (!t) return;
+            if (rels) for (const r of rels) t.take(r);
+            else t.end();
+        } catch (e) {}
+    }
+
+    /** The files `rels` (top level of weavero/) read for the startup's update copy before the
+     *  rest of it: their bytes, kept for _wvBkCollect. Absent or unreadable: left to the collect. */
+    async _wvBkBootPreTake(rels: string[]): Promise<Map<string, Uint8Array>> {
+        const out = new Map<string, Uint8Array>();
+        for (const rel of rels) {
+            try {
+                const path = PathUtils.join(wvStoreDir(), rel);
+                if (!(await IOUtils.exists(path))) continue;
+                out.set(rel, await IOUtils.read(path));
+            } catch (e) {}
+        }
+        return out;
     }
 
     async _wvBkBootAsync(o: any): Promise<void> {
         const P: any = this;
         try {
             for (const c of o.chains || []) { try { await c; } catch (e) {} }
+            // An update copy may be due: it takes the Researchers tab's files first, now that
+            // the previous instance's writes have settled, and their reads go (ptab140).
+            if (!o.pending && o.claim !== null && this._wvBkAuto()) P._wvBkBootPre = await this._wvBkBootPreTake(WV_BK_BOOT_FIRST);
+            this._wvBkBootTakenEnd(WV_BK_BOOT_FIRST);
             const state = await this._wvBkStateRead();
             // o.claim: { from } = this start claimed the version (take the
             // copy); null = already recorded (nothing to take); undefined = no
@@ -646,6 +748,8 @@ class _BackupsMixin {
             const claimed = o.claim !== undefined;
             const changed = claimed ? !!o.claim : state.lastVersion !== o.version;
             const from = claimed ? (o.claim ? o.claim.from : null) : (state.lastVersion || null);
+            // No update copy to take: the reads that wait only for their file go now.
+            if (o.pending || !changed || !this._wvBkAuto()) this._wvBkBootTakenEnd();
             if (o.pending) {
                 const res = await this._wvBkApplyPending(o.pending, o.prefsNow, changed ? from : null, o.version);
                 state.lastRestore = res;
@@ -656,11 +760,17 @@ class _BackupsMixin {
                 // version (a start that decided without the claim, after one
                 // that took it): reuse it. Only the newest: X -> Y -> X again
                 // has "update to Y" newest, and takes a fresh copy.
-                let newest: any = null;
-                try { newest = (await this._wvBkList()).find((e: any) => e.valid) || null; } catch (e) {}
-                const r: WvBkResult = newest && newest.reason === "update" && newest.toVersion === o.version
+                let valid: any[] = [];
+                try { valid = (await this._wvBkList()).filter((e: any) => e.valid); } catch (e) {}
+                const newest = valid[0];
+                const reuse = newest && wvBkIsUpdate(newest.reason) && newest.toVersion === o.version;
+                const why = wvBkUpdateReason(from, o.version, valid.map((e) => e.reason));
+                if (reuse) this._wvBkBootTakenEnd();
+                const r: WvBkResult = reuse
                     ? { ok: true, dir: newest.dir, name: newest.name }
-                    : await this._wvBkCreateNow("update", { prefs: o.prefsNow, fromVersion: from, toVersion: o.version, skipEmpty: true });
+                    : await this._wvBkCreateNow(why, { prefs: o.prefsNow, fromVersion: from, toVersion: o.version, skipEmpty: true, pre: P._wvBkBootPre || null });
+                P._wvBkBootPre = null;
+                this._wvBkBootTakenEnd();
                 if (r.ok && r.name) state.lastBackup = { at: Date.now(), name: r.name, reason: "update" };
                 else if (!r.ok) {
                     state.lastError = { at: Date.now(), reason: "update", kind: r.kind, error: r.error };
@@ -744,19 +854,22 @@ class _BackupsMixin {
 
     /** Make weavero/'s data files those of backup `dir` (verified): each of
      *  its data files written, each current data file it lacks removed, the
-     *  caches made from a changed one removed. Session state and caches stay. */
-    async _wvBkPutData(dir: string, manifest: any): Promise<{ written: number; removed: number }> {
+     *  caches made from a changed one removed. Session state and caches stay. Changed sessions
+     *  come back with none current (`sessions`: there are some to open), but with `asIs`. */
+    async _wvBkPutData(dir: string, manifest: any, asIs?: boolean): Promise<{ written: number; removed: number; sessions: boolean }> {
         const want = new Map<string, any>();
         for (const f of manifest.files || []) if (wvBkClassify(f.path) === "data") want.set(f.path, f);
         const cur = await this._wvBkCollect(["data"], {});
         const curHash = new Map(cur.files.map((f) => [f.rel, f.sha256] as [string, string]));
-        let written = 0, removed = 0;
+        let written = 0, removed = 0, sessions = false;
         const changed = new Set<string>();
         for (const [rel, f] of want) {
             if (curHash.get(rel) === f.sha256) continue;
             const b: Uint8Array = await IOUtils.read(relPath(PathUtils.join(dir, "data"), rel));
             if ((await wvBkSha256(b)) !== f.sha256) throw { kind: "error", error: "hash " + rel };
-            await this._wvBkWriteStore(rel, b);
+            const s = rel === SESSIONS && !asIs ? bkSessionsNoneCurrent(b) : null;
+            if (s) sessions = s.some;
+            await this._wvBkWriteStore(rel, s ? s.bytes : b);
             changed.add(rel);
             written++;
         }
@@ -774,14 +887,19 @@ class _BackupsMixin {
         for (const rel of changed) for (const d of DERIVED[rel] || []) {
             try { await IOUtils.remove(relPath(wvStoreDir(), d), { ignoreAbsent: true }); } catch (e) {}
         }
-        return { written, removed };
+        return { written, removed, sessions };
     }
 
     /** The staged restore, behind the startup gate (module comment). */
     async _wvBkApplyPending(pending: any, prefsNow: Record<string, any>, fromVersion: string | null, version: string): Promise<any> {
         const P: any = this;
         const res: any = { ok: false, at: Date.now(), name: pending.name, kind: pending.kind, data: !!pending.data, settings: !!pending.settings };
-        const putPrefsBack = () => { if (pending.applied) { try { wvBkPrefsApply(prefsNow, prefsNow); } catch (e) {} } };
+        const putPrefsBack = () => {
+            if (!pending.applied) return;
+            try { wvBkPrefsApply(prefsNow, prefsNow); } catch (e) {}
+            // The G5 Settings flag is the profile's, not among these prefs: back with them.
+            try { if (typeof pending.g5Done === "boolean") P._wvSettingsG5PutBack(pending.g5Done); } catch (e) {}
+        };
         const done = async () => { try { await IOUtils.remove(this._wvBkPendingPath(), { ignoreAbsent: true }); } catch (e) {} return res; };
         const dir = PathUtils.join(bkDir(), pending.name);
         if (pending.settings && pending.settingsProblem) { res.problem = "settings: " + pending.settingsProblem; return done(); }
@@ -802,7 +920,7 @@ class _BackupsMixin {
                 if (pre.dir) {
                     try {
                         const pv = await this._wvBkValidate(pre.dir, true);
-                        if (pv.ok) await this._wvBkPutData(pre.dir, pv.manifest);
+                        if (pv.ok) await this._wvBkPutData(pre.dir, pv.manifest, true);
                     } catch (e2) { res.problem += "; put back: " + e2; }
                 }
                 putPrefsBack();
@@ -1061,8 +1179,19 @@ class _BackupsMixin {
         catch (e) { return new Date(ms).toLocaleString(); }
     }
 
+    /** Under 1 MB in whole KB, as Zotero writes a small size (import/mendeley/mendeleyImport.mjs:
+     *  `Math.round(size / 1024)KB`): one decimal of MB showed a 6863-byte backup as "0.0 MB", read as
+     *  "the backups are empty" (G-20261220-21; guard test/prefs-guifix2.spec.js). A size that rounds
+     *  to 1024 KB is "1.0 MB". */
     _wvBkSizeText(bytes: number): string {
-        const mb = (bytes || 0) / (1024 * 1024);
+        const b = Math.max(0, bytes || 0);
+        const kb = b > 0 ? Math.max(1, Math.round(b / 1024)) : 0;
+        if (kb < 1024) {
+            let k = String(kb);
+            try { k = kb.toLocaleString(Zotero.locale || undefined, { useGrouping: false, maximumFractionDigits: 0 }); } catch (e) {}
+            return wvStr("weavero-sdt-build-size-one", { n: k, unit: "KB" }, null);
+        }
+        const mb = b / (1024 * 1024);
         const gb = mb >= 1024;
         const n = gb ? mb / 1024 : mb;
         let s = String(Math.round(n * 10) / 10);
@@ -1071,7 +1200,7 @@ class _BackupsMixin {
     }
 
     _wvBkReasonText(e: any): string {
-        switch (e && e.reason) {
+        switch (e && wvBkIsUpdate(e.reason) ? "update" : e && e.reason) {
             case "daily": return wvStr("weavero-backups-reason-daily", null, null);
             case "manual": return wvStr("weavero-backups-reason-manual", null, null);
             case "pre-restore": return wvStr("weavero-backups-reason-pre-restore", null, null);
@@ -1125,7 +1254,13 @@ class _BackupsMixin {
                 if (wvLivePlugin() !== P || P._wvDestroyed) return;
                 const at = wvBkParseName(res.name);
                 const date = at ? this._wvBkDateText(at.at) : res.name;
-                if (res.ok) this._wvToast(wvStr("weavero-backups-restored-title", null, null), [wvStr("weavero-backups-restored", { date }, null)], { id: "wv-bk-toast", accent: "info", autoCloseMs: 15000 });
+                if (res.ok) {
+                    // What to do about the sessions stays on the screen until it is closed.
+                    const choose = !!res.sessions && P._wvGetEnableTabSessions();
+                    this._wvToast(wvStr("weavero-backups-restored-title", null, null),
+                        [wvStr("weavero-backups-restored", { date }, null), ...(choose ? [wvStr("weavero-backups-restored-sessions", null, null)] : [])],
+                        { id: "wv-bk-toast", accent: "info", ...(choose ? {} : { autoCloseMs: 15000 }) });
+                }
                 else this._wvToast(wvStr("weavero-backups-restore-failed-title", null, null), [wvStr("weavero-backups-restore-failed", { date }, null), String(res.problem || "")], { id: "wv-bk-toast" });
             } catch (e) {}
         };

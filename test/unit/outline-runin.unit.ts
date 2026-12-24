@@ -10,7 +10,7 @@
 // indexes, pages, block types, the leads' style runs and the leads' own words;
 // the paragraphs' bodies are filler.
 import { expect } from "chai";
-import { wvOlLead, wvOlRunIns, wvOlSectionLabel, wvOlRunInChain, wvOutlineBuild } from "../../src/lib/outline-build";
+import { wvOlLead, wvOlRunIns, wvOlSectionLabel, wvOlRunInChain, wvOutlineBuild, wvOlGlyphWidths } from "../../src/lib/outline-build";
 import type { WvOlBlock, WvOlNode } from "../../src/lib/outline-build";
 import { wvOutlineFromSdt } from "../../src/lib/outline-sdt";
 
@@ -307,5 +307,132 @@ describe("lib/outline-build -- rule 2.15: levels and what stays as it was (e)", 
             20: runInBlock(20, 1, "Image analysis."),
         };
         expect(flat(wvOutlineBuild([], doc(30, known), pagesOf(3), {}))).to.deep.equal([["Introduction", 0], ["Methods", 0], ["Sample preparation", 1], ["Image analysis", 1]]);
+    });
+});
+
+describe("lib/outline-build -- rule 7: a sub-heading in a smaller font stays under its section (xloop)", () => {
+    // One-line heading boxes of the same height (10.2); each letter `adv` wide (its median advance, as
+    // outline-sdt.ts puts wvOlGlyphWidths on a heading block), the box as wide as its letters.
+    const hb = (i: number, page: number, text: string, adv: number): WvOlBlock => {
+        const glyphs: Record<string, number> = {};
+        for (const ch of text) if (/\p{L}/u.test(ch)) glyphs[ch] = adv;
+        return { i, type: "heading", text, pageRects: [[page, 200, 700, 200 + adv * text.length, 710.2]], glyphs };
+    };
+    const cat = [
+        { title: "Introduction", ref: [2] },
+        { title: "Materials and methods", ref: [10], children: [{ title: "Parasite culture", ref: [12] }, { title: "Gelatin zymography assay", ref: [15] }] },
+        { title: "Results", ref: [20] },
+    ];
+    it("wvOlGlyphWidths reads each letter's median advance from the text map (PMC8719666's two headings, as stored)", () => {
+        const blk = (text: string, tm: string) => ({ type: "heading", content: [{ text, style: { bold: true }, anchor: { textMap: tm } }] });
+        const h1 = wvOlGlyphWidths(blk("Materials and methods", "[[0,2,200,704,327.7,714,10,[0,6.6],[0,4],[0,6.5],[0,4.6],[0,3.3],[0,6.6],[0,3.4],[0,4.3],[5,6.4],[0,7.3],[0,5],[5,10.6],[0,6.6],[0,4],[0,7.3],[0,7.3],[0,7.3],[0,6.6]]]"));
+        const h2 = wvOlGlyphWidths(blk("Parasite culture", "[[0,2,200,686,279,696,7.3,[0,5.5],[0,5],[0,5.4],[0,4.6],[0,3.5],[0,4],[0,3.5],[4.4,5],[0,6.7],[0,3.3],[0,4],[0,6.7],[0,5],[-0.3,5.3]]]"));
+        expect(h1 && h1.a).to.equal(6.6);
+        expect(h2 && h2.a).to.equal(5.5);
+        // A text map shorter than the text: no widths rather than letters paired with the wrong advances.
+        expect(wvOlGlyphWidths(blk("Parasite culture", "[[0,2,200,686,279,696,7.3,[0,5.5]]]"))).to.equal(null);
+    });
+    it("PLOS: the subsections' glyphs are narrower (4.9 against 6.1): Zotero's nesting is kept", () => {
+        const known: Record<number, WvOlBlock> = {
+            2: hb(2, 0, "Introduction", 6.1), 10: hb(10, 1, "Materials and methods", 6.1), 12: hb(12, 1, "Parasite culture", 4.9),
+            15: hb(15, 1, "Gelatin zymography assay", 4.9), 20: hb(20, 2, "Results", 6.1),
+        };
+        expect(flat(wvOutlineBuild(cat, doc(30, known), pagesOf(3), {}))).to.deep.equal([
+            ["Introduction", 0], ["Materials and methods", 0], ["Parasite culture", 1], ["Gelatin zymography assay", 1], ["Results", 0],
+        ]);
+    });
+    it("the same font for all (6.1): rule 7 still moves Zotero's sub-entries up", () => {
+        const known: Record<number, WvOlBlock> = {
+            2: hb(2, 0, "Introduction", 6.1), 10: hb(10, 1, "Materials and methods", 6.1), 12: hb(12, 1, "Parasite culture", 6.1),
+            15: hb(15, 1, "Gelatin zymography assay", 6.0), 20: hb(20, 2, "Results", 6.1),
+        };
+        expect(flat(wvOutlineBuild(cat, doc(30, known), pagesOf(3), {}))).to.deep.equal([
+            ["Introduction", 0], ["Materials and methods", 0], ["Parasite culture", 0], ["Gelatin zymography assay", 0], ["Results", 0],
+        ]);
+    });
+    it("narrower boxes per character but the same letters' widths: still moved up", () => {
+        const known: Record<number, WvOlBlock> = {
+            2: hb(2, 0, "Introduction", 6.1), 10: hb(10, 1, "Materials and methods", 6.1), 12: hb(12, 1, "Parasite culture", 6.1),
+            15: hb(15, 1, "Gelatin zymography assay", 6.1), 20: hb(20, 2, "Results", 6.1),
+        };
+        // The child's box per character as a narrow-letter title would have it; its letters as wide as the parent's.
+        (known[12].pageRects as number[][])[0][3] = 200 + 4.0 * "Parasite culture".length;
+        expect(flat(wvOutlineBuild(cat, doc(30, known), pagesOf(3), {}))).to.deep.equal([
+            ["Introduction", 0], ["Materials and methods", 0], ["Parasite culture", 0], ["Gelatin zymography assay", 0], ["Results", 0],
+        ]);
+    });
+    it("PMC8719727: the body under the abstract's 'Conclusions'; 'Methods' goes to the top, its subsections one level under it", () => {
+        // Zotero: Abstract > Conclusions > (Introduction, Methods > (Study design, Data source), Results).
+        const nest = [{ title: "Abstract", ref: [1], children: [{ title: "Conclusions", ref: [3], children: [
+            { title: "Introduction", ref: [5] },
+            { title: "Methods", ref: [10], children: [{ title: "Study design", ref: [12] }, { title: "Data source", ref: [15] }] },
+            { title: "Results", ref: [20] },
+        ] }] }];
+        const tall = (b: WvOlBlock, h: number): WvOlBlock => { (b.pageRects as number[][])[0][4] = 700 + h; return b; };
+        const known: Record<number, WvOlBlock> = {
+            1: tall(hb(1, 0, "Abstract", 6.1), 12), 3: tall(hb(3, 0, "Conclusions", 6.1), 9.8), 5: hb(5, 0, "Introduction", 6.1),
+            10: hb(10, 1, "Methods", 6.1), 12: hb(12, 1, "Study design", 4.9), 15: hb(15, 1, "Data source", 4.9), 20: hb(20, 2, "Results", 6.1),
+        };
+        const out = flat(wvOutlineBuild(nest, doc(30, known), pagesOf(3), {}));
+        expect(out.find((r) => r[0] === "Study design")).to.deep.equal(["Study design", 1]);
+        expect(out.find((r) => r[0] === "Data source")).to.deep.equal(["Data source", 1]);
+        expect(out.find((r) => r[0] === "Methods")).to.deep.equal(["Methods", 0]);
+    });
+});
+
+describe("lib/outline-build -- a CRediT statement and a publisher's badge are no headings (xloop)", () => {
+    it("the contributor roles under Author Contributions add nothing (PLOS, Europe PMC)", () => {
+        const known: Record<number, WvOlBlock> = {
+            2: headingBlock(2, 0, "Introduction"), 10: headingBlock(10, 1, "Methods"), 20: headingBlock(20, 2, "Author Contributions"),
+            21: runInBlock(21, 2, "Conceptualization:"), 22: runInBlock(22, 2, "Data curation:"), 23: runInBlock(23, 2, "Formal analysis:"),
+            24: runInBlock(24, 2, "Writing – original draft:"), 25: runInBlock(25, 2, "Writing – review & editing:"),
+        };
+        expect(flat(wvOutlineBuild([], doc(30, known), pagesOf(3), {}))).to.deep.equal([["Introduction", 0], ["Methods", 0], ["Author Contributions", 0]]);
+    });
+    it("one role alone is still a run-in heading ('Formal analysis.' in a Methods section)", () => {
+        const known: Record<number, WvOlBlock> = {
+            2: headingBlock(2, 0, "Introduction"), 10: headingBlock(10, 1, "Methods"), 15: runInBlock(15, 1, "Sample preparation."),
+            20: runInBlock(20, 1, "Formal analysis."),
+        };
+        expect(flat(wvOutlineBuild([], doc(30, known), pagesOf(3), {}))).to.deep.equal([["Introduction", 0], ["Methods", 0], ["Sample preparation", 1], ["Formal analysis", 1]]);
+    });
+    it("'OPEN ACCESS' in capitals is dropped; a section on open access stays", () => {
+        const known: Record<number, WvOlBlock> = {
+            1: headingBlock(1, 0, "OPEN ACCESS"), 2: headingBlock(2, 0, "Introduction"), 10: headingBlock(10, 1, "Open access"),
+        };
+        expect(flat(wvOutlineBuild([], doc(20, known), pagesOf(2), {}))).to.deep.equal([["Introduction", 0], ["Open access", 0]]);
+    });
+});
+
+describe("lib/outline-build -- a maths label alone is no heading (MJT 2026-12-14: 'Case 1.', 'Proof.', 'Lemma 2.' are not outline entries)", () => {
+    it("labels set as heading blocks are dropped; real headings with the same words stay", () => {
+        const titles = [
+            "1 Introduction", "Proof.", "Proof", "Lemma 2.", "Case 1.", "Theorem 3.1 (Main result).", "Solution", "Step 2",
+            "Example 4.2", "Hypothèse 1.1.1.", "Notation 1.1.1.", "Answer.",
+            "2 Proof of Theorem 1", "Case studies", "Lemma and applications", "Proofs", "Définition", "Case 1", "Problem 2", "3 Conclusions",
+        ];
+        const known: Record<number, WvOlBlock> = {};
+        titles.forEach((t, k) => { known[2 + 3 * k] = headingBlock(2 + 3 * k, k, t); });
+        const got = flat(wvOutlineBuild([], doc(3 * titles.length + 2, known), pagesOf(titles.length), {})).map((r) => r[0]);
+        expect(got).to.deep.equal(["1 Introduction", "2 Proof of Theorem 1", "Case studies", "Lemma and applications", "Proofs", "Définition", "Case 1", "Problem 2", "3 Conclusions"]);
+    });
+});
+
+describe("lib/outline-build -- rule 4b's reach: the PDF's own bookmarks, and what was under a dropped label", () => {
+    const pos = (p: number) => ({ position: { pageIndex: p, rects: [[72, 600, 540, 612]] } });
+    it("the author's own bookmarks keep their labels: rule 4b reads Weavero's entries, never the bookmarks", () => {
+        const own = ["1 Introduction", "Theorem 3.1 (Main result)", "Step 1", "2 Conclusions"].map((title, p) => ({ title, source: "native", target: pos(p), children: [] }));
+        const got = flat(wvOutlineBuild(own, doc(20, {}), pagesOf(4), {})).map((r) => r[0]);
+        expect(got).to.deep.equal(["1 Introduction", "Theorem 3.1 (Main result)", "Step 1", "2 Conclusions"]);
+    });
+    it("a sub-heading Zotero nested under a dropped 'Theorem 2.1' moves up to the label's own level", () => {
+        const known: Record<number, WvOlBlock> = {
+            2: headingBlock(2, 0, "2 Main results"), 5: headingBlock(5, 0, "Theorem 2.1"), 8: headingBlock(8, 1, "Consequences for the flow"), 12: headingBlock(12, 2, "3 Conclusions"),
+        };
+        const cat = [
+            { title: "2 Main results", ref: [2], children: [{ title: "Theorem 2.1", ref: [5], children: [{ title: "Consequences for the flow", ref: [8], children: [] }] }] },
+            { title: "3 Conclusions", ref: [12], children: [] },
+        ];
+        expect(flat(wvOutlineBuild(cat, doc(20, known), pagesOf(3), {}))).to.deep.equal([["2 Main results", 0], ["Consequences for the flow", 1], ["3 Conclusions", 0]]);
     });
 });

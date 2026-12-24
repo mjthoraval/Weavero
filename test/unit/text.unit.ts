@@ -5,7 +5,7 @@
 // The in-Zotero normalize.spec.js remains as the thin adapter check
 // (verifies the plugin methods delegate here correctly).
 import { expect } from "chai";
-import { normalize, makeInvisibleRe, TRAILING_RE, wvDoiUrl, wvTrimTrailing } from "../../src/lib/text";
+import { normalize, makeInvisibleRe, TRAILING_RE, WHITE_CHARS, wvDoiUrl, wvTrimTrailing } from "../../src/lib/text";
 
 describe("lib/text — wvDoiUrl()", () => {
     it("what would end or change the address is escaped, once; the rest is as written", () => {
@@ -23,6 +23,12 @@ describe("lib/text — wvTrimTrailing()", () => {
     it("takes its own character set", () => {
         expect(wvTrimTrailing("a//b///", "/")).to.equal("a//b");
         expect(wvTrimTrailing("x.;)", ".;")).to.equal("x.;)");
+    });
+    it("WHITE_CHARS is what \\s matches", () => {
+        let all = "";
+        for (let i = 0; i < 0x10000; i++) if (/\s/.test(String.fromCharCode(i))) all += String.fromCharCode(i);
+        expect([...WHITE_CHARS].sort().join("")).to.equal([...all].sort().join(""));
+        for (const t of ["Smith, A. (", "a \u00a0([ ", "", "( ("]) expect(wvTrimTrailing(t, WHITE_CHARS + "([")).to.equal(t.replace(/[\s([]+$/u, ""));
     });
     it("stays linear on a long run of punctuation that is not at the end", () => {
         const s = "https://a" + ".".repeat(200000) + "a";

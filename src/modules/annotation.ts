@@ -1,4 +1,4 @@
-import { MD_REGEX, wvIsWebURL } from "../lib/links";
+import { MD_REGEX, WV_LINK_SCAN_MAX, wvIsWebURL } from "../lib/links";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvListen } from "../lib/listen";
 import { wvSelectLibraryTab } from "../lib/windows";
@@ -23,7 +23,8 @@ import { wvMenuImage } from "../lib/menu";
 // on the mixin prototype (class field initializers don't survive
 // the prototype-mixin lift — see filter.ts for the same pattern).
 // Canonical definition: src/lib/links.ts (pure, Node-testable).
-const _MD_REGEX_DATA = MD_REGEX;
+// Looked for in the first WV_LINK_SCAN_MAX characters, as the renderers do.
+const _MD_REGEX_DATA = { test: (s: string): boolean => MD_REGEX.test(String(s).slice(0, WV_LINK_SCAN_MAX)) };
 
 /** The comment icon's tooltip, formatted once: _applyIconState runs for
  *  every annotation row the items list paints. Not kept while the message
@@ -905,8 +906,9 @@ class _AnnotationMixin {
         }
 
         popupset.appendChild(popup);
-        popup.addEventListener("popuphidden", () => {
-            try { popup.remove(); } catch (e) {}
+        // Its own close only: Set Type's (a submenu's) bubbles here too, and took the whole menu away.
+        popup.addEventListener("popuphidden", (e: Event) => {
+            if (e.target === popup) { try { popup.remove(); } catch (er) {} }
         });
         try { (popup as any).openPopupAtScreen(screenX, screenY, true); }
         catch (e) {

@@ -97,6 +97,9 @@ describe("lib/citegraph-export -- GraphML, CSV, RIS", () => {
         expect(wvCgCsvCell("@cmd")).to.equal("'@cmd");
         expect(wvCgCsvCell("-x")).to.equal("'-x");
         expect(wvCgCsvCell("-1.5")).to.equal("-1.5");
+        expect(wvCgCsvCell("-1+A1")).to.equal("'-1+A1");
+        expect(wvCgCsvCell("- 1+A1")).to.equal("'- 1+A1");
+        expect(wvCgCsvCell("-")).to.equal("-");
         expect(wvCgCsvCell(-3)).to.equal("-3");
         expect(wvCgCsvCell(true)).to.equal("true");
         const g = graph();

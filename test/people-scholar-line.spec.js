@@ -13,7 +13,7 @@
 
 describe("Weavero — Researchers: Google Scholar's question and Semantic Scholar on their lines of the identifiers", function () {
     this.timeout(180000);
-    let wv, win, winSize, post = null, get = null;
+    let wv, win, unroom, post = null, get = null;
     const undo = [], made = [], launched = [];
     const DARK = "ui.systemUsesDarkTheme";
     const T = Array.from({ length: 40 }, (_x, i) => "Invented study number " + (i + 1) + " of falling pebbles");
@@ -73,8 +73,7 @@ describe("Weavero — Researchers: Google Scholar's question and Semantic Schola
         wv = wvT.plugin();
         win = Zotero.getMainWindow();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleScholarSay", "_wvPeopleSourcesOpen", "_wvPeopleSplitFoldSet"]) wvT.method(m);
-        winSize = [win.outerWidth, win.outerHeight];
-        try { win.resizeTo(1760, 1050); } catch (e) {}
+        unroom = await wvT.room(win, Math.ceil(1760 * wvT.fontWide(win)), 1050);
         const no = async () => { throw Object.assign(new Error("HTTP 404"), { status: 404 }); };
         stub("_wvPeopleGet", async (...a) => (get ? get(...a) : no()));
         stub("_wvPeopleGetText", no);
@@ -89,7 +88,7 @@ describe("Weavero — Researchers: Google Scholar's question and Semantic Schola
         for (const u of undo.reverse()) { try { u(); } catch (e) {} }
         try { wv._wvPeopleTabClose(win); } catch (e) {}
         for (const r of made) { try { await wv._wvPeopleRemove(r.id); } catch (e) {} }
-        try { win.resizeTo(...winSize); } catch (e) {}
+        try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
@@ -116,7 +115,27 @@ describe("Weavero — Researchers: Google Scholar's question and Semantic Schola
         await someone(u, check(u), "wikidata", "suggested", { worksCount: 1400, worksFrom: 2012, s2: { id: "88160001", h: 17, cites: 804, date: d.slice(0, 10) } });
         await until(() => q(".wv-pp-wread > button") && q(".wv-pp-winfo > .wv-pp-s2"), "the reading line and the figures");
         const tall = {};
-        for (const w of [1700, 1100, 700, 560]) {
+        // A wide page: 1700 px in Noto Sans, more in a wider font (1,082 px of parts in the 1,077 there are, in DejaVu Sans).
+        const first = Math.ceil(1700 * wvT.fontWide(win)), bar = () => works().querySelector(".wv-pp-wtools > .wv-pp-tbrow");
+        // What the row's parts take side by side, asked of the page: Zotero 10 on GitHub's macOS needs more than 1706 px of page
+        // for it, whatever its font measures. Only there may the page be wider than that.
+        const need = () => {
+            const b = bar(), was = b.getAttribute("style");
+            b.style.cssText += "; flex: none !important; flex-wrap: nowrap !important; width: max-content !important; max-width: none !important;";
+            const px = b.getBoundingClientRect().width;
+            if (was === null) b.removeAttribute("style"); else b.setAttribute("style", was);
+            return Math.ceil(px);
+        };
+        let big = first, room = "";
+        for (; ; big += 50) {
+            await wide(big);
+            const has = bar().getBoundingClientRect().width, wants = need();
+            room += big + " px: " + Math.floor(has) + " for " + wants + "; ";
+            if (has >= wants || big >= first + 400) break;
+        }
+        Zotero.debug("[wv-test] gsq toolbar room " + room);
+        if (!Zotero.isMac) assert.strictEqual(big, first, "room for one row in a page of " + first + " px: " + room);
+        for (const w of [big, 1100, 700, 560]) {
             await wide(w);
             await shot("read", w);
             const tb = works().querySelector(".wv-pp-wtools"), t = tb.getBoundingClientRect();
@@ -133,7 +152,7 @@ describe("Weavero — Researchers: Google Scholar's question and Semantic Schola
         }
         await wide(0);
         Zotero.debug("[wv-test] gsq toolbar heights " + JSON.stringify(tall));
-        assert.isAtMost(tall[1700], 34, "one row in a wide page: " + JSON.stringify(tall));
+        assert.isAtMost(tall[big], 34, "one row in a wide page (" + room + "): " + JSON.stringify(tall));
         // The figures, the reading line (two short lines), the field, Semantic Scholar's figures.
         assert.isAtMost(tall[560], 130, "in a narrow one: " + JSON.stringify(tall));
     });

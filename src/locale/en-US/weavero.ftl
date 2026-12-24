@@ -89,7 +89,7 @@ weavero-pref-links-schemes-title = App Link Schemes
 weavero-pref-links-schemes-desc = Schemes opened as app links; they need <strong>App links</strong> above.
 weavero-pref-links-schemes-no-confirm =
     .label = Open without confirmation dialog
-weavero-pref-links-schemes-no-confirm-desc = No “Allow this site to open the … link?” prompt for these schemes.
+weavero-pref-links-schemes-no-confirm-desc = A link from a group library still asks the first time.
 weavero-pref-links-scheme-magnet =
     .label = magnet:
     .tooltiptext = Torrent magnet links
@@ -2812,6 +2812,22 @@ weavero-misc-open-local-file-message = This link opens a file on this computer:
 
     It will open in the application your computer uses for this type of file. Open it only if you trust where the link came from. Weavero will not ask again for this link.
 weavero-misc-open-local-file-button = Open
+# "Open without confirmation dialog" is on and the link is not of the user's own
+# library: the first click asks -- the question's title; where the link comes
+# from ($library: the group's or the feed's name), then the link's whole address
+# on a line of its own (added by the code); the application that opens it ($app:
+# its name; or, when it has none, $scheme: the kind of link, e.g. "obsidian");
+# a last sentence after it, on the same line; and the button (the other one is
+# Cancel).
+weavero-misc-open-app-link-title = Open a link in another application?
+weavero-misc-open-app-link-from-group = This link comes from the group library “{ $library }”:
+weavero-misc-open-app-link-from-feed = This link comes from the feed “{ $library }”:
+weavero-misc-open-app-link-from-unknown = Weavero can’t tell which library this link comes from:
+weavero-misc-open-app-link-readable = Easier to read: { $link }
+weavero-misc-open-app-link-with = It will open in { $app }.
+weavero-misc-open-app-link-with-default = It will open in the application your computer uses for “{ $scheme }” links.
+weavero-misc-open-app-link-trust = Open it only if you trust where the link came from. Weavero will not ask again for this link.
+weavero-misc-open-app-link-button = Open
 # Such a link not opened (Cancel, or file links switched off), its file not
 # found, or the system failing to open it: the toast's text. $name: the
 # file's full path.
@@ -7250,6 +7266,13 @@ weavero-backups-diff-file-added = added (not here now)
 weavero-backups-diff-file-removed = removed (not in this backup)
 weavero-backups-diff-file-changed = replaced
 weavero-backups-diff-none = Nothing would change: this holds the data and settings you have now.
+# Settings an imported file or a saved copy does not bring (lib/prefs-guard.ts): named in the
+# preview and in the question. $names: the four below, as a list.
+weavero-backups-not-taken = Not taken from the file: { $names }. They stay as you have them now; change them in Settings.
+weavero-backups-not-taken-updates = update settings
+weavero-backups-not-taken-app-links = app links and their schemes
+weavero-backups-not-taken-skip-confirm = “Open without confirmation dialog”
+weavero-backups-not-taken-file-links = links to files
 weavero-backups-failed-title = Weavero could not back up its data
 weavero-backups-failed-kept = Your earlier backups are kept.
 weavero-backups-failed-disk-full = The disk is full.
@@ -8069,7 +8092,7 @@ weavero-pref-g5-library =
 weavero-pref-g5-library-desc = The items list, duplicates, collections and item panes, bookmarks.
 weavero-pref-g5-tabswin =
     .label = Tabs and Windows
-weavero-pref-g5-tabswin-desc = Pinned tabs, tab groups, split view, sessions, several main windows, title bars.
+weavero-pref-g5-tabswin-desc = Pinned tabs, tab groups, split view, sessions, main windows, title bars.
 weavero-pref-g11-notes = Notes
 weavero-pref-g11-links = Clickable Links
 weavero-pref-g11-related = Related Items and Item Links

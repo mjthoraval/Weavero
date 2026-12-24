@@ -13,7 +13,7 @@
 
 describe("Weavero — Researchers: the page's left column and its top half fold in one gesture", function () {
     this.timeout(150000);
-    let wv, win, rec, bare, item, size, side0 = null;
+    let wv, win, rec, bare, item, unroom, side0 = null;
     const DARK = "ui.systemUsesDarkTheme";
     const PRE = "extensions.zotero.weavero.people.";
     const PREFS = ["split", "split.state", "psplit", "psplit.state", "cards.folded"];
@@ -88,8 +88,7 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
             "_wvPeopleSplitFoldSet", "_wvPeopleSplitFolded", "_wvPeoplePaneState", "_wvPeopleSideToggle"]) wvT.method(m);
         win = Zotero.getMainWindow();
         for (const k of PREFS) Services.prefs.clearUserPref(PRE + k);
-        size = [win.outerWidth, win.outerHeight];
-        win.resizeTo(1700, 1000);
+        unroom = await wvT.room(win, 1700, 1000);
         await wvT.waitFor(() => (win.innerWidth >= 1500 ? true : null), 3000, 50);
         item = new Zotero.Item("journalArticle");
         item.libraryID = Zotero.Libraries.userLibraryID;
@@ -124,7 +123,7 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
         try { wv._wvPeopleTabClose(win); } catch (e) {}
         for (const r of [rec, bare]) { try { if (r) await wv._wvPeopleRemove(r.id); } catch (e) {} }
         try { if (item) await item.eraseTx(); } catch (e) {}
-        try { win.resizeTo(size[0], size[1]); } catch (e) {}
+        try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 

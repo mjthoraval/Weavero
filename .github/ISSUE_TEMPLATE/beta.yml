@@ -22,7 +22,7 @@ body:
     attributes:
       label: Zotero version
       description: Help → About Zotero (Zotero → About Zotero on macOS).
-      placeholder: "10.0.8"
+      placeholder: "10.0.10"
     validations:
       required: true
   - type: dropdown

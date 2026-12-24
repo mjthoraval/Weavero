@@ -5,7 +5,7 @@ description: "Connect your whole Zotero library for easier navigation in your re
 ---
 
 [![Zotero Plugins grade](https://zoteroplugins.org/badge/weavero.svg)](https://zoteroplugins.org/p/weavero)
-[![Tested on](https://img.shields.io/badge/Tested-Zotero%2011%20%C2%B7%2010-blue?logo=zotero&logoColor=red)](https://www.zotero.org/support/dev/zotero_11_for_developers/)
+[![Tested on](https://img.shields.io/badge/Tested-Zotero%2011%20%C2%B7%2010.0.10%2B-blue?logo=zotero&logoColor=red)](https://www.zotero.org/support/dev/zotero_11_for_developers/)
 [![CI](https://img.shields.io/github/actions/workflow/status/mjthoraval/Weavero/test.yml?branch=main&label=CI&logo=github)](https://github.com/mjthoraval/Weavero/actions/workflows/test.yml)
 
 [![Latest release](https://img.shields.io/github/v/release/mjthoraval/Weavero?label=Release&color=blue)](https://github.com/mjthoraval/Weavero/releases/latest)

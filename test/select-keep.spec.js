@@ -71,8 +71,10 @@ describe("Weavero — a row picked while the items list refreshes stays picked",
     });
 
     it("two presses of an arrow key", async function () {
-        await ZP.selectItem(items[0].id);
-        const want = iv().getRow(rowOf(items[0]) + 2).ref.id;
+        // From the highest of the four rows: the list may be sorted the other way by a spec before, and the first made last.
+        const first = [...items].sort((a, b) => Number(rowOf(a)) - Number(rowOf(b)))[0];
+        await ZP.selectItem(first.id);
+        const want = iv().getRow(rowOf(first) + 2).ref.id;
         const got = await during(inBatch, async () => {
             const el = doc.getElementById(iv().id);
             el.focus();

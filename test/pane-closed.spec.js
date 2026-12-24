@@ -42,7 +42,7 @@ describe("Weavero — a closed pane is not in view: its sections ask nothing and
 
     before(async function () {
         wv = wvT.plugin();
-        for (const m of ["_wvPeopleGet", "_wvCbSecInView", "_wvCbOnlineForget", "_wvCbKeptForget", "_wvCbLoad", "_wvGaFetch", "_wvGaForget", "_wvFdRefresh", "_wvRefsPrepare"]) wvT.method(m);
+        for (const m of ["_wvPeopleGet", "_wvFdSecAsyncRender", "_wvGaSecAsyncRender", "_wvCbSecInView", "_wvCbOnlineForget", "_wvCbKeptForget", "_wvCbLoad", "_wvGaFetch", "_wvGaForget", "_wvFdRefresh", "_wvRefsPrepare"]) wvT.method(m);
         win = Zotero.getMainWindow();
         wasCtx = !!win.ZoteroContextPane.collapsed; wasItem = !!win.ZoteroPane.itemPane.collapsed;
         feedsHad = Services.prefs.getBranch("extensions.zotero.").prefHasUserValue("weavero.leftTabFeeds") ? Zotero.Prefs.get("weavero.leftTabFeeds") : undefined;
@@ -205,8 +205,20 @@ describe("Weavero — a closed pane is not in view: its sections ask nothing and
         let drawn = 0;
         wv._wvFdSecAsyncRender = function (h) { if (h.item && h.item.id === feedItem.id) drawn++; return proto._wvFdSecAsyncRender.call(this, h); };
         // Zotero drew the item here when it was made, and draws no item twice: as if it never had.
-        secOf(libDet(), "weavero-feeds")._resetRenderedFlags();
+        // So with the picture: asked for already where the item was drawn then (GitHub's Ubuntu), it is not asked for twice.
+        for (const id of ["weavero-feeds", "weavero-graphical-abstract"]) {
+            const s = secOf(libDet(), id), h = s.querySelector(".wv-ga-sec");
+            s._resetRenderedFlags();
+            if (h) h.remove();
+        }
         await selectRow("L" + feed.libraryID, feedItem.id);
+        // Zotero calls the sections of a closed pane on some machines and not on others (its observer alone decides): here
+        // they are called, whatever the machine.
+        const body = (id) => secOf(libDet(), id).querySelector('collapsible-section > [data-type="body"]');
+        for (const [id, hook] of [["weavero-feeds", "_wvFdSecAsyncRender"], ["weavero-graphical-abstract", "_wvGaSecAsyncRender"]]) {
+            assert.ok(body(id), "fixture: the body of " + id);
+            wv[hook]({ body: body(id), item: feedItem, doc: win.document });
+        }
         await wvT.sleep(QUIET);   // fixed-wait: the absence of a request is the test.
         note(this, "closed: picture " + facts(libDet(), "weavero-graphical-abstract") + ", loaded " + fetched.length + ", scored by the section " + scored.length + ", Why Relevant " + facts(libDet(), "weavero-feeds") + ", drawn " + drawn);
         const closed = [fetched.length, scored.length];

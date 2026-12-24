@@ -8,7 +8,7 @@
 // ===========================================================================
 
 import { wvLinkVars } from "../lib/links";
-import { wvFilterTileRules, wvFilterTagRules, wvTabsTagChipRules, wvFilterSearchWrapRules } from "../lib/style";
+import { WV_BTN_CSS, wvFilterTileRules, wvFilterTagRules, wvTabsTagChipRules, wvFilterSearchWrapRules } from "../lib/style";
 export const STYLE_ID = "weavero-styles";
 export const PANEL_ID = "weavero-panel";
 
@@ -302,6 +302,7 @@ export const WV_TAGS_COL_TWO = 48;
 export const WV_GUIDE_COLOR = "color-mix(in srgb, currentColor 22%, transparent)";
 
 export const PLUGIN_CSS = [
+    WV_BTN_CSS,
     "." + BTN_CLASS + " {",
     "  cursor: pointer; border: none; background: transparent;",
     "  font-size: 14px; padding: 1px 3px; margin-left: 4px;",

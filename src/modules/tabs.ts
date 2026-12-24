@@ -2836,6 +2836,23 @@ class _TabsMixin {
         const panel = host.closest("#zotero-tabs-menu-panel, #wv-window-tablist-panel") as (Element & { state?: string }) | null;
         const win = winOf(popup) as (Window & typeof globalThis) | null;
         if (!panel || !win) return;
+        // 3 px under its button as drawn, its near edge 1 px past the button's: the sheet's offsets count on Linux's
+        // panel. On macOS they left 10 px; on Windows the popup lay 1 px over its button and 5 px aside (GitHub's
+        // machines, 2026-12-24). Guard: test/tabs-menu-popups.spec.js.
+        if (panel.id === "zotero-tabs-menu-panel") {
+            try {
+                const cs = win.getComputedStyle(popup), b = anchor.getBoundingClientRect(), p = popup.getBoundingClientRect();
+                const move = (side: "top" | "left" | "right", by: number, least: number) => {
+                    const at = parseFloat(cs[side]);
+                    if (Number.isFinite(at) && Math.abs(by) > least && Math.abs(by) < 40) popup.style[side] = (at + by) + "px";
+                };
+                const left = b.left - 1 - p.left, right = p.right - b.right - 1;
+                move("top", b.bottom + 3 - p.top, 0.5);
+                if (Math.abs(left) <= Math.abs(right)) move("left", left, 1);
+                else move("right", right, 1);
+            }
+            catch (e) { Zotero.debug("[Weavero] tabs menu, popup place err: " + (e as Error).message); }
+        }
         const fit = () => {
             try {
                 if (panel.state !== "open" && panel.state !== "showing") return;

@@ -1706,11 +1706,12 @@ describe("Weavero — the funnel above the collections pane", function () {
             {
                 const ref = doc.createXULElement("menupopup");
                 ref.id = "wv-test-cf-ref-menu";
+                ref.setAttribute("nonnative", "true");   // Else macOS shows it as its own menu, open and without a box (nsXULPopupManager.cpp).
                 const mi = doc.createXULElement("menuitem"); mi.setAttribute("label", "Reference"); ref.appendChild(mi);
                 (doc.querySelector("popupset") || doc.documentElement).appendChild(ref);
                 try {
                     const shown = new Promise((res) => ref.addEventListener("popupshown", res, { once: true }));
-                    ref.openPopup(cfBtn(), "end_before", 0, 0, true);
+                    ref.openPopup(cfBtn(), "end_before", 0, 0, false);
                     await Promise.race([shown, wvT.sleep(3000)]);   // fixed-wait: a bound on the popupshown wait
                     const refPart = (ref.shadowRoot && ref.shadowRoot.querySelector("[part~='content']")) || ref;
                     const rr = R(refPart.getBoundingClientRect()), bb = R(cfBtn().getBoundingClientRect());
@@ -1808,6 +1809,7 @@ describe("Weavero — the funnel above the collections pane", function () {
             if (!oneScreen || Math.abs(room) >= band) {
                 const ref = doc.createXULElement("menupopup");
                 ref.id = "wv-test-cf-ref-menu-noroom";
+                ref.setAttribute("nonnative", "true");   // Else macOS shows it as its own menu, open and without a box (nsXULPopupManager.cpp).
                 const mi = doc.createXULElement("menuitem"); mi.setAttribute("label", "Reference"); ref.appendChild(mi);
                 const openRef = async () => {
                     const shown = new Promise((res) => ref.addEventListener("popupshown", res, { once: true }));

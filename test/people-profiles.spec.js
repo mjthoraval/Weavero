@@ -135,7 +135,8 @@ describe("Weavero — Researchers: profiles on other sites, found at an update o
         assert.lengthOf(calls.filter((c) => c.startsWith("https://api.archives-ouvertes.fr/")), 1, "HAL once");
         // One line a row: each as high as ORCID's.
         const h = row("orcid").getBoundingClientRect().height;
-        for (const f of ["scholar", "aminer", "profile.other"]) assert.closeTo(row(f).getBoundingClientRect().height, h, 1, f);
+        const parts = (f) => [...row(f).querySelectorAll("*")].map((e) => { const r = e.getBoundingClientRect(); return e.localName + "." + String(e.className || "").split(" ")[0] + " " + Math.round(r.top - row(f).getBoundingClientRect().top) + "+" + r.height; }).join(", ");
+        for (const f of ["scholar", "aminer", "profile.other"]) assert.closeTo(row(f).getBoundingClientRect().height, h, 1, f + ": " + parts(f) + "; orcid: " + parts("orcid"));
         await shot("filled");
     });
 

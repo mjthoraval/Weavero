@@ -88,6 +88,16 @@ export function wvUpdEntries(manifest: unknown, id: string): WvUpdEntry[] {
 	}
 }
 
+/** An entry Weavero installs: the XPI of that very version on `repo`'s own release page, over https, with its
+ *  hash -- what ci/flip-manifest.mjs writes (`.../releases/download/v<version>/<name>.xpi`, `sha512:<hex>`). */
+export function wvUpdEntryOk(e: WvUpdEntry | null | undefined, repo: string): boolean {
+	if (!e || !/^[0-9A-Za-z.-]+$/.test(e.version)) return false;
+	let base = "https://github.com/" + repo + "/releases/download/v" + e.version + "/";
+	let link = String(e.update_link || "");
+	return link.startsWith(base) && /^[A-Za-z0-9][A-Za-z0-9._-]*\.xpi$/.test(link.slice(base.length))
+		&& /^(sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128})$/i.test(String(e.update_hash || ""));
+}
+
 /** The newest entry above `installed` that fits this Zotero, or null. */
 export function wvUpdNewest(entries: WvUpdEntry[], installed: string, app: string): WvUpdEntry | null {
 	let best: WvUpdEntry | null = null;

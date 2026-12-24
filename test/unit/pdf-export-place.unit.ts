@@ -48,6 +48,17 @@ describe("pdf-export-place", () => {
             expect((await twin("/r/y.pdf", d, ["/l/x.pdf"], files, { real: "/r/y.pdf" }))[0]).to.equal("linked");
             expect((await twin("/r/y.pdf", d, ["/l/x.pdf"], files))[0]).to.equal("unsure");
         });
+        // Zotero 10 on macOS (Gecko 140): the creation time of a link is the link's own, its size and date the file's.
+        // The linked file was replaced (GitHub's Mac, 2026-12-24).
+        it("a link whose creation time is its own: its target decides", async () => {
+            const link = { ...D, creationTime: 9 };
+            expect((await twin("/r/y.pdf", D, ["/l/x.pdf"], { "/l/x.pdf": link }, { real: "/r/y.pdf" }))[0]).to.equal("linked");
+            expect((await twin("/R/y.pdf", D, ["/l/x.pdf"], { "/l/x.pdf": link }, { real: "/r/y.pdf" }))[0], "macOS: the case of a name").to.equal("linked");
+            // Its target under a second path (a hard link, a second mount): the target's own time.
+            expect((await twin("/r/y.pdf", D, ["/l/x.pdf"], { "/l/x.pdf": link, "/m/y.pdf": { ...D } }, { real: "/m/y.pdf" }))[0]).to.equal("linked");
+            expect((await twin("/r/y.pdf", D, ["/l/x.pdf"], { "/l/x.pdf": link, "/m/y.pdf": { ...D, creationTime: 4 } }, { real: "/m/y.pdf" }))[0], "another file").to.equal(null);
+            expect((await twin("/r/y.pdf", D, ["/l/x.pdf"], { "/l/x.pdf": link, "/m/y.pdf": "unknown" }, { real: "/m/y.pdf" }))[0]).to.equal("unsure");
+        });
         it("no answer: refused at once, the other files not waited for", async () => {
             expect(await twin("/r/y.pdf", D, ["/net/a.pdf", "/net/b.pdf"], { "/net/a.pdf": "unknown", "/net/b.pdf": "unknown" })).to.deep.equal(["unsure", ["/net/a.pdf"]]);
         });

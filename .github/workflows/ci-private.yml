@@ -20,6 +20,9 @@ permissions:
 jobs:
   test:
     if: github.repository == 'mjthoraval/weavero-ci'
-    uses: ./.github/workflows/test.yml
+    # `$/`: the repository this file is in, at the commit that runs (GitHub's
+    # self-repository syntax, 2026-07-30; runners from 2.336.0). zizmor's
+    # self-repository audit asks for it instead of `./` (2026-12-24).
+    uses: $/.github/workflows/test.yml
     with:
       linux_only: true

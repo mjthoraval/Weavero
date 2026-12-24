@@ -95,6 +95,9 @@ button.wv-pp-vmark:focus-visible { outline: var(--focus-border, 2px solid Accent
 .wv-pp-dfact + .wv-pp-dfact { border-top: 1px solid var(--fill-quinary, rgba(127,127,127,.2)); border-start-start-radius: 0; border-start-end-radius: 0; }
 .wv-pp-dvals { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .wv-pp-dvals .wv-pp-vsrc { min-width: 11em; text-align: end; }
+.wv-pp-vsay { display: inline-grid; justify-items: end; font-size: 0.85em; }
+.wv-pp-vsay > span { grid-area: 1 / 1; font-size: inherit; }
+.wv-pp-vsay > [aria-hidden] { visibility: hidden; }
 /* "Undo" is as wide as the "Use This" it takes the place of, whatever the language. */
 .wv-pp-usebtn { display: inline-grid; justify-items: center; }
 .wv-pp-usebtn > span { grid-area: 1 / 1; }
@@ -162,9 +165,17 @@ function options(doc: Document, box: Element, words: WvPpConflictWords, fact: st
         if (x.chosen) o.setAttribute("data-wv-pp-kept", "true");
         yearsOf(doc, wvHtmlEl(doc, "span", "wv-pp-vtext", text, o), words, fact, x);
         const end = wvHtmlEl(doc, "span", "wv-pp-voptend", undefined, o);
-        if (x.isNew) wvHtmlEl(doc, "span", "wv-pp-new", wvStr("weavero-people-new", null, null), end);
-        if (x.chosen) wvHtmlEl(doc, "span", "wv-pp-vkept", wvStr("weavero-people-status-chosen", null, null), end);
-        else if (tab && tab.shown(x)) wvHtmlEl(doc, "span", "wv-pp-vshown", wvStr("weavero-people-values-shown", null, null), end);
+        const fresh = () => { if (x.isNew) wvHtmlEl(doc, "span", "wv-pp-new", wvStr("weavero-people-new", null, null), end); };
+        if (!tab) fresh();
+        const kept = wvStr("weavero-people-status-chosen", null, null), now = wvStr("weavero-people-values-shown", null, null);
+        const say = x.chosen ? kept : tab && tab.shown(x) ? now : "";
+        // In the tab the place of either word is kept whichever is said: without it a choice gave the value more or less
+        // room, it took another number of lines, and Undo came where the pointer was not (17 px higher, cifix141).
+        const at = tab ? wvHtmlEl(doc, "span", "wv-pp-vsay", undefined, end) : end;
+        if (say) wvHtmlEl(doc, "span", x.chosen ? "wv-pp-vkept" : "wv-pp-vshown", say, at);
+        if (tab) for (const w of [kept, now]) if (w !== say) wvHtmlEl(doc, "span", undefined, w, at).setAttribute("aria-hidden", "true");
+        // Beside its button: the kept place before it, not between them.
+        if (tab) fresh();
         const back = !!undo && x.chosen, word = back ? undoWord : useWord;
         const b = wvHtmlEl(doc, "button", "wv-pp-vbtn wv-pp-usebtn", undefined, end);
         for (const w of [useWord, undoWord]) {

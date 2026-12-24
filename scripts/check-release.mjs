@@ -5,11 +5,13 @@
 //   npm run check:release -- --branch release-1.3.x               (a patch on an older line: that branch, not main)
 //
 // Why (2026-12-23): 1.3.10 went out while main's Workflow lint had been red since 8 December, unread; 1.3.11 was
-// pushed with a stale scripts/lint-baseline.json, which `npm run build` only mentions and CI refuses.
+// pushed with a stale scripts/lint-baseline.json, which `npm run build` only mentions and CI refuses. 1.4.0-beta.1's
+// push lost twelve jobs to their time limit (2026-12-24).
 //
 //   a. Every npm script the workflows call (.github/workflows/*.yml, read at each run, so the list follows them)
 //      exists and passes with CI=true, as on GitHub; `check:any` with --strict, which CI does not ask for. Not
-//      `npm test`: the suite is a gate of its own.
+//      `npm test`: the suite is a gate of its own. And `check:ci-time`, which no workflow calls: whether test.yml's
+//      jobs would end within their time limit.
 //   b. The newest finished run on main of every workflow is a success. Named, not judged: a workflow never run on
 //      main, a switched-off one, one that decides nothing (INFORMATIONAL in the lib). Red jobs inside a green
 //      run are named too.
@@ -49,6 +51,7 @@ const message = (e) => (e instanceof Error ? e.message : String(e));
 function checkScripts() {
     const wrong = [], dir = join(ROOT, ".github", "workflows");
     const calls = readdirSync(dir).filter(f => /\.ya?ml$/.test(f)).sort().flatMap(f => ciScripts(readFileSync(join(dir, f), "utf8")));
+    calls.push({ name: "check:ci-time", args: [] });
     const { run, missing } = ciChecks(json("package.json").scripts, calls);
     for (const name of missing) wrong.push(`a workflow calls \`npm run ${name}\`, which package.json does not have`);
     for (const args of run) {

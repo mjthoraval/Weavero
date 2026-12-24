@@ -76,12 +76,14 @@ export async function wvPdfLinkedTwin(dest: string, d: WvPdfStat, linked: readon
             continue;
         }
         if (f.size !== d.size || f.lastModified !== d.lastModified) continue;
-        if (f.creationTime && d.creationTime) {
-            if (f.creationTime === d.creationTime) return "linked";
-            continue;
-        }
-        // No creation time to tell a file from its copy.
-        return on.real(l) === dest ? "linked" : "unsure";
+        // The path first: on macOS with Zotero 10 a link's creation time is the link's own, its size and date the
+        // file's (Gecko 140, nsLocalFileUnix.cpp GetCreationTime), so a linked file was taken for another and replaced.
+        const real = on.real(l);
+        if (wvPdfSamePath(real, dest, !d.creationTime)) return "linked";
+        const t = real === l ? f : await on.look(real);
+        // No creation time (Linux), or no answer now: nothing tells a file from its copy.
+        if (typeof t === "string" || !t.creationTime || !d.creationTime) return "unsure";
+        if (t.creationTime === d.creationTime) return "linked";
     }
     return null;
 }

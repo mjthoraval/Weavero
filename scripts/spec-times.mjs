@@ -5,6 +5,11 @@
 //   node scripts/spec-times.mjs --log <file> --zotero <major> [--wall-ms <ms>]
 //                                                              merge a run's log
 //   node scripts/spec-times.mjs --predict 2,3                  the parts the table gives
+//   node scripts/spec-times.mjs --ci                           CI's jobs (test.yml) against their time
+//                                                              limit; exit 1 when a part would pass it
+//   add --keep a.spec.js,b.spec.js to leave those files' entries as they are: a run
+//   that NAMED its files (WV_TEST_ENTRIES) also ran the specs that run only when
+//   named (l10n-fit: 72 s, against 0.1 s in CI's parts, which name none)
 //   add --dry to print without writing.
 //
 // A run records itself when WV_TEST_TIMES=<path> is set (test/000-helpers.spec.js):
@@ -19,15 +24,21 @@
 // dropped. Refresh after a full run on each Zotero major the CI tests -- a
 // stale entry only unbalances the parts, never drops a file (a file the table
 // lacks is weighed by its size).
+//
+// --ci (`npm run check:ci-time`, part of check:release): on 2026-12-24 the
+// release push of 1.4.0-beta.1 lost all its Ubuntu and Windows jobs to their
+// 30-minute limit; the suite had grown past what three parts hold, and the
+// table could have said so before the push.
 
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { titleIndex, fileOfTitle, parseRunLog, specTimes, planShards, byteShards, binTimes } from "./spec-shard.mjs";
+import { titleIndex, fileOfTitle, parseRunLog, specTimes, planShards, byteShards, binTimes, ciRows, ciJobTimes } from "./spec-shard.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const DRY = args.includes("--dry");
 const TABLE = "test/spec-times.json";
+const KEEP = new Set((opt("--keep") || "").split(",").filter(Boolean));
 
 const specFiles = readdirSync("test").filter((f) => f.endsWith(".spec.js")).sort();
 const texts = new Map(specFiles.map((f) => [f, readFileSync(join("test", f), "utf8")]));
@@ -44,12 +55,12 @@ const sec = (ms) => (ms / 1000).toFixed(1);
 function merge(major, perFile, source) {
   let n = 0;
   for (const [file, ms] of Object.entries(perFile)) {
-    if (file.startsWith("000-") || !texts.has(file)) continue;
+    if (file.startsWith("000-") || !texts.has(file) || KEEP.has(file)) continue;
     (table.files[file] = table.files[file] || {})[major] = Math.round(ms);
     n++;
   }
   for (const f of Object.keys(table.files)) if (!texts.has(f)) delete table.files[f];
-  table.sources[major] = source;
+  table.sources[major] = source + (KEEP.size ? `; kept from before: ${[...KEEP].join(", ")}` : "");
   const missing = planned.filter((f) => !(table.files[f] && table.files[f][major] != null));
   console.log(`[spec-times] Zotero ${major}: ${n} files measured; ${missing.length} of ${planned.length} without a Zotero ${major} time${missing.length ? ": " + missing.join(", ") : ""}`);
 }
@@ -80,6 +91,7 @@ function write() {
   console.log("[spec-times] wrote " + TABLE);
 }
 
+const planFiles = () => planned.map((f) => ({ name: f, bytes: statSync(join("test", f)).size }));
 const jsonPath = opt("--json"), logPath = opt("--log"), predict = opt("--predict");
 
 if (jsonPath) {
@@ -127,7 +139,7 @@ if (jsonPath) {
     + `an equal share of the wall time's remainder: (${sec(wall)} - ${sec(testMs)}) s / ${ran.size} files)`);
   write();
 } else if (predict) {
-  const files = planned.map((f) => ({ name: f, bytes: statSync(join("test", f)).size }));
+  const files = planFiles();
   const times = specTimes(table);
   const majors = [...new Set(Object.values(table.files).flatMap((p) => Object.keys(p)))].sort();
   const timeIn = (major) => (name) => {
@@ -146,7 +158,15 @@ if (jsonPath) {
       }
     }
   }
+} else if (args.includes("--ci")) {
+  const { rows, limitMin } = ciRows(readFileSync(".github/workflows/test.yml", "utf8"));
+  const { lines, wrong } = ciJobTimes({ rows, limitMin, files: planFiles(), table });
+  for (const l of lines) console.log("  " + l);
+  const lacking = planned.filter((f) => !table.files[f]);
+  if (lacking.length) console.log(`  weighed by size, not in ${TABLE}: ${lacking.join(", ")}`);
+  if (wrong.length) { console.error("check:ci-time: RED\n" + wrong.map((x) => "  - " + x).join("\n")); process.exit(1); }
+  console.log("check:ci-time: ok");
 } else {
-  console.log("usage: node scripts/spec-times.mjs --json <file> | --log <file> --zotero <major> [--wall-ms <ms>] | --predict 2,3 [--dry]");
+  console.log("usage: node scripts/spec-times.mjs --json <file> | --log <file> --zotero <major> [--wall-ms <ms>] | --predict 2,3 | --ci [--dry]");
   process.exit(2);
 }

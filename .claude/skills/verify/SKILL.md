@@ -204,7 +204,8 @@ manifest changed, their rules files carry the extra checks.
   `WV_TEST_TIMES=<folder>/<tag>-times.json` (each spec file's wall time,
   test/000-helpers.spec.js); after a green full run on each Zotero major,
   `node scripts/spec-times.mjs --json <file>` refreshes `test/spec-times.json`
-  -- the table CI's shards are balanced by (`--predict 2,3` shows the parts)
+  -- the table CI's shards are balanced by (`--predict 2,3` shows the parts;
+  `npm run check:ci-time` says when a CI job would pass its time limit)
   -- committed as `test:`.
 - Full runs go to an idle machine (overnight when possible): they take ~46
   min on Zotero 11 and ~63 on Zotero 10 (2026-11-29), and a runner in use

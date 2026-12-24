@@ -427,7 +427,7 @@ Compatibility reports (good or bad) are welcome as GitHub issues.
 
 ---
 
-*Weavero targets Zotero 10 and 11 (Zotero 9 up to 1.3.x; its code paths retired in 1.4.0); CI runs the suite on
+*Weavero targets Zotero 10 (10.0.10 and later) and 11 (Zotero 9 up to 1.3.x; its code paths retired in 1.4.0); CI runs the suite on
 Zotero 11 (the release), Zotero 10 and Zotero's beta. The
 feature-by-version status lives in
 [docs/compatibility.md](docs/compatibility.md).*

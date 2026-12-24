@@ -72,10 +72,14 @@ export function wvPpNoteHas(html: string): boolean {
     return !!wvPpNoteWords(html).trim() || /<(?:table|hr)\b/i.test(html);
 }
 
-/** The formatted note of `r` when it still is the note: its words are the record's. */
+/** The formatted note of `r` when it still is the note: its words are the record's. Without pictures, as Weavero
+ *  writes it (modules/people-notes.ts): one in the file came from elsewhere. */
 export function wvPpNoteValid(r: { notes?: unknown; notesHtml?: unknown }): string {
     const html = typeof r.notesHtml === "string" ? r.notesHtml : "";
-    return html && wvPpNoteWords(html) === (typeof r.notes === "string" ? r.notes : "") ? html : "";
+    if (!html || wvPpNoteWords(html) !== (typeof r.notes === "string" ? r.notes : "")) return "";
+    const out = html.replace(/<(?:img|image)\b[^>]*(?:>|$)/gi, "");
+    // One written inside another tag's name leaves a new one behind: then the plain words.
+    return /<(?:img|image)\b/i.test(out) ? "" : out;
 }
 
 /** `r`'s note as Zotero's editor is given it: the formatted one, or its plain words. "" for none. */

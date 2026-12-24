@@ -226,7 +226,7 @@ describe("Weavero — tabs-menu popups: one builder for the main window and the 
         try {
             for (const dir of ["ltr", "rtl"]) {
                 if (dir === "rtl") root.style.direction = "rtl";
-                panel.openPopup(doc.getElementById("tab-bar-container"), "after_start", 0, 0, false, false);
+                assert.ok(await wvT.menuOpen(win, () => panel, () => panel.openPopup(doc.getElementById("tab-bar-container"), "after_start", 0, 0, false, false)), "fixture: the tabs menu: " + wvT.menuSaid);
                 assert.ok(await wvT.waitFor(() => panel.state === "open" && doc.getElementById("wv-tabs-menu-settings-btn") && doc.getElementById("wv-tabs-menu-filetype-btn"), 5000, 50), "fixture: the tabs menu open, its two buttons");
                 for (const [kind, near] of [["settings", "start"], ["filetype", "end"]]) {
                     const btn = /** @type {any} */ (doc.getElementById("wv-tabs-menu-" + kind + "-btn"));

@@ -111,6 +111,55 @@
     })();
 
     const wvT = {
+        /** The window `w` with `width` px (and `height` px, when given) for its page. resizeTo sets the outside: Windows'
+         *  borders take 16 px of it, so a test that wants 800 px to lay out in got 784, or waited for an outer width that
+         *  never came (GitHub's Windows, 2026-12-24). True once it is so. */
+        async sizeInside(w, width, height) {
+            const fits = () => w.innerWidth === width || null;
+            for (let i = 0; i < 3 && !fits(); i++) {
+                w.resizeTo(width + (w.outerWidth - w.innerWidth), (height || w.innerHeight) + (w.outerHeight - w.innerHeight));
+                await wvT.waitFor(fits, 1500, 30);
+            }
+            return !!fits();
+        },
+        /** How much wider this machine's interface font draws than Noto Sans, which the pages' widths in the specs were
+         *  chosen with (1 or more; DejaVu Sans, GitHub's Ubuntu: 1.08). A width where everything stands on one row is this
+         *  many times larger there. */
+        fontWide(w) {
+            const g = w.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
+            g.font = "100px " + w.getComputedStyle(w.document.documentElement).fontFamily;
+            return Math.max(1, g.measureText("Publications read since 2012, Semantic Scholar").width / 2193);
+        },
+        /** The menu or popup that `open()` opens in `win`, once it stays open; null if it does not, and `wvT.menuSaid`
+         *  says what happened. On a screen without a window manager (GitHub's Ubuntu) a window that is not in front comes
+         *  to the front WHILE its menu opens, and the window system closes the menu 3 to 15 ms later (traced 2026-12-24:
+         *  popupshowing, popuphiding with no script under it, activate). Only then is it opened again, three times at
+         *  most: a menu that never opens, or that Weavero closes, is still a failure at once. A user's click has brought
+         *  the window to the front before the menu opens. `get` gives the popup, open or not. */
+        async menuOpen(win, get, open, ms = 5000) {
+            const said = [], isOpen = () => { const p = get(); return p && p.state === "open" ? p : null; };
+            for (let i = 0; i < 3; i++) {
+                if (Services.focus.activeWindow !== win) { win.focus(); await wvT.waitFor(() => (Services.focus.activeWindow === win ? true : null), 1000, 25); }
+                let bySystem = false;
+                const hiding = () => { if (String(new Error().stack).trim().split("\n").length < 2) bySystem = true; };
+                win.addEventListener("popuphiding", hiding, true);
+                const front = Services.focus.activeWindow === win;
+                let p = null;
+                try {
+                    await open();
+                    await wvT.waitFor(() => (isOpen() || bySystem ? true : null), ms, 25);
+                    await wvT.sleep(150);   // fixed-wait: the window system's close comes just after the opening.
+                    p = isOpen();
+                }
+                finally { win.removeEventListener("popuphiding", hiding, true); }
+                said.push((front ? "in front" : "not in front") + (p ? ", open" : bySystem ? ", closed by the window system" : ", never opened or closed by a script"));
+                wvT.menuSaid = said.join("; ");
+                if (p) return p;
+                if (!bySystem) return null;
+            }
+            return null;
+        },
+        menuSaid: "",
         /** The live plugin, or null. */
         plugin() { return (Zotero.Weavero && Zotero.Weavero.plugin) || null; },
         /** On CI only, up to `n` more attempts for a test known to flake
@@ -437,7 +486,8 @@
         /** `rect` of window `w` as drawn, an ImageBitmap (WindowGlobalParent.drawSnapshot). Zotero refuses a picture
          *  now and then (NS_ERROR_LOSS_OF_SIGNIFICANT_DATA: 1 of 240 rounds of feeds-graphical.spec.js, 2026-12-23),
          *  which says nothing of what is drawn: it is asked again, for `ms` of healthy time, then the error names the
-         *  last refusal. What the picture shows is the caller's to judge: a wrong one is never asked again here. */
+         *  last refusal and the rectangle (an empty one is refused always, NS_ERROR_FAILURE). What the picture
+         *  shows is the caller's to judge: a wrong one is never asked again here. */
         async picture(w, rect, scale = 1, background = "white", ms = 8000) {
             const b = this.budget(ms);
             for (let n = 1; ; n++) {
@@ -445,7 +495,8 @@
                 catch (e) {
                     const why = this.errorText(e);
                     Zotero.debug("[wv-test] picture refused (" + n + "): " + why);
-                    if (b.over()) throw new Error("no picture of the window, refused " + n + " times: " + why);
+                    if (b.over()) throw new Error("no picture of the window, refused " + n + " times, asked for "   // first: GitHub's log cuts the end
+                        + (rect ? rect.width + " x " + rect.height + " at " + rect.x + ", " + rect.y : "the whole") + " of " + w.innerWidth + " x " + w.innerHeight + ": " + why);
                 }
                 await rawSleep(50);
             }
@@ -965,6 +1016,9 @@
             { re: /^Weavero — tab-level undo choice a NEW main window gets the Edit hook/, why: "platform: Windows only, multi-main on" },
             { re: /^Weavero — window identity, lone window/, why: "needs the lone-window case" },
             { re: /^Weavero — menus take their words from weavero\.ftl the menubar's File and Edit entries$/, why: "platform: macOS, the menu bar is the system's and does not open from script" },
+            { re: /^Weavero — a bookmark's right-click menu: New Folder beside it, labels in one column (in a menu with icons, every entry's label starts in one column|an entry without an icon draws nothing in the icon's room)/, why: "platform: macOS draws no menu icons, and its context menus are its own, without boxes to measure (bookmark-menu-guifix.spec.js)" },
+            { re: /^Weavero — a dead reader in Zotero's list Alt while a reader's filter popup is open /, why: "platform: macOS keeps its menu bar in view, Alt shows nothing (reader-dead-in-list.spec.js)" },
+            { re: /^Weavero — menus and lists from the keyboard, with real keys Watch for Citations: /, why: "platform: macOS shows the item menu as its own: a key made by a test goes to Gecko's menus only, and the entries have no box (popups-real-keys.spec.js)" },
             { re: /^Weavero — split view: two tabs side by side 17\. every split entry has an icon/, why: "platform: macOS menus carry no icons" },
             // Maximize across monitors (maximize-span.spec.js, 2026-11-11).
             { re: /^Weavero — maximize across monitors .*\(needs two monitors side by side\)$/, why: "runner: one monitor, or none side by side, or a platform where a window cannot span (macOS, Wayland)" },
@@ -1051,6 +1105,82 @@
      *  trace is all a run leaves when Zotero dies mid-suite (macOS CI, at the
      *  reader-window wiring spec's reloads, 2026-11-03 to 11-09). */
     wvT.trace = (line) => traceWrite(String(line));
+
+    /** `win` in front and the one that has the keyboard: in a window that is not, `focus()` moves
+     *  `document.activeElement` but sends no focus event, so a list that selects what gets the focus
+     *  stays where it was (GitHub's macOS machines, 2026-12-24, after another window was open). Never
+     *  fails: gives what is in front, for the messages. */
+    wvT.front = async (win) => {
+        const on = () => Services.focus.activeWindow === win;
+        if (!on()) { win.focus(); await wvT.waitFor(() => (on() ? true : null), 3000, 25); }
+        const a = /** @type {any} */ (Services.focus.activeWindow);
+        return on() ? "in front" : "not in front: " + (a ? String(a.document && a.document.title) : "no window of Zotero's is");
+    };
+    /** The Researchers page with nothing left to draw by itself: the library index the test's own
+     *  items schedule is built, the page it draws again is there, and the publications table in view has
+     *  its rows again: drawn anew it stands empty for a moment (people-attrows, 5 runs of 2026-12-24).
+     *  Two looks a frame apart that find the same table and the same first row. Null after 20 s. */
+    wvT.peopleRest = async (wv) => {
+        const had = new Set(), b = wvT.budget(20000);
+        /** The table and its first row in every main window, null while something is still to come. */
+        const look = () => {
+            if (wv._wvPpLibT || wv._wvPpLibBuilding || wv._wvPpLibStale || wv._wvPpRenderPending) return null;
+            const seen = [];
+            for (const w of Zotero.getMainWindows()) {
+                const n = (wv._wvPeopleWtProbe(w) || { lines: [] }).lines.length;
+                if (n) had.add(w);
+                const t = Array.from(w.document.querySelectorAll(".wv-pp-wtable")).find((e) => e.getClientRects().length);
+                if (!t) continue;
+                const row = t.querySelector("[id^='wv-pp-wtbl-row-']");
+                if (!row && had.has(w)) return null;
+                seen.push(t, row);
+            }
+            return seen;
+        };
+        for (let before = null; ;) {
+            const now = look();
+            if (now && before && now.length === before.length && now.every((e, i) => e === before[i])) return true;
+            if (b.over()) return null;
+            before = now;
+            const w = Zotero.getMainWindow();
+            await Promise.race([new Promise((r) => w.requestAnimationFrame(() => w.requestAnimationFrame(r))), wvT.sleep(200)]);   // fixed-wait: a window out of sight draws no frame
+        }
+    };
+    /** The main window at `w` x `h` for a spec that lays out a wide page, and a function that puts
+     *  its size back. On a screen too small for it (GitHub's macOS machines: about 1000 x 690), the
+     *  system keeps the window within the screen and the page would be measured at another width
+     *  than the spec is written for: the whole of Zotero is drawn smaller there until the size
+     *  fits, so every later `resizeTo` of the spec fits too. A borderline of one pixel stays one
+     *  pixel of the screen, a little more than 1 in the page's own.
+     *  @returns {Promise<() => Promise<void>>} */
+    wvT.room = async (win, w, h) => {
+        const PREF = "layout.css.devPixelsPerPx";
+        const was = [win.outerWidth, win.outerHeight];
+        const had = Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getCharPref(PREF) : null;
+        const fits = () => (win.outerWidth >= w - 4 && win.outerHeight >= h - 4 ? true : null);
+        let scaled = false;
+        win.resizeTo(w, h);
+        if (!(await wvT.waitFor(fits, 1500, 25))) {
+            const by = Math.floor(100 * Math.min(1, win.outerWidth / w, win.outerHeight / h)) / 100;
+            const ratio = win.devicePixelRatio * by;
+            if (by >= 0.3 && by < 1) {
+                scaled = true;
+                Services.prefs.setCharPref(PREF, String(ratio));
+                await wvT.waitFor(() => (Math.abs(win.devicePixelRatio - ratio) < 0.05 ? true : null), 3000, 25);
+                win.resizeTo(w, h);
+                await wvT.waitFor(fits, 3000, 25);
+            }
+            wvT.trace("ROOM asked " + w + "x" + h + ", the screen gave a part (" + by + "), now " + win.outerWidth + "x" + win.outerHeight + " at ratio " + win.devicePixelRatio);
+        }
+        return async () => {
+            if (scaled) {
+                const now = win.devicePixelRatio;
+                if (had === null) Services.prefs.clearUserPref(PREF); else Services.prefs.setCharPref(PREF, had);
+                await wvT.waitFor(() => (Math.abs(win.devicePixelRatio - now) > 0.005 ? true : null), 3000, 25);
+            }
+            win.resizeTo(was[0], was[1]);
+        };
+    };
 
     // The runner's own events. The page calls `mocha.run()` after the last spec
     // file; this file is staged first, so it wraps `run` here and hands the
@@ -1265,7 +1395,7 @@
         if (isTest && underLoad) keepForRerun(r);
         load.failures.push(rec);
         sayLoad("[wv-test] failure" + (underLoad ? " UNDER LOAD" : "") + " (machine lag " + secs(l) + ", longest stall "
-            + secs(stall) + (dbHeld ? ", database held " + secs(dbHeld) : "") + "): " + title + (underLoad ? (isTest ? " -- rerun alone at the end of the run" : " -- a hook, not rerun") : ""));
+            + secs(stall) + (dbHeld ? ", database held " + secs(dbHeld) : "") + (Services.focus.activeWindow ? "" : ", no window of Zotero's in front") + "): " + title + (underLoad ? (isTest ? " -- rerun alone at the end of the run" : " -- a hook, not rerun") : ""));
         // The reporter's line shows the message alone: an error without one says here what it is.
         if (err && !err.message) sayLoad("[wv-test] failure without a message: " + title + ": " + wvT.errorText(err));
         if (isCleanupHook(r) && !load.dirtyNext) load.dirtyNext = "a cleanup that failed: " + title;
@@ -1538,6 +1668,33 @@
         if (!budgetSaid) { budgetSaid = true; say("[wv-test] retry budget spent (" + RETRY_BUDGET + " retried attempts): no more retries in this run"); }
     });
 
+    // Zotero in front, as when somebody uses it. With no window manager (GitHub's Ubuntu) nothing comes to the front once
+    // the window that was there has closed: no window of Zotero's has the keyboard, and the window system closes the next
+    // menu or panel as it opens (wvT.menuOpen; 2026-12-24). The window opened or used last, as a window manager has it: with
+    // the main window put before the Settings just opened, their popups closed. Only there: on a desktop it would take the
+    // front from the program somebody works in. WV_TEST_FRONT: the same screen, simulated.
+    let toFront = onCI;
+    try { if (Services.env.exists("WV_TEST_FRONT")) toFront = true; } catch (e) {}
+    // The mouse pointer in the screen's corner: it starts in the middle, and with no window manager the keyboard follows it
+    // when no window was given it. A menu that opens under it then takes the keyboard from its own window, and is closed.
+    const park = () => {
+        // Windows and macOS have a window manager, and something of their own in that corner.
+        if (!Zotero.isLinux) return;
+        try {
+            const w = /** @type {any} */ (Zotero.getMainWindow()), u = w.windowUtils, k = w.devicePixelRatio;
+            u.sendNativeMouseEvent(Math.round(w.screen.width * k) - 1, Math.round(w.screen.height * k) - 1, u.NATIVE_MOUSE_MESSAGE_MOVE, 0, 0, w.document.documentElement);
+        }
+        catch (e) { say("[wv-test] the pointer stays where it is: " + e); }
+    };
+    if (toFront) before(park);
+    if (toFront) beforeEach(async function () {
+        park();   // A test may have moved it.
+        const w = /** @type {any} */ (Services.wm.getMostRecentWindow(null));
+        if (!w || w.closed || Services.focus.activeWindow === w) return;
+        try { w.focus(); } catch (e) { return; }
+        await wvT.waitFor(() => (Services.focus.activeWindow === w ? true : null), 1000, 25);
+    });
+
     before(async function () {
         // Zotero's OWN readiness, beyond the plugin's: on a fresh profile the
         // bundled files (translators, styles) install right after startup
@@ -1800,7 +1957,9 @@ describe("Weavero — harness: wvT.picture asks again for a refused picture", ()
         let e = null;
         try { await wvT.picture(windowOf(Infinity, []), "rect", 1, "white", 120); } catch (x) { e = /** @type {any} */ (x); }
         assert.ok(e, "it threw");
-        assert.match(e.message, /^no picture of the window, refused \d+ times: .*NS_ERROR_LOSS_OF_SIGNIFICANT_DATA/);
+        assert.match(e.message, /^no picture of the window, refused \d+ times, asked for .*: .*NS_ERROR_LOSS_OF_SIGNIFICANT_DATA/);
+        try { await wvT.picture(/** @type {any} */ ({ ...windowOf(Infinity, []), innerWidth: 900, innerHeight: 600 }), { x: 5, y: 7, width: 292, height: 0 }, 1, "white", 120); } catch (x) { e = /** @type {any} */ (x); }
+        assert.include(e.message, "asked for 292 x 0 at 5, 7 of 900 x 600: ", "and the rectangle asked for");
     });
     it("an error without a message says what it is; one with a message, its message", () => {
         assert.strictEqual(refusal().message, "", "fixture: an error without a message");

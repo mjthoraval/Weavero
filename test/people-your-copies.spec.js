@@ -169,9 +169,10 @@ describe("Weavero \u2014 Researchers: your copies marked as in References", func
         const rowIn = (id) => lat() && lat().querySelector("[data-wv-pp-work='" + id + "']");
         assert.isOk(await wvT.waitFor(() => (rowIn(LACK) && rowIn(LACK).getAttribute("data-in") === "false" && rowIn(DOUBT) ? true : null), 20000, 50), "the pane's rows from OpenAlex");
         check(rowIn, "Latest publications");
+        const front = await wvT.front(win);
         const sel = lat().querySelector(".wv-pp-wklatest");
         sel.focus();
-        await wvT.waitFor(() => (sel.matches("[aria-selected='true']:focus") ? true : null), 5000, 50);
+        assert.isOk(await wvT.waitFor(() => (sel.matches("[aria-selected='true']:focus") ? true : null), 5000, 50), "selected by its focus (the window " + front + ", the row in the page: " + sel.isConnected + ")");
         for (const c of [".wv-pp-wkyear", ".wv-pp-wkauth"]) assert.strictEqual(win.getComputedStyle(sel.querySelector(c)).color, win.getComputedStyle(sel).color, "selected, in the row's ink: " + c);
         await pictures("latest", () => q(".wv-pp-pane [data-wv-pp-sec='latest']"), [["narrow", 240], ["normal", 380]]);
     });

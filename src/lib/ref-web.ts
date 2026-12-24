@@ -25,7 +25,7 @@
 
 import { wvRefCleanDOI, wvRefYears, wvRefFirstAuthorIs, WV_REF_DOI_BODY } from "./ref-match";
 import { buildUrlRegex, joinSchemeAlt, schemeAltPart } from "./links";
-import { wvTrimTrailing } from "./text";
+import { WHITE_CHARS, wvTrimTrailing } from "./text";
 
 /** Crossref's relevance score a confident answer needs (see the head of this file). */
 export const WV_REF_WEB_MIN_SCORE = 40;
@@ -208,16 +208,28 @@ function pdfLinkOk(p: string, written: WvRefWebTarget | null, raw: string, self:
     return true;
 }
 
+/** Longer than any address a reference prints. */
+const ADDR_MAX = 2048;
+
 /** How `raw` prints `addr`: "whole" -- its characters in order, white space between
  *  them (a line break may cut an address anywhere) or a hyphen of it missing (the text
  *  drops one at a line end: "working-group" printed "workinggroup"), then no address
  *  character ("." or "/" before a space or the end is punctuation, but not "." before
  *  five digits or more: "10.1101/gr. 361602"); "cut" -- printed, but the text goes on
- *  with more of the address; "absent". Case-blind. */
-function printedAs(raw: string, addr: string): "whole" | "cut" | "absent" {
-    const a = String(addr || "").replace(/\/$/, "");
-    if (a.length < 4) return "absent";
-    const pat = Array.from(a).map((c) => (c === "-" ? "-?" : c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("\\s*");
+ *  with more of the address; "absent". Case-blind. White space is compared as one
+ *  space, and a run of n hyphens is one step of the pattern ("up to n of them"), so
+ *  that each text is read one way only: the time follows the text's length. */
+function printedAs(text: string, addr: string): "whole" | "cut" | "absent" {
+    const a = String(addr || "").trim().replace(/\/$/, "");
+    if (a.length < 4 || a.length > ADDR_MAX) return "absent";
+    const raw = text.replace(/\s+/g, " ");
+    let pat = "", tight = true;
+    for (const [c] of a.matchAll(/-+|\s+|[^\s-]/gu)) {
+        if (c[0] === "-") { pat += (tight ? "" : " ?") + "(?:-(?: ?-){0," + (c.length - 1) + "})?"; tight = false; continue; }
+        const blank = /^\s/.test(c);
+        pat += blank ? " " : (tight ? "" : " ?") + c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        tight = blank;
+    }
     let seen: "cut" | "absent" = "absent";
     for (const m of raw.matchAll(new RegExp(pat, "giu"))) {
         const rest = raw.slice((m.index || 0) + m[0].length);
@@ -308,8 +320,9 @@ export function wvRefWebTitleAgrees(entryTitle: string, title: string): boolean 
  *  the year passed every other check, and Add saved it (safe141, 2026-12-23). */
 export function wvRefWebPlaceAgrees(entry: string, w: { page?: unknown; volume?: unknown; "article-number"?: unknown; "container-title"?: unknown }): boolean {
     const text = wvRefWebBare(entry).toLowerCase();
-    const nums = new Set([...(text.match(/\d+/g) || []), ...(text.match(/\p{L}+\d+/gu) || [])]);
-    const num = (x: unknown) => (typeof x === "string" || typeof x === "number" ? /\p{L}*\d+/u.exec(String(x).toLowerCase()) : null)?.[0] || "";
+    // Each run of letters is read from its start only.
+    const nums = new Set([...(text.match(/\d+/g) || []), ...(text.match(/(?<!\p{L})\p{L}+\d+/gu) || [])]);
+    const num = (x: unknown) => (typeof x === "string" || typeof x === "number" ? /(?<!\p{L})\p{L}*\d+/u.exec(String(x).toLowerCase()) : null)?.[0] || "";
     const pages = [num(w["article-number"]), num(w.page)].filter((x) => x), vol = num(w.volume);
     if (pages.length) return pages.some((p) => nums.has(p) && (p.length > 2 || !vol || nums.has(vol)));
     if (!vol || !nums.has(vol)) return false;
@@ -398,7 +411,7 @@ function words(s: string): number {
  *  Three words at least. */
 export function wvRefWebTitle(text: any): string {
     const t = wvRefWebBare(text);
-    const ok = (s: string) => { const x = s.replace(/[\s.,;:]+$/, "").trim(); return words(x) >= 3 ? x : ""; };
+    const ok = (s: string) => { const x = wvTrimTrailing(s, WHITE_CHARS + ".,;:").trim(); return words(x) >= 3 ? x : ""; };
     let m = t.match(/[“"]\s*([^”"]{12,300}?)\s*[”"]/u);
     if (m && ok(m[1])) return ok(m[1]);
     m = t.match(/(?<!\d)(?:1[6-9]|20)\d\d[a-z]?\)?[.,:]?\s+(\p{Lu}[^.?!]{11,300}[.?!])/u);

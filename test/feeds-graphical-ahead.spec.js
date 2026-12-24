@@ -278,4 +278,92 @@ describe("Weavero — Feeds: the graphical abstracts of the next rows, fetched a
         }
         finally { srv.close(); }
     });
+
+    // A server that says what `head` says (or answers for the request), then sends `n` bytes and keeps the line open.
+    // (With no byte after the headers, the request stays silent until its time limit.)
+    const slowServer = (head, n) => {
+        const Cc = Components.classes, Ci = Components.interfaces;
+        const srv = Cc["@mozilla.org/network/server-socket;1"].createInstance(Ci.nsIServerSocket), open = [];
+        const r = { hits: 0, url: "", close() { srv.close(); for (const t of open) try { if (t instanceof Ci.nsISocketTransport) t.close(0); } catch (e) {} } };
+        srv.init(-1, true, -1);
+        srv.asyncListen({
+            onSocketAccepted(_s, tr) {
+                r.hits++;
+                const input = tr.openInputStream(0, 0, 0), output = tr.openOutputStream(0, 65536, 400);
+                open.push(tr, input, output);   // kept: a stream collected would end the connection
+                input.QueryInterface(Ci.nsIAsyncInputStream).asyncWait({ onInputStreamReady() {
+                    // The request read first: a connection closed with it unread is reset.
+                    const said = Cc["@mozilla.org/scriptableinputstream;1"].createInstance(Ci.nsIScriptableInputStream);
+                    said.init(input);
+                    const req = said.read(said.available());
+                    const bin = Cc["@mozilla.org/binaryoutputstream;1"].createInstance(Ci.nsIBinaryOutputStream);
+                    bin.setOutputStream(output);
+                    open.push(bin);
+                    const h = "HTTP/1.1 " + (typeof head === "function" ? head(req) : head) + "\r\nConnection: close\r\n\r\n";
+                    bin.writeBytes(h, h.length);
+                    if (n) { const some = "x".repeat(Math.min(n, 65536)); for (let i = 0; i < n; i += some.length) bin.writeBytes(some, some.length); }
+                } }, 0, 0, Services.tm.mainThread);
+            },
+            onStopListening() {},
+        });
+        r.url = "http://127.0.0.1:" + srv.port + "/" + Zotero.Utilities.randomString() + ".png";
+        return r;
+    };
+
+    it("a picture over 10 MB is stopped at its headers, or once more has come", async function () {
+        const real = Object.getPrototypeOf(wv)._wvGaFetch;
+        for (const said of [true, false]) {
+            const head = "200 OK\r\nContent-Type: image/png" + (said ? "\r\nContent-Length: 11000000" : "");
+            const srv = slowServer(head, said ? 1000 : 25000000), t0 = Date.now();
+            try {
+                let got;
+                try { got = await real.call(wv, srv.url); }
+                catch (e) { throw new Error(head + " (" + srv.hits + " asked, " + (Date.now() - t0) + " ms): " + e); }
+                assert.isNull(got, head);
+                assert.isBelow(Date.now() - t0, 10000, "not at the time limit: " + head);
+            }
+            finally { srv.close(); }
+        }
+    });
+
+    it("fetched ahead, a redirect to an address the section would not load itself waits for the selection", async function () {
+        const real = Object.getPrototypeOf(wv)._wvGaFetch;
+        // Another address of this computer: one the feed does not come from.
+        const other = slowServer("200 OK\r\nContent-Type: image/png\r\nContent-Length: 1000", 1000);
+        const srv = slowServer((req) => (/^GET \/end/.test(req) ? "200 OK\r\nContent-Type: image/png\r\nContent-Length: 1000"
+            : "302 Found\r\nLocation: " + (/^GET \/same/.test(req) ? "/end.png" : other.url) + "\r\nContent-Length: 1000"), 1000);
+        const was = wv._wvGaFetch, at = (p) => srv.url.replace(/[^/]*$/, p);
+        try {
+            const same = await real.call(wv, at("same.png"), { wanted: false, abort: null, channel: null });
+            assert.equal(same && same.bytes.length, 1000, "to the same host: followed");
+            wv._wvGaFetch = real;
+            assert.isNull(await wv._wvGaLoad(at("away.png"), true));
+            assert.equal(other.hits, 0, "ahead: the other address is not asked");
+            await wv._wvGaLoad(at("away.png"));
+            assert.equal(other.hits, 1, "selected: followed, as Zotero does");
+        }
+        finally { wv._wvGaFetch = was; wv._wvGaForget(); srv.close(); other.close(); }
+    });
+
+    it("what is no picture, too big or refused is not asked again; a failure on the way is", async function () {
+        const was = wv._wvGaFetch;
+        let n = 0, answer;
+        wv._wvGaFetch = async () => { n++; return answer(); };
+        const no = (status) => () => { throw Object.assign(new Error("HTTP " + status), { status }); };
+        try {
+            for (const [name, a, times] of /** @type {[string, () => any, number][]} */ ([["html", () => ({ bytes: new Uint8Array([60, 104, 116, 109, 108]), type: "text/html" }), 1], ["big", () => null, 1], ["404", no(404), 1],
+                ["503", no(503), 2], ["429", no(429), 2], ["0", no(0), 2]])) {
+                n = 0; answer = a;
+                const u = "https://wv-ga-ahead.invalid/refused/" + name + ".png";
+                assert.isNull(await wv._wvGaLoad(u));
+                assert.isNull(await wv._wvGaLoad(u));
+                assert.equal(n, times, name);
+            }
+            wv._wvGaForget();
+            n = 0; answer = () => null;
+            await wv._wvGaLoad("https://wv-ga-ahead.invalid/refused/404.png");
+            assert.equal(n, 1, "switched off and on: asked anew");
+        }
+        finally { wv._wvGaFetch = was; wv._wvGaForget(); }
+    });
 });

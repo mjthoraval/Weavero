@@ -181,6 +181,31 @@ describe("Weavero — Researchers: the item pane in a feed item's form", functio
         assert.isNull(q(".wv-pp-ip-words .csl-left-margin"), "no number of a numeric style");
     });
 
+    it("the bibliography entry: what a citation style writes and nothing else; its link goes where Weavero's links go, with the paper's library", async function () {
+        await Zotero.Styles.init();
+        view("bibEntry");
+        const C = /** @type {any} */ (Zotero.Cite), make = C.makeFormattedBibliographyOrCitationList, launch = Zotero.launchURL, ours = wv._launchURL, went = [], direct = [];
+        C.makeFormattedBibliographyOrCitationList = () => '<div class="csl-bib-body" style="padding-left: 2em; position: fixed"><div class="csl-entry"><i>WV-TEST entry</i> <img src="wv-test.png"> <marquee>words kept</marquee> '
+            + '<span class="wv-other csl-block" id="wv-test-id">block</span> <a href="wv-test:place" target="_blank">its page</a></div></div>';
+        Zotero.launchURL = (u) => { direct.push(String(u)); };
+        wv._launchURL = (u, l) => { went.push([u, l]); };
+        try {
+            for (const [data, library] of [[lib(L1), L1.libraryID], [web(), null]]) {
+                fill(data);
+                const e = q(".wv-pp-ip-bib .csl-bib-body");
+                assert.isOk(e, "the entry");
+                assert.strictEqual(plain(e.textContent).replace(/\s+/g, " "), "WV-TEST entry words kept block its page");
+                assert.deepEqual(Array.from(e.querySelectorAll("*")).map((x) => x.localName + ":" + x.getAttributeNames().join()), ["div:class", "i:", "span:class", "a:href"]);
+                assert.strictEqual(e.querySelector("span").className, "csl-block");
+                assert.deepEqual([e.style.paddingLeft, e.style.position], ["2em", ""]);
+                e.querySelector("a").click();
+                assert.deepEqual(went.splice(0), [["wv-test:place", library]]);
+            }
+            assert.deepEqual(direct, []);
+        }
+        finally { C.makeFormattedBibliographyOrCitationList = make; Zotero.launchURL = launch; wv._launchURL = ours; }
+    });
+
     it("View As changed while the pane is shown: the head follows; a style that is gone: the title, the creators and the year, as in the library", async function () {
         view("title");
         fill(lib(L1));
@@ -393,13 +418,20 @@ describe("Weavero — Researchers: the item pane in a feed item's form", functio
 
     it("the score waits for the selection to rest: a run through the list asks for none", async function () {
         const proto = Object.getPrototypeOf(wv), asked = [];
-        wv._wvFdWorkRec = function (key, d) { asked.push(key); return proto._wvFdWorkRec.call(this, key, d); };
+        let at = 0, still = 0;   // when the last paper was shown, and the longest any was before the next one, in ms
+        wv._wvFdWorkRec = function (key, d) { asked.push({ key, rest: Date.now() - at }); return proto._wvFdWorkRec.call(this, key, d); };
         try {
-            for (let i = 0; i < 8; i++) { fill(web({ id: "W88100667" + (10 + i) })); await wvT.sleep(20); }   // fixed-wait: keys held down.
-            assert.deepEqual(asked, [], "none while it runs");
-            assert.isOk(await wvT.waitFor(() => (asked.length ? true : null), 5000, 20));
-            assert.lengthOf(asked, 1, "the last one only");
-            assert.include(asked[0], "W8810066717");
+            for (let i = 0; i < 8; i++) {
+                at = Date.now();
+                fill(web({ id: "W88100667" + (10 + i) }));
+                await wvT.sleep(20);   // fixed-wait: keys held down.
+                still = Math.max(still, Date.now() - at);
+            }
+            // A stalled machine leaves a paper at rest for real (0.5 s, 2026-12-24): its score may be asked for then.
+            if (still < 140) assert.deepEqual(asked, [], "none while it runs");
+            assert.isOk(await wvT.waitFor(() => (asked.some((a) => a.key.includes("W8810066717")) ? true : null), 5000, 20), "the last one's");
+            assert.deepEqual(asked.filter((a) => a.rest < 140), [], "none before the selection rests");
+            if (still < 140) assert.lengthOf(asked, 1, "the last one only");
         }
         finally { delete wv._wvFdWorkRec; }
     });
@@ -636,8 +668,11 @@ describe("Weavero — Researchers: the item pane in a feed item's form", functio
         await it2.saveTx();
         wv._wvGaSecBuild = async () => {};
         try {
-            fill(web({ doi: "10.5555/wv-form-order" }));
-            assert.isOk(await wvT.waitFor(() => (sec("ga") ? true : null), 5000, 20), "the picture's section");
+            const show = () => fill(web({ doi: "10.5555/wv-form-order" }));
+            show();
+            // The case before added a paper to the library: the page is drawn again some 2 s later, and with no row selected in
+            // its list the pane is emptied. On a slow disk (2026-12-24) that came during this wait: shown again then.
+            assert.isOk(await wvT.waitFor(() => { if (ip().getAttribute("data-wv-pp-ip") === "none") show(); return sec("ga") ? true : null; }, 5000, 20), "the picture's section");
             const ours = secs(), icons = Array.from(ip().querySelectorAll(".wv-pp-ip-navb[data-wv-ip-nav]")).map((b) => b.getAttribute("data-wv-ip-nav"));
             const keyOf = (pane) => (pane === "info" || pane === "abstract" ? pane : /weavero-graphical-abstract$/.test(pane) ? "ga" : /weavero-feeds/.test(pane) ? "why" : "");
             const ZT = win.Zotero_Tabs, cv = win.ZoteroPane.collectionsView, id = "L" + feed.libraryID;

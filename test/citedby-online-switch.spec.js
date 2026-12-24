@@ -79,7 +79,8 @@ describe("Weavero — Citing Papers: the switch for OpenAlex in Settings", funct
         await until(() => box().getAttribute("label") && desc(box()).textContent, "its words");
         for (const el of [box(), desc(box())]) assert.include(el.getAttribute("label") || el.textContent, "OpenAlex");
         const a = doc.querySelector(".wv-src-row > checkbox").getBoundingClientRect(), b = box().getBoundingClientRect();
-        assert.isBelow(Math.abs(a.left - b.left), 0.5, "the boxes on one line down");
+        const say = (e) => { const c = doc.defaultView.getComputedStyle(e), r = e.getBoundingClientRect(), k = e.querySelector(".checkbox-check"); return [r.left, r.width, "margin " + c.marginInlineStart, "padding " + c.paddingInlineStart, "box " + (k ? k.getBoundingClientRect().left : "none"), "in " + e.parentElement.getBoundingClientRect().left].join(" "); };
+        assert.isBelow(Math.abs(a.left - b.left), 0.5, "the boxes on one line down: " + say(doc.querySelector(".wv-src-row > checkbox")) + " | " + say(box()));
         assert.strictEqual(lines(desc(box())), 1, "one line (DEC-41): " + desc(box()).textContent);
     });
 

@@ -1104,8 +1104,10 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         it("a click on a row changes the target of the paper saved, by the menu's own path, once", async function () {
             await unfolded();
             press(rowOf(coll.name));
+            await wvT.waitFor(() => (chosen.length ? true : null), 5000, 20);
             assert.deepEqual(chosen, [MY + "/" + coll.id]);
             assert.ok(await wvT.waitFor(() => (job.item.inCollection(coll.id) ? true : null), 5000, 30), "the paper is there");
+            assert.deepEqual(chosen, [MY + "/" + coll.id], "once");
             assert.equal(label(), coll.name, "the drop-down follows");
             assert.deepEqual(selected(), [coll.name]);
             // And the tree follows the menu, unfolded down to a collection in a collection.

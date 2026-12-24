@@ -21,7 +21,9 @@ describe("Weavero — Researchers: the Publications list your items by name, sev
     const rowOf = (id) => { const h = host(); return h ? h.querySelector(".row[data-wv-pp-work='" + id + "']") : null; };
     // The list draws the rows in view only: scrolled down until `id`'s is (a low window holds three of the six).
     const drawn = async (id) => {
-        const b = host().querySelector(".virtualized-table-body");
+        // The page drawn again has no table for a moment (Zotero's comes with React's next turn).
+        const b = await wvT.waitFor(() => host() && host().querySelector(".virtualized-table-body"), 8000, 20);
+        if (!b) return null;
         for (let top = 0; top <= b.scrollHeight; top += 40) {
             b.scrollTop = top;
             const r = await wvT.waitFor(() => rowOf(id), 200, 20);
@@ -39,7 +41,7 @@ describe("Weavero — Researchers: the Publications list your items by name, sev
         el.dispatchEvent(new ew.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, view: ew }));
         await wvT.sleep(60);   // fixed-wait: React draws the table's rows.
     };
-    const key = async (k) => { vt().focus(); vt().dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); await wvT.sleep(40); };   // fixed-wait: React.
+    const key = async (k) => { await wvT.waitFor(() => vt(), 8000, 20); vt().focus(); vt().dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); await wvT.sleep(40); };   // fixed-wait: React.
     const clear = () => { const v = wv._wvPeopleViewOf(win); if (v && v.wk) { v.wk.inc = {}; v.wk.exc = {}; v.wk.q = ""; } if (v) v.wsel = null; wv._wvPeopleTabRender(win); };
     // The by-name rows: "item-<id>" (people.ts _wvPeopleWorksByName), one per paper.
     const extraIds = () => [made[2], made[4]].map((it) => "item-" + it.id);

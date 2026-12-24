@@ -251,7 +251,9 @@ describe("Weavero — backups of Weavero's own data", function () {
         await fixtures();
         setKeep(9);
         Zotero.Prefs.set("weavero._prefsCollapsed", "wv-test-bk");
+        const FAKE = "wvFAKEkey0000", KEYS = ["weavero.openalexApiKey", "weavero.semanticScholarApiKey"];
         try {
+            for (const k of KEYS) Zotero.Prefs.set(k, FAKE);
             const r = await wv._wvBackupNow("manual", { quiet: true });
             assert.isTrue(r.ok, "backed up: " + r.error);
             assert.match(r.name, /^\d{4}-\d{2}-\d{2}_\d{6}_manual$/);
@@ -276,13 +278,24 @@ describe("Weavero — backups of Weavero's own data", function () {
             assert.strictEqual(s.prefs["backup.keepDaily"], 9, "a user-set pref");
             assert.notProperty(s.prefs, "_prefsCollapsed", "the pane's folds: this installation's");
             assert.notProperty(s.prefs, "nextWindowId");
+            assert.notInclude(JSON.stringify(s), FAKE, "nor the user's own service keys");
+            const out = PathUtils.join(PathUtils.tempDir, "wv-test-bk-keys-" + Date.now() + ".json");
+            try {
+                assert.isTrue((await wv._wvBkExport(out)).ok, "exported");
+                assert.notInclude(await IOUtils.readUTF8(out), FAKE, "nor in an export");
+            }
+            finally { await IOUtils.remove(out, { ignoreAbsent: true }); }
             assert.strictEqual(m.settings.sha256, await lib.wvBkSha256(await IOUtils.read(PathUtils.join(r.dir, "settings.json"))));
             assert.isFalse(await IOUtils.exists(PathUtils.join(bk, ".partial-" + r.name)), "no partial folder left");
             const list = await listOf("manual");
             assert.strictEqual(list.length, 1);
             assert.isTrue(list[0].valid);
         }
-        finally { try { Zotero.Prefs.clear("weavero._prefsCollapsed"); } catch (e) {} clearKeep(); }
+        finally {
+            // Set back to "", never cleared: a cleared pref cannot be created again before a restart.
+            for (const k of KEYS) { try { Zotero.Prefs.set(k, ""); } catch (e) {} }
+            try { Zotero.Prefs.clear("weavero._prefsCollapsed"); } catch (e) {} clearKeep();
+        }
     });
 
     it("the daily backup: once per local day, never twice; none while automatic backups are off", async () => {
@@ -1039,6 +1052,55 @@ describe("Weavero — backups of Weavero's own data", function () {
         finally { clearKeep(); await IOUtils.remove(file, { ignoreAbsent: true }); }
     });
 
+    it("Import does not bring update settings, app links, the skipped question or links to files; a backup of this profile brings all of its own back", async function () {
+        await resetBackups();
+        await fixtures();
+        const B = Services.prefs.getBranch("extensions.zotero.weavero.");
+        // Keys with a default only: another could not be written again after a clear.
+        const HELD = ["updates.beta", "enableAppLinks", "enableAppLinksSkipConfirm", "remoteFileLinks"];
+        const OWN = "enableMailtoScheme";
+        const was = {};
+        for (const k of [...HELD, OWN]) was[k] = B.prefHasUserValue(k) ? B.getBoolPref(k) : null;
+        const put = (o) => { for (const k of [...HELD, OWN]) { if (o[k] == null) B.clearUserPref(k); else B.setBoolPref(k, o[k]); } };
+        const theirs = {}, mine = { [OWN]: true };
+        for (const k of HELD) theirs[k] = true;
+        const check = (what) => {
+            for (const k of HELD) assert.isFalse(B.prefHasUserValue(k), what + ": " + k + " is not taken");
+            assert.isTrue(B.prefHasUserValue(OWN) && B.getBoolPref(OWN), what + ": " + OWN + " of this profile stays");
+            assert.strictEqual(keepDaily(), 5, what + ": an ordinary setting is taken");
+        };
+        const file = PathUtils.join(PathUtils.tempDir, "wv-test-bk-held-" + Date.now() + ".json");
+        try {
+            put(theirs);
+            setKeep(5);
+            assert.isTrue((await wv._wvBkExport(file)).ok);
+            const whole = await wv._wvBackupNow("manual", { quiet: true });
+            put(mine);
+            setKeep(12);
+            const r = await wv._wvBkImportRead(file);
+            assert.isTrue(r.ok, "read: " + r.problem);
+            const lines = (await wv._wvBkPreview(r.source)).lines.map(plain);
+            const said = lines.find((t) => t.startsWith("Not taken from the file: ")) || "";
+            for (const s of ["update settings", "app links and their schemes", "Open without confirmation dialog", "links to files"]) assert.include(said, s, JSON.stringify(lines));
+            assert.notInclude((await wv._wvBkPreview(r.source, { settings: false })).lines.map(plain).join(), "Not taken", "data only: nothing to say");
+            assert.isTrue((await wv._wvBkStageImport(r.source, { data: true, settings: true })).ok);
+            await (await boot(1)).done();
+            check("the import");
+            // The import's own entry in the Restore… list is held to the same rule.
+            const imp = (await listOf("import"))[0];
+            setKeep(12);
+            assert.isTrue((await wv._wvBkStageRestore(imp.name, { data: true, settings: true })).ok);
+            await (await boot(1)).done();
+            check("the imported file's backup, restored");
+            // A backup this profile made: whole, both ways.
+            assert.isTrue((await wv._wvBkStageRestore(whole.name, { data: true, settings: true })).ok);
+            await (await boot(1)).done();
+            for (const k of HELD) assert.isTrue(B.prefHasUserValue(k) && B.getBoolPref(k), "its own backup brings " + k + " back");
+            assert.isFalse(B.prefHasUserValue(OWN), "and clears what it did not have");
+        }
+        finally { put(was); clearKeep(); await IOUtils.remove(file, { ignoreAbsent: true }); }
+    });
+
     it("Import refuses a tampered, oversized, newer or foreign file -- sizes checked before anything is decoded -- and writes nothing", async function () {
         await resetBackups();
         await fixtures();
@@ -1178,6 +1240,24 @@ describe("Weavero — backups of Weavero's own data", function () {
             click("wv-bk-import");
             assert.ok(await wvT.waitFor(() => !panel.hidden && doc.getElementById("wv-bk-list").hidden && doc.querySelectorAll("#wv-bk-preview li").length >= 1, 10000, 50), "the import's preview");
             assert.include(doc.getElementById("wv-bk-panel-head").textContent, PathUtils.filename(file));
+            // What the file does not bring is named in the preview and in the question.
+            click("wv-bk-cancel");
+            Zotero.Prefs.set("weavero.updates.beta", true);
+            await IOUtils.remove(file);
+            click("wv-bk-export");
+            assert.ok(await wvT.waitFor(() => Zotero.File.pathToFile(file).exists(), 15000, 50), "exported again");
+            Zotero.Prefs.clear("weavero.updates.beta");
+            click("wv-bk-import");
+            assert.ok(await wvT.waitFor(() => !panel.hidden && [...doc.querySelectorAll("#wv-bk-preview li")].some((li) => plain(li.textContent).startsWith("Not taken from the file: update settings.")), 10000, 50), "named in the preview");
+            asked.length = 0;
+            click("wv-bk-go");
+            assert.ok(await wvT.waitFor(() => asked.length === 1, 5000, 50), "asked");
+            assert.include(plain(asked[0].body), "Not taken from the file: update settings.", "named in the question");
+            assert.ok(await wvT.waitFor(() => !pending.hidden, 5000, 50), "staged");
+            click("wv-bk-pending-cancel");
+            assert.ok(await wvT.waitFor(() => pending.hidden, 5000, 50), "cancelled");
+            click("wv-bk-import");
+            assert.ok(await wvT.waitFor(() => !panel.hidden && doc.querySelectorAll("#wv-bk-preview li").length >= 1, 10000, 50), "the preview again");
             click("wv-bk-cancel");
             assert.ok(await wvT.waitFor(() => panel.hidden, 5000, 50), "closed");
             assert.isFalse(await IOUtils.exists(wv._wvBkPendingPath()), "nothing staged by a cancelled import");
@@ -1188,6 +1268,7 @@ describe("Weavero — backups of Weavero's own data", function () {
             try { pw.close(); } catch (e) {}
             await wvT.waitFor(() => !prefsOpen(), 8000, 50);
             for (const k of Object.keys(stubs)) { if (stubs[k] === undefined) delete wv[k]; else wv[k] = stubs[k]; }
+            try { Zotero.Prefs.clear("weavero.updates.beta"); } catch (e) {}
             await IOUtils.remove(file, { ignoreAbsent: true });
             await wv._wvBkCancelPending();
         }

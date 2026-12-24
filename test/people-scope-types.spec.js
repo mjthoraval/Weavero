@@ -7,7 +7,7 @@
 
 describe("Weavero — Researchers: the item types beside the choice of papers", function () {
     this.timeout(180000);
-    let wv, win, doc, rec, plainRec, size;
+    let wv, win, doc, rec, plainRec, unroom;
     const made = [];
     const root = () => wv._wvPeopleRootOf(win);
     const q = (s) => { const r = root(); return r ? r.querySelector(s) : null; };
@@ -31,6 +31,8 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
     const key = (el, k) => el.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
     const until = async (f, what, ms = 8000) => { let v; const ok = await wvT.waitFor(() => { v = f(); return v ? true : null; }, ms, 30); assert.isOk(ok, what); return v; };
     const drawnFor = (n, what) => until(() => total() === n && listed() && listed().length === n, what + ": the overview and the list on " + n);
+    // The chip may be drawn after the list and the overview (GitHub's Windows, Zotero 10, 2026-12-24).
+    const chip = async (what) => { await wvT.waitFor(() => (says("type") === what ? true : null), 8000, 30); assert.strictEqual(says("type"), what, "the list's chip"); };
     const funnel = (d) => (d || doc).getElementById("wv-pp-wfilter-popup");
     const tile = (k, v) => { const p = funnel(); return p && p.querySelector("[data-wv-pp-wfkey='" + k + "'][data-wv-pp-wfval='" + v + "']"); };
     const closeFunnel = () => { if (funnel()) wv._wvPeopleWorksFunnelClose(win); };
@@ -69,8 +71,7 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleTabRender", "_wvPeopleRootOf", "_wvPeopleCacheWrite", "_wvPeopleWtProbe", "_wvPeopleViewOf", "_wvPeopleWorksFunnelClose", "_wvPeoplePtabSet", "_wvPpPopOpen"]) wvT.method(m);
         win = Zotero.getMainWindow(); doc = win.document;
-        size = [win.outerWidth, win.outerHeight];
-        win.resizeTo(1720, 1250);
+        unroom = await wvT.room(win, 1720, 1250);
         await wvT.waitFor(() => (win.innerWidth >= 1500 ? true : null), 3000, 50);
         for (const w of W) {
             if (!w.lib) continue;
@@ -102,7 +103,7 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         try { closeFunnel(); const v = view(); if (v && v.wk) { v.wk.inc = {}; v.wk.exc = {}; } wv._wvPeopleTabClose(win); } catch (e) {}
         for (const r of [rec, plainRec]) { try { if (r) await wv._wvPeopleRemove(r.id); } catch (e) {} }
         await wvT.erase(...made);
-        try { win.resizeTo(size[0], size[1]); } catch (e) {}
+        try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
@@ -126,7 +127,7 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         await mouse(type("journalArticle"));
         await drawnFor(12, "journal articles only");
         assert.deepEqual(chosen("type"), [["journalArticle"], []]);
-        assert.strictEqual(says("type"), "Type is Journal Article", "the list's chip");
+        await chip("Type is Journal Article");
         assert.deepEqual([type("journalArticle").getAttribute("aria-pressed"), type("journalArticle").dataset.selected, part("all").getAttribute("aria-pressed")], ["true", "true", "false"]);
         assert.deepEqual([num(part("all")), num(part("lib")), num(part("oa"))], [String(W.length), "5", "7"], "a part's number: among the journal articles");
         assert.isTrue(main().hasAttribute("data-wv-pp-scoped"), "the career's figures say so");
@@ -148,7 +149,7 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         await mouse(type("dataset"), { altKey: true });
         await drawnFor(W.length - 4, "without the datasets");
         assert.strictEqual(type("dataset").dataset.excluded, "true");
-        assert.strictEqual(says("type"), "Type is not Dataset");
+        await chip("Type is not Dataset");
         await mouse(type("dataset"), { altKey: true });
         await drawnFor(W.length, "shown again");
         await mouse(type("journalArticle"));

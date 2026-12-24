@@ -844,3 +844,20 @@ describe("lib/ref-match -- the future-year guard", () => {
         expect(wvRefMatch(ix, T, { ids: [9] })!.ids).to.deep.equal([1]);
     });
 });
+
+describe("lib/ref-match -- a long title, a long Extra", () => {
+    const ms = (f: () => unknown) => { const t = performance.now(); f(); return performance.now() - t; };
+    const put = (o: Partial<ItemIn>) => indexOf([{ id: 1, title: "A title", date: "2020", first: "Doe", ...o }]);
+    it("runs of spaces and of line breaks are read once", () => {
+        expect(ms(() => put({ title: "Drops" + " ".repeat(60000) + "x" }))).to.be.below(500);
+        expect(ms(() => put({ extra: "\n".repeat(60000) + "x" }))).to.be.below(500);
+    });
+    it("the DOI of an Extra line and a title without its subtitle are found as before", () => {
+        expect(wvRefIndexGet(put({ extra: "Note\n\n  DOI: 10.1000/abc.1\nx" }), 1)!.dois).to.deep.equal(["10.1000/abc.1"]);
+        expect(wvRefIndexGet(put({ extra: "Note DOI: 10.1000/abc.1" }), 1)!.dois).to.deep.equal([]);
+        for (const t of ["Bouncing droplets on surfaces  :  a review", "Bouncing droplets on surfaces: a review", "Bouncing droplets on surfaces \t-  a review"]) {
+            const h = hit(put({ title: t }), "Doe J. Bouncing droplets on surfaces. J. Fluid Mech. 2020.");
+            expect(h && h[0], t).to.equal(1);
+        }
+    });
+});

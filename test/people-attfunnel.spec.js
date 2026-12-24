@@ -6,7 +6,7 @@
 
 describe("Weavero — Researchers: the Publications funnel on attachments, notes and annotations", function () {
     this.timeout(180000);
-    let wv, win, doc, rec, size;
+    let wv, win, doc, rec, unroom;
     const made = [], A = {}, F = {};
     const DARK = "ui.systemUsesDarkTheme", HIDE = "hideContextAnnotationRows";
     const N = 40;
@@ -91,8 +91,7 @@ describe("Weavero — Researchers: the Publications funnel on attachments, notes
         wv = wvT.plugin();
         for (const m of ["_wvPkRead", "_wvPkApply", "_wvPeopleWorksFunnelClose", "_wvPeopleWtProbe"]) wvT.method(m);
         win = Zotero.getMainWindow(); doc = win.document;
-        size = [win.outerWidth, win.outerHeight];
-        win.resizeTo(1500, 1100);
+        unroom = await wvT.room(win, 1500, 1100);
         Services.prefs.clearUserPref("extensions.zotero.weavero.people.workColumns");
         const [p1, p2, p3, p4] = [await paper(1), await paper(2), await paper(3), await paper(4)];
         F.main = await file(p1, "Main text"); F.extra = await file(p1, "Extra", true); F.only = await file(p2, "Only file"); F.last = await file(p4, "Last file");
@@ -125,7 +124,7 @@ describe("Weavero — Researchers: the Publications funnel on attachments, notes
         try { wv._wvPeopleTabClose(win); } catch (e) {}
         try { if (rec) await wv._wvPeopleRemove(rec.id); } catch (e) {}
         await wvT.erase(...made);
-        try { win.resizeTo(size[0], size[1]); } catch (e) {}
+        try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
     afterEach(async function () { try { Zotero.Prefs.clear(HIDE); if (q("[data-wv-pp-wsearch]")) await clear(); } catch (e) {} });

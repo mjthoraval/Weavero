@@ -475,7 +475,7 @@ export const WV_PP_TABLE_CSS = `
 `;
 
 /** The canvas that measures the tab's text, a window's own (_wvPeopleTextEm). */
-const emCtx = new WeakMap<Document, CanvasRenderingContext2D>();
+const emCtx = new WeakMap<Document, { ctx: CanvasRenderingContext2D; px: number; zoom: string }>();
 
 class _PeopleTableMixin {
     [k: string]: any;
@@ -1179,19 +1179,24 @@ class _PeopleTableMixin {
         }
     }
 
-    /** `text`'s width in em, in the tab's font (0.6 em a character when it cannot be measured). */
+    /** `text`'s width in em, in the font and at the size of the line under a name (0.6 em a character when it cannot be
+     *  measured). At that size, not at a large one: the letters of Windows' and macOS's own fonts are wider when small, so
+     *  that a found word was cut ("Kumqu…", GitHub's Windows and macOS, cifix141). */
     _wvPeopleTextEm(doc: Document, text: string): number {
-        let ctx = emCtx.get(doc);
-        if (!ctx) {
+        // Zotero's text size (Settings > General) changes the size, nothing else does.
+        const zoom = String(Zotero.Prefs.get("fontSize"));
+        let at = emCtx.get(doc);
+        if (!at || at.zoom !== zoom) {
             const win = doc.defaultView, root: Element | null = win && this._wvPeopleRootOf(win);
-            const family = win ? win.getComputedStyle(root && root.isConnected ? root : doc.documentElement).fontFamily : "";
+            const cs = win && win.getComputedStyle(root && root.isConnected ? root : doc.documentElement);
             const c = (wvHtmlEl(doc, "canvas") as HTMLCanvasElement).getContext("2d");
-            if (!c || !family) return text.length * 0.6;
-            c.font = "100px " + family;
-            emCtx.set(doc, c);
-            ctx = c;
+            const px = cs ? (parseFloat(cs.fontSize) || 0) * 0.85 : 0;
+            if (!c || !cs || !cs.fontFamily || !px) return text.length * 0.6;
+            c.font = px + "px " + cs.fontFamily;
+            at = { ctx: c, px, zoom };
+            emCtx.set(doc, at);
         }
-        return ctx.measureText(text).width / 100;
+        return at.ctx.measureText(text).width / at.px;
     }
 
     /** The table's search, as the library tab's quick search (quickSearchTextbox.js; MJT 2026-12-22 08:14, "The search

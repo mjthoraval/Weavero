@@ -483,7 +483,7 @@ class _ReaderMixin {
             e.preventDefault();
             const lp: any = wvLivePlugin();
             if (!lp || where === null) return;
-            Promise.resolve(lp._wvOpenTarget(null, { url }, where, panel)).catch(() => {});
+            Promise.resolve(lp._wvOpenTarget(null, { url, libraryID: lp._wvLinkLibrary(a) }, where, panel)).catch(() => {});
             panel.hidePopup();
         };
         a.addEventListener("click", e => {
@@ -625,6 +625,9 @@ class _ReaderMixin {
         const panel = this._getOrCreatePanel(doc);
         while (panel.firstChild) panel.removeChild(panel.firstChild);
         panel._wvOpenedFor = opts.anchorNode || null;
+        // The library the comment is of, for its links (url.ts _wvLinkLibrary).
+        const lib = opts.libraryID !== undefined ? opts.libraryID : this._wvLinkLibrary(opts.anchorNode);
+        panel.setAttribute("data-wv-lib", lib == null ? "" : String(lib));
 
         const container = wvHtmlEl(doc, "div");
         container.className = "wv-popup-container";
@@ -859,6 +862,7 @@ class _ReaderMixin {
         const panel = this._getOrCreatePanel(doc);
         while (panel.firstChild) panel.removeChild(panel.firstChild);
         panel._wvOpenedFor = opts.anchorNode || null;
+        panel.setAttribute("data-wv-lib", annotationItem ? String(annotationItem.libraryID) : "");
 
         const container = wvHtmlEl(doc, "div");
         // `wv-relations-popup` modifier — gives this popup the look of
@@ -1047,7 +1051,7 @@ class _ReaderMixin {
                         e.preventDefault();
                         const u = sp.getAttribute("data-href")
                             || sp.textContent || "";
-                        if (u && lp) Promise.resolve(lp._wvOpenTarget(null, { url: u }, where, row)).catch(() => {});
+                        if (u && lp) Promise.resolve(lp._wvOpenTarget(null, { url: u, libraryID: item ? item.libraryID : null }, where, row)).catch(() => {});
                         try { panel.style.display = "none"; } catch (er) {}
                         return;
                     }
@@ -15435,8 +15439,9 @@ class _ReaderMixin {
         if (dead.length && srcComment) {
             const map = new Map();
             const re = new RegExp(MD_LINK_SRC, "g");
+            const scanned = srcComment.slice(0, WV_LINK_SCAN_MAX);
             let m;
-            while ((m = re.exec(srcComment)) !== null) {
+            while ((m = re.exec(scanned)) !== null) {
                 if (!map.has(m[1])) map.set(m[1], m[2]);
             }
             for (const a of dead) {
@@ -19074,7 +19079,7 @@ class _ReaderMixin {
                 const url = String(a.url);
                 z.addEventListener("click", (ev: any) => {
                     try { ev.preventDefault(); ev.stopPropagation(); } catch (_) {}
-                    try { Zotero.launchURL(url); } catch (_) {}
+                    try { this._launchURL(url, this._wvLinkLibrary(z)); } catch (_) {}
                 });
                 box.appendChild(z);
             }

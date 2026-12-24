@@ -64,6 +64,12 @@ export function wvViewIdsCss(css: string): string {
         + ",#" + id + WV_VIEW_FIRST_TAB_SUFFIX + ")");
 }
 
+/** Weavero's buttons are as high as what is in them, unless their own rule says otherwise. Zotero's Windows sheet gives
+ *  every HTML button 28 px (win/zotero.css): the small ones set among words -- a mark after a value, "Use This", a
+ *  source's name -- made their line 11 px higher and put its label off it, on Windows alone (GitHub's Windows,
+ *  cifix141). As weak as Zotero's rule, and after it: any class rule with a height wins. prefs.html has its own copy. */
+export const WV_BTN_CSS = "button:where([class*=\"wv-\"]) { height: auto; }\n";
+
 /** Inject (or refresh) the stylesheet `id` in `doc`. Idempotent and cheap:
  *  the text is written only when it changed, so an "ensure" pass that runs
  *  on every apply costs a string compare. `parent` overrides the default

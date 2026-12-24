@@ -647,7 +647,7 @@ class _CountPopupsMixin {
                         const activate = (e: any) => {
                             try { e.stopPropagation(); e.preventDefault(); } catch (er) {}
                             close();
-                            try { self._launchURL(String(ent.url)); } catch (er) { Zotero.debug("[Weavero] external link open err: " + er); }
+                            try { self._launchURL(String(ent.url), g.source ? g.source.libraryID : null); } catch (er) { Zotero.debug("[Weavero] external link open err: " + er); }
                         };
                         row.addEventListener("click", activate);
                         row.addEventListener("keydown", (e: any) => { if (e.key === "Enter" || e.key === " ") activate(e); });

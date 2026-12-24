@@ -307,8 +307,7 @@ describe("Weavero — Feeds: the one Settings band (DEC-48 Q6)", function () {
         if (lit.classList.contains("wv-collapsed")) lit.querySelector(".wv-tophead .wv-collapse-arrow").click();
         const head = doc.querySelector('.wv-pane .wv-g11[data-wv-head="g11-feeds"]');
         if (head.classList.contains("wv-sub-collapsed")) head.querySelector(":scope > label").click();
-        pw.resizeTo(800, Math.max(pw.outerHeight, 900));
-        await until(() => pw.outerWidth === 800, 5000, () => "window width " + pw.outerWidth);
+        assert.ok(await wvT.sizeInside(pw, 800, Math.max(pw.innerHeight, 900)), "the window's page 800 px wide, is " + pw.innerWidth);
         await wvT.sleep(300); // fixed-wait: one layout after the resize and the unfold
         // The description, one line in the band (master's review 04:08, point 1).
         const range = doc.createRange();
@@ -384,6 +383,8 @@ describe("Weavero — Feeds: the one Settings band (DEC-48 Q6)", function () {
         const headRight = head.getBoundingClientRect().right;
         const textLeft = $("wv-fd-you").getBoundingClientRect().left;
         assert.isAbove(textLeft, head.getBoundingClientRect().left, "the text column, inside the head's left edge");
+        // Zotero's own buttons on macOS have a margin of -2 px at each side (_button.scss).
+        const slack = Zotero.isMac ? 2.5 : 1;
         const offenders = () => {
             const out = [];
             for (const b of blocks()) {
@@ -393,7 +394,7 @@ describe("Weavero — Feeds: the one Settings band (DEC-48 Q6)", function () {
                     if (!r.width || !r.height) continue;
                     const name = e.id || e.getAttribute("data-l10n-id") || e.localName;
                     if (r.right > headRight + 1) out.push(name + " right " + Math.round(r.right) + " > " + Math.round(headRight));
-                    if (e.localName === "button" && r.left < textLeft - 1) out.push(name + " left " + Math.round(r.left) + " < " + Math.round(textLeft));
+                    if (e.localName === "button" && r.left < textLeft - slack) out.push(name + " left " + Math.round(r.left) + " < " + Math.round(textLeft));
                     if (e.localName === "button" && e.scrollWidth > e.clientWidth) out.push(name + " cut " + e.scrollWidth + " > " + e.clientWidth);
                 }
             }

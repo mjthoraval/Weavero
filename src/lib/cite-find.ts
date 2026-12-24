@@ -96,6 +96,7 @@
 import { canStand, IN_SQUARE, NAME_BEFORE, NAMES_AFTER, NAMES_BEFORE, namesOnly, numbersIn, OBJ_BEFORE_BARE, OBJ_BEFORE_PAREN, POWER_BEFORE, REF_BEFORE, ROUND_BARE } from "./ref-cites";
 import { PARTICLES } from "./cite-zones";
 import { wvCbNorm } from "./cite-box";
+import { WHITE_CHARS, wvTrimTrailing } from "./text";
 import { wvRefListLabel } from "./ref-list";
 import type { WvRefEntry, WvRefLabel } from "./ref-list";
 import { wvObjSeriesBefore, wvObjSeriesStart, wvRect4, wvRefEntryPosition, wvRefLabelNum, wvRefsCardResolve, wvRefsNumbered } from "./ref-dest";
@@ -478,7 +479,7 @@ function wrapped(st: Stream, s: number, han = false): boolean {
     const k = st.starts.indexOf(s);
     if (k <= 0) return false;
     const p = st.starts[k - 1];
-    const above = st.text.slice(p, s).replace(/\s+$/, "");
+    const above = st.text.slice(p, s).trimEnd();
     if (!(han ? /[\p{Script=Han},，、;；(（]$/u : /[\p{Ll},;]$/u).test(above)) return false;
     const e = k + 1 < st.starts.length ? st.starts[k + 1] : st.text.length;
     const ra = rectsOf(st, p, s), rb = rectsOf(st, s, e);
@@ -621,7 +622,7 @@ function parseEntry(e: WvCfEntry): WvCfParsed {
     if (lab && t.startsWith(lab)) t = t.slice(lab.length);
     const ym = ENTRY_YEAR.exec(t);
     // The head without the bracket the year opens: "Smith, A.(1990)" would read "A.(" as a name.
-    const { authors, etAl } = authorsOf(ym ? t.slice(0, ym.index).replace(/[\s([]+$/u, "") : t.slice(0, 160));
+    const { authors, etAl } = authorsOf(ym ? wvTrimTrailing(t.slice(0, ym.index), WHITE_CHARS + "([") : t.slice(0, 160));
     return { n: lab ? wvRefLabelNum(lab) : null, authors, etAl, year: ym ? ym[1] : "", letter: ym && ym[2] ? ym[2] : "", pos: wvRefEntryPosition(e) };
 }
 
@@ -1821,7 +1822,7 @@ export function wvCfPageTargets(pg: { pageIndex: number; chars: ArrayLike<WvCfCh
     const pageIndex = Number(pg.pageIndex);
     st.starts.forEach((s, n) => {
         const e = n + 1 < st.starts.length ? st.starts[n + 1] : st.text.length;
-        const lt = st.text.slice(s, e).replace(/\s+$/, "");
+        const lt = st.text.slice(s, e).trimEnd();
         // "Supplementary Figure 1.", "Extended Data Fig. 1 |": that series' caption, never the main one's.
         const ss = wvObjSeriesStart(lt);
         const ct = ss ? lt.slice(ss.len) : lt;

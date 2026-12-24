@@ -126,6 +126,11 @@ describe("lib/prefs-reset -- what a restore changes", () => {
         const current = { tabGroups: "[2]", pinnedTabs: "[]", _prefsCollapsed: "x" };
         expect(wvPrRestorePlan(saved, current)).to.deep.equal({ set: { debug: true }, clear: [] });
     });
+    it("never touches what a file does not bring, either way (lib/prefs-guard.ts)", () => {
+        const saved = { "updates.betaUrl": "https://example.org/u.json", "updates.beta": true, enableAppLinksSkipConfirm: true, enableFileScheme: true, remoteFileLinks: true, debug: true };
+        const current = { enableAppLinks: true, enableMailtoScheme: true, "updates.auto": false, localFileLinksOpened: "[]" };
+        expect(wvPrRestorePlan(saved, current)).to.deep.equal({ set: { debug: true }, clear: [] });
+    });
     it("the copy of the settings it has: nothing to do", () => {
         expect(wvPrRestorePlan({ a: 1 }, { a: 1 })).to.deep.equal({ set: {}, clear: [] });
     });

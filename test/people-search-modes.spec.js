@@ -213,7 +213,8 @@ describe("Weavero — Researchers: the search finds the notes, as the library's 
             assert.isAtMost((l.seen.match(/\)/g) || []).length, (l.seen.match(/\(/g) || []).length, "no closing bracket alone, " + what);
             if (c.name) assert.isTrue(w >= 320 ? l.seen.startsWith(c.name) : !/^[A-Z]/.test(l.seen.replace(/^Kumquat/, "")) || l.seen.startsWith(c.name), "the field's name whole or not there, there at an ordinary width, " + what);
             if (c === EMAIL && w >= 140) assert.match(l.seen, /^(Email: )?(cristan|…)@kumquat/, "the address is not shown to begin with the word, " + what);
-            if (w === 104) assert.match(l.seen, /^kumquat/i, "narrow: the words first, " + what);
+            // Before them a "…" at most, where the letters are narrow enough for it (Windows' are).
+            if (w === 104) assert.match(l.seen, /^(… ?|…[@/.:])?kumquat/i, "narrow: the words first, whole, " + what);
         });
         assert.isAtLeast(cut, 8, "fixture: a text cut before the words");
     });

@@ -52,6 +52,7 @@ import type { WvOaLabel, WvOaNote } from "./ref-other-article";
 import { wvLateNumbers } from "./ref-late-numbers";
 import { wvRefPuaRead, wvRefUnspace } from "./ref-spacing";
 import { wvTextAbsent, wvTextUnreadable } from "./text-unreadable";
+import { WHITE_CHARS, wvTrimTrailing } from "./text";
 import { wvSdtRunText } from "./sdt-run-text";
 import type { WvSdtRun } from "./sdt-run-text";
 
@@ -975,7 +976,7 @@ function authorYearIn(s: any, order: Map<any, number>, cut: number): Ent[] {
         const m = String(t || "").match(/^\s*(?:[—–_.-]{1,6}\s*,?\s*)(?=\(?(?:1[6-9]|20)\d\d[a-z]?\b)/);
         if (!m || !last) return null;
         const y = last.text.search(YEAR_RX);
-        const who = y > 0 ? last.text.slice(0, y).replace(/[\s,(]+$/, "") : "";
+        const who = y > 0 ? wvTrimTrailing(last.text.slice(0, y), WHITE_CHARS + ",(") : "";
         return who ? who + " " + t.slice(m[0].length) : null;
     };
     const join = (it: any, force: boolean) => {
@@ -1451,7 +1452,7 @@ function ayParts(e: Ent): Ent[] {
     const out: Ent[] = [];
     let off = 0;
     parts.forEach((p, i) => {
-        const text = p.replace(/\s+$/, "");
+        const text = p.trimEnd();
         if (i === 0) out.push(Object.assign({}, e, { text }));
         else {
             const boxes = e.blocks ? boxesFrom(e.blocks, nonSpace(t.slice(0, off))) : null;
@@ -1493,7 +1494,7 @@ function compounds(es: Ent[]): Ent[] {
         parts.push(last);
         let off = e.label.length + 1;
         parts.forEach((p, i) => {
-            const text = e.label + " " + p.replace(/[;\s]+$/, "");
+            const text = e.label + " " + wvTrimTrailing(p, WHITE_CHARS + ";");
             if (i === 0) out.push(Object.assign({}, e, { text }));
             else {
                 const boxes = e.blocks ? boxesFrom(e.blocks, nonSpace(e.text.slice(0, off))) : null;

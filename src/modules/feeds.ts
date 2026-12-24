@@ -55,6 +55,7 @@ import { wvHanShown } from "../lib/people-han";
 import { wvLibBadgeEl, wvLibBadgeMarkup } from "../lib/library-badge";
 import { wvStr, wvL10n } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, wvTitleInto, wvTitlePlain } from "../lib/dom";
+import { wvPaneClosed, wvPaneForget, wvPaneOnceOpen } from "../lib/pane-open";
 import { wvStoreRead, wvStoreWrite, wvStoreDir, wvStoreRetry, wvStoreRemove } from "../lib/store";
 import type { WvStoreReadResult } from "../lib/store";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
@@ -2078,6 +2079,7 @@ class _FeedsMixin {
         try {
             secBodies.delete(body);
             secGen.delete(body);
+            wvPaneForget(body);
             const host = body.querySelector(":scope > .wv-fd-sec");
             const ro = host ? secFits.get(host) : null;
             if (ro) { ro.disconnect(); secFits.delete(host); }
@@ -2101,6 +2103,14 @@ class _FeedsMixin {
         try {
             if (!item || !item.isFeedItem) return;
             const gen = secBump(body);
+            // Behind a closed pane nothing is scored: once it is open, if the section is still this item's.
+            if (wvPaneClosed(body)) {
+                wvPaneOnceOpen(body, () => {
+                    const lp = wvLivePlugin() as unknown as { _wvFdSecAsyncRender(h: { body: Element; item: Zotero.Item; doc: Document }): Promise<void> } | null;
+                    if (lp && secGen.get(body) === gen) void lp._wvFdSecAsyncRender({ body, item, doc });
+                });
+                return;
+            }
             if (!this._wvFdRecOf(item.id)) {
                 await this._wvFdRefresh("section", { ids: [item.id] });
                 // Another item drawn meanwhile (a render, the pass's own refresh): not this one.

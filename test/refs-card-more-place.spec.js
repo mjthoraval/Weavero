@@ -197,11 +197,16 @@ describe("Weavero — references: the card keeps its place when its abstract ope
         // Off macOS: a mark just low enough for the menu to flip above it, so the room under the
         // flipped menu is nearly its own height. On macOS the menu never flips (above): the case
         // reads as the screen's end one.
-        // 30 px past the point where it would still fit: the menu flips, and the room under it is nearly
-        // its height (134 px on Zotero 11, 2026-12-20) -- more than the shorter abstract grows.
+        // The first mark, 10 px lower at a time, where the menu flips: the room under it is nearly its height (134 px on
+        // Zotero 11, 2026-12-20) -- more than the shorter abstract grows. Not computed from the screen's end: Windows lets a
+        // menu cover the taskbar, 48 px under it, before it flips (GitHub's Windows, 2026-12-24).
         const s = await measure(false, item2);
-        const y = screenEnd() - s.off - s.h + 30;
-        const m = await openAt(y, false, item2);
+        let y = screenEnd() - s.off - s.h + 30, m = await openAt(y, false, item2);
+        for (let i = 0; !Zotero.isMac && i < 8 && place(m).top >= y - 20; i++) {
+            await closeMenu(m);
+            y += 10;
+            m = await openAt(y, false, item2);
+        }
         try {
             const p0 = place(m);
             if (!Zotero.isMac) assert.isBelow(p0.top, y - 20, "fixture: the menu flipped above its mark (" + JSON.stringify([p0, s, y]) + ")");

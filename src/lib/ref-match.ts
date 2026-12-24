@@ -878,11 +878,17 @@ function untag(title: string): string {
         OWN_TAGS.has(name) || name.includes(":") || t.endsWith("/>") || (open.has(name) && shut.has(name)) ? "" : t);
 }
 
+/** A title without its subtitle: what stands before the first ":" or dash that a space follows.
+ *  Runs of white space count as one space (read once, whatever their length). */
+function headOf(title: string): string {
+    return (/\s\s/.test(title) ? title.replace(/\s+/g, " ") : title).split(/\s?[:—–]\s|\s-\s/)[0];
+}
+
 function recOf(it: WvRefItem): WvRefRec {
     const dois: string[] = [];
     const push = (d: string) => { if (d && dois.indexOf(d) < 0) dois.push(d); };
     push(wvRefCleanDOI(it.DOI));
-    for (const m of String(it.extra || "").matchAll(/^\s*DOI:\s*(\S+)/gim)) push(wvRefCleanDOI(m[1]));
+    for (const m of String(it.extra || "").matchAll(/^[^\S\n\r\u2028\u2029]*DOI:\s*(\S+)/gim)) push(wvRefCleanDOI(m[1]));
     push(wvRefCleanDOI(it.url));
     const ym = String(it.date || "").match(/\d{4}/);
     const vol = wvRefCompact(it.volume);
@@ -899,11 +905,11 @@ function recOf(it: WvRefItem): WvRefRec {
     // or Proc. R. Soc. article number), without the subtitle.
     const alts: string[] = [];
     const bare = plain.replace(/^\s*[IVXLC]{1,7}\.\s+/, "");
-    const head = plain.split(/\s*[:—–]\s+|\s+-\s+/)[0];
+    const head = headOf(plain);
     // Most titles have no numeral and no subtitle: each form is the title itself,
     // compact already (`ct`, never an alternative) -- not normalized three times more
     // (the index build's main-thread time, work/refs-marks-speed-2026-11-21.md).
-    for (const t of [bare, head, bare === plain ? plain : bare.split(/\s*[:—–]\s+|\s+-\s+/)[0]]) {
+    for (const t of [bare, head, bare === plain ? plain : headOf(bare)]) {
         if (t === plain) continue;
         const a = wvRefCompact(t);
         if (a.length >= MIN_APPROX && a !== ct && alts.indexOf(a) < 0) alts.push(a);

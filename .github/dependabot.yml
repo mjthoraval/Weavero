@@ -27,7 +27,7 @@ updates:
     labels:
       - "dependencies"
     ignore:
-      # prosemirror-* are NOT really dev-only: src/note-editor-inject.ts BUNDLES
+      # prosemirror-* are listed as dependencies: src/note-editor-inject.ts BUNDLES
       # them and runs inside Zotero's note editor, so the Decoration objects it
       # creates must match the EditorView that consumes them. They are pinned
       # exactly to Zotero's note-editor (model 1.25.2 / state 1.4.3 /

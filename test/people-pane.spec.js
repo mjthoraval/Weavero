@@ -44,11 +44,14 @@ describe("Weavero — Researchers: the right pane", function () {
     // clips what falls outside, so a figure cut there would read wrong. 1 px of slack for the fonts' ascent.
     const chartInside = (svg, label) => {
         const W = Number(svg.getAttribute("width")), H = Number(svg.getAttribute("height"));
+        // On macOS Gecko's box of a text has one pixel more at each side than what is drawn, for the smoothing of its
+        // edges (gfxMacFont::Measure, gfx/thebes/gfxMacFont.cpp).
+        const side = Zotero.isMac ? 2 : 1;
         for (const t of svg.querySelectorAll("text")) {
             const b = t.getBBox(), what = label + ": \"" + t.textContent + "\" " + JSON.stringify([b.x, b.y, b.width, b.height]) + " in " + W + "x" + H;
             assert.isAbove(b.width, 0, what + ": drawn");
-            assert.isAtLeast(b.x, -1, what + ": left");
-            assert.isAtMost(b.x + b.width, W + 1, what + ": right");
+            assert.isAtLeast(b.x, -side, what + ": left");
+            assert.isAtMost(b.x + b.width, W + side, what + ": right");
             assert.isAtLeast(b.y, -1, what + ": top");
             assert.isAtMost(b.y + b.height, H + 1, what + ": bottom");
         }
@@ -286,7 +289,7 @@ describe("Weavero — Researchers: the right pane", function () {
         const shut = () => root().getAttribute("data-wv-pp-pane-collapsed") === "true" && win.getComputedStyle(pane()).display === "none";
         const toggle = () => q("[data-wv-pp-act='pane-toggle']").doCommand();
         const to = async (w) => {
-            win.resizeTo(w, size[1]);
+            await wvT.sizeInside(win, w);
             assert.isOk(await wvT.waitFor(() => (Math.round(root().getBoundingClientRect().width) === w ? true : null), 5000, 30), "fixture: the tab " + w + " px wide, is " + root().getBoundingClientRect().width);
             await wvT.sleep(150);   // fixed-wait: the width's watch runs with the next frame; "nothing happens" is checked too
         };
@@ -325,7 +328,7 @@ describe("Weavero — Researchers: the right pane", function () {
             assert.isTrue(shut(), "930 px, from under the limit: not yet back");
             await to(600);
             assert.isAtLeast(q(".wv-pp-main").getBoundingClientRect().width, 330, "the list at 600 px");
-            assert.strictEqual(win.outerWidth, 600, "the window is left as it is");
+            assert.strictEqual(win.innerWidth, 600, "the window is left as it is");
             assert.strictEqual(pref(), saved, "nothing saved");
             await to(940);
             assert.isFalse(shut(), "940 px: back");
@@ -920,9 +923,12 @@ describe("Weavero — Researchers: the right pane", function () {
                 }
                 // No two figures on each other (the peak's, the last year's, the gridlines'): their boxes' ink apart.
                 // The ink of a figure: its box less the font's line spacing (descent ~0.25 em under the baseline).
+                // On macOS its box has 2 px more at each side than the figure (a figure put at x = 0 has its box from -2 to
+                // 13.67, GitHub's Mac, 2026-12-24; chartInside says why): taken off, the two at 176 px are 1.7 px apart.
+                const pad = Zotero.isMac ? 2 : 0;
                 const ink = Array.from(s.querySelectorAll("text")).map((t) => {
                     const y = Number(t.getAttribute("y")), b = t.getBBox();
-                    return { t: txt(t) + " (" + t.getAttribute("class") + ")", x0: b.x, x1: b.x + b.width, y0: y - 7, y1: y };
+                    return { t: txt(t) + " (" + t.getAttribute("class") + ")", x0: b.x + pad, x1: b.x + b.width - pad, y0: y - 7, y1: y };
                 });
                 for (let i = 0; i < ink.length; i++) {
                     for (let j = i + 1; j < ink.length; j++) {

@@ -686,6 +686,9 @@ class _PeopleWannotsMixin {
         ip.setAttribute("aria-label", typeName(a.type));
         ip.setAttribute("data-wv-pp-ip", "ann");
         ip.setAttribute("data-wv-pp-ip-ann", String(a.id));
+        // Its comment's links: of the annotation's library (url.ts _wvLinkLibrary).
+        const of = Zotero.Items.get(a.id);
+        ip.setAttribute("data-wv-lib", of ? String(of.libraryID) : "");
         ip.removeAttribute("data-wv-pp-ip-work");
         ip.style.setProperty("--wv-pp-anncolor", a.color || "currentColor");
         const head: PaHead = wvHtmlEl(doc, "div", "wv-pp-ip-annhead", undefined, main);

@@ -81,6 +81,8 @@ describe("Weavero — Researchers: the keyboard", function () {
         key("Enter");
         const m = await until(() => Array.from(doc.querySelectorAll("menupopup")).find((x) => x.state === "open" && /wv-pp/.test(x.id)), 3000, "Add's menu");
         m.hidePopup();
+        // Gone before the next key: an open menu takes the keys first, and macOS closes its own a moment later.
+        await until(() => m.state === "closed" || !m.isConnected, 5000, "Add's menu closed");
     });
 
     it("a Browse group opened keeps the focus, and Tab goes to its first value; the value keeps it too", async function () {

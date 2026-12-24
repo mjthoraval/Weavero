@@ -1126,7 +1126,17 @@ describe("Weavero — hidden collections (per window)", () => {
                 return e;
             };
             const dragRow = (side, t, i) => { t.selection.select(i); const dt = new mw.DataTransfer(); ev("dragstart", rowEl(mw, side, i), dt); return dt; };
-            const dropOnRow = async (side, i, dt) => { const el = rowEl(mw, side, i); ev("dragover", el, dt); await sleep(50); ev("drop", el, dt); };
+            // To its END: Zotero gives the collection its new parent before it saves it, and once the move is done the
+            // manager shows (left) or hides (right) what landed. A next drag begun before that is undone by it.
+            const dropOnRow = async (side, i, dt) => {
+                const t = side === "left" ? L : R, own = t.onDrop;
+                /** @type {any} */ let done = null;
+                t.onDrop = function (...a) { return (done = own.apply(this, a)); };
+                try { const el = rowEl(mw, side, i); ev("dragover", el, dt); await sleep(50); ev("drop", el, dt); }
+                finally { t.onDrop = own; }
+                assert.isOk(done, "the " + side + " tree heard the drop");
+                await done;
+            };
             const dropOnZone = (side, dt) => { const cap = d.querySelector(".wv-hid-mgr-" + side + " .wv-hid-mgr-cap"); ev("dragover", cap, dt); ev("drop", cap, dt); };
             // (1) B onto A's row: Zotero's move -- B becomes A's child.
             let dt = dragRow("left", L, idxOf(L, B));
@@ -2014,13 +2024,19 @@ describe("Weavero — hidden collections (per window)", () => {
     });
 
     it("the window store carries the first window's set in its own field (saved even with only the library tab)", async function () {
-        this.timeout(15000);
+        this.timeout(30000);
         await wv._wvHidHide([B], win);
-        wv._wvWindowStoreSaveSync();
-        await sleep(300);
-        const doc = JSON.parse(await IOUtils.readUTF8(wv._wvWindowStorePath()));
-        assert.deepEqual(doc.anchorHidden && doc.anchorHidden.hidden[String(LIB())], ["C" + B.key]);
-        await wv._wvHidShow(win, LIB(), null, []);
+        try {
+            wv._wvWindowStoreSaveSync();
+            // The write goes on by itself: on a loaded disk the file holds an earlier save well past 300 ms (2026-12-24).
+            const read = async () => { try { const d = JSON.parse(await IOUtils.readUTF8(wv._wvWindowStorePath())); return d.anchorHidden && d.anchorHidden.hidden[String(LIB())]; } catch (e) { return String(e); } };
+            const is = (set) => JSON.stringify(set) === JSON.stringify(["C" + B.key]), b = wvT.budget(10000);
+            let set = await read();
+            while (!is(set) && !b.over()) { await sleep(50); set = await read(); }
+            assert.deepEqual(set, ["C" + B.key]);
+        }
+        // Shown again whatever happened: the next case counts on it.
+        finally { await wv._wvHidShow(win, LIB(), null, []); }
     });
 
     // Found live 2026-10-05: onMainWindowLoad ran before the new window had a

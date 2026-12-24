@@ -12,6 +12,9 @@ describe("Weavero — menus show no doubled or dangling separators", function ()
     this.timeout(60000);
     let wv, win, doc, item = null, att = null;
 
+    /** Open with boxes to measure: macOS shows these menus as its own, open and without any (every entry of the
+     *  item menu read as not shown, and the check passed on an empty list): there the attributes and styles say. */
+    const laidOut = (menu) => menu.state === "open" && menu.getBoundingClientRect().height > 0;
     /** The menu's children the user sees, as "sep" or their label / id, in order. */
     function shown(menu) {
         const lib = Zotero.Weavero.lib;
@@ -20,8 +23,7 @@ describe("Weavero — menus show no doubled or dangling separators", function ()
             if (lib.wvBoolAttrOn(el, "hidden") || lib.wvBoolAttrOn(el, "collapsed")) continue;
             const cs = win.getComputedStyle(el);
             if (cs && cs.display === "none") continue;
-            const r = el.getBoundingClientRect();
-            if (menu.state === "open" && !(r.height > 0)) continue;
+            if (laidOut(menu) && !(el.getBoundingClientRect().height > 0)) continue;
             out.push(el.localName === "menuseparator" ? "sep" + (el.id ? "#" + el.id : "")
                 : (el.getAttribute("label") || el.id || el.localName));
         }
@@ -34,7 +36,7 @@ describe("Weavero — menus show no doubled or dangling separators", function ()
         for (const el of menu.children) {
             const cs = win.getComputedStyle(el);
             const off = lib.wvBoolAttrOn(el, "hidden") || lib.wvBoolAttrOn(el, "collapsed") || (cs && cs.display === "none")
-                || (menu.state === "open" && !(el.getBoundingClientRect().height > 0));
+                || (laidOut(menu) && !(el.getBoundingClientRect().height > 0));
             keep.push((off ? "-" : "+") + (el.localName === "menuseparator" ? "sep" : (el.getAttribute("label") || el.localName))
                 + (el.id ? "#" + el.id : "") + (el.className ? "." + String(el.className).trim().replace(/\s+/g, ".") : ""));
         }
@@ -51,13 +53,21 @@ describe("Weavero — menus show no doubled or dangling separators", function ()
         });
         return f;
     }
+    /** The menu bar's menus are macOS's own and do not open from a script (menus-l10n.spec.js): there Zotero's
+     *  builder, MenuManager and Weavero are told as at an opening, and the entries read. */
+    const macBar = (menu) => Zotero.isMac && !!menu.closest("menubar");
+    const tell = (menu, type) => menu.dispatchEvent(new win.Event(type, { bubbles: true, cancelable: true }));
     async function openAt(menu) {
-        menu.openPopupAtScreen(win.screenX + 200, win.screenY + 200, true);
-        await wvT.waitFor(() => menu.state === "open", 4000, 30);
+        if (macBar(menu)) tell(menu, "popupshowing");
+        else {
+            menu.openPopupAtScreen(win.screenX + 200, win.screenY + 200, true);
+            assert.isOk(await wvT.waitFor(() => menu.state === "open", 4000, 30), "open: " + menu.id);
+        }
         // fixed-wait: Weavero's and MenuManager's popupshowing passes, then Zotero's async hides, have no end event
         await wvT.sleep(400);
     }
     async function close(menu) {
+        if (macBar(menu)) { tell(menu, "popuphidden"); return; }
         try { menu.hidePopup(); } catch (e) {}
         await wvT.waitFor(() => menu.state === "closed", 4000, 30);
     }
@@ -89,6 +99,7 @@ describe("Weavero — menus show no doubled or dangling separators", function ()
         let list, full;
         try { list = shown(menu); full = all(menu); }
         finally { await close(menu); }
+        assert.isAbove(list.length, 2, "fixture: the menu's entries read: " + JSON.stringify(full));
         assert.deepEqual(faults(list), [], "#zotero-itemmenu shows: " + JSON.stringify(list) + "; all: " + JSON.stringify(full));
     });
 
@@ -103,6 +114,7 @@ describe("Weavero — menus show no doubled or dangling separators", function ()
             let list, full;
             try { list = shown(menu); full = all(menu); }
             finally { await close(menu); }
+            assert.isAbove(list.length, 0, "fixture: the menu's entries read: " + JSON.stringify(full));
             assert.deepEqual(faults(list), [], "#zotero-collectionmenu on the Trash shows: " + JSON.stringify(list) + "; all: " + JSON.stringify(full));
         }
         finally {
@@ -119,11 +131,18 @@ describe("Weavero — menus show no doubled or dangling separators", function ()
         assert.ok(t, "fixture: the People tab is open");
         assert.isOk(await wvT.waitFor(() => Z.selectedID === t.id, 4000, 30), "fixture: the People tab selected");
         const menu = doc.getElementById("menu_FilePopup");
+        // Zotero hides the library's entries at the notice of the selection, a moment after it (standalone.js switchMenuType).
+        // Told at once, as on macOS, the menu was read half switched; a real opening takes longer than that.
+        const typed = [...menu.querySelectorAll(":scope > .menu-type-library")];
+        assert.isAbove(typed.length, 2, "fixture: File's entries for the library");
+        assert.isOk(await wvT.waitFor(() => typed.every((e) => e.hidden), 4000, 30), "fixture: Zotero has switched the menu to the tab");
         try {
             await openAt(menu);
             let list, full;
             try { list = shown(menu); full = all(menu); }
             finally { await close(menu); }
+            assert.isAbove(list.length, 2, "fixture: File's entries read: " + JSON.stringify(full));
+            assert.isOk(menu.querySelector(':scope > [data-wv-menubar="people"]'), "fixture: File was built, Weavero's entries in it");
             assert.deepEqual(faults(list), [], "File in the People tab shows: " + JSON.stringify(list) + "; all: " + JSON.stringify(full));
         }
         finally {

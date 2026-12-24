@@ -45,46 +45,50 @@ import { wvApsTalkURL } from "./aps-talk";
 //             rdfs:label only -- mediawiki.org Wikibase/Indexing/RDF Dump Format).
 
 const enc = encodeURIComponent;
-/** A DOI in an address's path: "#" ends the address there, and old Wiley DOIs end with it ("...3.0.co;2-#"): OpenAlex was
- *  asked for a DOI cut short, and answered that it does not know the paper (safe141, 2026-12-23). */
-const encDoi = (doi: string) => doi.replace(/[%?#]/g, enc);
+/** An id or a DOI in a request's path or filter: each part between "/" and ":" escaped, the separators kept as
+ *  the services write them; a part "." or ".." (a path of its own to an address parser) escapes the slashes too.
+ *  "#" ends an address, and old Wiley DOIs end with it ("...3.0.co;2-#", safe141). */
+const encPath = (s: string) => {
+    const t = String(s || "").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
+    return /(?:^|\/)\.{1,2}(?:\/|$)/.test(t) ? enc(t) : t.split(/([/:])/).map((p, i) => (i % 2 ? p : enc(p))).join("");
+};
 
 /** The requests, one place (the specs' stub matches on these). */
 export const WV_PP_API = {
     /** `id`: an OpenAlex author id, or "orcid:<ORCID>" (OpenAlex looks a
      *  profile up by its ORCID; checked live 2026-11-22). */
-    openalexAuthor: (id: string) => "https://api.openalex.org/authors/" + id
+    openalexAuthor: (id: string) => "https://api.openalex.org/authors/" + encPath(id)
         + "?select=id,display_name,display_name_alternatives,orcid,works_count,last_known_institutions,affiliations,cited_by_count,summary_stats",
     openalexSearch: (name: string) => "https://api.openalex.org/authors?search=" + enc(name)
         + "&per_page=8&select=id,display_name,orcid,works_count,last_known_institutions",
-    openalexWork: (doi: string) => "https://api.openalex.org/works/doi:" + encDoi(doi) + "?select=id,doi,authorships",
+    openalexWork: (doi: string) => "https://api.openalex.org/works/doi:" + encPath(doi) + "?select=id,doi,authorships",
     /** A person's works, newest first, 200 a page (`page` from 1; OpenAlex's cursor asks for a key, page numbers do not);
      *  `upto`: those of that year and before (lib/people-rest.ts). The day after the year in the order: a long year's works
      *  keep their places from one page to the next (OpenAlex sorts by no id: tried on 2026-12-23). */
-    openalexWorks: (ids: string[], page?: number, upto?: number) => "https://api.openalex.org/works?filter=author.id:" + ids.join("|")
+    openalexWorks: (ids: string[], page?: number, upto?: number) => "https://api.openalex.org/works?filter=author.id:" + ids.map(encPath).join("|")
         + (upto ? ",publication_year:%3C" + (upto + 1) : "")
         + "&per_page=200" + (page && page > 1 ? "&page=" + page : "")
         + "&select=id,doi,ids,display_name,publication_year,publication_date,primary_location,authorships,type,biblio,cited_by_count,abstract_inverted_index,awards&sort=publication_year:desc,publication_date:desc",
     /** The grants OpenAlex says the holders of these profiles have, 200 a page, the newest first: a look-up reads the first page (lib/people-part.ts)
      *  (srcmore140; `start_year` is sortable: help.openalex.org/data/awards/, read on 2026-12-23). Its investigators: which of the
      *  profiles holds each (people-holder.ts wvGhAwards). */
-    openalexAwards: (ids: string[], page = 1) => "https://api.openalex.org/awards?filter=investigators.author.id:" + ids.join("|")
+    openalexAwards: (ids: string[], page = 1) => "https://api.openalex.org/awards?filter=investigators.author.id:" + ids.map(encPath).join("|")
         + "&per_page=200&select=id,display_name,funder,funder_award_id,start_year,end_year,landing_page_url,funding_type,lead_investigator,investigators&sort=start_year:desc" + (page > 1 ? "&page=" + page : ""),
     /** The grants whose holder's ORCID iD this is: 49,118 of those with an iD are linked to no profile, 243,533 have one
      *  (counted on 2026-12-23; grantrev141). */
-    openalexAwardsByOrcid: (orcid: string, page = 1) => "https://api.openalex.org/awards?filter=lead_investigator.orcid:" + orcid
+    openalexAwardsByOrcid: (orcid: string, page = 1) => "https://api.openalex.org/awards?filter=lead_investigator.orcid:" + encPath(orcid)
         + "&per_page=200&select=id,display_name,funder,funder_award_id,start_year,end_year,landing_page_url,funding_type,lead_investigator&sort=start_year:desc" + (page > 1 ? "&page=" + page : ""),
     /** What OpenAlex records of these grants (its ids, 100 at most): how many papers name each, its years, its holder, its page
      *  (NSFC's own for the grants OpenAlex has from there; nsfc140). */
-    openalexGrants: (ids: string[]) => "https://api.openalex.org/awards?filter=id:" + ids.join("|") + "&per_page=100&select=id,funded_outputs_count,start_year,end_year,lead_investigator,landing_page_url",
+    openalexGrants: (ids: string[]) => "https://api.openalex.org/awards?filter=id:" + ids.map(encPath).join("|") + "&per_page=100&select=id,funded_outputs_count,start_year,end_year,lead_investigator,landing_page_url",
     /** Who signs the papers naming these grants, one page of 200 (nsfc140). */
-    openalexGrantWorks: (ids: string[]) => "https://api.openalex.org/works?filter=awards.id:" + ids.join("|") + "&per_page=200&select=id,authorships,awards",
+    openalexGrantWorks: (ids: string[]) => "https://api.openalex.org/works?filter=awards.id:" + ids.map(encPath).join("|") + "&per_page=200&select=id,authorships,awards",
     /** A work's OpenAlex id and how often it is cited, by its DOI (Citing Papers' online part,
      *  citefmt140: modules/cited-by.ts _wvCbOnlineLoad). */
-    openalexWorkId: (doi: string) => "https://api.openalex.org/works/doi:" + encDoi(doi) + "?select=id,doi,cited_by_count",
+    openalexWorkId: (doi: string) => "https://api.openalex.org/works/doi:" + encPath(doi) + "?select=id,doi,cited_by_count",
     /** The works citing work `id` (an OpenAlex W id), newest first, 200 a page: `next`, a page number ("#2") or
      *  OpenAlex's cursor ("*" for the first page), which it gives only to a key (lib/cited-online.ts wvCoAsk). */
-    openalexCiting: (id: string, next: string) => "https://api.openalex.org/works?filter=cites:" + id
+    openalexCiting: (id: string, next: string) => "https://api.openalex.org/works?filter=cites:" + encPath(id)
         + "&per_page=200&" + (/^#\d+$/.test(next) ? "page=" + next.slice(1) : "cursor=" + enc(next || "*"))
         + "&select=id,doi,display_name,publication_year,primary_location,authorships,type&sort=publication_year:desc",
     orcidRecord: (orcid: string) => "https://pub.orcid.org/v3.0/" + orcid + "/record",

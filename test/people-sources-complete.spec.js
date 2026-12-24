@@ -25,6 +25,8 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
     const throttled = (after = "0") => Object.assign(new Error("HTTP 429"), { status: 429, xmlhttp: { getResponseHeader: (n) => (n === "Retry-After" ? after : null) } });
     const ds = () => q(".wv-pp-main[data-wv-pp-ds='" + Ada.id + "']");
     const button = () => ds() && ds().querySelector("[data-wv-pp-act='complete']");
+    /** For a message: what the page and the lookup are at. */
+    const state = () => { const b = button(), a = wv._wvPpDsAuto && wv._wvPpDsAuto.get(Ada.id); return JSON.stringify({ button: b ? b.getAttribute("aria-busy") : "none", focus: !!b && doc.activeElement === b, lookup: a ? [a.busy, a.source, a.gave.length] : null, refresh: !!(wv._wvPeopleBusy && wv._wvPeopleBusy.has(Ada.id)), ready: !!(ds() && ds().querySelector("[data-wv-pp-ds-ready]")), asked }); };
     const done = () => wvT.waitFor(() => { const d = ds(); return d && d.querySelector("[data-wv-pp-ds-gave='done']") && d.querySelector("[data-wv-pp-ds-ready]") ? d : null; }, 20000, 30);
     const gave = (d) => Object.fromEntries(Array.from(d.querySelectorAll("[data-wv-pp-ds-gave-src]")).map((e) => [e.getAttribute("data-wv-pp-ds-gave-src"), e.getAttribute("data-wv-pp-ds-gave-what")]));
     const gap = (k) => ds().querySelector("[data-wv-pp-ds-gap='" + k + "']");
@@ -138,9 +140,19 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         button().focus();
         button().click();
         button().click();
-        assert.isOk(await wvT.waitFor(() => { const b = button(); return b && b.getAttribute("aria-busy") === "true" && doc.activeElement === b ? b : null; }, 3000, 20), "busy, the keyboard still on it");
+        // What was there at each look, for the failure's line: it failed on two of GitHub's machines (24 Dec 2026), not here.
+        const looks = [], look = () => {
+            const b = button(), e = doc.activeElement, busy = !!b && b.getAttribute("aria-busy") === "true";
+            const l = (b ? (busy ? "busy" : "button") : "no button") + ", focus on " + (e ? e.localName + " " + (e.getAttribute("data-wv-pp-focus") || e.id || e.className || "") : "nothing") + (doc.hasFocus() ? "" : ", window not in front");
+            if (looks[looks.length - 1] !== l) looks.push(l);
+            return busy && e === b ? b : null;
+        };
+        const held = await wvT.waitFor(look, 3000, 20);
+        assert.isOk(held, "busy, the keyboard still on it: " + looks.join(" | "));
         const d = await done();
         assert.isOk(d, "the end said");
+        assert.isOk(button(), "fixture: something can still be asked");
+        assert.strictEqual(doc.activeElement, button(), "what came is shown, the keyboard still on the button");
         assert.deepEqual(progress, ["Asking ORCID…", "Asking HAL…", "Asking Europe PMC…", "Asking zbMATH Open…", "Asking IdRef…", "Asking theses.fr…", "Asking Wikidata…", ...Array(4).fill("Asking ANR…"), "Asking INSPIRE-HEP…", "Asking Semantic Scholar…"]);
         assert.deepEqual(asked, ["author", "works", "orcid", "hal", "epmc", "awards", "awards", "zbmath", "idref", "theses", "wikidata", "anr", "anr", "anr", "anr", "inspire", "scholar", "batch", "s2author"],
             "each source once (OpenAlex's grants by the profile, then by the iD; the ANR's two tables by the iD, then by the name), the second click nothing");
@@ -186,7 +198,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
     it("a second click asks again only what can still be missing: not the abstracts Semantic Scholar has none of; the ones it gave stay", async function () {
         await open();
         button().click();
-        assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking");
+        assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
         const d = await done();
         assert.notInclude(asked, "batch");
         assert.strictEqual(gave(d).openalex, "same", "nothing new, said");
@@ -238,7 +250,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         assert.strictEqual(txt(box().querySelector("[data-wv-pp-gsq-line]")), "Publications known here: 2 of the 20 listed. Given by Wikidata.");
         assert.strictEqual(box().querySelector("[data-wv-pp-gsa='open']").getAttribute("data-wv-url"), "https://scholar.google.com/citations?user=" + GS);
         button().click();
-        assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking");
+        assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
         assert.isOk(await done());
         assert.notInclude(asked, "scholar", "read once: compared again from what it said");
         assert.isUndefined((await cache()).scholar, "its figures not taken for theirs");
@@ -256,7 +268,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         say("no");
         assert.isOk(await wvT.waitFor(() => (gap("scholar") && gap("scholar").querySelector("[data-wv-pp-ds-act='scholar']") ? true : null), 5000, 30), "its address is the user's to give");
         button().click();
-        assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking");
+        assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
         assert.isOk(await done());
         assert.deepEqual(gs(), ["wikidata rejected"]);
         assert.isNull(gap("scholarCheck"));
@@ -275,7 +287,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         MO.observe(doc.getElementById("tabs-deck"), { childList: true, subtree: true, characterData: true });
         try {
             button().click();
-            assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking");
+            assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
             const d = await done();
             assert.isOk(d, "the end said");
             assert.include(gave(d).orcid, "same", "the others' answers stand");
@@ -411,7 +423,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
             asked = []; pages = []; rest = answer;
             if (before) await before();
             button().click();
-            assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking");
+            assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
             const d = await done();
             assert.isOk(d, "the end said");
             return Array.from(d.querySelectorAll("[data-wv-pp-ds-gave-src='openalex']")).map((e) => [e.getAttribute("data-wv-pp-ds-gave-what"), txt(e)]);

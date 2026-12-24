@@ -46,13 +46,15 @@ const WORDS = 4;
 
 const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 const NAMED: Record<string, string> = { lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", amp: "&" };
+/** `t` with each `tag` replaced. Up to the last ">" only: after it, each "<" would be read to the text's end for nothing. */
+const untag = (t: string, tag: RegExp, by: string): string => { const end = t.lastIndexOf(">") + 1; return t.slice(0, end).replace(tag, by) + t.slice(end); };
 /** A title or an abstract as plain text: Europe PMC sends its markup, sometimes escaped ("&lt;i&gt;"). A "<" that opens none
  *  of its tags is text ("Re < 100"). */
 export function wvPpEpmcText(v: unknown): string {
-    return str(v)
-        .replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z]+));/gi, (m, d: string, h: string, n: string) => { const c = d ? Number(d) : h ? parseInt(h, 16) : 0; return n ? NAMED[n.toLowerCase()] ?? m : c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m; })
-        .replace(/<\/?(?:h\d|p|br|div|sec|title|list|list-item)\b[^>]*>/gi, " ")
-        .replace(/<\/?(?:i|b|u|em|strong|sup|sub|sc|span|a|tt|small|italic|bold|underline|inline-formula)\b[^>]*>/gi, "")
+    const text = str(v)
+        .replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z]+));/gi, (m, d: string, h: string, n: string) => { const c = d ? Number(d) : h ? parseInt(h, 16) : 0; return n ? NAMED[n.toLowerCase()] ?? m : c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m; });
+    return untag(untag(text, /<\/?(?:h\d|p|br|div|sec|title|list|list-item)\b[^>]*>/gi, " "),
+        /<\/?(?:i|b|u|em|strong|sup|sub|sc|span|a|tt|small|italic|bold|underline|inline-formula)\b[^>]*>/gi, "")
         .replace(/\s+/g, " ").trim();
 }
 

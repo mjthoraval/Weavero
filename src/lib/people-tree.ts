@@ -18,6 +18,7 @@
 
 import type { WvPpFrom } from "./people-srctip";
 import { WV_LT_AFT, wvLtFromsMerge } from "./people-tree-src";
+import { wvCgCsvCell } from "./citegraph-export";
 
 /** An edge's kind: PhD (the Academic Family Tree's "grad student"), postdoc,
  *  research scientist, undergraduate research assistant, anything else. */
@@ -695,9 +696,8 @@ export function wvLtHistGone(h: WvLtHistory, key: string, to: string | null): Wv
 }
 
 /** The tree as CSV, one row per edge, for a spreadsheet (UTF-8, RFC 4180
- *  quoting). `who(key)`: a card's name, institution and tree id. */
+ *  quoting, a text never a formula: wvCgCsvCell). `who(key)`: a card's name, institution and tree id. */
 export function wvLtCsv(layout: WvLtLayout, who: (key: string) => { name: string; inst: string; aft: string }, from: (e: WvLtEdge) => { source: string; read: string }): string {
-    const q = (v: any) => { const s = String(v == null ? "" : v); return /[",\r\n]/.test(s) ? "\"" + s.replace(/"/g, "\"\"") + "\"" : s; };
     const gen = new Map(layout.nodes.map((n) => [n.key, n.gen]));
     const rows = [["mentor", "mentor_institution", "mentor_generation", "mentor_aft_pid", "trainee", "trainee_institution", "trainee_generation", "trainee_aft_pid",
         "relation", "years", "institution", "thesis", "source", "source_read"]];
@@ -709,5 +709,5 @@ export function wvLtCsv(layout: WvLtLayout, who: (key: string) => { name: string
                 e.co ? "coadvisor" : e.type, e.years || "", e.inst || "", e.thesis || "", f.source, f.read]);
         }
     }
-    return rows.map((r) => r.map(q).join(",")).join("\r\n") + "\r\n";
+    return rows.map((r) => r.map(wvCgCsvCell).join(",")).join("\r\n") + "\r\n";
 }

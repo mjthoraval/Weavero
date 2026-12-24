@@ -147,9 +147,9 @@ describe("Weavero — Researchers: the item pane's buttons are the References ca
         let menu = null;
         try {
             A.canFindFileForItem = () => true;   // the paper has a PDF: the entry is asked for all the same
-            row.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, view: win, screenX: 300, screenY: 300 }));
-            menu = await wvT.waitFor(() => { const m = doc.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 30);
-            assert.isOk(menu, "the row's menu");
+            menu = await wvT.menuOpen(win, () => doc.getElementById("wv-refs-menu"),
+                () => row.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, view: win, screenX: 300, screenY: 300 })));
+            assert.isOk(menu, "the row's menu: " + wvT.menuSaid);
             assert.isOk(menu.querySelector(".wv-refs-card[data-wv-refs-card='" + P.id + "']"), "the reference's card");
             const buttons = Array.from(menu.querySelectorAll("menugroup.wv-refs-btn-row > *")).map((b) => b.getAttribute("data-wv-refs-act"));
             assert.includeMembers(buttons, ["library", "tab", "window", "online", "viewer", "copy-as"], "its buttons");

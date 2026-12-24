@@ -95,6 +95,28 @@ describe("Weavero — file links always ask, and never reach another computer", 
         assert.deepEqual(launched, ["file:///C:/Users/Public/WV-TEST-not-there.pdf"], "through Zotero.launchURL and its prompt");
     });
 
+    it("a file the system would run is refused before any handler is asked", () => {
+        allOn();
+        stubRemote();
+        record();
+        for (const n of ["setup.exe", "run.bat", "start.desktop", "x.EXE%20."]) wv._launchURL("file:///C:/Users/Public/WV-TEST-" + n);
+        assert.deepEqual(launched, [], "never handed on");
+        assert.lengthOf(refused, 4, "each one said");
+        assert.deepEqual(opened, []);
+        const dirURL = Zotero.File.pathToFileURI(PathUtils.tempDir);
+        wv._launchURL(dirURL);
+        assert.deepEqual(launched, [dirURL], "a folder still goes to Zotero's prompt");
+    });
+
+    it("tabs and line breaks in an address change nothing of the rules", () => {
+        Zotero.Prefs.clear("weavero.remoteFileLinks");
+        stubRemote();
+        record();
+        for (const u of ["file:///\t/wv-test-srv.invalid/share/x.pdf", "fi\nle://wv-test-srv.invalid/x.pdf"]) wv._launchURL(u);
+        assert.deepEqual(launched, [], "a file of another computer: not opened");
+        assert.lengthOf(refused, 2);
+    });
+
     it("the profile-wide ask-before-opening for file links is never turned off", () => {
         // What WEAVERO writes, not the platform's value: Windows and macOS define
         // no warn-external.file (the read falls back to true) while Linux reads

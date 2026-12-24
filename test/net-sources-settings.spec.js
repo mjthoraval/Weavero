@@ -102,6 +102,8 @@ describe("Weavero — Settings: Data Sources, every service Weavero asks", funct
             assert.approximately(b(g).left, b(first.querySelector(".wv-src-gives")).left, 0.5, k + ": what they give");
             assert.approximately(b(n).right, b(first.querySelector(".wv-src-today")).right, 0.5, k + ": the counts end together");
             assert.isAtMost(b(name(k)).right, b(g).left, k + ": the name is not cut by what it gives");
+            const mid = (el) => (b(el).top + b(el).bottom) / 2, tick = box(k).querySelector(".checkbox-check") || box(k);
+            for (const [el, what] of [[tick, "the tick"], [g, "what it gives"], [n, "the count"]]) assert.approximately(mid(el), mid(name(k)), 1, k + ": level with its name, " + what);
         }
     });
 

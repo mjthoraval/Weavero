@@ -10,7 +10,7 @@ import { join, relative } from "node:path";
 // @ts-ignore
 import { fileURLToPath } from "node:url";
 import { WV_NET_TODAY_PREF, wvNetCounts, wvNetOffIds, wvNetOffOf, wvNetOffUrl, wvNetOn, wvNetPref, wvNetRequest, wvNetWithin } from "../../src/lib/net-gate";
-import { WV_NET_GAP_MS, WV_NET_IDS, WV_NET_PEOPLE, WV_NET_SOURCES, wvNetName, wvNetOf, wvNetTally, wvNetToday } from "../../src/lib/net-sources";
+import { WV_NET_GAP_MS, WV_NET_IDS, WV_NET_PEOPLE, WV_NET_SOURCES, wvNetMoved, wvNetName, wvNetOf, wvNetTally, wvNetToday } from "../../src/lib/net-sources";
 import { WV_PREFS } from "../../src/modules/prefs-table";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -31,6 +31,14 @@ describe("lib/net-sources -- one table, one gate, in the code", () => {
         expect(out["lib/net-gate.ts"], "the gate").to.deep.equal(["return Zotero.HTTP.request(method, url, options);"]);
         delete out["lib/net-gate.ts"];
         expect(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.length])), JSON.stringify(out, null, 1)).to.deep.equal(LOCAL);
+    });
+
+    it("a redirect stays with its service: https, the same host, another address; anything else leads nowhere", () => {
+        const at = "https://api.openalex.org/authors/A1?select=id";
+        for (const to of ["https://api.openalex.org/authors/A2?select=id", "/authors/A2?select=id", "https://API.openalex.org:443/authors/A2?select=id"]) expect(wvNetMoved(at, to), to).to.equal("https://api.openalex.org/authors/A2?select=id");
+        for (const to of ["", null, at, "http://api.openalex.org/authors/A2", "https://api.openalex.org:8443/authors/A2", "https://x@api.openalex.org/authors/A2", "//example.com/authors/A2",
+            "https://api.openalex.org.example.com/authors/A2", "https://api.crossref.org/works", "data:,a", "https://"]) expect(wvNetMoved(at, to), String(to)).to.equal("");
+        expect(wvNetMoved("https://example.com/a", "https://example.com/b"), "no service of the table").to.equal("");
     });
 
     it("the reader of the code has teeth", () => {

@@ -182,7 +182,9 @@ describe("Weavero — Researchers: the facts to decide in the Sources disagree t
         assert.deepEqual(m.getAttribute("title").replace(/[⁦-⁩]/g, "").split("\n"), ["2 values: the sources disagree",
             "Imaginary Institute of Flows and of Everything That Moves (ORCID · 2026-12-20)", "University of Nowhere (Google Scholar · 2026-12-19)"]);
         const lines = vt.getClientRects(), last = lines[lines.length - 1], mb = m.getBoundingClientRect();
-        assert.isOk(mb.left >= last.right || mb.top >= last.bottom - 4, "after the value's last word");
+        // The mark begins where the words end: its left and their right are one place, but the right is a sum of two rounded
+        // numbers, up to 0.0001 px more where a letter's width is no whole number of pixels (Windows).
+        assert.isOk(mb.left >= last.right - 0.5 || mb.top >= last.bottom - 4, "after the value's last word: the mark " + JSON.stringify(mb) + ", the value's lines " + JSON.stringify(Array.from(lines)) + ", its row " + JSON.stringify(row.getBoundingClientRect()));
         assert.isAtMost(row.getBoundingClientRect().height, Math.ceil(vt.getBoundingClientRect().height) + 20, "the value has the row's whole width");
         assert.isAtMost(m.getBoundingClientRect().right, field("institution").getBoundingClientRect().right + 1, "inside the card");
         assert.isBelow(parseFloat(win.getComputedStyle(m).fontSize), parseFloat(win.getComputedStyle(vt).fontSize), "smaller than the value");
@@ -224,6 +226,7 @@ describe("Weavero — Researchers: the facts to decide in the Sources disagree t
     it("Use This: the value taken, its row on the left marked; the number one less; the fact keeps its lines, Undo where the button was, the focus on it; a double-click takes nothing back", async function () {
         assert.strictEqual(utab(), "disagree");
         const facts = disFacts(), b = btn("institution", "University of Nowhere"), r0 = b.getBoundingClientRect(), y0 = disRow("phd.year").getBoundingClientRect().top;
+        const w0 = new Map(Array.from(disRow("institution").querySelectorAll(".wv-pp-vopt")).map((o) => [o.getAttribute("data-value"), o.querySelector(".wv-pp-vtext").getBoundingClientRect().width]));
         b.focus();
         click(b);
         assert.isOk(await wvT.waitFor(() => (field("institution") && !mark("institution") && txt(field("institution").querySelector(".wv-pp-vtext")) === "University of Nowhere" ? true : null), 6000, 40), "the value taken");
@@ -236,6 +239,9 @@ describe("Weavero — Researchers: the facts to decide in the Sources disagree t
         assert.closeTo(disRow("phd.year").getBoundingClientRect().top, y0, 1, "nothing moved under the pointer");
         assert.strictEqual(word(btn("institution", "Imaginary Institute of Flows and of Everything That Moves")), "Use This", "the other can still be chosen");
         assert.isNull(disRow("institution").querySelector(".wv-pp-vshown"), "decided: \"kept by you\" alone");
+        // Whatever the font: the words "shown" and "kept by you" have their place before and after (GitHub's Ubuntu: a long
+        // value went from two lines to one, and Undo 17 px up).
+        for (const o of disRow("institution").querySelectorAll(".wv-pp-vopt")) assert.closeTo(o.querySelector(".wv-pp-vtext").getBoundingClientRect().width, w0.get(o.getAttribute("data-value")), 1, "the room of a value: " + o.getAttribute("data-value"));
         assert.isOk(await wvT.waitFor(() => (field("institution").hasAttribute("data-wv-pp-lit") ? true : null), 2000, 20), "the fact marked on the left");
         assert.isOk(await wvT.waitFor(() => (doc.activeElement === btn("institution", "University of Nowhere") ? true : null), 3000, 30), "the focus");
         assert.deepEqual(rec.lines.filter((l) => l.fact === "institution").map((l) => l.status).sort(), ["alternative", "chosen"]);

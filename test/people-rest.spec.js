@@ -192,28 +192,39 @@ describe("Weavero — Researchers: the publications read to the end", function (
         const h = hold(), run = lookUp();
         await until(() => h.waiting() && act("stop") && listed().length >= 600, () => "the 600 first, the rest under way: " + listed().length + " " + said());
         assert.strictEqual(said(), "Reading OpenAlex: 600 of 1,000 publications…".replace("600", String((await cache()).works.filter((w) => w.year > 2004).length)));
+        // The title sort goes back whatever comes: left behind, it also failed the next case ("the marked title", 2026-12-24).
+        try { await growing(h, run); }
+        finally { await wv._wvPeopleWtSortSet(win, "year", -1); }
+    });
+
+    async function growing(h, run) {
         wv._wvPeopleWtSortSet(win, "title", 1);
         const body = () => q("[data-wv-pp-works] .wv-pp-wtable .virtualized-table-body");
         await until(body, "the table");
         body().scrollTop = 6000;
         await wvT.sleep(300);   // fixed-wait: the rows in view drawn.
         const top = () => { const t = body().getBoundingClientRect().top; return qa(".wv-pp-wtable .row[data-wv-pp-work]").map((r) => [r.getAttribute("data-wv-pp-work"), Math.round(r.getBoundingClientRect().top - t)]).filter((x) => x[1] >= 0).sort((a, b) => a[1] - b[1])[0]; };
-        const page = main(), table = body(), was = top();
+        const page = main(), table = body();
+        // The row that stays is the one under the pointer, else the first whole one (people-wtable.ts _wvPeopleWtAnchor): with
+        // wide letters the page stands lower, and the pointer of GitHub's Ubuntu was over the table.
+        const under = q(".wv-pp-wtable .row[data-wv-pp-work]:hover");
+        const was = under ? [under.getAttribute("data-wv-pp-work"), Math.round(under.getBoundingClientRect().top - table.getBoundingClientRect().top)] : top();
+        Zotero.debug("[wv-test] people-rest: the row kept is " + (under ? "under the pointer" : "the first") + ", " + was.join(" at "));
         const field = main().querySelector(".wv-pp-wtools search-textbox");
         field.focus();
         h.all();
         await run;
         await until(() => listed().length === TOTAL, () => "the whole list: " + listed().length);
         await wvT.sleep(200);   // fixed-wait: the rows in view drawn.
+        const seen = () => qa(".wv-pp-wtable .row[data-wv-pp-work='" + was[0] + "']")[0];
         assert.strictEqual(main(), page, "the page was not drawn again");
         assert.strictEqual(body(), table, "nor the table");
         assert.isAbove(body().scrollTop, 6100, "rows came in above the ones in view");
-        const now = qa(".wv-pp-wtable .row[data-wv-pp-work='" + was[0] + "']")[0];
-        assert.isOk(now, "the first row in view is still in view");
+        const now = seen();
+        assert.isOk(now, "the row kept is still in view: " + JSON.stringify({ was, pointed: !!under, first: top(), scrollTop: body().scrollTop }));
         assert.closeTo(now.getBoundingClientRect().top - body().getBoundingClientRect().top, was[1], 2, "at its place");
         assert.isTrue(field.contains(win.document.activeElement) || field === win.document.activeElement, "the search field keeps the keyboard");
-        await wv._wvPeopleWtSortSet(win, "year", -1);
-    });
+    }
 
     it("a list read in part never looks whole: the line, the chart, the buttons, the share; Read the Rest completes it in place", async function () {
         await part();

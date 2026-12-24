@@ -7,7 +7,7 @@
 
 describe("Weavero — Researchers: a publication's attachments and notes under it", function () {
     this.timeout(120000);
-    let wv, win, doc, rec, size, group, orig, pdf, plain, snap, link, note, ann, gone, theirs;
+    let wv, win, doc, rec, unroom, group, orig, pdf, plain, snap, link, note, ann, gone, theirs;
     const made = [], viewed = [];
     const DARK = "ui.systemUsesDarkTheme", MODE = "search.quicksearch-mode", NAMES = "showAttachmentFilenames";
     const N = 5;
@@ -83,8 +83,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         wv = wvT.plugin();
         for (const m of ["_wvPaToggle", "_wvPeopleWtRelines", "_wvPeopleWtProbe"]) wvT.method(m);
         win = Zotero.getMainWindow(); doc = win.document;
-        size = [win.outerWidth, win.outerHeight];
-        win.resizeTo(1500, 1100);
+        unroom = await wvT.room(win, 1500, 1100);
         Services.prefs.clearUserPref("extensions.zotero.weavero.people.workColumns");
         const user = Zotero.Libraries.userLibraryID;
         const one = await paper(user, 1);
@@ -136,7 +135,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         try { if (rec) await wv._wvPeopleRemove(rec.id); } catch (e) {}
         await wvT.erase(...made);
         try { if (group) await group.eraseTx(); } catch (e) {}
-        try { win.resizeTo(size[0], size[1]); } catch (e) {}
+        try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
@@ -147,6 +146,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
     });
 
     it("a work with a file or a note has the arrow; one with none, or with its only file in the trash, has not", async function () {
+        assert.isOk(await wvT.peopleRest(wv), "the page at rest");
         for (const i of [1, 2, 5]) assert.isOk(twisty(W(i)).firstChild, "work " + i);
         for (const i of [3, 4]) assert.isNull(twisty(W(i)).firstChild, "work " + i);
         const n = await wv._wvPeopleWorksChildren(made.map((x) => x.id));
@@ -208,6 +208,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
     });
 
     it("the arrows: Right goes in, Left closes the file, then goes to the work; + and - do all", async function () {
+        assert.isOk(await wvT.peopleRest(wv), "the page at rest");
         select(W(1));
         key("ArrowRight");
         await until(() => rowOf(note.id), "open");

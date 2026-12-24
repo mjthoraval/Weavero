@@ -127,7 +127,11 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         await abstractBox()._forceRenderAll();
         const read = async () => {
             const b = abstractBox().querySelector(".body").getBoundingClientRect();
-            const bmp = await wvT.picture(win, new win.DOMRect(b.x, b.y, b.width, b.height), 2);
+            // Refused for 8 s on GitHub's macOS (NS_ERROR_FAILURE, 2026-12-24), the reason not known: the body as it is by then.
+            const bmp = await wvT.picture(win, new win.DOMRect(b.x, b.y, b.width, b.height), 2).catch((e) => {
+                const n = abstractBox().querySelector(".body").getBoundingClientRect(), f = el();
+                throw new Error(item.getField("title") + ": body now " + n.width + " x " + n.height + " at " + n.x + ", " + n.y + ", text " + (f ? f.getBoundingClientRect().height + " px" + (f.isConnected ? "" : ", out of the page") : "gone") + ", hidden " + win.document.hidden + "; " + e.message);
+            });
             const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
             c.width = bmp.width; c.height = bmp.height;
             const g = c.getContext("2d", { willReadFrequently: true });

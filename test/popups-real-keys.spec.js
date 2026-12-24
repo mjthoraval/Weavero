@@ -119,6 +119,7 @@ describe("Weavero — menus and lists from the keyboard, with real keys", functi
     });
 
     it("Watch for Citations: reached in the item's menu, Enter ticks it, Escape closes the menu, the focus still in the items list", async function () {
+        if (Zotero.isMac) this.skip();   // platform: macOS's own menu takes no key of a test's and its entries have no box
         const zp = win.ZoteroPane;
         const feeds = Zotero.Prefs.get("weavero.enableFeeds");
         Zotero.Prefs.set("weavero.enableFeeds", true);
@@ -417,6 +418,7 @@ describe("Weavero — menus and lists from the keyboard, with real keys", functi
         }
 
         before(async function () {
+            btn.hidden = true;   // It lies over the reader's sidebar, on the sort button with wide letters (DejaVu Sans, 2026-12-24).
             for (const m of ["_wvShowAnnSortMenu", "_wvAnnSetSort", "_wvAnnSort", "_wvAnnOrderReady"]) wvT.method(m);
             await wv._wvAnnOrderReady();
             att = await wvT.createTestPDFItem("wv-prk-annsort");

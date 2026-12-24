@@ -23,6 +23,16 @@ describe("lib/people-epmc", () => {
     it("its markup goes, escaped or not; a smaller-than sign stays", () => {
         expect(wvPpEpmcText("The &lt;i&gt;Re&lt;/i&gt; &lt; 100 limit of H<sub>2</sub>O &amp; ice&#8217;s <h4>Results</h4>We saw")).to.equal("The Re < 100 limit of H2O & ice’s Results We saw");
         expect(wvPpEpmcText("a &unknown; b < c > d")).to.equal("a &unknown; b < c > d");
+        expect(wvPpEpmcText("<p>One <i>two</i></p> three <i four")).to.equal("One two three <i four");
+    });
+
+    it("a long text with tags that never close: read in one pass", () => {
+        const many = 60000;
+        for (const [tag, end] of [["<p ", ""], ["<i ", ""], ["<i ", "<p>"]]) {
+            const text = tag.repeat(many) + end, t0 = performance.now(), out = wvPpEpmcText(text);
+            expect(performance.now() - t0, tag + end).to.be.below(500);
+            expect(out.length, tag + end).to.equal(tag.length * many - 1);
+        }
     });
 
     it("its authors as names are written elsewhere", () => { expect(wvPpEpmcAuthors(list(row({ authorString: "Ondarra U, van der Beek RS, Consortium of Rain." }))[0])).to.deep.equal(["U Ondarra", "RS van der Beek", "Consortium of Rain"]); });

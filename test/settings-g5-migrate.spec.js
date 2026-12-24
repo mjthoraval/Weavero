@@ -291,7 +291,10 @@ describe("Weavero — G5 Settings migration", () => {
             put({ enableBookmarks: false, enableVisualExtras: false, titleLinesCount: 5, annListShowInk: false,
                 annPaneDefault: JSON.stringify({ typesExcl: ["ink"] }) });
             assert.isTrue(wv._wvSettingsG5Pending(), "pending: two sections off");
-            const rep = await wv._wvSettingsG5Migrate();
+            const KEY = B + "openalexApiKey", FAKE = "wvFAKEkey0000";
+            let rep;
+            try { Services.prefs.setStringPref(KEY, FAKE); rep = await wv._wvSettingsG5Migrate(); }
+            finally { Services.prefs.setStringPref(KEY, ""); }
             if (rep.path) files.push(rep.path);
             assert.equal(rep.result, "done", JSON.stringify(rep));
             assert.deepEqual(rep.failed, []);
@@ -301,6 +304,7 @@ describe("Weavero — G5 Settings migration", () => {
             assert.isTrue(await IOUtils.exists(rep.path), "the copy is on disk: " + rep.path);
             const copy = JSON.parse(await IOUtils.readUTF8(rep.path));
             assert.include(JSON.stringify(copy), "\"enableBookmarks\":false", "the copy holds the section as it was");
+            assert.notInclude(JSON.stringify(copy), FAKE, "and not the user's own service key");
             assert.isFalse(Services.prefs.getBoolPref(B + "enableLibraryBookmarks"), "Bookmarks' features off");
             assert.isFalse(Services.prefs.getBoolPref(B + "enableReaderBookmarks"));
             assert.isFalse(Services.prefs.getBoolPref(B + "outlineOptions"), "Extras' features off, the new switches too");

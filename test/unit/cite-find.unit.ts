@@ -1642,6 +1642,13 @@ describe("cite-find: a supplementary or Extended Data figure is its own series",
         expect(own.hide).to.deep.equal([]);
         expect(own.onCaption).to.deep.equal([0, 1]);
     });
+    it("a long blank inside a line is read once", function () {
+        const chars = page(["Figure 3. A main figure.", "Figure 4. A" + "\u00a0".repeat(120000) + "b"]);
+        const t0 = Date.now();
+        const found = wvCfPageTargets({ pageIndex: 9, chars });
+        expect(Date.now() - t0).to.be.below(1500);
+        expect(found.map((f) => f.key)).to.include("3");
+    });
     it("a supplementary caption is a target of its own series, never the main number's, and no reference itself", function () {
         const cap = page([
             "Supplementary Figure 1. Sketch of the set-up and the drop.",

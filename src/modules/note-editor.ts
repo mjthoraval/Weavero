@@ -735,7 +735,7 @@ class _NoteEditorMixin {
                     if (!href) return;
                     const lp: any = wvLivePlugin();
                     if (!lp) return;
-                    if (where === "here" || !/^zotero:\/\//i.test(href)) { lp._launchURL(href); return; }
+                    if (where === "here" || !/^zotero:\/\//i.test(href)) { lp._launchURL(href, lp._wvLinkLibrary(iframe)); return; }
                     let host: any = null;
                     try { const tw = iwin && iwin.browsingContext && iwin.browsingContext.topChromeWindow; if (tw && tw.Zotero_Tabs) host = tw; } catch (er) {}
                     Promise.resolve(lp._wvOpenTarget(host, { url: href }, where, iframe)).catch(() => {});

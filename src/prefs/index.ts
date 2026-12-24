@@ -2315,6 +2315,11 @@ type WvInfoPanel = Element & {
         });
         run("wv-bk-open", async () => { const p: any = P(); if (p) await p._wvBkOpenFolder(); });
         run("wv-bk-cancel", async () => { close(); say(""); });
+        // The settings an imported file does not bring, named in the question too.
+        const notTaken = (p, src, o) => {
+            const t: string = o.settings ? p._wvBkRefusedText(p._wvBkRefused(src)) : "";
+            return t ? "\n\n" + t : "";
+        };
         run("wv-bk-go", async () => {
             const p: any = P();
             if (!p || !mode) return;
@@ -2322,7 +2327,7 @@ type WvInfoPanel = Element & {
             const what = o.data && o.settings ? "both" : o.data ? "data" : "settings";
             let answer = 2;
             if (mode === "import") {
-                answer = p._wvBkAsk(win, { title: str("weavero-backups-ask-import-title"), body: str("weavero-backups-ask-import", { file: importSrc.file, what }) });
+                answer = p._wvBkAsk(win, { title: str("weavero-backups-ask-import-title"), body: str("weavero-backups-ask-import", { file: importSrc.file, what }) + notTaken(p, importSrc, o) });
                 if (answer === 2) return;
                 const st = await p._wvBkStageImport(importSrc, o);
                 if (!st.ok) { say(p._wvBkProblemText(st.problem)); return; }
@@ -2330,7 +2335,7 @@ type WvInfoPanel = Element & {
             else {
                 const name = list.value;
                 if (!name) return;
-                answer = p._wvBkAsk(win, { title: str("weavero-backups-ask-title"), body: str("weavero-backups-ask-restore", { date: nameDate(p, name), what }) });
+                answer = p._wvBkAsk(win, { title: str("weavero-backups-ask-title"), body: str("weavero-backups-ask-restore", { date: nameDate(p, name), what }) + notTaken(p, cached, o) });
                 if (answer === 2) return;
                 const st = await p._wvBkStageRestore(name, o);
                 if (!st.ok) { say(p._wvBkProblemText(st.problem)); await fillList(); return; }

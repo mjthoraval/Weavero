@@ -64,8 +64,7 @@ describe("Weavero — Settings: every explanation on one line (MJT 2026-12-20)",
         // bindFeeds marks its block), so the unfold below is not undone.
         await until(() => pw.document.getElementById("wv-fd-move-block")
             && pw.document.getElementById("wv-fd-move-block").getAttribute("data-wv-bound") === "true", 15000, () => "the pane's script bound it");
-        pw.resizeTo(800, Math.max(pw.outerHeight, 700));
-        await until(() => pw.outerWidth === 800, 5000, () => "window width " + pw.outerWidth);
+        assert.ok(await wvT.sizeInside(pw, 800, Math.max(pw.innerHeight, 700)), "the window's page 800 px wide, is " + pw.innerWidth);
         // Every group unfolded, as a Settings search shows them (bindSearchExpand: `.wv-searching`).
         pw.document.querySelector(".wv-pane").classList.add("wv-searching");
         await wvT.sleep(400); // fixed-wait: one layout after the resize and the unfold

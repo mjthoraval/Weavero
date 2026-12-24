@@ -1,4 +1,4 @@
-/* global describe, it, before, after, afterEach, assert, wvT, Zotero, IOUtils, PathUtils, Services, ChromeUtils */
+/* global describe, it, before, after, afterEach, assert, wvT, Zotero, IOUtils, PathUtils, Services, ChromeUtils, Components */
 
 // The opt-in beta channel (modules/updates.ts, lib/update-channel.ts; MJT 2026-12-09, plan
 // work/beta-optin-plan-2026-12-09.md, decisions Q1-Q6). Contracts:
@@ -14,7 +14,9 @@
 //   - the Report link opens the Beta report form with the versions filled in (Q3);
 //   - Zotero's automatic-updates setting for Weavero (the Plugins window) is what decides (Q5);
 //   - Settings -> Weavero -> Updates shows the box (not natively bound), Check Now, the status line.
-// The manifests are local files (weavero.updates.betaUrl / releaseUrl); the install itself is stubbed here
+//   - only an entry on the repository's own release page, with its hash, is used, and only a file that is
+//     Weavero at that version is installed; a release or a beta reads the published manifests only.
+// The manifests are local files (_wvUpdManifestUrl is stubbed: withPrefs); the install itself is stubbed here
 // (it replaces the running plugin) and proven live in a throwaway profile (the plan's "Done when").
 // FAILS before betaopt (no module, no section).
 
@@ -34,7 +36,7 @@ describe("Weavero — the opt-in beta channel", function () {
     };
     const ID = "weavero@mjthoraval";
     const entry = (version, max) => ({
-        version, update_link: "https://example.invalid/" + version + "/weavero.xpi", update_hash: "sha512:00",
+        version, update_link: "https://github.com/mjthoraval/Weavero/releases/download/v" + version + "/weavero.xpi", update_hash: "sha512:" + "0".repeat(128),
         applications: { zotero: { strict_min_version: "6.999", strict_max_version: max || "99.*" } },
     });
     const manifest = (...entries) => ({ addons: { [ID]: { updates: entries } } });
@@ -43,8 +45,11 @@ describe("Weavero — the opt-in beta channel", function () {
         await IOUtils.writeUTF8(p, JSON.stringify(data));
         return Services.io.newFileURI(Zotero.File.pathToFile(p)).spec;
     };
-    /** Run `fn` with several weavero prefs set, each put back as wvT.withPref does. */
+    /** Run `fn` with several weavero prefs set, each put back as wvT.withPref does. The two manifest URLs stand
+     *  for the published ones whatever build is "installed" (the pref alone counts on a test build only). */
     const withPrefs = async (o, fn) => {
+        const urls = { beta: o["updates.betaUrl"], release: o["updates.releaseUrl"] };
+        if (urls.beta || urls.release) stub("_wvUpdManifestUrl", (which) => urls[which] || "file:///wv-no-such-manifest.json");
         const keys = Object.keys(o);
         const step = async (i) => (i >= keys.length ? fn() : wvT.withPref("weavero." + keys[i], o[keys[i]], () => step(i + 1)));
         return step(0);
@@ -166,6 +171,101 @@ describe("Weavero — the opt-in beta channel", function () {
             assert.equal(st.lastResult, "failed");
             assert.deepEqual(installed, []);
         });
+    });
+
+    it("an entry with another address or without a whole hash is left out; a manifest with no other entry is a failed check", async function () {
+        const away = Object.assign(entry("1.4.0-beta.9"), { update_link: "https://example.org/v1.4.0-beta.9/weavero.xpi" });
+        const bare = Object.assign(entry("1.4.0-beta.8"), { update_hash: undefined });
+        const installed = [];
+        stub("_wvUpdInstalled", () => "1.3.0");
+        stub("_wvUpdAutoUpdate", () => true);
+        stub("_wvUpdInstall", async (e) => { installed.push(e.version); return true; });
+        const some = await writeJson("beta-e.json", manifest(away, bare, entry("1.4.0-beta.2")));
+        await withPrefs({ "updates.beta": true, "updates.betaUrl": some }, async () => {
+            const st = await wv._wvUpdCheck({ manual: false });
+            assert.deepEqual(installed, ["1.4.0-beta.2"], "the newest entry that can be used");
+            assert.equal(st.lastResult, "ok");
+        });
+        installed.length = 0;
+        const none = await writeJson("beta-f.json", manifest(away, bare));
+        await withPrefs({ "updates.beta": true, "updates.betaUrl": none }, async () => {
+            const st = await wv._wvUpdCheck({ manual: false });
+            assert.deepEqual(installed, []);
+            assert.equal(st.lastResult, "failed");
+        });
+    });
+
+    it("a release and a beta read the published manifests whatever the prefs say; a test build reads the prefs'", async function () {
+        const read = [];
+        stub("_wvUpdAutoUpdate", () => false);
+        stub("_wvUpdFetchJson", async (url) => { read.push(url); return manifest(); });
+        const mine = "https://example.org/release.json", mineB = "https://example.org/beta.json";
+        const pub = "https://github.com/mjthoraval/Weavero/releases/download/release/";
+        const set = async (fn) => wvT.withPref("weavero.updates.beta", true, () => wvT.withPref("weavero.updates.betaUrl", mineB,
+            () => wvT.withPref("weavero.updates.releaseUrl", mine, fn)));
+        await set(async () => {
+            for (const v of ["1.3.0", "1.4.0-beta.1"]) {
+                read.length = 0;
+                stub("_wvUpdInstalled", () => v);
+                await wv._wvUpdCheck({ manual: true });
+                assert.isAbove(read.length, 0, v);
+                for (const u of read) assert.include([pub + "update.json", pub + "update-beta.json"], u, v);
+            }
+            read.length = 0;
+            stub("_wvUpdInstalled", () => "1.4.0-dev.5");
+            await wv._wvUpdCheck({ manual: true });
+            assert.deepEqual(read, [mine], "a test build");
+        });
+    });
+
+    it("the install takes no entry with another address, and no file but Weavero at that version", async function () {
+        const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+        const asked = [];
+        const seen = { onNewInstall(i) { asked.push(String(i.sourceURI && i.sourceURI.spec)); } };
+        AddonManager.addInstallListener(seen);
+        try {
+            const away = Object.assign(entry("9.9.9"), { update_link: "http://127.0.0.1:9/v9.9.9/weavero.xpi" });
+            assert.isFalse(await wv._wvUpdInstall(away), "refused");
+            assert.deepEqual(asked, [], "no download started");
+        }
+        finally { AddonManager.removeInstallListener(seen); }
+
+        const OTHER = "wv-spec-other@example.org";
+        const xpi = PathUtils.join(dir, "other.xpi");
+        const zw = Components.classes["@mozilla.org/zipwriter;1"].createInstance(Components.interfaces.nsIZipWriter);
+        zw.open(Zotero.File.pathToFile(xpi), 0x02 | 0x08 | 0x20);
+        const add = (name, text) => {
+            const s = Components.classes["@mozilla.org/io/string-input-stream;1"].createInstance(Components.interfaces.nsIStringInputStream);
+            s.setByteStringData(text);
+            zw.addEntryStream(name, Date.now() * 1000, 0, s, false);
+        };
+        add("manifest.json", JSON.stringify({
+            manifest_version: 2, name: "Weavero spec: another plugin", version: "9.9.9",
+            applications: { zotero: { id: OTHER, update_url: "https://example.org/update.json", strict_min_version: "6.999", strict_max_version: "99.*" } },
+        }));
+        add("bootstrap.js", "function install() {} function startup() {} function shutdown() {} function uninstall() {}");
+        zw.close();
+        const url = Services.io.newFileURI(Zotero.File.pathToFile(xpi)).spec;
+        try {
+            const held = await AddonManager.getInstallForURL(url, { name: "Weavero", version: "9.9.9" });
+            held.addListener(wv._wvUpdInstallListener({ version: "9.9.9" }));
+            let end = "installed";
+            try { await held.install(); } catch (e) { end = "stopped"; }
+            assert.equal(end, "stopped", "the install ends without installing");
+            assert.isNull(await AddonManager.getAddonByID(OTHER), "another plugin at the link is not installed");
+            // The fixture is a plugin Zotero installs: without the listener it is.
+            const free = await AddonManager.getInstallForURL(url, { name: "Weavero", version: "9.9.9" });
+            await free.install();
+            assert.ok(await AddonManager.getAddonByID(OTHER), "fixture: the file installs by itself");
+        }
+        finally {
+            const a = await AddonManager.getAddonByID(OTHER);
+            if (a) await a.uninstall();
+        }
+        const l = wv._wvUpdInstallListener({ version: "1.4.0" });
+        assert.isTrue(l.onInstallStarted({ addon: { id: ID, version: "1.4.0" } }), "Weavero at the version announced");
+        assert.isFalse(l.onInstallStarted({ addon: { id: ID, version: "1.3.0" } }), "another version");
+        assert.isFalse(l.onInstallStarted({ addon: null }), "no plugin");
     });
 
     it("Check Now with betas off: the release check, as the Plugins window's Check for Updates", async function () {
@@ -290,13 +390,16 @@ describe("Weavero — the opt-in beta channel", function () {
 
     // rev-settings finding 2 (2026-12-23): the line stayed "Installing Weavero X..." for good, the button gone, no
     // word of the failure. The installs are the AddonManager's own, on files that are not there.
-    it("Settings: an install that fails says so and gives the Install button back (a missing file, no connection, an automatic one)", async function () {
+    it("Settings: an install that fails says so and gives the Install button back (a missing file, no connection, an automatic one, an entry that is not taken)", async function () {
         const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
         assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
         const plain = (t) => String(t || "").replace(/[\u2068\u2069]/g, "");
         const said = (version) => plain(lib.wvStr("weavero-pref-updates-install-failed", { version }, null));
         const noFile = Services.io.newFileURI(Zotero.File.pathToFile(PathUtils.join(dir, "not-there.xpi"))).spec;
-        const offer = (version, url) => { wv._wvUpdChoice = { action: "offer", reason: "release", entry: { ...entry(version), update_link: url } }; };
+        // The entry is one the install takes; the file asked for is the case's own.
+        const from = {}, getInstall = wv._wvUpdGetInstall;
+        stub("_wvUpdGetInstall", (e) => getInstall.call(wv, { ...e, update_link: from[e.version] }));
+        const offer = (version, url) => { from[version] = url; wv._wvUpdChoice = { action: "offer", reason: "release", entry: entry(version) }; };
         stub("_wvUpdInstalled", () => "1.3.0");
         stub("_wvUpdCheck", async () => wv._wvUpdStatus());
         offer("1.4.0", noFile);
@@ -332,6 +435,14 @@ describe("Weavero — the opt-in beta channel", function () {
                 stub("_wvUpdCheck", async () => { await wv._wvUpdInstall(wv._wvUpdChoice.entry); return wv._wvUpdStatus(); });
                 check.click();
                 await failed("1.4.2", "an automatic install");
+                // An entry the install does not take (another address): said too, not "Installing..." for good.
+                offer("1.4.3", noFile);
+                wv._wvUpdChoice.entry.update_link = noFile;
+                stub("_wvUpdCheck", async () => wv._wvUpdStatus());
+                check.click();
+                assert.ok(await wvT.waitFor(() => plain(status.textContent).includes("1.4.3"), 5000, 50), "the last version offered");
+                install.click();
+                await failed("1.4.3", "an entry that is not taken");
             }
             finally {
                 pw.close();

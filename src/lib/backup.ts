@@ -269,21 +269,22 @@ export function wvBkRetention(entries: Array<{ name: string; reason: string; cre
 // ---- settings -----------------------------------------------------------
 
 /** The user's OpenAlex and Semantic Scholar keys under their first names, in Weavero's branch (they live beside it now,
- *  lib/openalex.ts WV_OA_KEY_PREF): secrets, in no file Weavero writes -- a backup, an export, a copy of the settings
- *  (lib/prefs-reset.ts wvPrDoc) -- and never put back from one. A reset keeps them. */
-export const WV_BK_KEY_PREFS: readonly string[] = ["openalexApiKey", "semanticScholarApiKey"];
+ *  lib/openalex.ts WV_OA_KEY_PREF), and what was said of the keys (lib/key-check.ts): in no file Weavero writes from the
+ *  settings -- a backup, an export, a copy of them (lib/prefs-reset.ts wvPrDoc) -- and never put back from one. A reset
+ *  keeps them. A new pref of this kind goes here, and nowhere else. */
+export const WV_BK_KEY_PREFS: readonly string[] = ["openalexApiKey", "semanticScholarApiKey", "keyChecks"];
 
 /** Prefs that are this installation's state, not a choice: never in a
  *  backup, never restored -- a migration's done-marker (restored unset, the
  *  migration would run again), the window-id counter (only grows; windows.json
  *  is not restored), the Zotero 11 window-transfer stamp (keyed to
  *  windows.json's time), and the "_" ones (the Settings pane's folds, a
- *  reopen request). Also WV_BK_KEY_PREFS, and what was said of the keys. */
+ *  reopen request). Also WV_BK_KEY_PREFS. */
 export function wvBkPrefExcluded(key: string): boolean {
     const k = String(key || "");
     if (!k || k.startsWith("_")) return true;
     if (/Migrated$/.test(k)) return true;
-    return k === "nextWindowId" || k === "windowsTransferred" || k === "defaultChildLegacyPending" || k === "keyChecks" || WV_BK_KEY_PREFS.includes(k);
+    return k === "nextWindowId" || k === "windowsTransferred" || k === "defaultChildLegacyPending" || WV_BK_KEY_PREFS.includes(k);
 }
 
 // ---- records and diffs ------------------------------------------------------

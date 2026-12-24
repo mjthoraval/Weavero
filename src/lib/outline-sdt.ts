@@ -36,6 +36,7 @@
 // title search starts.
 
 import { WvOlNode, WvOlBlock, WvOlMeta, wvOlPosFromPageRects, wvOlBlockText, wvOlLead, wvOlLostSpaces, wvOlNorm, wvOlCharBoxes, wvOlItems, wvOlGoodBookmarks, wvOlSpaceGaps, wvOlGlyphWidths, wvOutlineBuild } from "./outline-build";
+import { wvOutlineURL } from "./links";
 
 export type { WvOlNode };
 export { wvOlPosFromPageRects };
@@ -177,7 +178,7 @@ export async function wvOutlineFromSdt(rd: any, meta?: WvOlMeta): Promise<WvOlSd
                 const r = blkPos.rects[0];
                 position = { pageIndex: blkPos.pageIndex, rects: [[r[0], r[3], r[0], r[3]]] };
             }
-            const url = (!position && it.target && typeof it.target.url === "string") ? it.target.url : null;
+            const url = !position && it.target ? wvOutlineURL(it.target.url) : null;
             out.push({ title: it.title, url, position, href: null, items: convert(it.children) });
         }
         return out;

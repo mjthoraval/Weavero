@@ -1,9 +1,9 @@
 # Weavero feature compatibility — Zotero 9 vs Zotero 10
 
 > **Zotero 9 is no longer supported** from Weavero 1.4.0: the minimum is
-> Zotero 10.0, and the Zotero 9 code paths (the `rowProvider || itemsView`
+> Zotero 10.0.10, and the Zotero 9 code paths (the `rowProvider || itemsView`
 > fallbacks, the null-safe probes, the singular selection getters) are gone.
-> On Zotero 9, Zotero goes on offering the last 1.3.x version of Weavero, never 1.4.0.
+> On Zotero 9, and on Zotero 10 before 10.0.10, Zotero goes on offering the last 1.3.x version of Weavero, never 1.4.0.
 > The v9 column below is kept as the record of 1.3.x and earlier.
 
 Tracks which Weavero features work on **Zotero 9 stable (9.0.3)** vs
@@ -14,7 +14,7 @@ The checks ran via the MCP bridge, on Zotero 10's beta and, for the v9 rows
 below, on a running Zotero 9 instance. The coding rule behind the v9 rows: prefer `rowProvider || itemsView` style fallbacks and guard every v10-only API.
 
 **Zotero 11 (Firefox 153)**, released on 21 December 2026, and Zotero 10
-are the versions Weavero supports and is tested on: the whole test suite
+(10.0.10 and later) are the versions Weavero supports and is tested on: the whole test suite
 runs on both, and CI runs it on Zotero 11, on Zotero 10 and on Zotero's
 beta. Zotero 11 is not a column of this table: the table is the record of
 the Zotero 9 and 10 checks, and the test suite now carries what a column

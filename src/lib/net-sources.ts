@@ -67,6 +67,15 @@ export function wvNetOf(url: string): string {
     return (m && BY_HOST.get(m[1].toLowerCase())) || "";
 }
 
+/** Where a redirect of `url` to `location` leads when it stays with the service `url` asks: https, the same host. Else "". */
+export function wvNetMoved(url: string, location: string | null): string {
+    try {
+        const from = new URL(url), to = new URL(String(location || ""), url);
+        return wvNetOf(url) && location && to.protocol === "https:" && to.host === from.host && !to.username && !to.password && to.href !== from.href ? to.href : "";
+    }
+    catch (e) { return ""; }
+}
+
 const dayOf = (d: Date): string => d.toLocaleDateString("en-CA");
 
 /** The counts kept in `v` (JSON), of `now`'s day: none of another day's. */

@@ -807,14 +807,16 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             // Up from the entry under the hidden rows (the first one where none is, as Up wraps): Show N More, not the
             // last hidden row's.
             const stops = Array.from(m.querySelectorAll("menuitem, menu")).filter(e => e.closest("menupopup") === m && e.getClientRects().length && !e.classList.contains("wv-refs-att-btn"));
-            const under = stops[(stops.indexOf(more) + 1) % stops.length];
+            // macOS's menus do not wrap (nsXULPopupManager.cpp): with nothing under Show N More, Down from the row above it.
+            const at0 = stops.indexOf(more), down = Zotero.isMac && at0 === stops.length - 1;
+            const under = down ? stops[at0 - 1] : stops[(at0 + 1) % stops.length];
             pointer(under, ["mousemove"]);
             await wvT.waitFor(() => under.hasAttribute("_moz-menuactive") || null, 3000, 20);
             const t = Components.classes["@mozilla.org/text-input-processor;1"].createInstance(Components.interfaces.nsITextInputProcessor);
             const key = (k, code) => { assert.isTrue(t.beginInputTransactionForTests(win), "text input processor"); const ev = new win.KeyboardEvent("", { key: k, code: k, keyCode: code }); t.keydown(ev); t.keyup(ev); };
             const active = () => Array.from(m.querySelectorAll("menuitem[_moz-menuactive], menu[_moz-menuactive]"));
-            key("ArrowUp", win.KeyboardEvent.DOM_VK_UP);
-            assert.isOk(await wvT.waitFor(() => more.hasAttribute("_moz-menuactive") || null, 3000, 20), "Up from " + under.getAttribute("label") + ": Show N More (" + active().map(e => e.getAttribute("label")).join() + ")");
+            if (down) key("ArrowDown", win.KeyboardEvent.DOM_VK_DOWN); else key("ArrowUp", win.KeyboardEvent.DOM_VK_UP);
+            assert.isOk(await wvT.waitFor(() => more.hasAttribute("_moz-menuactive") || null, 3000, 20), (down ? "Down" : "Up") + " from " + under.getAttribute("label") + ": Show N More (" + active().map(e => e.getAttribute("label")).join() + ")");
             pointer(more, ["mousemove", "mousedown", "mouseup", "click"]);
             await wvT.waitFor(() => drawn().length === all.length || null, 3000, 20);
             assert.deepEqual(drawn(), all, "every row shown, in Zotero's order");
@@ -1419,7 +1421,8 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                     const r = R(row), name = what + ", " + (row.getAttribute("data-wv-refs-act") || row.getAttribute("label"));
                     const left = r.left - pop.left, right = pop.right - r.right;
                     assert.closeTo(right, left, 1, name + ": the same inset at both ends (" + left + " / " + right + ")");
-                    assert.closeTo(left, zInset, 1, name + ": Zotero's own entries' inset");
+                    // macOS: Zotero's plain menu has no inset at its sides, a menu with a card keeps its padding (5 px).
+                    assert.closeTo(left, Zotero.isMac && !zInset ? 5 : zInset, 1, name + ": Zotero's own entries' inset");
                     assert.isAbove(r.right, R(col).left + 1, name + ": it runs under the column, to the menu's end");
                     for (const part of Array.from(row.querySelectorAll(".menu-accel-container, .menu-text, .menu-highlightable-text"))) {
                         if (!R(part).width) continue;

@@ -1008,9 +1008,8 @@ class _UpstreamFixesMixin {
     // 10.0.10 carries it too (e8ef8a146 on Zotero's 10.0 branch, 2026-12-02; not in
     // 10.0.8 or 10.0.9). The gate reads Zotero's own setter and installs nothing on a
     // build that has the fix (CI on 10.0.10 and 11.0-beta, 2026-12-06), so the stand-in
-    // is left only for 10.0.0-10.0.9, which this line still supports
-    // (strict_min_version 10.0).
-    // RETIRE WHEN strict_min_version >= 10.0.10, or when Zotero 10 support ends.
+    // was left only for 10.0.0-10.0.9.
+    // TO RETIRE after 1.4.0-beta.1: strict_min_version is 10.0.10 since 1.4.0, no supported Zotero needs it.
     // test/upstream-fixes.spec.js checks the gate per version.
     // ─────────────────────────────────────────────────────────────────────────
     _wvWireAdvSearchSeedFix(win: any) {

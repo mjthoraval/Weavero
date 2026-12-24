@@ -7,7 +7,7 @@
 
 describe("Weavero — Researchers: a publication's Attachments column and the menus of its files", function () {
     this.timeout(120000);
-    let wv, win, doc, rec, size, pdf, link, note, note2, snap, gone;
+    let wv, win, doc, rec, unroom, pdf, link, note, note2, snap, gone;
     const made = [], calls = [], undo = [];
     const DARK = "ui.systemUsesDarkTheme", COLS = "extensions.zotero.weavero.people.workColumns";
     const N = 6;
@@ -87,8 +87,7 @@ describe("Weavero — Researchers: a publication's Attachments column and the me
         wv = wvT.plugin();
         for (const m of ["_wvPpAttCell", "_wvPpKidMenu", "_wvPpFindEntry", "_wvPeopleWtContext", "_wvPeopleWtSortSet"]) wvT.method(m);
         win = Zotero.getMainWindow(); doc = win.document;
-        size = [win.outerWidth, win.outerHeight];
-        win.resizeTo(1500, 1100);
+        unroom = await wvT.room(win, 1500, 1100);
         Services.prefs.clearUserPref(COLS);
         // 1: a PDF with an annotation, a note, a web link; 2: a snapshot; 3: nothing; 4: a PDF whose file is gone;
         // 5: notes alone; 6: not in the library.
@@ -141,7 +140,7 @@ describe("Weavero — Researchers: a publication's Attachments column and the me
         try { wv._wvPeopleTabClose(win); } catch (e) {}
         try { if (rec) await wv._wvPeopleRemove(rec.id); } catch (e) {}
         await wvT.erase(...made);
-        try { win.resizeTo(size[0], size[1]); } catch (e) {}
+        try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 

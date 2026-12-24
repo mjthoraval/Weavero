@@ -42,7 +42,7 @@ weavero-pref-links-schemes-title = Schémas de liens d’application
 weavero-pref-links-schemes-desc = Schémas reconnus ; actifs avec <strong>Liens d’application</strong> ci-dessus.
 weavero-pref-links-schemes-no-confirm =
     .label = Ouvrir sans boîte de dialogue de confirmation
-weavero-pref-links-schemes-no-confirm-desc = Sans la question de Firefox pour ouvrir ces schémas.
+weavero-pref-links-schemes-no-confirm-desc = Lien d’une bibliothèque de groupe : confirmation la première fois.
 weavero-pref-links-scheme-magnet =
     .label = magnet:
     .tooltiptext = Liens magnet de torrents
@@ -1591,6 +1591,15 @@ weavero-misc-open-local-file-message = Ce lien ouvre un fichier situé sur cet o
 
     Il s’ouvrira dans l’application que votre ordinateur utilise pour ce type de fichier. Ne l’ouvrez que si vous êtes sûr de la provenance du lien. Weavero ne redemandera pas pour ce lien.
 weavero-misc-open-local-file-button = Ouvrir
+weavero-misc-open-app-link-title = Ouvrir un lien dans une autre application ?
+weavero-misc-open-app-link-from-group = Ce lien provient de la bibliothèque de groupe « { $library } » :
+weavero-misc-open-app-link-from-feed = Ce lien provient du flux « { $library } » :
+weavero-misc-open-app-link-from-unknown = Weavero ne peut pas déterminer de quelle bibliothèque provient ce lien :
+weavero-misc-open-app-link-readable = Plus lisible : { $link }
+weavero-misc-open-app-link-with = Il s’ouvrira dans { $app }.
+weavero-misc-open-app-link-with-default = Il s’ouvrira dans l’application que votre ordinateur utilise pour les liens « { $scheme } ».
+weavero-misc-open-app-link-trust = Ne l’ouvrez que si vous êtes sûr de la provenance du lien. Weavero ne redemandera pas pour ce lien.
+weavero-misc-open-app-link-button = Ouvrir
 weavero-misc-link-local-file-not-opened = « { $name } » n’a pas été ouvert.
 weavero-misc-link-local-file-missing = « { $name } » n’a pas été ouvert : ce fichier n’existe pas sur cet ordinateur.
 weavero-misc-link-local-file-failed = « { $name } » n’a pas pu être ouvert.
@@ -3306,7 +3315,7 @@ weavero-pref-relations-references-section =
 weavero-pref-relations-references-section-desc = La liste des références de l’article et combien vous en avez.
 weavero-pref-relations-references-citedby =
     .label = Section « Cité par » dans le panneau du document
-weavero-pref-relations-references-citedby-desc = Les articles qui le citent ; son DOI est envoyé à OpenAlex. <a data-l10n-name="guide-link">En savoir plus</a>
+weavero-pref-relations-references-citedby-desc = Articles qui le citent ; son DOI est envoyé à OpenAlex. <a data-l10n-name="guide-link">En savoir plus</a>
 weavero-pref-relations-references-citedby-auto =
     .label = Demander automatiquement les articles citants à OpenAlex
 weavero-pref-relations-references-citedby-auto-desc = Sinon, OpenAlex n’est interrogé que quand vous cliquez dans la section.
@@ -5604,6 +5613,11 @@ weavero-backups-diff-file-added = ajouté (absent aujourd’hui)
 weavero-backups-diff-file-removed = supprimé (absent de cette sauvegarde)
 weavero-backups-diff-file-changed = remplacé
 weavero-backups-diff-none = Rien ne changerait : ceci contient les données et les paramètres que vous avez maintenant.
+weavero-backups-not-taken = Non repris du fichier : { $names }. Ils restent tels que vous les avez ; modifiez-les dans les paramètres.
+weavero-backups-not-taken-updates = paramètres de mise à jour
+weavero-backups-not-taken-app-links = liens d’application et leurs schémas
+weavero-backups-not-taken-skip-confirm = « Ouvrir sans boîte de dialogue de confirmation »
+weavero-backups-not-taken-file-links = liens vers des fichiers
 weavero-backups-failed-title = Weavero n’a pas pu sauvegarder ses données
 weavero-backups-failed-kept = Vos sauvegardes précédentes sont gardées.
 weavero-backups-failed-disk-full = Le disque est plein.

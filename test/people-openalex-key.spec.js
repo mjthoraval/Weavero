@@ -73,7 +73,7 @@ describe("Weavero — Researchers: the user's OpenAlex key and OpenAlex's daily 
         const origDebug = Zotero.debug;
         const asked = [];
         const logged = [];
-        H.request = /** @type {any} */ (async (method, url, opts) => { asked.push({ method, url: String(url), headers: Object.assign({}, (opts && opts.headers) || {}) }); return { response: { ok: true } }; });
+        H.request = /** @type {any} */ (async (method, url, opts) => { asked.push({ method, url: String(url), follow: !(opts && opts.followRedirects === false), headers: Object.assign({}, (opts && opts.headers) || {}) }); return { response: { ok: true } }; });
         Zotero.debug = function (m, ...rest) { logged.push(String(m)); return origDebug.call(this, m, ...rest); };
         try {
             setKey("");
@@ -88,6 +88,12 @@ describe("Weavero — Researchers: the user's OpenAlex key and OpenAlex's daily 
             assert.notProperty(asked[2].headers, "Authorization", "never to another host");
             await wv._wvPeopleGet("https://api.semanticscholar.org/graph/v1/author/1?fields=name");
             assert.notProperty(asked[3].headers, "Authorization", "nor to Semantic Scholar");
+            assert.deepEqual(asked.map((a) => a.follow), [true, false, true, true], "with the key, a redirect is not followed");
+            // What Zotero.HTTP gives for one: a status, and no answer.
+            H.request = /** @type {any} */ (async () => ({ status: 301, getResponseHeader: () => null }));
+            let moved = null;
+            try { await wv._wvPeopleGet(API); } catch (e) { moved = e; }
+            assert.strictEqual(moved && moved.status, 301, "said as a failure, not taken for an empty answer");
             // A failure that names the key (it never should): its words keep it out.
             H.request = async () => { throw new Error("GET https://api.openalex.org/x?api_key=" + FAKE + " failed"); };
             wv._wvOaHold = null;
@@ -98,6 +104,30 @@ describe("Weavero — Researchers: the user's OpenAlex key and OpenAlex's daily 
         }
         finally { H.request = orig; Zotero.debug = origDebug; setKey(""); }
         for (const l of logged) assert.notInclude(l, FAKE, "never in a debug line: " + l.slice(0, 120));
+    });
+
+    it("with the key, a redirect that stays on OpenAlex's host over https is asked once, with the key (a merged record's old number); any other is a failure, and nothing more is asked", async function () {
+        const H = Zotero.HTTP, orig = H.request, AT = "https://api.openalex.org/authors/";
+        /** What `_wvPeopleGet` gives and asks when the addresses of `moves` answer with a redirect. */
+        const ask = async (moves) => {
+            const asked = [];
+            H.request = /** @type {any} */ (async (_m, url, opts) => {
+                asked.push([String(url), opts.headers.Authorization, opts.followRedirects]);
+                return moves[url] ? { status: 301, getResponseHeader: (n) => (n.toLowerCase() === "location" ? moves[url] : null) } : { status: 200, response: { id: String(url) } };
+            });
+            try { return { got: await wv._wvPeopleGet(AT + "A1").then((r) => r.id, (e) => e.status), asked }; }
+            finally { H.request = orig; }
+        };
+        setKey(FAKE);
+        try {
+            const one = (id) => [AT + id, "Bearer " + FAKE, false];
+            assert.deepEqual(await ask({ [AT + "A1"]: AT + "A2" }), { got: AT + "A2", asked: [one("A1"), one("A2")] });
+            assert.deepEqual(await ask({ [AT + "A1"]: AT + "A2", [AT + "A2"]: AT + "A3" }), { got: 301, asked: [one("A1"), one("A2")] }, "once");
+            for (const to of ["https://api.openalex.org.example.com/authors/A2", "https://example.com/authors/A2", "http://api.openalex.org/authors/A2", AT + "A1"]) {
+                assert.deepEqual(await ask({ [AT + "A1"]: to }), { got: 301, asked: [one("A1")] }, to);
+            }
+        }
+        finally { setKey(""); }
     });
 
     it("Settings > Weavero > Researchers: the key field is masked as Zotero's own password field, bound, written trimmed; its link is OpenAlex's key page", async function () {

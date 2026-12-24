@@ -7,6 +7,9 @@
 // the next start. Now the window stays, its record is taken back, and the window says why.
 // A write is refused by a folder standing where its temporary file goes.
 
+// How long a close, or a refused one, may take: about 4 s each on GitHub's macOS machines (2026-12-24), a moment here.
+const WV_WSC_SLOW = 30000;
+
 describe("Weavero — a window is closed only once its record is saved", function () {
     this.timeout(60000);
     /** @type {any} */ let wv;
@@ -60,7 +63,7 @@ describe("Weavero — a window is closed only once its record is saved", functio
 
     afterEach(async () => {
         for (const c of COMMANDS) { c.readOnly(false); await IOUtils.remove(c.path() + ".tmp", { recursive: true, ignoreAbsent: true }); }
-        if (w && !w.closed) { w._wvSavedParkClose = true; w.close(); await wvT.waitFor(() => w.closed, 10000); }
+        if (w && !w.closed) { w._wvSavedParkClose = true; w.close(); await wvT.waitFor(() => w.closed, WV_WSC_SLOW); }
         for (const c of COMMANDS) { const t = Zotero.getMainWindow().document.getElementById(c.toast); if (t) t.click(); }
         wv._wvUnsavedTold = null;
         wv._wvSavedWinDoc.windows = wv._wvSavedWindowsList().filter((/** @type {any} */ e) => !withDoc([e]).length && !withDoc([e], att2).length);
@@ -96,7 +99,7 @@ describe("Weavero — a window is closed only once its record is saved", functio
             };
             const closes = async () => {
                 await c.run(w);
-                assert.isOk(await wvT.waitFor(() => w.closed, 10000), "closed");
+                assert.isOk(await wvT.waitFor(() => w.closed, WV_WSC_SLOW), "closed");
                 assert.lengthOf(withDoc(c.disk(JSON.parse(await IOUtils.readUTF8(c.path())))), 1, "its record is in the file, once");
             };
 
@@ -120,7 +123,7 @@ describe("Weavero — a window is closed only once its record is saved", functio
                 const one = c.run(w), two = c.run(w);
                 await IOUtils.remove(c.path() + ".tmp", { recursive: true });   // a refused write tries again for 1.4 s
                 await Promise.all([one, two]);
-                assert.isOk(await wvT.waitFor(() => w.closed, 10000), "closed");
+                assert.isOk(await wvT.waitFor(() => w.closed, WV_WSC_SLOW), "closed");
                 assert.lengthOf(withDoc(c.disk(JSON.parse(await IOUtils.readUTF8(c.path())))), 1);
             });
 
@@ -137,7 +140,7 @@ describe("Weavero — a window is closed only once its record is saved", functio
                     assert.isFalse(w.closed, "Zotero ignores its close()");
                     await c.run(w);
                     w.windowUtils.leaveModalState(); modal = false;
-                    assert.isOk(await wvT.waitFor(() => w.closed, 10000), "closed");
+                    assert.isOk(await wvT.waitFor(() => w.closed, WV_WSC_SLOW), "closed");
                 }
                 finally { delete wv._wvTabSessionLeftMs; if (modal) w.windowUtils.leaveModalState(); }
                 assert.lengthOf(withDoc(c.disk(JSON.parse(await IOUtils.readUTF8(c.path())))), 1, "its record is in the file, once");
@@ -150,7 +153,7 @@ describe("Weavero — a window is closed only once its record is saved", functio
                 w.close = () => {};
                 try {
                     await c.run(w);
-                    assert.isOk(await wvT.waitFor(() => !flags().includes(true), 10000), "in the records again: " + flags());
+                    assert.isOk(await wvT.waitFor(() => !flags().includes(true), WV_WSC_SLOW), "in the records again: " + flags());
                     assert.isFalse(w.closed);
                     const t = w.document.getElementById("wv-window-stays-toast");
                     assert.ok(t, "it says so");
@@ -168,7 +171,7 @@ describe("Weavero — a window is closed only once its record is saved", functio
                     const close = w.close, flags = () => [!!w._wvNoClosedPush, !!w._wvSavedParkClose, !!w._wvRecordKept];
                     wv._wvTabSessionLeftMs = 600;
                     w.close = () => {};
-                    try { await c.run(w); assert.isOk(await wvT.waitFor(() => !flags().includes(true), 10000), "fixture: it stays"); }
+                    try { await c.run(w); assert.isOk(await wvT.waitFor(() => !flags().includes(true), WV_WSC_SLOW), "fixture: it stays"); }
                     finally { w.close = close; delete wv._wvTabSessionLeftMs; }
                 };
                 const NAME = { name: "Mette-Jane's window", named: true };   // as Rename Saved Window leaves it
@@ -225,14 +228,14 @@ describe("Weavero — a window is closed only once its record is saved", functio
                 const res = await wv._wvMoveTabsToSession(w, [w._wvWT.tabs[0].id], TARGET, { isReader: true });
                 assert.strictEqual(res.moved, 1);
                 if (never) {
-                    assert.isOk(await wvT.waitFor(() => !flags().includes(true), 10000), "in the records again");
+                    assert.isOk(await wvT.waitFor(() => !flags().includes(true), WV_WSC_SLOW), "in the records again");
                     assert.ok(w.document.getElementById("wv-window-stays-toast"), "it says so");
                 }
                 else {
                     await wvT.sleep(1500);   // fixed-wait: more than the limit of a window without a dialog
                     assert.isFalse(w.closed, "Zotero ignores its close()");
                     w.windowUtils.leaveModalState(); modal = false;
-                    assert.isOk(await wvT.waitFor(() => w.closed, 10000), "closed");
+                    assert.isOk(await wvT.waitFor(() => w.closed, WV_WSC_SLOW), "closed");
                 }
             }
             finally { delete wv._wvTabSessionLeftMs; if (modal) w.windowUtils.leaveModalState(); if (never) w.close = close; }

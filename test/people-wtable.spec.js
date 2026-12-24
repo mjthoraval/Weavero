@@ -36,7 +36,7 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
         mouse(label, "click");
         await wvT.sleep(60);   // fixed-wait: React draws the sorted rows.
     };
-    const key = async (k, o) => { vt().focus(); vt().dispatchEvent(new win.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, o || {}))); await wvT.sleep(40); };   // fixed-wait: React.
+    const key = async (k, o) => { await wvT.waitFor(() => vt(), 8000, 20); vt().focus(); vt().dispatchEvent(new win.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, o || {}))); await wvT.sleep(40); };   // fixed-wait: React.
     const ipText = () => txt(q("[data-wv-pp-sec='works'] .wv-pp-ip"));
     const Wid = (i) => "W8812" + String(1000 + i);
     // Titles in an order of their own (not the years'); years from 2026 down.
@@ -281,7 +281,9 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
                 assert.closeTo(c.getBoundingClientRect()[e], hc.getBoundingClientRect()[e], 0.5, what + ": the " + k + " cell under its title");
             }
         };
-        const box = host();
+        assert.isOk(await wvT.peopleRest(wv), "the page at rest");
+        const box = await wvT.waitFor(() => (vt() ? host() : null), 8000, 30);
+        assert.isOk(box, "the table");
         try {
             check("normal width");
             // The row's start: the circle, then the type icon, no wide gap (12 px each: people-wtable.ts, .cell.lib).
@@ -672,6 +674,7 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
             wv._launchURL = (u) => { launched.push(u); };
             showPane();
             assert.isOk(await wvT.waitFor(() => { const p = pane(); if (!(p && p.getAttribute("data-wv-pp-person") === rec.id)) { wv._wvPeoplePaneFill(win); return null; } return src() === "openalex" ? true : null; }, 15000, 50), "the pane's Latest works from OpenAlex");
+            const front = await wvT.front(win);
             const rows = Array.from(lat().querySelectorAll(".wv-pp-wklatest"));
             assert.deepEqual(rows.map((r) => r.getAttribute("data-wv-pp-work")), [1, 2, 3, 4, 5].map(Wid), "the five newest, newest first");
             assert.deepEqual(rows.map((r) => txt(r.querySelector(".wv-pp-wkyear"))), ["2026", "2025", "2024", "2023", "2022"]);
@@ -704,7 +707,7 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
             mouse(have, "contextmenu", { button: 2 });
             assert.deepEqual(menus, [Wid(3)], "the Publications' menu");
             have.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-            assert.deepEqual(rows.map((r) => r.getAttribute("aria-selected")), ["false", "false", "false", "true", "false"], "Down: the next row, alone");
+            assert.deepEqual(rows.map((r) => r.getAttribute("aria-selected")), ["false", "false", "false", "true", "false"], "Down: the next row, alone (the window " + front + ")");
             // A work you lack: its title a link to its DOI page; the References' Add button when add-missing has it.
             const lack = rows[0];
             assert.strictEqual(lack.getAttribute("data-wv-url"), "https://doi.org/10.5555/wv-wt-1");

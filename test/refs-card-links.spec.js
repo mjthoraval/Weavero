@@ -25,10 +25,52 @@ describe("Weavero — the reference card's entry opens its links through the lau
     });
     after(async () => { try { await item.eraseTx(); } catch (e) {} delete wv._launchURL; });
 
+    /** The entry, once Zotero's styles are loaded. */
+    async function drawn(doc, it) {
+        let box = null;
+        for (let i = 0; i < 20 && !box; i++) { box = wv._wvRefsCardBib(doc, it); if (!box) await wvT.sleep(250); }
+        return box;
+    }
+
+    // The markup is the style's; anything else in the formatted text -- here from the item's fields and from a
+    // stand-in for the style's output -- stays out of the window's document.
+    it("only the markup a citation style writes is imported", async () => {
+        const doc = wvT.win().document;
+        const C = /** @type {any} */ (Zotero).Cite, orig = C.makeFormattedBibliographyOrCitationList;
+        const html = '<div class="csl-bib-body" id="x" style="line-height: 2" onclick="1">'
+            + '<div class="csl-entry wv-other" style="padding-left: 1em; background: url(https://example.org/a.png)" data-x="1">'
+            + 'Tester, <i class="k" onmouseover="1">A <b>title</b></i> <span style="font-variant:small-caps;">caps</span> H<sub>2</sub>O '
+            + '<a href="https://example.org/a" onmouseover="1" style="position:fixed" title="t">link</a> '
+            + '<img src="https://example.org/b.png" onerror="1"><script>1</scr' + 'ipt><svg><a href="x"><text>drawn</text></a></svg><iframe src="https://example.org/"></iframe>'
+            + '<section tabindex="0"><marquee>kept <em onfocus="1">text</em></marquee></section></div></div>';
+        let box = null;
+        try {
+            C.makeFormattedBibliographyOrCitationList = () => html;
+            // The entry is kept per item and date: a stand-in item with its own id.
+            const other = new Proxy(item, { get: (t, k) => (k === "id" ? -987654 : k === "dateModified" ? "wv-test" : Reflect.get(t, k, t)) });
+            box = await drawn(doc, other);
+        }
+        finally { C.makeFormattedBibliographyOrCitationList = orig; }
+        assert.isOk(box, "drawn");
+        const names = Array.from(new Set(Array.from(box.querySelectorAll("*")).map((e) => e.localName))).sort();
+        assert.deepEqual(names, ["a", "b", "div", "em", "i", "span", "sub"]);
+        for (const e of box.querySelectorAll("*")) {
+            for (const a of e.attributes) {
+                assert.include(e.localName === "a" ? ["class", "title", "data-wv-url"] : ["class", "style"], a.name, e.localName + " " + a.name);
+                assert.notMatch(a.value, /url\(|fixed/, e.localName + " " + a.name);
+            }
+        }
+        const entry = box.querySelector(".csl-entry");
+        assert.equal(entry.className, "csl-entry");
+        assert.equal(entry.style.paddingLeft, "1em", "the style's own layout stays");
+        assert.equal(box.querySelector("span").style.fontVariant, "small-caps");
+        assert.equal(box.querySelector("a").getAttribute("data-wv-url"), "https://example.org/a");
+        assert.match(box.textContent.replace(/\s+/g, " "), /^\s*Tester, A title caps H2O link kept text\s*$/, "the words of an unknown element stay, a picture's and a script's do not");
+    });
+
     it("no anchor keeps an href, and a click goes to _launchURL", async () => {
         const doc = wvT.win().document;
-        let box = null;
-        for (let i = 0; i < 20 && !box; i++) { box = wv._wvRefsCardBib(doc, item); if (!box) await wvT.sleep(250); }
+        const box = await drawn(doc, item);
         assert.isOk(box, "the entry is drawn (Zotero's styles loaded)");
         const anchors = Array.from(box.querySelectorAll("a"));
         assert.isAbove(anchors.length, 0, "the style wrote links for the URL or the DOI");

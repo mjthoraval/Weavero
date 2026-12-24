@@ -1,7 +1,7 @@
 // What a flip writes on the rolling `release` tag (ci/flip-manifest.mjs; MJT 2026-12-09, the beta channel).
 // - update.json: Zotero's own updater, every XPI's update_url (scripts/update-url.mjs). The releases: the newest,
-//   and the last one for an older Zotero the newest no longer runs on (1.4.0 needs Zotero 10, 1.3.x runs on 9;
-//   MJT 2026-12-23). A beta flip leaves it alone.
+//   and the last one for an older Zotero the newest no longer runs on (1.4.0 needs Zotero 10.0.10, 1.3.x runs
+//   on 9 and on 10.0.0 to 10.0.9 too; MJT 2026-12-23). A beta flip leaves it alone.
 // - update-beta.json: read by Weavero itself when "Get beta versions" is on (modules/updates.ts), and by the
 //   1.3.0-beta.1..3 XPIs, which still carry it as their update_url. What a beta tester should have: the newest
 //   beta ABOVE the newest release, and the same releases. Before this, a stable flip overwrote it with the

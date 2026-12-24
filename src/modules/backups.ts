@@ -52,6 +52,7 @@ import {
     wvBkLocalDay, wvBkKeepDaily, wvBkRetention, wvBkPrefExcluded, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords,
     wvBkSha256, wvBkSha256Sync, wvBkUtf8, wvBkFromUtf8, wvBkToBase64, wvBkFromBase64, wvBkErrorKind,
 } from "../lib/backup";
+import { WvPgGroup, wvPgGroup, wvPgSplit, wvPgRefused } from "../lib/prefs-guard";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -170,8 +171,10 @@ export function wvBkPrefsSnapshot(): Record<string, any> {
  *  and saw cleared (setXPref throws NS_ERROR_UNEXPECTED; measured 2026-08-24,
  *  memory reference_gecko_cleared_pref_uncreatable) -- a restore that cleared
  *  weavero.tabGroups would leave no tab group savable until a restart. Such a
- *  key keeps its value (`kept`). Returns what it did. */
-export function wvBkPrefsApply(target: Record<string, any>, bootUser?: Record<string, any>): { set: number; cleared: number; kept: string[]; failed: string[] } {
+ *  key keeps its value (`kept`). `fromFile`: `target` came from an imported file,
+ *  so the keys a file never brings (lib/prefs-guard.ts) are neither set nor
+ *  cleared. Returns what it did. */
+export function wvBkPrefsApply(target: Record<string, any>, bootUser?: Record<string, any>, fromFile?: boolean): { set: number; cleared: number; kept: string[]; failed: string[] } {
     const b = Services.prefs.getBranch(PREF_BRANCH);
     const d = Services.prefs.getDefaultBranch(PREF_BRANCH);
     const now = wvBkPrefsSnapshot();
@@ -191,11 +194,12 @@ export function wvBkPrefsApply(target: Record<string, any>, bootUser?: Record<st
     };
     for (const k of Object.keys(now)) {
         if (Object.prototype.hasOwnProperty.call(want, k)) continue;
+        if (fromFile && wvPgGroup(k)) continue;
         if (!hasDefault(k) && Object.prototype.hasOwnProperty.call(boot, k)) { res.kept.push(k); continue; }
         try { b.clearUserPref(k); res.cleared++; } catch (e) { res.failed.push(k); }
     }
     for (const k of Object.keys(want)) {
-        if (wvBkPrefExcluded(k)) continue;
+        if (wvBkPrefExcluded(k) || (fromFile && wvPgGroup(k))) continue;
         const v = want[k];
         if (Object.prototype.hasOwnProperty.call(now, k) && now[k] === v) continue;
         try {
@@ -650,7 +654,7 @@ class _BackupsMixin {
                 // migration wrote off would stay off, and the preview counts it as removed.
                 // Guard: test/backups.spec.js "a restore at a start of Zotero".
                 try { P._wvRegisterTableDefaults(); } catch (e) {}
-                try { pending.applied = wvBkPrefsApply(s.prefs, prefsNow); } catch (e) { pending.settingsProblem = "apply"; }
+                try { pending.applied = wvBkPrefsApply(s.prefs, prefsNow, pending.kind === "import" || s.imported); } catch (e) { pending.settingsProblem = "apply"; }
                 // Settings from before the G5 Settings: init's migration phase runs on
                 // them (settings-migrate.ts, "again after a restore").
                 if (pending.applied) { try { pending.g5Done = P._wvSettingsG5Done(); P._wvSettingsG5Rearm(s.prefs); } catch (e) {} }
@@ -823,7 +827,7 @@ class _BackupsMixin {
 
     /** A backup's settings, verified (marker -> manifest -> settings hash),
      *  synchronously: they are applied before init. */
-    _wvBkSettingsReadSync(name: string): { ok: boolean; prefs?: Record<string, any>; problem?: string } {
+    _wvBkSettingsReadSync(name: string): { ok: boolean; prefs?: Record<string, any>; imported?: boolean; problem?: string } {
         try {
             if (!wvBkParseName(name)) return { ok: false, problem: "name" };
             const dir = PathUtils.join(bkDir(), name);
@@ -836,7 +840,7 @@ class _BackupsMixin {
             if (wvBkSha256Sync(wvBkUtf8(sText)) !== m.settings.sha256) return { ok: false, problem: "hash " + SETTINGS };
             const s = JSON.parse(sText);
             if (!s || s.format !== WV_BK_SETTINGS_FORMAT || !s.prefs || typeof s.prefs !== "object") return { ok: false, problem: "settings" };
-            return { ok: true, prefs: s.prefs };
+            return { ok: true, prefs: s.prefs, imported: m.reason === "import" };
         }
         catch (e) { return { ok: false, problem: "read: " + e }; }
     }
@@ -977,7 +981,28 @@ class _BackupsMixin {
         }
         let prefs: any = null;
         try { prefs = JSON.parse(await IOUtils.readUTF8(PathUtils.join(dir, SETTINGS))).prefs || {}; } catch (e) {}
+        // A backup made from an imported file: what a file never brings stays out (`held`).
+        if (v.manifest.reason === "import" && prefs) {
+            const g = wvPgSplit(prefs);
+            return { ok: true, name, manifest: v.manifest, files, prefs: g.take, held: g.held };
+        }
         return { ok: true, name, manifest: v.manifest, files, prefs };
+    }
+
+    /** The settings of an imported file that are not taken from it and differ from
+     *  the ones here, by group (lib/prefs-guard.ts); [] for a backup of this profile. */
+    _wvBkRefused(src: { held?: Record<string, unknown> } | null | undefined): WvPgGroup[] {
+        return wvPgRefused(src && src.held, (k) => { try { return Zotero.Prefs.get("weavero." + k); } catch (e) { return undefined; } });
+    }
+
+    /** The sentence naming them, "" when there are none: in the preview, in the
+     *  question before an import or a restore, and in Restore Settings'. */
+    _wvBkRefusedText(groups: WvPgGroup[]): string {
+        if (!groups || !groups.length) return "";
+        const parts = groups.map((g) => wvStr("weavero-backups-not-taken-" + g, null, null));
+        let names = parts.join(", ");
+        try { names = new Intl.ListFormat(Zotero.locale || undefined, { type: "conjunction", style: "long" }).format(parts); } catch (e) {}
+        return wvStr("weavero-backups-not-taken", { names }, null);
     }
 
     /** What restoring `src` would change, per store: { stores: [{ rel, label,
@@ -1018,7 +1043,8 @@ class _BackupsMixin {
             }
         }
         if (settings && src.prefs) {
-            const cur = wvBkSettingsRecords(opts && opts.currentPrefs ? opts.currentPrefs : wvBkPrefsSnapshot()), next = wvBkSettingsRecords(src.prefs);
+            const here = opts && opts.currentPrefs ? opts.currentPrefs : wvBkPrefsSnapshot();
+            const cur = wvBkSettingsRecords(src.held ? wvPgSplit(here).take : here), next = wvBkSettingsRecords(src.prefs);
             const s = wvBkDiffRecords(cur.settings, next.settings), g = wvBkDiffRecords(cur.tabGroups, next.tabGroups);
             if (g.added || g.removed || g.changed) out.tabGroups = Object.assign({ label: wvStr("weavero-backups-store-tab-groups", null, null) }, g);
             if (s.added || s.removed || s.changed) out.settings = Object.assign({ label: wvStr("weavero-backups-store-settings", null, null) }, s);
@@ -1029,6 +1055,8 @@ class _BackupsMixin {
             out.lines.push(wvStr("weavero-backups-diff-line", { store: r.label, changes: this._wvBkChangesText(r) }, null));
         }
         if (!rows.length) out.lines.push(wvStr("weavero-backups-diff-none", null, null));
+        const not = settings ? this._wvBkRefusedText(this._wvBkRefused(src)) : "";
+        if (not) out.lines.push(not);
         return out;
     }
 
@@ -1135,9 +1163,10 @@ class _BackupsMixin {
             if (!(typeof v === "boolean" || typeof v === "string" || (typeof v === "number" && Number.isInteger(v)))) return no("damaged", "pref " + k);
             if (!wvBkPrefExcluded(k)) prefs[k] = v;
         }
+        const guard = wvPgSplit(prefs);
         return {
             ok: true,
-            source: { kind: "import", file: PathUtils.filename(path), manifest: m, files, prefs,
+            source: { kind: "import", file: PathUtils.filename(path), manifest: m, files, prefs: guard.take, held: guard.held,
                 created: Number(m.createdMs) || Date.parse(m.created) || 0, weaveroVersion: String(m.weaveroVersion || "") },
         };
     }

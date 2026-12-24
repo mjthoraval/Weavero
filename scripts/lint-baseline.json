@@ -1,9 +1,9 @@
 {
   "_about": "Oxlint findings per file and rule in src/ (.oxlintrc.json), plus disable directives, plus test/'s unjustified fixed waits, held by scripts/check-lint.mjs (prebuild). Lower it with `node scripts/check-lint.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's findings, a tsconfig or tool change), in its own build: commit, never by hand.",
-  "total": 5303,
+  "total": 5302,
   "rules": {
     "(disable directive)": 1,
-    "(test fixed wait)": 1795,
+    "(test fixed wait)": 1794,
     "eslint(no-control-regex)": 4,
     "eslint(no-self-assign)": 1,
     "eslint(no-unused-expressions)": 87,
@@ -572,7 +572,7 @@
       "(test fixed wait)": 19
     },
     "test/hidden-collections.spec.js": {
-      "(test fixed wait)": 27
+      "(test fixed wait)": 26
     },
     "test/item-count-card.spec.js": {
       "(test fixed wait)": 1

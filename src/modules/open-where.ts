@@ -42,7 +42,8 @@ import { wvSleep } from "../lib/timers";
 declare const Zotero: any;
 
 /** What an open is aimed at: a link, or an item with an optional place in it. */
-export type WvOpenTargetSpec = { url?: string; item?: any; location?: any };
+/** `libraryID`: the library a link comes from (null: cannot be told); left out, `from` tells (url.ts _wvLinkLibrary). */
+export type WvOpenTargetSpec = { url?: string; item?: any; location?: any; libraryID?: number | null };
 /** An item resolved to what opens: a reader on an attachment (at a place), a
  *  note, or an item that can only be shown in the library. */
 type WvOpenSpec = { kind: "reader"; item: any; location?: any } | { kind: "note"; item: any } | { kind: "select"; item: any };
@@ -174,7 +175,7 @@ class _OpenWhereMixin {
             const host = (win && win.Zotero_Tabs) ? win : (this._wvOpenHostWin(from) || win || null);
             if (target.url) {
                 const url = String(target.url);
-                if (!/^zotero:\/\//i.test(url)) { P._launchURL(url); return true; }
+                if (!/^zotero:\/\//i.test(url)) { P._launchURL(url, target.libraryID !== undefined ? target.libraryID : P._wvLinkLibrary(from)); return true; }
                 await P.handleZoteroURI(url, { where, win: host, from });
                 return true;
             }

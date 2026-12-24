@@ -171,3 +171,18 @@ describe("Weavero — converting a highlight keeps what pointed to it (#64)", fu
         assert.isOk(find(PLAIN), "the other annotation is untouched");
     });
 });
+
+describe("the annotation an old link leads to is one of the same library", () => {
+    it("a relation of another library's item naming the key is not followed", async () => {
+        const wv = wvT.plugin(), R = /** @type {any} */ (Zotero).Relations, orig = R.getByPredicateAndObject;
+        const lib = Zotero.Libraries.userLibraryID;
+        const ann = (libraryID, key) => ({ libraryID, key, deleted: false, isAnnotation: () => true });
+        try {
+            R.getByPredicateAndObject = async () => [ann(lib + 1000, "WVOTHER1")];
+            assert.isNull(await wv._wvAnnForwardKey(lib, "WVTEST00"));
+            R.getByPredicateAndObject = async () => [ann(lib + 1000, "WVOTHER1"), ann(lib, "WVSAME01")];
+            assert.equal(await wv._wvAnnForwardKey(lib, "WVTEST00"), "WVSAME01");
+        }
+        finally { R.getByPredicateAndObject = orig; }
+    });
+});

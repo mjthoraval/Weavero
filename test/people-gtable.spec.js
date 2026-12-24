@@ -10,7 +10,7 @@
 
 describe("Weavero — Researchers: the Grants tab of the bottom pane", function () {
     this.timeout(120000);
-    let wv, lib, win, saved, winSize = null;
+    let wv, lib, win, saved, unroom = null;
     const launched = [], undo = [];
     const DARK = "ui.systemUsesDarkTheme", COLS = "weavero.people.grantColumns", PREFS = [COLS, "weavero.people.psplit.state", "weavero.people.psplit", "weavero.people.cards.folded"];
     const FEW = "p-gt-1", MANY = "p-gt-2", NONE = "p-gt-3";
@@ -113,8 +113,7 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
         lib = wvT.lib();
         for (const m of ["_wvPpGtDraw", "_wvPpGtProbe", "_wvPeoplePtabSet", "_wvPeopleTabOpen", "_wvPeopleTabRender", "_wvPeopleCacheWrite", "_wvPeopleViewOf", "_wvPeopleFactAct", "_wvPeopleGrantSay", "_launchURL"]) wvT.method(m);
         win = Zotero.getMainWindow();
-        winSize = { w: win.outerWidth, h: win.outerHeight };
-        try { win.resizeTo(Math.max(win.outerWidth, 1500), Math.max(win.outerHeight, 1000)); } catch (e) {}
+        unroom = await wvT.room(win, Math.max(win.outerWidth, 1500), Math.max(win.outerHeight, 1000));
         stub("_launchURL", (url) => { launched.push(url); });
         stub("_wvPeopleGet", async () => ({}));
         try { wv._wvPeopleTabClose(win); } catch (e) {}
@@ -139,7 +138,7 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
         try { await widthTo(0); } catch (e) {}
         try { wv._wvPeopleTabClose(win); } catch (e) {}
         if (saved) { const db = wv._wvPeopleDB; db.people.length = 0; db.people.push(...saved); }
-        try { if (winSize) win.resizeTo(winSize.w, winSize.h); } catch (e) {}
+        try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 

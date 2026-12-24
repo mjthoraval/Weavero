@@ -43,7 +43,7 @@ import { wvUnsavedText } from "../lib/unsaved";
 import { wvStarGlyphEl } from "../lib/star-glyph";
 import { WvFdAuthorFollow, wvFdAuthorFollow, wvFdRefusalOf } from "../lib/feeds-follow";
 import { wvHtmlEl, wvPopupHost, wvSetBoolAttr, wvWithin, wvActiveOption, wvTitleInto, wvTitlePlain } from "../lib/dom";
-import { wvFilterTileRules, wvInjectStyle, wvRemoveStyle, WV_FILTER_LIST_BOX_PX } from "../lib/style";
+import { WV_BTN_CSS, wvFilterTileRules, wvInjectStyle, wvRemoveStyle, WV_FILTER_LIST_BOX_PX } from "../lib/style";
 import { wvFilterIconTile, wvFilterTileFocus, wvTypeIconNamed } from "../lib/filter-tile";
 import { wvDismissOff, wvOutsideClick } from "../lib/dismiss";
 import { wvAltPress, wvPopupFocus, wvPopupKeys, wvPopupKeysOff } from "../lib/popup-keys";
@@ -140,6 +140,7 @@ import { WV_APS_FAILS, WV_APS_GAP_MS, WV_APS_HOPS, WV_APS_KEEP_EVERY, wvApsAnswe
 import type { WvKeyService, WvKeyState } from "../lib/key-check";
 import { WV_S2_KEY_PREF, wvS2Headers, wvS2IsApi, wvS2Queue, wvS2Why } from "../lib/s2-key";
 import { wvNetOffIds, wvNetOffOf, wvNetOffUrl, wvNetOn, wvNetRequest } from "../lib/net-gate";
+import { wvNetMoved } from "../lib/net-sources";
 import { WvHostHold, wvHoldHost, wvHoldLeast, wvHoldTime, wvHoldUntil, wvIsWikidata, wvNamedAgent, wvNamesItself } from "../lib/host-hold";
 import { WV_OA_KEY_PREF, WvOaRefusal, wvOaHeaders, wvOaHoldMs, wvOaIsApi, wvOaKeyClean, wvOaKeyTag, wvOaRedact, wvOaRefusal } from "../lib/openalex";
 
@@ -456,6 +457,9 @@ ${FP} .wv-filter-opt[data-wv-pp-zero="true"] { opacity: 0.6; }
 .wv-pp-vsrc { font-size: 0.85em; color: var(--fill-secondary, GrayText); white-space: nowrap; user-select: text; }
 .wv-pp-vbtns { display: inline-flex; gap: 3px; margin-inline-start: auto; }
 .wv-pp-vbtn { font: inherit; font-size: 0.85em; padding: 0 6px; margin: 0; }
+/* On macOS a line of the identifiers with a button (Google Scholar's Read; Open Profile, Yes and No beside an id not
+   confirmed) was 19 px high, the others 16. The second: on the buttons' box, which can wrap onto two lines. */
+@media (-moz-platform: macos) { .wv-pp-vbtn[data-wv-pp-focus^="il-"], .wv-pp-gsq-state ~ .wv-pp-gsq-btns[data-wv-pp-il] { margin-block: -2px; } }
 .wv-pp-edit { display: flex; gap: 4px; align-items: center; }
 .wv-pp-edit input { flex: 1 1 auto; min-width: 6em; font: inherit; margin: 0; }
 .wv-pp-gsask { display: flex; flex-direction: column; gap: 3px; max-width: 46em; margin: 0 0 6px; }
@@ -718,7 +722,7 @@ ${WV_PP_TABLE_CSS}
 .wv-pp-ev .wv-pp-vbtns, .wv-pp-val .wv-pp-vbtns { visibility: hidden; }
 .wv-pp-val:hover .wv-pp-vbtns, .wv-pp-val:focus-within .wv-pp-vbtns { visibility: inherit; }
 /* "2 sources agree" and "2 values" give their place to the buttons while they show: no empty line kept for the hidden
-   buttons, whatever the width (rowalign140). */
+   buttons (rowalign140), but where they do not fit beside the sources at all: a row that grew under the mouse would move the page. */
 .wv-pp-vend { flex: 1 1 auto; display: grid; align-items: baseline; }
 .wv-pp-vend > * { grid-area: 1 / 1; }
 .wv-pp-vnote { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
@@ -1844,16 +1848,27 @@ class _PeopleMixin {
      *  (srcauto140, lib/s2-key.ts); to Wikidata alone, Weavero's name after
      *  Zotero's (wdpolite140, lib/host-hold.ts). The specs stub this. */
     async _wvPeopleGet(url: string): Promise<any> {
-        const key = await this._wvS2Wait(url);
-        const xhr = await wvNetRequest("GET", url, {
-            headers: wvS2Headers(url, key, wvOaHeaders(url, wvOaKey(), { Accept: "application/json", ...(wvNamesItself(url) ? { "User-Agent": wvNamedAgent(zoteroAgent(), String((this as unknown as { _version?: string })._version || "")) } : {}) })),
-            // The key goes to Semantic Scholar alone: not where a redirect would take it.
-            ...(key ? { followRedirects: false } : {}),
-            responseType: "json",
-            anon: true,
-            timeout: 20000,
-            errorDelayMax: 0,
-        });
+        const ask = async (at: string) => {
+            const key = await this._wvS2Wait(at);
+            const oaKey = wvOaIsApi(at) ? wvOaKey() : "";
+            return wvNetRequest("GET", at, {
+                headers: wvS2Headers(at, key, wvOaHeaders(at, oaKey, { Accept: "application/json", ...(wvNamesItself(at) ? { "User-Agent": wvNamedAgent(zoteroAgent(), String((this as unknown as { _version?: string })._version || "")) } : {}) })),
+                // A key goes to its own service alone: not where a redirect would take it.
+                ...(key || oaKey ? { followRedirects: false } : {}),
+                responseType: "json",
+                anon: true,
+                timeout: 20000,
+                errorDelayMax: 0,
+            });
+        };
+        const away = (x: { status: number } | null) => !!x && x.status >= 300 && x.status < 400;
+        let xhr = await ask(url);
+        // OpenAlex may send the old number of a merged record to the new one (its source: a 301 on its own host): that
+        // address is asked, once.
+        const to = away(xhr) ? wvNetMoved(url, xhr.getResponseHeader("Location")) : "";
+        if (to) xhr = await ask(to);
+        // A redirect not followed has no answer: a failure, not an empty one.
+        if (away(xhr)) throw Object.assign(new Error("HTTP " + xhr.status), { status: xhr.status });
         return xhr && xhr.response;
     }
 
@@ -1943,6 +1958,8 @@ class _PeopleMixin {
             timeout: 30000,
             errorDelayMax: 0,
         });
+        // Not followed has no answer: a failure, as in `_wvPeopleGet`.
+        if (xhr && xhr.status >= 300 && xhr.status < 400) throw Object.assign(new Error("HTTP " + xhr.status), { status: xhr.status });
         return xhr && xhr.response;
     }
 
@@ -3001,7 +3018,7 @@ class _PeopleMixin {
             if (!Z || typeof Z.add !== "function") return null;
             const doc = win.document;
             // Citing my work's rules (citing.ts) in the same sheet: one teardown.
-            wvInjectStyle(doc, STYLE_ID, CSS + WV_CT_CSS);
+            wvInjectStyle(doc, STYLE_ID, WV_BTN_CSS + CSS + WV_CT_CSS);
             let t = this._wvPeopleTabOf(win);
             if (!t) {
                 const index = typeof o.index === "number" && o.index >= 0 ? Math.min(o.index, Z._tabs.length) : undefined;

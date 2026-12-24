@@ -136,6 +136,17 @@ export function wvIsWebURL(url: unknown): boolean {
     return typeof url === "string" && /^https?:\/\/[^\s/\\?#]+/i.test(url.trim());
 }
 
+/** The address an entry of a document's outline opens: a web, FTP, mail or phone address (the ones pdf.js
+ *  takes from a PDF: createValidAbsoluteUrl, zotero/pdf.js src/shared/util.js), a schemeless `www.` one, or a
+ *  zotero:// link; null for anything else, a file of the computer and a relative address included. The PDF's
+ *  own text comes here as written (document-worker's outline.js keeps `unsafeUrl`), so tabs and line breaks,
+ *  which an address parser drops, are dropped first. */
+export function wvOutlineURL(url: unknown): string | null {
+    if (typeof url !== "string") return null;
+    const s = url.replace(/[\t\n\r]/g, "").trim();
+    return /^(?:(?:https?|ftp|zotero):\/\/|mailto:|tel:|www\.)[^\s]/i.test(s) ? s : null;
+}
+
 /** The site of an http(s) address (or a schemeless `www.` one), lower case,
  *  without `www.`, `dx.doi.org` read as `doi.org`; null for anything else. */
 function webHost(s: string): string | null {
@@ -168,6 +179,54 @@ export function wvLabelMisleads(label: unknown, url: unknown): boolean {
     return got !== want;
 }
 
+/** An address as an address parser reads it (URL Standard, basic URL parser): tabs and line breaks
+ *  dropped wherever they are, control characters and spaces dropped in front. */
+export function wvURLText(url: unknown): string {
+    const s = String(url == null ? "" : url).replace(/[\t\n\r]/g, "");
+    let i = 0;
+    while (i < s.length && s.charCodeAt(i) <= 0x20) i++;
+    return s.slice(i);
+}
+
+/** An address or a name as a question shows it: whole, and what would not be seen in it (control and format
+ *  characters, white space that is no plain space inside a name, blank letters) written as its percent code,
+ *  which is the same address. `name`: a library's or an application's, where a space stays a space. */
+export function wvLinkShown(text: string | null | undefined, name?: boolean): string {
+    return (text || "").replace(/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, (c) => {
+        if (name && c === " ") return c;
+        try { return encodeURIComponent(c).replace(/^ $/, "%20"); } catch (e) { return "%EF%BF%BD"; }   // half a surrogate pair
+    });
+}
+
+/** Whether `host` (a URL's hostname) is this computer or one of its local network: a loopback, private,
+ *  shared (100.64/10) or link-local address, a name with no dot or under a local suffix. Read from the
+ *  address alone: a public name that leads to such an address is not known here. */
+export function wvIsLocalHost(host: string | null | undefined): boolean {
+    const h = (host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    if (h.includes(":")) {
+        const v4 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+        if (!v4) return /^(?:::1?$|f[cd]|fe[89ab])/.test(h);
+        const n = parseInt(v4[1], 16), m = parseInt(v4[2], 16);
+        return wvIsLocalHost([n >> 8, n & 255, m >> 8, m & 255].join("."));
+    }
+    const p = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+    if (!p) return !h.includes(".") || /\.(?:localhost|local|internal|intranet|lan|home|home\.arpa)$/.test(h);
+    const a = +p[1], b = +p[2];
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254)
+        || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168);
+}
+
+/** An address with percent codes, as a reader would write it (`Reading%2FWeekly%20list` ->
+ *  `Reading/Weekly list`), to show under the exact one; "" when it reads the same. What would not be seen
+ *  stays a code (wvLinkShown), a second space in a row and a coded percent sign too. */
+export function wvLinkReadable(url: string | null | undefined): string {
+    const s = url || "";
+    const plain = s.replace(/(?:%(?!25)[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch (e) { return m; } });
+    if (plain === s) return "";
+    const out = wvLinkShown(plain, true).replace(/ {2,}| $/g, (m) => (m.length > 1 ? " " : "") + "%20".repeat(Math.max(1, m.length - 1)));
+    return out === wvLinkShown(s) ? "" : out;
+}
+
 /** The other computer a file: URL names, or null when it names a file on
  *  this one. A host in the URL (`file://host/share`) or a UNC path after an
  *  empty one (`file:////host/share`, backslashes, percent-escapes) is another
@@ -175,7 +234,7 @@ export function wvLabelMisleads(label: unknown, url: unknown): boolean {
  *  the URL cannot be read. */
 export function wvRemoteFileHost(url: unknown): string | null {
     if (typeof url !== "string") return null;
-    const m = /^\s*file:([\s\S]*)$/i.exec(url);
+    const m = /^\s*file:([\s\S]*)$/i.exec(wvURLText(url));
     if (!m) return null;
     let rest = m[1];
     try { rest = decodeURIComponent(rest); } catch (e) { return "?"; }
@@ -213,7 +272,7 @@ export function wvRemoteFileTarget(url: unknown): { host: string; path: string; 
     if (h === null) return null;
     const bad = { host: "?", path: "", unc: "", key: "" };
     if (h === "?") return bad;
-    const m = /^\s*file:([\s\S]*)$/i.exec(String(url));
+    const m = /^\s*file:([\s\S]*)$/i.exec(wvURLText(url));
     if (!m) return bad;
     let raw = m[1];
     const cut = raw.search(/[?#]/);

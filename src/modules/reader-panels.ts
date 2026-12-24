@@ -42,7 +42,7 @@ import { wvMainWins, wvWinType } from "../lib/windows";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { wvCloneFor } from "../lib/xray";
 import { wvSvgEl } from "../lib/svg";
-import { wvLinkClassRules } from "../lib/links";
+import { wvLinkClassRules, wvOutlineURL } from "../lib/links";
 import { wvL10n, wvStr, wvZoteroText } from "../lib/l10n";
 import { wvSdtModule } from "../lib/sdt";
 import { WvOlSdt, WvOlNode } from "../lib/outline-sdt";
@@ -4943,7 +4943,7 @@ class _ReaderPanelsMixin {
             try { if (n.location && n.location.href) href = String(n.location.href); } catch (_) {}
             out.push({
                 title: String(n.title == null ? "" : n.title),
-                url: n.url ? String(n.url) : null,
+                url: n.url ? wvOutlineURL(String(n.url)) : null,
                 position,
                 href,
                 items: this._wvOutlineCopyTree(n.items),
@@ -8590,7 +8590,8 @@ class _ReaderPanelsMixin {
             const R = (Zotero as any).Relations;
             const uri = (Zotero as any).URI.getLibraryURI(lib) + "/items/" + key;
             const items = await R.getByPredicateAndObject("item", R.replacedItemPredicate, uri);
-            for (const it of items || []) if (it.isAnnotation() && !it.deleted) return it.key;
+            // The relation of an item of the SAME library only: any library the user is in can hold one that names this key.
+            for (const it of items || []) if (it.libraryID === lib && it.isAnnotation() && !it.deleted) return it.key;
         } catch (e) { Zotero.debug("[Weavero] annotation forward err: " + e); }
         return null;
     }
@@ -12659,6 +12660,14 @@ class _ReaderPanelsMixin {
         } catch (_) {}
     }
 
+    /** Open an outline entry's link, by the rules every link follows (url.ts `_launchURL`). Checked here as
+     *  well as where the tree is built: an entry kept from before (a saved outline) holds its address as it was. */
+    _wvOutlineOpenURL(url: unknown, reader?: { _item?: { libraryID: number } }) {
+        const u = wvOutlineURL(url);
+        if (!u) { Zotero.debug("[Weavero] outline: the entry's link is not one an outline opens"); return; }
+        try { (this as unknown as { _launchURL(url: string, libraryID: number | null): unknown })._launchURL(u, reader && reader._item ? reader._item.libraryID : null); } catch (e) { Zotero.debug("[Weavero] outline link: " + (e instanceof Error ? e.message : "failed")); }
+    }
+
     /** "Open in New Window": open this document in a window of its own with
      *  the heading highlighted (Zotero 9/10: a reader window; Zotero 11: a main
      *  window holding only its reader tab, or the document's open tab in any
@@ -12670,7 +12679,7 @@ class _ReaderPanelsMixin {
      *  NATIVE open-highlight lands on the heading. A URL entry opens externally. */
     async _wvOutlineOpenInWindow(reader: any, entry: any) {
         try {
-            if (entry && entry.url) { try { Zotero.launchURL(entry.url); } catch (_) {} return; }
+            if (entry && entry.url) { this._wvOutlineOpenURL(entry.url, reader); return; }
             const att = this._wvReaderAtt(reader);
             if (!att || !att.att || !entry) return;
             const curated = !!(entry && entry.source);
@@ -14650,7 +14659,7 @@ class _ReaderPanelsMixin {
             } catch (_) {}
             try { const prev = idoc.querySelector(".wv-outline-row.wv-outline-active"); if (prev) prev.classList.remove("wv-outline-active"); } catch (_) {}
             if (row) row.classList.add("wv-outline-active");
-            if (node.url) { try { Zotero.launchURL(node.url); } catch (_) {} return; }
+            if (node.url) { this._wvOutlineOpenURL(node.url, reader); return; }
             // The clicked entry IS the current section now: mark it at once.
             // The suppression window above only froze the marker, so it sat
             // on the previous entry for the whole 1.6 s (MJT 2026-09-24,
@@ -22817,7 +22826,7 @@ class _ReaderPanelsMixin {
         // `zotero://` URLs through the internal dispatcher -- where the
         // gesture says (open-where.ts; a web or app link: its browser or app).
         if (bm.type === "url" && bm.url) {
-            try { (this as any)._wvOpenTarget(null, { url: String(bm.url) }, where, reader.tabID || (e && e.target) || null); }
+            try { (this as any)._wvOpenTarget(null, { url: String(bm.url), libraryID: null }, where, reader.tabID || (e && e.target) || null); }
             catch (err) { Zotero.debug("[Weavero] url-bm launch err: " + err); }
             return;
         }

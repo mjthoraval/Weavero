@@ -591,6 +591,10 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     // Weavero's question (no system handler for file links, url.ts
     // _wvOpenLocalFileLink; 1.2.3), a JSON list of their paths; "" = none.
     localFileLinksOpened: "",
+    // The app links of other libraries the user opened after Weavero's question
+    // ("Open without confirmation dialog" on, url.ts _wvOpenAppLinkOnce), a JSON
+    // list of their addresses' SHA-256, oldest first; "" = none.
+    appLinksOpened: "",
     // The Researchers tab (people.ts, branch people3, MJT 2026-11-24): the list's
     // sort (lib/people-list.ts WV_PP_SORTS; unused since the table, people-table.ts,
     // sorts by its column titles), its view ("all" | "check" | "followed"), its

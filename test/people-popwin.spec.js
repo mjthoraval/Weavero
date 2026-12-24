@@ -284,13 +284,13 @@ describe("Weavero — Researchers: the Publications in a window of their own", f
         clear();
         await pageReady();
         const w = pw() || await openWin();
-        w.focus();
+        const front = await wvT.front(w);
         const at = () => w.document.activeElement, popup = () => w.document.getElementById("wv-pp-wfilter-popup");
         const f = () => pq("[data-wv-pp-wfunnel]");
         for (let i = 0; i < 30 && at() !== f(); i++) wvT.realKey(w, "Tab");
         assert.strictEqual(at(), f(), "Tab reaches the funnel");
         wvT.realKey(w, "Enter");
-        assert.isOk(await wvT.waitFor(() => popup(), 3000, 20), "its popup");
+        assert.isOk(await wvT.waitFor(() => popup(), 3000, 20), "its popup (the window " + front + ", the focus on " + (at() && at().outerHTML || "").slice(0, 120) + ")");
         assert.isTrue(popup() === at() || popup().contains(at()), "the focus in it");
         const tile = () => popup().querySelector("[data-wv-pp-wfkey='year'], [data-wv-pp-wfkey='venue']");
         const k = tile().getAttribute("data-wv-pp-wfkey");

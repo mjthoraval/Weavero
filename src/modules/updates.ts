@@ -20,14 +20,19 @@
 //   - started on a release after a beta: "Weavero updated to X", the beta is now the release;
 //   - an offer (auto-updates off, or a test build): once per version per session ("Remind Me Later" = next start).
 //
-// The runner sets weavero.updates.auto false (zotero-plugin.config.ts): no fetch, no notice. The manifest URLs
-// can point at local files (weavero.updates.betaUrl / releaseUrl) for the specs.
+// WHAT IS INSTALLED: an entry whose link is this repository's own release page and which carries a hash
+// (lib/update-channel.ts wvUpdEntryOk), and only an XPI that is Weavero, of the version announced
+// (_wvUpdInstallListener).
+//
+// The runner sets weavero.updates.auto false (zotero-plugin.config.ts): no fetch, no notice. On a test build the
+// manifest URLs can point elsewhere (weavero.updates.betaUrl / releaseUrl); a release or a beta reads the
+// published ones only. The specs replace _wvUpdManifestUrl.
 
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
 import { wvNetRequest } from "../lib/net-gate";
-import { WvUpdChoice, WvUpdEntry, wvUpdChoose, wvUpdCompare, wvUpdEntries, wvUpdIssueUrl, wvUpdKind } from "../lib/update-channel";
+import { WvUpdChoice, WvUpdEntry, wvUpdChoose, wvUpdCompare, wvUpdEntries, wvUpdEntryOk, wvUpdIssueUrl, wvUpdKind } from "../lib/update-channel";
 
 type WvPrefValue = boolean | number | string;
 
@@ -60,7 +65,8 @@ interface WvAddon { id: string; version: string }
 interface WvAddonInstall {
     version?: string;
     state: number;
-    addon?: { id: string } | null;
+    addon?: { id: string; version?: string } | null;
+    addListener(l: { onInstallStarted(i: WvAddonInstall): boolean }): void;
     install(): Promise<unknown>;
     addListener(l: Record<string, () => void>): void;
 }
@@ -176,9 +182,15 @@ class _UpdatesMixin {
             if (!o.manual && !beta && kind !== "test") return this._wvUpdStatus();
             let ok = true;
             const read = async (which: "beta" | "release"): Promise<WvUpdEntry[]> => {
-                const url = String(pref(which === "beta" ? "updates.betaUrl" : "updates.releaseUrl", "") || "")
-                    || BASE + (which === "beta" ? "update-beta.json" : "update.json");
-                try { return wvUpdEntries(await this._wvUpdFetchJson(url), ADDON_ID); }
+                const url = this._wvUpdManifestUrl(which);
+                try {
+                    const all = wvUpdEntries(await this._wvUpdFetchJson(url), ADDON_ID);
+                    const good = all.filter((e) => wvUpdEntryOk(e, REPO));
+                    if (good.length < all.length) Zotero.debug("[Weavero] updates: " + (all.length - good.length) + " of " + all.length + " entries left out");
+                    // A manifest with nothing usable in it is a failed check, not "up to date".
+                    if (all.length && !good.length) throw new Error("no usable entry");
+                    return good;
+                }
                 catch (e) { ok = false; Zotero.debug("[Weavero] updates: " + url + ": " + errText(e)); return []; }
             };
             const betaEntries = beta && kind !== "test" ? await read("beta") : [];
@@ -216,6 +228,13 @@ class _UpdatesMixin {
         };
     }
 
+    /** Where a manifest is read: the published one; on a test build, the pref's when it is set. */
+    _wvUpdManifestUrl(which: "beta" | "release"): string {
+        const own = wvUpdKind(this._wvUpdInstalled()) === "test"
+            ? String(pref(which === "beta" ? "updates.betaUrl" : "updates.releaseUrl", "") || "") : "";
+        return own || BASE + (which === "beta" ? "update-beta.json" : "update.json");
+    }
+
     /** A manifest: file:// (the specs' override) through IOUtils, else Zotero.HTTP, never from the cache. */
     async _wvUpdFetchJson(url: string): Promise<unknown> {
         if (/^file:/i.test(url)) {
@@ -248,6 +267,11 @@ class _UpdatesMixin {
             this._wvUpdInstallEnd = end.then((ok) => { if (!ok) this._wvUpdInstallFailed = entry.version; return ok; });
         };
         this._wvUpdInstallFailed = null;
+        if (!wvUpdEntryOk(entry, REPO)) {
+            Zotero.debug("[Weavero] updates: entry " + entry.version + " not installed: its link or its hash");
+            ends(Promise.resolve(false));   // a failure like another: Settings says it and gives the button back
+            return false;
+        }
         try {
             const installs = await AM.getAllInstalls();
             const busy = installs.find((i) => i && i.version === entry.version
@@ -260,10 +284,8 @@ class _UpdatesMixin {
                 }));
                 return true;
             }
-            const install = await AM.getInstallForURL(entry.update_link, {
-                hash: entry.update_hash || undefined, name: "Weavero", version: entry.version,
-                telemetryInfo: { source: "plugin" },
-            });
+            const install = await this._wvUpdGetInstall(entry);
+            install.addListener(this._wvUpdInstallListener(entry));
             Zotero.debug("[Weavero] updates: installing " + entry.version + " over " + this._wvUpdInstalled());
             // Not awaited past the start: the install ends by shutting this instance down.
             ends(install.install().then(() => true, (e: unknown) => {
@@ -277,6 +299,29 @@ class _UpdatesMixin {
             ends(Promise.resolve(false));
             return false;
         }
+    }
+
+    /** The AddonManager's install of an entry's file, not started (its own method: the specs give another file). */
+    async _wvUpdGetInstall(entry: WvUpdEntry): Promise<WvAddonInstall> {
+        return addonManager().getInstallForURL(entry.update_link, {
+            hash: entry.update_hash, name: "Weavero", version: entry.version,
+            telemetryInfo: { source: "plugin" },
+        });
+    }
+
+    /** The XPI is known once downloaded: anything but Weavero at the entry's version is not installed
+     *  (`false` from onInstallStarted cancels: XPIInstall.sys.mjs startInstall, the same in Zotero 10 and 11).
+     *  Zotero's updater has the same check through the add-on it updates (ERROR_INCORRECT_ID); an install
+     *  from a URL has no such add-on. */
+    _wvUpdInstallListener(entry: WvUpdEntry): { onInstallStarted(i: WvAddonInstall): boolean } {
+        return {
+            onInstallStarted(i) {
+                const a = i && i.addon;
+                if (a && a.id === ADDON_ID && a.version === entry.version) return true;
+                Zotero.debug("[Weavero] updates: the file at " + entry.version + "'s link is " + (a ? a.id + " " + a.version : "no add-on") + ": not installed");
+                return false;
+            },
+        };
     }
 
     /** Settings' Install button, and a notice's. */

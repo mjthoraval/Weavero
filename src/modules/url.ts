@@ -17,14 +17,15 @@
  *  Ordering: alphabetical within tier (bare-colon `name:` first,
  *  then slash `name://`). Keep in sync with the SCHEMES list in
  *  prefs.js and the grid in prefs.html. */
-import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvRemoteFileHost, wvRemoteFileTarget } from "../lib/links";
+import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvLinkReadable, wvLinkShown, wvRemoteFileHost, wvURLText, wvRemoteFileTarget } from "../lib/links";
 import { wvTimeout } from "../lib/timers";
 import { wvInPane } from "../lib/reader-pane-at";
 import { wvCloneFor } from "../lib/xray";
 import { wvL10n, wvStr } from "../lib/l10n";
 import { wvListen } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
-import { wvIsHiddenOrCollapsed } from "../lib/dom";
+import { winOf, wvHtmlEl, wvIsHiddenOrCollapsed } from "../lib/dom";
+import { wvBkSha256Sync, wvBkUtf8 } from "../lib/backup";
 import { WV_COPY_TIP_MAX, wvCopyTipHead, wvCopyTipSelectHead, wvCslFormatted, wvCopyTipJoin } from "../lib/copy-tip";
 import type { WvCopyTipHead } from "../lib/copy-tip";
 import { wvIsRunnableFile, wvHasNoExtension, wvIsProgramHeader } from "../lib/open-guard";
@@ -91,8 +92,24 @@ export const WV_ALWAYS_ASK_SCHEMES: readonly string[] = ["file"];
 
 /** How many file:// links to another computer Weavero remembers as opened
  *  (weavero.remoteFileLinksOpened, a JSON list): past it the oldest goes.
- *  The same cap for the local ones (weavero.localFileLinksOpened). */
+ *  The same cap for the local ones (weavero.localFileLinksOpened) and for the
+ *  app links of other libraries (weavero.appLinksOpened). */
 export const WV_REMOTE_FILE_LINKS_MAX = 500;
+
+/** The part of an nsIHandlerInfo an app link's question reads and its launch uses. */
+interface WvAppHandler {
+    preferredAction: number;
+    hasDefaultHandler: boolean;
+    defaultDescription?: string;
+    preferredApplicationHandler?: { name?: string } | null;
+    launchWithURI(uri: unknown, ctx: null): void;
+}
+
+/** An address longer than this is shown in a box of its own that scrolls (`_wvLinkBoxWatch`). */
+const WV_LINK_BOX_FROM = 400;
+
+/** An app link's question: its words, and in them the address as it is shown, with its readable line. */
+interface WvAppQuestion { title: string; body: string; ok: string; link: string }
 
 export const BBT_BIBTEX_TRANSLATOR_ID = "ca65189f-8815-4afe-8c8b-8c7c15f0edca";
 export const BBT_BIBLATEX_TRANSLATOR_ID = "f895aa0d-f28e-47fe-b247-2ea77c6ed583";
@@ -1835,9 +1852,15 @@ export const urlMethods = {
      *  prompt entirely. We use the user-stored variant
      *  (`getProtocolHandlerInfo`, not `…FromOS`) so the
      *  `alwaysAskBeforeHandling` / `preferredAction` overrides set
-     *  by `_applyAppLinkConfirmPref` are honored. */
-    _launchURL(url) {
+     *  by `_applyAppLinkConfirmPref` are honored. Skip-confirm is about the
+     *  user's own library: a link of a group library, or of a place that
+     *  cannot be told, asks once (`_wvOpenAppLinkOnce`).
+     *
+     *  `libraryID`: the library the link comes from (`_wvLinkLibrary`). */
+    _launchURL(url, libraryID?: number | null) {
         if (!url) return undefined;
+        // Read as the system will read it: every rule below sees the address that opens.
+        url = wvURLText(url);
         // Schemeless `www.` links (uniform autolink -- URL_REGEX matches them
         // as web links): give them an https scheme before dispatch.
         if (/^www\./i.test(url)) url = "https://" + url;
@@ -1874,11 +1897,19 @@ export const urlMethods = {
                 // straight to the OS handler (survey 2026-10-06). Everything
                 // else falls through to Zotero.launchURL and its prompt.
                 if (scheme && this._wvSkipConfirmFor(scheme)) {
-                    const svc = Components.classes[
+                    const svc = this._wvLaunchSvcOverride || Components.classes[
                         "@mozilla.org/uriloader/external-protocol-service;1"]
                         .getService(Components.interfaces.nsIExternalProtocolService);
                     const handlerInfo = svc.getProtocolHandlerInfo(scheme);
-                    if (handlerInfo) {
+                    const own = libraryID != null && libraryID === Zotero.Libraries.userLibraryID;
+                    if (handlerInfo && !own) {
+                        // No application to name: Zotero's launch and Gecko's own question, below.
+                        if (this._wvAppLinkApp(handlerInfo) !== null) {
+                            this._wvOpenAppLinkOnce(url, scheme, handlerInfo, libraryID);
+                            return undefined;
+                        }
+                    }
+                    else if (handlerInfo) {
                         const uri = Services.io.newURI(url, null, null);
                         handlerInfo.launchWithURI(uri, null);
                         return undefined;
@@ -1889,6 +1920,219 @@ export const urlMethods = {
             Zotero.debug("[Weavero] _launchURL direct err: " + e);
             // fall through
         }
+        // A file on this computer the system would RUN is refused before any handler is asked, as from
+        // every other link and row (lib/open-guard.ts), a handler for file links or not.
+        const path = /^file:/i.test(url) ? this._wvLocalFilePath(url) : null;
+        const runs = path ? this._wvFileLinkRuns(path) : false;
+        if (!runs) return this._wvLaunchURLOut(url);
+        const refuse = () => { (this as unknown as { _wvShowLinkRefused(m: string): void })._wvShowLinkRefused(wvStr("weavero-misc-link-refused-runnable", { name: path })); };
+        if (runs === true) { refuse(); return undefined; }
+        return runs.then((r: boolean) => (r ? refuse() : this._wvLaunchURLOut(url)));
+    },
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // "Open without confirmation dialog" and the links of other libraries (MJT
+    // 2026-12-22: "Ask once per link"). The setting is the user's word about
+    // their own links; a link of a group library was written by any of its
+    // members. Such a link -- and one whose library cannot be told -- asks the
+    // first time: Weavero's own question, as for a file on another computer,
+    // with the whole address, the library and the application (Gecko's names
+    // the scheme and the application alone: ContentDispatchChooser.sys.mjs,
+    // permissionDialog.js). Open launches it and remembers that exact address
+    // (its SHA-256, weavero.appLinksOpened, at most WV_REMOTE_FILE_LINKS_MAX);
+    // switching the setting off forgets them (prefs-observers.ts).
+    // Guard: test/app-link-once.spec.js.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /** The library a link comes from, by where it is: `from` is a node beside or
+     *  in the link (of a main window, a reader's page or a note's), or the id of
+     *  the tab it is in. Null when that does not tell. A surface that knows says
+     *  so on an ancestor: `data-wv-lib`, "" for "cannot be told". */
+    _wvLinkLibrary(from: unknown): number | null {
+        type Lib = { libraryID?: number } | null | undefined;
+        const lib = (it: Lib | false): number | null => (it && typeof it.libraryID === "number" ? it.libraryID : null);
+        try {
+            if (typeof from === "string") {
+                for (const w of Zotero.getMainWindows()) {
+                    const t = w.Zotero_Tabs && w.Zotero_Tabs._tabs.find((x: { id: string }) => x.id === from);
+                    if (t) return t.data && t.data.itemID ? lib(Zotero.Items.get(t.data.itemID)) : null;
+                }
+                return null;
+            }
+            const el = from as Element | null;
+            if (!el || el.nodeType !== 1) return null;
+            // What a document or a note holds: of that document's or note's own library, whatever its
+            // elements say (the attribute below is for Weavero's own surfaces).
+            const w = winOf(el), bc = w && w.browsingContext;
+            const readers = (Zotero.Reader && Zotero.Reader._readers) || [];
+            const readerIn = (b: unknown) => (b ? readers.find((r: { _iframeWindow?: Window }) => r._iframeWindow && r._iframeWindow.browsingContext === b) : null);
+            const reader = (r: { _item?: Lib; itemID?: number }) => lib(r._item || Zotero.Items.get(r.itemID));
+            const page = readerIn(bc && bc.parent);
+            if (page) return reader(page);
+            const frame = bc && bc.embedderElement, note = frame && frame.closest ? frame.closest("note-editor") as Element & { item?: Lib } | null : null;
+            if (note) return lib(note.item);
+            const said = el.closest("[data-wv-lib]");
+            if (said) { const v = said.getAttribute("data-wv-lib"); return v ? Number(v) : null; }
+            // A row of the items list: of its own window's.
+            const row = el.closest("#zotero-items-tree [id*='-row-']");
+            if (row) {
+                const m = /-row-(\d+)$/.exec(row.id), view = w && w.ZoteroPane && w.ZoteroPane.itemsView;
+                const r = m && view ? view.getRow(Number(m[1])) : null;
+                return lib(r && r.ref);
+            }
+            type Owner = Element & { annotation?: Lib; item?: Lib };
+            const ann = el.closest("annotation-row") as Owner | null;
+            if (ann && ann.annotation) return lib(ann.annotation);
+            const owner = el.closest("note-editor, related-box, item-details") as Owner | null;
+            if (owner && owner.item) return lib(owner.item);
+            const r = readerIn(bc);
+            return r ? reader(r) : null;
+        } catch (e) { return null; }
+    },
+
+    /** The application that opens a scheme's links: its name, "" when the system
+     *  has one it does not name, null when there is none to open them with. */
+    _wvAppLinkApp(h: WvAppHandler): string | null {
+        try {
+            const helper = h.preferredApplicationHandler;
+            if (h.preferredAction === Components.interfaces.nsIHandlerInfo.useHelperApp && helper) return String(helper.name || "");
+            return h.hasDefaultHandler ? String(h.defaultDescription || "") : null;
+        } catch (e) { return null; }
+    },
+
+    /** What is remembered of an address. */
+    _wvAppLinkKey(url: string): string {
+        return wvBkSha256Sync(wvBkUtf8(url));
+    },
+
+    /** The app links of other libraries the user opened (their keys), oldest first. */
+    _wvAppLinksList(): string[] {
+        try {
+            const a: unknown = JSON.parse(String(Zotero.Prefs.get("weavero.appLinksOpened") || "[]"));
+            return Array.isArray(a) ? a.filter((k): k is string => typeof k === "string" && !!k) : [];
+        } catch (e) { return []; }
+    },
+
+    /** The setting off: they are forgotten. */
+    _wvAppLinksSync() {
+        try {
+            if (Zotero.Prefs.get("weavero.enableAppLinksSkipConfirm")) return;
+            if (Services.prefs.prefHasUserValue("extensions.zotero.weavero.appLinksOpened")) Zotero.Prefs.clear("weavero.appLinksOpened");
+        } catch (e) {}
+    },
+
+    /** A click on an app link of another library, the setting on: asked the first
+     *  time, opened, remembered. The launch goes to the application directly, never
+     *  through Zotero.launchURL (whose loadURI asks again); one that fails says so. */
+    _wvOpenAppLinkOnce(url: string, scheme: string, handler: WvAppHandler, libraryID: number | null | undefined) {
+        const key = this._wvAppLinkKey(url), known = this._wvAppLinksList().includes(key);
+        if (!known && !this._wvAskOpenAppLink(null, this._wvAppLinkQuestion(url, scheme, this._wvAppLinkApp(handler), libraryID))) return;
+        try { handler.launchWithURI(Services.io.newURI(url, null, null), null); }
+        catch (e) {
+            Zotero.debug("[Weavero] app link: launch failed: " + (e instanceof Error ? e.name : ""));
+            const said = wvLinkShown(url);   // a notice, not the question: a long address is cut there
+            (this as unknown as { _wvShowLinkRefused(m: string): void })._wvShowLinkRefused(wvStr("weavero-misc-link-local-file-failed", { name: said.length > 120 ? said.slice(0, 120) + "…" : said }));
+            return;
+        }
+        if (known) return;
+        try {
+            const list = this._wvAppLinksList();
+            list.push(key);
+            Zotero.Prefs.set("weavero.appLinksOpened", JSON.stringify(list.slice(-WV_REMOTE_FILE_LINKS_MAX)));
+        } catch (e) { Zotero.debug("[Weavero] app links: not remembered"); }
+    },
+
+    /** The question's words: where the link comes from, the whole address on its
+     *  own line, the same easier to read when it holds percent codes, what opens it.
+     *  In a box that scrolls the readable line comes first (MJT 2026-12-22 22:09). */
+    _wvAppLinkQuestion(url: string, scheme: string, app: string | null, libraryID: number | null | undefined): WvAppQuestion {
+        const readable = wvLinkReadable(url);
+        const lines = [wvLinkShown(url)];
+        if (readable) lines.push(wvStr("weavero-misc-open-app-link-readable", { link: readable }));
+        if (lines.join("\n").length > WV_LINK_BOX_FROM) lines.reverse();
+        const link = lines.join("\n");
+        let from = "";
+        try {
+            const l = libraryID != null ? Zotero.Libraries.get(libraryID) : null;
+            const library = l ? wvLinkShown(l.name, true) : "";
+            if (l && l.libraryType === "group") from = wvStr("weavero-misc-open-app-link-from-group", { library });
+            else if (l && l.libraryType === "feed") from = wvStr("weavero-misc-open-app-link-from-feed", { library });
+        } catch (e) {}
+        return {
+            title: wvStr("weavero-misc-open-app-link-title"),
+            body: [
+                from || wvStr("weavero-misc-open-app-link-from-unknown"),
+                link,
+                (app ? wvStr("weavero-misc-open-app-link-with", { app: wvLinkShown(app, true) }) : wvStr("weavero-misc-open-app-link-with-default", { scheme }))
+                    + " " + wvStr("weavero-misc-open-app-link-trust"),
+            ].join("\n\n"),
+            ok: wvStr("weavero-misc-open-app-link-button"),
+            link,
+        };
+    },
+
+    /** Open or Cancel, Cancel the default. True: Open. `_wvPromptOverride`: the
+     *  spec's stand-in for Services.prompt, as below. */
+    _wvAskOpenAppLink(win: Window | null, q: WvAppQuestion): boolean {
+        const box = q.link.length > WV_LINK_BOX_FROM ? this._wvLinkBoxWatch(q) : null;
+        try {
+            const ps = (this as unknown as { _wvPromptOverride?: typeof Services.prompt })._wvPromptOverride || Services.prompt;
+            const flags = ps.BUTTON_POS_0 * ps.BUTTON_TITLE_IS_STRING
+                + ps.BUTTON_POS_1 * ps.BUTTON_TITLE_CANCEL
+                + ps.BUTTON_POS_1_DEFAULT;
+            return ps.confirmEx((win || Zotero.getMainWindow()) as unknown as mozIDOMWindowProxy, q.title, q.body, flags, q.ok, "", "", null, { value: false }) === 0
+                && (!box || box.shown());   // an address the question could not show whole is not opened
+        } catch (e) { Zotero.debug("[Weavero] app link: the question failed"); return false; }
+        finally { if (box) box.stop(); }
+    },
+
+    /** A long address in the question about to open: in a box that scrolls, the
+     *  words around it and the buttons in sight. Gecko's dialog grows with its
+     *  text, past the screen's end, and cuts a text at 10000 characters
+     *  (commonDialog.js sizeToContent, CommonDialog.sys.mjs croppedMessage).
+     *  `shown`: the box was there with the whole address. */
+    _wvLinkBoxWatch(q: WvAppQuestion): { shown(): boolean; stop(): void } {
+        let shown = false;
+        const put = (w: Window) => {
+            try {
+                if (shown || !w.location.href.endsWith("/commonDialog.xhtml")) return;
+                const args = (w as unknown as { arguments?: { 0?: nsIPropertyBag } }).arguments;
+                const bag = args && args[0] && args[0].QueryInterface(Components.interfaces.nsIPropertyBag);
+                if (!bag || bag.getProperty("title") !== q.title || bag.getProperty("text") !== q.body) return;
+                const body = w.document.getElementById("infoBody"), at = q.body.indexOf("\n\n" + q.link + "\n\n");
+                if (!body || at < 0) return;
+                const box = wvHtmlEl(w.document, "div", "wv-link-box", q.link);
+                box.setAttribute("tabindex", "0");
+                box.setAttribute("style", "max-height: 12em; overflow-y: auto; padding: 4px 6px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 4px;");
+                body.replaceChildren(q.body.slice(0, at) + "\n\n", box, "\n" + q.body.slice(at + q.link.length + 4));
+                shown = true;
+                (w as unknown as { sizeToContent(): void }).sizeToContent();
+            } catch (e) { Zotero.debug("[Weavero] app link: the address's box failed"); }
+        };
+        const seen = { observe(w: Window, topic: string) {
+            // After the dialog's own listener, on the document, that writes its text.
+            if (topic === "domwindowopened") w.addEventListener("DOMContentLoaded", () => put(w));
+        } } as unknown as nsIObserver;
+        Services.ww.registerNotification(seen);
+        return { shown: () => shown, stop: () => { try { Services.ww.unregisterNotification(seen); } catch (e) {} } };
+    },
+
+    /** Whether the file link to `path` names what the system would run: by its name, or off Windows by its
+     *  executable bit and its first bytes (`_wvRunsAsProgram`, read only when the bit is there). A folder is
+     *  none, whatever its name -- but a macOS application is a folder. */
+    _wvFileLinkRuns(path: string): boolean | Promise<boolean> {
+        let bit = this._wvExecBitApplies();
+        try {
+            const f = Zotero.File.pathToFile(path);
+            const there = f.exists();
+            if (there && f.isDirectory()) return Zotero.isMac && wvIsRunnableFile(path);
+            bit = bit && there && f.isExecutable();
+        } catch (e) { Zotero.debug("[Weavero] file link check: not readable (" + (e instanceof Error ? e.message : "") + ")"); }
+        return wvIsRunnableFile(path) || (bit ? this._wvRunsAsProgram(path) : false);
+    },
+
+    /** `_launchURL`'s last step: Zotero's own launch, and what follows when the system has no handler. */
+    _wvLaunchURLOut(url: string) {
         try { Zotero.launchURL(url); }
         catch (e) {
             // 10.0.2 STABLE (Gecko 140.15.0esr) ships a `Zotero.launchURL`

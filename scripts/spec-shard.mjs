@@ -89,6 +89,67 @@ export function binTimes(bins, timeOf) {
   return bins.map((b) => b.reduce((a, name) => a + timeOf(name), 0));
 }
 
+// ---- CI's jobs against their time limit -------------------------------------
+
+/** GitHub's machines against the table's (the lab's Linux machines), by the
+ *  `os` of test.yml's rows: `speed`, a part's time there over its table time,
+ *  the slowest of that system's parts in run 51560744047 (1.4.0-beta.1,
+ *  2026-12-24; Ubuntu 0.93-1.10, Windows 0.93-1.31, macOS 1.35-1.54; retried
+ *  failures counted in); `setupS`, the seconds of a job outside its spec files
+ *  (the longest seen there, rounded up). Measure them again when they no
+ *  longer tell the truth: a job's log has a time on every line. */
+export const CI_MACHINES = {
+  "ubuntu-latest": { speed: 1.10, setupS: 130 },
+  "windows-latest": { speed: 1.31, setupS: 290 },
+  "macos-latest": { speed: 1.54, setupS: 130 },
+};
+/** A slow runner against another for the same suites (macOS, 1.3.0's betas,
+ *  2026-11-28). A limit must hold that. */
+export const CI_SLOW = 1.43;
+
+/** test.yml's rows (the ROWS JSON) and its `timeout-minutes` for the test
+ *  job, read from the file, so that the check follows what is really run.
+ *  Throws when either is not found: a check that reads nothing must not pass. */
+export function ciRows(yaml) {
+  const m = /\n +ROWS: \|\n([\s\S]*?\n +\]) *\n/.exec(String(yaml).replace(/\r\n/g, "\n"));
+  if (!m) throw new Error("test.yml: no ROWS found");
+  const rows = JSON.parse(m[1]);
+  const test = String(yaml).replace(/\r\n/g, "\n").split(/\n {2}test:\n/)[1] || "";
+  const limit = /\n {4}timeout-minutes: (\d+) *(?:#.*)?\n/.exec(test);
+  if (!limit) throw new Error("test.yml: the test job's timeout-minutes is not a plain number");
+  return { rows, limitMin: Number(limit[1]) };
+}
+
+/** What each system's longest part is predicted to take on GitHub, one line
+ *  per system and channel, and what is wrong: a part that would pass the limit
+ *  on a slow runner, a set of rows that does not run every part once, a system
+ *  without a measured speed. `files` and `table` as for planShards/specTimes. */
+export function ciJobTimes({ rows, limitMin, files, table }) {
+  const times = specTimes(table), wrong = [], lines = [], groups = new Map();
+  const majors = [...new Set(Object.values(table.files || {}).flatMap((p) => Object.keys(p)))].map(Number).sort((a, b) => a - b);
+  for (const r of rows) {
+    const { k, n } = parseShard(r.shard), id = `${r.os}|${r.channel}|${n}`;
+    if (!groups.has(id)) groups.set(id, { r, n, ks: [] });
+    groups.get(id).ks.push(k);
+  }
+  const { w } = weights(files, times);
+  for (const { r, n, ks } of groups.values()) {
+    const name = `${r.label}, Zotero ${r.channel}`;
+    if (ks.length !== n || new Set(ks).size !== n) { wrong.push(`${name}: its rows do not run each of its ${n} parts once (${ks.join(", ")})`); continue; }
+    const machine = CI_MACHINES[r.os];
+    if (!machine) { wrong.push(`${name}: no measured speed for "${r.os}" (CI_MACHINES)`); continue; }
+    // The pinned Zotero's own times ("10"); a channel serves the newest major.
+    const major = /^\d+$/.test(r.channel) ? r.channel : String(majors[majors.length - 1]);
+    const timeOf = (f) => { const p = (table.files || {})[f]; return p && p[major] != null ? p[major] : w.get(f); };
+    const loads = binTimes(planShards(files, times, n).bins, timeOf);
+    const worst = Math.max(...loads), min = (worst / 1000 * machine.speed + machine.setupS) / 60, slow = min * CI_SLOW;
+    const line = `${name}: ${n} parts, the longest ${loads.indexOf(worst) + 1}/${n}, ~${min.toFixed(0)} min, ${slow.toFixed(0)} on a slow runner; limit ${limitMin}`;
+    lines.push(line);
+    if (slow > limitMin) wrong.push(`${line}. Give it more parts, or a longer limit, in .github/workflows/test.yml`);
+  }
+  return { lines, wrong };
+}
+
 // ---- from a run to the table ------------------------------------------------
 
 const unescapeJs = (s) => s

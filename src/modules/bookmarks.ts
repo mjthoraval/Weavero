@@ -2543,8 +2543,9 @@ class _BookmarksMixin {
             }
             const bmR = bmPanel.getBoundingClientRect();
             const aR = anchorBtn ? anchorBtn.getBoundingClientRect() : null;
-            const x = win.screenX + bmR.right;
-            const y = win.screenY + (aR ? aR.top : bmR.top);
+            // From the window's page, not its frame: Windows' border is 8 px, and the popup came over the list's edge.
+            const x = win.mozInnerScreenX + bmR.right;
+            const y = win.mozInnerScreenY + (aR ? aR.top : bmR.top);
             panel.openPopupAtScreen(x, y, false);
         } catch (_) {
             try { wvDismissTooltip(doc); } catch (_e) {}
@@ -3820,7 +3821,7 @@ class _BookmarksMixin {
             // `zotero://` URLs to dispatch into ZoteroPane / Reader /
             // openNote without prompting -- where the gesture says.
             if (bm.type === "url" && bm.url) {
-                try { await (this as any)._wvOpenTarget(null, { url: String(bm.url) }, where, from); }
+                try { await (this as any)._wvOpenTarget(null, { url: String(bm.url), libraryID: null }, where, from); }
                 catch (e) { Zotero.debug("[Weavero] url-bm launch err: " + e); }
                 return;
             }

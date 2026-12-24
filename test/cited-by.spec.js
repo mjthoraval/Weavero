@@ -1150,9 +1150,8 @@ describe("Weavero — Cited by", function () {
             () => rows[0].querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })),
             () => rows[0].dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 300, screenY: 300 })),
         ]) {
-            open();
-            const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
-            assert.ok(m, "the menu");
+            const m = await wvT.menuOpen(win, () => win.document.getElementById("wv-refs-menu"), open);
+            assert.ok(m, "the menu: " + wvT.menuSaid);
             assert.ok(m.querySelector(".wv-refs-card[data-wv-refs-card='" + P1.id + "']"), "P1's card");
             const btns = Array.from(m.querySelectorAll(":scope > .wv-refs-card > menugroup.wv-refs-btn-row > *")).map(c => c.getAttribute("data-wv-refs-act"));
             assert.deepEqual(btns, ["library", "tab", "split", "window", "viewer", "copy-as"], "the buttons (DEC-55: the library button first)");
@@ -3130,9 +3129,9 @@ describe("Weavero — Cited by", function () {
     async function goToFromMenu(row) {
         row.querySelector(".wv-cb-text").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
         assert.equal(row.getAttribute("data-wv-refs-sel"), "true", "the click selects the row");
-        row.querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
-        const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
-        assert.ok(m, "the row's menu, from its dot");
+        const m = await wvT.menuOpen(win, () => win.document.getElementById("wv-refs-menu"),
+            () => row.querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 })));
+        assert.ok(m, "the row's menu, from its dot: " + wvT.menuSaid);
         const go = m.querySelector(':scope > menuitem[data-wv-refs-act="goto"]');
         assert.ok(go, "its Go to the Reference in …");
         go.doCommand();

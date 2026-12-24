@@ -11,10 +11,33 @@ import {
 import type { WvOlNode, WvOlBlock, WvOlMeta } from "../../src/lib/outline-build";
 import { wvDlFlatten, wvDlUnflatten, wvDlStale, wvDlChainFps, wvDlMetaSig, wvDlGone, WV_DL_FORMAT, WV_DL_V } from "../../src/lib/doc-layer";
 import type { WvDlNow } from "../../src/lib/doc-layer";
+import { wvOutlineFromSdt } from "../../src/lib/outline-sdt";
 import { wvDlLabelRepairs, wvDlPageLabels } from "../../src/lib/doc-layer-pl";
 
 const flat = (tree: WvOlNode[]): Array<[string, number]> => { const o: Array<[string, number]> = []; const w = (l: WvOlNode[], d: number) => { for (const n of l || []) { o.push([n.title, d]); w(n.items, d + 1); } }; w(tree, 0); return o; };
 const node = (title: string, items: WvOlNode[] = [], page: number | null = null): WvOlNode => ({ title, url: null, position: page == null ? null : { pageIndex: page, rects: [[1, 2, 3, 4]] }, href: null, items });
+
+describe("the outline's links: only addresses an outline opens reach the tree", () => {
+    const item = (title: string, url: string, source: string) => ({ title, source, target: { url }, children: [] as any[] });
+    const urls = (tree: WvOlNode[]) => { const o: Array<[string, string | null]> = []; const w = (l: WvOlNode[]) => { for (const n of l || []) { o.push([n.title, n.url]); w(n.items); } }; w(tree); return o; };
+    it("the PDF's own outline (outline-sdt)", async () => {
+        const outline = [item("Journal", "https://example.org/j", "native"), item("Local", "file:///tmp/a.html", "native"), item("App", "example-app://run", "native")];
+        const rd = {
+            getCatalog: async () => ({ outline, pages: [{ viewRect: [0, 0, 600, 800] }], contentLength: 0 }),
+            getBlockCount: () => 0, getBlocks: async () => [] as any[], getContentLength: () => 0, getContent: async () => [] as any[],
+        };
+        const r: any = await wvOutlineFromSdt(rd);
+        expect(urls(r.embedded)).to.deep.equal([["Journal", "https://example.org/j"], ["Local", null], ["App", null]]);
+    });
+    it("Weavero's outline over Zotero's generated one (outline-build)", () => {
+        const kid = (t: string, i: number) => ({ title: t, source: "generated", ref: [i], target: null as any, children: [] as any[] });
+        const cat = [Object.assign(item("Site", "file:///tmp/a.html", "generated"), { children: [kid("Methods", 0)] }),
+            Object.assign(item("Shop", "https://example.org/s", "generated"), { children: [kid("Results", 1)] })];
+        const block = (i: number, text: string) => ({ i, type: "heading", text, pageRects: [[0, 50, 700 - 100 * i, 200, 715 - 100 * i]] }) as unknown as WvOlBlock;
+        const tree = wvOutlineBuild(cat, [block(0, "Methods"), block(1, "Results")], [{ viewRect: [0, 0, 600, 800] }], {} as WvOlMeta);
+        for (const [t, u] of urls(tree)) expect(u === null || /^https:/.test(u), t + ": " + u).to.equal(true);
+    });
+});
 
 describe("lib/outline-build -- helpers", () => {
     it("wvOlNorm: lower case, accents off, letters and digits, single spaces; idempotent", () => {

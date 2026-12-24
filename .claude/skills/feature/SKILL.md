@@ -26,7 +26,7 @@ cover whichever of these the request leaves open:
   (weavero/*.json)? Remember: no plugin-only features — links and data must
   degrade gracefully without Weavero (flag any exception explicitly BEFORE
   implementing).
-- **Compatibility** — Zotero 10 and 11 (the minimum is Zotero 10.0 since
+- **Compatibility** — Zotero 10 and 11 (the minimum is Zotero 10.0.10 since
   1.4.0): does it need a version guard (a Zotero with its own windows,
   zotero#6035; Firefox 153 renames)? Check docs/compatibility.md for the
   current matrix.

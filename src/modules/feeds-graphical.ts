@@ -41,7 +41,9 @@
 // THE PICTURE, SAFELY. The bytes come from the publisher's server -- the address
 // Zotero itself loads today to draw the abstract, which the Abstract now no
 // longer loads -- through an anonymous request (Zotero.HTTP, `anon`: no cookie,
-// and chrome code sends no Referer), http(s) addresses only, 10 MB at most;
+// and chrome code sends no Referer), http(s) addresses only, none of the local
+// network but the feed's own server (wvGaPictureURL), 10 MB at most: a bigger
+// one is stopped at its headers, or as soon as more has come;
 // they are taken only when their first bytes say they are a picture
 // (lib/graphical-abstract.ts wvGaSniff). They are DECODED and drawn in a
 // browser made as Zotero makes its own feed-abstract browser: every sandbox
@@ -79,6 +81,7 @@ import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, winOf } from "../lib/dom";
+import { wvPaneClosed, wvPaneForget, wvPaneOnceOpen } from "../lib/pane-open";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvMainWins } from "../lib/windows";
 import { WvSectionDesc } from "./backlinks";
@@ -107,6 +110,9 @@ const KEEP_BYTES = 30 * 1024 * 1024, KEEP_COUNT = 100;
 const AHEAD_REST_MS = 300;
 /** Nothing is fetched ahead from a server this long after it failed. */
 const AHEAD_HOST_OFF_MS = 10 * 60 * 1000;
+/** An address the server refused (an HTTP 4xx) is not asked again this long; one that is too big or no picture, not in
+ *  this session. */
+const REFUSED_MS = 10 * 60 * 1000, REFUSED_KEEP = 500;
 const PARSE_CACHE = 64;
 /** What Firefox asks for when an <img> loads (image/avif first). */
 const IMG_ACCEPT = "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5";
@@ -187,7 +193,7 @@ interface WvGaImg { uri: string; w: number; h: number; mime: string }
 
 /** Each item's parsed abstract, by item id, while its abstract stays the same. */
 const parseCache: Map<string, { html: string; r: WvGaParsed | null }> = new Map();
-/** The pictures, by address (a failed load is not kept: the next render asks again). */
+/** The pictures, by address (a load that failed on the way is not kept: the next render asks again). */
 const imgStore: WvGaStore<WvGaImg> = new WvGaStore(KEEP_BYTES, KEEP_COUNT);
 /** What this file uses of a window's items list, and of a section's hook. */
 interface WvGaList { collectionTreeRows?: { id: string }[]; collectionTreeRow?: { id: string } | null; rowCount: number;
@@ -199,12 +205,21 @@ interface WvGaHook { body: HTMLElement; item: Zotero.Item | null; doc: Document 
 interface WvGaLive { _wvDestroyed?: boolean; _wvGaAheadPlan(win: WvGaWin): void; _wvGaSecAsyncRender(h: WvGaHook): void; _wvGaShowFull(win: Window | null, src: string, alt: string, from: HTMLElement): Promise<void> }
 const live = (): WvGaLive | null => wvLivePlugin() as unknown as WvGaLive | null;
 
+/** What this file uses of the request under way. */
+interface WvGaAsked extends EventTarget { readonly readyState: number; getResponseHeader(n: string): string | null; channel: { QueryInterface(i: unknown): { priority: number } } }
 /** A picture on its way: `wanted` once a section shows its place (one fetched ahead may be aborted until then). */
 interface WvGaLoading { p: Promise<WvGaImg | null>; wanted: boolean; aborted: boolean; abort: (() => void) | null; channel: { priority: number } | null }
 const loading: Map<string, WvGaLoading> = new Map();
 /** The last picture's height / width, and when a load last failed, by server. */
 const hostRatio: Map<string, number> = new Map();
 const hostFailed: Map<string, number> = new Map();
+/** The addresses not to ask again, and until when. */
+const refused: Map<string, number> = new Map();
+function refuse(src: string, ms: number): void {
+    refused.delete(src);
+    refused.set(src, Date.now() + ms);
+    if (refused.size > REFUSED_KEEP) refused.delete(refused.keys().next().value!);
+}
 /** A window's fetching ahead: the items to come, the one on its way, and the last selected row (the way the user goes). */
 interface WvGaAheadSt { timer: unknown; plan: number[]; running: boolean; cur: { id: number; src: string } | null; row: number; list: string; dir: number; inView: boolean }
 const aheadOf: WeakMap<Window, WvGaAheadSt> = new WeakMap();
@@ -441,6 +456,7 @@ class _FeedsGraphicalMixin {
             bodyGen.delete(body);
             const ob = bodySeen.get(body);
             if (ob) { ob.disconnect(); bodySeen.delete(body); }
+            wvPaneForget(body);
             const host = body && body.querySelector(":scope > .wv-ga-sec");
             if (host) host.textContent = "";
         } catch (e) {}
@@ -495,6 +511,14 @@ class _FeedsGraphicalMixin {
     /** Zotero calls this for a section in view, and waits for it: it never does
      *  the waiting here (itemDetails.js _waitNoLongerThan). */
     _wvGaSecAsyncRender({ body, item, doc }: WvGaHook) {
+        // Behind a closed pane no picture is loaded: once it is open, if the section is still this item's.
+        if (wvPaneClosed(body)) {
+            wvPaneOnceOpen(body, () => {
+                const host = body.querySelector(":scope > .wv-ga-sec"), lp = live();
+                if (lp && item && (!host || host.getAttribute("data-wv-ga-item") === String(item.id))) lp._wvGaSecAsyncRender({ body, item, doc });
+            });
+            return;
+        }
         try {
             const st = aheadOf.get(doc.defaultView as Window);
             if (st) st.inView = true;
@@ -622,18 +646,36 @@ class _FeedsGraphicalMixin {
     // ---- loading and drawing a picture --------------------------------------------------
 
     /** The bytes at `url`, fetched anonymously (no cookie; chrome code sends no
-     *  Referer), `l` its place among those on their way. The suite stands in for
+     *  Referer), `l` its place among those on their way; null when there are more
+     *  than MAX_BYTES, the rest left where it is. One fetched ahead ends at a
+     *  redirect to an address the section would not load itself, as if aborted:
+     *  the selection asks it again, as Zotero does. The suite stands in for
      *  it on the instance (test/feeds-graphical.spec.js). */
     async _wvGaFetch(url: string, l?: WvGaLoading): Promise<{ bytes: Uint8Array; type: string } | null> {
-        const xhr = await wvNetRequest("GET", url, {
+        let cancel: (() => void) | null = null, big = false;
+        const check = (n: number) => { if (n > MAX_BYTES && !big && cancel) { big = true; cancel(); } };
+        const asked = wvNetRequest("GET", url, {
             responseType: "arraybuffer", timeout: FETCH_MS, errorDelayMax: 0, anon: true, successCodes: [200],
             headers: { Accept: IMG_ACCEPT },
-            requestObserver: (x: { channel: { QueryInterface(i: unknown): { priority: number } } }) => {
-                if (!l || l.wanted) return;
-                try { l.channel = x.channel.QueryInterface(Components.interfaces.nsISupportsPriority); l.channel!.priority = PRIORITY_LOWEST; } catch (e) {}
+            notificationCallbacks: {
+                asyncOnChannelRedirect: (from: nsIChannel, to: nsIChannel, _flags: number, cb: nsIAsyncVerifyRedirectCallback) => {
+                    const { NS_OK, NS_BINDING_ABORTED } = Components.results;
+                    const away = !!l && !l.wanted && !wvGaPictureURL(to.URI.spec, url);
+                    if (away) { l.aborted = true; from.cancel(NS_BINDING_ABORTED); }
+                    cb.onRedirectVerifyCallback(away ? NS_BINDING_ABORTED : NS_OK);
+                },
             },
-            cancellerReceiver: (cancel: () => void) => { if (l) l.abort = cancel; },
+            requestObserver: (x: WvGaAsked) => {
+                x.addEventListener("readystatechange", () => { if (x.readyState === 2) check(Number(x.getResponseHeader("Content-Length"))); });
+                x.addEventListener("progress", (e) => check((e as ProgressEvent).loaded));
+                if (!l || l.wanted) return;
+                try { l.channel = x.channel.QueryInterface(Components.interfaces.nsISupportsPriority); l.channel.priority = PRIORITY_LOWEST; } catch (e) {}
+            },
+            cancellerReceiver: (c: () => void) => { cancel = c; if (l) l.abort = c; },
         }, "picture");
+        let xhr;
+        try { xhr = await asked; }
+        catch (e) { if (big) return null; throw e; }
         const buf = xhr && xhr.response;
         if (!buf) return null;
         let type = "";
@@ -643,11 +685,13 @@ class _FeedsGraphicalMixin {
 
     /** The picture at `src` as a data: URI with its natural size, or null when
      *  it cannot be had: not an http(s) address, not fetched, too big, not a
-     *  picture. Kept (imgStore; a failure is not). `ahead`: nobody waits for it
+     *  picture. Kept (imgStore), and so is a refusal (`refused`), but not a
+     *  failure on the way. `ahead`: nobody waits for it
      *  yet, so it goes last and may be aborted. */
     _wvGaLoad(src: string, ahead = false): Promise<WvGaImg | null> {
         const had = imgStore.get(src);
         if (had) return Promise.resolve(had);
+        if ((refused.get(src) || 0) > Date.now()) return Promise.resolve(null);
         const on = loading.get(src);
         if (on) {
             if (!ahead && !on.wanted) {
@@ -658,18 +702,24 @@ class _FeedsGraphicalMixin {
         }
         const l: WvGaLoading = { p: Promise.resolve(null), wanted: !ahead, aborted: false, abort: null, channel: null };
         const get = async (): Promise<WvGaImg | null> => {
-            if (!wvGaPictureURL(src)) return null;
+            if (!wvGaPictureURL(src, src)) return null;   // where it may be was settled with the feed's address (wvGaParse)
             let got: { bytes: Uint8Array; type: string } | null = null;
             try { got = await this._wvGaFetch(src, l); }
             catch (e) {
                 if (!l.aborted) hostFailed.set(hostOf(src), Date.now());
+                const status = Number((e as { status?: number } | null)?.status);
+                if (!l.aborted && status >= 400 && status < 500 && status !== 408 && status !== 429) refuse(src, REFUSED_MS);
                 Zotero.debug("[Weavero] graphical abstract: not loaded (" + e + ")");
                 return null;
             }
             const bytes = got && got.bytes;
-            if (!got || !bytes || !bytes.length || bytes.length > MAX_BYTES) return null;
+            if (!got || !bytes || !bytes.length || bytes.length > MAX_BYTES) {
+                Zotero.debug("[Weavero] graphical abstract: too big, or empty");
+                refuse(src, Infinity);
+                return null;
+            }
             const s = wvGaSniff(bytes, got.type);
-            if (!s) { Zotero.debug("[Weavero] graphical abstract: not a picture (" + got.type + ")"); return null; }
+            if (!s) { Zotero.debug("[Weavero] graphical abstract: not a picture (" + got.type + ")"); refuse(src, Infinity); return null; }
             return { uri: wvGaDataURI(s.mime, bytes), w: s.w, h: s.h, mime: s.mime };
         };
         loading.set(src, l);
@@ -957,6 +1007,7 @@ class _FeedsGraphicalMixin {
         loading.clear();
         hostRatio.clear();
         hostFailed.clear();
+        refused.clear();
     }
 }
 

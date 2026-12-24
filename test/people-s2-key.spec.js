@@ -75,6 +75,20 @@ describe("Weavero — Researchers: the user's Semantic Scholar key", function ()
         for (const l of logged) assert.notInclude(l, FAKE);
     });
 
+    it("with a key, a redirect elsewhere is not followed, nor any for a question in the body: a failure, never an empty answer", async function () {
+        const H = Zotero.HTTP, orig = H.request, said = [], asked = [];
+        try {
+            setKey(FAKE);
+            for (const [to, ask] of /** @type {[string, () => Promise<any>][]} */ ([["https://example.com/author/2", () => wv._wvPeopleGet(S2 + "author/1")], [S2 + "paper/batch2", () => wv._wvPeoplePost(S2 + "paper/batch", {})]])) {
+                H.request = /** @type {any} */ (async (_m, url) => { asked.push(String(url)); return { status: 301, response: null, getResponseHeader: () => to }; });
+                said.push(await ask().then((r) => ["answer", r], (e) => ["failure", e.status]));
+            }
+        }
+        finally { H.request = orig; setKey(""); }
+        assert.deepEqual(said, [["failure", 301], ["failure", 301]]);
+        assert.deepEqual(asked, [S2 + "author/1", S2 + "paper/batch"]);
+    });
+
     it("with a key, requests asked together start a second apart, in one queue; without one, at once", async function () {
         const both = () => Promise.all([wv._wvPeopleGet(S2 + "author/1"), wv._wvPeoplePost(S2 + "paper/batch", {}), wv._wvPeopleGet(S2 + "author/2")]);
         const free = (await recorded(both)).asked;

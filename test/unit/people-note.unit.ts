@@ -89,3 +89,18 @@ describe("lib/people-note -- a note's words and its format", () => {
         expect(wvPpHasNotes(keep)).to.equal(true);
     });
 });
+
+describe("lib/people-note -- a note read from a file", () => {
+    it("keeps its format, without pictures", () => {
+        const html = box("<p>Bring <strong>the films</strong><img src=\"https://example.org/a.png\"></p>");
+        expect(wvPpNoteValid({ notes: "Bring the films", notesHtml: html })).to.equal(box("<p>Bring <strong>the films</strong></p>"));
+        const rec = wvPpNormalizeRecord({ ...wvPpNewRecord("p1", "Doe", "J"), notes: "x", notesHtml: "<p>x</p><img src=\"https://example.org/a.png\">" });
+        expect(rec!.notesHtml).to.equal("<p>x</p>");
+        const nested = "<p>x</p><im<img>g src=\"https://example.org/a.png\">";
+        expect(wvPpNoteValid({ notes: wvPpNoteWords(nested), notesHtml: nested })).to.equal("");
+    });
+    it("a contact detail that is not one is dropped when the file is read", () => {
+        const rec = wvPpNormalizeRecord({ ...wvPpNewRecord("p1", "Doe", "J"), contact: [{ id: "c1", kind: "web", label: "x", value: "file:///tmp/a" }, { id: "c2", kind: "email", label: "x", value: "a@example.org" }] });
+        expect(rec!.contact!.map((c) => c.id)).to.deep.equal(["c2"]);
+    });
+});

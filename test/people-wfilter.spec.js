@@ -125,6 +125,8 @@ describe("Weavero — Researchers: the page's overview filters its Publications"
         await fresh();
         await click(chip("Bee, Ze"));
         assert.deepEqual(ids(), [W(1), W(3), W(5)], "Bee's: two in the library, one by OpenAlex's \"Z. Bee\"");
+        // The overview is drawn after the list: a slow machine shows the list first.
+        await wvT.waitFor(() => (chip("Bee, Ze") && chip("Bee, Ze").getAttribute("data-wv-pp-fstate") === "in" ? true : null), 5000, 20);
         assert.strictEqual(chip("Bee, Ze").getAttribute("data-wv-pp-fstate"), "in");
         assert.strictEqual(chip("Bee, Ze").getAttribute("aria-pressed"), "true");
         // psplit140: the tooltip is Weavero's (lib/rich-tip.ts), Gecko's `title` set aside; the same lines for a screen reader.

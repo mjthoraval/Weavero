@@ -71,6 +71,30 @@ describe("Weavero — outline click marks the current section", () => {
         finally { wv._wvOutlineSpyPickDom = orig; }
     });
 
+    // The entry's link follows the rules of every other link (`_launchURL`), from the panel and from Open in
+    // New Window; the tree keeps only addresses an outline opens, and an entry saved before is checked again.
+    it("an entry's link opens through Weavero's link rules, and only an address an outline opens", async () => {
+        const { d, b } = fixture();
+        const asked = [], direct = [];
+        const orig = Zotero.launchURL, own = Object.prototype.hasOwnProperty.call(wv, "_launchURL"), was = wv._launchURL;
+        Zotero.launchURL = (u) => { direct.push(u); };
+        wv._launchURL = (u) => { asked.push(u); };
+        try {
+            for (const url of ["https://example.org/a", "file:///tmp/wv-spec.html", "example-app://run"]) {
+                const entry = Object.assign({}, b._wvOl.entry, { url });
+                wv._wvOutlineNavigate(reader, d, entry, b);
+                await wv._wvOutlineOpenInWindow(reader, entry);
+            }
+        }
+        finally { Zotero.launchURL = orig; if (own) wv._launchURL = was; else delete wv._launchURL; }
+        assert.deepEqual(direct, [], "never past the link rules");
+        assert.deepEqual(asked, ["https://example.org/a", "https://example.org/a"]);
+        const tree = wv._wvOutlineCopyTree([{ title: "A", url: "https://example.org/a", items: [{ title: "B", url: "file:///tmp/b" }] }]);
+        assert.equal(tree[0].url, "https://example.org/a");
+        assert.isNull(tree[0].items[0].url, "a file of the computer is no outline link");
+        assert.include(wvT.src("_wvPreviewInjectZones"), "this._launchURL(url, this._wvLinkLibrary(z))", "the preview's link zones too");
+    });
+
     it("a link entry leaves the marker alone", () => {
         const { d, a, b } = fixture();
         const orig = Zotero.launchURL;

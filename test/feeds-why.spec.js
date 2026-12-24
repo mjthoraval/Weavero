@@ -59,6 +59,10 @@ describe("Weavero — Why relevant at a glance: a line per reason (whyrel140)", 
         FI.guid = "wv-why-" + Zotero.Utilities.randomString();
         FI.setField("title", "WV-TEST why: a feed item");
         FI.setCreators(CREATORS.map(([lastName, firstName]) => ({ creatorType: "author", lastName, firstName })));
+        // Read from the start: Zotero marks a selected unread feed item read 1 s later (zoteroPane.js startItemReadTimeout ->
+        // FeedItem#toggleRead -> saveTx), and the end of that save reads the authors again: the one a case had just added was
+        // gone, its name plain text (final325, 2026-12-24). A read item makes that timer return at once (feeds-graphical.spec.js).
+        FI.isRead = true;
         await FI.saveTx();
         await wv._wvPeopleLoad();
         person = await wv._wvPeopleCreate("Sandvik", "Ingrid T.", { followed: true });
@@ -363,6 +367,7 @@ describe("Weavero — Why relevant at a glance: a line per reason (whyrel140)", 
             two.push(await wv._wvPeopleCreate("Wvwhytwin", "John", { followed: true }));
             FI.setCreators(was.concat([{ creatorType: "author", lastName: "Wvwhytwin", firstName: "J." }]));
             await FI.saveTx();
+            assert.equal(FI.getCreators().at(-1).lastName, "Wvwhytwin", "fixture: the paper keeps its new author");
             assert.equal(wv._wvPeopleFindByName("Wvwhytwin", "J.")[0].rec.id, two[0].id, "fixture: the other one is found first");
             const calls = [];
             stub("_wvPeopleTabOpen", (_w, o) => { calls.push(o.personID); });

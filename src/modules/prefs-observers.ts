@@ -542,6 +542,8 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
             if (data === "extensions.zotero.weavero.enableAppLinksSkipConfirm") {
                 try { p._applyAppLinkConfirmPref(); }
                 catch(e) { Zotero.debug("[Weavero] confirm sync err: " + e); }
+                // Off: the links opened after the question are forgotten.
+                try { p._wvAppLinksSync(); } catch (e) {}
             }
         },
     },

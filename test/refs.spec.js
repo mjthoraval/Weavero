@@ -1126,14 +1126,15 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.ok(await wvT.waitFor(() => !state(), 3000, 20), "the popup closed, as a button's act closes it");
             // "+1 ▾" reaches the other library's copy, as each library's name on the old card line
             // did: its menu lists both libraries, and the group's entry shows the group's copy.
-            await openPopup();
-            const c2 = await hoverCardOf(rowFor(3));
-            assert.ok(c2, "[4]'s card again");
-            const more = c2.querySelector(':scope > .wv-refs-ctl[data-wv-refs-line] .wv-refs-btn[data-wv-refs-act="libraries"]');
-            assert.ok(more, "+1 ▾");
-            more.dispatchEvent(new (more.ownerDocument.defaultView).PointerEvent("pointerdown", Cu.cloneInto({ bubbles: true, cancelable: true, button: 0 }, more.ownerDocument.defaultView)));
-            const lm = await wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 50);
-            assert.ok(lm, "+1's menu");
+            const lm = await wvT.menuOpen(win, () => win.document.getElementById("wv-refs-menu"), async () => {
+                if (!state()) await openPopup();
+                const c2 = await hoverCardOf(rowFor(3));
+                assert.ok(c2, "[4]'s card again");
+                const more = c2.querySelector(':scope > .wv-refs-ctl[data-wv-refs-line] .wv-refs-btn[data-wv-refs-act="libraries"]');
+                assert.ok(more, "+1 ▾");
+                more.dispatchEvent(new (more.ownerDocument.defaultView).PointerEvent("pointerdown", Cu.cloneInto({ bubbles: true, cancelable: true, button: 0 }, more.ownerDocument.defaultView)));
+            });
+            assert.ok(lm, "+1's menu: " + wvT.menuSaid);
             const libItems = Array.from(lm.querySelectorAll('menuitem[data-wv-refs-act="library"]'));
             assert.sameMembers(libItems.map(n => n.getAttribute("data-wv-refs-copy")), [String(a4g.id), String(a4u.id)], "both libraries, each with its copy");
             libItems.find(n => n.getAttribute("data-wv-refs-copy") === String(a4g.id)).doCommand();

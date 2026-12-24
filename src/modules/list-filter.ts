@@ -201,6 +201,9 @@ interface LfState {
     chipSig: string;
 }
 
+/** The dropdown chip's tooltip: "Sort order", then the field. */
+const sortTip = (field: string): string => wvStr("weavero-lf-sort-button", null, "title") + "\n" + wvStr("weavero-lf-sort", { field }, "label");
+
 /** The filter's state, per section body. */
 const lfStates: WeakMap<any, LfState> = new WeakMap();
 /** The bodies that have state, for the sort pref's redraw and destroy(). */
@@ -321,7 +324,9 @@ collapsible-section > .head > .${WV_LF_SORTBOX}[hidden] { display: none; }
 .${SORT_DROP} > .${SORT_LAB} { flex: 0 1 auto; min-width: 0; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
 .${SORT_DROP} > .wv-lf-sortcaret { flex: none; display: inline-flex; opacity: 0.6; }
 .${SORT_DROP} > .wv-lf-sortcaret > svg { width: 8px; height: 8px; fill: currentColor; stroke: none; }
-.${WV_LF_SORTBOX} > .${SORT_DIR} { flex: none; padding: 1px 5px 1px 3px; border-inline-start: none; border-start-start-radius: 0; border-end-start-radius: 0; font-size: 11px; font-weight: 600; }
+/* As high as the chip it follows: the arrow is drawn by whatever font has one, higher than the words' in some (1 px on
+   GitHub's Ubuntu and Windows, cifix141), and stretched the chip beside it. */
+.${WV_LF_SORTBOX} > .${SORT_DIR} { flex: none; line-height: 0; padding: 1px 5px 1px 3px; border-inline-start: none; border-start-start-radius: 0; border-end-start-radius: 0; font-size: 11px; font-weight: 600; }
 .${WV_LF_SORTBOX} > button:hover, .${WV_LF_SORTBOX} > .${SORT_DROP}[data-wv-lf-menu] { color: var(--fill-primary, CanvasText); }
 .${WV_LF_SORTBOX} > button:hover, .${WV_LF_SORTBOX} > .${SORT_DROP}[data-wv-lf-menu] { background: rgba(127,127,127,0.14); }
 @media (-moz-platform: windows) { .${WV_LF_SORTBOX} > button:focus-visible { outline: var(--color-focus-outer-border) solid var(--width-focus-outer-border); outline-offset: var(--width-focus-border); box-shadow: 0 0 0 var(--width-focus-border) var(--color-focus-border); } }
@@ -724,7 +729,7 @@ class _ListFilterMixin {
             if (lab) lab.textContent = wvStr("weavero-lf-sort-short", { field: sort.field }, null);
             if (drop) {
                 drop.setAttribute("data-wv-lf-field", sort.field);
-                if (!drop.hasAttribute("data-wv-lf-menu")) drop.setAttribute("title", wvStr("weavero-lf-sort-button", null, "title") + "\n" + wvStr("weavero-lf-sort", { field: sort.field }, "label"));
+                if (!drop.hasAttribute("data-wv-lf-menu")) drop.setAttribute("title", sortTip(sort.field));
             }
             if (dir) {
                 const has = wvLfFieldHasDir(sort.field);
@@ -1124,7 +1129,6 @@ class _ListFilterMixin {
             wvPopupHost(doc).appendChild(pop);
             // The chip's tooltip set aside while its menu is open (src-ts.md: a
             // dropdown Weavero opens itself keeps its anchor's title off it).
-            const tip = anchor.getAttribute("title");
             anchor.removeAttribute("title");
             anchor.setAttribute("data-wv-lf-menu", "true");
             anchor.setAttribute("aria-expanded", "true");
@@ -1133,7 +1137,9 @@ class _ListFilterMixin {
                 try {
                     anchor.removeAttribute("data-wv-lf-menu");
                     anchor.setAttribute("aria-expanded", "false");
-                    if (tip) anchor.setAttribute("title", tip);
+                    // The field chosen now, not the one the menu opened on: the list can be drawn in
+                    // its new order before the menu is gone (Zotero 10 on a Mac, 2026-12-24).
+                    anchor.setAttribute("title", sortTip(anchor.getAttribute("data-wv-lf-field") || cur.field));
                 } catch (er) {}
                 try { pop.remove(); } catch (er) {}
             });

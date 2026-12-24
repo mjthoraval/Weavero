@@ -176,12 +176,54 @@ describe("Weavero — typed relations in the Related section", function () {
         await linesAre(["h:hasPart:1", S2.getDisplayTitle() + " | pp. 1-49", "h:related:2", S1.getDisplayTitle(), R.getDisplayTitle()], "rejected: plain, in Zotero's order");
     });
 
+    /** The menu a right-click on `row` opens. The click says its button: on macOS Zotero stops a contextmenu event
+     *  without one, taking it for macOS 15's Ctrl+Return (platformKeys.js). macOS shows a context menu as its own,
+     *  whose lists no script opens: there it is taken as it is asked to open, entries and all, and not opened. */
+    async function rowMenu(row) {
+        // The section's rows are Weavero's once its pass went over them.
+        assert.isOk(await wvT.waitFor(() => row.dataset.wvCtxWired || null, 5000, 30), "the row is wired: " + row.isConnected);
+        const ev = new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 10, screenY: 10 });
+        if (!Zotero.isMac) {
+            row.dispatchEvent(ev);
+            return wvT.waitFor(() => doc.getElementById("wv-related-item-menu"), 5000);
+        }
+        // Weavero opens it in the latest main window (Zotero.getMainWindow), whichever that is.
+        const proto = Zotero.getMainWindow().XULPopupElement.prototype, orig = proto.openPopupAtScreen;
+        /** @type {any} */ let asked = null;
+        proto.openPopupAtScreen = function () { asked = this; };
+        try { row.dispatchEvent(ev); }
+        finally { proto.openPopupAtScreen = orig; }
+        assert.equal(asked && asked.id, "wv-related-item-menu", "the menu asked to open");
+        return asked;
+    }
+
+    it("the row's menu stays when Set Type's own list closes", async function () {
+        await select(S2);
+        const menu = await rowMenu(body().querySelector(".row"));
+        try {
+            assert.isOk(menu, "Weavero's Related row menu");
+            const type = menu.querySelector("#wv-tr-menu-set-type"), sub = type.querySelector(":scope > menupopup");
+            if (Zotero.isMac) {
+                // No list of the system's menu opens from a script: its close, as the menu hears it.
+                sub.dispatchEvent(new win.Event("popuphidden", { bubbles: true }));
+            }
+            else {
+                assert.isOk(await wvT.waitFor(() => menu.state === "open", 5000, 30), "open");
+                type.openMenu(true);
+                assert.isOk(await wvT.waitFor(() => sub.state === "open", 5000, 30), "Set Type's list open");
+                type.openMenu(false);
+                assert.isOk(await wvT.waitFor(() => sub.state === "closed", 5000, 30), "and closed");
+                assert.equal(menu.state, "open", "the menu still open");
+            }
+            assert.isTrue(menu.isConnected, "the menu still there");
+        }
+        finally { try { menu.hidePopup(); } catch (e) {} try { menu.remove(); } catch (e) {} }
+    });
+
     it("the row's right-click menu carries the type entries", async function () {
         await select(S2);
         await linesAre(["h:partOf:1", B.getDisplayTitle()], "confirmed earlier");
-        const row = body().querySelector(".row");
-        row.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, screenX: 10, screenY: 10 }));
-        const menu = await wvT.waitFor(() => doc.getElementById("wv-related-item-menu"), 5000);
+        const menu = await rowMenu(body().querySelector(".row"));
         try {
             assert.isOk(menu, "Weavero's Related row menu");
             assert.isOk(menu.querySelector("#wv-tr-menu-set-type"), "Set Type");
@@ -208,9 +250,7 @@ describe("Weavero — typed relations in the Related section", function () {
     async function guessedRowPick(S3) {
         await select(S3);
         await linesAre(["h:partOf:1", B.getDisplayTitle() + " | inferred"], "guessed from the book title");
-        const row = body().querySelector(".row");
-        row.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, screenX: 10, screenY: 10 }));
-        const menu = await wvT.waitFor(() => doc.getElementById("wv-related-item-menu"), 5000);
+        const menu = await rowMenu(body().querySelector(".row"));
         try {
             assert.isOk(menu, "Weavero's Related row menu");
             const checked = [...menu.querySelectorAll("#wv-tr-menu-set-type menuitem")].filter((m) => m.getAttribute("checked") === "true").map((m) => m.id);

@@ -202,7 +202,9 @@ describe("Weavero — Researchers: the Publications funnel's icon tiles", functi
         const drawn = (i) => { const s = win.getComputedStyle(i); return [i.getAttribute("src"), s.color, s.fill, s.width, s.height]; };
         const annMine = [look(tile("ann", "yes"), "img"), drawn(tile("ann", "yes").querySelector("img"))];
         const dot = tile("kind", "pdf").getBoundingClientRect(), g = tile("kind", "pdf").querySelector("svg").getBoundingClientRect();
-        assert.deepEqual([dot.width, dot.height], [26, 26]);
+        assert.strictEqual(dot.width, 26);
+        // The height is the line's: 25 px with macOS's font (GitHub's machines, 2026-12-24).
+        assert.include(Zotero.isMac ? [25, 26] : [26], dot.height, "its height");
         assert.closeTo(g.left + g.width / 2, dot.left + dot.width / 2, 0.51, "the circle in the middle");
         assert.closeTo(g.top + g.height / 2, dot.top + dot.height / 2, 0.51);
         wv._wvPeopleWorksFunnelClose(win);

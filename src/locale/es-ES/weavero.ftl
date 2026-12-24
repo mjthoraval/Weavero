@@ -44,7 +44,7 @@ weavero-pref-links-schemes-title = Esquemas de enlaces de aplicaciones
 weavero-pref-links-schemes-desc = Esquemas como enlaces; requieren <strong>Enlaces de aplicaciones</strong>.
 weavero-pref-links-schemes-no-confirm =
     .label = Abrir sin diálogo de confirmación
-weavero-pref-links-schemes-no-confirm-desc = Sin la pregunta de Firefox al abrir estos esquemas.
+weavero-pref-links-schemes-no-confirm-desc = Un enlace de una biblioteca de grupo pregunta igualmente la primera vez.
 weavero-pref-links-scheme-magnet =
     .label = magnet:
     .tooltiptext = Enlaces magnet de torrent
@@ -278,7 +278,7 @@ weavero-pref-titlebar-note-deck =
     .label = Abrir las notas en una ventana que admite pestañas
 weavero-pref-titlebar-note-deck-desc = Notas en una ventana de lector que acepta pestañas.
 
-weavero-pref-mainwin-native-note = Este Zotero abre sus ventanas; opciones de ventana de Weavero desactivadas.
+weavero-pref-mainwin-native-note = Este Zotero abre sus ventanas; opciones de Weavero desactivadas.
 weavero-pref-mainwin-enable =
     .label = Abrir nuevas ventanas principales
 weavero-pref-mainwin-enable-desc = Una segunda ventana principal: Ctrl+N o ⌘N. <a data-l10n-name="guide-link">Más información</a>
@@ -1637,6 +1637,15 @@ weavero-misc-open-local-file-message = Este enlace abre un archivo de este orden
 
     Se abrirá en la aplicación que su ordenador usa para este tipo de archivo. Ábralo solo si confía en la procedencia del enlace. Weavero no volverá a preguntar por este enlace.
 weavero-misc-open-local-file-button = Abrir
+weavero-misc-open-app-link-title = ¿Abrir un enlace en otra aplicación?
+weavero-misc-open-app-link-from-group = Este enlace procede de la biblioteca de grupo «{ $library }»:
+weavero-misc-open-app-link-from-feed = Este enlace procede del canal «{ $library }»:
+weavero-misc-open-app-link-from-unknown = Weavero no puede saber de qué biblioteca procede este enlace:
+weavero-misc-open-app-link-readable = Más legible: { $link }
+weavero-misc-open-app-link-with = Se abrirá en { $app }.
+weavero-misc-open-app-link-with-default = Se abrirá en la aplicación que su ordenador usa para los enlaces «{ $scheme }».
+weavero-misc-open-app-link-trust = Ábralo solo si confía en la procedencia del enlace. Weavero no volverá a preguntar por este enlace.
+weavero-misc-open-app-link-button = Abrir
 weavero-misc-link-local-file-not-opened = «{ $name }» no se ha abierto.
 weavero-misc-link-local-file-missing = «{ $name }» no se ha abierto: ese archivo no existe en este ordenador.
 weavero-misc-link-local-file-failed = «{ $name }» no se ha podido abrir.
@@ -5674,6 +5683,11 @@ weavero-backups-diff-file-added = añadido (no está aquí ahora)
 weavero-backups-diff-file-removed = eliminado (no está en esta copia)
 weavero-backups-diff-file-changed = reemplazado
 weavero-backups-diff-none = Nada cambiaría: esto contiene los datos y la configuración que tiene ahora.
+weavero-backups-not-taken = No se toman del archivo: { $names }. Se quedan como los tiene ahora; puede cambiarlos en la configuración.
+weavero-backups-not-taken-updates = ajustes de actualización
+weavero-backups-not-taken-app-links = enlaces de aplicaciones y sus esquemas
+weavero-backups-not-taken-skip-confirm = «Abrir sin diálogo de confirmación»
+weavero-backups-not-taken-file-links = enlaces a archivos
 weavero-backups-failed-title = Weavero no pudo copiar sus datos
 weavero-backups-failed-kept = Sus copias anteriores se conservan.
 weavero-backups-failed-disk-full = El disco está lleno.

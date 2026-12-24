@@ -8,7 +8,9 @@
 // Zotero's citation engine reads it from there. The engine is one of ours: Zotero keeps the one of its own pane, whose
 // source of items this one changes.
 
+import { wvCslClean } from "../lib/csl-html";
 import { wvHtmlEl } from "../lib/dom";
+import { wvLivePlugin } from "../lib/live";
 import type { WvZItem, WvPpWorkRowLike } from "./people-ipane";
 
 const MODE = "itemPaneHeader", STYLE = "itemPaneHeader.bibEntry.style", LOCALE = "itemPaneHeader.bibEntry.locale";
@@ -22,7 +24,6 @@ interface UnsavedItem extends WvZItem { itemTypeID: number; setField(f: number, 
 interface HeadZotero {
     debug(s: string): void;
     getString(k: string): string;
-    launchURL(url: string): void;
     Prefs: { get(k: string): string | undefined };
     Item: new (type: string) => UnsavedItem;
     ItemTypes: { getID(t: string): number | false };
@@ -94,6 +95,8 @@ function entryInto(into: HTMLElement, it: WvZItem, unsaved: UnsavedItem | null):
     finally { asked = null; }
     const doc = into.ownerDocument.implementation.createHTMLDocument("");
     doc.body.innerHTML = html;
+    // Only what a citation style writes goes into the window's document, as in the reference card.
+    wvCslClean(doc.body);
     into.append(...Array.from(doc.body.childNodes));
     const body = into.querySelector<HTMLElement>(".csl-bib-body");
     if (!body) { into.textContent = ""; return false; }
@@ -131,7 +134,8 @@ export function wvIpHeadDraw(box: HTMLElement, r: WvPpWorkRowLike, item: WvZItem
                 const a = e.target instanceof (doc.defaultView as Window & typeof globalThis).Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
                 if (!a) return;
                 e.preventDefault();
-                if (e.button === 0) Zotero.launchURL(a.href);
+                const lp = wvLivePlugin() as unknown as { _launchURL(url: string, libraryID: number | null): void } | null;
+                if (e.button === 0 && lp) lp._launchURL((a.getAttribute("href") || "").trim(), item ? item.libraryID : null);
             });
         }
     }

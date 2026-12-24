@@ -9,7 +9,7 @@
 
 describe("Weavero — Researchers: a note open in another editor too", function () {
     this.timeout(180000);
-    let wv, win, doc, rec, paper, other, note, size, saves, obs, news;
+    let wv, win, doc, rec, paper, other, note, unroom, saves, obs, news;
     const wins = new Set();
     const { classes: Cc, interfaces: Ci } = Components;
     const W1 = "W8817400001", START = "Reading note";
@@ -91,8 +91,7 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         for (const m of ["_wvPaKidPane", "_wvPeopleWtProbe", "_wvPeopleTabOpen"]) wvT.method(m);
         win = Zotero.getMainWindow(); doc = win.document;
         for (const w of Services.wm.getEnumerator(null)) wins.add(w);
-        size = [win.outerWidth, win.outerHeight];
-        win.resizeTo(1500, 1100);
+        unroom = await wvT.room(win, 1500, 1100);
         const item = async (title, doi) => {
             const it = new Zotero.Item("journalArticle");
             it.setField("title", title); it.setField("DOI", doi); it.setField("date", "2028");
@@ -122,7 +121,7 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         await step("select", win.ZoteroPane.selectItem(other.id));
         if (rec) await step("the researcher", wv._wvPeopleRemove(rec.id));
         await step("the papers", wvT.erase(paper, other));
-        try { win.resizeTo(size[0], size[1]); } catch (e) {}
+        try { if (unroom) await unroom(); } catch (e) {}
     });
 
     afterEach(async function () {

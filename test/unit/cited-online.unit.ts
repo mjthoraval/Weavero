@@ -92,6 +92,14 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
     });
     it("the requests: the item by its DOI, then its citing works, 200 a page, cursor paging, newest first", () => {
         expect(WV_PP_API.openalexWorkId("10.1/a")).to.equal("https://api.openalex.org/works/doi:10.1/a?select=id,doi,cited_by_count");
+        // What a DOI or an id may hold never becomes a part of the request.
+        expect(WV_PP_API.openalexWorkId("10.1000/a?b#c&d%2F")).to.equal("https://api.openalex.org/works/doi:10.1000/a%3Fb%23c%26d%252F?select=id,doi,cited_by_count");
+        expect(WV_PP_API.openalexWork("10.1002/(SICI)1:2<3::AID>3.0.CO;2-A")).to.include("/works/doi:10.1002/(SICI)1:2%3C3::AID%3E3.0.CO%3B2-A?select=");
+        expect(new URL(WV_PP_API.openalexWork("10.1000/../../authors/A1")).pathname).to.match(/^\/works\/doi:10\.1000%2F/);
+        expect(WV_PP_API.openalexAuthor("orcid:0000-0001-0000-0000")).to.include("/authors/orcid:0000-0001-0000-0000?select=");
+        expect(WV_PP_API.openalexAuthor("A1?x=1")).to.include("/authors/A1%3Fx%3D1?select=");
+        expect(WV_PP_API.openalexWorks(["A1", "A2&x"])).to.include("filter=author.id:A1|A2%26x&per_page=");
+        for (const f of [WV_PP_API.openalexAwards, WV_PP_API.openalexGrants, WV_PP_API.openalexGrantWorks]) expect(f(["G1", "G2&x"])).to.include("id:G1|G2%26x&per_page=");
         const u = WV_PP_API.openalexCiting("W1", "");
         expect(u).to.match(/^https:\/\/api\.openalex\.org\/works\?filter=cites:W1&per_page=200&cursor=\*&select=/);
         expect(u).to.include("sort=publication_year:desc");

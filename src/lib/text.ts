@@ -25,6 +25,9 @@ export const TRAILING_RE = /[.,;:!?)\]\}>'"`]+$/;
 /** The characters `TRAILING_RE` matches. */
 export const TRAILING_CHARS = ".,;:!?)]}>'\"`";
 
+/** The characters `\s` matches, for `wvTrimTrailing` (white space alone: `trimEnd()`). */
+export const WHITE_CHARS = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+
 /** `s` without the run of `chars` at its end (default: a URL's trailing
  *  punctuation, TRAILING_CHARS) -- a loop from the end, linear in the run,
  *  where a `[…]+$` replace retries the run at every position in it. A ")" that

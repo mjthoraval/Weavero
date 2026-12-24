@@ -486,6 +486,16 @@ describe("Weavero — search and sort for long lists", function () {
             assert.equal(arrow().getAttribute("title"), "A to Z\nToggle sort direction");
             assert.equal(drop().getAttribute("title"), "Sort order\nTitle", "its tooltip back");
             assert.equal(drop().getAttribute("aria-expanded"), "false");
+            // The list drawn in its new order while the menu is still there (Zotero 10 on a Mac): the tooltip the
+            // closing menu gives back names the new field, not the one it opened on.
+            await openMenu();
+            wv._wvLfSetSort("citedBy", "author:asc");
+            await rowsBecome(order("author:asc"), "first author, the menu open");
+            assert.isFalse(drop().hasAttribute("title"), "still set aside");
+            await closeMenu();
+            assert.equal(drop().getAttribute("title"), "Sort order\nFirst author", "the field chosen while the menu was open");
+            wv._wvLfSetSort("citedBy", "title:asc");
+            await rowsBecome(order("title:asc"), "title again");
             // The menu again: the tick moved.
             const m2 = await openMenu();
             assert.deepEqual(Array.from(m2.querySelectorAll("menuitem[data-wv-lf-field]")).map(f => L.wvBoolAttrOn(f, "checked")), [false, false, true, false, false], "Title ticked");

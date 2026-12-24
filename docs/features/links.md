@@ -167,7 +167,7 @@ In Weavero's Settings each option has one line; this section holds the rest, ban
 - **Display Mode**: How links and markdown appear in comments and notes — **Inline** renders fully; **Icon & popup** keeps text plain and opens a popup (lighter).
 - **Markdown in comments**: Markdown: ****bold****, **italic**, ~~strike~~, ``code``, `[label](url)`. App-link schemes are picked just below.
 - **App Link Schemes**: Which schemes Weavero recognizes as app links in comments and notes. Active only when **App links** is on above.
-- **Open without confirmation dialog**: Skip Firefox’s “Allow this site to open the … link?” prompt for the enabled schemes.
+- **Open without confirmation dialog**: Skip Firefox’s “Allow this site to open the … link?” prompt for the enabled schemes, for the links of your own library. A link from a group library, or from a place Weavero can’t trace to a library, asks once, with its whole address; once opened, it opens without a question.
 - **Allow links to files on other computers (network shares)**: Each link asks once before it opens; Weavero remembers the links you open. Turning this off forgets them.
 
 ### Link Navigation and Previews {#settings-linknav}

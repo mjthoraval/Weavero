@@ -109,13 +109,13 @@ export function wvCgGraphML(g: WvCgGraph, o: WvCgExportOpts = {}): string {
 }
 
 /** One CSV cell (RFC 4180): quoted when it holds a comma, a quote or a line break.
- *  A text starting like a spreadsheet formula ("=", "+", "@", "-" before a non-digit,
- *  a tab, a carriage return) gets a leading apostrophe: a title is data, never a
+ *  A text starting like a spreadsheet formula ("=", "+", "@", "-" in front of anything but a
+ *  number alone, a tab, a carriage return) gets a leading apostrophe: a title is data, never a
  *  formula (OWASP "CSV injection"). Numbers go through untouched. */
 export function wvCgCsvCell(v: string | number | boolean): string {
     if (typeof v === "number" || typeof v === "boolean") return String(v);
     let s = String(v == null ? "" : v);
-    if (/^(?:[=+@\t\r]|-(?![\d.\s]|$))/.test(s)) s = "'" + s;
+    if (/^(?:[=+@\t\r]|-(?!$|[\d.]+$))/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? "\"" + s.replace(/"/g, "\"\"") + "\"" : s;
 }
 

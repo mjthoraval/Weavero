@@ -427,6 +427,7 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "referencesSection": true,
         "remoteFileLinks": false,
         "remoteFileLinksOpened": "s:",
+        "appLinksOpened": "s:",
         "selectedTabRing": true,
         "separateTaskbarButtons": false,
         "sessionAutoReopen": true,

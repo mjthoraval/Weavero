@@ -38,6 +38,15 @@
      shutdown unlinks the file from every window (_wvBlDestroy). -->
 <linkset><html:link rel="localization" href="weavero.ftl"/></linkset>
 <html:style>
+  /* Zotero's Windows sheet gives every button 28 px (src/lib/style.ts WV_BTN_CSS, the same rule). */
+  button:where([class*="wv-"]) { height: auto; }
+  /* Windows: nothing before a tick that stands in an HTML row, as Zotero has it for those in its own boxes, on Windows only too
+     (preferences.scss, vbox > checkbox[native]). Its 4 px of margin and 4 of padding put a service's tick to the right of the
+     switch under it (cifix141); on Linux and macOS both keep the margin. As weak as Zotero's: a row that places its tick
+     itself still does. */
+  @media (-moz-platform: windows) {
+    :where(.wv-pane div, .wv-pane details) > checkbox[native] { margin-inline-start: 0; padding-inline-start: 0; }
+  }
   /* Type at Zotero's Settings sizes (MJT 2026-12-04, measured in his Settings window:
      Weavero's help text was 11.44 px at 72 % opacity in 108 places, its headings in
      four styles). Zotero's description elements inherit the pane's size, 13 px,
@@ -566,8 +575,9 @@
   .wv-info-btn:hover, .wv-info-btn[aria-expanded="true"] { color: var(--accent-blue, AccentColor); }
   /* Data Sources: a service's line -- its tick, its name (a click opens what is sent), what it gives, the day's count. The
      names' column holds the longest, Semantic Scholar. */
-  .wv-src-row { display: grid; grid-template-columns: auto 9em minmax(0, 1fr) auto; align-items: baseline; }
-  .wv-src-row > checkbox { align-self: center; margin-block: -2px; margin-inline-end: 0; }
+  /* All centred: on Windows the tick is higher than the words, and beside a baseline it stood 3 px under its name. */
+  .wv-src-row { display: grid; grid-template-columns: auto 9em minmax(0, 1fr) auto; align-items: center; }
+  .wv-src-row > checkbox { margin-block: -2px; margin-inline-end: 0; }
   .wv-src-row > .wv-src-name {
     appearance: none; margin: 0; padding: 0; min-width: 0; min-height: 0; border: 0; background: transparent; color: inherit;
     font: inherit; text-align: start; white-space: nowrap; cursor: pointer; justify-self: start;

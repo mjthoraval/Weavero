@@ -2,8 +2,8 @@
 // the beta channel). update.json: the newest release only. update-beta.json: what a beta tester should have,
 // the newest beta that is ABOVE the newest release, and the newest release -- so a stable patch flipped during a
 // beta line no longer hides the beta (1.2.6, flipped on 6 Dec between 1.3.0-beta.2 and beta.3, did).
-// Since 2026-12-23 both also keep the last release that runs on an older Zotero (1.4.0 needs Zotero 10; 1.3.x runs
-// on Zotero 9): the second describe.
+// Since 2026-12-23 both also keep the last release that runs on an older Zotero (1.4.0 needs Zotero 10.0.10; 1.3.x runs
+// on Zotero 9 and 10.0.0 to 10.0.9 too): the second describe.
 import { expect } from "chai";
 import { wvFlipManifests } from "../../ci/flip-lib.mjs";
 import { wvUpdEntries, wvUpdNewest } from "../../src/lib/update-channel";
@@ -52,8 +52,8 @@ describe("ci/flip-lib -- the manifests a flip writes", () => {
 });
 
 describe("ci/flip-lib -- the last release for an older Zotero stays beside the newest", () => {
-    // 1.3.x runs on Zotero 9 to 11, 1.4.0 and later on 10 and 11.
-    const zent = (v: string) => { const e = ent(v); if (/^1\.3\./.test(v)) e.applications.zotero.strict_min_version = "9.0"; return e; };
+    // 1.3.x runs on Zotero 9 to 11, 1.4.0 and later on 10.0.10 to 11.
+    const zent = (v: string) => { const e = ent(v); e.applications.zotero.strict_min_version = /^1\.3\./.test(v) ? "9.0" : "10.0.10"; return e; };
     const zfile = (...vs: string[]) => ({ addons: { [ID]: { updates: vs.map(zent) } } });
     /** One flip over the two files as they are. */
     const flip = (v: string, release: any, beta: any, o: object = {}) => wvFlipManifests({ id: ID, entry: zent(v), currentRelease: release, currentBeta: beta, ...o });
@@ -71,6 +71,18 @@ describe("ci/flip-lib -- the last release for an older Zotero stays beside the n
             expect(takes(m, "9.0.6", "1.3.11"), "nothing more on Zotero 9").to.equal(null);
         }
         expect(out.release!.addons[ID].updates[1], "its entry as it was: hash, link, range").to.deep.equal(zent("1.3.11"));
+    });
+    it("Zotero 10.0.0 to 10.0.9 goes with Zotero 9: 1.3.11, also from a beta flip; from 10.0.10 on, the newest", () => {
+        const beta = flip("1.4.0-beta.1", zfile("1.3.11"), zfile("1.3.11"));
+        expect(versions(beta.beta)).to.deep.equal(["1.4.0-beta.1", "1.3.11"]);
+        const out = flip("1.4.0", zfile("1.3.11"), beta.beta);
+        for (const [m, newest] of [[beta.beta, "1.4.0-beta.1"], [out.release, "1.4.0"], [out.beta, "1.4.0"]] as const) {
+            for (const app of ["9.0.6", "10.0", "10.0.8", "10.0.9"]) {
+                expect(takes(m, app), newest + " on " + app).to.equal("1.3.11");
+                expect(takes(m, app, "1.3.11"), newest + " on " + app + ", 1.3.11 installed").to.equal(null);
+            }
+            for (const app of ["10.0.10", "10.0.11", "11.0"]) expect(takes(m, app), newest + " on " + app).to.equal(newest);
+        }
     });
     it("without 1.3.11, it is 1.3.10", () => {
         expect(versions(flip("1.4.0", zfile("1.3.10"), zfile("1.3.10")).release)).to.deep.equal(["1.4.0", "1.3.10"]);

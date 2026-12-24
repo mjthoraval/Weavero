@@ -29,7 +29,9 @@ showed the switch without the windows it applies to (MJT 2026-10-05).
 ## After every edit
 
 ```bash
-python -c 'from xml.etree import ElementTree as ET; c=open("src/prefs.html",encoding="utf-8").read(); ET.fromstring("<box xmlns=\"http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul\" xmlns:html=\"http://www.w3.org/1999/xhtml\">"+c+"</box>")'
+npm run check:prefs-html
 ```
+
+The build runs it too, and `test/unit/prefs-html.unit.ts` in CI.
 
 Well-formed or it doesn't ship.

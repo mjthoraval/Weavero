@@ -363,9 +363,14 @@ class _PeopleSourcesPageMixin {
             if (s.memo && s.memo.sig === sig) { body.setAttribute("data-wv-pp-ds-ready", "true"); return; }
             s.memo = { stats, aft, cache, sig };
             const top = box.scrollTop;
+            // The keyboard stays where it was, as over a redraw of the page (people.ts): Look Up What Is Missing lost it here
+            // as soon as something had come (GitHub's tests, 2026-12-24).
+            const ae = doc.activeElement, at = ae && body.contains(ae) ? ae.closest("[data-wv-pp-focus]") : null, ring = !!at && !!ae && ae.matches(":focus-visible");
             body.textContent = "";
             draw();
             box.scrollTop = top;
+            const to = at && body.querySelector<HTMLElement>("[data-wv-pp-focus='" + win.CSS.escape(at.getAttribute("data-wv-pp-focus") || "") + "']");
+            if (to) to.focus({ preventScroll: true, focusVisible: ring } as FocusOptions);
             body.setAttribute("data-wv-pp-ds-ready", "true");
         }).catch((e: unknown) => Zotero.debug("[Weavero] people sources page err: " + errText(e)));
     }

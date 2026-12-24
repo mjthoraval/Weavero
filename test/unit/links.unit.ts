@@ -3,7 +3,7 @@
 // check (URL_REGEX assembly is pref-driven there; here we test the pure
 // assembly and classification directly).
 import { expect } from "chai";
-import { MD_REGEX, MD_LINK_SRC, schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, urlPattern, wvRemoteFileHost, wvRemoteFileTarget, wvIsWebURL, wvLabelMisleads } from "../../src/lib/links";
+import { MD_REGEX, MD_LINK_SRC, schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, urlPattern, wvRemoteFileHost, wvRemoteFileTarget, wvIsWebURL, wvLabelMisleads, wvLinkReadable, wvLinkShown, wvOutlineURL, wvURLText } from "../../src/lib/links";
 import { wvTrimTrailing } from "../../src/lib/text";
 
 describe("lib/links — the URL pattern stays linear on crafted text", () => {
@@ -114,6 +114,17 @@ describe("lib/links — wvRemoteFileTarget()", () => {
         }
         expect(wvRemoteFileTarget("file://server/%E0%A4%A")!.host).to.equal("?");
         expect(wvRemoteFileTarget("file://?x")!.host).to.equal("?");
+    });
+});
+
+describe("lib/links — wvOutlineURL(): what an outline entry opens", () => {
+    it("web, FTP, mail, phone and zotero:// addresses, www. ones too, as written", () => {
+        for (const u of ["https://example.org/a#b", "HTTP://example.org", "ftp://example.org/x", "mailto:a@example.org", "tel:+33100000000", "www.example.org/x", "zotero://select/library/items/AAAA1111"]) expect(wvOutlineURL(u), u).to.equal(u);
+        expect(wvOutlineURL("  https://exam\nple.org/a\t")).to.equal("https://example.org/a");
+    });
+    it("nothing else", () => {
+        for (const u of ["file:///tmp/a.html", "file://127.0.0.1/share/a", "fi\nle:///tmp/a", "FILE:/tmp/a", "javascript:void(0)", "data:text/html,x", "chrome://zotero/content/a.xhtml", "resource://x/y", "about:config",
+            "obsidian://open?x=1", "vscode://x/y", "paper.html", "../a.pdf", "\\\\127.0.0.1\\share", "https:", "https:// x", "mailto:", "", " ", null, undefined, 3, {}]) expect(wvOutlineURL(u), String(u)).to.equal(null);
     });
 });
 
@@ -315,5 +326,45 @@ describe("lib/links — MD_REGEX", () => {
     });
     it("does NOT match multi-line single-star italic (single-line by construction)", () => {
         expect(MD_REGEX.test("a *b\nc* d")).to.equal(false);
+    });
+});
+
+describe("lib/links -- a file address with tabs or line breaks in it", () => {
+    it("is read as the address parser reads it", () => {
+        for (const u of ["file:///\t/server.example/share/x", "file:/\n/server.example/share/x", "fi\nle://server.example/x", "\u0001file://server.example/x", "file:\r//\t//server.example/x"]) {
+            expect(new URL(u).protocol, JSON.stringify(u)).to.equal("file:");
+            expect(wvRemoteFileHost(u), JSON.stringify(u)).to.equal("server.example");
+            expect(wvRemoteFileTarget(u)!.host, JSON.stringify(u)).to.equal("server.example");
+        }
+        expect(wvRemoteFileHost("file:///home/\tx/a.pdf")).to.equal(null);
+        expect(wvURLText(" \u0000 https://exam\nple.org/a b ")).to.equal("https://example.org/a b ");
+        expect(wvURLText(null)).to.equal("");
+    });
+});
+
+describe("lib/links -- an address as a question shows it", () => {
+    it("whole, with what would not be seen as its percent code", () => {
+        const long = "obsidian://open?vault=Notes&file=" + "a/".repeat(4000);
+        expect(wvLinkShown(long)).to.equal(long);
+        expect(wvLinkShown("obsidian://open?file=caf\u00e9%20\u4e2d")).to.equal("obsidian://open?file=caf\u00e9%20\u4e2d");
+        expect(wvLinkShown("a://x\u202egpj.exe")).to.equal("a://x%E2%80%AEgpj.exe");
+        expect(wvLinkShown("a://x \u00a0\n\u0000\u200b\u3164\u2800y")).to.equal("a://x%20%C2%A0%0A%00%E2%80%8B%E3%85%A4%E2%A0%80y");
+        expect(wvLinkShown("a://\ud800x")).to.equal("a://%EF%BF%BDx");
+        expect(wvLinkShown(null)).to.equal("");
+    });
+    it("the readable line: percent codes read, what would not be seen still a code, nothing when it reads the same", () => {
+        expect(wvLinkReadable("obsidian://open?vault=Notes&file=Reading%2FWeekly%20list")).to.equal("obsidian://open?vault=Notes&file=Reading/Weekly list");
+        expect(wvLinkReadable("a://x?t=caf%C3%A9%20%E4%B8%AD")).to.equal("a://x?t=caf\u00e9 \u4e2d");
+        expect(wvLinkReadable("a://x%E2%80%AEgpj%2Fexe%0A%E3%85%A4%C2%A0y")).to.equal("a://x%E2%80%AEgpj/exe%0A%E3%85%A4%C2%A0y");
+        expect(wvLinkReadable("a://x\u202e%2Fy")).to.equal("a://x%E2%80%AE/y");
+        expect(wvLinkReadable("a://x%20%20%20y%20")).to.equal("a://x %20%20y%20");
+        expect(wvLinkReadable("a://100%25%20of%2520")).to.equal("a://100%25 of%2520");
+        for (const same of ["a://x?y=z", "a://x%0A%E2%80%AE", "a://x%FFy%zz", "a://x%20", "", null]) expect(wvLinkReadable(same), String(same)).to.equal("");
+        const t0 = Date.now(), long = "a%20".repeat(100000);
+        expect(wvLinkReadable(long)).to.have.length(200002);
+        expect(Date.now() - t0).to.be.below(1000);
+    });
+    it("a name keeps its spaces, on one line", () => {
+        expect(wvLinkShown("Bubble group\n\nIt is safe", true)).to.equal("Bubble group%0A%0AIt is safe");
     });
 });

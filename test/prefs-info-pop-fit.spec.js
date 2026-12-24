@@ -30,6 +30,8 @@ describe("Weavero — Settings: an info panel never runs off the screen", functi
         if (!wvT.plugin()) wvT.absent("plugin");
         origOpen = readPref("_prefsOpenG11");
         origLit = readPref("_prefsOpenG5");
+        // A try before this one may have left its window (its popup did not open, GitHub's Ubuntu, 2026-12-24).
+        try { if (pw && !pw.closed) pw.close(); } catch (e) {}
         await until(() => !prefsOpen(), 8000, () => "no Settings window left from an earlier spec");
         pw = Zotero.Utilities.Internal.openPreferences("general");
         const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find((k) => /weavero@mjthoraval/.test(k));
@@ -60,9 +62,8 @@ describe("Weavero — Settings: an info panel never runs off the screen", functi
         await wvT.sleep(200);   // fixed-wait: the scroll's layout
         const br = ib.getBoundingClientRect();
         const btnY = pw.mozInnerScreenY + br.top;
-        ib.click();
-        await until(() => pop.state === "open", 5000, () => "the info popup: " + pop.state);
-        await wvT.sleep(200);   // fixed-wait: the panel's own layout after popupshown
+        const box = (w) => [w.screenX, w.screenY, w.outerWidth, w.outerHeight].join(",");
+        assert.ok(await wvT.menuOpen(pw, () => pop, () => ib.click()), "the info popup: " + wvT.menuSaid + "; window " + box(pw) + ", asked " + [scr.availLeft, top, Math.min(1000, scr.availWidth), scr.availHeight].join(",") + ", button " + JSON.stringify(br));
         const pr = pop.getOuterScreenRect();
         const bodyR = body.getBoundingClientRect();
         const popR = pop.getBoundingClientRect();

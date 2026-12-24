@@ -1,4 +1,4 @@
-// Zotero 10 is the minimum from 1.4.0 (MJT 2026-12-10): the manifest says so, and the Zotero 9 code paths
+// Zotero 10.0.10 is the minimum from 1.4.0 (Zotero 10: MJT 2026-12-10; 10.0.10: MJT 2026-12-22): the manifest says so, and the Zotero 9 code paths
 // retired on branch z9retire stay retired -- a merge that brings one back fails here, not in a Zotero run.
 import { expect } from "chai";
 // Node's own modules: tsconfig types the Zotero runner's world, without @types/node
@@ -36,9 +36,9 @@ const RETIRED = [
 ];
 
 describe("Zotero 10 minimum", () => {
-    it("the manifest asks for Zotero 10.0 or later", () => {
+    it("the manifest asks for Zotero 10.0.10 or later", () => {
         const m = JSON.parse(readFileSync(join(ROOT, "src/manifest.json"), "utf8"));
-        expect(m.applications.zotero.strict_min_version).to.equal("10.0");
+        expect(m.applications.zotero.strict_min_version).to.equal("10.0.10");
     });
     it("no retired Zotero 9 code path is back in src/", () => {
         const hits: string[] = [];

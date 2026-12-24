@@ -10,7 +10,7 @@ describe("Weavero — Researchers: the overview's lists show as many as the page
     const PREFS = ["split", "split.state", "psplit", "psplit.state"];
     const DARK = "ui.systemUsesDarkTheme";
     const NV = 45, NC = 20, KINDS = ["venues", "collections"], TOTAL = { venues: NV, collections: NC };
-    let wv, win, rec, size, colls = [];
+    let wv, win, rec, unroom, colls = [];
     const made = [];
     const q = (sel) => { const r = wv._wvPeopleRootOf(win); return r ? r.querySelector(sel) : null; };
     const page = () => q(".wv-pp-main[data-wv-pp-record]");
@@ -75,8 +75,7 @@ describe("Weavero — Researchers: the overview's lists show as many as the page
             "_wvPeopleLibIndexBuild", "_wvPeoplePaneWkShow", "_wvPeopleCacheWrite", "_wvPeopleWtProbe"]) wvT.method(m);
         win = Zotero.getMainWindow();
         for (const k of PREFS) Services.prefs.clearUserPref(PRE + k);
-        size = [win.outerWidth, win.outerHeight];
-        win.resizeTo(1900, 1400);
+        unroom = await wvT.room(win, 1900, 1400);
         await wvT.waitFor(() => (win.innerWidth >= 1700 ? true : null), 3000, 50);
         const lib = Zotero.Libraries.userLibraryID;
         await Zotero.DB.executeTransaction(async () => {
@@ -125,7 +124,7 @@ describe("Weavero — Researchers: the overview's lists show as many as the page
         try { wv._wvPeopleTabClose(win); } catch (e) {}
         try { if (rec) await wv._wvPeopleRemove(rec.id); } catch (e) {}
         await wvT.erase(...made, ...colls);
-        try { win.resizeTo(size[0], size[1]); } catch (e) {}
+        try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
@@ -173,20 +172,31 @@ describe("Weavero — Researchers: the overview's lists show as many as the page
     });
 
     it("every height between, up and down: the same at a height whichever way it is reached, never less with more room", async function () {
+        const LINE = 4;   // co-authors on a line, the most a line has.
         const up = [], hs = [];
         for (let h = 260; h <= 900; h += 40) hs.push(h);
         for (const h of hs) { await heightTo(h); holds(h + " px"); up.push(state()); }
         for (let i = 1; i < up.length; i++) for (let j = 0; j < 3; j++) assert.isAtLeast(up[i][j], up[i - 1][j], hs[i] + " px: " + up.join(" | "));
         const down = [];
         for (const h of hs.slice().reverse()) { await heightTo(h); down.unshift(state()); }
-        assert.deepEqual(down, up);
+        // On a screen too small for the page, drawn at about half its size (wvT.room), a pixel of the screen is two of the
+        // page's: there, and only there, a line that just fits may differ at a few heights, by itself alone.
+        const same = (a, b, what) => {
+            if (win.devicePixelRatio >= 1) return assert.deepEqual(a, b, what);
+            const odd = a.map((x, i) => [x, b[i]]).filter(([x, y]) => String(x) !== String(y));
+            const said = what + ": " + JSON.stringify(odd);
+            assert.lengthOf(a, b.length, said);
+            assert.isAtMost(odd.length, 3, said);
+            for (const [x, y] of odd) assert.isAtMost(x.reduce((n, v, j) => n + Math.abs(v - y[j]), 0), LINE, said);
+        };
+        same(down, up, "down as up");
         // And where a line more just fits, or just does not: a row lies 1 px over the one before it.
         const near = [], back = [], fine = [];
         for (let h = 455; h <= 545; h += 9) fine.push(h);
-        for (const h of fine) { await heightTo(h); holds(h + " px"); near.push(h + ": " + state()); }
+        for (const h of fine) { await heightTo(h); holds(h + " px"); near.push([h, ...state()]); }
         await heightTo(900);
-        for (const h of fine.slice().reverse()) { await heightTo(h); holds(h + " px, from above"); back.unshift(h + ": " + state()); }
-        assert.deepEqual(back, near);
+        for (const h of fine.slice().reverse()) { await heightTo(h); holds(h + " px, from above"); back.unshift([h, ...state()]); }
+        same(back, near, "from above as from below");
         assert.deepEqual(up[0], [30, 8, 8]);
         assert.isAbove(up[up.length - 1][1], 12);
         this.test.title += " [the page drawn again meanwhile: " + redrawn + "]";

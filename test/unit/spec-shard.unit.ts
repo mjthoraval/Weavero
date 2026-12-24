@@ -1,7 +1,7 @@
 // Node-tier tests for scripts/spec-shard.mjs -- the WV_TEST_SHARD planner and
 // the timing-table helpers (`npm run test:unit`, no Zotero).
 import { expect } from "chai";
-import { parseShard, specTimes, planShards, byteShards, binTimes, titleIndex, fileOfTitle, parseRunLog } from "../../scripts/spec-shard.mjs";
+import { parseShard, specTimes, planShards, byteShards, binTimes, titleIndex, fileOfTitle, parseRunLog, ciRows, ciJobTimes, CI_MACHINES, CI_SLOW } from "../../scripts/spec-shard.mjs";
 
 const F = (name: string, bytes = 100) => ({ name, bytes });
 
@@ -112,5 +112,50 @@ describe("spec-shard — from a run log to the files", () => {
             { title: "Weavero — the first feature", testMs: 42, tests: 2 },
             { title: "Weavero — it's quoted", testMs: 0, tests: 1 },
         ]);
+    });
+});
+
+// 2026-12-24: the push of 1.4.0-beta.1 lost its twelve Ubuntu and Windows jobs to a 30-minute limit that the
+// table already said three parts would pass.
+describe("spec-shard — CI's jobs against their time limit", () => {
+    const row = (shard: string, over: Record<string, unknown> = {}) => ({ os: "ubuntu-latest", label: "Ubuntu", channel: "release", shard, ...over });
+    const yaml = (rows: unknown[], limit: string) => "jobs:\n  matrix:\n    timeout-minutes: 5\n    steps:\n      - env:\n          ROWS: |\n            [\n"
+        + rows.map((r) => "              " + JSON.stringify(r)).join(",\n") + "\n            ]\n        run: x\n\n  test:\n    name: t\n    timeout-minutes: " + limit + "\n    steps: []\n";
+    const minutes = (m: number) => m * 60000;
+    // Two files, one per part; Zotero 10 slower than 11.
+    const files = [F("a.spec.js"), F("b.spec.js")];
+    const table = { files: { "a.spec.js": { "10": minutes(30), "11": minutes(20) }, "b.spec.js": { "10": minutes(10), "11": minutes(10) } } };
+    const both = [row("1/2"), row("2/2")];
+
+    it("reads the rows and the test job's own limit from test.yml, with either line end; refuses a file it cannot read", () => {
+        const y = yaml(both, "75");
+        expect(ciRows(y)).to.deep.equal({ rows: both, limitMin: 75 });
+        expect(ciRows(y.replace(/\n/g, "\r\n"))).to.deep.equal({ rows: both, limitMin: 75 });
+        expect(() => ciRows(yaml(both, "${{ matrix.os == 'macos-latest' && 60 || 30 }}"))).to.throw("not a plain number");
+        expect(() => ciRows("jobs: {}\n")).to.throw("no ROWS");
+    });
+    it("a part that a slow runner would not end in time is red, and says which", () => {
+        const { speed, setupS } = CI_MACHINES["ubuntu-latest"];
+        const slow = (20 * speed + setupS / 60) * CI_SLOW;
+        expect(ciJobTimes({ rows: both, limitMin: Math.ceil(slow), files, table }).wrong).to.deep.equal([]);
+        const red = ciJobTimes({ rows: both, limitMin: Math.floor(slow), files, table });
+        expect(red.wrong).to.have.length(1);
+        expect(red.wrong[0]).to.contain("Ubuntu, Zotero release: 2 parts, the longest 1/2").and.to.contain("more parts");
+    });
+    it("a pinned Zotero is judged by its own times, a channel by the newest major's", () => {
+        const limitMin = 40;
+        const of = (channel: string) => ciJobTimes({ rows: both.map((r) => ({ ...r, channel })), limitMin, files, table }).wrong.length;
+        expect([of("release"), of("beta"), of("10")]).to.deep.equal([0, 0, 1]);
+    });
+    it("a file the table lacks counts by its size", () => {
+        const t = { files: { "a.spec.js": table.files["a.spec.js"] } };
+        const line = (tb: any) => ciJobTimes({ rows: [row("1/1")], limitMin: 1000, files, table: tb }).lines[0];
+        expect(line(t)).to.not.equal(line({ files: { ...t.files, "b.spec.js": { "10": 0, "11": 0 } } }));
+    });
+    it("a part missing or run twice, and a system never measured, are red", () => {
+        const wrong = (rows: any[]) => ciJobTimes({ rows, limitMin: 1000, files, table }).wrong.join();
+        expect(wrong([row("1/2")])).to.contain("each of its 2 parts once");
+        expect(wrong([row("1/2"), row("1/2")])).to.contain("each of its 2 parts once");
+        expect(wrong([row("1/1", { os: "plan9" })])).to.contain("no measured speed");
     });
 });

@@ -13088,9 +13088,11 @@ class _PaneMixin {
             // can be dismissed by Zotero's own focus/blur flow.
             const win = Zotero.getMainWindow();
             const setTimeoutFn = win && win.setTimeout || setTimeout;
+            const libraryID = this._wvLinkLibrary(treeIcon);
             setTimeoutFn(() => {
                 try {
                     this.openCommentPopup(text, {
+                        libraryID,
                         anchorNode: treeIcon,
                         anchorRect: capturedRect
                     });

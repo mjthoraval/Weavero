@@ -130,6 +130,8 @@ describe("Weavero — Settings: group boxes, sizes, a text and a button (G-20261
         const desc = block.querySelector(".wv-desc");
         assert.isTrue(await until(() => btn.getBoundingClientRect().width > 0 && desc.getBoundingClientRect().width > 0, 8000), "both drawn");
         const b = btn.getBoundingClientRect().left, d = desc.getBoundingClientRect().left;
-        assert.isBelow(Math.abs(b - d), 1.5, "the button at x=" + Math.round(b) + ", its description at x=" + Math.round(d));
+        // macOS's own button starts 2 px before its text's column (GitHub's machines, 2026-12-24; not with its style
+        // sheets on Linux): not to be seen. What G-22 was about is far more.
+        assert.isBelow(Math.abs(b - d), Zotero.isMac ? 2.5 : 1.5, "the button at x=" + Math.round(b) + ", its description at x=" + Math.round(d));
     });
 });

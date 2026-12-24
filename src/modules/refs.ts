@@ -70,6 +70,7 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { wvCslClean } from "../lib/csl-html";
 import { wvLivePlugin } from "../lib/live";
 import { wvOnRealHover } from "../lib/hover";
 import { wvTopBox } from "../lib/top-box";
@@ -758,9 +759,11 @@ ${wvRefsBtnsOverCSS(".citation-popup .reference-row > ." + CTL_CLASS, "var(--mat
 .${CTL_CLASS} .wv-refs-btn > .wv-refs-btn-file svg { fill: currentColor; stroke: none; }
 .citation-popup .inner:has(.wv-refs-pcard) { max-height: 420px; }
 /* SEVERAL: a row's card beside the popup while the pointer rests on the row
-   (_wvRefsHoverCardShow), in the popup's own look (the reader's popup mixin). */
+   (_wvRefsHoverCardShow), in the popup's own look (the reader's popup mixin). 360 px, or what the
+   card's fullest line needs in wide letters: with DejaVu Sans (Ubuntu without Noto) "Copier comme"
+   pushed the library button 8 px out of the card (cifix141, 2026-12-24; test/refs.spec.js). */
 .citation-popup > .wv-refs-hcard {
-  position: absolute; z-index: 2; width: 360px; box-sizing: border-box; padding: 8px 10px; border-radius: 6px;
+  position: absolute; z-index: 2; width: max(360px, 45ch); box-sizing: border-box; padding: 8px 10px; border-radius: 6px;
   background: var(--material-toolbar, Canvas); color: var(--fill-primary, CanvasText); cursor: default;
   box-shadow: 0 0 3px 0 rgba(0, 0, 0, 0.55), 0 8px 40px 0 rgba(0, 0, 0, 0.25), 0 0 3px 0 rgba(255, 255, 255, 0.1) inset;
 }
@@ -4885,7 +4888,7 @@ class _RefsMixin {
                             const url = a.getAttribute("data-wv-url");
                             if (url) {
                                 const l2: any = wvLivePlugin();
-                                if (l2) l2._launchURL(url);
+                                if (l2) l2._launchURL(url, l2._wvLinkLibrary(a));
                                 return;
                             }
                             const twin = src.querySelectorAll("a")[Array.from(copy.querySelectorAll("a:not([data-wv-url])")).indexOf(a)];
@@ -6459,7 +6462,7 @@ class _RefsMixin {
             if (it.attachmentLinkMode === Zotero.Attachments.LINK_MODE_LINKED_URL) {
                 const url = String(it.getField("url") || "");
                 if (!url) return false;
-                P._launchURL(url);
+                P._launchURL(url, it.libraryID);
                 return true;
             }
             // A document the reader shows, open already: reached wherever it is, this window
@@ -6899,6 +6902,8 @@ class _RefsMixin {
                     n.remove();
                 }
             }
+            // Only what a citation style writes goes into the window's document (lib/csl-html.ts).
+            wvCslClean(body);
             const box = wvHtmlEl(doc, "div", "wv-refs-card-bib");
             box.appendChild(doc.importNode(body, true));
             // The style wraps the URL and DOI fields in <a href>: no anchor
@@ -6921,7 +6926,7 @@ class _RefsMixin {
                     e.preventDefault();
                     e.stopPropagation();
                     const lp: any = wvLivePlugin();
-                    if (lp) lp._launchURL(String(a.getAttribute("data-wv-url")));
+                    if (lp) lp._launchURL(String(a.getAttribute("data-wv-url")), item ? item.libraryID : null);
                 } catch (er) {}
             });
             return box;
@@ -8676,7 +8681,7 @@ class _RefsMixin {
                         e.stopPropagation();
                         e.preventDefault();
                         // The second click of a double-click opens nothing more.
-                        if (!(e.detail > 1)) lp._launchURL(String(link.getAttribute("data-wv-url")));
+                        if (!(e.detail > 1)) lp._launchURL(String(link.getAttribute("data-wv-url")), lp._wvLinkLibrary(link));
                         return;
                     }
                     // The dot: the reference's menu (wvRefsDotInit, above). With Shift or Ctrl (Cmd) it is

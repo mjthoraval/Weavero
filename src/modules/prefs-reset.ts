@@ -32,6 +32,7 @@ import { wvStr } from "../lib/l10n";
 import {
     WV_PR_BRANCH, WvPrType, wvPrPlan, wvPrFileName, wvPrDoc, wvPrSamePrefs, wvPrParse, wvPrRestorePlan, wvPrErrText,
 } from "../lib/prefs-reset";
+import { WvPgGroup, wvPgSplit, wvPgRefused } from "../lib/prefs-guard";
 
 type WvPrValue = boolean | number | string;
 
@@ -42,6 +43,7 @@ interface WvPrHost {
     _wvPrBusy?: boolean;
     _wvBkDateText(ms: number): string;
     _wvBkRestartNow(): void;
+    _wvBkRefusedText(groups: WvPgGroup[]): string;
     _wvSettingsG5Pending?(): boolean;
     _wvSettingsG5Migrate?(): Promise<unknown>;
     _wvSettingsG5Rearm?(saved: Record<string, unknown>): boolean;
@@ -68,13 +70,16 @@ export interface WvPrRestoreReport {
     set: number;
     cleared: number;
     failed: string[];
+    /** The groups of settings the copy holds and a file never brings (lib/prefs-guard.ts). */
+    refused?: WvPgGroup[];
     problem?: "write" | "busy" | "unreadable" | "not-settings" | "newer" | "damaged" | "nothing";
 }
 
 const BK_DIR = "backups";
 const prDir = () => PathUtils.join(wvStoreDir(), BK_DIR);
 
-/** Every user-set pref of the branch, by key, kept ones included (a full record). */
+/** Every user-set pref of the branch, by key, kept ones included. The user's service keys are in
+ *  it too: what goes to a file is wvPrDoc's (lib/prefs-reset.ts), which leaves them out. */
 export function wvPrUserPrefs(): Record<string, WvPrValue> {
     const b = Services.prefs.getBranch(WV_PR_BRANCH);
     const out: Record<string, WvPrValue> = {};
@@ -181,7 +186,7 @@ class _PrefsResetMixin {
     }
 
     /** Write the copy of `prefs` to `path` and read it back: true only when the
-     *  file holds exactly those prefs. */
+     *  file holds exactly those prefs (the user's service keys left out, wvPrDoc). */
     async _wvPrSave(path: string, prefs: Record<string, WvPrValue>, kind: "before-reset" | "before-restore" | "before-g5-settings", reset: string[]): Promise<boolean> {
         const host = this as unknown as WvPrHost;
         const doc = wvPrDoc(prefs, { kind, at: new Date(), version: String(host._version || ""), reset });
@@ -335,12 +340,15 @@ class _PrefsResetMixin {
         if (copy.ok === false) return Object.assign(none, { problem: copy.problem });
         const plan = wvPrRestorePlan(copy.prefs, wvPrUserPrefs());
         const changes = Object.keys(plan.set).length + plan.clear.length;
-        if (!changes) return Object.assign(none, { ok: true, problem: "nothing" as const });
+        const refused = wvPgRefused(wvPgSplit(copy.prefs).held, (k) => Zotero.Prefs.get("weavero." + k));
+        if (!changes) return Object.assign(none, { ok: true, problem: "nothing" as const, refused });
+        const not = host._wvBkRefusedText(refused);
         const path = await this._wvPrFreePath("restore", new Date());
         const date = copy.savedAt != null ? host._wvBkDateText(copy.savedAt) : PathUtils.filename(file);
         const body = [
             wvStr("weavero-prefs-restore-warn-intro", { file: PathUtils.filename(file), date, count: changes }, null),
             "• " + wvStr("weavero-prefs-restore-warn-kept", null, null),
+            ...(not ? ["• " + not] : []),
             "• " + wvStr("weavero-prefs-restore-warn-saved", { path }, null),
         ].join("\n\n");
         if (!this._wvPrConfirm(win, wvStr("weavero-prefs-restore-warn-title", null, null), body, wvStr("weavero-prefs-restore-warn-ok", null, null), WV_PR_GUIDE + "#dialog-reset")) return null;
@@ -378,6 +386,9 @@ class _PrefsResetMixin {
             "newer": "weavero-prefs-restore-newer",
             "damaged": "weavero-prefs-restore-damaged",
         };
+        if (r.problem === "nothing" && r.refused && r.refused.length) {
+            return wvStr(ids.nothing, null, null) + " " + (this as unknown as WvPrHost)._wvBkRefusedText(r.refused);
+        }
         if (r.problem) return wvStr(ids[r.problem] || "weavero-prefs-restore-damaged", null, null);
         return wvStr("weavero-prefs-restore-status", { count: r.set + r.cleared, failed: r.failed.length, file: PathUtils.filename(r.file) }, null);
     }

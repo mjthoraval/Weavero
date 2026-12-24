@@ -9,6 +9,8 @@
 // window: such a document is loaded as data -- no script runs and nothing it
 // names is fetched -- and only read here.
 
+import { wvIsLocalHost } from "./links";
+
 /** One picture of an abstract: its absolute http(s) address, its alt text, and its size where the feed says both. */
 export interface WvGaPic { src: string; alt: string; w?: number; h?: number }
 
@@ -28,7 +30,9 @@ const PIXEL_MAX = 2;
 /** `src` as an absolute http(s) address (resolved against `base`, the feed's
  *  own address, as Zotero's abstract resolves it through its <base>), or null:
  *  any other scheme -- data:, file:, chrome:, javascript:, blob: -- is not a
- *  picture this section loads. */
+ *  picture this section loads, nor an address with a user name or a password,
+ *  nor one of this computer or its local network, unless the feed itself comes
+ *  from there. */
 export function wvGaPictureURL(src: string | null | undefined, base?: string | null): string | null {
     const s = String(src == null ? "" : src).trim();
     if (!s) return null;
@@ -41,7 +45,11 @@ export function wvGaPictureURL(src: string | null | undefined, base?: string | n
         try { u = new URL(s); }
         catch (e) { return null; }
     }
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return null;
+    if (wvIsLocalHost(u.hostname)) {
+        try { if (!base || new URL(base).host !== u.host) return null; }
+        catch (e) { return null; }
+    }
     return String(u.href);
 }
 

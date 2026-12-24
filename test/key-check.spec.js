@@ -87,7 +87,9 @@ describe("Weavero — Settings: is the key right?", function () {
         Zotero.launchURL = (u) => { opened.push(String(u)); };
         try {
             for (const k of ["oa", "s2"]) {
-                const a = $("wv-" + k + "-key-desc").querySelector("a.wv-info-btn"), r = a.getBoundingClientRect();
+                const a = $("wv-" + k + "-key-desc").querySelector("a.wv-info-btn");
+                assert.isOk(await wvT.waitFor(() => (a.getBoundingClientRect().width ? true : null), 5000, 30), "the info button drawn");
+                const r = a.getBoundingClientRect();
                 assert.closeTo(r.width, 16, 0.6, "the info button's size"); assert.closeTo(r.height, 16, 0.6);
                 assert.strictEqual(pw.getComputedStyle(a, "::before").content, '"i"');
                 assert.strictEqual(a.getAttribute("title"), "Learn more");
@@ -221,8 +223,7 @@ describe("Weavero — Settings: is the key right?", function () {
 
     it("the lines fit the window at its default width; pictures, light and dark", async function () {
         const dir = Services.env.exists("WV_TEST_OUT") ? PathUtils.join(Services.env.get("WV_TEST_OUT"), "keycheck-shots") : "";
-        pw.resizeTo(800, 700);
-        assert.ok(await wvT.waitFor(() => (pw.outerWidth === 800 ? true : null), 5000, 50));
+        assert.ok(await wvT.sizeInside(pw, 800, 700), "the window's page 800 px wide, is " + pw.innerWidth);
         answer = (u) => (u.startsWith(HOST.oa) ? reply(200, {}, { "X-RateLimit-Remaining": "9994" }) : reply(403));
         put("oa", FAKE); put("s2", FAKE);
         assert.ok(await says("oa", "Key accepted: 9,994 requests left today."));

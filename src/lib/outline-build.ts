@@ -164,6 +164,7 @@
 // Positions are Zotero's: a heading block's box (lib/outline-sdt.ts notes).
 
 import { wvRefListIsTitle } from "./ref-list";
+import { wvOutlineURL } from "./links";
 
 /** One outline node, as the Outline panel renders it. */
 export interface WvOlNode {
@@ -1480,7 +1481,7 @@ export function wvOutlineBuildFp(): string {
         wvOlSpaceGaps, wvOlCloseSpaces, wvOlOcrWords, OCR_SHORT, OCR_LOOK, wvOlCutGarble, SHORT_WORDS,
         wvOlSectionLabel, runInStopEnv, wvOlRunInChain, APPENDIX_RUNIN, CREDIT_ROLE, PUBLISHER_BADGE, wvOlGlyphWidths,
         SECTION_WORDS, CONNECTORS, NUM_WORDS, RUNIN_STOP, BACK_MATTER, AUTHOR_DECL,
-        MATH_LABEL, finiteRect, ROMAN, wvOlCapsTitle, DRIFT_MIN_HIT, DRIFT_MIN_SHARE]
+        MATH_LABEL, finiteRect, ROMAN, wvOlCapsTitle, DRIFT_MIN_HIT, DRIFT_MIN_SHARE, wvOutlineURL]
         .map(fpPart).join("|");
     let h = 2166136261;
     for (let i = 0; i < src.length; i++) { h ^= src.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
@@ -1614,7 +1615,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             for (const it of list || []) {
                 if (!it || typeof it.title !== "string") continue;
                 const ref = Array.isArray(it.ref) && Number.isInteger(it.ref[0]) ? it.ref[0] : null;
-                const url = it.target && typeof it.target.url === "string" ? it.target.url : null;
+                const url = it.target ? wvOutlineURL(it.target.url) : null;
                 const e = mk(it.title, ref, it.target || null, url, depth, false);
                 (e as any)._p = parent;
                 entries.push(e);

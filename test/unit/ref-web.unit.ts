@@ -345,6 +345,16 @@ describe("lib/ref-web -- an entry without a title, for an Add: where the work wa
         ["nothing known", aps, {}, false],
     ];
     for (const [name, entry, w, want] of cases) it(name + ": " + (want ? "agrees" : "refused"), () => expect(wvRefWebPlaceAgrees(entry, w)).to.equal(want));
+    it("a page number after letters, alone or inside an entry; a long run of letters is read once", () => {
+        const at = (entry: string, page: string) => wvRefWebPlaceAgrees(entry, { page });
+        expect([at("J. Fluid Mech. 922, éB12a (2021).", "éb12"), at("J. Fluid Mech. 922, éB12a (2021).", "b12"), at("Proc. X 12a34, 5.", "12a34")]).to.deep.equal([true, false, true]);
+        const run = "a".repeat(60000);
+        for (const [entry, page] of [["A. Tester " + run + " 2012", "A2"], ["A. Tester 2012", run], ["A. Tester 2012", run + "-" + run]]) {
+            const t0 = performance.now();
+            expect(at(entry, page)).to.equal(false);
+            expect(performance.now() - t0, entry.slice(0, 14) + " / " + page.slice(0, 4)).to.be.below(500);
+        }
+    });
     it("the pick: refused for an Add, as before for Open in Browser", () => {
         const w = { DOI: "10.1103/PhysRevLett.96.184502", score: 60, author: [{ family: "Bartolo", sequence: "first" }], issued: { "date-parts": [[2006]] }, ...prl, "article-number": "184502" };
         expect(wvRefWebPick({ message: { items: [w] } }, aps, { title: true })).to.equal(null);
@@ -373,4 +383,27 @@ describe("lib/ref-web -- an entry whose title is not read, for an Add: the work'
         ["no title known", entry, { title: [] }, false],
     ];
     for (const [name, text, over, want] of cases) it(name + ": " + (want ? "taken" : "refused"), () => expect(!!pick(text, over)).to.equal(want));
+});
+
+describe("lib/ref-web -- a long address, a long text", () => {
+    const ms = (f: () => unknown) => { const t = performance.now(); f(); return performance.now() - t; };
+    it("runs of hyphens are read in a time that follows their length", () => {
+        const run = "-".repeat(400), addr = "https://example.org/a" + run + "b";
+        expect(ms(() => wvRefWebOwnLink("Doe J. A title. https://example.org/a" + run + "c 2020", addr))).to.be.below(500);
+        expect(ms(() => wvRefWebOwnLink("Doe J. A title. " + ("a" + "- ".repeat(300)).repeat(20), addr))).to.be.below(500);
+    });
+    it("white space too, in the text and in the address", () => {
+        expect(ms(() => wvRefWebOwnLink("Doe J. example.org/a" + " ".repeat(20000) + "c", "https://example.org/a-b"))).to.be.below(500);
+        expect(ms(() => wvRefWebOwnLink("Doe J. example.org/a" + " ".repeat(2000) + "c", "https://example.org/a" + "%20".repeat(300) + "b"))).to.be.below(500);
+    });
+    it("a printed run of hyphens is still the address, one lost at a line end too", () => {
+        const u = "https://example.org/a--b-c/d";
+        for (const t of ["Doe J. A title. example.org/a--b-c/d.", "Doe J. A title. example.org/a-\nb-c/d.", "Doe J. A title. example.org/a- -b c/d."]) expect(wvRefWebOwnLink(t, u), t).to.deep.equal({ url: u, how: "pdf" });
+        // Printed as the start of a longer one: not the entry's address.
+        expect(wvRefWebOwnLink("Doe J. A title. example.org/a--b-c/d-more.", u)).to.equal(null);
+    });
+    it("an address longer than any printed one is kept as the PDF's", () => {
+        const u = "https://example.org/" + "x".repeat(5000);
+        expect(wvRefWebOwnLink("Doe J. A title. 2020.", u)).to.deep.equal({ url: u, how: "pdf" });
+    });
 });

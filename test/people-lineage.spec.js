@@ -201,6 +201,9 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
         assert.match(lines[0], /,source,source_read$/);
         assert.match(lines[1] + "\n" + lines[2], /,Wikidata \(CC0\),2026-12-22$/m, "each row its own source and day");
         assert.match(lines[1] + "\n" + lines[2], /,Academic Family Tree \(CC BY 4\.0\),2026-04$/m);
+        const cells = lib.wvLtCsv(lay, () => ({ name: "=1+1", inst: "@lab", aft: "" }), () => ({ source: "x", read: "" })).split("\r\n")[1].split(",");
+        assert.deepEqual(cells.slice(0, 2), ["'=1+1", "'@lab"], "a name is a text, never a formula");
+        assert.match(cells[2], /^-?\d+$/, "a generation stays a number");
     });
 
     // ---- the Academic Family Tree source (pure) -------------------------------------------
@@ -458,6 +461,9 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
         // which label belongs to which student".
         it("a mentor of four, one of them also the mentor of another: each label beside its own line, under no card, on no line; the picture has them there too", async function () {
             await openTree();
+            // On macOS Gecko's box of a text goes 2 px past what is drawn at each side (3 px from the line for 5 on GitHub's
+            // Macs, 2026-12-24; people-pane.spec.js, chartInside).
+            const near = Zotero.isMac ? 2.5 : 1.5;
             for (const focus of ["a:925", "a:920"]) {
                 wv._wvLtGo(tw(), focus);
                 assert.ok(await wvT.waitFor(() => focusKey() === focus && card("924"), 10000, 50), "the cards");
@@ -473,7 +479,7 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
                 assert.lengthOf(four, 4, "fixture: " + texts.map(who).join(" "));
                 for (const t of four) {
                     const c = box(card(t.getAttribute("data-wv-lt-trainee").slice(2))), b = box(t), mid = (c.left + c.right) / 2;
-                    assert.closeTo(Math.min(Math.abs(b.left - mid), Math.abs(b.right - mid)) / k, 5, 1.5, who(t) + ": beside the line into its student's card");
+                    assert.closeTo(Math.min(Math.abs(b.left - mid), Math.abs(b.right - mid)) / k, 5, near, who(t) + ": beside the line into its student's card");
                     assert.isAtMost(b.bottom, c.top + 0.5, "over it");
                     assert.isAtLeast(b.top, c.top - 65 * k - 0.5, "in the gap over it");
                 }
@@ -493,7 +499,9 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
                 assert.lengthOf(qa(".wv-pp-lt-eground"), 0, "no line behind a label");
                 // A label past the last card is in the drawing (the master 2026-12-22 21:20: the last label at the right was cut).
                 const cv = q(".wv-pp-lt-canvas"), ends = texts.map((t) => t.getBBox()), last = Math.max(...qa(".wv-pp-lt-card").map((c) => c.offsetLeft + c.offsetWidth));
-                if (focus === "a:925") assert.isAbove(Math.max(...ends.map((b) => b.x + b.width)), last + 28, "fixture: a label well past the last card");
+                // The drawing as wide as its cards is `last` + 28 px: it fails the check under this for any label that ends past
+                // `last` + 8, whatever the font's width (1012 here, 989.7 on GitHub's Windows, for a last card at 962).
+                if (focus === "a:925") assert.isAbove(Math.max(...ends.map((b) => b.x + b.width)), last + 10, "fixture: a label that a drawing as wide as its cards would cut");
                 for (const [i, b] of ends.entries()) {
                     assert.isAtMost(b.x + b.width, cv.offsetWidth - 20, "in the drawing: " + who(texts[i]));
                     assert.isAtLeast(b.x, 20, "in the drawing: " + who(texts[i]));
@@ -507,8 +515,8 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
                     assert.isAtMost(Math.max(...ends.map((b) => b.x + b.width)), Number(svg.documentElement.getAttribute("width")) - 20, "in the picture, whole");
                     // The end at the line: a label's start on its right, its end on its left.
                     drawn.forEach((t, i) => {
-                        const b = texts[i].getBBox(), end = t.getAttribute("text-anchor") === "end";
-                        assert.closeTo(Number(t.getAttribute("x")), end ? b.x + b.width : b.x, 1.5, "beside the same line: " + who(texts[i]));
+                        const b = ends[i], end = t.getAttribute("text-anchor") === "end";   // As measured before the export: a tree drawn again meanwhile leaves these texts without a box.
+                        assert.closeTo(Number(t.getAttribute("x")), end ? b.x + b.width : b.x, near, "beside the same line: " + who(texts[i]));
                         assert.closeTo(Number(t.getAttribute("y")), Number(texts[i].getAttribute("y")), 1.5, "at the same height: " + who(texts[i]));
                     });
                 }
@@ -520,6 +528,7 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
         // treecard140; MJT 2026-12-22 18:35, on three cards of 96 px each: "The cards could probably be made more compact".
         it("a card is as high as what it holds, a row as its fullest card; the action at the end of the name, always in sight, over no text; the picture has the same cards", async function () {
             await openTree();
+            wv._wvLtHome(tw());   // The case before leaves another person in the middle when it fails.
             assert.ok(await wvT.waitFor(() => card("905") && card("906"), 10000, 50), "the cards");
             const k = wv._wvLtState(tw()).scale, r = (e) => e.getBoundingClientRect(), dir = PathUtils.join(PathUtils.tempDir, "wv-lt-cards-" + Date.now());
             const rows = new Map();
@@ -884,7 +893,9 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
                 await wvT.waitFor(() => opened.length > 0, 3000, 30);
                 assert.deepEqual(opened, ["p-lt-2"], "her page asked for, once");
                 assert.ok(await wvT.waitFor(() => doc.querySelector("[data-wv-pp-record='p-lt-2']"), 10000, 50), "her page shown");
-                assert.isNull(doc.getElementById("wv-pp-lt-chipmenu"), "the menu closed");
+                // macOS shows it as the system's own menu, which a click closes and a script's command does not.
+                if (Zotero.isMac) { try { pop.hidePopup(); } catch (e) {} }
+                assert.isOk(await wvT.waitFor(() => !doc.getElementById("wv-pp-lt-chipmenu") || null, 5000, 30), "the menu closed");
             }
             finally {
                 if (own) wv._wvPeopleTabOpen = orig; else delete wv._wvPeopleTabOpen;

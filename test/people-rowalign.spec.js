@@ -138,10 +138,25 @@ describe("Weavero — Researchers: a label and its values on one baseline in eve
             // No line kept for the buttons that only show under the mouse.
             const vals = Array.from(main.querySelectorAll(".wv-pp-facts > .wv-pp-fvals > .wv-pp-val")).filter((e) => e.getClientRects().length);
             assert.isAtLeast(vals.length, 10, "the boxed values");
+            // The buttons take a line of their own only where they do not fit beside the sources: in a wide font (DejaVu Sans, 24 % wider
+            // buttons) "you" and three buttons need 210 px of the 201 there are at 760 px.
+            let beside = 0;
             for (const v of vals) {
+                let room = "";
+                const side = v.querySelector(".wv-pp-vside"), btns = side && side.querySelector(".wv-pp-vend > .wv-pp-vbtns");
+                if (btns) {
+                    const s = side.getBoundingClientRect(), of = (sel) => Array.from(side.querySelectorAll(sel)).map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+                    const src = of(":scope > .wv-pp-srcs"), bs = of(".wv-pp-vbtns > *"), gap = parseFloat(win.getComputedStyle(btns).columnGap) || 0;
+                    const need = bs.reduce((n, r) => n + r.width, 0) + gap * Math.max(0, bs.length - 1), last = src.length ? src[0].right + 8 : s.left;
+                    if (last + need > s.right - 0.5) continue;   // 0.4 px too wide on macOS, and rightly on a line of their own.
+                    room = ": from " + last.toFixed(1) + ", " + need.toFixed(1) + " px of buttons (their box " + btns.getBoundingClientRect().width.toFixed(1) + ", " + bs.map((r) => r.width.toFixed(1)).join(" + ") + "), to " + s.right.toFixed(1);
+                }
+                beside++;
                 const low = Math.max(...Array.from(v.querySelectorAll(".wv-pp-vtext, .wv-pp-src, .wv-pp-agree, .wv-pp-vmark")).filter((e) => win.getComputedStyle(e).visibility === "visible").map((e) => e.getBoundingClientRect().bottom));
-                assert.isAtMost(v.getBoundingClientRect().bottom - low, 8, "nothing empty under " + v.textContent);
+                assert.isAtMost(v.getBoundingClientRect().bottom - low, 8, "nothing empty under " + v.textContent + room);
             }
+            // So that the check above is not empty; wide letters (DejaVu Sans) leave the longest row no room even at 1200 px.
+            assert.isAtLeast(beside, width === 1200 ? Math.ceil(vals.length * 0.8) : 1, "rows whose buttons fit beside their sources, of " + vals.length);
         });
     }
 

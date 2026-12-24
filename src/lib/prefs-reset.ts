@@ -26,11 +26,13 @@
 //     branch: "extensions.zotero.weavero.", savedAt: "<ISO>", weaveroVersion,
 //     prefs: { <key>: <value> }, types: { <key>: "bool" | "int" | "string" },
 //     reset: [<key>, ...] }
-// Every user-set pref of the branch is in `prefs` (kept ones too: a full record);
+// Every user-set pref of the branch is in `prefs` (kept ones too: a full record), but
+// the user's own service keys (lib/backup.ts WV_BK_KEY_PREFS), which no file holds;
 // a restore applies only the keys a reset clears. A backup's own settings.json is
 // accepted by a restore as well (no `types`: the value's JSON type decides).
 
 import { WV_BK_KEY_PREFS, WV_BK_SETTINGS_FORMAT, WV_BK_SCHEMA, wvBkPrefExcluded, wvBkStable } from "./backup";
+import { wvPgGroup } from "./prefs-guard";
 
 export const WV_PR_BRANCH = "extensions.zotero.weavero.";
 
@@ -187,20 +189,21 @@ export function wvPrParse(doc: unknown): WvPrParsed {
 
 /** What restoring `saved` changes, given the user-set prefs `current`: the
  *  settings to set (absent now, or another value) and the user-set settings to
- *  clear (the copy has them at their default). Kept keys (wvPrKeep) are never
- *  touched, in either direction. */
+ *  clear (the copy has them at their default). Kept keys (wvPrKeep) and the
+ *  ones a file never brings (lib/prefs-guard.ts) are never touched, in either
+ *  direction. */
 export function wvPrRestorePlan(saved: Record<string, unknown>, current: Record<string, unknown>): { set: Record<string, boolean | number | string>; clear: string[] } {
     const set: Record<string, boolean | number | string> = {};
     const clear: string[] = [];
     const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k);
     const s = saved || {}, c = current || {};
     for (const k of Object.keys(s).sort()) {
-        if (wvPrKeep(k) || !wvPrValidKey(k) || !wvPrTypeOf(s[k])) continue;
+        if (wvPrKeep(k) || wvPgGroup(k) || !wvPrValidKey(k) || !wvPrTypeOf(s[k])) continue;
         if (has(c, k) && c[k] === s[k]) continue;
         set[k] = s[k] as boolean | number | string;
     }
     for (const k of Object.keys(c).sort()) {
-        if (wvPrKeep(k) || has(s, k)) continue;
+        if (wvPrKeep(k) || wvPgGroup(k) || has(s, k)) continue;
         clear.push(k);
     }
     return { set, clear };

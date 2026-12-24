@@ -955,6 +955,10 @@ describe("Weavero — upstream fixes", function () {
                 await sleep(250);
             }
             assert.strictEqual(cv.selectedTreeRow && cv.selectedTreeRow.id, id, "fixture: the row " + id + " selected");
+            // The row's own items: between a library and a feed Zotero first writes its column file (itemTree.js setId), and
+            // until then the list keeps the old rows with waitForLoad() settled -- 10 ms, or over 2 s on a slow disk, and the feed
+            // item picked meanwhile was in no row (2026-12-24, Zotero 10.0.11). onCollectionSelected queues behind that switch.
+            await win.ZoteroPane.onCollectionSelected();
             await win.ZoteroPane.itemsView.waitForLoad();
             await sleep(300);
         }
@@ -966,7 +970,7 @@ describe("Weavero — upstream fixes", function () {
             await sleep(200);
         }
         async function pick(it) {
-            await win.ZoteroPane.itemsView.selectItem(it.id);
+            assert.strictEqual(await win.ZoteroPane.itemsView.selectItem(it.id), 1, "fixture: the item is in the list");
             assert.ok(await wvT.waitFor(() => (pane().mode === "item" && !sn()._defaultStatus) || null, 10000, 50), "fixture: the item selected (mode " + pane().mode + ")");
             await sleep(300);
         }

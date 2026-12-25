@@ -1,6 +1,6 @@
 {
   "name": "weavero",
-  "version": "1.4.0-beta.1",
+  "version": "1.4.0-beta.2",
   "private": true,
   "description": "Connect your whole Zotero library for easier navigation in your research: follow a paper to its references and to the works that cite it, open cited papers from the citations in your PDFs, link notes and annotations to any item or page, and find your way with filters, bookmarks, outlines, tab groups and windows.",
   "homepage": "https://github.com/mjthoraval/Weavero",

@@ -82,6 +82,7 @@ describe("Weavero — tabs selected together: never one the tab bar's filter hid
         wv._tabsMenuFilterTabBar = true;
         fresh();
     });
+    after(function () { wvT.pointerAway(win); });   // left where the last press was
     after(async function () {
         await closeMenus();
         wv._tabsMenuFileTypeFilter = saved.ft;

@@ -88,6 +88,7 @@ import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvMainWins, wvLibraryViews } from "../lib/windows";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvDeadLibraryRows, type WvDeadRowsRow } from "../lib/dead-rows";
+import { wvTreeClicksFollow, wvTreeClicksGive, type WvClickTree } from "../lib/tree-click-keep";
 
 declare const Zotero: any;
 
@@ -288,6 +289,7 @@ function gfZopPay(cv: WvGfTree, z: WvGfZop) {
     wvClearTimeout(z.timer);
     z.timer = null;
     if (gfZopNewestLive(z.own, Date.now()) >= 0) return;
+    wvTreeClicksGive(cv as unknown as WvClickTree);
     if (cv.selection && cv.selection.selectEventsSuppressed) cv.selection.selectEventsSuppressed = false;
 }
 
@@ -982,6 +984,8 @@ class _GroupFoldMixin {
         try {
             const op = { t: Date.now() };
             gfZopOf(cv).own.add(op);
+            // The clicks the tree ignores from here to the release are given back to it there.
+            wvTreeClicksFollow(cv as unknown as WvClickTree, (this as unknown as { _wvWireTag(): string })._wvWireTag());
             return op;
         } catch (e) { return null; }
     }
@@ -1010,6 +1014,7 @@ class _GroupFoldMixin {
                 z.timer = null;
                 gfZopTidy(cv, z);
             }
+            wvTreeClicksGive(cv as unknown as WvClickTree);
             cv.selection.selectEventsSuppressed = false;
         } catch (e) {}
     }

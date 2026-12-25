@@ -8,8 +8,8 @@
 // The first two are lines of the fact "grant": its title the value, its years, and `grant` (the funder, the number).
 // Shapes read from pub.orcid.org and api.openalex.org on 2026-12-22. Pure: no Zotero, no request.
 
-import { WvPpGrantInfo, WvPpGrantSign, WvPpLine, WvPpRecord, wvPpAct, wvPpFold, wvPpGivenToo, wvPpGroups, wvPpMerge } from "./people-record";
-import { wvGiFind, wvGiValue, wvPpGrantNo } from "./people-grantid";
+import { WvPpGrantInfo, WvPpGrantSign, WvPpLine, WvPpRecord, wvPpAct, wvPpFold, wvPpGivenToo, wvPpGrantLed, wvPpGroups, wvPpIsOrcidPage, wvPpMerge, wvPpOrcidOff } from "./people-record";
+import { wvGiFind, wvGiFinder, wvGiValue, wvPpGrantNo } from "./people-grantid";
 import type { WvGhHold } from "./people-holder";
 export { wvPpGrantNo } from "./people-grantid";
 
@@ -36,16 +36,17 @@ function put(out: WvPpLine[], base: Pick<WvPpLine, "source" | "status" | "url" |
         if (joined) had.years = joined;
         if (base.of) wvPpGivenToo(had, base.of);
         if (info.no && !(had.grant && had.grant.no)) had.grant = { ...had.grant, no: info.no };
-        if (info.lead) had.grant = { ...had.grant, lead: true };
+        if (info.lead) had.grant = { ...had.grant, lead: true, ...(info.leadOf ? { leadOf: info.leadOf } : {}) };
         return;
     }
     const l: WvPpLine = { fact: "grant", value, ...base };
     if (years) l.years = years;
-    if (info.by || info.no || info.under || info.iD) l.grant = { ...(info.by ? { by: info.by } : {}), ...(info.no ? { no: info.no } : {}), ...(info.under ? { under: info.under } : {}), ...(info.iD ? { iD: info.iD } : {}), ...(info.lead ? { lead: true } : {}) };
+    if (info.by || info.no || info.under || info.iD) l.grant = { ...(info.by ? { by: info.by } : {}), ...(info.no ? { no: info.no } : {}), ...(info.under ? { under: info.under } : {}), ...(info.iD ? { iD: info.iD } : {}), ...(info.lead ? { lead: true, ...(info.leadOf ? { leadOf: info.leadOf } : {}) } : {}) };
     out.push(l);
 }
 
-/** The grants an ORCID record lists; `page`: the record's page. ORCID's "award" is a prize: no grant. */
+/** The grants an ORCID record lists; `page`: the record's page, which says whose they are once the iD is rejected (`of`). ORCID's
+ *  "award" is a prize: no grant. */
 export function wvPpGrantsFromOrcid(json: unknown, page: string): WvPpLine[] {
     const out: WvPpLine[] = [];
     for (const g of grantObjects(obj(obj(obj(json)["activities-summary"]).fundings).group)) {
@@ -53,7 +54,7 @@ export function wvPpGrantsFromOrcid(json: unknown, page: string): WvPpLine[] {
         if (!s || text(s.type).toLowerCase() === "award") continue;
         const id = grantObjects(obj(s["external-ids"])["external-id"]).find((x) => text(x["external-id-value"]) && text(x["external-id-relationship"]).toLowerCase() !== "part-of") || {};
         const y = (k: string) => year(obj(obj(s[k]).year).value);
-        put(out, { source: "orcid", status: "confirmed", url: web(obj(s.url).value) || web(obj(id["external-id-url"]).value) || page },
+        put(out, { source: "orcid", status: "confirmed", url: web(obj(s.url).value) || web(obj(id["external-id-url"]).value) || page, of: [page] },
             text(obj(obj(s.title).title).value), { by: text(obj(s.organization).name), no: text(id["external-id-value"]) }, span(y("start-date"), y("end-date")));
     }
     return out;
@@ -68,7 +69,7 @@ export function wvPpGrantsFromAwards(json: unknown, held: readonly WvPpLine[]): 
         const no = text(a.funder_award_id);
         if (text(a.funding_type).toLowerCase() === "prize" || nos.has(wvPpGrantNo(no, text(obj(a.funder).display_name)))) continue;
         put(out, { source: "openalex", status: "suggested", url: web(a.landing_page_url) || web(a.id) || undefined, ...(Array.isArray(a.of) && a.of.length ? { of: a.of as string[] } : {}) },
-            text(a.display_name), { by: text(obj(a.funder).display_name), no, under: text(a.under), ...(a.iD === "only" || a.iD === "too" ? { iD: a.iD } : {}), ...(a.lead === true ? { lead: true } : {}) }, wvPpGrantYears(a));
+            text(a.display_name), { by: text(obj(a.funder).display_name), no, under: text(a.under), ...(a.iD === "only" || a.iD === "too" ? { iD: a.iD } : {}), ...(a.lead === true ? { lead: true, ...(text(a.leadOf) ? { leadOf: text(a.leadOf) } : {}) } : {}) }, wvPpGrantYears(a));
     }
     return out;
 }
@@ -83,6 +84,18 @@ export function wvPpGrantsLost(rec: WvPpRecord, held: readonly WvPpLine[]): void
         if (!wvGiFind(held, l.value, l.grant && l.grant.no, wvPpFold, l.grant && l.grant.by)) wvPpGivenToo(l, no);
     }
 }
+
+/** The same for the grants an ORCID iD found, saved before their lines said which (facts141): of the sources that just gave all
+ *  they have by the iD that stands (`said`), a line none of them gave now is a rejected iD's. */
+export function wvPpIdGrantsLost(rec: WvPpRecord, said: readonly WvPpLine["source"][]): boolean {
+    const no = wvPpOrcidOff(rec.lines);
+    let any = false;
+    if (no.length) for (const l of rec.lines) if (said.includes(l.source) && wvPpIdGrantUnsaid(l) && wvPpGivenToo(l, no)) any = true;
+    return any;
+}
+/** A grant found by an ORCID iD whose line does not say by which; not one the user has judged. */
+export const wvPpIdGrantUnsaid = (l: WvPpLine): boolean => l.fact === "grant" && l.status !== "chosen" && l.status !== "rejected" && !(l.of || []).some(wvPpIsOrcidPage)
+    && (l.source === "orcid" || (l.source === "anr" && (!l.grant || !l.grant.sign || l.grant.sign === "lab")) || (l.source === "openalex" && !!l.grant && !!l.grant.iD));
 
 /** A grant papers name: OpenAlex's id, its title and number ("" when it has none), its funder, in how many of them. Told by
  *  lib/people-holder.ts, once it was asked about: `theirs`, why it is probably theirs (OpenAlex names them as its holder, or they
@@ -129,8 +142,8 @@ export function wvPpGrantSay(rec: WvPpRecord, p: WvPpPaperGrant, act: "keep" | "
 
 /** A grant's row on the card: its lines, for their sources. `under`: the other name OpenAlex or the ANR gives its holder, while no
  *  one else says it is theirs. `sign`: found at the ANR by the name alone, and why it may be theirs. `papers`: how many of their
- *  papers name it. */
-export interface WvPpGrantRow { title: string; years: string; by: string; no: string; under: string; sign: WvPpGrantSign | ""; papers: number; url: string; lines: WvPpLine[] }
+ *  papers name it. `lead`: a source says they lead it, by an identifier that is still theirs. */
+export interface WvPpGrantRow { title: string; years: string; by: string; no: string; under: string; sign: WvPpGrantSign | ""; lead: boolean; papers: number; url: string; lines: WvPpLine[] }
 export interface WvPpGrantCard { own: WvPpGrantRow[]; orcid: WvPpGrantRow[]; openalex: WvPpGrantRow[]; anr: WvPpGrantRow[]; anrname: WvPpGrantRow[]; probable: WvPpPaperGrant[]; papers: WvPpPaperGrant[]; onlyPapers: boolean }
 
 /** The groups of rows that are lines of the record, in the card's order. */
@@ -138,31 +151,34 @@ export const WV_PP_GRANT_ROWS = ["own", "orcid", "openalex", "anr", "anrname"] a
 
 /** The card's groups: the ones the user typed or kept, those ORCID lists, those OpenAlex suggests, those the ANR has with
  *  their iD, those it has under their name alone -- each the newest first --,
- *  then those the papers name and none of the others is: the ones probably theirs, unless the user rejected them, and the rest. */
-export function wvPpGrantCard(rec: WvPpRecord, papers: readonly WvPpPaperGrant[]): WvPpGrantCard {
+ *  then those the papers name and none of the others is: the ones probably theirs, unless the user rejected them, and the rest.
+ *  `whole`: the record itself, where `rec` is what some sources of data tell of it: what the user rejected is read there. */
+export function wvPpGrantCard(rec: WvPpRecord, papers: readonly WvPpPaperGrant[], whole: WvPpRecord = rec): WvPpGrantCard {
     const out: WvPpGrantCard = { own: [], orcid: [], openalex: [], anr: [], anrname: [], probable: [], papers: [], onlyPapers: false };
-    const held: WvPpLine[] = [], rows: WvPpGrantRow[] = [];
-    const not = rec.lines.filter((l) => l.fact === "grant" && l.status === "rejected");
+    const held: WvPpLine[] = [], rowOf = new Map<WvPpLine, WvPpGrantRow>();
+    const not = whole.lines.filter((l) => l.fact === "grant" && l.status === "rejected");
     for (const g of wvPpGroups(rec, "grant")) {
         // One the papers name, its rejection taken back: undecided again, so among the papers' ones.
         const live = g.filter((l) => l.status !== "rejected" && !(l.status === "suggested" && l.grant && l.grant.paper));
         if (!live.length) continue;
-        const info = live.find((l) => l.grant) || live[0], alone = live.every((l) => l.source === "anr" && l.status !== "chosen");
+        // Each from the first source that says it: ORCID often lists a grant without its number.
+        const said = (k: "by" | "no") => live.map((l) => (l.grant && l.grant[k]) || "").find(Boolean) || "", alone = live.every((l) => l.source === "anr" && l.status !== "chosen");
         held.push(...live);
-        const row: WvPpGrantRow = { title: live[0].value, years: (live.find((l) => l.years) || live[0]).years || "", by: (info.grant && info.grant.by) || "", no: (info.grant && info.grant.no) || "",
+        const row: WvPpGrantRow = { title: live[0].value, years: (live.find((l) => l.years) || live[0]).years || "", by: said("by"), no: said("no"),
             under: live.every((l) => (l.source === "openalex" || l.source === "anr") && l.status !== "chosen") && live.some((l) => l.grant && l.grant.under) && live.every((l) => l.grant && (l.grant.under || l.grant.sign)) ? (live.map((l) => l.grant && l.grant.under).find(Boolean) || "") : "",
-            sign: alone && live.every((l) => l.grant && l.grant.sign) ? live[0].grant!.sign! : "", papers: 0,
+            sign: alone && live.every((l) => l.grant && l.grant.sign) ? live[0].grant!.sign! : "", lead: live.some((l) => wvPpGrantLed(whole.lines, l)), papers: 0,
             url: (live.find((l) => l.url) || live[0]).url || "", lines: live };
         out[live.some((l) => l.source === "orcid") ? "orcid" : live.some((l) => l.source === "me" || l.status === "chosen") ? "own" : !alone ? "openalex" : row.sign ? "anrname" : "anr"].push(row);
-        rows.push(row);
+        for (const l of live) rowOf.set(l, row);
     }
     const start = (r: WvPpGrantRow) => Number((/\d{4}/.exec(r.years) || [0])[0]);
     for (const k of WV_PP_GRANT_ROWS) out[k].sort((a, b) => start(b) - start(a));
+    const mine = wvGiFinder(held, wvPpFold), refused = wvGiFinder(not, wvPpFold);
     for (const p of papers) {
-        const at = lineOf(held, p), row = at && rows.find((r) => r.lines.includes(at));
+        const at = mine(p.name || p.no, p.no, p.by), row = at && rowOf.get(at);
         if (row) row.papers = Math.max(row.papers, p.n);
         if (at) continue;
-        (p.theirs && !lineOf(not, p) ? out.probable : out.papers).push(p);
+        (p.theirs && !refused(p.name || p.no, p.no, p.by) ? out.probable : out.papers).push(p);
     }
     out.onlyPapers = !!out.papers.length && !out.probable.length && !WV_PP_GRANT_ROWS.some((k) => out[k].length);
     return out;

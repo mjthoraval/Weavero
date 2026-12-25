@@ -1084,6 +1084,7 @@ class _WindowWiringMixin {
                 let group = null;
                 if (this._wvDevSpawnQueue && this._wvDevSpawnQueue.length) {
                     group = this._wvDevSpawnQueue.shift();
+                    if (group && group.kind === "main-dev" && group.tabs && group.tabs.length) _window._wvDevComing = group;
                 }
                 // The saved window's collection. Zotero's collection tree
                 // selects `lastViewedFolder` when it mounts (collectionTree.jsx

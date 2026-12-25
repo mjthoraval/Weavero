@@ -3185,6 +3185,7 @@ weavero-window-move-no-documents = Cette fenêtre n’a aucun onglet de document
 weavero-tab-move-session-last-window = C’est la seule fenêtre : son dernier onglet ne peut pas être déplacé vers une autre session.
 weavero-tab-move-session-read-only = Le fichier des sessions d’onglets n’a pas pu être écrit : rien n’a été déplacé.
 weavero-sessions-unsaved = Weavero n’a pas pu lire vos sessions d’onglets au démarrage de Zotero : les modifications faites maintenant ne sont pas enregistrées, et les onglets fermés en changeant de session ne sont conservés que jusqu’à la fermeture de Zotero. Le fichier est intact. Redémarrez Zotero pour réessayer.
+weavero-windows-unread = Weavero n’a pas pu lire quelles fenêtres étaient ouvertes à la dernière fermeture de Zotero : elles n’ont donc pas été rouvertes. Leur liste est conservée. Redémarrez Zotero pour réessayer.
 weavero-session-coming = Des fenêtres et des onglets sont encore en cours de restauration. La session changera dès qu’ils seront tous là.
 weavero-session-not-changed = La session n’a pas été changée : des fenêtres ou des onglets sont encore en cours de restauration. Rien n’a été fermé. Réessayez dans un instant.
 weavero-session-not-recorded = La session n’a pas été changée : Weavero n’a pas pu enregistrer tous les onglets ouverts. Rien n’a été fermé. Réessayez dans un instant.
@@ -3598,12 +3599,9 @@ weavero-citedby-header =
             [one] { $count } article citant
            *[other] { $count } articles citants
         }
-        [openalex] { $count ->
-            [one] { $count } article citant sur OpenAlex
-           *[other] { $count } articles citants sur OpenAlex
-        }
        *[none] Cité par
     }
+weavero-citedby-part = Décompte d’OpenAlex : { $count }. Chargés dans cette liste : { $listed }.
 weavero-citedby-sidenav =
     .tooltiptext = Cité par (Weavero)
 weavero-citedby-row = { $title }
@@ -3676,6 +3674,7 @@ weavero-lf-sort-short = { $field ->
         [paper] Article
         [year] Année
         [cited] Citations
+        [relevance] Pertinence
         [title] Titre
         [author] Auteur
        *[added] Ajout
@@ -3689,6 +3688,7 @@ weavero-lf-sort =
         [paper] Ordre dans l’article
         [year] Année
         [cited] Citations dans vos bibliothèques
+        [relevance] Pertinence
         [title] Titre
         [author] Premier auteur
        *[added] Date d’ajout
@@ -3699,9 +3699,22 @@ weavero-lf-sort-dir =
         [oldest] Plus anciens d’abord
         [most] Plus cités d’abord
         [least] Moins cités d’abord
+        [morerel] Plus pertinents d’abord
+        [lessrel] Moins pertinents d’abord
         [az] De A à Z
        *[za] De Z à A
     }
+weavero-lf-relevance-busy = Calcul de la pertinence de chaque article…
+weavero-lf-relevance-failed = La pertinence n’a pas pu être calculée. Choisissez à nouveau « Pertinence » pour réessayer.
+weavero-lf-relevance-part = Trie seulement les articles chargés ici : { $listed } sur { $count }.
+weavero-lf-relevance-title = { $count ->
+        [one] { $count } article est évalué sans son résumé.
+       *[other] { $count } articles sont évalués sans leur résumé.
+    }{ $again ->
+        [yes] { " " }« Redemander » récupère ce qui manque.
+       *[no] { "" }
+    }
+weavero-lf-relevance-row = Pertinence : { $score }
 weavero-lf-chip = { $chip ->
         [since] Depuis { $year }
         [pdf] Avec PDF
@@ -5962,6 +5975,7 @@ weavero-people-ds-gave =
         }
         [busy] occupé, réessayez dans une minute
         [busyAt] occupé, réessayez après { $time }
+        [limit] limite quotidienne atteinte, réessayez après { $time }
         [busyNoKey] pas de réponse : il refuse la plupart des requêtes faites sans clé.
         [badkey] clé refusée : vérifiez que vous l’avez copiée en entier
         [failed] n’a pas pu être joint

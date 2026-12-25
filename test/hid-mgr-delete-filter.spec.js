@@ -150,8 +150,10 @@ describe("Weavero — the collection manager deletes only what its confirmation 
             await filterTo(mw, L, "wvdf-drag-keep", X, Y);
             click(mw, idx(L, Y), ctrl);
             const dt = new mw.DataTransfer();
-            rowEl(mw, idx(L, Y)).dispatchEvent(new mw.DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt }));
+            const src = rowEl(mw, idx(L, Y));
+            src.dispatchEvent(new mw.DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt }));
             const got = dt.getData("zotero/collection");
+            src.dispatchEvent(new mw.DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer: dt }));   // as a real drag ends
             assert.equal(got, String(Y.id), "the dragged collections: " + state(L));
         } finally { await close(mw); }
     });

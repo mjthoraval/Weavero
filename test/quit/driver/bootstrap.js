@@ -1,0 +1,203 @@
+// @ts-nocheck -- an add-on's lifecycle functions, called by name (as test/upgrade/driver/bootstrap.js).
+//
+// The driver of the quit test (test/quit/run.mjs): a second add-on beside Weavero in a THROWAWAY profile. At each start it
+// reads the plan the launcher wrote (pref extensions.wvupgrade.plan, upgrade/run.mjs prefsJs), does that session, writes
+// what it saw and quits Zotero for good (Services.startup.quit, what File > Quit calls). Without the pref: nothing.
+
+function install() {}
+function uninstall() {}
+function shutdown() {}
+
+function startup() {
+    let plan = "";
+    try { plan = Services.prefs.getStringPref("extensions.wvupgrade.plan", ""); } catch (e) {}
+    if (plan) run(plan);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, f, ms = 60000) {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { try { const v = await f(); if (v) return v; } catch (e) {} }
+    throw new Error("waited for " + what);
+}
+
+async function run(planPath) {
+    const plan = JSON.parse(await IOUtils.readUTF8(planPath));
+    const out = { session: plan.session, error: null };
+    // An alert has nobody to answer it, and holds the quit: written down and answered.
+    Services.obs.addObserver((w) => {
+        const said = w.document.getElementById("infoBody") || w.document.documentElement;
+        void IOUtils.writeUTF8(plan.out + ".alert", String(said.textContent).trim() + "\n", { mode: "appendOrCreate" });
+        setTimeout(() => { w.document.getElementById("commonDialog").acceptDialog(); }, 300);   // fixed-wait: it is on the screen by then
+    }, "common-dialog-loaded");
+    try {
+        await Zotero.initializationPromise;
+        if (plan.session === "cold") {   // Zotero closed `delay` ms after its first window, whatever Weavero is doing
+            await until("a window", () => Zotero.getMainWindow() && Zotero.Weavero && Zotero.Weavero.plugin, 60000);
+            await sleep(plan.delay);
+            out.zotero = Zotero.version; out.ready = Zotero._weaveroReady === true; out.guard = !!Zotero.Weavero.plugin._wvTabGroupRestoreGuard;
+            throw null;
+        }
+        await Zotero.uiReadyPromise;
+        await until("Weavero", () => Zotero._weaveroReady === true && Zotero.getMainWindow() && Zotero.Weavero.plugin);
+        out.zotero = Zotero.version;
+        out.weavero = Zotero.Weavero.plugin._version;
+        await sleep(2000);   // fixed-wait: the start's own delayed saves (up to 1.5 s) are issued
+        await quiet();
+        await SESSIONS[plan.session](plan, out);
+    }
+    catch (e) { if (e) out.error = String(e) + " " + (e && e.stack || ""); }
+    out.quitAt = Date.now();
+    await IOUtils.writeUTF8(plan.out, JSON.stringify(out, null, 1));
+    const w = Zotero.getMainWindow();
+    if (plan.end === "last window") w.close();   // Zotero ends by itself then, but on a Mac
+    else if (plan.end === "menu" && w) w.goQuitApplication({});   // File > Quit
+    else {
+        if (plan.end === "menu") Services.obs.notifyObservers(null, "quit-application-requested");   // its menu bar's, on a Mac without a window
+        Services.startup.quit(Services.startup.eAttemptQuit);
+    }
+}
+
+/** No write of Weavero pending. */
+const quiet = () => until("Weavero's writes", async () => { if (Zotero._wvStoreChains) return false; await sleep(300); /* fixed-wait: none begun meanwhile */ return !Zotero._wvStoreChains; });
+/** The documents of each main window, those pinned in it, the main window's hidden collections, and the reader windows'. */
+const open = () => {
+    const readers = [], p = Zotero.Weavero.plugin, wins = Zotero.getMainWindows(), en = Services.wm.getEnumerator("zotero:reader");
+    while (en.hasMoreElements()) { const w = en.getNext(), r = Zotero.Reader._readers.find((x) => x._window === w); if (r) readers.push(r.itemID); }
+    const ids = (w, f) => w.Zotero_Tabs._tabs.filter(f).map((t) => t.data && t.data.itemID).filter(Boolean);
+    const hid = wins[0] && p._wvHidState(wins[0]);
+    return { mains: wins.map((w) => ids(w, () => true)), pins: wins.map((w) => ids(w, (t) => t.pinned || (w._wvPinnedTabIDs && w._wvPinnedTabIDs.has(t.id)))), hidden: (hid && hid.hidden) || {}, readers };
+};
+const file = (name) => PathUtils.join(Zotero.DataDirectory.dir, "weavero", ...name.split("/"));
+const DOC = "WVQQDCAA";   // an invented document's key
+
+/** Every store given the state `word`, by Weavero's own methods; not awaited, but for what must be there first. */
+async function state(word, ids) {
+    const p = Zotero.Weavero.plugin, lib = Zotero.Libraries.userLibraryID, win = Zotero.getMainWindow(), all = [];
+    await p._wvPeopleLoad();
+    if (!ids.person) {
+        const r = await p._wvPeopleCreate("Quittest", "Wvq");
+        r.check = false;
+        ids.person = r.id;
+        ids.session = (await p._wvTabSessionSaveAs("WVQ session")).id;
+        await p._wvTabSessionSetActiveId(null);   // not the session followed: only what is written here
+        ids.coll = {};
+        for (const w of ["old", "new", "start"]) { const c = new Zotero.Collection({ libraryID: lib, name: "WVQ " + w }); await c.saveTx(); ids.coll[w] = c.key; }
+    }
+    const c = Zotero.Collections.getByLibraryAndKey(lib, ids.coll[word]), r = p._wvPeopleGetRec(ids.person);
+    all.push(p._wvHidHide([c], win));                                                        // windows.json (Zotero 10)
+    all.push(p._wvTabSessionRename(ids.session, "WVQ session " + word));                      // tab-sessions.json
+    all.push(p._bmAddFolder("WVQ folder " + word));                                           // bookmarks.json
+    all.push(p._wvOutlineSetFileSettings(lib, DOC, { textSize: "wvq-" + word }));             // outlines.json
+    r.notes = "WVQ note " + word;
+    r.tags = ["WVQ tag " + word];
+    all.push(p._wvPeopleSaveQuiet([r]));                                                      // people.json: a note, the tags
+    all.push(p._wvCitingStoreWrite(ids.person, { v: 1, base: "2026-12-01T10:00:00.000Z", cited: [{ old: 5, new: 7, start: 9 }[word]], diffs: [], citers: {} }));
+    return Promise.all(all);
+}
+
+const SESSIONS = {
+    /** Nothing pending: only how long the quit takes. */
+    async idle() {},
+
+    /** The old state on the disk; then each file's chain held `holdMs`, as an earlier write that lasts, the new state given, and the quit. */
+    async held(plan, out) {
+        const ids = out.ids = plan.ids || {};
+        await state("old", ids);
+        Zotero.Weavero.plugin._wvWindowStoreSaveSync();
+        await sleep(1000);   // fixed-wait: the delayed saves of the acts above are issued
+        await quiet();
+        const t = Zotero._wvStoreChains || (Zotero._wvStoreChains = Object.create(null));
+        for (const f of plan.files) { const at = file(f.replace("PERSON", ids.person)); t[at] = (t[at] || Promise.resolve()).then(() => sleep(plan.holdMs)); }
+        void state("new", ids);
+        await sleep(100);   // fixed-wait: the quit comes a moment after the act, as a person's does
+    },
+
+    /** Each store given its last state, Weavero restarted, and Zotero ended while Weavero still starts: held by an open PDF
+     *  whose reader never says it is ready (an instance's start waits for the readers open; a slow one took it 10 s and more). */
+    async starting(plan, out) {
+        const way = plan.way;
+        const ids = out.ids = plan.ids, f = PathUtils.join(PathUtils.tempDir, "wvq-start.pdf");
+        await IOUtils.writeUTF8(f, plan.pdf);
+        const pdf = await Zotero.Attachments.importFromFile({ file: Zotero.File.pathToFile(f) });
+        await Zotero.Reader.open(pdf.id, null, { openInWindow: false });
+        const r = await until("the reader", () => Zotero.Reader._readers.find((x) => x.itemID === pdf.id && x._iframeWindow && x._internalReader));
+        await sleep(1000);   // fixed-wait: Weavero's own wiring of it
+        r._waitForReader = () => new Promise(() => {});
+        void state("start", ids);
+        await sleep(100);   // fixed-wait: the restart comes a moment after the act, as a person's does
+        const one = Zotero.Weavero.plugin, { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+        Zotero._weaveroReady = false;
+        if (way === "update") await (await AddonManager.getInstallForFile(Zotero.File.pathToFile(plan.xpi))).install();
+        else await (await AddonManager.getAddonByID("weavero@mjthoraval")).reload();
+        await sleep(1500);   // fixed-wait: the start as far as it goes
+        out.starting = Zotero._weaveroReady !== true && Zotero.Weavero.plugin !== one;
+    },
+
+    /** Beside the main window: a second one and a reader window, each with a PDF. */
+    async windows(plan, out) {
+        const p = Zotero.Weavero.plugin, ids = [];
+        for (const n of [1, 2]) { const f = PathUtils.join(PathUtils.tempDir, "wvq-win-" + n + ".pdf"); await IOUtils.writeUTF8(f, plan.pdf); ids.push((await Zotero.Attachments.importFromFile({ file: Zotero.File.pathToFile(f) })).id); }
+        out.items = ids;
+        const own = typeof Zotero.Prefs.setForWindow === "function";   // Zotero 11 has its own windows
+        if (own) {
+            Zotero.openMainWindow({ readerTabState: { title: "wvq-win-1", itemID: ids[0] } });
+            await until("the second main window", () => { const o = open(); return o.mains.length === 2 && o.mains.some((m) => m.includes(ids[0])); });
+        }
+        const s = !own && p._wvSpawnMainWindowStart({ tabs: [{ type: "library", title: "My Library", selected: false }, { type: "reader", title: "wvq-win-1", data: { itemID: ids[0] }, selected: true }] });
+        if (!own && !await p._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 30000 })) throw new Error("no second main window");
+        await Zotero.Reader.open(ids[1], null, { openInWindow: true });
+        await until("the reader window", () => { const o = open(); return o.readers.includes(ids[1]) || (own && o.mains.length === 3 && o.mains.some((m) => m.includes(ids[1]))); });   // Zotero 11: a main window
+        // A pinned tab in each main window.
+        for (const w of Zotero.getMainWindows()) {
+            const t = w.Zotero_Tabs._tabs.find((y) => y.data && y.data.itemID && y.id !== "zotero-pane"), it = t && Zotero.Items.get(t.data.itemID);
+            if (!it) continue;
+            if (own) w.Zotero_Tabs.setPinned(t.id, true); else p._pinnedTabsAdd(it.libraryID, it.key);
+        }
+        await sleep(2500);   // fixed-wait: the saves of all this are issued
+        await quiet();
+    },
+
+    /** Everything is back: which windows. Then `plan.close`, by the user: "second" the second main window, "reader" the
+     *  reader windows, "others" both, "all" the last one too, Zotero running on as on a Mac; Zotero `wait` ms later. */
+    async back(plan, out) {
+        await until("the end of the restore", () => !Zotero.Weavero.plugin._wvTabGroupRestoreGuard, 60000);
+        await sleep(1000);   // fixed-wait: a window too many would come now
+        Object.assign(out, open());
+        const c = plan.close;
+        if (!c) return;
+        if (c === "all") Services.startup.enterLastWindowClosingSurvivalArea();
+        if (c !== "reader") Zotero.getMainWindows().find((x) => x._wvManagedWindow).close();
+        if (c !== "second") {
+            for (const r of Zotero.Reader._readers.filter((x) => x._window && !x.tabID)) r._window.close();
+            await until("the reader windows gone", () => !open().readers.length);
+        }
+        if (c === "all") { Zotero.getMainWindow().close(); await until("no window", () => !Zotero.getMainWindows().length); }
+        await sleep(plan.wait);
+    },
+
+    /** The day's backup, by the function that makes it a minute after a start. */
+    async backup(plan, out) {
+        out.took = await Zotero.Weavero.plugin._wvBkDailyCheck();
+    },
+
+    /** windows.json written again and again until the launcher kills Zotero. */
+    async killed(plan) {
+        await IOUtils.writeUTF8(plan.out + ".go", "");
+        const p = Zotero.Weavero.plugin;
+        for (let i = 0; i < 4000; i++) { p._wvWindowStoreSaveSync(); await p._wvWindowStoreWriteChain; }
+    },
+
+    /** The start after: what each store says, read by Weavero itself. */
+    async after(plan, out) {
+        const p = Zotero.Weavero.plugin, lib = Zotero.Libraries.userLibraryID, win = Zotero.getMainWindow(), ids = plan.ids;
+        await p._wvPeopleLoad(); await p._wvTabSessionInit(); await p._bmInit(); await p._wvOutlineInit();
+        const r = p._wvPeopleGetRec(ids.person) || {}, hid = p._wvHidState(win), s = (p._wvOutlineRoot.settings || {})[lib + ":" + DOC];
+        out.said = {
+            hidden: ["start", "new", "old"].find((w) => ((hid && hid.hidden && hid.hidden[String(lib)]) || []).includes("C" + ids.coll[w])) || "nothing",
+            session: (p._wvTabSessionList().find((x) => x.id === ids.session) || {}).name,
+            bookmarks: p._bmFlatten().map((b) => b.name).filter((n) => /^WVQ/.test(n)),
+            outlines: s && s.textSize, note: r.notes, tags: r.tags,
+            citing: (await p._wvCitingStoreRead(ids.person)).cited,
+        };
+    },
+};

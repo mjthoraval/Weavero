@@ -755,7 +755,13 @@ export interface WvFdSignals {
     alerts?: string[];
     journal?: { name: string; n: number; share: number } | null;
     radar?: WvFdRadar | null;
+    /** What the paper's words gave when its abstract was at hand (wvFdScore's `text`), instead of `own`, `lib`,
+     *  `watchedNear` and `alerts`. */
+    text?: number;
 }
+
+/** The reasons read in a paper's words, title and abstract; the others are of its authors, its journal and what it is. */
+const TEXT_REASONS = new Set(["own", "lib", "watchedNear", "alert"]);
 
 /** A reason, kept as data (the section words it in the UI's language):
  *  k = "radar" (t: the feed's own words), "own" (id: the paper), "lib" (n),
@@ -776,8 +782,9 @@ export function wvFdNearLevel(s: number): "strong" | "moderate" | "weak" {
 
 /** The score and its reasons, strongest first. A scored feed's entry keeps its
  *  own score and its reasons come first; the local ones follow, without
- *  repeating what the radar already says (a followed author, an alert). */
-export function wvFdScore(sig: WvFdSignals, W = WV_FD_WEIGHTS): { score: number; raw: number; reasons: WvFdReason[] } {
+ *  repeating what the radar already says (a followed author, an alert). `text`: the part of `raw` that the paper's
+ *  words gave, kept for a paper whose abstract is not (Citing Papers, relsort141). */
+export function wvFdScore(sig: WvFdSignals, W = WV_FD_WEIGHTS): { score: number; raw: number; text: number; reasons: WvFdReason[] } {
     const rs: WvFdReason[] = [];
     if (sig.own && sig.own.s >= WV_FD_MIN_COSINE) rs.push({ k: "own", w: W.textOwn * sig.own.s, id: sig.own.id });
     if (sig.lib && sig.lib.s > 0) rs.push({ k: "lib", w: W.textLib * sig.lib.s, n: sig.lib.n, id: sig.lib.id, s: sig.lib.best });
@@ -798,17 +805,18 @@ export function wvFdScore(sig: WvFdSignals, W = WV_FD_WEIGHTS): { score: number;
     const al = sig.alerts || [];
     if (al.length) rs.push({ k: "alert", w: W.alert + W.alertExtra * (al.length - 1), q: al.slice() });
     if (sig.journal && sig.journal.share > 0) rs.push({ k: "journal", w: W.journal * sig.journal.share, name: sig.journal.name, n: sig.journal.n });
-    const raw = rs.reduce((a, r) => a + r.w, 0);
+    const text = sig.text ?? rs.reduce((a, r) => a + (TEXT_REASONS.has(r.k) ? r.w : 0), 0);
+    const raw = rs.reduce((a, r) => a + r.w, 0) + (sig.text ?? 0);
     rs.sort((a, b) => b.w - a.w);
     let local = rs.filter((r) => r.w >= WV_FD_MIN_REASON);
     if (!local.length && rs.length) local = [rs[0]];
     const rd = sig.radar;
-    if (!rd) return { score: wvFdRelevance(raw, W.half), raw, reasons: local };
+    if (!rd) return { score: wvFdRelevance(raw, W.half), raw, text, reasons: local };
     const said = rd.reasons.join(" · ").toLowerCase();
     const has = (k: string) => !!(rd.fields[k] && rd.fields[k].length);
     local = local.filter((r) => !(r.k === "followed" && (has("followed") || said.includes("followed")))
         && !(r.k === "alert" && (has("alert") || said.includes("alert"))));
-    return { score: rd.score, raw, reasons: rd.reasons.map((t) => ({ k: "radar", w: 1e6, t } as WvFdReason)).concat(local) };
+    return { score: rd.score, raw, text, reasons: rd.reasons.map((t) => ({ k: "radar", w: 1e6, t } as WvFdReason)).concat(local) };
 }
 
 // ---- the lists: Scholar alert lists and alerts files in, an alerts file out ----------

@@ -54,7 +54,7 @@ const live = (): ScLive | null => wvLivePlugin() as ScLive | null;
 const errText = (e: unknown): string => wvCoWhy(e).text;
 
 /** The answers of the question asked before an address the user gave is saved. */
-export interface WvPpScholarForm { yes: () => void; no: () => void; cancel: () => void; focus: boolean }
+export interface WvPpScholarForm { yes: () => void; no: () => void; cancel: () => void; ask: { focus: boolean } }
 /** The questions whose words are open, in each window. */
 const opened = new WeakMap<Window, Set<string>>();
 
@@ -337,7 +337,7 @@ class _PeopleScholarMixin {
         if (!o.form) return;
         const form = o.form;
         row.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); form.cancel(); } });
-        if (form.focus && first) win.setTimeout(() => { try { if (first.isConnected) first.focus(); } catch (e) {} }, 0);
+        if (form.ask.focus && first) win.setTimeout(() => { try { if (form.ask.focus && first.isConnected) { form.ask.focus = false; first.focus(); } } catch (e) {} }, 0);
     }
 
     /** The question whole, in `parent`, for the Data Sources page: its title, its words, its buttons. */

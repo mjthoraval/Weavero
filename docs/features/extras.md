@@ -97,7 +97,7 @@ On by default; best effort: on scanned pages or unusual fonts it may just jump, 
 
 ## Window and utility extras
 
-- **Hide title bar (Firefox-style)**: replace the title bar with a browser-style bar (menus move out of the way, press <kbd>Alt</kbd> to bring them up; window buttons move into the tab strip). One box per window type (main window / separate reader window / separate note window / Plugins Manager). **On by default, on Windows and Linux**, in *Settings → Weavero → Tabs and Windows → Window Titles*. On macOS every window keeps the system's title bar; on Zotero 9 and 10, reader and note windows still get their row of tabs, under it.
+- **Hide title bar (Firefox-style)**: replace the title bar with a browser-style bar (menus move out of the way, press <kbd>Alt</kbd> to bring them up; window buttons move into the tab strip). One box per window type (main window / separate reader window / separate note window / Plugins Manager). **On by default, on Windows and Linux**, in *Settings → Weavero → Tabs and Windows → Window Titles*. On macOS every window keeps the system's title bar; on Zotero 10, reader and note windows still get their row of tabs, under it.
 - **Open in External Viewer**: a right-click entry that opens an item's best attachment in the system's default application (below *Show File* in the items list and *Show in Library* in the tab menu). It works for any stored file; the entry's icon follows the attachment type. *Settings → Weavero → Links and Files → Files and Attachments*.
 
 ### Maximize across monitors

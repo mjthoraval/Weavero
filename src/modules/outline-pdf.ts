@@ -11,7 +11,8 @@
 //   only when the system's own window asked (FilePicker returnReplace), and once it is known
 //   to be no linked attachment's file under another path (wvPdfLinkedTwin).
 // - "Include Zotero annotations" is never ticked by itself (Q5). Ticked, Zotero writes them
-//   (Zotero.PDFWorker.export, into a temporary folder) and the outline goes on that file.
+//   (Zotero.PDFWorker.export, into a folder of Weavero's own in the profile) and the outline goes on
+//   that file. What a crash left there is removed at the next start (_wvOpdfSweep).
 // - Nothing is written to a library, and no record of the export is kept.
 
 import { wvStr, wvZoteroMenuText } from "../lib/l10n";
@@ -61,6 +62,7 @@ declare const Zotero: {
     Utilities: { randomString(n: number): string };
 };
 declare const Services: {
+    startup: { getStartupInfo(): { process?: Date } };
     prompt: {
         BUTTON_POS_0: number; BUTTON_POS_1: number; BUTTON_TITLE_IS_STRING: number; BUTTON_TITLE_CANCEL: number;
         alert(win: unknown, title: string, body: string): void;
@@ -74,10 +76,11 @@ declare const IOUtils: {
     move(from: string, to: string, o: { noOverwrite: boolean }): Promise<void>;
     remove(path: string, o: { ignoreAbsent: boolean; recursive?: boolean }): Promise<void>;
     exists(path: string): Promise<boolean>;
+    getChildren(path: string, o: { ignoreAbsent: boolean }): Promise<string[]>;
     stat(path: string): Promise<WvPdfStat>;
     makeDirectory(path: string): Promise<void>;
 };
-declare const PathUtils: { tempDir: string; join(...p: string[]): string; filename(p: string): string; parent(p: string): string | null; isAbsolute(p: string): boolean };
+declare const PathUtils: { localProfileDir: string; join(...p: string[]): string; filename(p: string): string; parent(p: string): string | null; isAbsolute(p: string): boolean };
 declare const ChromeUtils: { importESModule(url: string): { FilePicker: new () => WvOpdfPicker } };
 
 /** What this module calls of the rest of the plugin. */
@@ -98,6 +101,11 @@ const LOOK_MS = 5000;
 const PIECE = 8 * 1024 ** 2;
 /** A pass over a whole file gives the main thread back after this long (ms). */
 const SLICE_MS = 8;
+
+/** Where Zotero's annotated copy waits for its outline: a folder of Weavero's own, one per profile, so that no other
+ *  Zotero writes there; in it, a folder per export. */
+const scratchRoot = () => PathUtils.join(PathUtils.localProfileDir, "weavero-pdf");
+const SCRATCH = /^export-[0-9A-Za-z]{8}$/;
 
 type WvOpdfReason = WvPdfRefusal["code"] | "missing";
 class WvOpdfRefused extends Error { constructor(readonly code: WvOpdfReason) { super(code); } }
@@ -219,7 +227,7 @@ class _OutlinePdfMixin {
             if (!place) return false;
             P._wvReaderPanelNote(idoc, wvStr("weavero-outline-pdf-working", null, null));
             if (ask.annotations) {
-                scratch = PathUtils.join(PathUtils.tempDir, "weavero-pdf-" + Zotero.Utilities.randomString(8));
+                scratch = PathUtils.join(scratchRoot(), "export-" + Zotero.Utilities.randomString(8));
                 await IOUtils.makeDirectory(scratch);
                 const withNotes = PathUtils.join(scratch, "a.pdf");
                 await Zotero.PDFWorker.export(at.att.id, withNotes, true);
@@ -238,8 +246,33 @@ class _OutlinePdfMixin {
         }
         finally {
             reader._wvOpdfBusy = false;
-            if (scratch) await IOUtils.remove(scratch, { ignoreAbsent: true, recursive: true }).catch(() => {});
+            if (scratch) {
+                await IOUtils.remove(scratch, { ignoreAbsent: true, recursive: true }).catch(() => {});
+                await IOUtils.remove(scratchRoot(), { ignoreAbsent: true }).catch(() => {});   // only when empty
+            }
         }
+    }
+
+    /** At Weavero's start: the exports a crash cut short left their folder. Removed: only folders of the exact name
+     *  above, in Weavero's own folder, untouched since before this Zotero started (an export under way when Weavero
+     *  alone is reloaded keeps its own). The names removed. */
+    async _wvOpdfSweep(): Promise<string[]> {
+        const gone: string[] = [];
+        const started = Services.startup.getStartupInfo().process;
+        if (!started) return gone;
+        for (const p of await IOUtils.getChildren(scratchRoot(), { ignoreAbsent: true })) {
+            const name = PathUtils.filename(p);
+            if (!SCRATCH.test(name)) continue;
+            try {
+                const st = await IOUtils.stat(p);
+                if (st.type !== "directory" || !((st.lastModified || Infinity) < started.getTime())) continue;
+                await IOUtils.remove(p, { ignoreAbsent: true, recursive: true });
+                gone.push(name);
+            }
+            catch (e) { Zotero.debug("[Weavero] outline to PDF: leftover not removed: " + said(e)); }
+        }
+        if (gone.length) await IOUtils.remove(scratchRoot(), { ignoreAbsent: true }).catch(() => {});   // only when empty
+        return gone;
     }
 
     /** The new file in its folder, as Zotero's own Show File does. */

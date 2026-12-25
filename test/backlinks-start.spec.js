@@ -17,7 +17,9 @@
 
 describe("Weavero -- the links index at a start", function () {
     this.timeout(60000);
-    let wv, P, A, T, N, C, S, lib, unstub = null;
+    let wv, P, A, T, N, C, S, lib, unstub = null, loud = null;
+    /** The sections drawn by the cases themselves. */
+    const mine = new Set();
     const Items = /** @type {any} */ (Zotero.Items);
     const DB = /** @type {any} */ (Zotero.DB);
     const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -28,7 +30,7 @@ describe("Weavero -- the links index at a start", function () {
     function stubUnloaded(items) {
         const ids = new Set(items.map((x) => x.id));
         const keep = [[Items, "get"], [lib, "waitForDataLoad"], [lib, "getDataLoaded"]].map(([o, k]) => [o, k, own(o, k), o[k]]);
-        const st = { loaded: false, waits: 0 };
+        const st = { loaded: false, waits: 0, inPopup: false, popupWaits: 0 };
         const get = Items.get, loaded = lib.getDataLoaded;
         Items.get = function (x) {
             if (!st.loaded && (Array.isArray(x) ? x : [x]).some((y) => ids.has(Number(y)))) {
@@ -37,7 +39,7 @@ describe("Weavero -- the links index at a start", function () {
             return get.apply(this, arguments);
         };
         lib.getDataLoaded = function (type) { return type === "item" && !st.loaded ? null : loaded.apply(this, arguments); };
-        lib.waitForDataLoad = async function () { st.waits++; await wvT.sleep(20); st.loaded = true; };
+        lib.waitForDataLoad = async function () { st.waits++; if (st.inPopup) st.popupWaits++; await wvT.sleep(20); st.loaded = true; };
         unstub = () => { for (const [o, k, had, prev] of keep) put(o, k, had, prev); unstub = null; };
         return st;
     }
@@ -62,6 +64,12 @@ describe("Weavero -- the links index at a start", function () {
         wv = wvT.plugin();
         for (const m of ["_wvBlEnsure", "_wvBlDirect", "_wvLkOut", "_wvLkSectionCounts", "_wvBlOnItems"]) wvT.method(m);
         lib = Zotero.Libraries.get(Zotero.Libraries.userLibraryID);
+        // The item pane's own Backlinks and Links sections wait for the same build, then ask for the library: counted with
+        // the cases' (seen 2026-12-24, Zotero 11). Held still here, those already waiting let through first.
+        const hooks = ["_wvBlHookAsyncRender", "_wvLkHookAsyncRender"].map((k) => [k, own(wv, k), wv[k]]);
+        for (const [k, , f] of hooks) wv[k] = async function (o) { if (mine.has(o.body)) await f.apply(this, arguments); };
+        loud = () => { for (const [k, had, f] of hooks) put(wv, k, had, f); loud = null; };
+        await wv._wvBlEnsure();
         P = await wvT.createItem("journalArticle", { title: "WVBS Sample paper" });
         A = await wvT.createTestPDFItem("wvbs-a", { parentItemID: P.id });
         T = await wvT.createItem("book", { title: "WVBS Other book" });
@@ -78,6 +86,7 @@ describe("Weavero -- the links index at a start", function () {
     });
 
     after(async function () {
+        if (loud) loud();
         await wvT.erase(S, C, N, T, A, P);
         await rebuild();
     });
@@ -105,6 +114,7 @@ describe("Weavero -- the links index at a start", function () {
         const doc = wvT.win().document;
         const body = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
         doc.documentElement.appendChild(body);
+        mine.add(body);
         try {
             await wv._wvLkHookAsyncRender({ body, item: S, doc, setL10nArgs: () => {} });
             assert.equal(st.waits, 1, "the list waits for the library, once");
@@ -121,6 +131,7 @@ describe("Weavero -- the links index at a start", function () {
         const doc = wvT.win().document;
         const body = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
         doc.documentElement.appendChild(body);
+        mine.add(body);
         try {
             await wv._wvBlHookAsyncRender({ body, item: T, doc, setL10nArgs: () => {} });
             assert.equal(st.waits, 1);
@@ -134,14 +145,19 @@ describe("Weavero -- the links index at a start", function () {
         await rebuild();
         const win = wvT.win();
         const panel = () => { const p = win.document.getElementById("weavero-panel"); return p && p.style.display === "block" && p.querySelector(".wv-count-popup") ? p : null; };
+        // The popup's own waits: the item pane's Backlinks section may ask for the library at the same moment (seen
+        // 2026-12-24, Zotero 11). It asks inside this call, and would again when it opens after the wait.
+        const had = own(wv, "_wvOpenCountPopup"), open = wv._wvOpenCountPopup;
+        wv._wvOpenCountPopup = function () { st.inPopup = true; try { return open.apply(this, arguments); } finally { st.inPopup = false; } };
         try {
+            st.loaded = false;
             wv._wvOpenCountPopup("backlinks", T.id, { scope: "own", win, anchorRect: { left: 100, top: 100, right: 120, bottom: 116, width: 20, height: 16 } });
             const p = await wvT.waitFor(panel, 5000, 50);
             assert.isOk(p, "the popup opened");
-            assert.equal(st.waits, 1);
+            assert.equal(st.popupWaits, 1);
             assert.isAtLeast(p.querySelectorAll(".wv-bl-row").length, 2);
         }
-        finally { const p = panel(); if (p) p.style.display = "none"; }
+        finally { put(wv, "_wvOpenCountPopup", had, open); const p = panel(); if (p) p.style.display = "none"; }
     });
 
     it("a note edited while the index is being built is in it", async function () {

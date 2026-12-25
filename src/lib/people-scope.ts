@@ -10,6 +10,7 @@
 //
 // Knows no Zotero: people-scope.ts (modules) reads the items.
 
+import { wvOaNobodysName } from "./openalex";
 import { wvPpFold, wvPpLastKey, wvPpSplitName } from "./people-record";
 import { WvPwAuthor, WvPwCaps, WvPwPerson, WvPwSummary, WV_PW_CAPS, wvPwChips, wvPwColls, wvPwNameFits, wvPwPeople } from "./people-works";
 
@@ -99,6 +100,8 @@ export const wvScLastShared = (a: string, b: string): boolean => words(a).some((
  *  - one paper's "Wang, J." in your library and "Jing Wang" on OpenAlex are one person, so your library's initials never
  *    make a second co-author of them;
  *  - an OpenAlex id is one person wherever it signs, under the fullest name it has;
+ *  - "Anonymous", kept from OpenAlex before the name printed on the paper was read (lib/openalex.ts wvOaAuthorName), is the
+ *    one your library has at the same place, and its profile nobody's;
  *  - `selfIds`, the researcher's own OpenAlex ids, tell them from a namesake who signs the same paper.
  *  A last name alone never joins two people. */
 export function wvScAuthors(papers: ReadonlyArray<{ oa: WvScOaAuthor[]; copies: Array<Array<{ last: string; first: string }>> }>, selfIds: ReadonlySet<string>): WvPwAuthor[][] {
@@ -106,7 +109,7 @@ export function wvScAuthors(papers: ReadonlyArray<{ oa: WvScOaAuthor[]; copies: 
     const best = new Map<string, { last: string; first: string }>();
     const lists = papers.map((p): Named[] => {
         const bySelf = p.oa.some((a) => selfIds.has(a.id));
-        const list: Named[] = p.oa.map((a) => Object.assign(wvPpSplitName(a.name), { id: a.id, self: !a.id || !bySelf ? undefined : selfIds.has(a.id) }));
+        const list: Named[] = p.oa.map((o) => (wvOaNobodysName(o.name) && !selfIds.has(o.id) ? { name: o.name, id: "" } : o)).map((a) => Object.assign(wvPpSplitName(a.name), { id: a.id, self: !a.id || !bySelf ? undefined : selfIds.has(a.id) }));
         const byLast = new Map<string, Named[]>();
         const put = (a: Named) => { const k = wvPpLastKey(a.last, a.first), l = byLast.get(k); if (l) l.push(a); else byLast.set(k, [a]); };
         for (const a of list) put(a);
@@ -119,6 +122,7 @@ export function wvScAuthors(papers: ReadonlyArray<{ oa: WvScOaAuthor[]; copies: 
                 // name the two split differently ("van der Meld, D." and "Devrin Meld").
                 const at = !fits.length && copy.length === oaN ? list[i] : null;
                 if (at && wvScLastShared(at.last, c.last)) return;
+                if (at && wvOaNobodysName(at.first + " " + at.last)) { at.last = c.last; at.first = c.first; put(at); return; }
                 if (fits.length > 1) return;
                 if (!fits.length) { const a: Named = { last: c.last, first: c.first, id: "" }; list.push(a); put(a); return; }
                 if (letters(c.first) > letters(fits[0].first)) { fits[0].last = c.last; fits[0].first = c.first; }

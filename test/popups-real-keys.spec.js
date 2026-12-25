@@ -55,6 +55,7 @@ describe("Weavero — menus and lists from the keyboard, with real keys", functi
         for (const id of ["wv-refs-menu", "zotero-itemmenu"]) { const m = doc.getElementById(id); if (m && m.state !== "closed") { try { m.hidePopup(); } catch (e) {} await gone(id); } }
         launched = [];
     });
+    after(function () { wvT.pointerAway(win); });   // left where the last press was
     after(async function () {
         Zotero.launchURL = launchURL;
         try { btn.remove(); } catch (e) {}

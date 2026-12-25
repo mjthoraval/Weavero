@@ -71,7 +71,7 @@ const FIELDS: Array<{ key: string; only?: readonly string[]; not?: readonly stri
 export interface WvDsView { id: string; at: Record<string, number>; gutter?: number; memo?: { stats: WvPsStats; aft: WvAftSource["info"] | null; cache: DsCache | null; sig: string } | null }
 
 /** What one source gave at the last Look Up What Is Missing: `what` (weavero-people-ds-gave), its counts; `text`: words of its own instead. */
-interface DsGave { source: string; got: Array<{ what: string; n?: number; of?: number; at?: string }>; text?: string }
+interface DsGave { source: string; got: Array<{ what: string; n?: number; of?: number; at?: string }>; text?: string; tip?: string }
 /** Look Up What Is Missing, for one researcher: the source being asked while it runs (`wait`: a busy service, the seconds before it is
  *  asked again; `k` of `of`: the talk pages read one by one, `stop`: the user ended that; `s2stop`: they ended the wait for Semantic Scholar), then what each gave. In memory only. */
 interface DsAuto { busy: boolean; source: string; wait: number; date: string; gave: DsGave[]; k?: number; of?: number; stop?: boolean; s2stop?: boolean }
@@ -119,6 +119,7 @@ interface DsHost {
     _wvPeopleScholarQuestion(win: Window, parent: HTMLElement, rec: WvPpRecord, q: WvPpScholarAsk): HTMLElement;
     _wvPeopleRenderAll(): void;
     _wvOaLimitText(kind: "budget" | "key", keyed: boolean): string;
+    _wvOaHoldNow(): { kind: "budget" | "key"; keyed: boolean; until: number } | null;
     _wvPpDsAuto?: Map<string, DsAuto>;
     _wvPeopleProfileAsk(win: Window, what: { id: string; at: "gs" | "ids" } | null): void;
     _wvPeopleScholarRead(id: string): Promise<boolean>;
@@ -603,6 +604,7 @@ class _PeopleSourcesPageMixin {
             const line: HTMLElement = wvHtmlEl(doc, "div", undefined, undefined, box);
             line.setAttribute("data-wv-pp-ds-gave-src", g.source);
             line.setAttribute("data-wv-pp-ds-gave-what", g.got.map((x) => x.what).join(","));
+            if (g.tip) line.setAttribute("title", g.tip);
             wvHtmlEl(doc, "b", undefined, nameOf(g.source), line);
             line.append(" \u2013 " + (g.text || listOf(g.got.map((x) => together(wvStr("weavero-people-ds-gave", { what: x.what, count: x.n || 0, of: x.of || 0, time: x.at || "" }, null))))));
             if (g.got.some((x) => x.what === "busyNoKey")) (this as unknown as DsLive)._wvPeopleS2KeyLink(line, "ds-s2key");
@@ -646,7 +648,7 @@ class _PeopleSourcesPageMixin {
             const box = win.document.querySelector("#tabs-deck > [data-wv-people] [data-wv-pp-ds='" + id + "'] [data-wv-pp-ds-gave='busy']");
             if (box) this._wvPeopleSourcesAskingDraw(box, a);
         };
-        const gave = (source: string, got: DsGave["got"], text?: string) => a.gave.push({ source, got, ...(text ? { text } : {}) });
+        const gave = (source: string, got: DsGave["got"], text?: string, tip?: string) => a.gave.push({ source, got, ...(text ? { text } : {}), ...(tip ? { tip } : {}) });
         const stats = async () => { const r = P._wvPeopleGetRec(id); return r ? wvPsStats((await this._wvPeopleSourcesInput(win, r)).input) : null; };
         // The older publications read; how it ended: "" well, "stopped" or "failed", null when none took place (the end of an
         // older reading is not this one's). One under way is waited for: it reads the same. One being stopped is let end first.
@@ -705,6 +707,8 @@ class _PeopleSourcesPageMixin {
                     if (n) got.push({ what: "values", n });
                     const w = !st ? 0 : k === "openalex" ? st.totals.worksOa - works : k === "epmc" ? st.totals.worksEpmc - epmcWorks : 0;
                     if (w > 0) got.push({ what: "works", n: w });
+                    // The user's Stop, while the older publications were read: they are not asked for again below.
+                    if (k === "openalex" && rest === "stopped") got.push({ what: "reststopped" });
                     gave(k, got.length ? got : [{ what: res.asked[k].found ? "same" : "none" }]);
                 }
             }
@@ -715,8 +719,11 @@ class _PeopleSourcesPageMixin {
                 st = await stats();
                 plan = st ? wvPsPlan(st.gaps, wvNetOffIds()) : [];
                 const more = st ? st.totals.worksOa - n : 0;
-                const end = rest === "stopped" ? "reststopped" : rest === "failed" ? "failed" : rest === null || more > 0 ? "" : "same";
-                if (more > 0 || end) gave("openalex", [...(more > 0 ? [{ what: "works", n: more }] : []), ...(end ? [{ what: end }] : [])]);
+                // OpenAlex answered, and refused: its daily limit (until when; where a key goes in the tooltip), or the key.
+                const no = rest === "failed" ? P._wvOaHoldNow() : null;
+                const end = no ? (no.kind === "key" ? "badkey" : "limit") : rest === "stopped" ? "reststopped" : rest === "failed" ? "failed" : rest === null || more > 0 ? "" : "same";
+                const at = no && no.kind === "budget" ? wvHoldTime(no.until, Date.now(), String(Zotero.locale || "en-US")) : "";
+                if (more > 0 || end) gave("openalex", [...(more > 0 ? [{ what: "works", n: more }] : []), ...(end ? [{ what: end, ...(at ? { at } : {}) }] : [])], "", no && at ? P._wvOaLimitText(no.kind, no.keyed) : "");
             }
             // The Google Scholar profile given (now, or before without its page read), compared with their publications.
             let checked = false;

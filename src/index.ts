@@ -76,7 +76,7 @@ const WV_LIB = { wvUpdCompare, wvUpdKind, wvUpdChoose, wvCiteZonesPlan, wvLivePl
     wvCbEntryTokens, wvCbFilterOf, wvCbFilterOfEntries, wvCbFilterEncode, wvCbFilterDecode, wvCbFilterHas, wvCbItemKeys, wvCbMayCite,
     wvCbRun, wvCbSectionsSteps, wvCbChunksSteps, wvCbFilterOfSteps, wvCbFilterEncodeSteps, WvCbTokenSink,
     wvCbEntryKeys, wvCbEntryKeysSteps, wvCbEntriesUsable, wvCbWorks, WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS,
-    wvLfFold, wvLfParse, wvLfPass, wvLfChips, wvLfChipsNone, wvLfOrder, wvLfOrderSteps, wvLfMarks, wvLfSortParse, wvLfSortStr,
+    wvLfFold, wvLfParse, wvLfPass, wvLfChips, wvLfChipsNone, wvLfOrder, wvLfOrderSteps, wvLfMarks, wvLfSortParse, wvLfSortStr, wvShUsualWidths,
     WV_REFS_PAINT_TEXT_MS,
     wvSbOrder, wvSbQueue, wvSbMemoKey, wvSbMemoPrune, wvSbPages, wvSbEstimate, wvSbEta, wvSbDurationRange, wvSbBytesRange, WV_SB_MODEL, wvSbTally, wvSbTallyOther,
     WV_FD_WEIGHTS, wvFdParseRadar, wvFdAlertParse, wvFdAlertMatches, wvFdNameParse, wvFdNameMatches, wvFdTokenize, wvFdRelevance, wvFdScore, wvFdImportAlerts, wvFdExportDoc,
@@ -161,6 +161,7 @@ import { listFilterMethods } from "./modules/list-filter";
 import { sdtBuildMethods } from "./modules/sdt-build";
 import { docLayerMethods } from "./modules/doc-layer";
 import { wvSbOrder, wvSbQueue, wvSbMemoKey, wvSbMemoPrune, wvSbPages, wvSbEstimate, wvSbEta, wvSbDurationRange, wvSbBytesRange, WV_SB_MODEL, wvSbTally, wvSbTallyOther } from "./lib/sdt-build";
+import { wvShUsualWidths } from "./lib/section-head";
 import { wvLfFold, wvLfParse, wvLfPass, wvLfChips, wvLfChipsNone, wvLfOrder, wvLfOrderSteps, wvLfMarks, wvLfSortParse, wvLfSortStr } from "./lib/list-filter";
 import { feedsMethods } from "./modules/feeds";
 import { feedsBadgeMethods } from "./modules/feeds-badge";
@@ -2628,6 +2629,8 @@ class WeaveroPlugin {
         s = Date.now(); await bmReady; step("phase 5b bookmark store (the wait left)", s);
         if (gone()) return;
         s = Date.now(); this._wvInitPrefObserver(); step("phase 9 pref observer + open windows", s);
+        // What a crash during Export PDF with Outline left (outline-pdf.ts); not waited for.
+        this._wvOpdfSweep().catch((e) => { Zotero.debug("[Weavero] outline to PDF: sweep err: " + e); });
         times.push(["init total", Date.now() - t0]);
         wvInitLogTimes(this, times);
     }
@@ -3519,8 +3522,13 @@ class WeaveroPlugin {
     /** init phase 5: Readers already open at load time. */
     async _wvInitOpenReaders() {
         // 5. Readers already open at load time
-        for (const reader of Zotero.Reader._readers || [])
-            await this._setupReaderObserver(reader);
+        for (const reader of (Zotero.Reader._readers || []).slice()) {
+            const wired = this._setupReaderObserver(reader);
+            // Without its page yet, it wires itself when that comes. Not waited for: Zotero gives a page 1000
+            // turns of 10 ms and never tries again, and one that did not come held the whole start for that long
+            // at each update or enable (2026-12-25). Guard: test/zz-reload-dead-reader.spec.js.
+            if ((reader as { _iframeWindow?: unknown })._iframeWindow) await wired;
+        }
         // A reload can land during any await of init (an install then an
         // immediate reload): stop instead of wiring windows and menus for a
         // destroyed instance -- its plain listeners (items / collections
@@ -5326,7 +5334,11 @@ class WeaveroPlugin {
      *  left there becomes a dead object (alignment review 2026-11-11; 8 were left
      *  after a disable, zzz-disable-leftovers.spec.js). An UPDATE keeps the undo
      *  stacks and the write chains, which are there to outlive an instance; their
-     *  readers recreate them if they come back dead. Primitive values stay. */
+     *  readers recreate them if they come back dead. The write chains stay at a
+     *  disable too: there only while a write is pending, gone with the last one
+     *  (lib/store.ts); dropped, an earlier write still waiting landed AFTER the
+     *  next instance's, and the file went back to the older state (2026-12-24).
+     *  Guard: test/zz-store-reenable.spec.js. Primitive values stay. */
     _wvReleaseGlobalState(reason: any) {
         const g: any = Zotero;
         const update = reason === 7 || reason === 8;   // ADDON_UPGRADE, ADDON_DOWNGRADE
@@ -5345,7 +5357,7 @@ class WeaveroPlugin {
                 }
             } catch (e) { Zotero.debug("[Weavero] undo hand-over err: " + e); }
         }
-        const keep = update && !nuked ? new Set(["_wvUndoState", "_wvStoreChains"]) : new Set<string>();
+        const keep = new Set(nuked ? [] : update ? ["_wvUndoState", "_wvStoreChains"] : ["_wvStoreChains"]);
         for (const k of Object.getOwnPropertyNames(g)) {
             if (!/^_wv/.test(k) || keep.has(k)) continue;
             let v: any;

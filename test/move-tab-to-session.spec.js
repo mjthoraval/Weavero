@@ -385,7 +385,7 @@ describe("Weavero — Move to Session", function () {
         Zotero.Prefs.set("weavero.sessionSort", "name");
         Zotero.Prefs.set("weavero.sessionSortReverse", false);
         const real = Zotero.getMainWindows;
-        Zotero.getMainWindows = () => [win, win];   // not the last main window: Move Window to is offered
+        Zotero.getMainWindows = () => [win, /** @type {any} */ ({})];   // another main window is open: Move Window to is offered
         try { wv._wvWindowHeaderContext(win, null, { screenX: 0, screenY: 0 }); }
         finally { Zotero.getMainWindows = real; }
         const pop = doc.getElementById("wv-winhdr-context");

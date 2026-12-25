@@ -288,6 +288,53 @@ describe("Weavero — Export PDF with Outline…", function () {
         finally { await IOUtils.setPermissions(shut, 0o755); }
     });
 
+    it("a crash during the export: the folder it left goes at the next start, and nothing else does", async () => {
+        const root = PathUtils.join(PathUtils.localProfileDir, "weavero-pdf"), worker = Zotero.PDFWorker.export;
+        assert.isFalse(await IOUtils.exists(root), "the exports before this one left nothing");
+        const x = await make({}), out = newPath(), long = Services.startup.getStartupInfo().process.getTime() - 60000;
+        let path = "", stop = /** @type {any} */ (null), job = null;
+        const old = async (p) => { await IOUtils.setModificationTime(p, long); return p; };
+        try {
+            // Zotero's annotated copy is there, and the export goes no further.
+            /** @type {any} */ (Zotero.PDFWorker).export = async (_id, p) => { await IOUtils.write(p, bytes("a copy")); path = p; return new Promise((_yes, no) => { stop = no; }); };
+            stub({ _wvOpdfAsk: () => ({ annotations: true }), _wvOpdfPick: async () => ({ path: out, replace: false }), _wvOpdfAlert: () => {}, _wvReaderPanelNote: () => {} });
+            job = wv._wvOpdfExport(x.reader, null, "extracted");
+            assert.isOk(await wvT.waitFor(() => stop, 10000), "the copy written");
+            const left = String(PathUtils.parent(path));
+            assert.equal(PathUtils.parent(left), root, "in Weavero's own folder of the profile");
+            assert.match(PathUtils.filename(left), /^export-[0-9A-Za-z]{8}$/);
+            wvT.method("_wvOpdfSweep");
+            assert.deepEqual(await wv._wvOpdfSweep(), [], "an export under way keeps its folder (Weavero alone reloaded)");
+            assert.isTrue(await IOUtils.exists(path));
+            // As after a crash: untouched since before this Zotero started. Beside it, what is not Weavero's.
+            const others = [];
+            for (const n of ["export-1234567", "export-123456789", "export-1234_678", "notes"]) {
+                const p = PathUtils.join(root, n);
+                await IOUtils.makeDirectory(p);
+                others.push(await old(p));
+            }
+            const file = PathUtils.join(root, "export-ABCDEFGH");
+            await IOUtils.write(file, bytes("a file, not a folder"));
+            others.push(await old(file));
+            await old(left);
+            assert.deepEqual(await wv._wvOpdfSweep(), [PathUtils.filename(left)]);
+            assert.isFalse(await IOUtils.exists(left), "gone, with the copy");
+            assert.sameMembers(await IOUtils.getChildren(root), others, "nothing else");
+            for (const p of others) await IOUtils.remove(p, { recursive: true });
+            await IOUtils.makeDirectory(left);
+            await old(left);
+            await wv._wvOpdfSweep();
+            assert.isFalse(await IOUtils.exists(root), "nor an empty folder");
+            assert.include(wvT.src("init"), "_wvOpdfSweep", "asked at Weavero's start");
+        }
+        finally {
+            Zotero.PDFWorker.export = worker;
+            if (stop) stop(new Error("the test's end"));
+            if (job !== null) await job;
+            await IOUtils.remove(root, { recursive: true, ignoreAbsent: true });
+        }
+    });
+
     it("the outline read again at that moment is waited for; none to read is said", async () => {
         const x = await make({}), out = newPath(), kept = x.reader._wvOutlineCache, said = [];
         x.reader._wvOutlineCache = null;

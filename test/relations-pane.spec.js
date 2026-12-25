@@ -187,8 +187,7 @@ describe("Weavero — typed relations in the Related section", function () {
             row.dispatchEvent(ev);
             return wvT.waitFor(() => doc.getElementById("wv-related-item-menu"), 5000);
         }
-        // Weavero opens it in the latest main window (Zotero.getMainWindow), whichever that is.
-        const proto = Zotero.getMainWindow().XULPopupElement.prototype, orig = proto.openPopupAtScreen;
+        const proto = win.XULPopupElement.prototype, orig = proto.openPopupAtScreen;
         /** @type {any} */ let asked = null;
         proto.openPopupAtScreen = function () { asked = this; };
         try { row.dispatchEvent(ev); }

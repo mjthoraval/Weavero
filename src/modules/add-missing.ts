@@ -77,7 +77,7 @@ import {
     WvAtIds, WvAtIdentifier, WvAtTarget, WvAtRow, wvAtDefaultTarget, wvAtIdentifier, wvAtAddable, wvAtLookupText, wvAtParseTags, wvAtTagEdit, WvAtTyped,
     wvAtRecents, wvAtParseRecents, wvAtTargetId, wvAtParseTargetId,
 } from "../lib/add-target";
-import { WV_AM_TREE_CSS, wvAmTakes, wvAmTreeClose, wvAmTreeDrop, wvAmTreeFlush, wvAmTreeIsOpen, wvAmTreeLetGo, wvAmTreeOpen, wvAmTreeSync } from "./add-tree";
+import { WV_AM_LIST_MAX_H, WV_AM_TREE_CSS, wvAmTakes, wvAmTreeClose, wvAmTreeDrop, wvAmTreeFlush, wvAmTreeIsOpen, wvAmTreeLetGo, wvAmTreeOpen, wvAmTreeSync } from "./add-tree";
 
 // ---- what is read of Zotero ------------------------------------------------------------
 
@@ -300,8 +300,6 @@ export interface WvAmPart { ids: WvAtIds | null; hint: string }
 
 /** At most this many lookups at once in a batch: Crossref and doi.org are asked politely. */
 const BATCH_AT_ONCE = 3;
-/** The batch popup's list of papers scrolls past this height. */
-const BATCH_LIST_MAX_H = 240;
 let amClipSeq = 0;
 
 // ---- the PDF step and the fold (addpdf140) ------------------------------------------------
@@ -1208,7 +1206,8 @@ class AddMissingMixin {
             }
             else {
                 if (btn) btn.remove();
-                wvAmTreeClose(panel);
+                // Nothing more to choose: a row reached with the keys is given up, or it would draw the popup again inside this.
+                wvAmTreeClose(panel, true);
                 head.querySelector(".wv-am-more")?.remove();
                 if (!place) {
                     place = wvHtmlEl(doc, "span", "wv-am-place", undefined, head);
@@ -1222,13 +1221,13 @@ class AddMissingMixin {
 
             // The item's line: its type icon and title once it exists, the identifier meanwhile. A
             // batch: a line per paper (the connector's popup lists every item it saves), in a box
-            // that scrolls past BATCH_LIST_MAX_H, then the report.
+            // that scrolls past WV_AM_LIST_MAX_H, then the report.
             const first = box.querySelector(".wv-am-item") as Element;
             if (job.parts) {
                 let list = box.querySelector(".wv-am-items") as HTMLElement | null;
                 if (!list) {
                     list = wvHtmlEl(doc, "div", "wv-am-items", undefined) as HTMLElement;
-                    list.style.maxHeight = BATCH_LIST_MAX_H + "px";
+                    list.style.maxHeight = WV_AM_LIST_MAX_H + "px";
                     first.replaceWith(list);
                     const rep = wvHtmlEl(doc, "div", "wv-am-report wv-am-note", undefined);
                     rep.setAttribute("role", "status");

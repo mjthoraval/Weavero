@@ -36,3 +36,14 @@ export function wvPpRorId(v: unknown): string {
     const m = (typeof v === "string" ? v : "").trim().toLowerCase().match(/^(?:https?:\/\/)?(?:www\.)?(?:ror\.org\/)?(0[a-hj-km-np-tv-z0-9]{6}[0-9]{2})\/?$/);
     return m ? m[1] : "";
 }
+
+const SHORT: Record<string, string> = { u: "university", inst: "institute", natl: "national", lab: "laboratory", coll: "college", tech: "technology", dept: "", dep: "", phys: "physics", sci: "science", acad: "academy" };
+const SMALL = /^(?:the|of|for|in|at|and|de|du|des|la|le|les|der|di)$/;
+const wordsOf = (s: string): string[] => [...new Set(words(s).split(" ").map((w) => SHORT[w] ?? w).filter((w) => w && !SMALL.test(w)))];
+/** INSPIRE's short name of an institution and another source's long one are the same place's: all the words of one are in the
+ *  other, one at least that names it. */
+export function wvPpInspireSame(short: string, long: string): boolean {
+    const a = wordsOf(short), b = wordsOf(long);
+    const [few, many] = a.length <= b.length ? [a, b] : [b, a];
+    return few.length > 1 && few.some((w) => !["university", "institute", "national", "laboratory", "college"].includes(w)) && few.every((w) => many.includes(w));
+}

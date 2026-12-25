@@ -796,6 +796,24 @@ describe("Weavero — backups of Weavero's own data", function () {
         beforeEach(async () => { await resetBackups(); await fixtures(); for (const k of KEYS()) set(k, undefined); });
         after(() => { wv._wvRegisterDefaultPrefs(); for (const k of KEYS()) set(k, was[k]); });
 
+        // Review j7-upgrade 4 (2026-12-24): the second start took the restored settings for the user's own.
+        it("killed while it is applied: the undo copy of the next start holds the settings of before the restore", async function () {
+            set(SET, 5);
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            set(SET, 12);
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: true })).ok, "staged");
+            wv._wvBkBootAsync = async () => {};   // killed there: the settings are applied, nothing else is done
+            try { wv._wvBkBoot(wv._version, 1); await wv._wvBkBootPromise; } finally { delete wv._wvBkBootAsync; wv._wvBkDestroy(); }
+            assert.strictEqual(get(SET), 5, "fixture: applied");
+            const b = await boot(1);
+            await b.done();
+            const r = (await wv._wvBkStateRead()).lastRestore;
+            assert.deepInclude(r, { ok: true, name: b1.name });
+            const kept = JSON.parse(await IOUtils.readUTF8(PathUtils.join(wv._wvBkDir(), r.pre, "settings.json"))).prefs;
+            assert.strictEqual(kept[SET], 12, "the user's own");
+            assert.deepEqual((await IOUtils.getChildren(wv._wvBkDir())).filter((p) => /restore-/.test(p)), [], "nothing of the staged restore left");
+        });
+
         it("a setting at its default in the backup goes back to its default, one set there to its value; the undo copy brings the later ones back", async function () {
             set("settingsG5Migrated", true); set("settingsG5", true);
             set(SET, 5);

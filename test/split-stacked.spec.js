@@ -9,7 +9,7 @@
 // inside its card. Zotero's own layout settings are never written.
 describe("Weavero — split view: each side stacked as a window of its width", function () {
     this.timeout(240000);
-    let wv, win, doc, ZT, pdf1, pdf2, prevSplit, ow, oh, layout0, temp0;
+    let wv, win, doc, ZT, pdf1, pdf2, prevSplit, sizeBack, layout0, temp0;
     const sleep = (ms) => new Promise(r => win.setTimeout(r, ms));
     const waitFor = async (fn, ms, what) => {
         const t0 = Date.now();
@@ -60,6 +60,38 @@ describe("Weavero — split view: each side stacked as a window of its width", f
     async function readerReady(id) {
         return waitFor(() => { const d = rdoc(id); return d && d.querySelector(".toolbar > .end") && d.querySelector(".split-view, #split-view") ? d : null; }, 20000, "reader toolbar " + id);
     }
+    /** `att` open in a tab, its reader started. Zotero gives a reader's page 1000 turns of 10 ms and never tries again
+     *  (reader.js _waitForReader): on a machine that stalls while the page loads, that tab stays empty, and every case
+     *  that needs it failed at its own timeout (GitHub's macOS, 25 Dec). So it is opened once more -- and the log says
+     *  so each time, with what the first one had: a fault of ours there must not go unseen. */
+    async function openStarted(att) {
+        for (let go = 1; ; go++) {
+            const heard = [], t0 = Date.now();
+            const lis = { observe: (m) => { const x = String((m && m.errorMessage) || m); if (/reader failed/i.test(x)) heard.push(((Date.now() - t0) / 1000).toFixed(1) + " s: " + x.slice(0, 120)); } };
+            Services.console.registerListener(lis);
+            try {
+                const t = await openPDF(att);
+                try { await readerReady(t.id); return; }
+                catch (er) {
+                    const r = reader(t.id), d = rdoc(t.id);
+                    const line = "Zotero's reader did not start: " + t.title + ", opening " + go + " of 2, after " + Math.round((Date.now() - t0) / 1000) + " s"
+                        + " [page " + (d ? d.readyState : "none") + ", reader " + (r && r._internalReader ? "made" : "not made") + ", toolbar " + (d && d.querySelector(".toolbar > .end") ? "drawn" : "not drawn")
+                        + ", Zotero says: " + (heard[0] || "nothing") + "]";
+                    say("[wv-test] retry: " + line + (go === 1 ? " -- opened once more" : ""));
+                    if (go === 2) throw new Error(line);
+                    ZT.close(t.id);
+                    await waitFor(() => !tabOfItem(att), 10000, "the empty tab closed");
+                }
+            }
+            finally { Services.console.unregisterListener(lis); }
+        }
+    }
+    /** A line of the run's log (`debug`: the runner's own; "[wv-test] retry" is a warning on GitHub). */
+    const say = (line) => {
+        wvT.trace(line);
+        // @ts-ignore -- the scaffold runner's global
+        try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (er) {}
+    };
     async function split(a, b, sel) {
         separateAll();
         ZT.select(a); await sleep(300);
@@ -115,14 +147,16 @@ describe("Weavero — split view: each side stacked as a window of its width", f
         win = Zotero.getMainWindow(); doc = win.document; ZT = win.Zotero_Tabs;
         prevSplit = Zotero.Prefs.get("weavero.enableSplitView");
         Zotero.Prefs.set("weavero.enableSplitView", true);
-        ow = win.outerWidth; oh = win.outerHeight;
-        try { win.resizeTo(1920, 1040); } catch (er) {}
+        sizeBack = await wvT.room(win, 1920, 1040);
         await sleep(800);
+        const mains = [...Services.wm.getEnumerator("navigator:browser")].length;
+        assert.isAtLeast(win.outerWidth, 1916, "fixture: the window 1920 px wide (screen " + win.screen.availWidth + "x" + win.screen.availHeight
+            + ", ratio " + win.devicePixelRatio + ", state " + win.windowState + ", main windows " + mains + ")");
         const z = zoteroLayout();
         layout0 = z.layout; temp0 = z.temp;
         pdf1 = await wvT.createTestPDFItem("wv-ss-1");
         pdf2 = await wvT.createTestPDFItem("wv-ss-2");
-        for (const it of [pdf1, pdf2]) await openPDF(it);
+        for (const it of [pdf1, pdf2]) await openStarted(it);
         try { ZT.select(libTab().id); } catch (er) {}
         await sleep(500);
         Zotero.debug("[wv-test] split-stacked: window " + win.innerWidth + "x" + win.innerHeight + ", total " + Math.round(wv._wvTabSplitTotal(win)) + ", layout " + layout0);
@@ -137,7 +171,7 @@ describe("Weavero — split view: each side stacked as a window of its width", f
         await wvT.erase(pdf1, pdf2);
         try { if (prevSplit === undefined) Zotero.Prefs.clear("weavero.enableSplitView"); else Zotero.Prefs.set("weavero.enableSplitView", prevSplit); } catch (er) {}
         try { Zotero.Prefs.clear("weavero.tabSplits"); } catch (er) {}
-        try { win.resizeTo(ow, oh); } catch (er) {}
+        if (sizeBack) await sizeBack();
         await sleep(400);
     });
 

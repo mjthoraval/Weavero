@@ -235,7 +235,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         await shows("off again", () => rows().length === 5);
     });
 
-    it("the head and the numbers as a PDF's list: from 8 references on, the sort and the search; the paper's order, and its own numbers where Crossref gives them", async function () {
+    it("the head and the numbers as a PDF's list: the sort and the search, on a short list too; the paper's order, and its own numbers where Crossref gives them", async function () {
         const YEARS = [2011, 2019, 1998, 2021, 2005, 2016, 1987, 2014, 2009];
         answer = () => record(YEARS.map((y, i) => ({ key: "r" + i, unstructured: "[" + (i + 1) + "] Quinn, R. Test waves of kind " + i + " on a stretched sheet. J. Test Mech. " + (i + 10) + ", 1–20 (" + y + ").", year: String(y) })));
         const drawn = el => !!el && win.getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0;
@@ -268,7 +268,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         answer = usual;
         press(go());
         await shows("five references", () => rows().length === 5);
-        assert.ok(await wvT.waitFor(() => !drawn(head(".wv-lf-sortbox")), 5000, 50), "under 8: neither, as for a PDF's");
+        assert.ok(await wvT.waitFor(() => drawn(head(".wv-lf-sortbox")) && drawn(head("toolbarbutton.wv-lf-toggle")), 5000, 50), "five: both still there, as for a PDF's");
     });
 
     it("the References section, or all of References, turned off in Settings: no offer; on again, it is back", async function () {

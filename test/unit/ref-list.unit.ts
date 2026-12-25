@@ -783,6 +783,62 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
     });
 });
 
+// reflist327, 2026-12-24: a letter and its supplement in one PDF. Zotero flagged one page of the letter's list (15 of
+// 56) and the whole of the supplement's: 39 entries of 80, nothing said. The papers here are invented.
+describe("lib/ref-list -- a list Zotero flagged in small part is read whole (reflist327)", () => {
+    const at = (page: number, text: string, flagged = false): Blk => LI(text, { reference: flagged || undefined, anchor: { pageRects: box(page) } });
+    const ref = (n: number, who: string) => "[" + n + "] " + who + n + ", A title " + n + ", J. Test " + n + ", " + (100 + n) + " (20" + (10 + n) + ").";
+    const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+    /** Entries `a` to `b` of a list, on one page. */
+    const page = (p: number, a: number, b: number, flagged: boolean | ((n: number) => boolean), who = "A. Letter", text = ref) =>
+        LIST(...range(a, b).map((n) => at(p, text(n, who), typeof flagged === "function" ? flagged(n) : flagged)));
+    const body = (p: number, text = "The body of the paper.") => P(text, { anchor: { pageRects: box(p) } });
+    const supplement = [H("Supplementary material"), body(8), page(9, 1, 6, true, "B. Supplement")];
+    /** How many entries of the letter's list (or the other article's) and of the supplement's are read. */
+    const read = (d: Doc, title?: string) => { const t = texts(d, title); return [t.filter((x) => /A\. Letter/.test(x)).length, t.filter((x) => /B\. Supplement/.test(x)).length]; };
+
+    it("a letter's list over three pages, one page flagged, then its supplement's list: both whole, in order", () => {
+        const d: Doc = { content: [body(1), page(4, 1, 8, false), page(5, 9, 12, true), page(6, 13, 20, false), ...supplement] };
+        expect(read(d)).to.deep.equal([20, 6]);
+        expect(labels(d)).to.deep.equal([...range(1, 20), ...range(1, 6)].map((n) => "[" + n + "]"));
+    });
+    it("one number the layout lost does not cost the list", () => {
+        const d: Doc = { content: [body(1), page(4, 1, 6, false), page(4, 8, 8, false), page(5, 9, 12, true), page(6, 13, 20, false), ...supplement] };
+        expect(read(d)).to.deep.equal([19, 6]);
+    });
+    it("a figure's words between two pages of the list: the page before Zotero's block is read", () => {
+        const words = ["Smith & Jones 1990", "Census, ten times fewer", "Passing the impactor", "Film drops, second mode"].map((x) => body(5, x));
+        const d: Doc = { content: [body(1), page(4, 1, 20, false), ...words, page(5, 21, 40, true)] };
+        expect(labels(d)).to.deep.equal(range(1, 40).map((n) => "[" + n + "]"));
+    });
+    it("footnotes \"1.\" to \"5.\" at a page's foot, the next page's flagged from \"6.\" on: not taken for a list", () => {
+        const note = (n: number, who: string) => n + ". " + who + n + ", A title " + n + ", J. Test " + n + ", " + (100 + n) + " (20" + (10 + n) + ").";
+        const d: Doc = { content: [body(3), page(4, 1, 5, false, "A. Letter", note), ...range(1, 14).map((n) => body(5, "The text goes on, line " + n + ".")), page(5, 6, 12, true, "A. Letter", note)] };
+        expect(read(d)[0]).to.equal(7);
+    });
+
+    describe("another article's list is still left out", () => {
+        const TITLE = "Drops that bounce on a moving belt";
+        const own = [body(2), page(3, 1, 6, true, "B. Supplement"), body(4)];
+        const other = (p: number) => page(p, 1, 20, (n) => n >= 9 && n <= 11);
+        it("on page one, when the paper's title is not found", () => {
+            expect(read({ content: [other(0), body(0), ...own] })).to.deep.equal([3, 6]);
+        });
+        it("on page one before the title, its flagged entries too", () => {
+            const t: Blk = { type: "heading", anchor: { pageRects: box(0) }, content: [{ text: TITLE }] };
+            expect(read({ content: [other(0), t, body(0), ...own] }, TITLE)).to.deep.equal([0, 6]);
+        });
+        it("on the last page, after the paper's own", () => {
+            expect(read({ content: [body(0), body(2), page(3, 1, 20, true, "B. Supplement"), body(4), other(5)] })).to.deep.equal([3, 20]);
+        });
+        it("a run whose flagged entries lie apart is no list Zotero knew a block of", () => {
+            const apart = page(3, 1, 20, (n) => n === 2 || n === 18);
+            expect(read({ content: [body(1), apart, body(4), page(5, 1, 6, true, "B. Supplement"), body(6)] })[1]).to.equal(6);
+            expect(read({ content: [body(1), apart, body(4), page(5, 1, 6, true, "B. Supplement"), body(6)] })[0]).to.be.below(20);
+        });
+    });
+});
+
 // xloop 2026-12-13 (round 7): a numbered entry broken by a page or a column, its second piece
 // flagged by Zotero as an entry of its own with no nextPart link -- neither half named its work.
 describe("lib/ref-list -- a numbered entry broken by a page, its pieces not linked (xloop)", () => {

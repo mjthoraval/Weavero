@@ -1442,12 +1442,9 @@ weavero-citedby-header =
             [one] { $count } Articolo che lo cita
            *[other] { $count } Articoli che lo citano
         }
-        [openalex] { $count ->
-            [one] { $count } Articolo che lo cita su OpenAlex
-           *[other] { $count } Articoli che lo citano su OpenAlex
-        }
        *[none] Citato da
     }
+weavero-citedby-part = Conteggio di OpenAlex: { $count }. Caricati in questo elenco: { $listed }.
 weavero-citedby-sidenav =
     .tooltiptext = Citato da (Weavero)
 weavero-citedby-row = { $title }
@@ -1520,6 +1517,7 @@ weavero-lf-sort-short = { $field ->
         [paper] Articolo
         [year] Anno
         [cited] Citazioni
+        [relevance] Pertinenza
         [title] Titolo
         [author] Autore
        *[added] Aggiunto
@@ -1533,6 +1531,7 @@ weavero-lf-sort =
         [paper] Ordine nell’articolo
         [year] Anno
         [cited] Citazioni nelle tue biblioteche
+        [relevance] Pertinenza
         [title] Titolo
         [author] Primo autore
        *[added] Data inserimento
@@ -1543,9 +1542,22 @@ weavero-lf-sort-dir =
         [oldest] Prima i meno recenti
         [most] Prima i più citati
         [least] Prima i meno citati
+        [morerel] Prima i più pertinenti
+        [lessrel] Prima i meno pertinenti
         [az] Dalla A alla Z
        *[za] Dalla Z alla A
     }
+weavero-lf-relevance-busy = Calcolo della pertinenza di ogni articolo…
+weavero-lf-relevance-failed = Non è stato possibile calcolare la pertinenza. Scegli di nuovo “Pertinenza” per riprovare.
+weavero-lf-relevance-part = Ordina solo gli articoli caricati qui: { $listed } di { $count }.
+weavero-lf-relevance-title = { $count ->
+        [one] { $count } articolo è valutato senza il suo abstract.
+       *[other] { $count } articoli sono valutati senza il loro abstract.
+    }{ $again ->
+        [yes] { " " }“Chiedi di nuovo” recupera ciò che manca.
+       *[no] { "" }
+    }
+weavero-lf-relevance-row = Pertinenza: { $score }
 weavero-lf-chip = { $chip ->
         [since] Dal { $year }
         [pdf] Con PDF
@@ -3597,6 +3609,7 @@ weavero-window-move-no-documents = Questa finestra non ha schede di documenti da
 weavero-tab-move-session-last-window = Questa è l’unica finestra: la sua ultima scheda non può essere spostata in un’altra sessione.
 weavero-tab-move-session-read-only = Impossibile scrivere il file delle sessioni di schede: non è stato spostato nulla.
 weavero-sessions-unsaved = Weavero non è riuscito a leggere le tue sessioni di schede all’avvio di Zotero, quindi le modifiche fatte ora non vengono salvate e le schede chiuse cambiando sessione restano disponibili solo fino alla chiusura di Zotero. Il file è intatto. Riavvia Zotero per riprovare.
+weavero-windows-unread = Weavero non è riuscito a leggere quali finestre erano aperte all’ultima chiusura di Zotero, quindi non sono state riaperte. Il loro elenco è conservato. Riavvia Zotero per riprovare.
 weavero-session-coming = Finestre e schede sono ancora in fase di ripristino. La sessione cambierà appena ci saranno tutte.
 weavero-session-not-changed = La sessione non è stata cambiata: alcune finestre o schede sono ancora in fase di ripristino. Non è stato chiuso nulla. Riprova tra un momento.
 weavero-session-not-recorded = La sessione non è stata cambiata: Weavero non ha potuto registrare tutte le schede aperte. Non è stato chiuso nulla. Riprova tra un momento.
@@ -5826,6 +5839,7 @@ weavero-people-ds-gave =
         }
         [busy] occupato, riprova tra un minuto
         [busyAt] occupato; prossimo tentativo possibile: { $time }
+        [limit] limite giornaliero raggiunto; prossimo tentativo possibile: { $time }
         [busyNoKey] nessuna risposta: rifiuta la maggior parte delle richieste fatte senza chiave.
         [badkey] chiave rifiutata: controlla di averla copiata per intero
         [failed] impossibile raggiungerlo

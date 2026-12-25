@@ -12,18 +12,18 @@ It works in **PDFs, EPUBs and web snapshots**: an EPUB's outline is its table of
 
 ## Where the outline comes from
 
-A chip in the panel header switches between the sources, in this order; the first one a document has is shown:
+A chip in the panel header switches between the sources, in this order; the first one a document has is usually shown:
 
 - **Edited**: your own copy, made on the first edit.
-- **Extracted**: Weavero's outline, shown first when there is no edited one. It comes from Zotero's structure data: author lines and title lines left out, sections such as *Introduction* or *Conclusions* at the top level, headings Zotero missed brought back. It also takes chapters from a book's printed Contents page, numbered headings (Roman numerals too, "IV. Conclusions", and run-in ones, "1. Introduction. In this…") and cleaned bookmarks.
-- **Embedded**: the PDF's own outline, when it has one.
-- **Zotero**: Zotero's own outline, as Zotero stores it, for comparison.
+- **Extracted**: Weavero's outline, usually shown first when there is no edited one. If it is the same as the PDF's own or Zotero's, only that one is listed; if the PDF's own is good and Weavero's differs much from it, the PDF's own is shown first. It comes from Zotero's structure data: author lines and title lines left out, sections such as *Introduction* or *Conclusions* at the top level, headings Zotero missed brought back. It also takes chapters from a book's printed Contents page, numbered headings (Roman numerals too, "IV. Conclusions", and run-in ones, "1. Introduction. In this…") and cleaned bookmarks.
+- **Embedded**: the outline saved in the file: a PDF's own, when it has one, or an EPUB's table of contents.
+- **Zotero**: Zotero's own outline, as Zotero stores it, for comparison; a PDF with an outline of its own has none.
 
 Entries land on their heading itself rather than on the point a PDF's outline names.
 
 ### Zotero's structure data
 
-Zotero builds its structure data when a PDF is opened (Zotero 10.0.8 and later); until then the panel shows Zotero's outline. *Settings → Weavero → Literature → Structure Data* can build that data for all PDFs (*Build Zotero's structure data for all PDFs*, off by default, with a warning about the time it takes), shows counts for your libraries with a **Details…** window, and **Remove Built Data…** removes it again.
+Zotero builds its structure data when a PDF is opened (Zotero 10.0.8 and later); until then the panel shows the PDF's own outline, or Zotero's when it has none. *Settings → Weavero → Literature → Structure Data* can build that data for all PDFs (*Build Zotero's structure data for all PDFs*, off by default, with a warning about the time it takes), shows counts for your libraries with a **Details…** window, and **Remove Built Data…** removes it again.
 
 Your edited outline is never replaced when Zotero's data appears or changes. To start over, right-click the chip while the edited outline is shown, or the Edited row of the chip's menu → *Delete Edited Outline…* (it asks for confirmation first; the document's own outline is not changed).
 
@@ -37,7 +37,7 @@ A PDF to which an outline cannot be added safely (encrypted, digitally signed or
 
 - **Rename** entries (the target stays put, so renaming never changes where an entry goes), delete, reorder and re-indent by drag, expand or collapse all with `+` / `-`.
 - **Change the case**: right-click an entry → **Title Case** or **Sentence case**, as for titles in Zotero's item pane; section numbers ("II.", "(a)") are kept.
-- **Undo**: added and deleted entries can be undone, see **Undo** on the [Bookmarks](bookmarks.md#undo) page: one history per reader tab, shared with the bookmarks and the reader's own annotation undo.
+- **Undo**: entries you add, delete, rename, move or edit can be undone, and so can *Delete Edited Outline…*: see **Undo** on the [Bookmarks](bookmarks.md#undo) page: one history per reader tab, shared with the bookmarks and the reader's own annotation undo.
 
 ## Adding your own entries
 

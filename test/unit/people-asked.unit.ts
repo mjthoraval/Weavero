@@ -17,6 +17,18 @@ type C = { works?: Array<{ id: string; aids?: string }>; worksBy?: string[]; wor
 const left = (r: ReturnType<typeof rec>, c: C) => (wvPpCacheOf(r, c).works || []).map((w) => w.id).join(" ");
 
 describe("lib/people-asked", () => {
+    it("a cache made while its file could not be read, and that file: the answers of both, the longer list of works", () => {
+        const over = asked.wvPpCacheOver;
+        const file = { v: 1, date: "2026-12-01T09:00:00Z", raw: { openalex: { A: 1 } }, asked: { s2: 1 }, works: [1, 2, 3], worksCount: 3, worksBy: ["A"], s2: { h: 4 } };
+        expect(over(null, { v: 1 })).to.deep.equal({ v: 1 });
+        expect(over(file, { v: 1, scholarChecks: { U: 1 } })).to.deep.equal({ ...file, worksDate: file.date, scholarChecks: { U: 1 } });
+        const looked = over(file, { v: 1, date: "2026-12-24T09:00:00Z", raw: { orcid: 2 }, asked: { hal: 1 }, works: [9], worksCount: 3, worksFrom: 2020 }) as Record<string, unknown>;
+        expect(looked).to.deep.equal({ ...file, date: "2026-12-24T09:00:00Z", worksDate: file.date, raw: { openalex: { A: 1 }, orcid: 2 }, asked: { s2: 1, hal: 1 } });
+        const longer = over(file, { v: 1, works: [1, 2, 3, 4], worksCount: 4 }) as Record<string, unknown>;
+        expect(longer.works).to.deep.equal([1, 2, 3, 4]);
+        expect(longer.worksCount).to.equal(4);
+    });
+
     it("Europe PMC's list only while the iD it was asked by is the record's", () => {
         const c: C = { epmc: { by: IA, works: [{}] } };
         const seen = (r: ReturnType<typeof rec>, x = c) => !!wvPpCacheOf(r, x).epmc;

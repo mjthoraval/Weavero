@@ -62,7 +62,7 @@
 import { wvHanName, wvHanOf, wvHanSplits, wvHanTurned, wvNamesIn } from "./people-han";
 import { wvNetName } from "./net-sources";
 import { wvPpNoteValid } from "./people-note";
-import { WV_PP_ORG_FACTS, wvPpOrgKey, wvPpRorId } from "./people-org";
+import { WV_PP_ORG_FACTS, wvPpInspireSame, wvPpOrgKey, wvPpRorId } from "./people-org";
 import { WV_PP_PROFILES, WV_PP_PROFILE_KEYS, WV_PP_PROFILE_OTHER, wvPpProfile, wvPpProfileId } from "./people-profiles";
 import { wvGiApart, wvGiIncoming, wvGiRefused } from "./people-grantid";
 import type { WvPpS2 } from "./people-sources";
@@ -310,6 +310,11 @@ export interface WvPpLine {
     check?: { n: number; of: number };
     /** On a grant: who funds it and its number (lib/people-grants.ts). */
     grant?: WvPpGrantInfo;
+    /** On the user's word on a place (lib/people-places.ts): of the PhD taken there, or of a post, where the history has both. An
+     *  older Weavero drops it: the word is then on the two. */
+    as?: "phd" | "post";
+    /** On a country or a title: the institutions of the posts it is read from. It goes when none of them is theirs (gonePlaces). */
+    at?: string[];
 }
 
 /** Why a grant found by the name alone may be theirs: the laboratory of a grant their iD gave, a paper of theirs that names it, an
@@ -320,8 +325,9 @@ export type WvPpGrantSign = typeof WV_PP_GRANT_SIGNS[number];
  *  gives it their ORCID iD and this other name (lib/people-holder.ts wvGhAwards).
  *  `sign`: the ANR has it under their name without their iD, and why it is probably theirs all the same (lib/people-anr.ts).
  *  `org`: the ANR's institution of the grant, when that is the sign: whether the page shows that place is judged as the row is drawn.
- *  `lead`: its source names them as its lead (OpenAlex's lead investigator, the ANR's coordinator), not one of its investigators. */
-export interface WvPpGrantInfo { by?: string; no?: string; paper?: true; under?: string; /** OpenAlex found it by their ORCID iD, "only" so or by a profile "too"; an older Weavero drops it. */ iD?: "only" | "too"; sign?: WvPpGrantSign; org?: string; lead?: true }
+ *  `lead`: its source names them as its lead (OpenAlex's lead investigator, the ANR's coordinator), not one of its investigators.
+ *  `leadOf`: the OpenAlex profile that says so: no more once it is another person's. */
+export interface WvPpGrantInfo { by?: string; no?: string; paper?: true; under?: string; /** OpenAlex found it by their ORCID iD, "only" so or by a profile "too"; an older Weavero drops it. */ iD?: "only" | "too"; sign?: WvPpGrantSign; org?: string; lead?: true; leadOf?: string }
 
 /** Evidence for a value: `group` null for My Library, else the group's id; the
  *  item's key; the page as the PDF labels it; the words quoted; the item's
@@ -965,7 +971,10 @@ export function wvPpNormalizeRecord(r: any): WvPpRecord | null {
         const ck = l.fact === "scholar" && l.check && typeof l.check === "object" ? l.check : null;
         if (ck && Number.isInteger(ck.n) && Number.isInteger(ck.of) && ck.n > 0 && ck.n <= ck.of) line.check = { n: ck.n, of: ck.of };
         const gr = l.fact === "grant" && l.grant && typeof l.grant === "object" ? l.grant : null;
-        if (gr && (str(gr.by) || str(gr.no) || gr.paper === true || str(gr.under) || str(gr.iD))) line.grant = { ...(str(gr.by) ? { by: gr.by } : {}), ...(str(gr.no) ? { no: gr.no } : {}), ...(gr.paper === true ? { paper: true } : {}), ...(str(gr.under) ? { under: gr.under } : {}), ...(gr.iD === "only" || gr.iD === "too" ? { iD: gr.iD } : {}), ...((WV_PP_GRANT_SIGNS as readonly unknown[]).includes(gr.sign) ? { sign: gr.sign, ...(str(gr.org) ? { org: gr.org } : {}) } : {}), ...(gr.lead === true ? { lead: true } : {}) };
+        if (gr && (str(gr.by) || str(gr.no) || gr.paper === true || str(gr.under) || str(gr.iD))) line.grant = { ...(str(gr.by) ? { by: gr.by } : {}), ...(str(gr.no) ? { no: gr.no } : {}), ...(gr.paper === true ? { paper: true } : {}), ...(str(gr.under) ? { under: gr.under } : {}), ...(gr.iD === "only" || gr.iD === "too" ? { iD: gr.iD } : {}), ...((WV_PP_GRANT_SIGNS as readonly unknown[]).includes(gr.sign) ? { sign: gr.sign, ...(str(gr.org) ? { org: gr.org } : {}) } : {}), ...(gr.lead === true ? { lead: true, ...(/^A\d+$/.test(str(gr.leadOf)) ? { leadOf: gr.leadOf } : {}) } : {}) };
+        if (l.fact === "place" && (l.as === "phd" || l.as === "post")) line.as = l.as;
+        const at = (l.fact === "country" || l.fact === "position") && Array.isArray(l.at) ? (l.at as unknown[]).filter((x, i, a): x is string => typeof x === "string" && !!x.trim() && a.indexOf(x) === i) : [];
+        if (at.length) line.at = at;
         // A form with the same name in two scripts, saved as one (before nsfc140): one line each.
         const apart = formsApart(line, own);
         if (apart.length === 1 && apart[0] === line) lines.push(line);
@@ -1267,8 +1276,10 @@ export function wvPpShown(rec: WvPpRecord, fact: string): WvPpShown[] {
         const ror = g.find((l) => l.ref && l.ref.ror);
         if (ror && ror.ref) ref.ror = ror.ref.ror;
         if (Object.keys(ref).length) out.ref = ref;
-        const yl = g.find((l) => l.years);
-        if (b.years) out.years = b.years; else if (yl && !b.noYears) out.years = yl.years;
+        // The years OpenAlex has for an institution are those of papers: never beside somebody who names it (facts141).
+        const named = fact === "institution" ? g.filter((l) => l.source !== "openalex") : g, dated = (named.length ? named : g).slice().sort((a, x) => rank(a) - rank(x));
+        const yl = dated.includes(b) && b.years ? b : dated.find((l) => l.years);
+        if (yl && !b.noYears) out.years = yl.years;
         if (b.url) out.url = b.url;
         return { out, r: rank(b), since: d.several ? wvPpOpenSince(b.years) : 0, alt: g.every((l) => l.status === "alternative"), g };
     }).sort((a, b) => a.r - b.r || b.since - a.since);
@@ -1294,6 +1305,16 @@ export function wvPpGroups(rec: WvPpRecord, fact: string): WvPpLine[][] {
 function groupLines(lines: readonly WvPpLine[], fact: string): WvPpLine[][] {
     const groups: WvPpLine[][] = [];
     const org = WV_PP_ORG_FACTS.includes(fact);
+    // Grants are compared by their folded title (wvPpSame) and there may be hundreds: each is folded once.
+    if (fact === "grant") {
+        const by = new Map<string, WvPpLine[]>();
+        for (const l of lines) {
+            if (l.fact !== fact) continue;
+            const k = wvPpFold(l.value), g = by.get(k);
+            if (g) g.push(l); else { const one = [l]; by.set(k, one); groups.push(one); }
+        }
+        return groups;
+    }
     for (const l of lines) {
         if (l.fact !== fact) continue;
         // An institution's lines: the same as any of the group's (one by its words, another by its ROR id); a line that is
@@ -1366,15 +1387,59 @@ function theirLines<L extends WvPpLine>(lines: L[]): L[] {
     return left;
 }
 
-/** What theirLines gave for a record's lines, while they are as they were: it is asked for every field drawn (the list of 3000
- *  researchers took 6.7 s without). */
-const theirs = new WeakMap<readonly WvPpLine[], { of: { l: WvPpLine; status: string; value: string; url: string | undefined; by: string[] | undefined }[]; left: WvPpLine[] }>();
-function theirKept<L extends WvPpLine>(lines: L[]): L[] {
-    const k = theirs.get(lines);
-    if (k && k.of.length === lines.length && k.of.every((o, i) => { const l = lines[i]; return o.l === l && o.status === l.status && o.value === l.value && o.url === l.url && o.by === l.of; })) return k.left as L[];
-    const left = theirLines(lines);
-    theirs.set(lines, { of: lines.map((l) => ({ l, status: l.status, value: l.value, url: l.url, by: l.of })), left });
+/** What `read` (theirLines, placesLeft) gave for a record's lines, while they are as they were: it is asked for every field drawn
+ *  (the list of 3000 researchers took 6.7 s without). */
+type WvPpKept = WeakMap<readonly WvPpLine[], { of: { l: WvPpLine; status: string; value: string; url: string | undefined; by: string[] | undefined; ref: WvPpRef | undefined; at: string[] | undefined }[]; left: WvPpLine[] }>;
+const theirs: WvPpKept = new WeakMap(), placed: WvPpKept = new WeakMap();
+function keptOf<L extends WvPpLine>(kept: WvPpKept, lines: L[], read: (lines: L[]) => L[]): L[] {
+    const k = kept.get(lines);
+    if (k && k.of.length === lines.length && k.of.every((o, i) => { const l = lines[i]; return o.l === l && o.status === l.status && o.value === l.value && o.url === l.url && o.by === l.of && o.ref === l.ref && o.at === l.at; })) return k.left as L[];
+    const left = read(lines);
+    kept.set(lines, { of: lines.map((l) => ({ l, status: l.status, value: l.value, url: l.url, by: l.of, ref: l.ref, at: l.at })), left });
     return left;
+}
+
+/** The user's word `l` on a place is about the PhD taken there, not about a post. A line of before `as` does not say: its source
+ *  gave them a PhD there, and no post. */
+const onPhd = (l: WvPpLine, lines: readonly WvPpLine[]): boolean => {
+    if (l.as) return l.as === "phd";
+    const gave = (fact: string) => lines.some((x) => x.fact === fact && x.source === l.source && wvPpSame("place", x.value, l.value, x.ref, l.ref));
+    return gave("phd.institution") && !gave("institution");
+};
+
+/** `lines` without the institutions the user took out of the history of places, whoever names them, nor the country and the title of a post in one
+ *  of these or in an institution they rejected (facts141; the page's list alone obeyed). Their own and kept values stay. Nothing is
+ *  written: the place restored, all of it is back. */
+function placesLeft<L extends WvPpLine>(lines: L[]): L[] {
+    const no = lines.filter((l) => l.fact === "place" && l.status === "rejected" && !onPhd(l, lines)), all = lines.filter((l) => l.fact === "institution");
+    const same = (a: WvPpLine, b: WvPpLine) => wvPpSame("institution", a.value, b.value, a.ref, b.ref) || ((a.source === "inspire" || b.source === "inspire") && wvPpInspireSame(a.value, b.value));
+    const word = (l: WvPpLine) => l.source === "me" || l.status === "chosen";
+    const out = new Set(all.filter((l) => !word(l) && (l.status === "rejected" ? !all.some((x) => x.status !== "rejected" && same(x, l)) : no.some((n) => same(n, l)))));
+    if (!out.size) return lines;
+    return lines.filter((l) => {
+        if (l.fact === "institution") return l.status === "rejected" || !out.has(l);
+        if ((l.fact !== "country" && l.fact !== "position") || word(l) || l.status === "rejected") return true;
+        const its = all.filter((x) => x.source === l.source), at = l.at ? l.at.map((n) => its.filter((x) => wvPpSame("institution", x.value, n))) : its.map((x) => [x]);
+        return !at.length || !at.every((xs) => xs.length > 0 && xs.every((x) => out.has(x)));
+    });
+}
+
+const ORCID_PAGE = "https://orcid.org/";
+export const wvPpIsOrcidPage = (u: string): boolean => u.toLowerCase().startsWith(ORCID_PAGE);
+/** The pages of the ORCID iDs the user said are another person's. */
+export function wvPpOrcidOff(lines: readonly WvPpLine[]): string[] {
+    const ids = lines.filter((l) => l.fact === "orcid");
+    return [...new Set(ids.filter((l) => l.status === "rejected" && !ids.some((x) => x.status !== "rejected" && sameLine("orcid", x, l.value))).map((l) => ORCID_PAGE + l.value))];
+}
+/** The grant line `l` is led by them: its source says so, by an identifier the user did not reject. The iD OpenAlex searched by is
+ *  the lead investigator's. `lines`: the whole record's. */
+export function wvPpGrantLed(lines: readonly WvPpLine[], l: WvPpLine): boolean {
+    const g = l.grant;
+    if (!g || g.under || g.sign) return false;
+    if (g.lead && !(g.leadOf && lines.some((x) => x.fact === "openalex" && x.status === "rejected" && sameLine("openalex", x, g.leadOf || "")))) return true;
+    if (l.source !== "openalex" || !g.iD) return false;
+    const off = wvPpOrcidOff(lines), by = (l.of || []).filter(wvPpIsOrcidPage);
+    return by.length ? by.some((u) => !off.some((x) => x.toUpperCase() === u.toUpperCase())) : !off.length || lines.some((x) => x.fact === "orcid" && x.status !== "rejected");
 }
 
 /** The record's lines in play: all but those read through (`via`) a Wikidata item the user said is not this person, and those
@@ -1394,13 +1459,20 @@ export const wvPpOnlyPapers = (l: WvPpLine): boolean => l.source === "openalex" 
 /** wvPpLiveLines with what only papers say: to recognise something else as theirs (a grant, the words of a profile), never to
  *  show, count or search. */
 export function wvPpMatchLines<L extends WvPpLine>(rec: { lines?: readonly L[] }): L[] {
+    const lines = wvPpTheirLines(rec);
+    return lines.some((l) => l.status === "rejected" && (l.fact === "place" || l.fact === "institution")) ? keptOf(placed, lines, placesLeft) : lines;
+}
+
+/** wvPpMatchLines with what the sources say of a place the user removed: for the history of places itself, which has the user's word
+ *  on each of its own. */
+export function wvPpTheirLines<L extends WvPpLine>(rec: { lines?: readonly L[] }): L[] {
     const lines = (rec.lines || []) as L[];
     let via = false, no = false;
     for (const l of lines) { if (l.via) via = true; else if (l.status === "rejected" && RECORD_FACTS.has(l.fact)) no = true; }
     if (!via && !no) return lines;
     const dead = via ? wvPpWdNot(rec) : [];
     const left = dead.length ? lines.filter((l) => !l.via || !dead.includes(l.via.toUpperCase())) : lines;
-    return no ? theirKept(left) : left;
+    return no ? keptOf(theirs, left, theirLines) : left;
 }
 
 /** The person's Wikidata items: `own`, the one shown, and `also`, the items
@@ -1451,6 +1523,7 @@ export function wvPpMerge(rec: WvPpRecord, incoming: WvPpLine[], date: string): 
             else delete same.sourceRefs;
             if (inc.juryRole) { const j = wvPpJuryRolesJoin(same.juryRole, inc.juryRole); if (j) same.juryRole = j; }
             if (inc.thesis) same.thesis = inc.thesis;
+            if (inc.at) same.at = inc.at.slice(); else delete same.at;
             if (inc.grant) same.grant = Object.assign({}, same.grant && same.grant.no ? { no: same.grant.no } : {}, inc.grant);
             // Suggested until now, and sure this time.
             if (same.unsure && !inc.unsure) { delete same.unsure; if (same.status === "suggested") same.status = statusOf(same); }
@@ -1470,6 +1543,7 @@ export function wvPpMerge(rec: WvPpRecord, incoming: WvPpLine[], date: string): 
         if (inc.juryRole) { const j = wvPpJuryRolesJoin(inc.juryRole, ""); if (j) line.juryRole = j; }
         if (inc.thesis) line.thesis = inc.thesis;
         if (inc.grant) line.grant = Object.assign({}, inc.grant);
+        if (inc.at) line.at = inc.at.slice();
         if (wvGiRefused(ofFact, inc) || ofFact.some((l) => l.status === "rejected" && sameLine(inc.fact, l, inc.value, inc.ref))) line.status = "rejected";
         else {
             // Another person's values are nothing to disagree with (wvPpLiveLines).

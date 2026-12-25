@@ -86,7 +86,25 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         saves = [];
     }
 
+    // A transaction that does not end holds the whole database: the case it is opened in fails, with who opened it.
+    /** @type {Array<{ at: number, by: string }>} */ const open = [];
+    const DB = /** @type {any} */ (Zotero.DB), transact = DB.executeTransaction;
+    const watched = function (f, ...more) {
+        const by = String(new Error().stack).split("\n").slice(1, 9).map((l) => l.replace(/@.*\//, "@")).join(" < ");
+        return transact.call(DB, async (...a) => {
+            const t = { at: Date.now(), by };
+            open.push(t);
+            try { return await f(...a); } finally { open.splice(open.indexOf(t), 1); }
+        }, ...more);
+    };
+    const ended = async (ms = 25000) => {
+        const late = {}, turn = transact.call(DB, async () => {}).catch(() => late);
+        const r = await Promise.race([turn, wvT.sleep(ms).then(() => late)]);   // fixed-wait: the longest a transaction may last here.
+        if (r === late) throw new Error("a transaction does not end: " + (open.map((t) => Math.round((Date.now() - t.at) / 1000) + " s, by " + t.by).join(" || ") || "none open, the wait itself failed"));
+    };
+
     before(async function () {
+        DB.executeTransaction = watched;
         wv = wvT.plugin();
         for (const m of ["_wvPaKidPane", "_wvPeopleWtProbe", "_wvPeopleTabOpen"]) wvT.method(m);
         win = Zotero.getMainWindow(); doc = win.document;
@@ -111,6 +129,7 @@ describe("Weavero — Researchers: a note open in another editor too", function 
     });
 
     after(async function () {
+        DB.executeTransaction = transact;
         try { Zotero.Notifier.unregisterObserver(obs); } catch (e) {}
         try { Services.prefs.clearUserPref(DARK); } catch (e) {}
         try { wv._wvPeopleTabClose(win); } catch (e) {}
@@ -125,6 +144,7 @@ describe("Weavero — Researchers: a note open in another editor too", function 
     });
 
     afterEach(async function () {
+        await ended();
         // A window a failed test left open.
         for (const e of Services.wm.getEnumerator(null)) { const w = /** @type {any} */ (e); if (w !== win && !wins.has(w) && (w.ZoteroPane || /note/.test(String(w.location)))) w.close(); }
         try { await offPage(); } catch (e) {}
@@ -343,6 +363,9 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         finally { free(); delete it_.save; }
     });
 
+    /** The note `it` changed by nobody's editor, as a sync writes it: in a transaction of its own. */
+    const outside = (it, html) => Zotero.DB.executeTransaction(async () => { it.setNote(html); await it.save({ skipDateModifiedUpdate: true, skipSelect: true }); });
+
     it("news of an older save that reaches ours late leaves the word just typed; a change made elsewhere is taken in", async function () {
         await newNote();
         await onPage();
@@ -359,9 +382,403 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         await until(() => saved() === START + " ours on", () => saved(), 40000);
         await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
         assert.strictEqual(saved(), START + " ours on");
-        note.setNote("<p>Changed elsewhere</p>");
-        await note.saveTx();
+        // In its own transaction, as Zotero does: a save of ours may be open still.
+        await outside(note, "<p>Changed elsewhere</p>");
         await until(() => text(ours()) === "Changed elsewhere", () => text(ours()));
+    });
+
+    // Review j7-notes 2, 2026-12-24: the change took the place of what had been typed since the last save.
+    it("the note changed elsewhere in the middle of a word: both are in it, and saved", async function () {
+        await newNote();
+        note.setNote("<p>First line</p><p>" + START + "</p>");
+        await note.saveTx();
+        await onPage();
+        await writable(ours, /Reading/);
+        // The other's transaction is open before the word is typed: on a loaded machine ours is saved a second after the last
+        // key, and a change that comes after that is made over our word, not beside it.
+        let h = await heldOutside("<p>First line, longer</p><p>" + START + "</p>");
+        try { await keys(ours(), " ours"); } finally { h.free(); }
+        await h.over;
+        await until(() => /First line, longer/.test(text(ours())), why(ours));
+        assert.include(text(ours()), START + " ours", "the word typed is still there");
+        await until(() => /First line, longer<\/p><p>Reading note ours<\/p>/.test(body()), () => note.getNote(), 40000);
+        await keys(ours(), " on");
+        await until(() => /First line, longer<\/p><p>Reading note ours on<\/p>/.test(body()), () => note.getNote(), 40000);
+        // The same line changed in both places: the two of them.
+        h = await heldOutside("<p>First line, longer</p><p>Theirs</p>");
+        try { await keys(ours(), " and on"); } finally { h.free(); }
+        await h.over;
+        await until(() => /<p>Theirs<\/p><p>Reading note ours on and on<\/p>/.test(body()), why(ours), 40000);
+        await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+        assert.match(body(), /First line, longer<\/p><p>Theirs<\/p><p>Reading note ours on and on<\/p>/);
+        assert.match(text(ours()), /First line, longerTheirsReading note ours on and on/);
+    });
+
+    // notesave142 (master, 2026-12-24 19:35): a save of ours that waited for a change made elsewhere wrote its older text
+    // over it, and the news of that change was dropped, one of our saves being under way.
+    const body = () => note.getNote().replace(/\n/g, "");
+    const inDB = async () => String(await Zotero.DB.valueQueryAsync("SELECT note FROM itemNotes WHERE itemID=?", [note.id])).replace(/\n/g, "");
+    const LONGER = "<p>First line, longer</p><p>" + START + "</p>";
+    /** The note changed elsewhere in a transaction that stays open until `free()`: written in it, not over. */
+    async function heldOutside(html) {
+        let free = () => {}, wrote = false;
+        const held = new Promise((r) => { free = () => r(undefined); });
+        const over = Zotero.DB.executeTransaction(async () => { note.setNote(html); await note.save({ skipDateModifiedUpdate: true, skipSelect: true }); wrote = true; await held; });
+        await until(() => wrote, "fixture: the change is written, its transaction open");
+        return { free, over };
+    }
+    /** The saves our editor is asked for from now on. */
+    function sends() {
+        const i = /** @type {any} */ (inst(ours())), real = i._save, c = { n: 0 };
+        i._save = function (...a) { if (a[0] && typeof a[0].html === "string") c.n++; return real.apply(this, a); };
+        return c;
+    }
+    /** Two lines, ours open on them, a word typed that is not saved yet. */
+    async function twoLines(word = " ours") {
+        await newNote();
+        await outside(note, "<p>First line</p><p>" + START + "</p>");
+        await onPage();
+        await writable(ours, /Reading/);
+        saves = [];
+        const sent = sends();
+        if (word) await keys(ours(), word);
+        assert.strictEqual(sent.n, 0, "fixture: not sent yet");
+        return sent;
+    }
+    /** Both texts in the note, in the database and on our page, and nothing written after. */
+    async function both(re, words) {
+        await until(() => re.test(body()) && text(ours()) === words, () => "note: " + body() + " | page: " + text(ours()), 20000);
+        await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+        assert.match(body(), re);
+        assert.match(await inDB(), re, "in the database");
+        assert.strictEqual(text(ours()), words, "on the page");
+    }
+
+    it("a transaction that does not end is told by its name after the case it is opened in", async function () {
+        let letGo = () => {};
+        const held = new Promise((r) => { letGo = () => r(undefined); });
+        const over = Zotero.DB.executeTransaction(async function () { await held; });
+        let said = "";
+        try { await ended(300); } catch (e) { said = String(e); }
+        letGo(); await over;
+        assert.match(said, /does not end: \d+ s, by \S+/);
+        await ended(5000);
+    });
+
+    for (const ms of [0, 1000, 3000]) {
+        it("a change made elsewhere whose transaction is open when ours is sent, for " + ms + " ms more: both are kept, one write each, and the next key goes on from both", async function () {
+            const sent = await twoLines();
+            const h = await heldOutside(LONGER);
+            try {
+                await until(() => sent.n > 0, "ours is sent");
+                await wvT.sleep(ms);   // fixed-wait: how long ours waits.
+                assert.notInclude(body(), "ours", "fixture: it waits");
+            }
+            finally { h.free(); }
+            await h.over;
+            await both(/First line, longer<\/p><p>Reading note ours<\/p>/, "First line, longer" + START + " ours");
+            assert.strictEqual(saves.length, 2, "theirs, then ours once: " + JSON.stringify(saves));
+            await keys(ours(), " on");
+            await both(/First line, longer<\/p><p>Reading note ours on<\/p>/, "First line, longer" + START + " ours on");
+        });
+    }
+
+    it("a second save of ours sent while the first waits for a change made elsewhere: every word of both", async function () {
+        const sent = await twoLines();
+        const h = await heldOutside(LONGER);
+        try {
+            await until(() => sent.n > 0, "the first is sent");
+            await keys(ours(), " more");
+            await until(() => sent.n > 1, "the second too");
+            await keys(ours(), " end");   // not sent yet when the other's is over
+        }
+        finally { h.free(); }
+        await h.over;
+        await both(/First line, longer<\/p><p>Reading note ours more end<\/p>/, "First line, longer" + START + " ours more end");
+    });
+
+    it("the line typed in changed elsewhere while ours waits: the two of them", async function () {
+        const sent = await twoLines();
+        const h = await heldOutside("<p>First line</p><p>Theirs</p>");
+        try { await until(() => sent.n > 0, "ours is sent"); }
+        finally { h.free(); }
+        await h.over;
+        await both(/First line<\/p><p>Theirs<\/p><p>Reading note ours<\/p>/, "First lineTheirs" + START + " ours");
+    });
+
+    it("keys typed while ours is being written after a change made elsewhere: they stay, on the page and in the note", async function () {
+        const sent = await twoLines();
+        const it_ = /** @type {any} */ (note), save = it_.save;
+        let free = () => {}, half = false;
+        const held = new Promise((r) => { free = () => r(undefined); });
+        const h = await heldOutside(LONGER);
+        // Ours is the next one: written, its transaction not over.
+        it_.save = async function (...a) { const r = await save.apply(this, a); if (!half) { half = true; await held; } return r; };
+        try {
+            await until(() => sent.n > 0, "ours is sent");
+            h.free(); await h.over;
+            await until(() => half, "ours is written");
+            await keys(ours(), " on");
+            free();
+            await both(/First line, longer<\/p><p>Reading note ours on<\/p>/, "First line, longer" + START + " ours on");
+        }
+        finally { h.free(); free(); delete it_.save; }
+    });
+
+    it("the database held by the other change for longer than Zotero waits: ours is tried again, both are kept", async function () {
+        const sent = await twoLines();
+        const D = /** @type {any} */ (Zotero.DB), real = D.executeTransaction;
+        let late = 0;
+        const h = await heldOutside(LONGER);
+        D.executeTransaction = function (f, o) {
+            // Twice: Zotero gives up after the third (MAX_SAVE_ATTEMPTS), and a loaded machine would get there.
+            return real.call(this, f, late < 2 ? Object.assign({}, o, { waitTimeout: 400 }) : o).catch((e) => { if (e instanceof /** @type {any} */ (Zotero.DBConnection).TimeoutError) late++; throw e; });
+        };
+        try {
+            await until(() => sent.n > 0 && late > 1, () => "tried again: " + late);
+        }
+        finally { D.executeTransaction = real; h.free(); }
+        await h.over;
+        await both(/First line, longer<\/p><p>Reading note ours<\/p>/, "First line, longer" + START + " ours");
+    });
+
+    it("the note emptied elsewhere while ours waits: what is typed here stays, and is typed on", async function () {
+        const sent = await twoLines();
+        const h = await heldOutside("");
+        try { await until(() => sent.n > 0, "ours is sent"); }
+        finally { h.free(); }
+        await h.over;
+        await until(() => /Reading note ours/.test(body()), () => "note: " + body() + " | page: " + text(ours()), 20000);
+        await writable(ours, /Reading note ours$/);
+        await keys(ours(), " on");
+        await until(() => /Reading note ours on<\/p>/.test(body()), () => body(), 20000);
+        assert.match(await inDB(), /Reading note ours/);
+    });
+
+    it("the note erased elsewhere while ours waits: no error, and it does not come back", async function () {
+        const sent = await twoLines();
+        const Z = /** @type {any} */ (Zotero), crash = Z.crash, id = note.id;
+        let crashed = 0, free = () => {}, gone = false;
+        Z.crash = () => { crashed++; };
+        const held = new Promise((r) => { free = () => r(undefined); });
+        const over = Zotero.DB.executeTransaction(async () => { await note.erase(); gone = true; await held; });
+        try {
+            await until(() => gone, "fixture: erased, its transaction open");
+            await until(() => sent.n > 0, "ours is sent");
+            free(); await over;
+            await wvT.sleep(1500);   // fixed-wait: ours would be written, or refused, in that time.
+            assert.strictEqual(crashed, 0, "Zotero says nothing of an error");
+            assert.isNotOk(Zotero.Items.get(id), "gone");
+            assert.isNotOk(await Zotero.DB.valueQueryAsync("SELECT note FROM itemNotes WHERE itemID=?", [id]), "in the database too");
+        }
+        finally { free(); Z.crash = crash; }
+    });
+
+    it("our page drawn anew while a save of it waits for a change made elsewhere: both are kept", async function () {
+        const sent = await twoLines();
+        const h = await heldOutside(LONGER);
+        let again = null;
+        try {
+            await until(() => sent.n > 0, "ours is sent");
+            again = inst(ours()).reinit();   // it waits for the database too (deleteUnusedEmbeddedImages)
+            await wvT.sleep(200);   // fixed-wait: it has let go of the page.
+        }
+        finally { h.free(); }
+        await h.over;
+        await again;
+        await both(/First line, longer<\/p><p>Reading note ours<\/p>/, "First line, longer" + START + " ours");
+    });
+
+    it("another editor opened on the note while a change made elsewhere is being written: that change and our words are in it, and saved", async function () {
+        await twoLines();
+        const h = await heldOutside(LONGER);
+        let theirs = null;
+        try {
+            const had = new Set(editors());
+            win.ZoteroPane.openNote(note.id, { openInWindow: false });
+            await until(() => { theirs = editors().find((i) => !had.has(i) && i !== inst(ours()) && !i._readOnly && core(i) && core(i).view); return !!theirs; }, "the other editor", 40000);
+        }
+        finally { h.free(); }
+        await h.over;
+        const re = /First line, longer<\/p><p>Reading note ours<\/p>/, words = "First line, longer" + START + " ours";
+        await until(() => re.test(body()), () => body(), 20000);
+        const ed = theirs._iframeWindow.browsingContext.embedderElement.closest("note-editor");
+        await until(() => text(ed) === words, () => "there: " + text(ed), 20000);
+        // Handed over in the note at once; written after the other's transaction.
+        let there = "";
+        for (let n = 0; n < 200 && !re.test(there); n++) { there = await inDB(); await wvT.sleep(50); }
+        assert.match(there, re, "in the database");
+        await until(() => text(ed) === words, () => "there, once written: " + text(ed));
+        await keys(ed, " theirs");
+        await until(() => /First line, longer<\/p><p>Reading note ours theirs<\/p>/.test(body()), () => body(), 20000);
+        await until(() => inst(ours()) && inst(ours())._readOnly && text(ours()) === words + " theirs", why(ours));
+    });
+
+    it("words handed over whose save is refused, the note changed elsewhere before the next try: both are written", async function () {
+        await twoLines();
+        const it_ = /** @type {any} */ (note), save = it_.save, N = /** @type {any} */ (Zotero.Notes);
+        const fake = { instanceID: "wv-test-editor-2", _item: null, _readOnly: true };
+        let tries = 0, refuse = true;
+        it_.save = async function (o, ...a) {
+            if (!refuse || !o || "skipDateModifiedUpdate" in o) return save.call(this, o, ...a);
+            tries++;
+            await this.reload(null, true);
+            this._clearChanged();
+            throw new Error("WV-TEST refused");
+        };
+        try {
+            N.registerEditorInstance(fake);
+            await until(() => tries > 0, "fixture: refused", 5000);
+            inst(ours())._disableSaving = true;   // by the hand-over alone, as in an editor that yields
+            await outside(note, LONGER);
+            refuse = false;
+            await until(() => /First line, longer<\/p><p>Reading note ours<\/p>/.test(body()) && !note.hasChanged(), () => body(), 20000);
+            assert.match(await inDB(), /First line, longer<\/p><p>Reading note ours<\/p>/, "in the database");
+        }
+        finally { delete it_.save; await N.unregisterEditorInstance(fake); }
+    });
+
+    // Master, 2026-12-24 22:17: our page has the merged text already when the transaction fails.
+    for (const [how, back] of /** @type {Array<[string, boolean]>} */ ([["the save itself refused, the note read again from the database", true], ["its transaction failed at the end, the note left with our text", false]])) {
+        it("ours fails after a change made elsewhere was taken in with it, " + how + ": the next save writes both", async function () {
+            const sent = await twoLines();
+            const it_ = /** @type {any} */ (note), save = it_.save, Z = /** @type {any} */ (Zotero), crash = Z.crash;
+            const h = await heldOutside(LONGER);
+            // Refused until said otherwise: ours asks again by itself, at its page's own message once it has the merged text
+            // (editor-core.js `system`) and at the news of the other's change.
+            let failed = 0, written = 0, crashed = 0, refuse = true;
+            Z.crash = () => { crashed++; };   // it opens a dialog, and the window waits for it
+            it_.save = async function (...a) {
+                if (!refuse) { written++; return save.apply(this, a); }
+                failed++;
+                if (back) { await this.reload(null, true); this._clearChanged(); }
+                else await save.apply(this, a);
+                throw new Error("WV-TEST failed");
+            };
+            try {
+                await until(() => sent.n > 0, "ours is sent");
+                h.free(); await h.over;
+                await until(() => crashed > 0, "Zotero says it");
+                await wvT.sleep(1500);   // fixed-wait: the tries it makes by itself are over.
+                const tries = failed;
+                assert.isAtMost(tries, 3, "the save, and those two");
+                await wvT.sleep(2500);   // fixed-wait: longer than the page's second after a key, no try more.
+                assert.strictEqual(failed, tries, "not endless");
+                assert.strictEqual(crashed, failed, "each said");
+                assert.match(await inDB(), /First line, longer<\/p><p>Reading note<\/p>/, "fixture: ours was not written");
+                assert.strictEqual(/ours/.test(body()), !back, "fixture: the note as Zotero leaves it");
+                assert.strictEqual(text(ours()), "First line, longer" + START + " ours", "our page has both");
+                refuse = false;
+                const said = crashed;
+                inst(ours()).saveSync();
+                await both(/First line, longer<\/p><p>Reading note ours<\/p>/, "First line, longer" + START + " ours");
+                assert.strictEqual(written, 1, "written once");
+                assert.strictEqual(crashed, said, "and no error more");
+            }
+            finally { h.free(); delete it_.save; Z.crash = crash; }
+        });
+    }
+
+    it("the note's text set by a plugin without a transaction while ours is being written: both are kept", async function () {
+        const sent = await twoLines();
+        const it_ = /** @type {any} */ (note), save = it_.save;
+        let free = () => {}, half = false;
+        const held = new Promise((r) => { free = () => r(undefined); });
+        it_.save = async function (...a) { const r = await save.apply(this, a); if (!half) { half = true; await held; } return r; };
+        try {
+            await until(() => sent.n > 0 && half, "ours is written, its transaction open");
+            note.setNote(LONGER);
+            const theirs = note.saveTx();
+            free();
+            await theirs;
+            await both(/First line, longer<\/p><p>Reading note ours<\/p>/, "First line, longer" + START + " ours");
+        }
+        finally { free(); delete it_.save; }
+    });
+
+    it("a change made elsewhere, nothing typed here: taken in, and nothing written, even when our editor would write it another way", async function () {
+        await twoLines("");
+        await outside(note, "<p>First <b>line</b></p><p>" + START + "</p>");
+        await until(() => page(ours()).document.querySelector(".ProseMirror strong"), "taken in");
+        await wvT.sleep(2000);   // fixed-wait: an echo would come a second after.
+        assert.strictEqual(saves.length, 1, "theirs alone: " + JSON.stringify(saves));
+        assert.include(body(), "<b>line</b>", "as it was written there");
+        await keys(ours(), " ours");
+        await until(() => /Reading note ours<\/p>/.test(body()), () => body(), 20000);
+        assert.match(saved(), /^First line\s*Reading note ours$/);
+    });
+
+    // Review j7-notes, "a save that fails ten times", 2026-12-24: nothing tried again after that, and Zotero had put the
+    // note back as it was.
+    it("a save refused for longer than ten tries: said, tried again, and the words are written once it can be", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const it_ = /** @type {any} */ (note), save = it_.save, N = /** @type {any} */ (Zotero.Notes);
+        const toast = () => doc.getElementById("wv-note-unsaved-toast-" + note.id);
+        const fake = { instanceID: "wv-test-editor", _item: null, _readOnly: true };
+        let tries = 0, refuse = true;
+        // The save of the words handed over (`keep`), not Zotero's own: that one says "restart Zotero" in a dialog. Refused as
+        // Zotero does it: the note read again from the database.
+        it_.save = async function (o, ...a) {
+            if (!refuse || !o || "skipDateModifiedUpdate" in o) return save.call(this, o, ...a);
+            tries++;
+            await this.reload(null, true);
+            this._clearChanged();
+            throw new Error("WV-TEST refused");
+        };
+        try {
+            await keys(ours(), " ours");
+            assert.notInclude(saved(), "ours", "fixture: not saved yet");
+            N.registerEditorInstance(fake);   // an editor of another note starts, then names it: the words are saved as ours
+            await until(() => tries > 0, "fixture: refused", 5000);
+            // What the page sends a second after the key would save them, by Zotero's own way: not taken, as in an editor that yields.
+            inst(ours())._disableSaving = true;
+            await until(() => tries >= 10 && toast(), () => "said: " + tries, 30000);
+            assert.include(toast().textContent, "could not be saved");
+            refuse = false;
+            await until(() => saved() === START + " ours", () => saved(), 30000);
+            await until(() => !toast(), "the notice is closed");
+            const db = String(await Zotero.DB.valueQueryAsync("SELECT note FROM itemNotes WHERE itemID=?", [note.id]));
+            assert.match(db, /note ours/, "in the database");
+        }
+        finally { delete it_.save; await N.unregisterEditorInstance(fake); }
+    });
+
+    // Review j7-notes 1, 2026-12-24: the first note stayed under the second one's row, and took what was typed.
+    it("a note that waits to open: the one before is out of sight and takes no key, and opens again when it is chosen again", async function () {
+        await newNote();
+        const first = note, second = new Zotero.Item("note");
+        second.libraryID = paper.libraryID; second.parentID = paper.id; second.setNote("<p>Second note</p>");
+        await second.saveTx();
+        await onPage();
+        await until(() => row(second.id), "the second's row");
+        await writable(ours, /Reading/);
+        let free = () => {};
+        const held = new Promise((r) => { free = () => r(undefined); });
+        const out = () => win.getComputedStyle(ours()).visibility === "hidden" && core(inst(ours())).readOnly;
+        const over = Zotero.DB.executeTransaction(async () => { await held; });
+        try {
+            await keys(ours(), " ours");
+            hit(row(second.id));
+            await until(() => inst(ours()) && !inst(ours())._readOnly && text(ours()) === "Second note", why(ours));
+            hit(row(first.id));   // its words are not in the database yet: it waits
+            await wvT.sleep(300);   // fixed-wait: nothing opens meanwhile.
+            assert.strictEqual(text(ours()), "Second note", "fixture: the second's editor is there still");
+            assert.isTrue(out(), "out of sight, closed to keys");
+            hit(row(second.id));
+            await until(() => win.getComputedStyle(ours()).visibility === "visible", "the second again");
+            await writable(ours, /^Second note$/);
+            hit(row(first.id));
+            await until(out, "waiting again");
+            free(); await over;
+            await writable(ours, /ours$/);
+            assert.strictEqual(win.getComputedStyle(ours()).visibility, "visible");
+            await keys(ours(), " on");
+            await until(() => saved() === START + " ours on", () => saved(), 40000);
+            assert.include(second.getNote(), "Second note</p>", "nothing went into the second");
+        }
+        finally { free(); }
     });
 
     it("news of a save of ours that reaches the library's editor late, opened on the note right after: the word just typed there stays", async function () {
@@ -390,9 +807,6 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         assert.strictEqual(saved(), START + " ours on theirs");
         await until(() => text(ours()) === START + " ours on theirs", why(ours));
     });
-
-    /** The note `it` changed by nobody's editor, as a sync writes it: in a transaction of its own. */
-    const outside = (it, html) => Zotero.DB.executeTransaction(async () => { it.setNote(html); await it.save({ skipDateModifiedUpdate: true, skipSelect: true }); });
 
     it("the note put back from outside to a text ours had saved before: taken in, and the next key goes on from it", async function () {
         await newNote();

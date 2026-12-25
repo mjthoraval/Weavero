@@ -6,7 +6,7 @@ description: "Pinned tabs, tab groups, split view, Lock Tab, tab sessions, reade
 
 # Tabs and windows
 
-Tab and window management on top of Zotero's tab bar. Each piece has its own switch in *Settings → Weavero → Tabs and Windows*. The "List all tabs" dropdown's grouping by library and its filters are on the [Filters](filters.md#the-tabs-menu) page: that is the tabs *menu*; this page is tab *management*.
+Tab and window management on top of Zotero's tab bar. Most pieces have a switch in *Settings → Weavero → Tabs and Windows*; pinned tabs, moving tabs, *Recently Closed* and *Maximize across monitors* are among those that have none. The "List all tabs" dropdown's grouping by library and its filters are on the [Filters](filters.md#the-tabs-menu) page: that is the tabs *menu*; this page is tab *management*.
 
 <figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/7-tabs-split-view-dark.png"><img src="../screenshots/readme/7-tabs-split-view.png" width="880" alt="Zotero's main window with pinned tabs, a tab group and two PDFs in a split view"></picture></figure>
 
@@ -43,7 +43,7 @@ Right-click any tab → *Lock Tab*: it moves to the left side of the window, and
 
 - **It stays in view**: switch tabs, close them, or open an item from a locked library (<kbd>Enter</kbd> or a double-click opens it on the other side): the locked tab stays, and with no other tab open it takes the whole window again. It is not a preview: selecting items in a locked library changes nothing on the other side.
 - **The lock comes first**: a tab that is in a split view of its own shows alone beside the locked tab, and its split view is back when you unlock.
-- **It is a split view like the others** (drag the bar between the two sides to resize them, each side keeps its own panes, *Reverse Tabs* moves the locked tab to the right), except that no tab moves in the tab bar.
+- **It is a split view like the others** (drag the bar between the two sides to resize them, each side keeps its own panes, *Reverse Tabs* moves the locked tab to the right), except that no tab moves in the tab bar and its menu has no *Close Both Tabs*.
 - **How it shows**: the locked tab is framed in gold in the tab bar, with a gold padlock on the corner of its icon, pinned or not; its tooltip says it is locked. While the locked tab is the one you are on, the tab shown beside it is shaded in the tab bar.
 - **Collapsing it**: click the locked tab to collapse its side: the tab you are on takes the whole window, as a tab alone, and the lock stays on (switching tabs still changes what you see). Click it again to bring the locked side back at its width; dragging the locked tab still moves it in the tab bar. *Collapse Locked Tab* / *Expand Locked Tab* in its right-click menu do the same, and a press inside the locked side selects it.
 - **Unlocking**: *Unlock Tab* in its right-click menu, or *Separate Split View*; closing the locked tab unlocks it too.
@@ -81,19 +81,19 @@ The list is kept on this computer and is still there after a restart. A window y
 
 ## Main windows
 
-- **Several main windows**: open a new main window with <kbd>Ctrl</kbd>+<kbd>N</kbd> (<kbd>⌘N</kbd> on macOS) or *File → New Main Window* (a reader window's File menu has it too; on Windows and Linux the hamburger menu carries the same three entries as the File menu: *New Tab…*, *New Reader Window…*, *New Main Window*; on Zotero 11, whose File menu has its own *New Window*, it starts with *New Tab* alone). The items' right-click menu gains *New Window*, to open the selected items, together, in a new main window. Any collection, library or saved search opens in a new main window too: middle-click it, or right-click → *Open in New Window* (<kbd>Shift</kbd>+click and <kbd>Ctrl</kbd>+click keep Zotero's meaning: selecting several collections).
+- **Several main windows**: open a new main window with <kbd>Ctrl</kbd>+<kbd>N</kbd> (<kbd>⌘N</kbd> on macOS) or *File → New Main Window* (a reader window's File menu has it too; on Windows and Linux the hamburger menu carries the same three entries as the File menu: *New Tab…*, *New Reader Window…*, *New Main Window*; on Zotero 11, whose File menu has its own *New Window*, it starts with *New Tab* alone). With several items selected, their right-click menu gains *Open 3 PDFs in One New Window* (with the real number), to open them, together, in a new main window. Any collection, library or saved search opens in a new main window too: middle-click it, or right-click → *Open in New Window* (<kbd>Shift</kbd>+click and <kbd>Ctrl</kbd>+click keep Zotero's meaning: selecting several collections).
 - **The collection you were in stays put**: a right-click opens the menu for the row under the pointer (a thin dashed outline marks it) without moving the selection or your items list, through the menu's action too, so a cancelled dialog leaves nothing changed; a sub-collection you create or rename from that menu is outlined where it appears while you stay put (an empty collection is nothing to look at).
-- One switch, *Settings → Weavero → Tabs and Windows → Multiple Main Windows → Open new main windows*, governs every route, Ctrl+N included. On Windows, Weavero also works around Zotero's occasional ghost of a right-click menu left on screen while a dialog opened from it is up.
+- On Zotero 10, one switch, *Settings → Weavero → Tabs and Windows → Multiple Main Windows → Open new main windows*, turns every route off, Ctrl+N included; *File → New Main Window* also needs the *Tabs Menu* switch. On Zotero 11 the windows are Zotero's own. On Windows, Weavero also works around Zotero's occasional ghost of a right-click menu left on screen while a dialog opened from it is up.
 
 ### Advanced Search in a new window
 
-*Edit → Advanced Search in New Window*, <kbd>Shift</kbd>+click or middle-click the Advanced Search funnel (Shift+click works on *Edit → Advanced Search* too), or right-click the funnel → *Open in New Window*. A second main window opens with Advanced Search already open, so the first window keeps showing what you were looking at. In Zotero 10 it opens on My Library; in Zotero 11, on the collection you are in, or on the library or collection chosen in Zotero's setting *Open new library tabs to*. It opens at a modest size rather than the main window's (it remembers the size you give it), like the separate Advanced Search window of Zotero 9, and without the collections and item panes: the search and its results (a setting brings the panes back).
+*Edit → Advanced Search in New Window*, <kbd>Shift</kbd>+click or middle-click the Advanced Search funnel (on Zotero 10, Shift+click works on *Edit → Advanced Search* too), or right-click the funnel → *Open in New Window*. A second main window opens with Advanced Search already open, so the first window keeps showing what you were looking at. In Zotero 10 it opens on My Library; in Zotero 11, on the collection you are in, or on the library or collection chosen in Zotero's setting *Open new library tabs to*. It opens at a modest size rather than the main window's (it remembers the size you give it), like the separate Advanced Search window of Zotero 9, and without the collections and item panes: the search and its results (a setting brings the panes back).
 
 Zotero's own shortcut, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (<kbd>⇧⌘F</kbd>), does it too: the old separate-window reflex, back (a switch under *Settings → Weavero → Tabs and Windows → Multiple Main Windows* gives the shortcut back to Zotero's search in the window). Zotero 10 and 11; Zotero 9's Advanced Search is already a separate window.
 
 ### Maximize across monitors
 
-With several monitors side by side, right-click a window's maximize button to fill two or more of them (*Maximize to Left + Middle*, *Maximize to All Three*, …), the taskbar left free. The restore button, or a double-click on the title bar, puts the window back. Not on macOS, where that button is the system's. Details: [Extras](extras.md#maximize-across-monitors).
+With several monitors side by side, right-click a window's maximize button to fill two or more of them (*Maximize to Left + Middle*, *Maximize to All Three*, …), the taskbar left free. The restore button, or a double-click on the title bar, puts the window back. Not on macOS, where that button is the system's, nor on Linux with Wayland, where a window cannot place itself. Details: [Extras](extras.md#maximize-across-monitors).
 
 ## On a Zotero with its own windows
 
@@ -129,21 +129,21 @@ In Weavero's Settings each option has one line; this section holds the rest, ban
 
 ### Taskbar {#settings-taskbar}
 
-- **Per-window taskbar icons (Windows)**: Give each extra window its own icon — Zotero’s icon with a colored square badge for main windows and a colored round badge for reader windows (the primary window keeps the plain icon) — so taskbar previews, Task View and Alt+Tab tell the windows apart at a glance, the same way Chrome badges its profile windows. Windows only.
+- **Per-window taskbar icons (Windows)**: Give each extra window its own icon — Zotero’s icon with a colored square badge for main windows and a colored round badge for reader windows (on Zotero 10 the primary window has a ⚓ as soon as a second window is open; on Zotero 11 it has a color like the others) — so taskbar previews, Task View and Alt+Tab tell the windows apart at a glance, the same way Chrome badges its profile windows. Windows only.
 - **Separate taskbar button per window (Windows)**: Give every extra window (main and reader) its own taskbar button with its badge icon, shown on the monitor where the window is — instead of grouping all windows behind one Zotero button. Note: split windows leave the shared preview flyout. Off by default.
 - **Minimize and maximize buttons on the Find Full Text window**: The progress window of Find Full Text and Retrieve Metadata gets minimize and maximize buttons on its title bar, and its Minimize button minimizes it instead of closing it. The work goes on either way. On by default.
 
 ### Window Titles {#settings-wintitles}
 
-- **Window-type glyph in window titles**: Alternative for non-Windows platforms (off by default): prefix each window’s title with a small type mark — ⚓ for the primary window, squares (■ □ ▣) for other main windows, circles (● ○ ◉) for reader windows. Takes effect as titles refresh, e.g. on the next tab switch.
+- **Window-type glyph in window titles**: Alternative for non-Windows platforms (off by default): prefix each window’s title with a small type mark — ⚓ for the primary window (Zotero 10 only, with two windows or more), squares (■ □ ▣) for other main windows, circles (● ○ ◉) for reader windows. Takes effect as titles refresh, e.g. on the next tab switch.
 - **Window Name in the Window Title**: Show a renamed window’s name in its OS title — taskbar previews, Alt+Tab and Task View — like Chrome’s “Name window”. **Before the title** keeps the page context (“Main — Azam et al.”); **Replace the title** shows the name alone. Windows without a custom name always keep the normal title.
-- **Hide the title bar**: Replace the title bar with a browser-style bar — menus move out of the way (press Alt) and the window buttons move into the tab strip. Windows / Linux only.
+- **Hide Title Bar**: Replace the title bar with a browser-style bar — menus move out of the way (press Alt) and the window buttons move into the tab strip. Windows / Linux only.
 - **Open notes in a tab-hosting window**: Opening a note in a new window uses a reader-style window that can accept dragged-in PDF / note tabs. Needs the reader window’s title bar replaced above. A standalone note (no parent) briefly shows a placeholder document as the window opens.
 
 ### Multiple Main Windows {#settings-mainwin}
 
 - **Multiple Main Windows**: This version of Zotero has its own windows and library tabs, so it opens, moves and restores them itself, and the options that belong to Weavero’s own extra windows are off here. Saved windows, tab sessions and the Advanced Search window work as ever.
-- **Open new main windows**: An independent second main window with its own tabs, columns, filters and pane widths: Ctrl+N / ⌘N, *File → New Main Window*, the *New Window* entries of the tab and item menus, and Advanced Search in a new window. Off, none of these opens one.
+- **Open new main windows**: An independent second main window with its own tabs, columns, filters and pane widths: Ctrl+N / ⌘N, *File → New Main Window*, the *New Window* entry of the tab menu, *Open … in One New Window* in the items' menu, and Advanced Search in a new window. Off, none of these opens one.
 - **Ctrl+Shift+F / ⇧⌘F opens Advanced Search in a new window**: Zotero’s Advanced Search shortcut opens the search in this window. With this on it opens a new window instead, the same as Shift+click on the funnel or *Edit → Advanced Search in New Window* (see [what it opens on](#advanced-search-in-a-new-window)). Zotero 10 and 11.
 - **Hide the side panes in the Advanced Search window**: The window opens with the search and its results only — no collections pane, no item pane — like the separate Advanced Search window of Zotero 9. *View → Layout* brings a pane back in that window.
 - **Show an item pane beside the reader in separate windows**: Adds the item info / context pane (sections, sidenav) to standalone reader windows, like the main window’s right pane.

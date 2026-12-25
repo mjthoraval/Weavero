@@ -29,7 +29,7 @@ import { wvSleep, wvTimeout } from "../lib/timers";
 import { wvLivePlugin } from "../lib/live";
 import { wvMenuItem, wvMMRegister, wvMenuImage, wvMMUnregister } from "../lib/menu";
 import { wvStoreWrite } from "../lib/store";
-import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvWinType, wvZoteroPinsTabs } from "../lib/windows";
+import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvWindowLeaving, wvWinType, wvZoteroPinsTabs } from "../lib/windows";
 import { wvAccelAny } from "../lib/keys";
 import { WV_NOVA_RING_GRADIENT, WV_NOVA_TAB_SELECTED_LIGHT, WV_NOVA_TAB_SELECTED_DARK, WV_NOVA_PILL_RADIUS } from "./constants";
 import { wvL10n, wvStr, wvDataLabel } from "../lib/l10n";
@@ -1610,7 +1610,7 @@ class _TabGroupsMixin {
                     // restore, "no home" usually means "home not restored YET",
                     // and claiming then splits the group (duplicate member copy
                     // in this window gets stamped; the real home arrives later).
-                    if (!home && ((this as any)._wvWTRestoreActive
+                    if (!home && ((this as any)._wvWTRestoreActive || this._wvWTComingGroup(g.id)
                             || (this as any)._wvPendingDevWindow
                             || ((this as any)._wvDevSpawnQueue && (this as any)._wvDevSpawnQueue.length))) continue;
                     // Same trap MID-MIGRATE: between the source closes and the
@@ -2189,6 +2189,8 @@ class _TabGroupsMixin {
         try {
             if (!srcWin || tabId == null || !target) return;
             const tgtWin = target.win;
+            // Put away since the menu was drawn: the tab stays where it is (_wvOpenInTargetWindows).
+            if (tgtWin && tgtWin !== srcWin && wvWindowLeaving(tgtWin)) return;
             const tgtIsReader = !!target.isReader;
             const srcIsReader = !!(srcWin && srcWin._wvWT);
             // Popup-initiated move: land the tab in the BACKGROUND — don't
@@ -4656,7 +4658,7 @@ class _TabGroupsMixin {
      *  stamp-based "is this group still alive" test (replaces the item-key
      *  globalOpen check). */
     _wvTabGroupOpenAnywhere(groupID: any): boolean {
-        let found = false;
+        let found = this._wvWTComingGroup(groupID);   // in a reader window that still loads
         this._wvTabGroupForEachOpenTab((t) => { if (!found && this._wvTabGroupStamp(t) === groupID) found = true; });
         return found;
     }

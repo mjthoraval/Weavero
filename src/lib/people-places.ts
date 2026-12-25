@@ -16,9 +16,9 @@
 
 import { wvPpCountryOf, wvPpOrcidAffs, wvPpOrcidIsPhd } from "./people-sources";
 import { wvPpCacheOf } from "./people-asked";
-import { wvPpOrgKey, wvPpRorId } from "./people-org";
-import { WvPpInspirePost, wvPpInspireCareer, wvPpInspireSame } from "./people-inspire";
-import { WvPpLine, WvPpRecord, wvPpGroups, wvPpIds, wvPpLiveLines, wvPpMatchLines, wvPpOnlyPapers, wvPpSame, wvPpShown } from "./people-record";
+import { wvPpInspireSame, wvPpOrgKey, wvPpRorId } from "./people-org";
+import { WvPpInspirePost, wvPpInspireCareer } from "./people-inspire";
+import { WvPpLine, WvPpRecord, wvPpFact, wvPpGroups, wvPpIds, wvPpMatchLines, wvPpOnlyPapers, wvPpSame, wvPpShown, wvPpTheirLines } from "./people-record";
 
 /** A gap of more than this many years between two papers starts another period. */
 const GAP = 2;
@@ -57,7 +57,8 @@ export interface WvPpPlace {
     now: boolean;
     /** ORCID: every post there has an end. Never said from papers, nor from a PhD: they may have stayed. */
     over: boolean;
-    /** Where they took their PhD, ORCID giving no post there. Papers from there past the PhD are a place of their own. */
+    /** Where they took their PhD, ORCID giving no post there. A post INSPIRE gives there, and papers from there past the PhD, are a
+     *  place of their own, of the same name. */
     phd: boolean;
     /** Not enough to be an affiliation: OpenAlex alone names it, in one paper or one year (see `wvPpPlaces`). */
     few: boolean;
@@ -122,6 +123,16 @@ const plain = (name: string): string => { const k = wvPpOrgKey(name); return k.s
 /** The place of `ps` that `name` or `ror` is: by the ROR id when both have one and they agree, else by the name. */
 const find = (ps: readonly WvPpPlace[], name: string, ror: string): WvPpPlace | undefined =>
     (ror && ps.find((p) => p.ror === ror)) || ps.find((p) => plain(p.name) === plain(name) && !(ror && p.ror));
+
+/** A place of its own beside `p`, the PhD taken there: the same institution, another time. */
+const beside = (p: WvPpPlace, source: WvPpPlace["source"]): WvPpPlace => Object.assign(blank(p.name, source), { ror: p.ror, oa: p.oa, country: p.country });
+
+/** INSPIRE's post `j` is the PhD's own time: within its years, or said without any and over. */
+function duringPhd(j: WvPpInspirePost, p: WvPpPlace): boolean {
+    if (j.from === null && j.to === null) return !j.now;
+    const [from, to] = p.runs[0] || [null, null];
+    return !j.now && to !== null && (j.to ?? j.from ?? Infinity) <= to && (from === null || j.from === null || j.from >= from);
+}
 
 /** What still runs first, then what ended last, then what began last. */
 function newest(a: WvPpPlace, b: WvPpPlace): number {
@@ -219,11 +230,18 @@ export function wvPpPlaces(from: WvPpPlacesInput | null | undefined): WvPpPlace[
     }
     // INSPIRE's career, for who lists no post on ORCID: a curator's dates, before those of papers. Its short names are
     // OpenAlex's long ones where they can be told to be.
+    const posts = new Map<WvPpPlace, WvPpPlace>();
     if (!spans.size) {
         const dated = new Map<WvPpPlace, WvPpInspirePost[]>();
         for (const j of inspire || []) {
-            const p = out.find((x) => wvPpInspireSame(j.name, x.name)) || put(j.name, "", "inspire");
-            if (p.source === "orcid") continue;
+            let p = out.find((x) => wvPpInspireSame(j.name, x.name)) || put(j.name, "", "inspire");
+            // ORCID has only the PhD there: a post there is said all the same (facts141).
+            if (p.source === "orcid") {
+                if (j.phd || duringPhd(j, p)) continue;
+                const post = posts.get(p) || beside(p, "inspire");
+                if (!posts.has(p)) { posts.set(p, post); out.push(post); }
+                p = post;
+            }
             p.source = "inspire";
             dated.set(p, [...(dated.get(p) || []), j]);
         }
@@ -238,19 +256,19 @@ export function wvPpPlaces(from: WvPpPlacesInput | null | undefined): WvPpPlace[
     const ofYear = new Map<WvPpPlace, (y: number) => boolean>(), again = new Set<WvPpPlace>();
     for (const [p0, all] of Array.from(years)) {
         let p = p0, ys = all;
-        const end = p.phd && p.runs.length ? p.runs[0][1] : null;
+        // The last year of the PhD's papers. A PhD without one, beside a post: they are the post's.
+        const post = posts.get(p0), done = p.phd && p.runs.length ? p.runs[0][1] : null, end = done !== null ? done + GAP : post ? 0 : null;
         if (end !== null) {
-            const after = all.filter((y) => y > end + GAP);
+            const after = all.filter((y) => y > end);
             if (after.length) {
-                const there = wvPpYearRuns(all.filter((y) => y <= end + GAP));
+                const there = wvPpYearRuns(all.filter((y) => y <= end));
                 p0.seen = there.runs; p0.lone = there.lone;
                 ys = after;
-                p = Object.assign(blank(p0.name, "openalex"), { ror: p0.ror, oa: p0.oa, country: p0.country });
-                out.push(p);
-                again.add(p);
-                years.set(p0, all.filter((y) => y <= end + GAP)); years.set(p, after);
-                ofYear.set(p0, (y) => y <= end + GAP);
-                ofYear.set(p, (y) => y > end + GAP);
+                p = post || beside(p0, "openalex");
+                if (!post) { out.push(p); again.add(p); }
+                years.set(p0, all.filter((y) => y <= end)); years.set(p, after);
+                ofYear.set(p0, (y) => y <= end);
+                ofYear.set(p, (y) => y > end);
             }
         }
         const r = wvPpYearRuns(ys);
@@ -289,43 +307,64 @@ export function wvPpPlacesOf(rec: WvPpRecord, cache: { raw?: unknown; works?: un
     const kept = rec.lines.find((l) => l.fact === "inspire" && l.status === "chosen");
     const not = rec.lines.filter((l) => l.fact === "inspire" && l.status === "rejected").map((l) => l.value);
     // What another source says of them, not what they typed (the row has it), nor what somebody else's record gave.
-    const vouched = wvPpLiveLines(rec).filter((l) => (l.fact === "institution" || l.fact === "phd.institution") && l.source !== "openalex" && l.source !== "me" && l.status !== "rejected").map((l) => ({ name: l.value, ror: (l.ref && l.ref.ror) || "" }));
+    const vouched = wvPpTheirLines(rec).filter((l) => (l.fact === "institution" || l.fact === "phd.institution") && l.source !== "openalex" && l.source !== "me" && l.status !== "rejected").map((l) => ({ name: l.value, ror: (l.ref && l.ref.ror) || "" }));
     return wvPpPlaces({ vouched, inspire: wvPpInspireCareer(raw.inspire, { orcid: wvPpIds(rec, "orcid")[0], bai: kept && kept.value, not }), orcid: !id || wvPpIds(rec, "orcid").includes(id) ? raw.orcid : null, openalex: wvPpIds(rec, "openalex").map((a) => profiles[a]).filter(Boolean),
         works: Array.isArray(works) ? works as WvPpPlacesInput["works"] : null, thisYear });
 }
 
 /** One line of the list. `kind`: "own" -- the user's word on Institution or Country, first --, "fact" -- one a source says and
- *  the history has not --, "place". `lines`: the record's, for the first two and for the user's word on a place. */
-export interface WvPpPlaceRow { kind: "own" | "fact" | "place"; fact: "institution" | "country" | "place"; name: string; country: string; years: string; place: WvPpPlace | null; lines: WvPpLine[]; status: "" | "chosen" | "rejected" }
+ *  the history has not --, "place". `lines`: the record's, for the first two and for the user's word on a place. `papers`: its years
+ *  are those of papers. */
+export interface WvPpPlaceRow { kind: "own" | "fact" | "place"; fact: "institution" | "country" | "place"; name: string; country: string; years: string; papers: boolean; place: WvPpPlace | null; lines: WvPpLine[]; status: "" | "chosen" | "rejected" }
 
 /** Periods as text: "2004–2010, 2019–". */
 export const wvPpSpanText = (runs: readonly WvPpSpan[]): string => runs.map(([a, b]) => (b === null ? a + "–" : a === null || a === b ? String(b) : a + "–" + b)).join(", ");
 
-/** The user's word on place `p`, in `lines`. */
-const wordOn = (lines: readonly WvPpLine[], p: Pick<WvPpPlace, "name" | "ror">): "" | "chosen" | "rejected" => {
-    const said = lines.filter((l) => l.fact === "place" && wvPpSame("place", l.value, p.name, l.ref, p.ror ? { ror: p.ror } : undefined));
+/** What tells a place from the other one of its name. */
+type WvPpPlaceKey = Pick<WvPpPlace, "name" | "ror" | "source"> & { phd?: boolean };
+/** `l` is the user's word on place `p` of `places`: the PhD's or the post's, where both are at one institution. A line of before `as`
+ *  does not say which: the PhD's when it is of the PhD's source. */
+const isOn = (l: WvPpLine, p: WvPpPlaceKey, places: readonly WvPpPlaceKey[]): boolean => {
+    const same = (x: WvPpPlaceKey) => l.fact === "place" && wvPpSame("place", l.value, x.name, l.ref, x.ror ? { ror: x.ror } : undefined);
+    if (!same(p)) return false;
+    if (l.as) return (l.as === "phd") === !!p.phd;
+    const its = places.filter(same), phd = its.find((x) => x.phd);
+    return !phd || its.length < 2 || (l.source === phd.source) === !!p.phd;
+};
+
+/** The user's word on place `p` of `places`, in `lines`. */
+const wordOn = (lines: readonly WvPpLine[], p: WvPpPlace, places: readonly WvPpPlace[]): "" | "chosen" | "rejected" => {
+    const said = lines.filter((l) => isOn(l, p, places));
     return said.some((l) => l.status === "rejected") ? "rejected" : said.some((l) => l.status === "chosen") ? "chosen" : "";
 };
 
 /** The list that stands for Institution and Country: the user's values, what the sources say and no history has, the history;
  *  the places removed last (the edit mode's). A name removed from Institution is in none. A place only papers name is there
- *  when the user kept it, and only then with its papers' years. */
-export function wvPpPlaceRows(rec: WvPpRecord, places: readonly WvPpPlace[]): WvPpPlaceRow[] {
+ *  when the user kept it, and only then with its papers' years; the user's own years are always the ones shown. An institution of
+ *  the record is where they work: never the PhD's line, which has its own (facts141). `all`: the whole history, where `places` is
+ *  what some sources tell of it. */
+export function wvPpPlaceRows(rec: WvPpRecord, places: readonly WvPpPlace[], all: readonly WvPpPlace[] = places): WvPpPlaceRow[] {
     const ror = (g: readonly WvPpLine[]) => (g.find((l) => l.ref && l.ref.ror) || { ref: undefined }).ref?.ror || "";
-    const row = (r: Partial<WvPpPlaceRow> & Pick<WvPpPlaceRow, "kind" | "fact" | "name">): WvPpPlaceRow => ({ country: "", years: "", place: null, lines: [], status: "", ...r });
+    const row = (r: Partial<WvPpPlaceRow> & Pick<WvPpPlaceRow, "kind" | "fact" | "name">): WvPpPlaceRow => ({ country: "", years: "", papers: false, place: null, lines: [], status: "", ...r });
     const shown = wvPpShown(rec, "institution");
     const own: WvPpPlaceRow[] = [], facts: WvPpPlaceRow[] = [];
     const taken = new Set<WvPpPlace>(), gone = new Set<WvPpPlace>(), sure = (p: WvPpPlace) => p.source !== "openalex";
     const years = (p: WvPpPlace) => (p.inPapers && sure(p) ? "" : wvPpSpanText(p.runs));
+    const jobs = places.filter((p) => !p.phd), phds = places.filter((p) => p.phd);
+    const order = wvPpFact("institution")!.prefer;
     for (const g of wvPpGroups(rec, "institution")) {
-        const p = find(places, g[0].value, ror(g)) || (g.every((l) => l.source === "inspire") && places.find((x) => wvPpInspireSame(g[0].value, x.name))) || null;
+        const among = (ps: readonly WvPpPlace[]) => find(ps, g[0].value, ror(g)) || (g.every((l) => l.source === "inspire") && ps.find((x) => wvPpInspireSame(g[0].value, x.name))) || null;
+        const p = among(jobs);
         if (g.every((l) => l.status === "rejected")) { if (p) gone.add(p); continue; }
         const mine = g.some((l) => l.status === "chosen" || l.source === "me");
         if (!shown.some((s) => wvPpSame("institution", s.value, g[0].value, s.ref, g[0].ref)) || (p && sure(p) && !mine)) continue;
         if (p) taken.add(p);
-        const at = p && (sure(p) || g.some((l) => l.source === "openalex" && l.status === "chosen") || wordOn(rec.lines, p) === "chosen") ? p : null;
-        (mine ? own : facts).push(row({ kind: mine ? "own" : "fact", fact: "institution", name: g[0].value, country: at ? at.country : "", place: at, lines: g, status: mine ? "chosen" : "",
-            years: g.some((l) => l.noYears) ? "" : (g.find((l) => l.years && (l.source === "me" || l.status === "chosen")) || { years: "" }).years || (at ? years(at) : "") }));
+        // Whoever names it but OpenAlex, which has its papers' years alone: these only where the user kept what the papers say.
+        const named = g.filter((l) => l.source !== "openalex").sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source)), typed = named.find((l) => l.source === "me" && l.years);
+        const at = p && (sure(p) || (!named.length && g.some((l) => l.status === "chosen")) || wordOn(rec.lines, p, all) === "chosen") ? p : null, phd = among(phds);
+        const said = g.some((l) => l.noYears) ? "" : (typed && typed.years) || (at && sure(at) && years(at)) || (named.find((l) => l.years) || { years: "" }).years || "";
+        const read = said || named.length || g.some((l) => l.noYears) ? "" : (at && years(at)) || (g.find((l) => l.years) || { years: "" }).years || "";
+        (mine ? own : facts).push(row({ kind: mine ? "own" : "fact", fact: "institution", name: g[0].value, country: (at || phd || { country: "" }).country, place: at, lines: g, status: mine ? "chosen" : "", years: said || read, papers: !!read }));
     }
     const lands = wvPpGroups(rec, "country").filter((g) => !g.every((l) => l.status === "rejected"));
     const myLands = lands.filter((g) => g.some((l) => l.status === "chosen" || l.source === "me"));
@@ -336,9 +375,9 @@ export function wvPpPlaceRows(rec: WvPpRecord, places: readonly WvPpPlace[]): Wv
     const hist: WvPpPlaceRow[] = [], removed: WvPpPlaceRow[] = [];
     for (const p of places) {
         if (taken.has(p) || gone.has(p)) continue;
-        const status = wordOn(rec.lines, p);
+        const status = wordOn(rec.lines, p, all);
         if (!sure(p) && status !== "chosen") continue;
-        (status === "rejected" ? removed : hist).push(row({ kind: "place", fact: "place", name: p.name, country: p.country, years: years(p), place: p, status }));
+        (status === "rejected" ? removed : hist).push(row({ kind: "place", fact: "place", name: p.name, country: p.country, years: years(p), papers: p.inPapers && !!years(p), place: p, status }));
     }
     hist.sort((a, b) => newest(a.place!, b.place!));
     // A country no line has: said by a source alone.
@@ -352,27 +391,29 @@ export function wvPpPlaceRowsBy(rec: WvPpRecord, shown: WvPpRecord, places: read
     if (shown === rec) return wvPpPlaceRows(rec, places);
     const gone = ["institution", "country"].flatMap((f) => wvPpGroups(rec, f).filter((g) => g.every((l) => l.status === "rejected"))).flat();
     const lines = shown.lines.filter((l) => l.fact !== "place").concat(gone, rec.lines.filter((l) => l.fact === "place"));
-    return wvPpPlaceRows({ ...shown, lines }, places.filter((p) => pass([p.source])));
+    return wvPpPlaceRows({ ...shown, lines }, places.filter((p) => pass([p.source])), places);
 }
 
-/** The user's word on a place: "keep" (shown whatever its years), "reject" (out of the list), "restore" (as the sources say). */
-export function wvPpPlaceAct(rec: WvPpRecord, p: Pick<WvPpPlace, "name" | "ror" | "source">, act: "keep" | "reject" | "restore", date: string): void {
+/** The user's word on a place of `places`: "keep" (shown whatever its years), "reject" (out of the list, and a post out of all that
+ *  is said of them: people-record.ts placesLeft), "restore" (as the sources say). */
+export function wvPpPlaceAct(rec: WvPpRecord, p: WvPpPlaceKey, act: "keep" | "reject" | "restore", date: string, places: readonly WvPpPlaceKey[] = [p]): void {
     const ref = p.ror ? { ror: p.ror } : undefined;
-    rec.lines = rec.lines.filter((l) => !(l.fact === "place" && wvPpSame("place", l.value, p.name, l.ref, ref)));
-    if (act !== "restore") rec.lines.push({ fact: "place", value: p.name, source: p.source, status: act === "keep" ? "chosen" : "rejected", date, ...(ref ? { ref } : {}) });
+    rec.lines = rec.lines.filter((l) => !isOn(l, p, places));
+    if (act !== "restore") rec.lines.push({ fact: "place", value: p.name, source: p.source, status: act === "keep" ? "chosen" : "rejected", date, ...(p.phd === undefined ? {} : { as: p.phd ? "phd" as const : "post" as const }), ...(ref ? { ref } : {}) });
 }
 
-/** The user said this OpenAlex profile is another person's. */
-export const wvPpNotTheirProfile = (l: WvPpLine): boolean => l.fact === "openalex" && l.status === "rejected";
+/** The user said this OpenAlex profile, or this ORCID iD, is another person's. */
+export const wvPpNotTheirId = (l: WvPpLine): boolean => (l.fact === "openalex" || l.fact === "orcid") && l.status === "rejected";
 
 /** The names of the places that can say a grant is theirs: the institutions of the record (the PhD's too) and the history's,
  *  the past ones too. Never one with too little behind it, a wide parent, nor one the user removed; one they kept is. */
 export function wvPpPlaceNames(rec: WvPpRecord, places: readonly WvPpPlace[]): string[] {
     const is = (l: WvPpLine) => (p: WvPpPlace) => !!find([p], l.value, (l.ref && l.ref.ror) || "");
-    const no = places.filter((p) => wordOn(rec.lines, p) === "rejected" || rec.lines.some((l) => l.fact === "institution" && l.status === "rejected" && is(l)(p)));
+    // An institution they do not work at can be where they took their PhD.
+    const no = places.filter((p) => wordOn(rec.lines, p, places) === "rejected" || (!p.phd && rec.lines.some((l) => l.fact === "institution" && l.status === "rejected" && is(l)(p))));
     // One the papers name is judged with the places.
-    const said = wvPpMatchLines(rec).filter((l) => (l.fact === "institution" || l.fact === "phd.institution") && l.status !== "rejected" && !no.some(is(l)) && !(wvPpOnlyPapers(l) && places.some(is(l))));
-    const sure = places.filter((p) => !no.includes(p) && ((!p.few && !p.part) || wordOn(rec.lines, p) === "chosen"));
+    const said = wvPpMatchLines(rec).filter((l) => (l.fact === "institution" || l.fact === "phd.institution") && l.status !== "rejected" && !no.some((p) => p.phd === (l.fact === "phd.institution") && is(l)(p)) && !(wvPpOnlyPapers(l) && places.some(is(l))));
+    const sure = places.filter((p) => !no.includes(p) && ((!p.few && !p.part) || wordOn(rec.lines, p, places) === "chosen"));
     return [...new Set([...said.map((l) => l.value), ...sure.map((p) => p.name)])];
 }
 

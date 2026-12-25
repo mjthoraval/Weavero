@@ -12,6 +12,7 @@
 import { wvStr } from "../lib/l10n";
 import { wvNetOn } from "../lib/net-gate";
 import { wvHtmlEl } from "../lib/dom";
+import { wvFocusKeep } from "../lib/focus-keep";
 import { wvLivePlugin } from "../lib/live";
 import { wvPpCacheOf, wvPpS2Off } from "../lib/people-asked";
 import { WV_PP_ID_ROWS, WvPpRecord, wvPpScholarOf } from "../lib/people-record";
@@ -28,7 +29,7 @@ interface IlCache { v?: number; works?: WvPpWork[]; scholarChecks?: Record<strin
      *  from `s2`, for the versions that read the cache alone. */
     s2off?: WvPpS2[]; asked?: Record<string, { date: string; found: boolean }> }
 interface IlS2Status { busy?: boolean; msg?: string; tip?: string; noKey?: boolean; waits?: boolean }
-interface IlView { pageEdit?: boolean; src?: unknown }
+interface IlView { pageEdit?: boolean; src?: unknown; ime?: Element | null; imeDraw?: boolean }
 interface IlHost {
     _wvPeopleGetRec(id: string): WvPpRecord | null;
     _wvPeopleCacheRead(id: string): Promise<IlCache | null>;
@@ -87,7 +88,17 @@ class _PeopleIdLinesMixin {
         // Nothing to show at all: no card.
         const end = () => { if (sec.hidden) sec.remove(); };
         if (mem && mem.has(id)) { end(); return; }
-        P._wvPeopleCacheRead(id).then(() => { const lp = live(); if (lp && sec.isConnected) { lp._wvPeopleIdLinesDraw(win, sec, id, v); end(); } })
+        P._wvPeopleCacheRead(id).then(() => {
+            const lp = live();
+            if (!lp || !sec.isConnected) return;
+            // An input method is composing in the form: drawn, with the page, when it has done (people.ts _wvPeopleImeWatch).
+            if (v.ime && v.ime.isConnected && sec.contains(v.ime)) { v.imeDraw = true; return; }
+            // An address being typed in the form keeps the caret. Guard: test/people-profiles.spec.js.
+            const focus = wvFocusKeep(sec);
+            lp._wvPeopleIdLinesDraw(win, sec, id, v);
+            focus();
+            end();
+        })
             .catch((e: unknown) => Zotero.debug("[Weavero] people id lines err: " + ((e as Error | null)?.message || "no message")));
     }
 

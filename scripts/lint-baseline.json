@@ -1,9 +1,9 @@
 {
   "_about": "Oxlint findings per file and rule in src/ (.oxlintrc.json), plus disable directives, plus test/'s unjustified fixed waits, held by scripts/check-lint.mjs (prebuild). Lower it with `node scripts/check-lint.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's findings, a tsconfig or tool change), in its own build: commit, never by hand.",
-  "total": 5302,
+  "total": 5300,
   "rules": {
     "(disable directive)": 1,
-    "(test fixed wait)": 1794,
+    "(test fixed wait)": 1792,
     "eslint(no-control-regex)": 4,
     "eslint(no-self-assign)": 1,
     "eslint(no-unused-expressions)": 87,
@@ -785,7 +785,7 @@
       "(test fixed wait)": 1
     },
     "test/reader-leak.spec.js": {
-      "(test fixed wait)": 18
+      "(test fixed wait)": 17
     },
     "test/reader-menu-disabled.spec.js": {
       "(test fixed wait)": 1
@@ -950,9 +950,6 @@
       "(test fixed wait)": 1
     },
     "test/window-pane-sizes.spec.js": {
-      "(test fixed wait)": 1
-    },
-    "test/window-title-state.spec.js": {
       "(test fixed wait)": 1
     },
     "test/window-wiring-table.spec.js": {

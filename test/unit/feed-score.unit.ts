@@ -392,6 +392,17 @@ describe("lib/feed-score -- the score", () => {
         expect(wvFdScore({}).reasons).to.deep.equal([]);
     });
 
+    it("what the words gave, kept instead of the abstract, gives the same score; the authors and the journal are of the day", () => {
+        const words = { own: { s: 0.5, id: 9 }, alerts: ["drop"] }, rest = { followed: ["A"], journal: { name: "JFM", n: 10, share: 0.2 } };
+        const whole = wvFdScore({ ...words, ...rest });
+        expect(whole.text).to.be.closeTo(WV_FD_WEIGHTS.textOwn * 0.5 + WV_FD_WEIGHTS.alert, 1e-9);
+        const kept = wvFdScore({ ...rest, text: whole.text });
+        expect([kept.score, kept.text]).to.deep.equal([whole.score, whole.text]);
+        expect(kept.raw).to.be.closeTo(whole.raw, 1e-9);
+        expect(wvFdScore(rest).text).to.equal(0);
+        expect(wvFdScore({ text: 0 })).to.deep.equal({ score: 0, raw: 0, text: 0, reasons: [] });
+    });
+
     it("an own paper under the minimum cosine says nothing; at most three authors count", () => {
         expect(wvFdScore({ own: { s: 0.04, id: 1 } }).raw).to.equal(0);
         const a = (n: number) => ({ name: "A" + n, n: 7 });

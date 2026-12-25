@@ -22,10 +22,19 @@ describe("Weavero — a note being typed when Weavero ends", function () {
         wv()._wvPeopleTabOpen(win, { personID: rec.id });
         await until(() => q(".wv-pp-main[data-wv-pp-record='" + rec.id + "']") && q(".wv-pp-ptab[data-wv-pp-ptabof='notes']"), "the page");
     };
+    /** Weavero restarted. How long it took is said: in the case's failure, and above 5 s in the run's log (GitHub shows
+     *  "[wv-test] retry" as a warning) -- on 25 Dec this wait ended at 15 s with nothing but "expected null". */
     async function reload() {
-        /** @type {any} */ (Zotero)._weaveroReady = false;
+        const Z = /** @type {any} */ (Zotero), t0 = Date.now();
+        Z._weaveroReady = false;
         await addon.reload();
-        await until(() => /** @type {any} */ (Zotero)._weaveroReady === true && wv(), "Weavero again");
+        const ok = await wvT.waitFor(() => (Z._weaveroReady === true && wv() ? true : null), 90000, 50), ms = Date.now() - t0;
+        const said = "Weavero's restart took " + (ms / 1000).toFixed(1) + " s" + (ok ? "" : " and is not over")
+            + ", its steps " + JSON.stringify(((wv() && wv()._wvInitTimes) || []).filter((x) => x[1] > 300))
+            + ", open readers " + JSON.stringify((Z.Reader._readers || []).map((r) => (r._iframeWindow ? "page" : "no page")));
+        // @ts-ignore -- the scaffold runner's global
+        if (ms > 5000) { wvT.trace("[wv-test] retry: " + said); try { globalThis.debug("[wv-test] retry: " + said); } catch (e) {} }
+        assert.isOk(ok, said);
         await wv()._wvPeopleLoad();
     }
     const words = () => String((wv()._wvPeopleGetRec(rec.id) || {}).notes);

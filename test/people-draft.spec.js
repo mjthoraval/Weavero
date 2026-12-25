@@ -180,6 +180,53 @@ describe("Weavero — Researchers: what is being typed, and what the user said, 
         assert.deepEqual(bad, []);
     });
 
+    // An advisor whose doctorate is later than theirs is asked about: after No, the next redraw emptied the field.
+    it("a link whose dates do not fit: No keeps the letters and the researcher picked, and Done adds nothing; Yes adds it and empties the field", async function () {
+        const elder = await wv._wvPeopleCreate("Nevelsund", "Bo");
+        let asked = 0, yes = false;
+        try {
+            elder.check = false;
+            elder.lines = [L("phd.year", "2005", "me", "chosen")];
+            await wv._wvPeopleSave([elder]);
+            reset([L("phd.year", "1999", "me", "chosen")]);
+            page(true);
+            const f = () => q("[data-wv-pp-focus='linkname']"), kind = () => q("[data-wv-pp-linktype]"), advisors = () => rec.lines.filter((l) => l.fact === "link.advisor");
+            const opt = () => q(".wv-pp-pick:not([hidden]) .wv-pp-pickopt[data-wv-pp-person='" + elder.id + "']");
+            wv._wvPromptOverride = { confirm: () => { asked++; return yes; } };
+            kind().value = "link.advisor";
+            const letters = () => { f().focus(); f().value = "nevel"; f().dispatchEvent(new win.Event("input", { bubbles: true })); };
+            letters();
+            assert.isOk(opt(), "offered");
+            opt().click();
+            assert.strictEqual(asked, 1, "asked");
+            assert.deepEqual(advisors(), []);
+            assert.strictEqual(f().value, "nevel");
+            const keys = doc.activeElement === f(), picked = !!opt() && opt().getAttribute("aria-selected") === "true";
+            wv._wvPeopleTabRender(win);
+            assert.deepEqual([f().value, kind().value], ["nevel", "link.advisor"], "the letters, after a redraw too");
+            assert.isTrue(keys, "the keyboard");
+            assert.isTrue(picked, "the researcher, picked still");
+            const marked = await wvT.waitFor(() => (opt() && opt().getAttribute("aria-selected") === "true" ? true : null), 2000, 30);
+            // The letters are part of a name that was refused: no link of their own.
+            assert.isTrue(await wv._wvPeoplePageEdit(win, false, "done"));
+            assert.deepEqual({ marked: !!marked, added: advisors().map((l) => l.value) }, { marked: true, added: [] }, "picked still after a redraw, and Done after No");
+            yes = true;
+            page(true);
+            kind().value = "link.advisor";
+            letters();
+            opt().click();
+            assert.isOk(await wvT.waitFor(() => (advisors().length ? true : null), 5000, 30), "added");
+            assert.strictEqual(asked, 2);
+            assert.isOk(await wvT.waitFor(() => (f() && f().value === "" ? true : null), 5000, 30), "the field empty");
+            assert.isNull(view().linkDraft);
+        }
+        finally {
+            delete wv._wvPromptOverride;
+            reset([]);
+            await wv._wvPeopleRemove(elder.id);
+        }
+    });
+
     it("the Publications' search", async function () {
         reset([]);
         // Every look-up gives it: the field is there with the list.
@@ -212,6 +259,45 @@ describe("Weavero — Researchers: what is being typed, and what the user said, 
         await typeThrough(note, "wv note being typed", "the note");
         assert.strictEqual(rec.notes, "wv note being typed", "kept");
         rec.notes = "";
+    });
+
+    // The pane is filled again once the libraries' items are loaded: the caret was then nowhere, and Ctrl+Z the library's.
+    it("the note and a new tag beside the table, the pane filled again when the libraries' items are loaded", async function () {
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvPeoplePaneWorksReady"), was = wv._wvPeoplePaneWorksReady, bad = [];
+        /** @type {any} */
+        let ready = null;
+        wv._wvPeoplePaneWorksReady = () => new Promise((r) => { ready = r; });
+        try {
+            for (const key of ["panenotes", "tagadd"]) {
+                reset([]);
+                const v = view();
+                v.pageEdit = false; v.pageEditFor = null; v.sel = null; v.view = "table"; v.paneSel = rec.id; v.checked = new Set();
+                v.paneTagAdd = key === "tagadd" ? rec.id : null;
+                v.paneTagsOpen = true;
+                wv._wvPeopleTabRender(win);
+                const find = () => q(".wv-pp-pane [data-wv-pp-focus='" + key + "']");
+                const f = await wvT.waitFor(() => inner(find()), 5000, 30);
+                assert.isOk(f, key + ": its field");
+                f.focus();
+                f.value = "wv typed here";
+                f.setSelectionRange(2, 4);
+                f.dispatchEvent(new win.Event("input", { bubbles: true }));
+                v.paneWkWait = null;
+                wv._wvPeoplePaneWorksWait(win, rec.id);
+                ready();
+                assert.isOk(await wvT.waitFor(() => (inner(find()) && inner(find()) !== f ? true : null), 5000, 30), key + ": the pane filled again");
+                await wvT.sleep(60);   // fixed-wait: the new field's own timers.
+                try { check(find, "wv typed here", key); } catch (e) { bad.push(String(e)); }
+            }
+            assert.deepEqual(bad, []);
+        }
+        finally {
+            if (own) wv._wvPeoplePaneWorksReady = was; else delete wv._wvPeoplePaneWorksReady;
+            const v = view();
+            v.paneWkWait = null; v.paneTagAdd = null; v.tagDraft = null;
+            rec.notes = "";
+            wv._wvPeopleTabRender(win);
+        }
     });
 
     it("a look-up that answers something else for every fact leaves what the user said as it was", async function () {

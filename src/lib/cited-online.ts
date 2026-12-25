@@ -8,6 +8,7 @@
 // list's `meta` (count, next_cursor).
 
 import { wvDoiUrl } from "./text";
+import { WvOaAuthorship, wvOaAbstract, wvOaAuthorName } from "./openalex";
 
 /** One work citing the item, as OpenAlex lists it. */
 export interface WvCoWork {
@@ -21,6 +22,12 @@ export interface WvCoWork {
     authors: string[];
     /** Where it was published (the primary location's source), "" for none. */
     pub: string;
+    /** Its abstract, until the relevance has read it (modules/cited-by.ts _wvCbRelText): never kept on disk. */
+    abs?: string;
+    /** What its title and abstract gave to its relevance (lib/feed-score.ts wvFdScore's `text`), instead of the abstract,
+     *  five times the rest of the kept file; null: OpenAlex has no abstract of it. Absent, `abs` too: the abstract
+     *  was not asked for (Rank by Relevance was off, or an answer kept before 1.4.0). */
+    rel?: number | null;
 }
 
 /** A page of the list: its works, how many OpenAlex counts in all, the next page's cursor ("" at the end), and how
@@ -90,8 +97,8 @@ export function wvCoPage(json: unknown): WvCoPage | null {
     if (!j || !Array.isArray(j.results)) return null;
     const works: WvCoWork[] = [];
     type Raw = { id?: unknown; doi?: unknown; display_name?: unknown; title?: unknown; publication_year?: unknown;
-        authorships?: Array<{ author?: { display_name?: unknown } | null; raw_author_name?: unknown } | null>;
-        primary_location?: { source?: { display_name?: unknown } | null } | null };
+        authorships?: Array<WvOaAuthorship | null>;
+        primary_location?: { source?: { display_name?: unknown } | null } | null; abstract_inverted_index?: unknown };
     for (const r of j.results as Raw[]) {
         if (!r) continue;
         const id = wvCoWorkId(r);
@@ -100,15 +107,21 @@ export function wvCoPage(json: unknown): WvCoPage | null {
         if (!title) continue;
         const authors: string[] = [];
         for (const a of Array.isArray(r.authorships) ? r.authorships : []) {
-            const n = ((a && a.author && str(a.author.display_name)) || (a && str(a.raw_author_name)) || "").trim();
+            const n = wvOaAuthorName(a);
             if (n) authors.push(n);
         }
         const src = r.primary_location && r.primary_location.source;
-        works.push({
+        const w: WvCoWork = {
             id, doi: wvCoDoi(r.doi), title, authors,
             year: str(r.publication_year),
             pub: str(src && src.display_name).trim(),
-        });
+        };
+        // Asked for (lib/people-sources.ts openalexCiting): null when OpenAlex has none.
+        if (r.abstract_inverted_index !== undefined) {
+            const abs = wvOaAbstract(r.abstract_inverted_index);
+            if (abs) w.abs = abs; else w.rel = null;
+        }
+        works.push(w);
     }
     const m = j.meta || {};
     return { works, count: Number(m.count) || 0, next: str(m.next_cursor), listed: j.results.length };
@@ -212,13 +225,15 @@ export function wvCoMerge<A extends { year: number }, B extends { year: number }
  *  count known from elsewhere, -1 for none). */
 export interface WvCoKnown { yours: number; only: number; started: boolean; more: boolean; count: number }
 
-/** The header. "counted": one total, the sum of the parts, all of them listed. "openalex": OpenAlex's
- *  count under its name, while its list is not read to its end -- a sum would then be false. "none": no
- *  number. A count of OpenAlex's that is not above what your libraries already give says nothing more. */
-export function wvCoHead(k: WvCoKnown): { state: "counted" | "openalex" | "none"; count: number } {
-    if (k.started ? k.more : k.count > k.yours) return { state: "openalex", count: k.count };
+/** The header. "counted": one total, the sum of the parts, all of them listed; "none": no number. `part`: the total is
+ *  OpenAlex's own count, its list not being read to its end -- a sum would then be false; whose count it is, is said in
+ *  the title's tooltip (MJT 2026-12-23), never in the title. A count of OpenAlex's that is not above what your
+ *  libraries already give says nothing more. */
+export interface WvCoHead { state: "counted" | "none"; count: number; part: boolean }
+export function wvCoHead(k: WvCoKnown): WvCoHead {
+    if (k.started ? k.more : k.count > k.yours) return { state: "counted", count: k.count, part: true };
     const n = k.yours + (k.started ? k.only : 0);
-    return { state: n ? "counted" : "none", count: n };
+    return { state: n ? "counted" : "none", count: n, part: false };
 }
 
 /** How many works the next page brings: OpenAlex sends WV_CO_PAGE at a time. `read`: read so far. */

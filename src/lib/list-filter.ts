@@ -41,6 +41,8 @@ export interface WvLfRow {
     title: string;
     /** Its first author's name, folded; "" when none (sorted last). */
     first: string;
+    /** Its relevance, the feeds' 0 to 99 (modules/feeds.ts _wvFdRank); -1 or absent: none (sorted last). */
+    rel?: number;
 }
 
 /** The orders a list could be shown in until 1.2.1-lfsort.1, each a field and a
@@ -52,8 +54,8 @@ export const WV_LF_SORTS: WvLfSort[] = ["paper", "newest", "oldest", "cited", "t
  *  bar's design (MJT 2026-11-22): a field, picked from the dropdown chip's menu,
  *  and its direction, the arrow chip beside it -- `asc` drawn ↑, `desc` ↓, as the
  *  reader draws them (reader-panels.ts _wvAnnSortBarEnsure). */
-export type WvLfField = "paper" | "year" | "cited" | "title" | "author" | "added";
-export const WV_LF_FIELDS: WvLfField[] = ["paper", "year", "cited", "title", "author", "added"];
+export type WvLfField = "paper" | "year" | "cited" | "relevance" | "title" | "author" | "added";
+export const WV_LF_FIELDS: WvLfField[] = ["paper", "year", "cited", "relevance", "title", "author", "added"];
 export type WvLfDir = "asc" | "desc";
 export interface WvLfOrderSpec { field: WvLfField; dir: WvLfDir }
 /** A spec, or a stored string ("year:asc", or an old order such as "newest"). */
@@ -61,8 +63,8 @@ export type WvLfSortLike = WvLfOrderSpec | string;
 
 /** Each field's direction when it is picked (the reader's rule: switching to a
  *  field takes its default, re-picking the field keeps its direction): the
- *  newest years and dates and the most cited first, titles and names A to Z. */
-export const WV_LF_FIELD_DIR: Record<WvLfField, WvLfDir> = { paper: "asc", year: "desc", cited: "desc", title: "asc", author: "asc", added: "desc" };
+ *  newest years and dates, the most cited and the most relevant first, titles and names A to Z. */
+export const WV_LF_FIELD_DIR: Record<WvLfField, WvLfDir> = { paper: "asc", year: "desc", cited: "desc", relevance: "desc", title: "asc", author: "asc", added: "desc" };
 
 /** Does `field` have a direction? Not the paper's order: it is the list as the
  *  paper prints it -- an arrangement, not a scale, as the reader's Manual order
@@ -289,6 +291,11 @@ function cmpOf(spec: WvLfOrderSpec): (a: WvLfRow, b: WvLfRow) => number {
     switch (spec.field) {
         case "year": return (a, b) => num(a.year, b.year) || tie(a, b) || a.order - b.order;
         case "cited": return (a, b) => (up ? a.cites - b.cites : b.cites - a.cites) || tie(a, b) || descKnown(a.year, b.year) || a.order - b.order;
+        case "relevance": return (a, b) => {
+            // 0 is a score; none is none, last both ways. A tie: the list's own order, whoever has the paper.
+            const x = a.rel ?? -1, y = b.rel ?? -1;
+            return (x === y ? 0 : x < 0 ? 1 : y < 0 ? -1 : up ? x - y : y - x) || a.order - b.order;
+        };
         case "title": return (a, b) => str(a.title, b.title) || tie(a, b) || a.order - b.order;
         case "author": return (a, b) => str(a.first, b.first) || tie(a, b) || ascKnown(a.year, b.year) || a.order - b.order;
         case "added": return (a, b) => num(a.added, b.added) || tie(a, b) || a.order - b.order;

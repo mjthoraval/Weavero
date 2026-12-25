@@ -23,10 +23,12 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
     const ip = () => q(".wv-pp-ip");
     const until = (fn, what) => wvT.waitFor(() => (fn() ? true : null), 8000, 30).then((v) => assert.isOk(v, what));
     const mouse = (el, type, o = {}) => el.dispatchEvent(new win.MouseEvent(type, Object.assign({ bubbles: true, cancelable: true, button: 0, view: win }, o)));
-    const select = (key) => { const e = rowOf(key); mouse(e, "mousedown"); mouse(e, "mouseup"); };
+    // The page draws itself again when the library's list of papers is read again, and its rows are away meanwhile: wait for the row.
+    const shown = (k) => until(() => rowOf(k), "the row of " + k);
+    const select = async (key) => { await shown(key); const e = rowOf(key); mouse(e, "mousedown"); mouse(e, "mouseup"); };
     const key = (k, o = {}) => table().querySelector(".virtualized-table").dispatchEvent(new win.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, o)));
     const twisty = (k) => rowOf(k).querySelector(".wv-pp-wtw");
-    const press = (k) => { const t = twisty(k); mouse(t, "mousedown"); mouse(t, "mouseup"); };
+    const press = async (k) => { await shown(k); const t = twisty(k); mouse(t, "mousedown"); mouse(t, "mouseup"); };
     const search = (s) => { const e = q("[data-wv-pp-wsearch]"); e.value = s; e.dispatchEvent(new win.Event("input", { bubbles: true })); };
     const outDir = () => { try { return Services.env.exists("WV_TEST_OUT") ? PathUtils.join(Services.env.get("WV_TEST_OUT"), "annrows") : ""; } catch (e) { return ""; } };
 
@@ -157,7 +159,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
     });
 
     it("the twisty opens it: its annotations in reading order, file by file, each with its icon, words and page; again closes it", async function () {
-        press(W(1));
+        await press(W(1));
         const want = [W(1), up(anns[1]), anns[1].id, anns[2].id, anns[0].id, up(anns[3]), anns[3].id, W(2)];
         await until(() => lines().length === N + 6, "two files and four annotations more");
         assert.deepEqual(lines().slice(0, 8), want);
@@ -175,12 +177,12 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
         assert.isAbove(icon(anns[1]).getBoundingClientRect().left, lead - 0.5, "a step in from its file's icon");
         assert.strictEqual(rowOf(W(1)).getAttribute("aria-expanded"), "true");
         assert.strictEqual(rowOf(anns[1].id).getAttribute("aria-level"), "3");
-        press(W(1));
+        await press(W(1));
         await until(() => lines().length === N, "closed");
     });
 
     it("the arrows: Right opens, again goes to the first; Left goes to the work, again closes; + and - do all", async function () {
-        select(W(1));
+        await select(W(1));
         key("ArrowRight");
         await until(() => lines().length === N + 6, "Right opens");
         // The table takes one move a frame (virtualized-table.jsx oncePerAnimationFrame): each is waited for.
@@ -204,9 +206,9 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
     });
 
     it("an annotation selected shows whole in the pane; closing its work selects the work", async function () {
-        press(W(1));
+        await press(W(1));
         await until(() => rowOf(anns[0].id), "open");
-        select(anns[0].id);
+        await select(anns[0].id);
         await until(() => ip().getAttribute("data-wv-pp-ip-ann") === String(anns[0].id), "the pane");
         const link = ip().querySelector(".wv-pp-ip-annnote .wv-url-span");
         assert.isOk(link, "its link is one");
@@ -214,22 +216,22 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
         await until(() => ip().querySelector("[data-wv-pp-ip-annfact='date']"), "its date");
         assert.strictEqual(ip().querySelector("[data-wv-pp-ip-annfact='file']").textContent, "Main text", "the file's name: the work has two");
         assert.isNull(ip().querySelector("[data-wv-pp-ip-annfact='library']"), "one library: not named");
-        press(W(1));
+        await press(W(1));
         await until(() => ip().getAttribute("data-wv-pp-ip-work") === W(1), "its work's pane");
-        press(W(2));
+        await press(W(2));
         await until(() => rowOf(anns[4].id), "the second work open");
-        select(anns[4].id);
+        await select(anns[4].id);
         await until(() => ip().querySelector("[data-wv-pp-ip-annfact='date']") && ip().getAttribute("data-wv-pp-ip-ann") === String(anns[4].id), "its pane");
         assert.isNull(ip().querySelector("[data-wv-pp-ip-annfact='file']"), "one file: not named");
-        press(W(2));
+        await press(W(2));
         await until(() => lines().length === N, "closed");
     });
 
     it("a double-click, Enter and the pane's button open the file at the annotation", async function () {
-        press(W(1));
+        await press(W(1));
         await until(() => rowOf(anns[2].id), "open");
         opened.length = 0;
-        select(anns[2].id);
+        await select(anns[2].id);
         await until(() => ip().getAttribute("data-wv-pp-ip-ann") === String(anns[2].id), "selected");
         ip().querySelector("[data-wv-pp-ip-act='ann-open']").click();
         await until(() => opened.length === 1, "the button");
@@ -238,7 +240,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
         mouse(rowOf(anns[2].id), "dblclick");
         await until(() => opened.length === 3, "a double-click");
         assert.deepEqual([...new Set(opened)], [anns[2].id]);
-        press(W(1));
+        await press(W(1));
         await until(() => lines().length === N, "closed");
     });
 
@@ -249,7 +251,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
         search("lamella");
         await until(() => lines().length === 5, "two matches of four, the other file closed");
         assert.deepEqual(lines(), [W(1), up(anns[1]), anns[1].id, anns[0].id, up(anns[3])]);
-        press(W(1));
+        await press(W(1));
         await until(() => lines().length === 1, "closed by hand while the search holds it");
         search("");
         await until(() => lines().length === N, "everything back, closed");
@@ -262,7 +264,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
         assert.sameMembers(lines().slice(1), [up(mine), mine.id, up(theirs), theirs.id]);
         assert.include(rowOf(up(theirs)).textContent, "wv-annrows-group");
         assert.include(rowOf(up(mine)).textContent, Zotero.Libraries.getName(Zotero.Libraries.userLibraryID));
-        select(theirs.id);
+        await select(theirs.id);
         await until(() => ip().getAttribute("data-wv-pp-ip-ann") === String(theirs.id) && ip().querySelector("[data-wv-pp-ip-annfact='library']"), "the pane");
         assert.include(ip().querySelector("[data-wv-pp-ip-annfact='library']").textContent, "wv-annrows-group");
         search("");
@@ -305,7 +307,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
     });
 
     it("an annotation added, changed or deleted shows by itself, in an open work too", async function () {
-        press(W(2));
+        await press(W(2));
         await until(() => lines().length === N + 2, "open");
         const att = Zotero.Items.get(anns[4].parentItemID);
         const a = await annot(att, "highlight", "added later", "", "2", "#ffd400", "6");
@@ -315,7 +317,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
         const id = a.id;
         await a.eraseTx();
         await until(() => !lines().includes(/** @type {any} */ (id)) && rowOf(W(2)).querySelector("[data-wv-pp-wannots]").textContent === "1", "deleted");
-        press(W(2));
+        await press(W(2));
         await until(() => lines().length === N, "closed");
     });
 
@@ -345,7 +347,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
     });
 
     it("a file and an annotation have the pane's frame: their parts one under the other, scrolled when too long, and its collapse button (notetwice141)", async function () {
-        press(W(1));
+        await press(W(1));
         await until(() => rowOf(anns[0].id), "open");
         const R = (el) => el.getBoundingClientRect(), seen = (el) => !!el && el.getClientRects().length > 0;
         const toggle = () => ip().querySelector("[data-wv-pp-ip-act='toggle-pane']"), main = () => ip().querySelector(":scope > .wv-pp-ip-main");
@@ -361,7 +363,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
             await until(() => rowOf(anns[0].id) && seen(ip()), "the page again");
             for (const [k, parts, there] of [[up(anns[0]), () => main().querySelectorAll(".wv-pp-ip-zot > :not([hidden])"), () => main() && seen(main().querySelector("attachment-box"))],
                 [anns[0].id, () => main().children, () => main() && main().querySelector("[data-wv-pp-ip-annfact='date']")]]) {
-                select(k);
+                await select(k);
                 await until(there, "its pane");
                 // The page just opened is drawn once more when all is read, and the pane with it: at rest first.
                 let kept = null, since = 0;
@@ -403,7 +405,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
             }
         }
         finally { wv._wvPpIfShut(win, false); Zotero.Prefs.clear("weavero.people.ipaneShut"); }
-        press(W(1));
+        await press(W(1));
         await until(() => lines().length === N, "closed");
     });
 
@@ -414,17 +416,17 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
                 win.resizeTo(w, 1100);
                 await wvT.sleep(500);   // fixed-wait: the theme's and the window's change.
                 await png("closed-" + w + "-" + theme);
-                press(W(1));
+                await press(W(1));
                 await until(() => rowOf(anns[2].id), "open");
-                select(anns[2].id);
+                await select(anns[2].id);
                 await until(() => ip().querySelector("[data-wv-pp-ip-annfact='date']"), "the pane");
                 await wvT.sleep(200);   // fixed-wait: the twisty's turn.
                 await png("open-" + w + "-" + theme);
-                select(up(anns[2]));
+                await select(up(anns[2]));
                 await until(() => ip().querySelector("attachment-box") && ip().querySelector("[data-wv-ip-nav='tags']"), "the file's pane");
                 await wvT.sleep(1200);   // fixed-wait: the preview's page is drawn.
                 await png("file-" + w + "-" + theme);
-                press(W(1));
+                await press(W(1));
                 await until(() => lines().length === N, "closed");
             }
         }

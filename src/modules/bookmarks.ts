@@ -2274,7 +2274,8 @@ class _BookmarksMixin {
                     this._bmDoc = this._bmNormalize(r.doc);
                 } catch (e) {
                     const bak = path + ".corrupt-" + Date.now();
-                    try { await IOUtils.move(path, bak); } catch (_) {}
+                    // Not moved, it is still the user's file: nothing is written over it.
+                    try { await IOUtils.move(path, bak); } catch (_) { this._bmReadOnly = true; }
                     Zotero.debug("[Weavero] bookmarks.json unreadable, backed up to "
                         + bak + ": " + e);
                     this._bmDoc = { version: 2, bookmarks: [] };

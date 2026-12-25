@@ -186,7 +186,7 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
     });
 
     it("the start's own limit leaves the entry of a session switched to just before", async function () {
-        const stubs = { _wvWindowStoreReadText: async () => JSON.stringify({ version: 1, windows: [{ kind: "reader", nativeItemID: A.id, extras: [], activeIndex: 0 }] }),
+        const stubs = { _wvWindowStoreRead: async () => ({ status: "ok", doc: { version: 1, windows: [{ kind: "reader", nativeItemID: A.id, extras: [], activeIndex: 0 }] } }),
             _wvEnforceAnchorSelectionFromStore: () => {}, _wvBootSelectionGuardStart: () => {}, _wvWTRestoreMs: 500 };
         const KEEP = ["_wvBootFocusedEntry", "_wvBootWindowStoreDoc", "_wvOrphanReaderItemIDs", "_wvWTRestoreLoadPromise", "_wvWTRestoreExpiryT"], kept = KEEP.map((k) => wv[k]);
         const real = {};
@@ -266,6 +266,131 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
                 assert.deepEqual((await settled(() => deck().sort((x, y) => Math.max(...x) - Math.max(...y)), want)), want);
                 assert.strictEqual(notice(), "", "nothing to say");
             });
+        });
+
+        // The window is there and its first document takes longer than the limit: its other tabs were lost (2026-12-24).
+        const LIMIT_MS = 800;
+        const sorted = (l) => l.slice().sort((x, y) => Math.max(...x) - Math.max(...y));
+        /** Runs `fn(release)` while A's file is not found yet: its window opens, its document waits. */
+        const whileHeld = async (fn) => {
+            const it1 = /** @type {any} */ (A), path = it1.getFilePathAsync, own = Object.prototype.hasOwnProperty.call(it1, "getFilePathAsync");
+            let release = () => {};
+            const gate = new Promise((r) => { release = () => r(undefined); });
+            it1.getFilePathAsync = async function () { await gate; return path.apply(it1, arguments); };
+            try { return await fn(release); }
+            finally { release(); if (own) it1.getFilePathAsync = path; else delete it1.getFilePathAsync; }
+        };
+        /** The window of A, B (in a group) and C asked for by a session switch. */
+        const bySwitch = (fn) => withOpen((go) => go(), LIMIT_MS, async () => {
+            await wv._wvTabSessionReconstructReaderWindow({ kind: "reader", tabs: [rec(A), Object.assign(rec(B), { groupId: "wv-saved-tabs-g" }), rec(C)], geom: null });
+            return fn();
+        });
+        /** The same by a start: from the window store, by the start's own reopening. */
+        const byStart = async (fn) => {
+            const doc = { version: 1, windows: [{ kind: "reader", nativeItemID: A.id, extras: [{ itemID: B.id, pinned: false, grp: "wv-saved-tabs-g" }, { itemID: C.id, pinned: false, grp: null }], activeIndex: 0, order: [A.id, B.id, C.id] }] };
+            const stubs = { _wvWindowStoreRead: async () => ({ status: "ok", doc }), _wvWindowStoreReadText: async () => JSON.stringify(doc),
+                _wvEnforceAnchorSelectionFromStore: () => {}, _wvBootSelectionGuardStart: () => {}, _wvWTRestoreMs: LIMIT_MS };
+            const KEEP = ["_wvBootFocusedEntry", "_wvBootWindowStoreDoc", "_wvOrphanReaderItemIDs", "_wvWTRestoreLoadPromise", "_wvWTRestoreExpiryT", "_wvReaderPreemptRan"], kept = KEEP.map((k) => wv[k]);
+            const real = {};
+            for (const k of Object.keys(stubs)) { if (Object.prototype.hasOwnProperty.call(wv, k)) real[k] = wv[k]; wv[k] = stubs[k]; }
+            try {
+                wv._wvWTRestoreLoadPromise = null; wv._wvReaderPreemptRan = false;
+                await wv._wvPreemptReaderWindowReopen();
+                return await fn();
+            }
+            finally {
+                for (const k of Object.keys(stubs)) { if (k in real) wv[k] = real[k]; else delete wv[k]; }
+                KEEP.forEach((k, i) => { wv[k] = kept[i]; });
+                wv._wvWTRestoreMap = {}; wv._wvWTRestoreActive = false;
+            }
+        };
+        const loading = () => wvT.waitFor(() => newOnes("zotero:reader").find((w) => String(w.location) !== "about:blank" && w.document.readyState === "complete" && itemsIn(w).includes(A.id)) || null, 20000, 50);
+        const pastLimit = async () => {
+            assert.isOk(await wvT.waitFor(() => !wv._wvWTRestoreActive, 15000, 50), "the limit is past: the tracking goes on");
+            assert.deepEqual(deck().flat(), [], "fixture: the first document still loads");
+        };
+        const ALL_KEYS = () => [[A.key, B.key, C.key].sort()], ALL_IDS = () => [[A.id, B.id, C.id].sort()];
+
+        for (const [how, by] of /** @type {Array<[string, (fn: () => Promise<any>) => Promise<any>]>} */ ([["a session switch", bySwitch], ["a start", byStart]])) {
+            it(how + ", its first document past the limit: its tabs stay in the records, and come when it is there", async function () {
+                await whileHeld((release) => by(async () => {
+                    assert.isOk(await loading(), "fixture: the window");
+                    await pastLimit();
+                    assert.deepEqual([inRecord(), inStore()], [ALL_KEYS(), ALL_IDS()], "the records, while it loads");
+                    assert.isTrue(wv._wvTabGroupOpenAnywhere("wv-saved-tabs-g"), "a group of its tabs is not empty");
+                    release();
+                    assert.deepEqual(await settled(deck, ALL_IDS()), ALL_IDS());
+                    assert.deepEqual(newOnes("zotero:reader")[0]._wvWT.tabs.map((t) => t.itemID), [A.id, B.id, C.id], "in their order");
+                    assert.deepEqual([inRecord(), inStore()], [ALL_KEYS(), ALL_IDS()], "the records, after");
+                    assert.strictEqual(notice(), "", "nothing to say");
+                }));
+            });
+
+            for (const when of ["before", "at", "after"]) {
+                it(how + ", the window closed " + when + " the limit, its first document not there: closed for good, with all its tabs", async function () {
+                    const pushed = [], own = Object.prototype.hasOwnProperty.call(wv, "_wvClosedPush"), push = wv._wvClosedPush;
+                    wv._wvClosedPush = function (e) { pushed.push(e); return push.apply(wv, arguments); };
+                    try {
+                        await whileHeld((release) => by(async () => {
+                            const w = await loading();
+                            assert.isOk(w, "fixture: the window");
+                            if (when === "after") await pastLimit();
+                            const waits = wv._wvWTRestoreMap[A.id];
+                            w.close();
+                            // The limit between the close and the window's unload, a few ms later: Recently Closed had nothing.
+                            if (when === "at") {
+                                assert.isTrue(w.closed && !!waits && !pushed.length, "fixture: closed, its unload still to come");
+                                wv._wvWTEntryLimit(A.id, waits, async () => { throw new Error("WV-TEST: opened elsewhere"); });
+                            }
+                            assert.isTrue(await wvT.waitFor(() => !newOnes("zotero:reader").length, 10000, 50), "fixture: closed");
+                            await wvT.sleep(LIMIT_MS + 700);   // fixed-wait: past the limit, where a window came back
+                            assert.isFalse(wv._wvWTRestoreActive, "the tracking goes on");
+                            assert.deepEqual([deck(), inRecord(), inStore()], [[], [], []], "it does not come back");
+                            assert.deepEqual(pushed.filter((e) => e.kind === "readerWindow").map((e) => e.tabs.map((t) => t.itemID)), [[A.id, B.id, C.id]], "Recently Closed has them all");
+                            release();
+                            await openWindow(A);
+                            assert.deepEqual(await settled(deck, [[A.id]]), [[A.id]], "the document opened again later: alone");
+                        }));
+                    }
+                    finally { if (own) wv._wvClosedPush = push; else delete wv._wvClosedPush; }
+                });
+            }
+        }
+
+        it("another switch while the first document loads, past the limit: the session left has all, the next one its own", async function () {
+            await whileHeld((release) => bySwitch(async () => {
+                assert.isOk(await loading(), "fixture: the window");
+                await pastLimit();
+                assert.deepEqual(inRecord(), ALL_KEYS(), "recorded as the switch does");
+                wv._wvTabSessionTearDown();
+                assert.deepEqual([inRecord(), inStore()], [[], []], "nothing of it goes on");
+                await wvT.waitFor(() => !newOnes("zotero:reader").length, 10000, 50);
+                await wv._wvTabSessionReconstructReaderWindow({ kind: "reader", tabs: [A, C].map(rec), geom: null });
+                release();
+                const want = [[A.id, C.id].sort()];
+                assert.deepEqual(await settled(deck, want), want);
+            }));
+        });
+
+        it("a change of session that does not wait any more: a window still to open is in the record, and does not open later", async function () {
+            await withOpen(async () => {}, LIMIT_MS, async () => {
+                const done = wv._wvTabSessionReconstructReaderWindow({ kind: "reader", tabs: [A, B].map(rec), geom: null });
+                assert.deepEqual(inRecord(), [[A.key, B.key].sort()]);
+                wv._wvTabSessionTearDown();
+                await done;   // it looks for the window for 3 s, over the limit
+                assert.deepEqual([deck(), inRecord()], [[], []]);
+            });
+        });
+
+        it("two windows with the same first document, which loads past the limit: each has its own tabs", async function () {
+            const want = [[A.id, B.id].sort(), [A.id, C.id].sort()];
+            await whileHeld((release) => withOpen((go) => go(), LIMIT_MS, async () => {
+                for (const l of [[A, B], [A, C]]) await wv._wvTabSessionReconstructReaderWindow({ kind: "reader", tabs: l.map(rec), geom: null });
+                await wvT.waitFor(() => !wv._wvWTRestoreActive, 15000, 50);
+                assert.deepEqual(sorted(inStore()), want, "the records, while it loads");
+                release();
+                assert.deepEqual(await settled(() => sorted(deck()), want), want);
+            }));
         });
 
         it("its first tab is a note: the window comes back with all its tabs", async function () {

@@ -4,7 +4,7 @@
 // (https://help.inspirehep.net/knowledge-base/terms-of-use/) forbid the download of e-mail addresses: the request names the
 // fields it wants, and none of them is one. Never the record's own address, which cannot be told what to leave out. Pure.
 
-import { WvPpLine, wvPpFormLines, wvPpFold, wvPpNameJoin, wvPpNormId } from "./people-record";
+import { WvPpLine, wvPpFormLines, wvPpNameJoin, wvPpNormId } from "./people-record";
 import { wvPpProfileId, wvPpProfileRead } from "./people-profiles";
 
 const FIELDS = ["name", "ids", "control_number", "urls.value",
@@ -124,15 +124,4 @@ export function wvPpFromInspire(json: unknown, by: WvPpInspireBy): WvPpLine[] {
 export function wvPpInspireFills(lines: readonly WvPpLine[], had: readonly WvPpLine[]): WvPpLine[] {
     const named = new Set(had.filter((l) => l.source !== "inspire" && l.status !== "rejected").map((l) => l.fact));
     return lines.filter((l) => l.source !== "inspire" || l.status === "chosen" || l.status === "rejected" || !(l.fact === "institution" || l.fact === "phd.institution") || !named.has(l.fact));
-}
-
-const WORDS: Record<string, string> = { u: "university", inst: "institute", natl: "national", lab: "laboratory", coll: "college", tech: "technology", dept: "", dep: "", phys: "physics", sci: "science", acad: "academy" };
-const SMALL = /^(?:the|of|for|in|at|and|de|du|des|la|le|les|der|di)$/;
-const words = (s: string): string[] => [...new Set(wvPpFold(s).split(/[^\p{L}\p{N}]+/u).map((w) => WORDS[w] ?? w).filter((w) => w && !SMALL.test(w)))];
-/** INSPIRE's short name of an institution and another source's long one are the same place's: all the words of one are in the
- *  other, one at least that names it. */
-export function wvPpInspireSame(short: string, long: string): boolean {
-    const a = words(short), b = words(long);
-    const [few, many] = a.length <= b.length ? [a, b] : [b, a];
-    return few.length > 1 && few.some((w) => !["university", "institute", "national", "laboratory", "college"].includes(w)) && few.every((w) => many.includes(w));
 }

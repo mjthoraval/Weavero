@@ -637,7 +637,7 @@ class _PeopleIpFormMixin {
                 nb.addEventListener("click", (e: MouseEvent) => {
                     const lp = live();
                     if (e.button !== 0 || !lp) return;
-                    if (shutOf()) lp._wvPpIfShut(win, false);
+                    if (shutIn(main)) lp._wvPpIfShut(win, false);
                     main.style.paddingBottom = "";
                     const off = () => el.getBoundingClientRect().top - main.getBoundingClientRect().top;
                     main.scrollTop += off();
@@ -702,7 +702,7 @@ class _PeopleIpFormMixin {
         nb.addEventListener("click", (e: MouseEvent) => {
             const lp = live();
             if (e.button !== 0 || !lp) return;
-            if (shutOf()) lp._wvPpIfShut(st.win, false);
+            if (shutIn(st.main)) lp._wvPpIfShut(st.win, false);
             if (e.detail === 2) lp._wvPpIfPin(st, pinOf() === key ? "" : key);
             else lp._wvPpIfGo(st, key);
         });
@@ -1020,6 +1020,9 @@ function foldsRead(): Map<string, boolean> {
 }
 /** Every window that can hold a researcher's page: the main ones, and their Publications windows. */
 function pageWins(): Window[] { return (wvMainWins() as Window[]).flatMap((w) => [w, wvPpPopOf(w)]).filter((w): w is Window => !!w && !w.closed); }
+/** The pane is collapsed where `main`, its part beside the icons, is. Under the list it is shown whole whatever the setting,
+ *  and an icon pressed there does not undo it for the other windows (review j7-notes 3, 2026-12-24). */
+const shutIn = (main: Element): boolean => shutOf() && !main.getClientRects().length;
 function shutOf(): boolean { return Zotero.Prefs.get(WV_PP_IPSHUT_PREF) === 1; }
 function pinOf(): SecKey | "" { const v = String(Zotero.Prefs.get(WV_PP_IPPIN_PREF) || ""); return SECS.some((x) => x.key === v) ? v as SecKey : ""; }
 function foldOf(key: SecKey | typeof ABS_WHOLE, def: boolean): boolean {

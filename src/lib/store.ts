@@ -207,10 +207,69 @@ export async function wvStoreRetry(what: string, path: string, op: () => Promise
     }
 }
 
+// THE QUIT WAITS for the writes issued and not yet on the disk. A write runs on its path's chain, after
+// the earlier ones: Zotero could be gone before its turn, and the file kept an earlier state -- the windows,
+// a note, a bookmark of the last seconds (real quits with an earlier write held 5 s, 2026-12-24). One
+// blocker of Gecko's profile-before-change for all of them, added with the first write in progress and
+// removed with the last: a quit with nothing in progress has none. The list is this module's own: the chain
+// table on the Zotero global is dropped by our shutdown, before that phase comes.
+// Guards: test/unit/store-quit.unit.ts; real quits: test/quit/run.mjs.
+interface WvQuitBarrier { addBlocker(name: string, hold: () => Promise<void>): void; removeBlocker(hold: () => Promise<void>): unknown }
+
+/** The longest a quit waits for the writes, from the phase's start (ms). Gecko crashes the program at 60 s
+ *  (toolkit.asyncshutdown.crash_timeout); a write refused three times waits 1.4 s (WV_STORE_WRITE_RETRY_MS). */
+export const WV_STORE_QUIT_MS = 10000;
+
+/** The writes in progress: one entry each, its file's path. */
+const wvWriting = new Set<{ path: string }>();
+/** The blocker, while there is one. */
+let wvQuitHold: (() => Promise<void>) | null = null;
+/** Called when the last write ends while the quit waits. */
+let wvQuitIdle: (() => void) | null = null;
+
+function wvQuitBarrier(): WvQuitBarrier | null {
+    return (IOUtils as unknown as { profileBeforeChange?: WvQuitBarrier }).profileBeforeChange || null;
+}
+
+/** What the quit waits for: no write in progress, one issued as another ended included, or the limit. */
+function wvQuitWait(): Promise<void> {
+    return new Promise<void>((resolve) => {
+        const end = () => { clearTimeout(limit); wvQuitIdle = null; resolve(); };
+        const limit = setTimeout(() => {
+            try { Zotero.debug("[Weavero] quit: gave up waiting for " + [...new Set([...wvWriting].map((w) => PathUtils.filename(w.path)))].join(", ")); } catch (e) {}
+            end();
+        }, WV_STORE_QUIT_MS);
+        // Looked at again a turn later: a caller that awaited its write may issue the next one.
+        const look = () => { if (!wvWriting.size) setTimeout(() => { if (!wvWriting.size) end(); }, 0); };
+        wvQuitIdle = look;
+        look();
+    });
+}
+
+function wvWriteBegins(path: string): { path: string } {
+    const w = { path };
+    wvWriting.add(w);
+    if (!wvQuitHold) {
+        const hold = () => wvQuitWait();
+        // Refused once the phase is over: the write goes on as it can.
+        try { const b = wvQuitBarrier(); if (b) { b.addBlocker("Weavero: files being written", hold); wvQuitHold = hold; } } catch (e) {}
+    }
+    return w;
+}
+
+function wvWriteEnds(w: { path: string }): void {
+    wvWriting.delete(w);
+    if (wvWriting.size) return;
+    if (wvQuitIdle) { wvQuitIdle(); return; }   // the quit waits already: it looks for itself
+    const hold = wvQuitHold;
+    wvQuitHold = null;
+    if (hold) { try { const b = wvQuitBarrier(); if (b) b.removeBlocker(hold); } catch (e) {} }
+}
+
 /** Issue an atomic, serialised write of `doc` to `path`. The snapshot is
  *  taken NOW; the I/O runs on the path's chain. Returns the chain so a
- *  caller can await durability; it never rejects. With `report: true` it
- *  resolves to the outcome (a failed write is logged either way). */
+ *  caller can await durability; it never rejects. A quit waits for it (above).
+ *  With `report: true` it resolves to the outcome (a failed write is logged either way). */
 export function wvStoreWrite(path: string, doc: unknown, opts: WvStoreWriteOptions & { report: true }): Promise<WvStoreWriteOutcome>;
 export function wvStoreWrite(path: string, doc: unknown, opts?: WvStoreWriteOptions): Promise<void>;
 export function wvStoreWrite(path: string, doc: any, opts?: WvStoreWriteOptions): Promise<void | WvStoreWriteOutcome> {
@@ -221,6 +280,7 @@ export function wvStoreWrite(path: string, doc: any, opts?: WvStoreWriteOptions)
     if (opts && opts.compress) wopts.compress = true;
     const chains = wvStoreChains();
     const outcome: WvStoreWriteOutcome = { ok: true };
+    const writing = wvWriteBegins(path);
     const next = (chains[path] || Promise.resolve())
         .catch(() => {})
         .then(async () => {
@@ -239,6 +299,7 @@ export function wvStoreWrite(path: string, doc: any, opts?: WvStoreWriteOptions)
             try { Zotero.debug("[Weavero] store write failed (" + path + "): " + e); } catch (_) {}
         })
         .then(() => {
+            wvWriteEnds(writing);
             try {
                 const t = wvStoreChainsIf();
                 if (t && t[path] === next) {
@@ -258,9 +319,11 @@ export async function wvStoreRead(path: string, opts?: WvStoreReadOptions): Prom
     const retryDelay = (opts && opts.retryDelay != null) ? opts.retryDelay : 300;
     const onParseError = (opts && opts.onParseError) || "move-aside";
     const lz4 = !!(opts && opts.decompress);
+    const LZ4 = { decompress: true } as any;
     try { await (opts && opts.gate === "file" ? wvStoreFileGate(path) : wvStoreGate()); } catch (e) {}
     try { await wvStoreChain(path); } catch (e) {}
-    let exists = false;
+    // Refused, it is no "missing": the read below says what the file is (review 2026-12-24).
+    let exists = true;
     try { exists = await IOUtils.exists(path); } catch (e) {}
     if (!exists) return { status: "missing", doc: null };
     // Zotero's own reader (not IOUtils.readUTF8): what every store used, and
@@ -269,14 +332,23 @@ export async function wvStoreRead(path: string, opts?: WvStoreReadOptions): Prom
     let text: string | null = null, readErr: any = null, undecodable = false;
     for (let attempt = 0; attempt <= retries && text == null && !undecodable; attempt++) {
         try {
-            text = lz4 ? String(await IOUtils.readUTF8(path, { decompress: true } as any)) : String(await (Zotero as any).File.getContentsAsync(path));
+            text = lz4 ? String(await IOUtils.readUTF8(path, LZ4)) : String(await (Zotero as any).File.getContentsAsync(path));
             readErr = null;
         }
         catch (e) {
             readErr = e;
             // Its bytes read, its content does not decompress: a corrupt file,
-            // never a lock (a lock refuses the plain read as well).
-            if (lz4) { try { await IOUtils.read(path, { maxBytes: 16 } as any); undecodable = true; break; } catch (e2) {} }
+            // never a lock (a lock refuses the plain read as well) -- unless the lock let go
+            // between the two: read whole once more before it is called corrupt.
+            if (lz4) {
+                let bytes = false;
+                try { await IOUtils.read(path, { maxBytes: 16 } as any); bytes = true; } catch (e2) {}
+                if (bytes) {
+                    try { text = String(await IOUtils.readUTF8(path, LZ4)); readErr = null; }
+                    catch (e2) { readErr = e2; undecodable = true; }
+                    break;
+                }
+            }
             if (attempt < retries) await new Promise((r) => setTimeout(r, retryDelay));
         }
     }

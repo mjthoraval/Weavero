@@ -9,8 +9,8 @@ import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl } from "../lib/dom";
 import { wvMenuItem } from "../lib/menu";
-import { WvPpPlace, WvPpPlaceRow, wvPpNotTheirProfile, wvPpPlaceAct, wvPpPlaceRowsBy, wvPpPlacesOf, wvPpSpanText } from "../lib/people-places";
-import { WV_PP_SOURCES, WvPpRecord, wvPpCountryName, wvPpFiguresDate, wvPpIds, wvPpLiveLines } from "../lib/people-record";
+import { WvPpPlace, WvPpPlaceRow, wvPpNotTheirId, wvPpPlaceAct, wvPpPlaceRowsBy, wvPpPlacesOf, wvPpSpanText } from "../lib/people-places";
+import { WV_PP_SOURCES, WvPpRecord, wvPpCountryName, wvPpFiguresDate, wvPpIds, wvPpTheirLines } from "../lib/people-record";
 import { wvPpCapped } from "../lib/people-list";
 import { wvPpOldTaken } from "../lib/people-asked";
 import { WvSfSel, wvSfPass } from "../lib/people-srcfilter";
@@ -19,7 +19,7 @@ import { wvPpFromTipOa, wvPpFromTipOf, wvPpSrcMark, wvPpSrcOffNote, wvPpTipStop 
 declare const Zotero: { debug(s: string): void; locale?: string; Promise: { delay(ms: number): Promise<void> } };
 
 type Act = "keep" | "reject" | "restore" | "edit";
-type View = { pageEdit?: boolean; editing?: { fact: string } | null };
+type View = { pageEdit?: boolean; editing?: { fact: string } | null; evForm?: object | null };
 type Cache = { raw?: unknown; works?: unknown; date?: string; profilesDate?: string } | null;
 interface PeopleLike {
     _wvPeopleCacheRead(id: string): Promise<Cache>;
@@ -45,7 +45,7 @@ const CAP = 6;
  *  an INSPIRE record) and the institutions other sources name. `read`: the day OpenAlex's profiles were. */
 const known = new Map<string, { sig: string; places: WvPpPlace[]; read: string }>();
 const other = (l: WvPpRecord["lines"][number]) => (l.fact === "institution" || l.fact === "phd.institution") && l.source !== "openalex" && l.source !== "me" && l.status !== "rejected";
-const sigOf = (rec: WvPpRecord): string => [...wvPpLiveLines(rec).filter(other).map((l) => l.value), "/", ...wvPpIds(rec, "orcid"), "/", ...wvPpIds(rec, "openalex"), "/", ...rec.lines.filter((l) => l.fact === "inspire" && (l.status === "chosen" || l.status === "rejected")).map((l) => l.status + ":" + l.value)].join(" ");
+const sigOf = (rec: WvPpRecord): string => [...wvPpTheirLines(rec).filter(other).map((l) => l.value), "/", ...wvPpIds(rec, "orcid"), "/", ...wvPpIds(rec, "openalex"), "/", ...rec.lines.filter((l) => l.fact === "inspire" && (l.status === "chosen" || l.status === "rejected")).map((l) => l.status + ":" + l.value)].join(" ");
 /** A look-up's answers, or the cache's (people.ts _wvPeopleRefresh). */
 export function wvPpPlacesSet(rec: WvPpRecord, cache: Cache): WvPpPlace[] {
     const places = wvPpPlacesOf(rec, cache, new Date().getFullYear());
@@ -110,7 +110,8 @@ class _PeoplePlacesMixin {
             P._wvPpGtAgain(win);
             if (taken) { const lp = live(); if (lp) { void lp._wvPeopleSave([]); return; } }
             if (none && places.length) { const lp = live(); if (lp) lp._wvPeopleRenderAll(); return; }
-            if (!places.length || !slot.isConnected || (v.editing && slot.contains(win.document.activeElement))) return;
+            // Not under a value or an evidence being typed: the page's next draw has the history. Guard: test/people-places.spec.js.
+            if (!places.length || !slot.isConnected || ((v.editing || v.evForm) && slot.contains(win.document.activeElement))) return;
             slot.textContent = "";
             if (plain) fields();
             this._wvPeoplePlacesDraw(win, slot, rec, v, places);
@@ -151,14 +152,14 @@ class _PeoplePlacesMixin {
         draw();
     }
 
-    /** Once a session, when the tab opens: the records with a rejected OpenAlex profile looked up before pplrev141e take over from
-     *  their cache which profiles gave each value. No request; the modified dates stay. */
+    /** Once a session, when the tab opens: the records with a rejected OpenAlex profile or ORCID iD looked up before pplrev141e,
+     *  or facts141, take over from their cache which of them gave each value. No request; the modified dates stay. */
     async _wvPeoplePlacesSweep(): Promise<number> {
         const P = this as unknown as PeopleLike;
         if (P._wvPpPlacesSwept) return 0;
         P._wvPpPlacesSwept = true;
         let n = 0;
-        for (const { id } of P._wvPeopleAllSync().filter((r) => r.lines.some(wvPpNotTheirProfile))) {
+        for (const { id } of P._wvPeopleAllSync().filter((r) => r.lines.some(wvPpNotTheirId))) {
             const cache = await P._wvPeopleCacheRead(id);
             if (live() !== P) return n;
             const rec = P._wvPeopleGetRec(id);
@@ -179,14 +180,14 @@ class _PeoplePlacesMixin {
         wvHtmlEl(doc, "span", "wv-pp-vtext", r.name || land, name);
         if (r.name && land) wvHtmlEl(doc, "span", "wv-pp-plland", " · " + land, name);
         const tip = this._wvPeoplePlaceTip(r, (known.get(rec.id) || { read: "" }).read);
-        const its = !!p && !(r.kind === "own" && r.years !== wvPpSpanText(p.runs)), phd = its && !!p && p.phd;
+        const phd = !!p && p.phd;
         if (r.years || phd) {
             const y = wvHtmlEl(doc, "span", "wv-pp-plyears", undefined, row);
             if (phd) wvHtmlEl(doc, "span", "wv-pp-plhow", wvStr("weavero-people-place-phd", null, null) + (r.years ? " " : ""), y);
             // A list of years may go on on the next line, a range is never cut at its dash.
             for (const s of r.years.split(/(\s+)/)) if (s.trim()) wvHtmlEl(doc, "span", "wv-pp-plrun", s, y); else y.append(s);
             // A place only papers name, kept: paler, the tooltip says what the years are.
-            if (its && p && p.inPapers) { y.setAttribute("data-wv-pp-papers", "true"); wvPpTipStop(y, tip); }
+            if (r.papers) { y.setAttribute("data-wv-pp-papers", "true"); wvPpTipStop(y, tip); }
         }
         wvPpSrcOffNote(doc, p ? [...(r.kind !== "place" ? r.lines.map((l) => l.source) : []), p.source] : r.lines.map((l) => l.source), name);
         row.setAttribute("title", tip);
@@ -228,7 +229,7 @@ class _PeoplePlacesMixin {
                 : [[p.phd ? wvStr("weavero-people-place-phd", null, null) : "", p.inPapers ? "" : wvPpSpanText(p.runs)].filter(Boolean).join(", ")];
             for (const s of said) out.push([wvPpSrcMark(p.source, WV_PP_SOURCES[p.source].name), s].filter(Boolean).join(": "));
         }
-        else if (p && r.years) {
+        else if (p && r.papers) {
             const all = p.runs.flat().concat(p.lone).filter((y): y is number => y !== null);
             out.push(wvStr("weavero-people-place-read", { years: wvPpSpanText([[Math.min(...all), Math.max(...all)]]) }, null));
             if (r.kind === "place") out.push(wvPpFromTipOa(read));
@@ -241,7 +242,7 @@ class _PeoplePlacesMixin {
         await P._wvPeopleLoad();
         const rec = P._wvPeopleGetRec(id);
         if (!rec || act === "edit") return;
-        wvPpPlaceAct(rec, p, act, day());
+        wvPpPlaceAct(rec, p, act, day(), (known.get(id) || { places: undefined }).places);
         await P._wvPeopleSave([rec]);
     }
 }

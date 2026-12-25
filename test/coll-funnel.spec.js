@@ -98,6 +98,31 @@ describe("Weavero — the funnel above the collections pane", function () {
         await run;
         return out;
     };
+    /** A row selected now reaches the listeners of Zotero's select event. The selects before it are answered first
+     *  (a reload's release is one): an event of theirs coming after the click passed for the click's. Zotero gives
+     *  the event once its handler (onCollectionSelected) has shown the row's list. The first row not selected is Recently
+     *  Read: its list has columns of its own, so Zotero writes and reads its file of columns on the way -- the
+     *  likely cause of a run where 5 s for the event were not enough (Zotero 10.0.11, 2026-12-24). So the
+     *  handler's own end is waited for first: the call here queues behind it (Zotero.serial). */
+    const selectReaches = async (when) => {
+        let idx = -1;
+        for (let i = 0; i < cv.rowCount; i++) { if (cv.isSelectable(i) && !cv.selection.isSelected(i)) { idx = i; break; } }
+        assert.isAtLeast(idx, 0, "fixture: a row to select (rows: " + shape() + ")");
+        const id = cv.getRow(idx).id, zp = win.ZoteroPane, view = zp.libraryView || zp;
+        const listOn = () => ((view.itemsView || zp.itemsView).collectionTreeRows || []).map((r) => r.id).join(" ");
+        await step("Zotero's answer to the selects before one " + when, view.onCollectionSelected());
+        await new Promise((r) => { win.setTimeout(r, 0); });   // their events come in the same turn as the answer.
+        const heard = [];
+        const onSel = () => { heard.push(listOn()); };
+        cv.onSelect.addListener(onSel);
+        try {
+            cv.selection.select(idx);
+            await step("Zotero's own answer to a select " + when, view.onCollectionSelected());
+            assert.isOk(await wvT.waitFor(() => heard.includes(id) || null, 5000, 20), "a select " + when + " fires Zotero's select event (row: "
+                + id + "; heard with the list on: [" + heard.join(", ") + "]; the list now on: " + listOn() + "; rows: " + shape() + ")");
+        }
+        finally { cv.onSelect.removeListener(onSel); }
+    };
     /** Back to everything shown. Strict (the fixture's, the `after`'s): a failure is the
      *  test's. From a test's `finally` (`strict` false): never thrown, so the test's own
      *  failure is the one reported -- a `finally` that throws replaces it (2026-11-27: the
@@ -1018,14 +1043,7 @@ describe("Weavero — the funnel above the collections pane", function () {
             assert.isTrue(cv.selection.selectEventsSuppressed, "the reload's release held back while setFilter runs");
             await settle(() => !cv.selection.selectEventsSuppressed, "the held release given at the bound", 25000);
             assert.isFalse(settled, "fixture: setFilter never settled");
-            let idx = -1;
-            for (let i = 0; i < cv.rowCount; i++) { if (cv.isSelectable(i) && !cv.selection.isSelected(i)) { idx = i; break; } }
-            assert.isAtLeast(idx, 0, "fixture: a row to select (rows: " + shape() + ")");
-            let fired = false;
-            cv.waitForSelect().then(() => { fired = true; }, () => {});
-            cv.selection.select(idx);
-            const ok = await wvT.waitFor(() => fired || null, 5000, 20);
-            assert.isOk(ok, "a select after the bound fires Zotero's select event (rows: " + shape() + ")");
+            await selectReaches("after the bound");
         }
         finally {
             try { open(); } catch (e) {}
@@ -1119,13 +1137,7 @@ describe("Weavero — the funnel above the collections pane", function () {
                 assert.isTrue(r.liveAfterLast, r.name + ": the events live after the last reload ended -- " + table);
             }
             // And a select then reaches Zotero's listeners (the hang a user saw: clicks going nowhere).
-            let idx = -1;
-            for (let i = 0; i < cv.rowCount; i++) { if (cv.isSelectable(i) && !cv.selection.isSelected(i)) { idx = i; break; } }
-            assert.isAtLeast(idx, 0, "fixture: a row to select (rows: " + shape() + ")");
-            let fired = false;
-            cv.waitForSelect().then(() => { fired = true; }, () => {});
-            cv.selection.select(idx);
-            assert.isOk(await wvT.waitFor(() => fired || null, 5000, 20), "a select after the reloads fires Zotero's select event (rows: " + shape() + ")");
+            await selectReaches("after the reloads");
         }
         finally { await reset(false); }
     });

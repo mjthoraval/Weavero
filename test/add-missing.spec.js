@@ -432,8 +432,15 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         try {
             const to = async (id) => { ZT.select(id); assert.isOk(await wvT.waitFor(() => (ZT.selectedID === id && ZP.libraryView && ZP.libraryView.tabID === id && ZP.itemsView && ZP.itemsView.getRowIndexByID(other.id) !== false ? true : null), 15000, 50), "the tab " + id + " in front"); };
             await to(tab);
-            await ZP.itemsView.selectItem(other.id);
+            // Zotero ends the opening of a new tab by clearing its selection and focusing its list, which selects the first
+            // row (libraryView.js _restoreLibraryTabState, tabs.js "library"): a choice made before that is lost, Add or not.
+            await ZP.waitForLibraryView(tab);
+            assert.isOk(await wvT.waitFor(() => (sel().length ? true : null), 8000, 50), "fixture: the new tab has settled, Zotero's first row selected");
+            const there = ZP.itemsView;
+            await there.selectItem(other.id);
+            assert.deepEqual(there.getSelectedItems(true), [other.id], "fixture: the paper chosen in the other tab");
             await to(first);
+            assert.deepEqual(there.getSelectedItems(true), [other.id], "fixture: still chosen there before the Add");
             const move = () => to(tab);
             job = await slowly(() => wv._wvAmAdd(win, { doi: "10.5555/wv-am-view-4" }, ""), move);
             assert.equal(job.state, "saved", job.error);
@@ -1141,6 +1148,63 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
             assert.deepEqual(chosen, [MY + "/" + sub.id, MY + "/" + coll.id], "Done takes the row reached");
         });
 
+        // facts141: it made the library the target, and took the paper out of its collection.
+        it("- folds the library and leaves the target, on it or on the way to another row; + unfolds it, the target selected again", async function () {
+            await unfolded();
+            const tree = win.document.getElementById("wv-am-tree");
+            await wv._wvAmChoose(job, { libraryID: MY, collectionID: coll.id });
+            assert.ok(await wvT.waitFor(() => (selected()[0] === coll.name ? true : null), 5000, 20), "fixture: the target");
+            for (const [why, before] of Object.entries({ "on the target": async () => {}, "on the way to another row": async () => {
+                key(tree, "ArrowDown");
+                assert.ok(await wvT.waitFor(() => (selected()[0] === sub.name ? true : null), 3000, 5), "a row further: " + selected());
+            } })) {
+                chosen.length = 0;
+                await before();
+                key(tree, "-");
+                assert.ok(await wvT.waitFor(() => (rowOf(coll.name) ? null : true), 3000, 10), "folded, " + why);
+                await wvT.sleep(700);   // fixed-wait: past the rest that chooses a row
+                assert.deepEqual(chosen, [], why);
+                assert.equal(label(), coll.name, why);
+                assert.isTrue(job.item.inCollection(coll.id), "still there, " + why);
+                key(tree, "+");
+                assert.ok(await wvT.waitFor(() => (selected()[0] === coll.name ? true : null), 3000, 10), "unfolded, " + why + ": " + selected());
+                assert.deepEqual(chosen, [], "+, " + why);
+            }
+        });
+
+        // facts141: folded again, the list of a batch had no height limit and could run out of the screen.
+        it("a long batch: its list scrolls at the same height before the tree, and after it is folded again", async function () {
+            answer = "save";
+            job = await wv._wvAmAddMany(win, Array.from({ length: 14 }, (_, i) => ({ ids: { doi: "10.5555/wv-am-long-" + i }, hint: "" })), "");
+            const list = () => panel().querySelector(".wv-am-items");
+            const is = (why) => {
+                assert.equal(list().style.maxHeight, "240px", why);
+                assert.isAtMost(list().getBoundingClientRect().height, 241, why);
+                assert.isAbove(list().scrollHeight, list().clientHeight, "it scrolls, " + why);
+            };
+            is("before");
+            more().doCommand();
+            assert.ok(await wvT.waitFor(() => (rows().length ? true : null), 5000, 20), "the tree draws");
+            more().doCommand();
+            assert.isNull(field(), "folded");
+            is("after");
+        });
+
+        // facts141: the popup drew itself again inside its own drawing.
+        it("a row reached with the keys when the paper turns out to be there already: its place is said once, nothing is chosen", async function () {
+            await unfolded();
+            const tree = win.document.getElementById("wv-am-tree");
+            key(tree, "ArrowDown");
+            assert.ok(await wvT.waitFor(() => (selected()[0] && selected()[0] !== MYNAME() ? true : null), 3000, 5), "a row further");
+            job.state = "duplicate";
+            wv._wvAmRender(job);
+            assert.lengthOf(panel().querySelectorAll(".wv-am-place"), 1);
+            assert.isNull(field(), "the tree goes");
+            await wvT.sleep(700);   // fixed-wait: past the rest that chooses a row
+            assert.deepEqual(chosen, []);
+            assert.lengthOf(panel().querySelectorAll(".wv-am-place"), 1);
+        });
+
         it("the filter keeps the collections it names and the way to them, dimmed; Escape empties it, folds, and leaves the popup", async function () {
             await unfolded();
             type("TARGET WITHIN");
@@ -1315,18 +1379,17 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
                 assert.deepEqual(chosen, [g.libraryID + "/null"], "a click is still one");
             });
 
-            it("reached from the filter (Tab, arrow down), with -, End, Home or by typing its name: not chosen either", async function () {
+            it("reached from the filter (Tab, arrow down), with End, Home or by typing its name: not chosen either", async function () {
                 const ways = {
                     "arrow down in the filter": async () => { type(g.name); key(field(), "ArrowDown"); },
                     "Tab in the filter": async () => { type(g.name); key(field(), "Tab"); },
                     "typed in the tree": async () => { key(tree(), "q"); },
                     End: async () => { key(tree(), "End"); },
-                    "-": async () => { await goTo("C" + gc.id); key(tree(), "-"); },
                 };
                 for (const [why, way] of Object.entries(ways)) {
                     const was = await withPdf();
                     await way();
-                    assert.ok(await wvT.waitFor(() => (at() && at() !== "L" + MY && at() !== "C" + gc.id ? true : null), 3000, 5), "a row on show: " + why + " " + at());
+                    assert.ok(await wvT.waitFor(() => (at() && at() !== "L" + MY ? true : null), 3000, 5), "a row on show: " + why + " " + at());
                     if (why !== "End") assert.equal(at(), far(), why);
                     await wvT.sleep(700);   // fixed-wait: past the rest that chooses a row
                     untouched(was, why);
@@ -1346,6 +1409,20 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
                 assert.deepEqual(chosen, [], "Home");
                 assert.equal(job.item.id, id);
                 assert.equal(get(id).libraryID, g.libraryID);
+            });
+
+            // facts141 (the Weavero master, 2026-12-24): "-" only folds, it never changes the target.
+            it("reached, then folded away with -: given up, and Enter moves nothing", async function () {
+                const was = await withPdf();
+                await goTo("C" + gc.id);
+                key(tree(), "-");
+                assert.ok(await wvT.waitFor(() => (rows().some((x) => x.getAttribute("data-wv-am-place") === "C" + gc.id) ? null : true), 3000, 10), "folded");
+                await wvT.sleep(700);   // fixed-wait: past the rest that chooses a row
+                untouched(was, "-");
+                saidHere("-");
+                key(tree(), "Enter");
+                await wvT.sleep(300);   // fixed-wait: a move, if there was one
+                untouched(was, "- then Enter");
             });
 
             it("no longer shown -- its library folded, another filter -- or a place chosen in the menu: Done does not take the paper there", async function () {

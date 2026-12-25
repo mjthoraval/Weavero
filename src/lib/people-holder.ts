@@ -13,6 +13,7 @@ import { wvPpAwardsWhole } from "./people-part";
 import { wvGiFind } from "./people-grantid";
 import { WvPpPaperGrant, wvPpGrantNo, wvPpGrantYears, wvPpGrantsOfWorks } from "./people-grants";
 import { WV_PP_API } from "./people-sources";
+import { wvOaNobodys, wvOaNobodysName } from "./openalex";
 
 const ghText = (v: unknown): string => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
 const ghObj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? v as Record<string, unknown> : {});
@@ -51,9 +52,10 @@ export function wvGhOf(pages: readonly unknown[], grant: string, who: WvGhWho): 
         if (!id || papers.has(id) || !ghList(w.awards).some((a) => ghTail(a.id) === grant)) continue;
         const au = ghList(w.authorships).map((s, i) => {
             const a = ghObj(s.author), prof = ghTail(a.id), iD = ghTail(a.orcid);
-            const said = [ghText(a.display_name), ghText(s.raw_author_name)].filter(Boolean).map(wvPpSplitName);
-            const key = prof ? "p:" + prof : "w:" + id + ":" + i;
-            if (iD) join(key, "o:" + iD);
+            const said = [ghText(a.display_name), ghText(s.raw_author_name)].filter((n) => !wvOaNobodysName(n)).map(wvPpSplitName);
+            // A profile named "Anonymous" is not one person, nor is its ORCID iD.
+            const nobodys = wvOaNobodys(s), key = prof && !nobodys ? "p:" + prof : "w:" + id + ":" + i;
+            if (iD && !nobodys) join(key, "o:" + iD);
             // A full name joins two profiles; an initial says nothing sure.
             for (const n of said) if (n.first.replace(/[^\p{L}]/gu, "").length > 1 || !n.first) join(key, "n:" + wvPpNameKey(n.last, n.first));
             if (mine.has(prof) || said.some((n) => names.some((m) => wvPpNameMatch(m.last, m.first, n.last, n.first) === "exact"))) join(key, ME);
@@ -140,8 +142,8 @@ const ghGrantKey = (a: Record<string, unknown>): string => { const n = wvPpGrant
 /** OpenAlex's grants of the person's profiles and, by their ORCID iD, those it links to no profile, in one answer: one found both
  *  ways (its id, or its funder and number) is there once. A holder who carries the iD under somebody else's name has that name
  *  in `under`, for the card to say: one of three iDs tried on 2026-12-23 had two family names. An answer that did not come, or was
- *  cut, takes nothing back: a grant `rec` has by the iD, or by a profile, still is. */
-export function wvGhAwards(byProfile: unknown, byOrcid: unknown, rec: WvPpRecord, incoming: readonly WvPpLine[]): { results: Record<string, unknown>[] } {
+ *  cut, takes nothing back: a grant `rec` has by the iD, or by a profile, still is. `orcid`: the iD asked by. */
+export function wvGhAwards(byProfile: unknown, byOrcid: unknown, rec: WvPpRecord, incoming: readonly WvPpLine[], orcid = ""): { results: Record<string, unknown>[] } {
     const who = ghWhoOf(rec, incoming, [], ""), had = ghList(ghObj(byProfile).results), found = ghList(ghObj(byOrcid).results);
     const marks = (as: Record<string, unknown>[]) => new Set(as.flatMap((a) => [ghTail(a.id), ghGrantKey(a)]).filter(Boolean)), own = marks(had), its = marks(found);
     const inOne = (a: Record<string, unknown>, of: Set<string>) => of.has(ghTail(a.id)) || of.has(ghGrantKey(a));
@@ -150,12 +152,15 @@ export function wvGhAwards(byProfile: unknown, byOrcid: unknown, rec: WvPpRecord
     const holders = (a: Record<string, unknown>) => {
         const by = [ghObj(a.lead_investigator), ...ghList(a.investigators)].map((p) => ghTail(ghObj(p.author).id)).filter((x) => ids.has(x));
         const of = by.length || stand.length !== 1 ? by : stand;
-        return of.length ? { of: [...new Set(of)].map((x) => "https://openalex.org/" + x) } : {};
+        return [...new Set(of)].map((x) => "https://openalex.org/" + x);
     };
+    // The iD that found it, by its page: gone with it once the user says the iD is somebody else's (facts141).
+    const byPage = (a: Record<string, unknown>) => { const iD = ghTail(ghObj(a.lead_investigator).orcid).toUpperCase() || orcid; return iD ? ["https://orcid.org/" + iD] : []; };
+    const givers = (...pages: string[][]) => { const of = [...new Set(pages.flat())]; return of.length ? { of } : {}; };
     // Named as its lead, not one of its investigators: by the profile, else by the name. Found by the iD, it says so already (`iD`).
     const leads = (a: Record<string, unknown>) => {
         const li = ghObj(a.lead_investigator), id = ghTail(ghObj(li.author).id);
-        return (id ? stand.includes(id) : ghHolderOf(li, who) === "them") ? { lead: true } : {};
+        return id ? (stand.includes(id) ? { lead: true, leadOf: id } : {}) : ghHolderOf(li, who) === "them" ? { lead: true } : {};
     };
     const whole = (a: unknown) => !!a && (typeof ghObj(a).whole === "boolean" ? ghObj(a).whole === true : wvPpAwardsWhole([a]));
     const said = rec.lines.filter((l) => l.fact === "grant" && l.source === "openalex" && !!l.grant && !l.grant.paper), allHad = whole(byProfile), allFound = whole(byOrcid);
@@ -163,10 +168,10 @@ export function wvGhAwards(byProfile: unknown, byOrcid: unknown, rec: WvPpRecord
     const byID = (a: Record<string, unknown>) => { const b = allFound ? "" : before(a); return b === "too" || b === "only"; };
     const byAProfile = (a: Record<string, unknown>) => { const b = allHad ? "" : before(a); return b === "too" || b === "profile"; };
     // `iD`: whose word it is once the profile, or the iD, is said to be somebody else's (people-record.ts wvPpLiveLines).
-    return { results: [...had.map((a) => ({ ...a, ...holders(a), ...leads(a), ...(inOne(a, its) || byID(a) ? { iD: "too" } : {}) })), ...found.filter((a) => !inOne(a, own)).map((a) => {
+    return { results: [...had.map((a) => { const now = inOne(a, its); return { ...a, ...givers(holders(a), now ? byPage(a) : []), ...leads(a), ...(now || byID(a) ? { iD: "too" } : {}) }; }), ...found.filter((a) => !inOne(a, own)).map((a) => {
         const li = ghObj(a.lead_investigator);
-        if (byAProfile(a)) return { ...a, ...leads(a), iD: "too" };
-        return { ...a, iD: "only", ...(ghHolderOf(li, who) === "other" ? { under: [ghText(li.given_name), ghText(li.family_name)].filter(Boolean).join(" ") } : {}) };
+        if (byAProfile(a)) return { ...a, ...givers(byPage(a)), ...leads(a), iD: "too" };
+        return { ...a, ...givers(byPage(a)), iD: "only", ...(ghHolderOf(li, who) === "other" ? { under: [ghText(li.given_name), ghText(li.family_name)].filter(Boolean).join(" ") } : {}) };
     })] };
 }
 

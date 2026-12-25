@@ -66,7 +66,7 @@ import { WV_PP_IP_CSS, WV_PP_IPANE_DEF, WV_PP_IPANE_MIN, WV_PP_IPANE_PREF, WV_PP
 import { WV_PP_IPF_CSS } from "./people-ipform";
 import { WV_SPLIT_CSS, wvSplitHandle, wvSplitHold, wvSplitRtl, wvSplitTip, wvSplitWire } from "../lib/split-handle";
 import type { WvSplitDriver } from "../lib/split-handle";
-import { wvPpCacheOf, wvPpCacheOwn, wvPpOldTaken, wvPpS2By, wvPpS2Off } from "../lib/people-asked";
+import { wvPpCacheOf, wvPpCacheOver, wvPpCacheOwn, wvPpOldTaken, wvPpS2By, wvPpS2Off } from "../lib/people-asked";
 import { WV_PP_WORKS_PAGE, WV_PP_YEAR_NONE, WvPpCut, wvPpCutOf, wvPpGrantsOver, wvPpWorksFirst, wvPpYearRead } from "../lib/people-rest";
 import { WV_PP_PROFILES, WV_PP_PROFILE_KEYS, WV_PP_PROFILE_OTHER, wvPpProfile, wvPpProfileRead } from "../lib/people-profiles";
 import {
@@ -107,7 +107,7 @@ import { WV_PP_VALUES_CSS } from "./people-values";
 import { wvPpPaperGrantsSet } from "./people-grants";
 import { WV_PP_GT_CSS, wvPpGtableDrop } from "./people-gtable";
 import type { WvPpGtView } from "../lib/people-gtable";
-import { wvPpGrantNo, wvPpGrantsFromAwards, wvPpGrantsLost, wvPpGrantsOfWorks, WvPpPaperGrant } from "../lib/people-grants";
+import { wvPpGrantNo, wvPpGrantsFromAwards, wvPpGrantsLost, wvPpGrantsOfWorks, wvPpIdGrantsLost, WvPpPaperGrant } from "../lib/people-grants";
 import { wvGhAwards, wvGhCarry, wvGhRead } from "../lib/people-holder";
 import { WV_PP_PLACES_CSS, wvPpPlacesSet } from "./people-places";
 import { wvAnrCoauthors, wvAnrRead } from "../lib/people-anr";
@@ -939,6 +939,8 @@ interface WvPpView {
      *  step, a refresh, the library index), and the new field starts from this
      *  -- as the search starts from `q`. Not saved. */
     tagDraft?: { id: string; pane: boolean; text: string } | null;
+    /** The side pane's last tag added, while its end may send the focus to "+" (people-tags.ts); null once a row's minus is pressed. */
+    tagBack?: object | null;
     /** The tag selector's selected tags (AND) and its filter text
      *  (people-tags.ts); per window, not saved. */
     tagSel?: string[];
@@ -960,8 +962,9 @@ interface WvPpView {
     editing: { fact: string; value: string | null; ref?: WvPpRef; text?: string; was?: string; begun?: boolean } | null;
     works: Map<string, { key: string; inLib: Map<string, number[]> | null }>;
     /** Add a Link's kind and typed name, kept across a re-render (a lookup
-     *  finishing redraws the tab while the user types). */
-    linkDraft?: { fact: string; text: string } | null;
+     *  finishing redraws the tab while the user types); `refused`: the
+     *  researcher picked there whose link was then answered No (the dates). */
+    linkDraft?: { fact: string; text: string; refused?: string } | null;
     /** The event being added (`id` null) or edited, its fields as typed, kept
      *  across a redraw; `err`: why Save refused it. */
     evEdit?: { rec: string; id: string | null; date: string; what: string; where: string; link: string; note: string; err: string } | null;
@@ -1600,8 +1603,12 @@ class _PeopleMixin {
                     for (const x of r.doc.people) { const rec = wvPpNormalizeRecord(x); if (rec && !people.some((p) => p.id === rec.id)) people.push(rec); }
                 }
                 // The coloured tags (people-tags.ts): the store's own list, beside the records.
-                const roWhy = wvPpStoreReadOnly(r);
+                let roWhy = wvPpStoreReadOnly(r);
+                // JSON, with no list of people in it: a copy first, as the bookmarks; no copy, read-only (review j7-upgrade 7, 2026-12-24).
+                const odd = r.status === "ok" && !roWhy && !(r.doc && Array.isArray(r.doc.people));
+                if (odd && !(await P._bmSetAside(this._wvPeoplePath()))) roWhy = "io-error";
                 P._wvPeopleDB = { people, readOnly: !!roWhy, roWhy, tagColors:wvPpTagColorsNorm(r.status === "ok" && r.doc ? r.doc.tagColors : null) };
+                if (odd && !roWhy) void this._wvPeopleWrite(P._wvPeopleDB);   // or each start makes another copy
                 return people;
             })().finally(() => { P._wvPeopleLoading = null; });
         }
@@ -1802,17 +1809,20 @@ class _PeopleMixin {
         return PathUtils.join(wvStoreDir(), CACHE_DIR, String(id).replace(/[^A-Za-z0-9]/g, "") + ".jsonlz4");
     }
 
+    /** null: nothing kept, or a file that cannot be read now (another program holds it). That one is asked for
+     *  again at each call, and what is written meanwhile is put into it (_wvPeopleCacheWrite). Its null was kept
+     *  as "nothing", and the next answer of one source replaced the whole file (review j7-upgrade 2, 2026-12-24). */
     async _wvPeopleCacheRead(id: string): Promise<any> {
         const P: any = this;
         if (!P._wvPpCacheMem) P._wvPpCacheMem = new Map();
-        if (P._wvPpCacheMem.has(id)) return P._wvPpCacheMem.get(id);
-        let doc: any = null;
-        try {
-            const r = await wvStoreRead(this._wvPeopleCachePath(id), { retries: 0, decompress: true });
-            doc = r.status === "ok" ? wvPpCacheOwn(r.doc) : null;
-        } catch (e) { doc = null; }
+        const unread: Set<string> = P._wvPpCacheUnread || (P._wvPpCacheUnread = new Set());
+        const has = () => P._wvPpCacheMem.has(id) && !(unread.has(id) && !(P._wvPpCacheHeld && P._wvPpCacheHeld.has(id)));
+        if (has()) return P._wvPpCacheMem.get(id);
+        const r = await wvStoreRead(this._wvPeopleCachePath(id), { retries: 3, decompress: true });
+        const doc = r.status === "ok" ? wvPpCacheOwn(r.doc) : null;
         // Written or held while the file was read: that one is newer.
-        if (P._wvPpCacheMem.has(id)) return P._wvPpCacheMem.get(id);
+        if (has()) return P._wvPpCacheMem.get(id);
+        if (r.status === "io-error") unread.add(id); else unread.delete(id);
         // Not what no file has yet (the pages of a reading under way): dropped here, they would be lost (worksall141b).
         if (P._wvPpCacheMem.size > 50) for (const k of P._wvPpCacheMem.keys()) if (!(P._wvPpCacheHeld && P._wvPpCacheHeld.has(k))) P._wvPpCacheMem.delete(k);
         P._wvPpCacheMem.set(id, doc);
@@ -1833,6 +1843,17 @@ class _PeopleMixin {
         this._wvPeopleCacheHold(id, doc);
         // Cited by's index of the Cited column's figures reads it again (cited-by.ts _wvCbOaKey).
         P._wvPpCacheGen = (P._wvPpCacheGen || 0) + 1;
+        // Made without what the file holds, which could not be read: both, or this one in memory only.
+        // Guard: test/people-cache-unread.spec.js.
+        if (P._wvPpCacheUnread && P._wvPpCacheUnread.has(id)) {
+            const r = await wvStoreRead(this._wvPeopleCachePath(id), { retries: 3, decompress: true });
+            if (r.status === "io-error") return;
+            const both = r.status === "ok" ? wvPpCacheOver(wvPpCacheOwn(r.doc), doc) : doc;
+            // Another one came meanwhile: its own writing does this.
+            if (P._wvPpCacheMem.get(id) !== doc) return;
+            P._wvPpCacheUnread.delete(id);
+            this._wvPeopleCacheHold(id, doc = both);
+        }
         await wvStoreWrite(this._wvPeopleCachePath(id), doc, { pretty: null, compress: true });
         // Another one came meanwhile: that one's own writing lets it go.
         if (P._wvPpCacheMem.get(id) === doc) P._wvPpCacheHeld.delete(id);
@@ -2193,12 +2214,15 @@ class _PeopleMixin {
             // The grants OpenAlex says they hold (srcmore140), for the one researcher the user clicked for, never in a Build.
             // Then whose the ones their papers name are (nsfc140, lib/people-holder.ts and people-ack.ts).
             let named: WvPpPaperGrant[] | null = null, heldAll: WvPpLine[] | null = null;
+            // The sources that gave every grant they have by the iD.
+            const byID: WvPpSource[] = raw.orcid ? ["orcid"] : [];
             if ((oa.length || orcid) && !o.stop) {
                 on("openalex");
                 const byProfile = oa.length ? await get("OpenAlex", WV_PP_API.openalexAwards(oa.slice(0, MAX_PROFILES))) : null;
                 // Those that carry their iD and that it links to no profile (grantrev141); not asked of a source that just did not answer.
                 const byOrcid = orcid && (byProfile || !oa.length) ? await get("OpenAlex", WV_PP_API.openalexAwardsByOrcid(orcid)) : null;
-                const w = byProfile || byOrcid ? wvGhAwards(byProfile, byOrcid, rec, incoming) : null;
+                const w = byProfile || byOrcid ? wvGhAwards(byProfile, byOrcid, rec, incoming, orcid) : null;
+                if (byOrcid && wvPpAwardsWhole([byOrcid])) byID.push("openalex");
                 if (w) incoming.push(...wvPpGrantsFromAwards(w, [...wvPpLiveLines(rec), ...incoming].filter((l) => l.fact === "grant" && l.source !== "openalex" && l.source !== "anr")));
                 // Both answers whole: a grant in neither is held by no profile left.
                 if (w && byProfile && (byOrcid || !orcid) && oa.length <= MAX_PROFILES && wvPpAwardsWhole([byProfile, byOrcid])) heldAll = wvPpGrantsFromAwards(w, []);
@@ -2300,7 +2324,7 @@ class _PeopleMixin {
                     numbers: (named || wvPpGrantsOfWorks(pages, oa.slice(0, MAX_PROFILES))).map((g) => wvPpGrantNo(g.no, g.by)),
                     coauthors: wvAnrCoauthors(pages, oa),
                 }, rec.lines, (url) => get("ANR", url));
-                if (ls) { incoming.push(...ls); answered("anr", !!ls.length); }
+                if (ls) { incoming.push(...ls); answered("anr", !!ls.length); if (orcid) byID.push("anr"); }
             }
             // INSPIRE-HEP's author record, by the id the user kept, else by the ORCID iD (srcmore140): one request, for the one
             // researcher the user clicked for, never in a Build, and never by the name. The last one: its short names of
@@ -2331,6 +2355,7 @@ class _PeopleMixin {
             rec.lines = now(rec.lines);
             wvPpAge(rec, incoming, whole);
             if (heldAll) wvPpGrantsLost(rec, heldAll);
+            wvPpIdGrantsLost(rec, byID);
             const cache: any = Object.assign({ v: 1 }, prev || {}, { date, raw: Object.assign({}, (prev && prev.raw) || {}, raw),
                 asked: Object.assign({}, (prev && prev.asked) || {}, res.asked) });
             if (res.asked.thesesfr) cache.thesesHits = hits;
@@ -4810,7 +4835,8 @@ class _PeopleMixin {
                 if (f && (f.link.trim() || f.quote.trim())) {
                     if (!(await this._wvPeopleEvidenceSave(win, false))) return false;
                 }
-                if (rec && v.linkDraft && String(v.linkDraft.text || "").trim()) {
+                // Not the letters left by a No: they are part of the name refused.
+                if (rec && v.linkDraft && !v.linkDraft.refused && String(v.linkDraft.text || "").trim()) {
                     const d = v.linkDraft;
                     v.linkDraft = null;
                     await this._wvPeopleFactEdit(win, rec.id, d.fact, d.text, null, undefined);
@@ -6247,7 +6273,9 @@ class _PeopleMixin {
             .sort((a, b) => wvPpFold(a.last + " " + a.first).localeCompare(wvPpFold(b.last + " " + b.first)));
         let opts: Array<{ el: any; p: WvPpRecord }> = [];
         let active = -1;
-        const keepDraft = () => { const vv = views.get(win); if (vv) vv.linkDraft = inp.value || sel.value !== WV_PP_LINKS[0] ? { fact: sel.value, text: inp.value } : null; };
+        // The researcher picked and then refused at the question on the dates: picked still, until a letter changes.
+        let refused = (draft && draft.refused) || "";
+        const keepDraft = () => { const vv = views.get(win); if (vv) vv.linkDraft = inp.value || refused || sel.value !== WV_PP_LINKS[0] ? { fact: sel.value, text: inp.value, refused } : null; };
         const close = () => { pick.hidden = true; active = -1; inp.setAttribute("aria-expanded", "false"); wvActiveOption(inp, pick, null); };
         const setActive = (i: number) => {
             active = i;
@@ -6258,10 +6286,9 @@ class _PeopleMixin {
         const choose = (p: WvPpRecord) => {
             const lp: any = live();
             const vv = views.get(win);
-            if (vv) vv.linkDraft = null;
             close();
-            // Out of the field: the redraw after the save would focus it again and reopen the list.
-            try { inp.blur(); } catch (e) {}
+            // The field on the page now: the page may be drawn again while the question below stands.
+            const field = (): HTMLInputElement => { const r = inp.isConnected ? null : this._wvPeopleRootOf(win); return (r && r.querySelector("[data-wv-pp-focus='linkname']")) || inp; };
             // The chosen record's own ids, so the link names that person even
             // when two records share the name.
             const r = wvPpRefOf(p);
@@ -6280,11 +6307,21 @@ class _PeopleMixin {
                 if (issues.length > before) {
                     const added = issues.find((i) => i.rec.id === rec.id && i.fact === sel.value) || issues[issues.length - 1];
                     let ok = false;
-                    try { ok = Services.prompt.confirm(win, wvStr("weavero-people-date-confirm-title", null, null), wvStr("weavero-people-date-confirm", { text: lpd._wvPeopleDateIssueText(added) }, null)); } catch (e) { ok = true; }
-                    if (!ok) return;
+                    try { ok = ((this as unknown as { _wvPromptOverride?: typeof Services.prompt })._wvPromptOverride || Services.prompt).confirm(win, wvStr("weavero-people-date-confirm-title", null, null), wvStr("weavero-people-date-confirm", { text: lpd._wvPeopleDateIssueText(added) }, null)); } catch (e) { ok = true; }
+                    // No: the letters, the kind and the researcher picked stay as they were. Guard: test/people-draft.spec.js.
+                    if (!ok) {
+                        refused = p.id;
+                        keepDraft();
+                        field().focus();
+                        if (inp.isConnected) fill();
+                        return;
+                    }
                 }
             }
             catch (e) { Zotero.debug("[Weavero] people date check err: " + e); }
+            if (vv) vv.linkDraft = null;
+            // Out of the field: the redraw after the save would focus it again and reopen the list.
+            try { field().blur(); } catch (e) {}
             if (lp) lp._wvPeopleFactEdit(win, rec.id, sel.value, wvPpDisplayName(p) || p.last, null, Object.keys(ref).length ? ref : undefined)
                 .catch((e: any) => Zotero.debug("[Weavero] people link pick err: " + e));
         };
@@ -6318,6 +6355,8 @@ class _PeopleMixin {
             }
             pick.hidden = !opts.length;
             inp.setAttribute("aria-expanded", opts.length ? "true" : "false");
+            const had = refused ? opts.findIndex((o) => o.p.id === refused) : -1;
+            if (had >= 0) setActive(had);
         };
         const go = () => {
             const lp: any = live();
@@ -6331,7 +6370,7 @@ class _PeopleMixin {
         };
         inp.addEventListener("focus", () => { try { fill(); } catch (e) {} });
         inp.addEventListener("blur", () => { try { close(); } catch (e) {} });
-        inp.addEventListener("input", () => { try { keepDraft(); fill(); } catch (e) {} });
+        inp.addEventListener("input", () => { try { refused = ""; keepDraft(); fill(); } catch (e) {} });
         sel.addEventListener("change", () => { try { keepDraft(); } catch (e) {} });
         inp.addEventListener("keydown", (e: any) => {
             try {
@@ -6840,8 +6879,7 @@ class _PeopleMixin {
             };
             const box: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-gsq-row", undefined, form);
             wvHtmlEl(doc, "span", "wv-pp-gsq-ask", wvStr("weavero-people-gsq-ask", null, null), box);
-            P._wvPeopleScholarLine(win, box, rec, { user: c.user, url: "https://scholar.google.com/citations?user=" + c.user, sources: [], check: c }, { form: { yes: end("yes"), no: end("no"), cancel: end("cancel"), focus: a.focus } });
-            a.focus = false;
+            P._wvPeopleScholarLine(win, box, rec, { user: c.user, url: "https://scholar.google.com/citations?user=" + c.user, sources: [], check: c }, { form: { yes: end("yes"), no: end("no"), cancel: end("cancel"), ask: a } });
             return;
         }
         const lab: HTMLElement = wvHtmlEl(doc, "label", "wv-pp-muted", gs ? wvStr("weavero-people-gs-add-prompt", null, null)
@@ -6901,7 +6939,9 @@ class _PeopleMixin {
             inp.disabled = true;
             for (const b of Array.from(box.querySelectorAll("button"))) if (b.getAttribute("data-wv-pp-do") !== "cancel") (b as HTMLButtonElement).disabled = true;
         }
-        if (a.focus) { a.focus = false; win.setTimeout(() => { try { if (inp.isConnected) inp.focus(); } catch (e) {} }, 0); }
+        // Asked for until it is given: the page drawn again before that (the library index, 2 s after any item changes) takes
+        // this field out, and the next one gets the caret. Guard: test/people-profiles.spec.js.
+        if (a.focus) win.setTimeout(() => { try { if (a.focus && inp.isConnected) { a.focus = false; inp.focus(); } } catch (e) {} }, 0);
     }
 
     /** Save the address in the open form: false, the form kept with its reason, when it is no profile's. */

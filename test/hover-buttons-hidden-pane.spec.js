@@ -59,7 +59,9 @@ describe("Weavero — a row's buttons are not left over another pane", function 
     async function theRow() {
         library();
         await win.ZoteroPane.selectItem(One.id);
-        const go = () => { const s = section(); return s && s.querySelector(".wv-refs-online-go"); };
+        // This paper's own button: until Zotero draws the section again, hidden meanwhile, it holds the one of the item shown
+        // before, and a press there asks for that item's references (after feeds-why.spec.js, 2026-12-24).
+        const go = () => { const s = section(); return s && s.querySelector('.wv-refs-online[data-wv-refs-doi="' + DOI + '"] > .wv-refs-online-go'); };
         assert.ok(await wvT.waitFor(() => (row() && marked(row())) || (go() && go().getAttribute("data-wv-refs-online") === "get"), 15000, 50), "fixture: the References section");
         if (!row()) go().dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
         assert.ok(await wvT.waitFor(() => row() && marked(row()), 15000, 50), "fixture: its row, the paper's document open");

@@ -1,0 +1,132 @@
+/* global describe, it, before, after, afterEach, assert, Zotero, Services, wvT */
+
+// The right-click menu of a Related row opens in the window that was clicked (annotation.ts
+// _openRelatedItemContextMenu). It opened in the main window used last: a right-click in a second
+// main window or in a reader window could put it in another window, and its entries acted there.
+
+describe("Weavero — a Related row's menu opens in the window clicked", function () {
+    this.timeout(120000);
+    /** @type {any} */ let wv = null;
+    /** @type {any} */ let win = null;
+    /** @type {any} */ let w2 = null;
+    /** @type {any} */ let A = null, B = null, att = null, ann = null;
+    const ID = "wv-related-item-menu";
+    const stamp = "WVRMW " + Date.now().toString(36);
+
+    const allWindows = () => { const out = []; const en = Services.wm.getEnumerator(null); while (en.hasMoreElements()) { const w = /** @type {any} */ (en.getNext()); if (w && !w.closed) out.push(w); } return out; };
+    const holders = () => allWindows().filter((w) => w.document && w.document.getElementById(ID));
+    const relate = async (a, b) => {
+        a.addRelatedItem(b); await a.saveTx({ skipSelect: true });
+        b.addRelatedItem(a); await b.saveTx({ skipSelect: true });
+    };
+
+    /** Right-click `row` while `latest` is the main window used last; the menu shown. macOS opens no menu from a
+     *  script (relations-pane.spec.js rowMenu): there it is taken as it is asked to open. */
+    async function rightClick(row, w, latest) {
+        const ev = new w.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: w.screenX + 40, screenY: w.screenY + 40 });
+        /** @type {any} */ let asked = null;
+        const protos = Zotero.isMac ? [...new Set([w, latest])].map((x) => x.XULPopupElement.prototype) : [];
+        const origs = protos.map((p) => p.openPopupAtScreen);
+        for (const p of protos) p.openPopupAtScreen = function () { asked = this; };
+        try { await wv._wvWithMainWindow(latest, () => { row.dispatchEvent(ev); }); }
+        finally { protos.forEach((p, i) => { p.openPopupAtScreen = origs[i]; }); }
+        const menu = asked || await wvT.waitFor(() => { const h = holders()[0]; return h ? h.document.getElementById(ID) : null; }, 5000, 30);
+        assert.isOk(menu, "Weavero's menu");
+        assert.deepEqual(holders().map((x) => x === w), [true], "in the window clicked, and in no other");
+        assert.equal(menu.parentNode.localName, "popupset", "in a popup set: elsewhere it is drawn as text in the window");
+        if (!Zotero.isMac) assert.isOk(await wvT.waitFor(() => menu.state === "open" || null, 5000, 30), "open: " + menu.state);
+        for (const mi of menu.querySelectorAll(":scope > menuitem")) assert.isOk(mi.getAttribute("label"), "an entry has its text: " + mi.outerHTML.slice(0, 120));
+        return menu;
+    }
+
+    /** Presses the menu's Show in Library; the main window whose list it selected the item in. */
+    async function showInLibrary(menu, mains) {
+        const label = Zotero.getString("general-show-in-library");
+        const mi = [...menu.querySelectorAll(":scope > menuitem")].find((x) => x.getAttribute("label") === label);
+        assert.isOk(mi, "Show in Library: " + label);
+        /** @type {Array<[number, number]>} */ const went = [];
+        const own = mains.map((m) => Object.getOwnPropertyDescriptor(m.ZoteroPane, "selectItem"));
+        mains.forEach((m, i) => { m.ZoteroPane.selectItem = (id) => { went.push([i, id]); return Promise.resolve(true); }; });
+        // An open menu's entry acts once the menu has closed, not on the next line (.claude/rules/tests.md, Menu entries).
+        try { mi.doCommand(); await wvT.waitFor(() => went.length || null, 5000, 20); }
+        finally { mains.forEach((m, i) => { if (own[i]) Object.defineProperty(m.ZoteroPane, "selectItem", own[i]); else delete m.ZoteroPane.selectItem; }); }
+        return went;
+    }
+
+    before(async function () {
+        wv = wvT.plugin();
+        if (!wv) wvT.absent("plugin");
+        for (const m of ["_openRelatedItemContextMenu", "openRelationsPopup", "_wvWithMainWindow"]) wvT.method(m);
+        win = Zotero.getMainWindow();
+        A = await wvT.createItem("book", { title: stamp + " one" });
+        B = await wvT.createItem("book", { title: stamp + " two" });
+        await relate(A, B);
+        att = await wvT.createTestPDFItem("wv-related-menu");
+        ann = /** @type {any} */ (new Zotero.Item("annotation"));
+        ann.libraryID = att.libraryID;
+        ann.parentID = att.id;
+        ann.annotationType = "highlight";
+        ann.annotationText = "words";
+        ann.annotationComment = "";
+        ann.annotationColor = "#ffd400";
+        ann.annotationPageLabel = "1";
+        ann.annotationSortIndex = "00000|000001|00000";
+        ann.annotationPosition = JSON.stringify({ pageIndex: 0, rects: [[10, 10, 60, 20]] });
+        await ann.saveTx();
+        await relate(ann, B);
+    });
+
+    afterEach(function () {
+        for (const w of holders()) { const m = w.document.getElementById(ID); try { m.hidePopup(); } catch (e) {} try { m.remove(); } catch (e) {} }
+    });
+
+    after(async function () {
+        try { if (w2 && !w2.closed) await wvT.closeMainWindowsBut([win]); } catch (e) {}
+        await wvT.erase(ann, att, A, B);
+    });
+
+    it("a second main window: its menu is there, and Show in Library acts there", async function () {
+        w2 = await wvT.openMainWindow();
+        assert.isOk(w2, "the second main window");
+        const doc2 = w2.document;
+        await w2.ZoteroPane.selectItem(A.id);
+        const rows = () => { const r = doc2.querySelector('#zotero-item-pane item-details related-box[data-pane="related"]'); return r && r.item && r.item.id === A.id ? r.querySelectorAll(".body .row") : []; };
+        const box = await wvT.waitFor(() => doc2.querySelector('#zotero-item-pane item-details related-box[data-pane="related"] > collapsible-section'), 15000);
+        assert.isOk(box, "the second window's Related section");
+        box.open = true;
+        const row = await wvT.waitFor(() => { const r = rows()[0]; return r && r.dataset.wvCtxWired ? r : null; }, 15000);
+        assert.isOk(row, "its row, with Weavero's menu");
+        const menu = await rightClick(row, w2, win);
+        assert.deepEqual(await showInLibrary(menu, [win, w2]), [[1, B.id]], "in the second window's list");
+        await wvT.closeMainWindowsBut([win]);
+        w2 = null;
+    });
+
+    it("a reader window: the menu is there; Show in Library goes to a main window", async function () {
+        const before = allWindows();
+        /** @type {any} */ let w = null;
+        try {
+            await Zotero.Reader.open(att.id, null, /** @type {any} */ ({ openInWindow: true }));
+            w = await wvT.waitFor(() => allWindows().find((x) => !before.includes(x) && x.document.readyState === "complete"
+                && (x.document.documentElement.getAttribute("windowtype") === "zotero:reader" || (x.ZoteroPane && x.Zotero_Tabs))) || null, 30000);
+            assert.isOk(w, "the reader's own window");
+            // Zotero 11's is a main window: its panes first (a window is never closed before it has loaded).
+            if (w.Zotero_Tabs) assert.isOk(await wvT.waitFor(() => wvT.paneViewsReady(w) || w.Zotero_Tabs.selectedID !== "zotero-pane" || null, 25000), "its tabs");
+            const row = await wvT.waitFor(() => {
+                if (!w.document.querySelector(".wv-relations-popup .wv-rel-row")) wv.openRelationsPopup(ann, { win: w, anchorScreen: { x: w.screenX + 40, y: w.screenY + 40 } });
+                return w.document.querySelector(".wv-relations-popup .wv-rel-row");
+            }, 10000);
+            assert.isOk(row, "the relations popup's row");
+            const menu = await rightClick(row, w, win);
+            const mains = w.ZoteroPane ? [win, w] : [win];
+            assert.deepEqual(await showInLibrary(menu, mains), [[mains.length - 1, B.id]], "a reader window of Zotero 10 has no library: the main window's list");
+        }
+        finally {
+            for (const x of holders()) { const m = x.document.getElementById(ID); try { m.hidePopup(); } catch (e) {} try { m.remove(); } catch (e) {} }
+            if (w && !w.closed) { try { w.close(); } catch (e) {} }
+            await wvT.waitFor(() => !w || w.closed || null, 10000);
+            wvT.purgeDeadReaders();
+        }
+        assert.isTrue(w.closed, "the reader window closed");
+    });
+});

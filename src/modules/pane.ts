@@ -45,7 +45,8 @@ import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from 
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
-import { wvAdvSearchGeometry, wvAdvSearchWindowArgs, wvIsLibraryTabID, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvMainWins, wvNativeWindows, wvPaneOpenSettingNames, wvViewEl, wvViewEls, wvViewerBrowserAway, wvWindowArgs, wvWinType, wvIsDialogWin } from "../lib/windows";
+import { WvLastWord, type WvSaid } from "../lib/last-word";
+import { wvAdvSearchGeometry, wvAdvSearchWindowArgs, wvIsLibraryTabID, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvMainWins, wvNativeWindows, wvPaneOpenSettingNames, wvViewEl, wvViewEls, wvViewerBrowserAway, wvWindowArgs, wvWindowLeaving, wvWinType, wvIsDialogWin } from "../lib/windows";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { wvBestAttachmentPick } from "../lib/best-attachment";
 import { wvLinkVars } from "../lib/links";
@@ -238,6 +239,30 @@ const WV_HID_REVEAL: WeakMap<any, { keys: Set<string>; rowID: string; cv: any; f
  *  "T" + libraryID for the Trash, ...): what _wvHidReveal shows of them for the collections
  *  funnel ("<libraryID>|V<type>", the Trash included). */
 const WV_HID_SPECIAL_ROW: Record<string, string> = { trash: "T", duplicates: "D", unfiled: "U", recentlyRead: "Y", retracted: "R", publications: "P" };
+
+/** Empty a collections tree's drag image before a drag fills it. Zotero 10 copies the selected
+ *  rows into it (libraryTree.js onDragStart) and empties it at `dragend` alone; the image sits
+ *  inside the tree, so after a drag whose `dragend` never came (its row was removed) the next one
+ *  copies the earlier copies too: twice as many at each drag, 1.5 million nodes and two minutes
+ *  for the 18th (10.0.11, 2026-12-24). Zotero 11 empties it at `dragstart`, but
+ *  after it has gathered the selected rows: one copy more at each such drag, never twice as many.
+ *  Retire when Zotero empties the image before it gathers the rows. */
+function wvHidEmptyDragImage(tree: { _dragImageContainer?: Element | null } | null | undefined): void {
+    try { const el = tree && tree._dragImageContainer; if (el) el.replaceChildren(); } catch (_) {}
+}
+
+/** Per main window: what was last asked to be hidden or shown, and when (lib/last-word.ts). A
+ *  collection dropped on a row of the manager is hidden or shown only once Zotero has saved the
+ *  move; a Hide or a Show made meanwhile is the newer word and stays. Keys: "<libraryID>|C<key>"
+ *  (or S, V), "<libraryID>|*" for all of a library's, "L<libraryID>" the library's own row,
+ *  "groups" / "feeds" a whole section, "*" everything. */
+const WV_HID_WORDS: WeakMap<object, WvLastWord> = new WeakMap();
+function wvHidWords(win: object): WvLastWord {
+    let w = WV_HID_WORDS.get(win);
+    if (!w) WV_HID_WORDS.set(win, w = new WvLastWord());
+    return w;
+}
+function wvHidSay(win: object | null | undefined, keys: string[]): void { if (win && keys.length) wvHidWords(win).say(keys); }
 
 /** What the hidden collections reach of a window and of one of its collections trees (each
  *  library tab has its own on Zotero 11), and of the collections funnel's refresh queue. */
@@ -1054,6 +1079,7 @@ class _PaneMixin {
         // as the taskbar previews.
         try {
             for (const w of (Zotero.getMainWindows() || [])) {
+                if (wvWindowLeaving(w)) continue;   // recorded, and closed once its dialog is answered: the tab would go with it
                 out.push({ win: w, name: (this as any)._wvGlyphLabel(w, this._wvWindowName(w)), isReader: false });
             }
         } catch (e) {}
@@ -1064,6 +1090,7 @@ class _PaneMixin {
                 const w: any = en.getNext();
                 if (!w || !w._wvWT) continue;
                 n++;
+                if (wvWindowLeaving(w)) continue;
                 const base = (this as any)._wvWindowCustomTitle(w)
                     || wvStr("weavero-misc-reader-window", { number: n });
                 out.push({ win: w, name: (this as any)._wvGlyphLabel(w, base), isReader: true });
@@ -3622,6 +3649,7 @@ class _PaneMixin {
             // ref), the Feeds row (its row or the object it is built on).
             const sec = this._wvHidSectionOfRow(o0);
             if (sec) {
+                wvHidSay(win, [sec]);
                 if (this._wvHidCanHideSection(win, sec)) {
                     this._wvHidSections(st).push(sec);
                     changed = true;
@@ -3638,10 +3666,12 @@ class _PaneMixin {
             // rule reads the set as this batch changes it).
             if (!v && this._wvHidIsUserLibraryRef(o)) {
                 const libs = this._wvHidLibs(st);
+                wvHidSay(win, ["L" + o.libraryID]);
                 if (!libs.includes(o.libraryID) && this._wvHidCanHideLibrary(win, o.libraryID)) { libs.push(o.libraryID); changed = true; }
                 continue;
             }
             if (this._wvHidIsGroup(o)) {
+                wvHidSay(win, ["L" + o.libraryID]);
                 if (!st.groups.includes(o.libraryID) && this._wvHidCanHideLibrary(win, o.libraryID)) { st.groups.push(o.libraryID); changed = true; }
                 continue;
             }
@@ -3655,6 +3685,7 @@ class _PaneMixin {
             const k = v ? "V" + v.type : this._wvHidKey(o);
             if (!k) continue;
             const lk = String(o.libraryID);
+            wvHidSay(win, [lk + "|" + k]);   // said even when it is hidden already
             const list = st.hidden[lk] || (st.hidden[lk] = []);
             if (!list.includes(k)) { list.push(k); changed = true; }
         }
@@ -3669,6 +3700,10 @@ class _PaneMixin {
      *  feeds hidden one by one). */
     async _wvHidShow(win: any, libraryID: number | null, keys: string[] | null, groups?: number[] | null, libs?: number[] | null, sections?: string[] | null, feeds?: number[] | null) {
         const st = this._wvHidState(win);
+        wvHidSay(win, [
+            ...(libraryID == null ? [] : keys == null ? [libraryID + "|*"] : keys.map((k) => libraryID + "|" + k)),
+            ...[...(groups || []), ...(libs || [])].map((id) => "L" + id), ...(sections || []),
+        ]);
         if (libraryID != null) {
             const lk = String(libraryID);
             if (keys == null) delete st.hidden[lk];
@@ -3683,6 +3718,25 @@ class _PaneMixin {
         await this._wvHidRefreshWin(win);
     }
 
+    /** Whether something newer than `said` was asked for `o`, a collection or saved search that a
+     *  drop on a row is about to hide or (`show`) to show. A show also brings back what hides it
+     *  from outside, its library and its parent collections: hidden since, they stay hidden too. */
+    _wvHidSaidAfter(win: WvHidWin, said: WvSaid, o: { libraryID: number; parentID?: number | false | null }, show: boolean): boolean {
+        const words = wvHidWords(win), lk = o.libraryID + "|";
+        if (words.after(said, [lk + this._wvHidKey(o), lk + "*", "*"])) return true;
+        if (!show || this._wvHidIsHidden(o, win)) return false;   // hidden itself: only itself is shown
+        const st = this._wvHidState(win), outer: string[] = [];
+        if (st.groups.includes(o.libraryID) || this._wvHidLibs(st).includes(o.libraryID)) outer.push("L" + o.libraryID);
+        if (o.libraryID !== Zotero.Libraries.userLibraryID && this._wvHidSections(st).includes("groups")) outer.push("groups");
+        for (let id = o.parentID, g = 0; id && g++ < 64;) {
+            const c = Zotero.Collections.get(id);
+            if (!c) break;
+            if (this._wvHidIsHidden(c, win)) outer.push(lk + this._wvHidKey(c));
+            id = c.parentID;
+        }
+        return words.after(said, outer);
+    }
+
     /** Everything hidden in `win` shown again at once -- the window's whole
      *  set, and (as the submenu's Show All does) the special collections
      *  Zotero's own setting hides, through its switch. The manager's "← Show
@@ -3692,6 +3746,7 @@ class _PaneMixin {
         try {
             const st = this._wvHidState(win);
             const had = this._wvHidHasAny(st);
+            wvHidSay(win, ["*"]);
             win._wvHid = this._wvHidBlank();
             if (had) { await this._wvHidSave(win); await this._wvHidRefreshWin(win); }
             const libs: number[] = [];
@@ -5001,6 +5056,8 @@ class _PaneMixin {
         // or ref, a special row (hidden here, or by Zotero's setting): the
         // counterpart of _wvHidHide's object handling.
         const showObjs = async (objs: any[]) => {
+            // Said even when it is shown already: a drop still being saved may be about to hide it.
+            wvHidSay(win, objs.filter((o) => o && o.libraryID != null && P._wvHidKey(o)).map((o) => o.libraryID + "|" + P._wvHidKey(o)));
             const b = emptyReveal();
             for (const o of objs) reveal(o, b);
             if (revealAny(b)) await applyReveal(b);
@@ -5084,6 +5141,13 @@ class _PaneMixin {
             t._includedInTree = function (object: any, resetCache: any) {
                 try { if (!inc(object)) return false; } catch (_) {}
                 return proto._includedInTree.call(this, object, resetCache);
+            };
+            // Zotero opens the way to a collection row by row and throws when a parent has no row
+            // here. Zotero 11 does so at the end of a drop, the move already saved: with the new
+            // parent hidden meanwhile the drop ended there, before what follows it (wireRowDrop).
+            t.expandToCollection = async function (collectionID: number) {
+                try { return await proto.expandToCollection.call(this, collectionID); }
+                catch (e) { Zotero.debug(`[Weavero] manager: no way to collection ${collectionID} in this pane: ${(e as Error).message}`); return false; }
             };
             // The special collections (Unfiled, Duplicates, ...; never the
             // Bin): on the left those Zotero shows and this window does not
@@ -5508,6 +5572,7 @@ class _PaneMixin {
         // lights under it, and a drop there does nothing, as in the pane.
         const onRow = (e: any) => !!(e.target && e.target.closest && (e.target.closest(".row[id^='collection-tree-row-']") || e.target.closest(".wv-coll-sticky")));
         const onHostDragStart = (side: string) => (e: any) => {
+            wvHidEmptyDragImage(trees[side]);   // in capture: before the row's own listener, Zotero's
             try {
                 const row = rowOfEvent(side, e);
                 if (!row || row.isCollection() || row.isSearch() || !e.dataTransfer) return;   // Zotero's own drag
@@ -5600,17 +5665,29 @@ class _PaneMixin {
                     const dd = (Zotero as any).DragDrop.getDataFromDataTransfer(e.dataTransfer);
                     if (dd && (dd.dataType === "zotero/collection" || dd.dataType === "zotero/search")) objs = dropObjects(e.dataTransfer);
                 } catch (_) {}
-                const r = await proto.onDrop.call(this, e, index);
-                if (r === false || w.closed || !target || !objs.length || !target.ref) return r;
+                // Said NOW, when it is dropped; hidden or shown only once Zotero has saved the move,
+                // and then not over a Hide or a Show made meanwhile (2026-12-24: a collection dropped
+                // on a row, then hidden before the pane showed the move, came back).
+                const takes = !!(target && target.ref && ((target.isCollection && target.isCollection()) || (target.isLibrary && target.isLibrary(true))));
+                const said = wvHidWords(win).say(takes ? objs.filter((o) => o && o.libraryID === target.ref.libraryID).map((o) => o.libraryID + "|" + P._wvHidKey(o)) : []);
+                let r: unknown;
+                try { r = await proto.onDrop.call(this, e, index); }
+                catch (err) { wvHidWords(win).takeBack(said); throw err; }
+                if (r === false) wvHidWords(win).takeBack(said);
+                if (r === false || w.closed || !objs.length || !takes) return r;
                 try {
-                    if (!((target.isCollection && target.isCollection()) || (target.isLibrary && target.isLibrary(true)))) return r;
                     const libID = target.ref.libraryID;
-                    const landed: any[] = [];
+                    let landed: any[] = [];
                     for (const o of objs) {
                         if (!o || o.libraryID == null) continue;
                         if (o.libraryID === libID) { landed.push(o); continue; }
                         try { const c = typeof o.getLinkedCollection === "function" ? await o.getLinkedCollection(libID, true) : null; if (c) landed.push(c); } catch (_) {}
                     }
+                    if (!landed.length) return r;
+                    const all = landed.length;
+                    landed = landed.filter((o) => !P._wvHidSaidAfter(win, said, o, side === "left"));
+                    // The newer word was drawn before the move was saved: drawn again, where it now is.
+                    if (landed.length < all) w._wvHidMgrRender();
                     if (!landed.length) return r;
                     // The target open BEFORE any refresh, which captures the
                     // trees' visible expansion (visibleOpenState) and reloads from it.
@@ -13985,7 +14062,7 @@ class _PaneMixin {
                     if (!item) return;
                     // The section's item (item pane only): the typed-relations entries.
                     const rb = row.closest('related-box[data-pane="related"]') as unknown as { item?: unknown } | null;
-                    this._openRelatedItemContextMenu(item, e.screenX, e.screenY, rb && rb.item ? { trOwn: rb.item } : undefined);
+                    this._openRelatedItemContextMenu(item, e.screenX, e.screenY, { row, trOwn: (rb && rb.item) || null });
                 } catch (err) {
                     Zotero.debug("[Weavero] rel-box ctx err: " + err);
                 }

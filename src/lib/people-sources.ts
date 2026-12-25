@@ -27,7 +27,7 @@ import { wvPpRorId } from "./people-org";
 import { wvPpGrantsFromOrcid } from "./people-grants";
 import { WV_PP_PROFILES, WV_PP_PROFILE_OTHER, wvPpProfileId, wvPpProfileOfOrcid, wvPpProfileRead } from "./people-profiles";
 import { wvFdIsAlertsDoc } from "./feed-score";
-import { wvOaAbstract } from "./openalex";
+import { wvOaAbstract, wvOaAuthorName, wvOaNobodys, wvOaNobodysName } from "./openalex";
 import { wvApsTalkURL } from "./aps-talk";
 
 // The forms of a researcher's name each source gives (people4, the Other
@@ -87,10 +87,11 @@ export const WV_PP_API = {
      *  citefmt140: modules/cited-by.ts _wvCbOnlineLoad). */
     openalexWorkId: (doi: string) => "https://api.openalex.org/works/doi:" + encPath(doi) + "?select=id,doi,cited_by_count",
     /** The works citing work `id` (an OpenAlex W id), newest first, 200 a page: `next`, a page number ("#2") or
-     *  OpenAlex's cursor ("*" for the first page), which it gives only to a key (lib/cited-online.ts wvCoAsk). */
-    openalexCiting: (id: string, next: string) => "https://api.openalex.org/works?filter=cites:" + encPath(id)
+     *  OpenAlex's cursor ("*" for the first page), which it gives only to a key (lib/cited-online.ts wvCoAsk). `abs`:
+     *  their abstracts too, for their relevance (relsort141: only while Rank by Relevance is on; twice the bytes). */
+    openalexCiting: (id: string, next: string, abs = false) => "https://api.openalex.org/works?filter=cites:" + encPath(id)
         + "&per_page=200&" + (/^#\d+$/.test(next) ? "page=" + next.slice(1) : "cursor=" + enc(next || "*"))
-        + "&select=id,doi,display_name,publication_year,primary_location,authorships,type&sort=publication_year:desc",
+        + "&select=id,doi,display_name,publication_year,primary_location,authorships,type" + (abs ? ",abstract_inverted_index" : "") + "&sort=publication_year:desc",
     orcidRecord: (orcid: string) => "https://pub.orcid.org/v3.0/" + orcid + "/record",
     thesesSearch: (name: string) => "https://theses.fr/api/v1/personnes/recherche/?q=" + enc(name) + "&debut=0&nombre=200",
     thesesPerson: (ppn: string) => "https://theses.fr/api/v1/personnes/personne/" + ppn,
@@ -177,17 +178,18 @@ export function wvPpAuthorOfWork(json: any, last: string, first: string): { id: 
     const fits: any[] = [];
     for (const a of (json && json.authorships) || []) {
         const au = a && a.author;
-        const name = String((au && au.display_name) || a.raw_author_name || "");
+        const name = wvOaAuthorName(a);
         const parts = name.trim().split(/\s+/);
         // OpenAlex writes "First Last": try every split, last words as the last name.
         let ok = false;
         for (let k = 1; k < parts.length && !ok; k++) {
             if (wvPpNameMatch(parts.slice(k).join(" "), parts.slice(0, k).join(" "), last, first)) ok = true;
         }
-        if (ok && au && au.id) fits.push(au);
+        if (ok && au && au.id) fits.push(a);
     }
-    if (fits.length !== 1) return null;
-    return { id: wvPpNormId("openalex", tail(fits[0].id)), orcid: wvPpNormId("orcid", tail(fits[0].orcid)), work: tail(json.id) };
+    // A profile named "Anonymous" holds anybody's papers: not one to read them by.
+    if (fits.length !== 1 || wvOaNobodys(fits[0])) return null;
+    return { id: wvPpNormId("openalex", tail(fits[0].author.id)), orcid: wvPpNormId("orcid", tail(fits[0].author.orcid)), work: tail(json.id) };
 }
 
 /** How many papers one Semantic Scholar batch request takes ("Can only process 500 paper ids at a time"). */
@@ -339,6 +341,13 @@ export function wvPpCountryOf(v: any): string {
     return /^[A-Z]{2}$/.test(s) ? s : "";
 }
 
+/** The country or the title `value` in `out` is that of a post at `name`: as the institution's own line writes it (WvPpLine.at). */
+function postOf(out: readonly WvPpLine[], fact: "country" | "position", value: unknown, name: unknown): void {
+    const n = typeof name === "string" ? name.trim() : "", v = typeof value === "string" ? value.trim() : "", l = v && n ? out.find((x) => x.fact === fact && wvPpSame(fact, x.value, v)) : undefined;
+    const as = (out.find((x) => x.fact === "institution" && wvPpSame("institution", x.value, n)) || { value: n }).value;
+    if (l && !(l.at || []).includes(as)) l.at = [...(l.at || []), as];
+}
+
 /** An OpenAlex author profile's lines: its id, its ORCID, its current
  *  institutions (last_known_institutions, with the years its works list for
  *  each) and their countries (each institution's `country_code`, people3).
@@ -370,11 +379,12 @@ export function wvPpFromOpenAlexAuthor(json: any): { lines: WvPpLine[]; names: s
     for (const i of json.last_known_institutions || []) {
         const c = wvPpCountryOf(i && i.country_code);
         if (c && !out.some((l) => l.fact === "country" && l.value === c)) out.push({ fact: "country", value: c, source: "openalex", url, status: "suggested" });
+        postOf(out, "country", c, i && i.display_name);
     }
     const names: string[] = [];
     for (const n of [json.display_name, ...((json.display_name_alternatives || []) as any[])]) {
         const s = String(n || "").replace(/\s+/g, " ").trim();
-        if (s && !names.includes(s)) names.push(s);
+        if (!wvOaNobodysName(s) && !names.includes(s)) names.push(s);
     }
     // The same names as forms of the name (people4): one line per form.
     out.push(...wvPpFormLines(names, "openalex", url));
@@ -571,8 +581,8 @@ export function wvPpWorks(json: any, self: readonly string[] = []): WvPpWork[] {
         const doi = String(w.doi || "").replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").trim().toLowerCase();
         if (wvPpWorkIsDoiOnly({ title, doi })) continue;
         const who = ((w.authorships || []) as any[]).map((a) => ({
-            name: String((a && a.author && a.author.display_name) || (a && a.raw_author_name) || "").trim(),
-            id: (/^A(\d+)$/.exec(tail(a && a.author && a.author.id)) || ["", "-"])[1],
+            name: wvOaAuthorName(a),
+            id: (/^A(\d+)$/.exec(wvOaNobodys(a) ? "" : tail(a && a.author && a.author.id)) || ["", "-"])[1],
         })).filter((a) => a.name);
         const au = who.map((a) => a.name), kept = who.slice(0, WV_PP_AUTHORS_MAX);
         out.push({
@@ -681,6 +691,9 @@ export function wvPpFromOrcid(json: any, orcid: string): WvPpLine[] {
         if (e["role-title"]) add("position", e["role-title"], y);
         add("institution", e.organization && e.organization.name, y, rorOf(e));
         add("country", countryOf(e));
+        const at = e.organization && e.organization.name;
+        postOf(out, "position", e["role-title"], at);
+        postOf(out, "country", countryOf(e), at);
     }
     const phd = [...wvPpOrcidAffs(json, "educations", "education-summary"), ...wvPpOrcidAffs(json, "qualifications", "qualification-summary")]
         .filter((e) => wvPpOrcidIsPhd(e["role-title"]));

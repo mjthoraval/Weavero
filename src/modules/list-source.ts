@@ -27,6 +27,8 @@ export interface WvLsSource { key: string; name: string; tip: string; count: num
 export interface WvLsFilter { sources: WvLsSource[]; sel: WvSfSel | null; set: (sel: WvSfSel | null) => void }
 
 export const WV_LS_BUTTON = "wv-ls-funnel";
+/** A list has the funnel from this many rows on. */
+export const WV_LS_MIN_ROWS = 8;
 export const WV_LS_POPUP_ID = "wv-ls-popup";
 const LS_ESC = "lazy:ls-esc";
 const ON = "wv-ls-on";

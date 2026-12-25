@@ -359,6 +359,14 @@
                 else w.synthesizeMouseEvent(t, x, y, { button: 0, clickCount: 1, modifiers });
             }
         },
+        /** Gecko's pointer to the corner of `w`. A trusted press (realClick, sendMouseEvent) leaves it where it pressed, for
+         *  every spec after: a menu that opens under it has a row pointed at (macOS, 2026-12-25: the red of
+         *  refs-menu-children after link-press-once). Scripted events never move it. */
+        pointerAway(w) {
+            const u = w.windowUtils;
+            if (typeof u.sendMouseEvent === "function") u.sendMouseEvent("mousemove", 2, 2, 0, 0, 0);
+            else if (typeof w.synthesizeMouseEvent === "function") w.synthesizeMouseEvent("mousemove", 2, 2, { button: 0, clickCount: 0 });
+        },
         /** A plugin method's source, for source contracts. */
         src(name) { return String(wvT.method(name)); },
 
@@ -647,7 +655,9 @@
         async openReaderTab(itemID, timeout) {
             await Zotero.Reader.open(itemID, null, { allowDuplicate: false });
             return wvT.waitFor(() => (Zotero.Reader._readers || []).find(x => {
-                try { return x.itemID === itemID && x._internalReader && x._iframeWindow; } catch (e) { return false; }
+                // Not one whose tab is closed: it stays in the list until Zotero's notifier, which waits for the database,
+                // has told it (xpcom/reader.js notify), and its page is dead by then.
+                try { return x.itemID === itemID && !(/** @type {any} */ (x))._isTabClosed && x._internalReader && x._iframeWindow; } catch (e) { return false; }
             }) || null, timeout || 30000);
         },
         /** A DOM view (snapshot / EPUB) once its content document holds
@@ -934,6 +944,8 @@
          *  `before` below): what init / onMainWindowLoad wired, untouched by
          *  the specs' own clicks and popups. */
         mainAtStart: null,
+        /** ms the browser's storage took to open, before the first test (the root `before`). */
+        storageOpenedIn: null,
 
         /** Pending tests this run may legitimately have, by full title. */
         PENDING_ALLOWLIST: [
@@ -1781,6 +1793,28 @@
         } catch (e) {}
     });
 
+    // The browser's storage, opened once before the first test. In a fresh profile (every run's) its first use makes Gecko
+    // create storage.sqlite and storage/ls-archive.sqlite, about 24 writes that each wait for the disk, and the main thread
+    // is held until the last one: 0.1 s, or 19 to 23 s on a loaded disk (2026-12-24, 11.0 and 10.0.11, Weavero off too).
+    // The first use is Zotero's: reader.js reads localStorage as it loads (util-deprecate's `config`), so whichever test
+    // first showed a PDF, in the item pane or in a tab, paid for it. Asked here for the reader's own page, as it does.
+    before(function () {
+        this.timeout(0);   // the main thread is held meanwhile: a limit could only fail the whole run once it is over
+        const t0 = Date.now();
+        let error = null;
+        // Gecko gives one request up after 50 s (LSObject.cpp, FAILSAFE_CANCEL_SYNC_OP_MS) and goes on making the files: ask again.
+        for (let n = 0; n < 4 && wvT.storageOpenedIn === null; n++) {
+            try {
+                const reader = Services.scriptSecurityManager.createContentPrincipal(Services.io.newURI("resource://zotero/reader/reader.html"), {});
+                void /** @type {any} */ (Services).domStorageManager.createStorage(/** @type {any} */ (Zotero.getMainWindow()), reader, reader, "").length;
+                wvT.storageOpenedIn = Date.now() - t0;
+            }
+            catch (e) { error = e; }
+        }
+        if (wvT.storageOpenedIn === null) say("[wv-test] the browser's storage was not opened: " + error);
+        if (Date.now() - t0 > 1000) say("[wv-test] the browser's storage took " + (Date.now() - t0) + " ms to open");
+    });
+
     after(async function () {
         for (const k of trialsSet.splice(0)) { try { Zotero.Prefs.clear("weavero." + k); } catch (e) {} }
         // Temp files the helpers created.
@@ -1915,6 +1949,13 @@ describe("Weavero — harness readiness", () => {
         assert.isNotOk(Z._weaveroInitError, "init rejected: " + Z._weaveroInitError);
         assert.isOk(Z.Weavero.lib, "Zotero.Weavero.lib");
         assert.isFunction(globalThis.wvT && globalThis.wvT.absent, "the shared helpers are a global");
+    });
+
+    // The first test that shows a PDF would else wait for the disk with the main thread held (the root `before` above).
+    it("the browser's storage is open before the first test", async function () {
+        assert.isNumber(wvT.storageOpenedIn, "opened by the root before");
+        for (const f of [["storage.sqlite"], ["storage", "ls-archive.sqlite"]])
+            assert.isTrue(await IOUtils.exists(PathUtils.join(PathUtils.profileDir, ...f)), f.join("/") + " is made");
     });
 });
 

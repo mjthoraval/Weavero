@@ -261,6 +261,22 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
         assert.deepEqual([kept.find((l) => l.value === "SILT-7").status, kept.find((l) => /splashes/.test(l.value)).status], ["chosen", "rejected"]);
     });
 
+    // facts141 (the review of 2026-12-24): the page of some sources only had not the user's "no".
+    it("a grant rejected stays out while a source of data is chosen or hidden", async function () {
+        await fresh(FEW);
+        press(row("SILT-7").querySelector("[data-wv-pp-do='reject']"));
+        await until(() => !lines().includes("SILT-7"), () => lines().join(" / "));
+        const by = async (inc, exc) => { const was = q(".wv-pp-main"); wv._wvPeopleSrcfSet(win, FEW, { inc, exc }); await until(() => q(".wv-pp-main") && q(".wv-pp-main") !== was && lines().includes("Drops that never land"), "drawn again"); };
+        try {
+            for (const [inc, exc] of [[["openalex"], []], [[], ["wikidata"]]]) {
+                await by(inc, exc);
+                assert.notInclude(lines(), "SILT-7", inc + " / " + exc);
+            }
+        }
+        finally { await by([], []); }
+        assert.notInclude(lines(), "SILT-7");
+    });
+
     it("the row's menu has its page, Keep and Reject; the column's has the columns", async function () {
         await fresh(FEW);
         const has = async (name) => {

@@ -32,7 +32,7 @@ import { wvRemoveStyle, wvFilterTileRules, wvFilterTagRules, wvTabsTagChipRules,
 import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
-import { wvStoreWrite, wvStoreRead, wvStoreRemove } from "../lib/store";
+import { wvStoreWrite, wvStoreRead, wvStoreRemove, WvStoreReadResult } from "../lib/store";
 import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvListen, wvListener, wvUnlisten, wvEventOpts, wvListenKeys } from "../lib/listen";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
@@ -56,6 +56,8 @@ import { wvTabSessionErrText } from "../lib/tab-session";
 export interface WvWTSavedTab { itemID: number; pinned: boolean; grp: string | null; note?: boolean }
 /** A reader window's entry in the restore map (_wvWTLoadRestoreMap, a session switch). */
 export interface WvWTEntry { extras?: WvWTSavedTab[]; activeIndex?: number; nativePinned?: boolean; nativeGrp?: string | null; order?: number[]; geom?: { x?: number } | null; sb?: unknown; glyph?: unknown; glyphPicked?: unknown }
+/** An entry whose window is open and still loads its first document, `headID` (_wvWTTie). */
+export interface WvWTComing { headID: number; entry: WvWTEntry }
 /** A reader window that did not come back: its documents, in order (_wvWTWindowWithoutHead). */
 export interface WvWTKeptWindow { tabs: WvWTSavedTab[]; entry: WvWTEntry }
 /** What that reads of a reader window's `_wvWT`. */
@@ -1079,6 +1081,7 @@ class _ReaderMixin {
                 // place in the relations list. sourceItem enables the
                 // menu's "Remove Relation" entry (issue #9).
                 this._openRelatedItemContextMenu(item, e.screenX, e.screenY, {
+                    row,
                     sourceItem: annotationItem,
                     onRelationRemoved: () => {
                         try { panel._wvOpenedFor = null; } catch (er) {}
@@ -5070,6 +5073,8 @@ class _ReaderMixin {
                 // restored next launch and the group must stay live. Runs BEFORE the
                 // reader splice below, while this window's `_wvWT` tabs still exist.
                 let parkedGroupIds: any[] = [];
+                // Closed while it still loaded its first document: a window with all its saved tabs.
+                try { lp._wvWTComingTabs(win); } catch (er) {}
                 try { parkedGroupIds = lp._wvTabGroupParkClosingWindowGroups(win) || []; } catch (er) {}
                 // FIREFOX PATTERN (SessionStore `_shouldRestore`): a closing reader
                 // window may be the start of a quit-in-progress — window unloads can
@@ -5102,6 +5107,7 @@ class _ReaderMixin {
                         if (tabs.length) lp._wvClosedPush({ kind: "readerWindow", tabs, groupIds: parkedGroupIds, name: typeof win._wvWindowTitle === "string" ? win._wvWindowTitle : "" });
                     }
                 } catch (er) {}
+                try { lp._wvWTComingOver(win); } catch (er) {}
                 try {
                     const rs: any[] = (Zotero.Reader as any)._readers || [];
                     let removed = 0;
@@ -8503,6 +8509,9 @@ class _ReaderMixin {
      *  handler (closed-in-series quit merge — see _wvWindowStoreNoteClosingReaderWindow). */
     _wvWindowStoreCaptureReaderWindow(w: any) {
         try {
+            // Its first document still loads: what it was saved with.
+            const c = this._wvWTComingOf(w);
+            if (c) return { kind: "reader", nativeItemID: c.headID, ...c.entry, geom: c.entry.geom || this._wvWindowGeom(w) };
             {
                 const st = w && w._wvWT;
                 if (!st || !st.tabs || !st.tabs.length) return null;
@@ -8588,8 +8597,7 @@ class _ReaderMixin {
             // Unified store: pull the `kind:'reader'` entries, re-keyed by
             // nativeItemID (the shape _wvWTMaybeRestore expects).
             try {
-                const text: any = await this._wvWindowStoreReadText();
-                const doc = text ? JSON.parse(text) : null;
+                const doc = (await (this as unknown as { _wvWindowStoreRead(): Promise<WvStoreReadResult> })._wvWindowStoreRead()).doc;
                 if (doc && Array.isArray(doc.windows)) {
                     // Which window was focused at quit — re-focused once the
                     // restore chain settles (see _wvRestoreFocusedWindow). Keep
@@ -8666,8 +8674,7 @@ class _ReaderMixin {
                         if (now[k] !== start[k]) continue;
                         // Its open waits for a library that takes long (5 minutes at most).
                         if (left > 0 && this._wvWTHeadLoading(Number(k))) { wait = true; continue; }
-                        if (this._getCompactTitleBarReader() && !this._wvReaderWindowInFlight(Number(k))) void this._wvWTWindowWithoutHead(Number(k), start[k]);
-                        else delete now[k];
+                        this._wvWTEntryLimit(Number(k), start[k], () => this._wvWTWindowWithoutHead(Number(k), start[k]));
                     }
                     left--;
                     if (wait) this._wvWTRestoreExpiryT = setT(over, ms);
@@ -8757,6 +8764,92 @@ class _ReaderMixin {
         return !!lk && wvLibrariesToLoad([{ libraryID: lk.libraryID, itemKey: lk.key }]).length > 0;
     }
 
+    /** Ties `entry` to the window opened for its first document, `headID`, as soon as there is one:
+     *  only that window takes it, however long the document loads; meanwhile the records read it there,
+     *  and the window closed is closed with all its tabs. "here" when it is tied, "closed" when its window
+     *  was closed since, null when there is none (or that window has its tabs already).
+     *  Guard: test/reader-window-saved-tabs.spec.js. */
+    _wvWTTie(headID: number, entry: WvWTEntry): "here" | "closed" | null {
+        const all: Map<Window, WvWTComing> = this._wvWTComing || (this._wvWTComing = new Map());
+        for (const [w, c] of all) {
+            if (c.entry !== entry) continue;
+            // Closed, it still has its unload to come, a few ms later, which reads the entry: left to it.
+            try { return w.closed ? "closed" : "here"; } catch (e) { return "closed"; }   // gone: a dead object
+        }
+        const win = this._wvReaderWindowOwn(headID) as (Window & { _wvWTRestored?: boolean }) | null;
+        if (!win || win._wvWTRestored || all.has(win)) return null;
+        all.set(win, { headID, entry });
+        // Just opened, it still shows its blank page, whose unload is no closing.
+        const wire = () => { if (String(win.location) !== "about:blank") this._wvWireReaderWindowReadersCleanup(win); };
+        wire();
+        wvListen(win, "coming:DOMContentLoaded", "DOMContentLoaded", wire, undefined, this._wvWireTag());
+        return "here";
+    }
+
+    /** The same for the entry that waits under `headID`, if one does. */
+    _wvWTTieHead(headID: number): "here" | "closed" | null {
+        const entry = this._wvWTRestoreMap && this._wvWTRestoreMap[headID];
+        return entry ? this._wvWTTie(headID, entry) : null;
+    }
+
+    /** The entry tied to `win`, whose first document still loads. */
+    _wvWTComingOf(win: Window): WvWTComing | null {
+        return (this._wvWTComing && (this._wvWTComing as Map<Window, WvWTComing>).get(win)) || null;
+    }
+
+    /** A saved tab of group `groupID` waits in a window that still loads. */
+    _wvWTComingGroup(groupID: string): boolean {
+        const all = (this._wvWTComing || new Map()) as Map<Window, WvWTComing>;
+        const there = all.size ? new Set(Services.wm.getEnumerator("zotero:reader")) : null;
+        for (const [w, { entry }] of all) {
+            let gone = true;   // closed, its unload over or never seen
+            try { gone = w.closed && !there!.has(w); } catch (e) {}
+            if (gone) { all.delete(w); continue; }
+            if (entry.nativeGrp === groupID || (entry.extras || []).some((t) => t && t.grp === groupID)) return true;
+        }
+        return false;
+    }
+
+    /** `win` closes while its first document loads: its saved tabs become its tabs, for what reads them then. */
+    _wvWTComingTabs(win: Window) {
+        const c = this._wvWTComingOf(win);
+        if (!c) return;
+        const { all, active } = this._wvWTEntryTabs(c.headID, c.entry);
+        const isNote = (t: WvWTSavedTab) => { try { return t.note === true || !!(Zotero.Items.get(t.itemID) as Zotero.Item).isNote(); } catch (e) { return false; } };   // not loaded
+        const tabs = all.map((t, i) => ({ id: "wvwt-saved-" + i, itemID: t.itemID, type: isNote(t) ? "note" : "reader", reader: null, browser: null, native: false, pinned: t.pinned, wvGroupId: t.grp || undefined }));
+        const at = active ? all.indexOf(active) : -1;
+        (win as unknown as { _wvWT: unknown })._wvWT = { tabs, activeId: at < 0 ? null : tabs[at].id, seq: tabs.length };
+    }
+
+    /** `win` has its tabs, or is closed: nothing waits for it any more. */
+    _wvWTComingOver(win: Window) {
+        const c = this._wvWTComingOf(win);
+        if (!c) return;
+        this._wvWTComing.delete(win);
+        if (this._wvWTRestoreMap && this._wvWTRestoreMap[c.headID] === c.entry) delete this._wvWTRestoreMap[c.headID];
+        this._wvWTRestoreMaybeDone();
+    }
+
+    /** The limit of an entry, the start's or a session switch's: the restore ends without it. Its
+     *  window there and loading keeps it, for as long as that takes: dropped here, its tabs were lost
+     *  when the document came later (2026-12-24, a first document that took 20 s with a limit of 3).
+     *  Closed by the user: nothing. No window: `elsewhere` opens one on its other documents. */
+    _wvWTEntryLimit(headID: number, entry: WvWTEntry, elsewhere: () => Promise<void>) {
+        if (!this._wvWTRestoreMap || this._wvWTRestoreMap[headID] !== entry) return;
+        if (!this._wvWTTie(headID, entry)) { void elsewhere(); return; }
+        delete this._wvWTRestoreMap[headID];
+        this._wvWTRestoreMaybeDone();
+    }
+
+    /** The documents of an entry that still exist, in the window's order, and the active one. */
+    _wvWTEntryTabs(headID: number, entry: WvWTEntry): { all: WvWTSavedTab[]; head: WvWTSavedTab; active: WvWTSavedTab | undefined } {
+        const head: WvWTSavedTab = { itemID: headID, pinned: !!entry.nativePinned, grp: entry.nativeGrp || null };
+        const saved = [head, ...(entry.extras || [])];
+        const place = (t: WvWTSavedTab) => { const i = (entry.order || []).indexOf(t.itemID); return i < 0 ? saved.length : i; };
+        const all = saved.filter((t) => t && t.itemID != null && Zotero.Items.exists(t.itemID)).sort((a, b) => place(a) - place(b));
+        return { all, head, active: saved[entry.activeIndex || 0] };
+    }
+
     /** A reader window that is to come back while its first document does not open: refused,
      *  never there, deleted since, or a note (Reader.open opens none). It opens on the next
      *  document that does, and the one missing stays in its `missing`, so in the records;
@@ -8764,11 +8857,7 @@ class _ReaderMixin {
      *  The whole window was dropped (review 2026-12-23).
      *  Guard: test/reader-window-saved-tabs.spec.js. */
     async _wvWTWindowWithoutHead(headID: number, entry: WvWTEntry): Promise<void> {
-        const head: WvWTSavedTab = { itemID: headID, pinned: !!entry.nativePinned, grp: entry.nativeGrp || null };
-        const saved = [head, ...(entry.extras || [])];
-        const active = saved[entry.activeIndex || 0];
-        const place = (t: WvWTSavedTab) => { const i = (entry.order || []).indexOf(t.itemID); return i < 0 ? saved.length : i; };
-        const all = saved.filter((t) => t && t.itemID != null && Zotero.Items.exists(t.itemID)).sort((a, b) => place(a) - place(b));
+        const { all, head, active } = this._wvWTEntryTabs(headID, entry);
         const keep: WvWTKeptWindow = { tabs: all, entry };
         const kept = (this._wvWTKept || (this._wvWTKept = [])) as WvWTKeptWindow[];
         if (all.length) kept.push(keep);
@@ -8813,7 +8902,7 @@ class _ReaderMixin {
             this._wvWTStabilizePinned(st);
             this._wvWTRenderStrip(win);
             if (entry.geom && entry.geom.x != null) this._wvApplyWindowGeom(win, entry.geom);
-            const show = came.get(active);
+            const show = active && came.get(active);
             if (show) this._wvWTSwitch(win, show);
         }
         catch (e) { Zotero.debug("[Weavero] reader window without its first document err: " + String(e as Error)); }
@@ -8841,17 +8930,20 @@ class _ReaderMixin {
                 let busy = false;
                 try {
                     await this._wvWTLoadRestoreMap();
-                    if (!this._wvWTRestoreActive) return;
-                    const entry = this._wvWTRestoreMap && this._wvWTRestoreMap[nativeItemID];
+                    const tied = this._wvWTComingOf(win);   // its own, also after the limit
+                    if (!tied && !this._wvWTRestoreActive) return;
+                    const entry = tied ? tied.entry : this._wvWTRestoreMap && this._wvWTRestoreMap[nativeItemID];
                     // An entry with NO extras is a single-document window (captured
                     // since 2026-09-16): nothing to mount, but its geometry and
                     // sidebar still apply and the entry must be consumed so the
                     // restore-done accounting does not wait out the 30-s backstop.
                     if (!entry) return;
                     const extrasIn: any[] = Array.isArray(entry.extras) ? entry.extras : [];
-                    try { delete this._wvWTRestoreMap[nativeItemID]; } catch (e) {}   // consume once
                     this._wvWTRestoreBusy = (this._wvWTRestoreBusy || 0) + 1;
                     busy = true;
+                    // Consume once.
+                    if (tied) this._wvWTComingOver(win);
+                    else { try { delete this._wvWTRestoreMap[nativeItemID]; } catch (e) {} }
                     try { (this as any)._wvTrace && (this as any)._wvTrace("restore: reader window adopt item " + nativeItemID + " + " + extrasIn.length + " extra(s)"); } catch (e) {}
                     // Multi-monitor placement + shared sidebar state, saved at quit.
                     try { this._wvApplyWindowGeom(win, entry.geom); } catch (e) {}
@@ -9036,7 +9128,7 @@ class _ReaderMixin {
                                 && wvWinType(r._window) === "zotero:reader";
                         } catch (e) { return false; }
                     });
-                    if (inFlight) return;
+                    if (inFlight) { this._wvWTTieHead(itemID); return; }
                     (this as any)._wvTrace && (this as any)._wvTrace("restore: preemptive reader-window reopen for item " + itemID);
                     // allowDuplicate: a WINDOW reopen must never be redirected.
                     // Without it Zotero's Reader.open selects an existing main-
@@ -9045,6 +9137,7 @@ class _ReaderMixin {
                     // jumped to a copy of the orphan window's document during a
                     // quick second restart (2026-09-16, duplicates matrix).
                     await (Zotero as any).Reader.open(itemID, null, { title: meta.title, openInWindow: true, allowDuplicate: true, secondViewState: meta.secondViewState });
+                    this._wvWTTieHead(itemID);
                 } catch (e) { Zotero.debug("[Weavero] preemptive reader reopen err (" + itemID + "): " + e); }
             }));
         } catch (e) { Zotero.debug("[Weavero] _wvPreemptReaderWindowReopen err: " + e); }
@@ -9107,7 +9200,7 @@ class _ReaderMixin {
                     const it: any = await Zotero.Items.getAsync(itemID);
                     if (it && typeof it.isNote === "function" && it.isNote()) { consume(itemID); continue; } // note-heads persist as orphans
                     try { (this as any)._wvTrace && (this as any)._wvTrace("restore: unclaimed reader entry for item " + itemID + " — reopening window"); } catch (e) {}
-                    try { await Zotero.Reader.open(itemID, undefined, { openInWindow: true, allowDuplicate: true }); }   // never redirect a window reopen to a main-window tab copy (2026-09-16)
+                    try { await Zotero.Reader.open(itemID, undefined, { openInWindow: true, allowDuplicate: true }); this._wvWTTieHead(itemID); }   // never redirect a window reopen to a main-window tab copy (2026-09-16)
                     catch (e) {
                         Zotero.debug("[Weavero] unclaimed reader window refused (" + itemID + "): " + String(e as Error));
                         const entry = this._wvWTRestoreMap && this._wvWTRestoreMap[itemID];
@@ -9172,7 +9265,7 @@ class _ReaderMixin {
                         continue;
                     }
                     if (this._wvReaderWindowOpenForItem(itemID)) { try { delete this._wvWTRestoreMap[itemID]; this._wvWTRestoreMaybeDone(); } catch (e) {} continue; }   // already open (e.g. reload)
-                    void Zotero.Reader.open(itemID, undefined, { openInWindow: true, allowDuplicate: true }).catch(lost);
+                    void Zotero.Reader.open(itemID, undefined, { openInWindow: true, allowDuplicate: true }).then(() => { this._wvWTTieHead(itemID); }, lost);
                     // Space out window opens so each settles (and its restore runs)
                     // before the next.
                     await new Promise((r) => setTimeout(r, 500));

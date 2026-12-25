@@ -882,6 +882,7 @@ class _PaneScopeMixin {
                         e.preventDefault(); e.stopPropagation();
                         try {
                             self._openRelatedItemContextMenu(ent, e.screenX, e.screenY, {
+                                row,
                                 sourceItem: g.source,
                                 onRelationRemoved: () => { const lp: any = wvLivePlugin(); if (lp) lp._wvScopeRefresh("related"); },
                             });

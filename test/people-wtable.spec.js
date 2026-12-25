@@ -567,7 +567,7 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
     // c6c352295 (MJT 2026-11-23: "The blue you are using in Researchers is difficult to read"): Zotero's --accent-blue is a
     // fill colour, 3.78:1 on the dark page.
     it("the page's links are Weavero's link blue, readable on the page (4.5:1), light and dark", async function () {
-        const doc = win.document, root = wv._wvPeopleRootOf(win), P = "ui.systemUsesDarkTheme";
+        const doc = win.document, P = "ui.systemUsesDarkTheme";
         const had = Services.prefs.prefHasUserValue(P) ? Services.prefs.getIntPref(P) : null;
         const box = doc.createElement("div");
         const made = [["wv-pp-vtext", ["role", "link"]], ["wv-pp-src", ["data-status", "chosen"]], ["wv-pp-wtitle"]].map(([c, a]) => {
@@ -578,11 +578,15 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
         const lum = (c) => { const [r, g, b] = rgb(c).slice(0, 3).map((x) => { const v = x / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
         const seen = [];
         try {
-            root.append(box);
             for (const dark of [0, 1]) {
                 Services.prefs.setIntPref(P, dark);
+                root().append(box);
                 await wvT.sleep(150);   // fixed-wait: the theme's tokens recomputed.
-                const bg = win.getComputedStyle(root).backgroundColor, link = win.getComputedStyle(want).color;
+                // The page drawn again in that wait (the library index built) is a new element, without the box; from
+                // here to the last colour nothing waits.
+                const page = root();
+                if (box.parentNode !== page) { page.append(box); (/** @type {any} */ (globalThis).debug || Zotero.debug)("[wv-test] the page was drawn again: the links put in the new one"); }
+                const bg = win.getComputedStyle(page).backgroundColor, link = win.getComputedStyle(want).color;
                 assert.lengthOf(rgb(bg), 3, "fixture: an opaque page (" + bg + ")");
                 assert.notStrictEqual(link, "rgb(1, 2, 3)", "fixture: the link colour is there");
                 for (const el of made) assert.strictEqual(win.getComputedStyle(el).color, link, el.className + (dark ? ", dark" : ", light"));

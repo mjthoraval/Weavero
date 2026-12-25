@@ -40,7 +40,7 @@ export function wvPdfPlaceRefusal(dest: string, p: WvPdfPlaces): WvPdfPlaceRefus
     return null;
 }
 
-export interface WvPdfStat { size: number; lastModified: number; creationTime?: number }
+export interface WvPdfStat { size: number; lastModified: number; creationTime?: number; type?: string }
 /** A file looked at: "absent" = it is not there; "unknown" = no answer (an unreachable drive, no permission). */
 export type WvPdfLook = WvPdfStat | "absent" | "unknown";
 

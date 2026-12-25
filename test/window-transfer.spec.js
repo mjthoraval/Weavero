@@ -219,7 +219,7 @@ describe("Weavero — the saved windows move to Zotero's own (zotero#6035)", () 
 
         /** One start: the store at `path`, the transfer recorded, no real window. */
         async function start(startReason) {
-            const own = ["_wvWindowStorePath", "_wvWindowsTransfer", "_wvWindowsSettled", "_wvWindowStoreReadText"];
+            const own = ["_wvWindowStorePath", "_wvWindowsTransfer", "_wvWindowsSettled"];
             const saved = own.map(k => [k, Object.prototype.hasOwnProperty.call(wv, k), wv[k]]);
             const hadStub = typeof Z.Prefs.setForWindow === "function";
             reason = wv._wvStartupReason;
@@ -227,7 +227,6 @@ describe("Weavero — the saved windows move to Zotero's own (zotero#6035)", () 
             wv._wvWindowStorePath = () => path;
             wv._wvWindowsTransfer = async (doc) => { calls.push(doc); };
             wv._wvWindowsSettled = async () => {};
-            wv._wvWindowStoreReadText = async () => IOUtils.readUTF8(path);
             if (!hadStub) Z.Prefs.setForWindow = () => {};
             try { await wv._wvWindowsTransferOnce(); }
             finally {

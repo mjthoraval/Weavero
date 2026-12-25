@@ -199,7 +199,7 @@ class _PeopleRestMixin {
         const [byProfile, byOrcid] = pages.map(wvPpAwardsJoin), now = wvPpAwardsRead([byProfile, byOrcid], { date: wvPpToday(), oa, orcid });
         if (rec && now && live() && !P._wvDestroyed) {
             const held = wvPpLiveLines(rec).filter((l) => l.fact === "grant" && l.source !== "openalex" && l.source !== "anr");
-            wvPpMerge(rec, wvPpGrantsFromAwards(wvGhAwards(byProfile, byOrcid, rec, []), held), wvPpToday());
+            wvPpMerge(rec, wvPpGrantsFromAwards(wvGhAwards(byProfile, byOrcid, rec, [], orcid || undefined), held), wvPpToday());
             const cur = await P._wvPeopleCacheRead(id) || {}, next = { ...cur, awards: wvPpAwardsNext(cur.awards, now) };
             await P._wvPeopleCacheWrite(id, next);
             wvPpPaperGrantsSet(id, next);

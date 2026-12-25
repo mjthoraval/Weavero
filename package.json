@@ -37,7 +37,8 @@
     "test:compat": "node test/compat-plugins/run.js",
     "test:compat:check": "node test/compat-plugins/run.js --check",
     "test:compat:bump": "node test/compat-plugins/bump-pins.mjs",
-    "test:upgrade": "node test/upgrade/run.mjs"
+    "test:upgrade": "node test/upgrade/run.mjs",
+    "test:quit": "node test/quit/run.mjs"
   },
   "config": {
     "addonName": "Weavero",

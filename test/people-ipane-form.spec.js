@@ -673,6 +673,14 @@ describe("Weavero — Researchers: the item pane in a feed item's form", functio
             // The case before added a paper to the library: the page is drawn again some 2 s later, and with no row selected in
             // its list the pane is emptied. On a slow disk (2026-12-24) that came during this wait: shown again then.
             assert.isOk(await wvT.waitFor(() => { if (ip().getAttribute("data-wv-pp-ip") === "none") show(); return sec("ga") ? true : null; }, 5000, 20), "the picture's section");
+            // Each head's icon is the feeds' own section's, in Weavero's two colours (headamber141).
+            for (const [k, pane] of [["ga", "weavero-graphical-abstract"], ["why", "weavero-feeds"]]) {
+                const h = /** @type {any} */ (Zotero.ItemPaneManager).customSectionData.options.find((s) => String(s.paneID).includes(pane)).header;
+                for (const [prop, uri, amber] of [["--wv-ip-icon", h.icon, "#b07400"], ["--wv-ip-icon-dark", h.darkIcon, "#fbbf24"]]) {
+                    assert.strictEqual(sec(k).style.getPropertyValue(prop).trim(), 'url("' + uri + '")', k + " " + prop);
+                    assert.include(decodeURIComponent(uri).toLowerCase(), amber, k + " " + prop);
+                }
+            }
             const ours = secs(), icons = Array.from(ip().querySelectorAll(".wv-pp-ip-navb[data-wv-ip-nav]")).map((b) => b.getAttribute("data-wv-ip-nav"));
             const keyOf = (pane) => (pane === "info" || pane === "abstract" ? pane : /weavero-graphical-abstract$/.test(pane) ? "ga" : /weavero-feeds/.test(pane) ? "why" : "");
             const ZT = win.Zotero_Tabs, cv = win.ZoteroPane.collectionsView, id = "L" + feed.libraryID;

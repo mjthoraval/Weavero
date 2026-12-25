@@ -549,6 +549,32 @@ describe("Weavero — Researchers: tags", function () {
             assert.isOk(field(), "the field opened since is still open");
             assert.strictEqual(field().value, "next", "its text kept");
             assert.strictEqual(win.document.activeElement, field(), "the focus still in it");
+            // The same end, once the focus has gone to a row's minus: it stays there; pressed, it goes to the list
+            // (sfm-near, Zotero 10, 2026-12-24: "toolbarbutton#" again, the minus pressed within the write).
+            const add = async (t) => {
+                if (field()) key("Escape");
+                assert.isOk(await wvT.waitFor(() => (sec() && !field() ? true : null), 4000, 30), "no field");
+                plus().doCommand();
+                assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+                field().focus();
+                typeOnly(t);
+                await blurField(plus());
+                assert.isOk(rowOfTag(t) && !field(), "fixture: " + t + " added, its write still under way");
+                const d = rowOfTag("latetag").querySelector("[data-wv-pp-tagdel]");
+                d.focus();
+                return d;
+            };
+            const at = () => { const ae = win.document.activeElement, r = ae && ae.closest("[data-wv-pp-tag]"); return ae ? ae.id || (r ? r.getAttribute("data-wv-pp-tag") + "'s minus" : ae.localName + "." + ae.className) : ""; };
+            const went = {};
+            await add("restag");
+            await wvT.sleep(2000); // fixed-wait: the held write (1.5 s) has ended, and its end has run
+            went.rests = at();
+            (await add("presstag")).doCommand();
+            await wvT.sleep(3500); // fixed-wait: the two held writes (1.5 s each) have ended, and their ends have run
+            went.pressed = at();
+            assert.deepEqual(went, { rests: "latetag's minus", pressed: "wv-pp-tbl" });
+            plus().doCommand();
+            assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
         }
         finally {
             if (ownSave) wv._wvPeopleSave = realSave; else delete wv._wvPeopleSave;

@@ -25,8 +25,11 @@ const giTitle = (value: string, no: string | undefined): string => (no && value.
 /** The line of `lines` that is the grant of this title and number. The lines of one value are one grant: a line without a
  *  number has the number of the others. */
 function giByTitle(lines: readonly WvPpLine[], value: string, no: string | undefined, fold: Fold, by?: string): WvPpLine | undefined {
-    const n = wvPpGrantNo(no, by), title = fold(giTitle(value, no));
-    const same = lines.filter((l) => l.fact === "grant" && fold(giTitle(l.value, l.grant && l.grant.no)) === title);
+    const title = fold(giTitle(value, no));
+    return giAmong(lines.filter((l) => l.fact === "grant" && fold(giTitle(l.value, l.grant && l.grant.no)) === title), wvPpGrantNo(no, by), fold);
+}
+/** Of the lines of one title, the grant of number `n`. */
+function giAmong(same: readonly WvPpLine[], n: string, fold: Fold): WvPpLine | undefined {
     if (!n) return same.find((l) => l.status !== "rejected") || same[0];
     return same.find((l) => giNoOf(l) === n) || same.find((l) => !giNoOf(l) && !same.some((o) => giNoOf(o) && fold(o.value) === fold(l.value)));
 }
@@ -35,6 +38,19 @@ function giByTitle(lines: readonly WvPpLine[], value: string, no: string | undef
 export function wvGiFind(lines: readonly WvPpLine[], value: string, no: string | undefined, fold: Fold, by?: string): WvPpLine | undefined {
     const n = wvPpGrantNo(no, by);
     return (n ? lines.find((l) => l.fact === "grant" && giNoOf(l) === n) : undefined) || giByTitle(lines, value, no, fold, by);
+}
+
+/** wvGiFind among the same `lines` many times: they are read once, not again for each grant looked for (a researcher can have
+ *  hundreds, and their papers name hundreds). */
+export function wvGiFinder(lines: readonly WvPpLine[], fold: Fold): (value: string, no?: string, by?: string) => WvPpLine | undefined {
+    const numbers = new Map<string, WvPpLine>(), titles = new Map<string, WvPpLine[]>();
+    for (const l of lines) {
+        if (l.fact !== "grant") continue;
+        const n = giNoOf(l), t = fold(giTitle(l.value, l.grant && l.grant.no)), had = titles.get(t);
+        if (n && !numbers.has(n)) numbers.set(n, l);
+        if (had) had.push(l); else titles.set(t, [l]);
+    }
+    return (value, no, by) => { const n = wvPpGrantNo(no, by); return (n ? numbers.get(n) : undefined) || giAmong(titles.get(fold(giTitle(value, no))) || [], n, fold); };
 }
 
 /** The value a grant of one source gets among `lines`, and the line that already is it: the title, with the number when another

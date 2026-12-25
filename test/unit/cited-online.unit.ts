@@ -72,6 +72,14 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
         expect(wvCoPage({ meta: { count: 3 }, results: [{ id: "https://openalex.org/W1" }] }), "a work without a title is listed, not kept").to.deep.equal({ works: [], count: 3, next: "", listed: 1 });
         expect(wvCoPage({ error: "x" })).to.equal(null);
     });
+    it("an abstract asked for: its words in their order; null when OpenAlex has none; nothing when it was not asked", () => {
+        const w = (o: object) => ({ id: "https://openalex.org/W1", display_name: "T", ...o });
+        const one = (o: object) => { const x = wvCoPage({ meta: { count: 1 }, results: [w(o)] })!.works[0]; return [x.abs, x.rel]; };
+        expect(one({ abstract_inverted_index: { bounce: [1], Drops: [0], "twice.": [2] } })).to.deep.equal(["Drops bounce twice.", undefined]);
+        expect(one({ abstract_inverted_index: null })).to.deep.equal([undefined, null]);
+        expect(one({ abstract_inverted_index: {} })).to.deep.equal([undefined, null]);
+        expect(one({})).to.deep.equal([undefined, undefined]);
+    });
     it("authors as the References card writes them: initials, three, then et al.", () => {
         expect(wvCoInitials("Mette-Jane Thoranel")).to.equal("M.-J. Thoranel");
         expect(wvCoInitials("Sigurdur T. Thoroddsen")).to.equal("S. T. Thoroddsen");
@@ -105,6 +113,9 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
         expect(u).to.include("sort=publication_year:desc");
         expect(WV_PP_API.openalexCiting("W1", "a+b/=")).to.include("cursor=a%2Bb%2F%3D");
         expect(u).to.not.include("mailto");
+        // Rank by Relevance on: one field more in the same request, nothing else.
+        expect(u).to.not.include("abstract");
+        expect(WV_PP_API.openalexCiting("W1", "", true).replace(",abstract_inverted_index", "")).to.equal(u);
     });
 
     // OpenAlex refuses its cursor without a key after the first page (HTTP 401; seen 2026-12-22 22:56, and
@@ -160,17 +171,17 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
         expect(wvCoMerge(mine, [])).to.equal(mine);
         expect(wvCoMerge([], extra).map((r) => (r as { k: string }).k).join("")).to.equal("wxyz");
     });
-    it("the header: the sum of the parts once OpenAlex's list is read; its count under its name before", () => {
+    it("the header: the sum of the parts once OpenAlex's list is read; OpenAlex's own count before", () => {
         const base = { yours: 4, only: 4, started: true, more: false, count: 7 };
-        expect(wvCoHead(base)).to.deep.equal({ state: "counted", count: 8 });
+        expect(wvCoHead(base)).to.deep.equal({ state: "counted", count: 8, part: false });
         // 4 yours + 4 only = 8, though OpenAlex counts 7: one of yours is not in its list.
-        expect(wvCoHead({ yours: 10, only: 194, started: true, more: true, count: 1240 })).to.deep.equal({ state: "openalex", count: 1240 });
+        expect(wvCoHead({ yours: 10, only: 194, started: true, more: true, count: 1240 })).to.deep.equal({ state: "counted", count: 1240, part: true });
         // Not read yet: OpenAlex's count when it is known and says more than yours, else yours alone.
-        expect(wvCoHead({ yours: 1, only: 0, started: false, more: false, count: 3 })).to.deep.equal({ state: "openalex", count: 3 });
-        expect(wvCoHead({ yours: 5, only: 0, started: false, more: false, count: 3 })).to.deep.equal({ state: "counted", count: 5 });
-        expect(wvCoHead({ yours: 2, only: 0, started: false, more: false, count: -1 })).to.deep.equal({ state: "counted", count: 2 });
-        expect(wvCoHead({ yours: 0, only: 0, started: false, more: false, count: -1 })).to.deep.equal({ state: "none", count: 0 });
-        expect(wvCoHead({ yours: 0, only: 0, started: true, more: false, count: 0 })).to.deep.equal({ state: "none", count: 0 });
+        expect(wvCoHead({ yours: 1, only: 0, started: false, more: false, count: 3 })).to.deep.equal({ state: "counted", count: 3, part: true });
+        expect(wvCoHead({ yours: 5, only: 0, started: false, more: false, count: 3 })).to.deep.equal({ state: "counted", count: 5, part: false });
+        expect(wvCoHead({ yours: 2, only: 0, started: false, more: false, count: -1 })).to.deep.equal({ state: "counted", count: 2, part: false });
+        expect(wvCoHead({ yours: 0, only: 0, started: false, more: false, count: -1 })).to.deep.equal({ state: "none", count: 0, part: false });
+        expect(wvCoHead({ yours: 0, only: 0, started: true, more: false, count: 0 })).to.deep.equal({ state: "none", count: 0, part: false });
     });
     it("the next page: 200, or what is left", () => {
         expect(wvCoNext(1240, 200)).to.equal(200);

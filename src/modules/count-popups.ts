@@ -624,6 +624,7 @@ class _CountPopupsMixin {
                             // Kept open under the menu, as the relations popup
                             // does; Remove Relation rebuilds the list.
                             self._openRelatedItemContextMenu(ent, e.screenX, e.screenY, {
+                                row,
                                 sourceItem: g.source,
                                 onRelationRemoved: () => {
                                     try { panel._wvCountKey = null; } catch (er) {}

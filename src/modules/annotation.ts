@@ -3,7 +3,7 @@ import { wvOpenedInstance } from "../lib/compat";
 import { wvListen } from "../lib/listen";
 import { wvSelectLibraryTab } from "../lib/windows";
 import { normalize as wvNormalize } from "../lib/text";
-import { wvSetBoolAttr } from "../lib/dom";
+import { winOf, wvPopupHost, wvSetBoolAttr } from "../lib/dom";
 import { wvSvgEl } from "../lib/svg";
 import { wvCloneFor } from "../lib/xray";
 import { wvLinkGlyphEl, WV_LINK_MENU_ICON } from "../lib/link-glyph";
@@ -460,10 +460,11 @@ class _AnnotationMixin {
      *  a reader tab), and focus the window. Annotations as the target
      *  resolve to their parent attachment selection — `selectItem`
      *  handles that path inside ZoteroPane. */
-    _navigateToItem(item) {
+    _navigateToItem(item, from?: { ZoteroPane?: unknown } | null) {
         if (!item) return;
         try {
-            const win = Zotero.getMainWindow();
+            // `from`: the main window the user acted in; else the latest one.
+            const win = (from && from.ZoteroPane ? from : Zotero.getMainWindow()) as ReturnType<typeof Zotero.getMainWindow>;
             if (!win) return;
             if (win.ZoteroPane && typeof win.ZoteroPane.selectItem === "function") {
                 win.ZoteroPane.selectItem(item.id);
@@ -508,7 +509,7 @@ class _AnnotationMixin {
                     // already looking at, so skip it here.
                     this._openRelatedItemContextMenu(
                         item, e.screenX, e.screenY,
-                        { skipShowInLibrary: true });
+                        { skipShowInLibrary: true, row });
                 } catch (err) {
                     Zotero.debug("[Weavero] pane row ctx err: " + err);
                 }
@@ -541,15 +542,19 @@ class _AnnotationMixin {
      *  used by the right-pane annotation-row wiring where the user
      *  is already viewing the library and the entry would just
      *  jump them around.
+     *  `opts.row`: the row clicked. The menu opens in its window, a second
+     *  main window or a reader window too, not in the main window used last.
      */
     _openRelatedItemContextMenu(item, screenX, screenY, opts) {
         opts = opts || {};
         if (!item) return;
-        const win = Zotero.getMainWindow();
+        const at = opts.row ? winOf(opts.row) : null;
+        const win = at && !at.closed && typeof at.document.createXULElement === "function" ? at : Zotero.getMainWindow();
         if (!win) return;
         const doc = win.document;
-        const popupset = doc.getElementById("zotero-pane-popupset")
-            || doc.documentElement;
+        const popupset = doc.getElementById("zotero-pane-popupset") || wvPopupHost(doc);
+        // Where an entry acts: the clicked main window; from a reader window, which has no library, the latest one.
+        const mainWin = () => (win.ZoteroPane && !win.closed ? win : Zotero.getMainWindow());
 
         const oldPopup = doc.getElementById("wv-related-item-menu");
         if (oldPopup) {
@@ -628,8 +633,8 @@ class _AnnotationMixin {
         // Other actions use Zotero's universal 16px SVG set with
         // names taken from the `$menu-icons` SCSS map (e.g.
         // show-in-library → `library`, view-online → `globe`).
-        const isDark = !!(doc.documentElement
-            && doc.documentElement.classList.contains("wv-ui-dark"));
+        // The main window's: a reader window's own document does not carry the class.
+        const isDark = !!mainWin()?.document.documentElement?.classList.contains("wv-ui-dark");
         const theme = isDark ? "dark" : "light";
         const ICON_NEW_TAB    = "chrome://zotero/skin/16/universal/new-tab.svg";
         const ICON_NEW_WINDOW = "chrome://zotero/skin/16/universal/new-window.svg";
@@ -745,7 +750,7 @@ class _AnnotationMixin {
                             await Zotero.Reader.open(parentID,
                                 { annotationID: item.key } as any,
                                 { openInWindow: inWindow });
-                            win.focus();
+                            mainWin().focus();
                         } catch (e) {
                             Zotero.debug(
                                 "[Weavero] open-annotation err: " + e);
@@ -760,7 +765,7 @@ class _AnnotationMixin {
                     try {
                         await Zotero.Reader.open(item.id, null,
                             { openInWindow: inWindow });
-                        win.focus();
+                        mainWin().focus();
                     } catch (e) {
                         Zotero.debug("[Weavero] open-att err: " + e);
                     }
@@ -782,7 +787,7 @@ class _AnnotationMixin {
             appendOpenPair("note", "weavero-menu-open-type-in",
                 (inWindow) => () => {
                     try {
-                        const zp = win.ZoteroPane;
+                        const zp = mainWin().ZoteroPane;
                         if (inWindow) {
                             if (zp && typeof zp.openNoteWindow === "function") {
                                 zp.openNoteWindow(item.id);
@@ -798,7 +803,7 @@ class _AnnotationMixin {
                                 zp.selectItem(item.id);
                             }
                         }
-                        win.focus();
+                        mainWin().focus();
                     } catch (e) {
                         Zotero.debug("[Weavero] open-note err: " + e);
                     }
@@ -816,7 +821,7 @@ class _AnnotationMixin {
                         try {
                             await Zotero.Reader.open(primaryAttachment.id,
                                 null, { openInWindow: inWindow });
-                            win.focus();
+                            mainWin().focus();
                         } catch (e) {
                             Zotero.debug(
                                 "[Weavero] open-primary err: " + e);
@@ -846,7 +851,7 @@ class _AnnotationMixin {
         // ---- Library navigation --------------------------------------------
         if (!opts.skipShowInLibrary) {
             // Zotero's own "Show in Library" (general-show-in-library, a value in 9.0, 10 and 11).
-            append({ zotero: wvZoteroText("general-show-in-library") }, () => this._navigateToItem(item),
+            append({ zotero: wvZoteroText("general-show-in-library") }, () => this._navigateToItem(item, mainWin()),
                 { iconURL: ICON_LIBRARY });
         }
 

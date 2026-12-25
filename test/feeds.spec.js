@@ -776,6 +776,39 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
     // in Settings wrote the WHOLE file with that one list. The same for alerts.json at
     // an export. Now an unreadable file is never cached nor written over: the read is
     // retried on the store's schedule, then the call rejects and nothing is written.
+    // Review j7-upgrade 6 (2026-12-24): the empty mark was written over the one that could not be read.
+    it("the move's mark that cannot be read is not taken for none: nothing is written over it, and it counts once read", async function () {
+        this.timeout(30000);
+        const dir = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "feeds");
+        const sPath = PathUtils.join(dir, "settings.json"), mPath = PathUtils.join(dir, "move.json");
+        const had = {};
+        for (const p of [sPath, mPath]) had[p] = await IOUtils.exists(p) ? await IOUtils.readUTF8(p) : null;
+        const mark = { v: 1, at: "2026-12-20T10:00:00.000Z", starred: ["wv-test-star"], created: [], forms: [], ask: [], seen: ["WV-TEST Name"] };
+        const ZF = /** @type {any} */ (Zotero.File), origGet = ZF.getContentsAsync;
+        // The page's own reads meanwhile, over before the next test: they would leave these lists in it.
+        const get = wv._wvFdSettingsGet, reads = /** @type {Promise<any>[]} */ ([]);
+        wv._wvFdSettingsGet = function () { const r = get.call(this); reads.push(r.catch(() => {})); return r; };
+        try {
+            await wvT.lib().wvStoreChain(sPath);
+            await IOUtils.writeUTF8(sPath, JSON.stringify({ v: 1, myNames: [], followed: [], alerts: [], watched: [], citedPersons: [] }));   // as 1.3.x writes it
+            await IOUtils.writeUTF8(mPath, JSON.stringify({ v: 1, move: mark }));
+            wv._wvFdSettings = null;
+            ZF.getContentsAsync = async function (p, ...rest) { if (String(p) === mPath) throw new Error("EBUSY (simulated)"); return origGet.call(this, p, ...rest); };
+            try { await wv._wvFdMarkEnsure(); } catch (e) {}
+            ZF.getContentsAsync = origGet;
+            await wvT.lib().wvStoreChain(mPath);
+            assert.deepEqual(JSON.parse(await IOUtils.readUTF8(mPath)).move, mark, "the mark on disk is the user's");
+            assert.deepEqual((await wv._wvFdSettingsGet()).move, mark, "and it is there at the next look");
+        }
+        finally {
+            ZF.getContentsAsync = origGet;
+            delete wv._wvFdSettingsGet;
+            await Promise.all(reads);
+            for (const p of [sPath, mPath]) { await wvT.lib().wvStoreChain(p); if (had[p] === null) await IOUtils.remove(p, { ignoreAbsent: true }); else await IOUtils.writeUTF8(p, had[p]); }
+            wv._wvFdSettings = null;
+        }
+    });
+
     it("an unreadable settings file is not taken for empty lists nor written over; so for alerts.json", async function () {
         this.timeout(30000);
         const dir = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "feeds");

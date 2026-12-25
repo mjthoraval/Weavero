@@ -8,8 +8,8 @@
 // Since 1.2.1-lfsort.1 (MJT 2026-11-22, the References header in view: "Can you move the sort
 // options at the same level as the funnel to filter? Try making a design similar to sorting the
 // annotations in a PDF reader. The funnel is quite empty at the moment. Remove it until I have
-// more clear ideas on what to put in it."), on lists of 8 rows or more, the section's header
-// holds, before the twisty: the SORT -- the reader's annotation sort bar (reader-panels.ts
+// more clear ideas on what to put in it."), the section's header holds, on every list with a row
+// (of 8 rows or more until 1.4.0-headsame141; MJT 2026-12-24, "Search bar missing"), before the twisty: the SORT -- the reader's annotation sort bar (reader-panels.ts
 // _wvAnnSortBarEnsure): a dropdown chip naming the field, its menu ("Sort by", the fields, a tick
 // on the current one, "(default)" on the list's own) and, for a field with a direction, the ↑ / ↓
 // chip that turns it round -- then the MAGNIFIER (Zotero's own header-button slot), which opens
@@ -26,7 +26,7 @@
 //
 // The Cited by fixture: a cited item C and twelve real papers citing it (eight journal articles,
 // three theses, a book), in indexes of the spec's own swapped in for the plugin's (as
-// test/cited-by.spec.js's stress case does); D is cited by seven of them, E by eight. A
+// test/cited-by.spec.js's stress case does); D is cited by seven of them, E by eight, F by one. A
 // References list for C (ten entries, six in the library) is handed to the library's pane by
 // overriding the two methods that find a paper's list, for the header tests.
 
@@ -36,7 +36,7 @@ describe("Weavero — search and sort for long lists", function () {
     const FBUTTON = "wv-lf-filter";
     let wv, L, win, user;
     const made = [];
-    let C, D, E, P = [];
+    let C, D, E, F, P = [];
     let was = null, rix = null, ix = null;
     const FAKE = 1700000000;
 
@@ -185,7 +185,8 @@ describe("Weavero — search and sort for long lists", function () {
         C = await article({ title: "WV-TEST a much cited work on drop impact", date: "1990", _first: "Famous" });
         D = await article({ title: "WV-TEST a work seven papers cite", date: "1991", _first: "Seven" });
         E = await article({ title: "WV-TEST a work eight papers cite", date: "1992", _first: "Eight" });
-        made.push(C, D, E);
+        F = await article({ title: "WV-TEST a work one paper cites", date: "1993", _first: "Single" });
+        made.push(C, D, E, F);
         for (const [t, title, first, year, pub, added] of PAPERS) {
             const f = { title, date: String(year), _first: first, dateAdded: added };
             if (pub) f.publicationTitle = pub;
@@ -196,13 +197,14 @@ describe("Weavero — search and sort for long lists", function () {
         }
         await wv._wvRefsFlush();
         rix = L.wvRefIndexNew();
-        for (const it of [C, D, E].concat(P)) L.wvRefIndexPut(rix, { id: it.id, lib: user, title: it.getField("title"), date: it.getField("date"), first: it.getCreators()[0].lastName, pdf: true });
+        for (const it of [C, D, E, F].concat(P)) L.wvRefIndexPut(rix, { id: it.id, lib: user, title: it.getField("title"), date: it.getField("date"), first: it.getCreators()[0].lastName, pdf: true });
         ix = L.wvCbIndexNew();
         let att = FAKE;
         P.forEach((it, i) => {
             const c = [[0, C.id]];
             if (i < 7) c.push([1, D.id]);
             if (i < 8) c.push([2, E.id]);
+            if (!i) c.push([3, F.id]);
             L.wvCbPut(ix, att++, { s: "ft:1:1", src: "ft", p: it.id, l: user, g: 1, c });
         });
         // How often the papers are cited in turn (Times cited): Coudrel's by four papers, de Gessard's
@@ -397,7 +399,7 @@ describe("Weavero — search and sort for long lists", function () {
 
     // ---- the header in the Cited by section ----
 
-    it("the header: the sort's dropdown chip and its arrow, then the magnifier, then the twisty -- no funnel; on lists of 8 rows or more only", async function () {
+    it("the header: the sort's dropdown chip and its arrow, then the magnifier, then the twisty -- no funnel; on every list with a row", async function () {
         await show(C, 12);
         assert.deepEqual(rowIds(), NATURAL.map(k => P[k].id), "fixture: newest first, then by title");
         const h = head();
@@ -434,13 +436,20 @@ describe("Weavero — search and sort for long lists", function () {
         assert.equal(cd.color, win.getComputedStyle(h.querySelector(".title")).color, "the header's secondary text");
         assert.equal(cd.backgroundImage, "none", "no form-button gradient");
         for (const el of [drop(), arrow()]) assert.isAtMost(el.getBoundingClientRect().height, b.getBoundingClientRect().height + 2, "about the magnifier's height, not a 28-px form button: " + el.className + " " + el.getBoundingClientRect().height);
-        // Shown with the magnifier: on 8 rows or more.
-        await show(D, 7);
-        assert.isFalse(drawn(sortBox()), "no sort for 7 rows");
-        assert.isTrue(L.wvBoolAttrOn(btn(), "hidden"), "nor a magnifier");
+        // On every list, a short one too (8 rows or more until 1.4.0-headsame141; MJT 2026-12-24, "Search bar missing").
+        for (const [it, n] of [[D, 7], [F, 1], [E, 8]]) {
+            await show(it, n);
+            assert.isTrue(drawn(sortBox()), "the sort for " + n);
+            assert.isFalse(L.wvBoolAttrOn(btn(), "hidden"), "the magnifier for " + n);
+            assert.isTrue(drawn(btn()), "drawn for " + n);
+        }
+        await show(F, 1);
+        await openSearch();
+        await type("no such paper", true);
+        assert.ok(await wvT.waitFor(() => !libRows().length, 5000, 20), "a list of one is searched");
+        pressMagnifier();
+        await show(F, 1);
         await show(E, 8);
-        assert.isTrue(drawn(sortBox()), "the sort for 8");
-        assert.isFalse(L.wvBoolAttrOn(btn(), "hidden"), "the magnifier for 8");
         // Light and dark: the title's tone in each, the theme's own.
         try {
             const tones = [];
@@ -468,8 +477,9 @@ describe("Weavero — search and sort for long lists", function () {
             const items = Array.from(m.children);
             assert.equal(items[0].getAttribute("label"), "Sort by", "a heading first, as the reader's menu");
             assert.isTrue(L.wvBoolAttrOn(items[0], "disabled"), "the heading is no entry");
-            const fields = items.slice(1);
-            assert.deepEqual(fields.map(f => f.getAttribute("data-wv-lf-field")), ["year", "cited", "title", "author", "added"], "no paper order for Cited by");
+            assert.deepEqual(items.slice(1).map(f => f.getAttribute("data-wv-lf-field")), ["year", "cited", ...(wv._wvFdOn() ? ["relevance"] : []), "title", "author", "added"], "no paper order for Cited by; Relevance with Rank by Relevance");
+            // Relevance has its own spec (sort-relevance.spec.js).
+            const fields = items.slice(1).filter(f => f.getAttribute("data-wv-lf-field") !== "relevance");
             assert.deepEqual(fields.map(f => f.getAttribute("label")), ["Year", "Cited in your libraries", "Title", "First author", "Date added"]);
             assert.deepEqual(fields.map(f => L.wvBoolAttrOn(f, "checked")), [true, false, false, false, false], "the current one ticked");
             assert.isTrue(fields.every(f => f.getAttribute("type") === "checkbox"), "a tick, as the reader's ✓");
@@ -498,15 +508,15 @@ describe("Weavero — search and sort for long lists", function () {
             await rowsBecome(order("title:asc"), "title again");
             // The menu again: the tick moved.
             const m2 = await openMenu();
-            assert.deepEqual(Array.from(m2.querySelectorAll("menuitem[data-wv-lf-field]")).map(f => L.wvBoolAttrOn(f, "checked")), [false, false, true, false, false], "Title ticked");
+            assert.deepEqual(Array.from(m2.querySelectorAll("menuitem[data-wv-lf-field]:not([data-wv-lf-field=relevance])")).map(f => L.wvBoolAttrOn(f, "checked")), [false, false, true, false, false], "Title ticked");
             await closeMenu();
             // Remembered for the kind: the next item's section sorts so.
             await show(E, 8);
             assert.deepEqual(rowIds(), ids(7, 5, 0, 6, 3, 4, 1, 2), "E's eight papers, A to Z");
             await chipsRead("Title", "↑", "E's header");
-            // A list too short for the sort keeps its own order.
+            // A short list too (until 1.4.0-headsame141 one of fewer than 8 rows kept its own order).
             await show(D, 7);
-            assert.deepEqual(rowIds(), ids(0, 3, 2, 1, 4, 6, 5), "D's seven: newest first, whatever the setting");
+            assert.deepEqual(rowIds(), ids(5, 0, 6, 3, 4, 1, 2), "D's seven, A to Z");
         }
         finally {
             resetSort();
@@ -985,7 +995,7 @@ describe("Weavero — search and sort for long lists", function () {
             for (const p of ["fontSize", "borderTopLeftRadius", "color", "paddingLeft", "height"]) assert.equal(win.getComputedStyle(drop(rs()))[p], win.getComputedStyle(drop())[p], p + " alike");
             const m = await openMenu(rs());
             const fields = Array.from(m.querySelectorAll("menuitem[data-wv-lf-field]"));
-            assert.deepEqual(fields.map(f => f.getAttribute("data-wv-lf-field")), ["paper", "year", "cited", "title", "author", "added"]);
+            assert.deepEqual(fields.map(f => f.getAttribute("data-wv-lf-field")), ["paper", "year", "cited", ...(wv._wvFdOn() ? ["relevance"] : []), "title", "author", "added"]);
             assert.equal(fields[0].getAttribute("label"), "Order in the paper");
             assert.equal(fields[0].getAttribute("acceltext"), "(default)", "its own order");
             assert.isTrue(L.wvBoolAttrOn(fields[0], "checked"));
@@ -1003,8 +1013,9 @@ describe("Weavero — search and sort for long lists", function () {
     });
 
     // MJT 2026-12-23 21:16, "The References and Citing bars should be similar in shape: one line if possible but
-    // two if it fits better" (src/lib/section-head.ts).
-    it("one head for References and Cited by: the same parts in the same order, on one line in both or on two in both, light and dark, down to the pane's minimum; nothing cut or overlapping, folded as open; the focus stays, and the shape does not flicker", async function () {
+    // two if it fits better"; 2026-12-24 10:05, "Different format for different papers. Why? Search bar missing, one
+    // or 2 lines, ...": the pane's width alone decides (src/lib/section-head.ts).
+    it("one head for References and Cited by: the same parts in the same order, on one line in both or on two in both, light and dark, down to the pane's minimum; the pane's width alone decides, no number changes it; nothing overlapping, folded as open; a title too long is cut, whole in its tooltip", async function () {
         this.timeout(180000);
         const ip = L.wvViewEl(win.document, "zotero-item-pane");
         const w0 = ip.getAttribute("width");
@@ -1021,7 +1032,7 @@ describe("Weavero — search and sort for long lists", function () {
             }
             return out.map(x => x.k.sort((a, b) => r(a).left - r(b).left));
         }
-        function fits(s, msg) {
+        function fits(s, msg, cut) {
             const h = headOf(s), hr = r(h), n = lines(s), rows = rowsOf(h);
             assert.deepEqual(rows.map(x => x.map(name)), n === 1 ? [["title-box", "wv-refs-chips", "wv-lf-sortbox", BUTTON, "twisty"]] : [["title-box", BUTTON, "twisty"], ["wv-refs-chips", "wv-lf-sortbox"]], msg + ": the parts, on " + n);
             for (const x of rows) for (let i = 0; i < x.length; i++) {
@@ -1030,7 +1041,9 @@ describe("Weavero — search and sort for long lists", function () {
                 if (i) assert.isAtMost(r(x[i - 1]).right, r(x[i]).left + 0.5, msg + ": " + name(x[i - 1]) + " | " + name(x[i]) + " do not overlap");
             }
             // The count and its words, the tiles' numbers and the sort's word are whole.
-            assert.isAtMost(r(h.querySelector(".title")).right, r(h.querySelector(".title-box")).right + 0.5, msg + ": the title whole");
+            const ti = h.querySelector(".title");
+            assert.isAtMost(r(ti).right, r(h.querySelector(".title-box")).right + 0.5, msg + ": the title in its box");
+            assert.equal(ti.scrollWidth > ti.clientWidth + 1, !!cut, msg + (cut ? ": the title cut" : ": the title whole"));
             const lab = labelEl(s);
             assert.isAtMost(lab.scrollWidth, lab.clientWidth + 0.5, msg + ": the sort's word whole");
             // The section never widens the pane (src-ts-ui.md: width: min-content on the section).
@@ -1041,48 +1054,87 @@ describe("Weavero — search and sort for long lists", function () {
             assert.isAtMost(minW, r(cs).width + 0.5, msg + ": the section's minimum (" + minW + ") within the pane (" + r(cs).width + ")");
         }
         await withRefs(async (rs) => {
-            const cb = () => libSec(), both = () => [rs(), cb()];
-            const alike = (msg) => { assert.equal(lines(rs()), lines(cb()), msg + ": the two heads alike"); for (const s of both()) fits(s, msg + ", " + s.dataset.pane); return lines(rs()); };
-            const at = async (w, msg) => { for (const s of both()) s.style.width = w ? w + "px" : ""; await sleep(w ? 250 : 900); return alike(msg); };   // fixed-wait: longer than the head's rest before one line (section-head.ts BACK_MS)
+            const cb = () => libSec(), both = () => [rs(), cb()], SETTLE = 250;
+            const high = () => both().map(s => Math.round(r(headOf(s)).height));
+            const alike = (msg, cut) => { assert.equal(lines(rs()), lines(cb()), msg + ": the two heads alike"); assert.equal(high()[0], high()[1], msg + ": as high"); for (const s of both()) fits(s, msg + ", " + s.dataset.pane, cut && s === cb()); return lines(rs()); };
+            const at = async (w, msg) => { for (const s of both()) s.style.width = w ? w + "px" : ""; await sleep(SETTLE); return alike(msg); };   // fixed-wait: the head's fit runs in the next frames
+            const avail = () => { const h = headOf(cb()), cs = win.getComputedStyle(h); return h.clientWidth - parseFloat(cs.paddingInlineStart) - parseFloat(cs.paddingInlineEnd); };
+            const title = () => headOf(cb()).querySelector(".title"), was = cb().querySelector("collapsible-section").getAttribute("label");
             try {
                 ip.setAttribute("width", "1");
-                await sleep(900);   // fixed-wait: longer than the head's rest before one line (section-head.ts BACK_MS)
+                await sleep(SETTLE);   // fixed-wait: the head's fit runs in the next frames
                 for (const dark of [0, 1]) {
                     Services.prefs.setIntPref("ui.systemUsesDarkTheme", dark);
                     for (const spec of ["paper", "added:desc", "author:asc"]) {
                         if (spec !== "paper") { wv._wvLfSetSort("citedBy", spec); wv._wvLfSetSort("references", spec); }
-                        await sleep(900);   // fixed-wait: longer than the head's rest before one line (section-head.ts BACK_MS)
-                        alike((dark ? "dark" : "light") + " at the minimum, " + spec);
+                        await sleep(400);   // fixed-wait: the sort's redraw, then the head's fit
+                        assert.equal(alike((dark ? "dark" : "light") + " at the minimum, " + spec), 2, "the pane's minimum: two lines, " + spec);
                     }
                     resetSort();
                 }
                 Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
                 await sleep(300);   // fixed-wait: the head's fit runs in the next frames
-                assert.equal(await at(560, "wide"), 1, "a wide pane: one line");
-                // The room to spare: the title box's, past its title, in the fuller head.
-                const room = () => Math.min(...both().map(s => r(headOf(s).querySelector(".title-box")).right - r(headOf(s).querySelector(".title-box").lastElementChild.classList.contains("wv-sh-info") ? headOf(s).querySelector(".wv-sh-info") : headOf(s).querySelector(".title")).right));
-                const spare = room();
-                assert.isAbove(spare, 40, "fixture: room to spare in a wide pane (" + spare + ")");
-                const need = 560 - spare;
-                const tight = () => both().map(s => headOf(s).hasAttribute("data-wv-sh-tight")), carets = () => both().map(s => drawn(headOf(s).querySelector(".wv-lf-sortcaret")));
-                assert.equal(await at(Math.ceil(need + 1), "just enough"), 1);
-                assert.deepEqual([tight(), carets()], [[false, false], [true, true]], "every part drawn");
-                // Both are drawn tighter, the sort's caret left out, before anything wraps; back with a little room to spare.
-                assert.equal(await at(Math.floor(need - 3), "tight"), 1, "one line, tight");
-                assert.deepEqual([tight(), carets()], [[true, true], [false, false]], "the sort's caret left out in both");
-                const bare = Math.floor(need - 3) - room();
-                assert.isBelow(bare, need - 15, "a tight head saves room: " + bare + " for " + need);
-                await at(Math.ceil(need + 1), "a hair more");
-                assert.deepEqual(tight(), [true, true], "no blinking at the edge");
-                assert.equal(await at(Math.ceil(bare + 1), "just enough when tight"), 1);
+                assert.equal(await at(700, "wide"), 1, "a wide pane: one line");
+                const usual = L.wvShUsualWidths(win), pad = 700 - avail();
+                assert.isAbove(usual.line, 300, "the fullest usual head, tight, measured");
+                assert.isAbove(usual.loose, usual.line + 20, "and not tight");
+                assert.isBelow(usual.loose, 600);
+                // One line, loose; one line, tight, from end to end; two lines.
+                const wide = Math.ceil(usual.loose + pad), enough = Math.ceil(usual.line + pad), short = Math.floor(usual.line + pad) - 2;
+                assert.equal(headOf(cb()).parentElement.querySelectorAll(":scope > .head").length, 1, "the heads it was measured on are gone");
+                // Whatever the numbers, their length and the sort's word: the shape of the width.
+                const ones = [];
+                for (const [w, want, tight] of [[wide, 1, false], [Math.floor(usual.loose + pad) - 2, 1, true], [enough, 1, true], [short, 2, false]]) {
+                    const isTight = () => both().map(s => headOf(s).hasAttribute("data-wv-sh-tight"));
+                    await at(w, "at " + w);
+                    const seen = [], mo = new win.MutationObserver((rec) => rec.forEach(x => seen.push(x.target.getAttribute("data-wv-sh")))), h0 = high();
+                    for (const s of both()) mo.observe(headOf(s), { attributes: true, attributeFilter: ["data-wv-sh"] });
+                    try {
+                        for (const t of ["1 Citing Paper", "388 Citing Papers", "7 Citing Papers", "888 Citing Papers"]) {
+                            title().textContent = t;
+                            await sleep(SETTLE);   // fixed-wait: the head's fit runs in the next frames
+                            assert.equal(alike(t + " at " + w), want, t + " at " + w);
+                            assert.deepEqual(isTight(), [tight, tight], t + " at " + w + ": tight by the width alone");
+                        }
+                        for (const spec of ["cited:desc", "author:asc", "title:desc"]) {
+                            wv._wvLfSetSort("citedBy", spec); wv._wvLfSetSort("references", spec);
+                            await sleep(400);   // fixed-wait: the sort's redraw, then the head's fit
+                            assert.equal(alike(spec + " at " + w), want, spec + " at " + w);
+                        }
+                        resetSort();
+                        // More than a usual number: tighter, then cut, never another shape.
+                        await sleep(400);   // fixed-wait: the sort's redraw, then the head's fit
+                        if (w === wide) {
+                            let digits = "888";
+                            while (!isTight()[0] && digits.length < 60) { digits += "8"; title().textContent = digits + " Citing Papers"; await sleep(60); }   // fixed-wait: the head's fit runs in the next frames
+                            assert.deepEqual(isTight(), [true, true], "tight, both: " + digits);
+                            assert.equal(alike("a long number at " + w), 1);
+                        }
+                        const long = "123,456,789,012 " + "Citing Papers ".repeat(14).trim();
+                        title().textContent = long;
+                        await sleep(SETTLE);   // fixed-wait: the head's fit runs in the next frames
+                        assert.equal(alike("a title too long at " + w, true), want);
+                        assert.equal(title().title.split("\n")[0], long, "whole in its tooltip");
+                        title().textContent = "12 Citing Papers";
+                        await sleep(SETTLE);   // fixed-wait: the head's fit runs in the next frames
+                        assert.equal(alike("back at " + w), want);
+                        assert.notInclude(title().title, "123,456", "the tooltip of the cut title gone");
+                        assert.deepEqual(isTight(), [tight, tight], "as tight as before at " + w);
+                        assert.deepEqual(high(), h0, "as high as before");
+                    }
+                    finally { mo.disconnect(); title().textContent = was; resetSort(); }
+                    assert.deepEqual(seen, [], "no change of shape at " + w);
+                    ones.push(want);
+                }
+                assert.deepEqual(ones, [1, 1, 1, 2]);
+                // The width crossed: at once, the focus kept.
                 const tile = rs().querySelector(".wv-refs-chips [tabindex]");
+                assert.equal(await at(enough, "wider"), 1);
                 tile.focus();
-                assert.equal(await at(Math.floor(bare - 2), "2 px short"), 2, "one head too full: both on two lines");
+                assert.equal(await at(short, "narrower"), 2);
                 assert.strictEqual(win.document.activeElement, tile, "the tile keeps the focus");
-                assert.equal(await at(Math.ceil(bare + 1), "a hair wider"), 2, "no flicker at the edge");
-                assert.equal(await at(Math.ceil(bare + 9), "wider"), 1, "back on one line");
                 // Folded: the same head.
-                for (const w of [Math.ceil(need + 20), Math.floor(bare - 20)]) {
+                for (const w of [enough + 20, short - 20]) {
                     const open = await at(w, "open at " + w);
                     for (const s of both()) s.querySelector("collapsible-section").open = false;
                     await sleep(400);   // fixed-wait: no change is expected: long enough to see one
@@ -1090,24 +1142,6 @@ describe("Weavero — search and sort for long lists", function () {
                     for (const s of both()) s.querySelector("collapsible-section").open = true;
                     await sleep(400);   // fixed-wait: no change is expected: long enough to see one
                 }
-                // A number that comes, then a shorter one: two lines at once, one again only after a rest.
-                await at(Math.ceil(need + 9), "the start");
-                assert.equal(lines(rs()), 1);
-                const seen = [], head = headOf(rs()), title = headOf(cb()).querySelector(".title"), was = title.textContent;
-                const mo = new win.MutationObserver(() => seen.push(head.getAttribute("data-wv-sh")));
-                mo.observe(head, { attributes: true, attributeFilter: ["data-wv-sh"] });
-                try {
-                    title.textContent = "123,456 Citing Papers on OpenAlex";
-                    await sleep(120);   // fixed-wait: the head's fit runs in the next frames
-                    title.textContent = was;
-                    await sleep(120);   // fixed-wait: the head's fit runs in the next frames
-                    title.textContent = "123,456 Citing Papers on OpenAlex";
-                    await sleep(120);   // fixed-wait: the head's fit runs in the next frames
-                    title.textContent = was;
-                    await sleep(1200);   // fixed-wait: no change is expected: twice the head's rest
-                }
-                finally { mo.disconnect(); title.textContent = was; }
-                assert.deepEqual(seen, ["2", "1"], "one change there, one back");
             }
             finally {
                 Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
@@ -1116,6 +1150,33 @@ describe("Weavero — search and sort for long lists", function () {
                 await sleep(300);   // fixed-wait: the head's fit runs in the next frames
             }
         });
+    });
+
+    // MJT 2026-12-24 10:05, "7 References" on two lines without a magnifier beside "41 References" on one with it.
+    it("papers with very different numbers have one head at one width: the same lines, height, sort and magnifier", async function () {
+        const ip = L.wvViewEl(win.document, "zotero-item-pane"), w0 = ip.getAttribute("width"), css = ip.style.width;
+        try {
+            for (const w of [340, 480, 700]) {
+                ip.setAttribute("width", String(w)); ip.style.width = w + "px";
+                const seen = [];
+                for (const [it, n, online] of [[C, 12, 0], [F, 1, 0], [D, 7, 0], [F, 1, 388], [D, 7, 256]]) {
+                    // `online`: OpenAlex's count, known from a researcher's page and more than the list holds.
+                    wv._wvCbOaFigures = online ? () => ({ cited: online, date: "2026-12-01", src: "researcher", listed: -1 }) : () => null;
+                    await show(it, n);
+                    wv._wvCbSecRefreshAll();
+                    assert.ok(await wvT.waitFor(() => new RegExp("^" + (online || n) + " Citing Papers?( on OpenAlex)?$").test(head().querySelector(".title").textContent), 5000, 20), "its title at " + w + ", " + n + " papers, OpenAlex " + online + ": " + head().querySelector(".title").textContent + " | " + libSec().querySelector("collapsible-section").dataset.l10nArgs + " | " + libSec().querySelector("collapsible-section").getAttribute("label"));
+                    await sleep(900);   // fixed-wait: longer than the rest the head took before 1.4.0-headsame141
+                    seen.push([head().getAttribute("data-wv-sh"), head().hasAttribute("data-wv-sh-tight"), Math.round(head().getBoundingClientRect().height), drawn(sortBox()), drawn(btn())].join(", "));
+                }
+                assert.deepEqual(seen, seen.map(() => seen[0]), "12, 1, 7, 388 and 256 papers at " + w);
+            }
+        }
+        finally {
+            delete wv._wvCbOaFigures;
+            ip.style.width = css;
+            if (w0) ip.setAttribute("width", w0); else ip.removeAttribute("width");
+            await show(C, 12);
+        }
     });
 
     // ---- plan §0's bounds: the 20,000-citer stress fixture (test/cited-by.spec.js) ----

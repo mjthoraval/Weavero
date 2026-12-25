@@ -26,12 +26,14 @@ import { wvOutsideClick, wvDismissOff } from "../lib/dismiss";
 import { wvAltPress, wvPopupEscape, wvPopupEscapeOff } from "../lib/popup-keys";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvListen, wvListener, wvUnlisten } from "../lib/listen";
-import { wvStoreWrite, wvStoreRead, wvStoreRemove, wvStoreGate } from "../lib/store";
+import { wvStoreWrite, wvStoreRead, wvStoreRemove } from "../lib/store";
+import type { WvStoreReadResult } from "../lib/store";
+import type { WvWindowStoreEntry, WvWindowStoreHold } from "../lib/windows";
 import { WvUnsaved, wvStoreSave, wvUnsavedAfter, wvUnsavedNotice, wvUnsavedOver, wvUnsavedRefused } from "../lib/unsaved";
 import { wvTimeout, wvSleep } from "../lib/timers";
 import { wvTabItemRef } from "../lib/load-items";
 import { wvMenuItem, wvMMRegister, wvMMUnregister } from "../lib/menu";
-import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvSelectLibraryTab, wvStoredFromSaved, wvWindowArgs, wvWindowPutAway, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
+import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLastMainWindow, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvSelectLibraryTab, wvStoredFromSaved, wvWindowArgs, wvWindowPutAway, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
 import { wvTabSessionHooksOn, wvRestoreBegin, wvRestoreEnd, wvZoteroSession, wvBootPaneStates, wvMissingSavedTabs, wvStoppedRestoreGap, wvTabSessionRestored, wvTabSessionListRan, wvTabSessionListWent, wvOtherPluginRestores, wvTabContentType, wvTabSessionErrText, wvMayBeFirstWindow, WvBootPaneState, WvSavedTab, WvRepairTabs } from "../lib/tab-session";
 import { wvAccel } from "../lib/keys";
 import { WV_BL_PLUGIN_ID } from "./backlinks";
@@ -151,6 +153,14 @@ export const WV_TAB_MENU_ENTRIES: WvTabMenuEntry[] = [
         },
     },
 ];
+
+/** The items of a windows.json entry: a window is recognised by them. */
+function wvStoreEntryItems(en: WvWindowStoreEntry): number[] {
+    const has = (x: number | undefined): x is number => x != null;
+    if (en.kind === "main-dev" || en.kind === "main-anchor") return (en.tabs || []).map((t) => t.data && t.data.itemID).filter(has);
+    if (en.kind === "reader") return [en.nativeItemID, ...(en.extras || []).map((x) => x.itemID)].filter(has);
+    return (en.tabs || []).map((x) => x.itemID).filter(has);
+}
 
 /** A window as the restore/quit trace names it: its kind and its window id,
  *  never its title -- a reader window's title is the item's. */
@@ -3196,7 +3206,7 @@ class _TabsMixin {
             const live = () => (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
             // No colour for a window drawn without one (the ⚓, or a lone window).
             const isAnchor = !isReader && this._wvAnchorLook(targetWin) !== "";
-            const lastMain = !isReader && (Zotero.getMainWindows() || []).length < 2;
+            const lastMain = !isReader && wvLastMainWindow(targetWin);
             const refreshPanel = () => {
                 try {
                     const p: any = live();
@@ -3551,7 +3561,7 @@ class _TabsMixin {
             const isReader = wt === "zotero:reader";
             // No colour for a window drawn without one (the ⚓, or a lone window).
             const isAnchor = !isReader && this._wvAnchorLook(targetWin) !== "";
-            const lastMain = !isReader && (Zotero.getMainWindows() || []).length < 2;
+            const lastMain = !isReader && wvLastMainWindow(targetWin);
             const live = () => (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
             const sx = e.screenX, sy = e.screenY;
             let pop: any = doc.getElementById("wv-winhdr-context");
@@ -6029,7 +6039,8 @@ class _TabsMixin {
             // on every restart). Keep everything until the guard lifts.
             // A session switch protects its pins the same way while its tabs come
             // back (sessions.ts _wvTabSessionPinsTake).
-            const restoring = !!(this as any)._wvTabGroupRestoreGuard
+            // So are the tabs of windows a start could not read (_wvWindowStoreRead).
+            const restoring = !!(this as any)._wvTabGroupRestoreGuard || !!(this as unknown as WvWindowStoreHold)._wvWindowStoreUnread
                 || ((this as any)._wvSessionPinsUntil || 0) > Date.now();
             const newPref: Array<{ libraryID: number, itemKey: string }> = pinnedOpenInOrder
                 .map(p => ({ libraryID: p.libraryID, itemKey: p.itemKey }));
@@ -10132,7 +10143,7 @@ class _TabsMixin {
     // feature); separate reader windows keep their own persistence
     // (reader-tab-windows.json) until Phase 2 folds them in here.
     // Store: <data dir>/weavero/windows.json, v4 = { windows: [ {kind, tabs} ] }.
-    // (Renamed from the legacy `session.json` in v0.14.7 — `_wvWindowStoreReadText`
+    // (Renamed from the legacy `session.json` in v0.14.7 — `_wvWindowStoreRead`
     // still reads the old name so an in-flight restore survives the upgrade.)
 
     _wvWindowStoreDir() {
@@ -10143,19 +10154,51 @@ class _TabsMixin {
         return PathUtils.join(this._wvWindowStoreDir(), "windows.json");
     }
 
-    /** Read the window-store file as text, falling back to the legacy
-     *  `session.json` name (renamed to `windows.json` in v0.14.7). Returns
-     *  null when neither exists / is readable. */
-    async _wvWindowStoreReadText() {
-        // Not through wvStoreRead: wait for the startup gate by hand (lib/store.ts).
-        try { await wvStoreGate(); } catch (e) {}
-        try { return await Zotero.File.getContentsAsync(this._wvWindowStorePath()); }
-        catch (e) { /* try legacy name */ }
+    /** The window store as the last run left it (lib/store.ts wvStoreRead). The legacy
+     *  `session.json` (its name before v0.14.7) only when there is no windows.json.
+     *  A windows.json that is there and cannot be read (another program holds it), asked for
+     *  3 s: its windows did not come back, so nothing is written over it in this run
+     *  (_wvWindowStoreWrite) nor recorded in the session (sessions.ts), and the next start opens
+     *  them. It was read as "no store": the first save, a second later, replaced it with the
+     *  windows there were, and the others were lost (review j7-upgrade 1, 2026-12-24).
+     *  After a reload everything it lists is open already (`_wvWindowsKnown`): nothing to hold.
+     *  Guard: test/window-store-unread.spec.js. */
+    async _wvWindowStoreRead(): Promise<WvStoreReadResult> {
+        const h = this as unknown as WvWindowStoreHold, run = Zotero as unknown as { _wvWindowsKnown?: boolean };
+        if (h._wvWindowStoreUnread) return { status: "io-error", doc: null };
+        h._wvWindowStoreReading = (h._wvWindowStoreReading || 0) + 1;
         try {
-            return await Zotero.File.getContentsAsync(
-                PathUtils.join(this._wvWindowStoreDir(), "session.json"));
-        } catch (e) { /* neither present */ }
-        return null;
+            const r = await wvStoreRead(this._wvWindowStorePath(), { retries: 6, retryDelay: 500 });
+            if (r.status !== "io-error") run._wvWindowsKnown = true;
+            else if (!run._wvWindowsKnown) {
+                h._wvWindowStoreUnread = true;
+                wvUnsavedNotice(this, "windows", "weavero-windows-unread");
+            }
+            if (r.status === "ok") h._wvWindowStoreLast = r.doc;
+            if (r.status !== "missing") return r;
+            const old = await wvStoreRead(PathUtils.join(this._wvWindowStoreDir(), "session.json"), { onParseError: "keep" });
+            return old.status === "ok" ? old : r;
+        }
+        finally {
+            h._wvWindowStoreReading--;
+            // A save asked for meanwhile was put off: a write must not pass the read of what it replaces.
+            if (!h._wvWindowStoreReading && h._wvWindowStoreOwed) {
+                h._wvWindowStoreOwed = false;
+                if (!h._wvWindowStoreUnread && !h._wvDestroyed) this._wvWindowStoreSaveDebounced();
+            }
+        }
+    }
+
+    /** What windows.json held is of another session from now on (a switch, New Session: the session left
+     *  keeps what it had of it, sessions.ts _wvTabSessionUnreadKept): a copy of it stays beside it, and the
+     *  store is written again. Not copied, it is kept as it is. */
+    async _wvWindowStoreUnreadOver(): Promise<void> {
+        const h = this as unknown as WvWindowStoreHold & { _bmSetAside(path: string): Promise<boolean>; _wvWindowsTransferMark(): Promise<void> };
+        if (!h._wvWindowStoreUnread) return;
+        if (wvNativeWindows()) await h._wvWindowsTransferMark();
+        else if (!(await h._bmSetAside(this._wvWindowStorePath()))) return;
+        h._wvWindowStoreUnread = false;
+        wvUnsavedOver(this, "windows");
     }
 
     /** Multi-main-window fix: `<item-details>` subscribes to the GLOBAL
@@ -10398,6 +10441,8 @@ class _TabsMixin {
             while (en.hasMoreElements()) {
                 const w: any = en.getNext();
                 if (!w || !w._wvManagedWindow || w === anchor || wvWindowPutAway(w)) continue;
+                // Opened by the start, its saved tabs not back in it yet: as it was saved.
+                if (w._wvDevComing && !w._wvDevInitDone && this._wvDevWindowsPending()) { groups.push(w._wvDevComing); continue; }
                 let tabs = null;
                 try {
                     const Z = w.Zotero_Tabs;
@@ -10429,15 +10474,27 @@ class _TabsMixin {
     /** Issue an atomic write of the store doc (lib/store.ts: snapshot now,
      *  serialised on the path's chain, which survives a reload). */
     _wvWindowStoreWrite(doc) {
+        const h = this as unknown as WvWindowStoreHold;
+        if (h._wvWindowStoreReading) { h._wvWindowStoreOwed = true; return; }
+        if (h._wvWindowStoreUnread) return;   // _wvWindowStoreRead
+        // No main window open: the last one closed on a Mac, where Zotero runs on, or at a quit that did not say so. What
+        // the file has of it stays, for Zotero opens it again.
+        if (!wvMainWins().some((w) => !wvWindowPutAway(w))) {
+            const last = h._wvWindowStoreLast;
+            if (!last) return;
+            for (const k of Object.keys(last)) if (k.startsWith("anchor")) doc[k] = last[k];
+            if (!doc.windows.some((g: WvWindowStoreEntry) => g.kind === "main-anchor")) doc.windows.unshift(...(last.windows || []).filter((g) => g && g.kind === "main-anchor"));
+        }
+        h._wvWindowStoreLast = doc;
         try {
             this._wvWindowStoreWriteChain = wvStoreWrite(this._wvWindowStorePath(), doc);
             return this._wvWindowStoreWriteChain;
         } catch (e) { Zotero.debug("[Weavero] _wvWindowStoreWrite err: " + e); }
     }
 
-    /** Synchronous capture + issue write. Safe from `quit-application-granted`:
-     *  capture is sync; the IOUtils write is flushed by Gecko's profile-before-
-     *  change I/O barrier as long as it's *issued* here (no awaits before it). */
+    // The saves below capture at once and issue the write; at a quit, Zotero waits
+    // for it (lib/store.ts, "THE QUIT WAITS"): it runs after the file's earlier
+    // writes, so being issued before the quit is not enough.
     /** Which window has focus — restored at the end of the startup chain so
      *  the user lands where they left off (anchor / managed main / reader). */
     _wvWindowStoreFocusDescriptor() {
@@ -10502,38 +10559,50 @@ class _TabsMixin {
      *  used to build its document by hand without these two fields, so a
      *  clean quit lost both while a crash kept them (survey 2026-10-06). */
     _wvWindowStoreBuildDoc(windows: any[]) {
+        // The window whose entry is the anchor's (_wvWindowStoreCaptureAnchor), not one put away before it.
+        const mains: any[] = Zotero.getMainWindows() || [], a0 = mains.find((w) => !wvWindowPutAway(w)) || mains[0];
         let anchorHidden: any, anchorTitle: any, anchorTagsAuto: any;
-        try { const a0: any = (Zotero.getMainWindows() || [])[0]; anchorHidden = a0 && (this as any)._wvHidCapture ? (this as any)._wvHidCapture(a0) : undefined; } catch (e) {}
-        try { const a0: any = (Zotero.getMainWindows() || [])[0]; anchorTitle = (a0 && a0._wvWindowTitle) || undefined; } catch (e) {}
+        try { anchorHidden = a0 && (this as any)._wvHidCapture ? (this as any)._wvHidCapture(a0) : undefined; } catch (e) {}
+        try { anchorTitle = (a0 && a0._wvWindowTitle) || undefined; } catch (e) {}
         // The anchor's own Tags-column automatic-count choice, same reason
         // (pane.ts _wvTagsAutoFor; undefined = follows Settings).
-        try { const a0: any = (Zotero.getMainWindows() || [])[0]; anchorTagsAuto = a0 && (this as any)._wvTagsAutoCapture ? (this as any)._wvTagsAutoCapture(a0) : undefined; } catch (e) {}
+        try { anchorTagsAuto = a0 && (this as any)._wvTagsAutoCapture ? (this as any)._wvTagsAutoCapture(a0) : undefined; } catch (e) {}
         // And its own pane sizes (window-state.ts _wvPaneSizesApply): Zotero's
         // one saved layout is whichever window closed last.
         let anchorPaneSizes: any;
-        try { const a0: any = (Zotero.getMainWindows() || [])[0]; anchorPaneSizes = (a0 && (this as any)._wvPaneSizesCapture(a0)) || undefined; } catch (e) {}
+        try { anchorPaneSizes = (a0 && (this as any)._wvPaneSizesCapture(a0)) || undefined; } catch (e) {}
         // And its geometry: Zotero reopens every main window from ONE saved
         // geometry, the last window closed, and the anchor's entry (which
         // carries its own) is skipped when it holds only its library tab --
         // it came back at another window's place (MJT 2026-11-08, "Fix").
         let anchorGeom: any;
-        try { const a0: any = (Zotero.getMainWindows() || [])[0]; anchorGeom = (a0 && (this as any)._wvWindowGeom(a0)) || undefined; } catch (e) {}
+        try { anchorGeom = (a0 && (this as any)._wvWindowGeom(a0)) || undefined; } catch (e) {}
         // And its span across monitors (max-span.ts): the geometry brings the
         // size back, this the restore glyph and the place before the span.
         let anchorSpan: any;
-        try { const a0: any = (Zotero.getMainWindows() || [])[0]; anchorSpan = (a0 && (this as any)._wvMaxSpanCapture(a0)) || undefined; } catch (e) {}
+        try { anchorSpan = (a0 && (this as any)._wvMaxSpanCapture(a0)) || undefined; } catch (e) {}
         // And its collections funnel (coll-funnel.ts), as its hidden collections: the entry
         // that would carry it is skipped while the anchor holds only its library tab.
         let anchorCollFunnel: any;
-        try { const a0: any = (Zotero.getMainWindows() || [])[0]; anchorCollFunnel = (a0 && (this as any)._wvCfCapture) ? (this as any)._wvCfCapture(a0) : undefined; } catch (e) {}
+        try { anchorCollFunnel = (a0 && (this as any)._wvCfCapture) ? (this as any)._wvCfCapture(a0) : undefined; } catch (e) {}
         // And its closed saved-search folders and its Bookmarks pane (search-folders.ts,
         // bookmarks-pane.ts), the same way: the store held them only inside that entry, so a
         // restart (Zotero 9 / 10) and the move to Zotero 11's own windows lost them (second
         // review 2026-11-28, L).
         let anchorSfOpen: any, anchorBmPane: any;
-        try { const a0: any = (Zotero.getMainWindows() || [])[0]; anchorSfOpen = (a0 && (this as any)._wvSfCapture) ? (this as any)._wvSfCapture(a0) : undefined; } catch (e) {}
-        try { const a0: any = (Zotero.getMainWindows() || [])[0]; anchorBmPane = (a0 && (this as any)._wvBmpCapture) ? (this as any)._wvBmpCapture(a0) : undefined; } catch (e) {}
+        try { anchorSfOpen = (a0 && (this as any)._wvSfCapture) ? (this as any)._wvSfCapture(a0) : undefined; } catch (e) {}
+        try { anchorBmPane = (a0 && (this as any)._wvBmpCapture) ? (this as any)._wvBmpCapture(a0) : undefined; } catch (e) {}
         return { version: 4, windows, focused: this._wvWindowStoreFocusDescriptor(), anchorHidden, anchorTitle, anchorTagsAuto, anchorPaneSizes, anchorGeom, anchorSpan, anchorCollFunnel, anchorSfOpen, anchorBmPane };
+    }
+
+    /** THE FILE NEVER LOSES A WINDOW NOBODY CLOSED (2026-12-25). An instance writes it only once its start has taken up what
+     *  the file held: Zotero closed while Weavero still started left {"windows": []}, for the instance's end saved the
+     *  windows, none open any more, not knowing yet that Zotero was quitting (it hears of it from phase 6 on). The windows
+     *  still to open are added to what is open (_wvWindowStoreAddUnrestored), and without a main window its own part stays
+     *  (_wvWindowStoreWrite). Zotero 11 keeps its windows itself. Guard: test/quit/run.mjs, test/window-store-start.spec.js. */
+    _wvWindowStoreTaken(): boolean {
+        const h = this as unknown as WvWindowStoreHold;
+        return !!(h._wvAnchorTabsRestored && h._wvWindowStoreQueued);
     }
 
     _wvWindowStoreSaveSync() {
@@ -10547,12 +10616,14 @@ class _TabsMixin {
         if (this._wvWindowStoreFrozen || (this as any)._wvQuitting) return;
         // Unified doc: anchor + dev main windows + reader windows in one file,
         // captured together on every save so nothing clobbers anything.
-        const anchor = this._wvWindowStoreCaptureAnchor();
-        this._wvWindowStoreWrite(this._wvWindowStoreBuildDoc([
+        if (!this._wvWindowStoreTaken()) { (this as unknown as WvWindowStoreHold)._wvWindowStoreOwed = true; return; }
+        const anchor = this._wvWindowStoreCaptureAnchor(), live = [
             ...(anchor ? [anchor] : []),
             ...this._wvWindowStoreCaptureDevWindows(),
             ...this._wvWindowStoreCaptureReaderWindows(),
-        ]));
+        ];
+        if (this._wvWTRestoreActive || (this._wvDevSpawnQueue || []).length) this._wvWindowStoreAddUnrestored(live);
+        this._wvWindowStoreWrite(this._wvWindowStoreBuildDoc(live));
     }
 
     /** Debounced save — coalesces churn (e.g. closing a dev window). */
@@ -10668,7 +10739,7 @@ class _TabsMixin {
                 count = tabs.length;
                 if (!count) { Services.prompt.alert(win, "Weavero", wvStr("weavero-window-save-no-tabs")); return; }
             } else {
-                if ((Zotero.getMainWindows() || []).length < 2) {
+                if (wvLastMainWindow(win)) {
                     Services.prompt.alert(win, "Weavero",
                         wvStr("weavero-window-save-last-main"));
                     return;
@@ -10920,7 +10991,7 @@ class _TabsMixin {
                     return;
                 }
             } else {
-                if ((Zotero.getMainWindows() || []).length < 2) {
+                if (wvLastMainWindow(win)) {
                     Services.prompt.alert(win, "Weavero",
                         wvStr("weavero-window-move-last-main"));
                     return;
@@ -11284,8 +11355,7 @@ class _TabsMixin {
     /** Read + parse the store; returns the windows array (empty on missing). */
     async _wvWindowStoreLoad() {
         try {
-            const text: any = await this._wvWindowStoreReadText();
-            const doc = text ? JSON.parse(text) : null;
+            const doc = (await this._wvWindowStoreRead()).doc;
             if (doc && Array.isArray(doc.windows)) {
                 // Stash the focused descriptor here too — this loader can run
                 // before the reader restore-map loader that also stashes it,
@@ -11336,6 +11406,11 @@ class _TabsMixin {
             this._wvDevSpawnQueue = groups.slice();
             this._wvSpawnNextDevWindow();
         } catch (e) { Zotero.debug("[Weavero] _wvWindowStoreRestoreDevWindows err: " + e); }
+        finally {
+            const h = this as unknown as WvWindowStoreHold;
+            h._wvWindowStoreQueued = true;
+            if (h._wvWindowStoreOwed && !h._wvWindowStoreReading && !h._wvDestroyed) { h._wvWindowStoreOwed = false; this._wvWindowStoreSaveDebounced(); }
+        }
     }
 
     // ---- Disable→enable WINDOW round-trip -----------------------------------
@@ -11608,7 +11683,7 @@ class _TabsMixin {
     }
 
     /** Persist the trace buffer (fire-and-forget; same write mechanism as the
-     *  window store, so a quit-time flush rides the shutdown I/O barrier) --
+     *  window store, so the quit waits for a quit-time flush, lib/store.ts) --
      *  a diagnostics file, written only with the developer setting
      *  `weavero.devBootTrace` on, as the boot-groups trace is. */
     _wvTraceFlush(tag: string) {
@@ -13604,6 +13679,58 @@ class _TabsMixin {
         } catch (e) {}
     }
 
+    /** To `live`, the windows captured, those this start (or a session switch) has not opened yet. */
+    _wvWindowStoreAddUnrestored(live: any[]) {
+        // RESTORE STILL IN FLIGHT (2026-09-16, restart protocol, two quick
+        // restarts): a reader window whose store entry has not been
+        // consumed yet has no strip and no tabs to capture -- its window
+        // may not even exist -- so the live capture drops it and the quit
+        // overwrites the store without it (a 4-tab reader window lost at a
+        // quit 8 s after boot; the active session absorbed the loss). Keep
+        // the BOOT entry of every unconsumed reader / orphan window and of
+        // every managed window still queued to spawn. Same idea as
+        // upstream's 2 Sep fix ("don't clear the saved session if startup
+        // fails"), one level down: don't drop what has not been restored.
+        try {
+            const bootDoc: any = (this as any)._wvBootWindowStoreDoc;
+            const map: any = (this as any)._wvWTRestoreMap || {};
+            const pending = new Set(Object.keys(map).map(k => Number(k)));
+            const headOf = (en: any) => en && (en.kind === "reader" ? en.nativeItemID
+                : (en.kind === "reader-orphan" && en.tabs && en.tabs[0] ? en.tabs[0].itemID : null));
+            const liveHeads = new Set(live.map(headOf).filter((x: any) => x != null));
+            if ((this as any)._wvWTRestoreActive && pending.size && bootDoc && Array.isArray(bootDoc.windows)) {
+                for (let en of bootDoc.windows) {
+                    const head = headOf(en);
+                    if (head == null || !pending.has(head) || liveHeads.has(head)) continue;
+                    // Keep the BOOT entry's geometry: an unadopted window that
+                    // already exists still has Zotero's persisted size (the
+                    // last closed reader window's), not its own -- reading
+                    // it live handed R2 R1's 1000x700 (2026-09-16).
+                    live.push(en);
+                    liveHeads.add(head);
+                    this._wvTrace && this._wvTrace("quit-flush: kept unrestored " + en.kind + " entry for item " + head);
+                }
+            }
+            // And those a session switch has asked for: not in the boot store.
+            for (const head of pending) {
+                if (liveHeads.has(head) || !Zotero.Items.exists(head)) continue;
+                live.push({ kind: "reader", nativeItemID: head, ...map[head] });
+                liveHeads.add(head);
+            }
+            for (const q of ((this as any)._wvDevSpawnQueue || [])) {
+                if (!q || q.kind !== "main-dev" || !Array.isArray(q.tabs) || !q.tabs.length) continue;
+                const qIds = new Set(wvStoreEntryItems(q));
+                // A library-only entry has no item to recognise it by:
+                // its window id does (a spawned window keeps the queued one).
+                const represented = live.some((en: any) => en.kind === "main-dev"
+                    && (qIds.size ? wvStoreEntryItems(en).some((i: any) => qIds.has(i)) : (q.wvWinId != null && en.wvWinId === q.wvWinId)));
+                if (represented) continue;
+                live.push(q);
+                this._wvTrace && this._wvTrace("quit-flush: kept queued managed window (" + q.tabs.length + " tabs)");
+            }
+        } catch (e) {}
+    }
+
     /** The authoritative FINAL capture at quit: cancel pending debounced saves,
      *  capture every still-open window, fold in windows closed in the final
      *  series (last 20 s) that the live capture no longer sees, un-park the
@@ -13627,22 +13754,13 @@ class _TabsMixin {
                 ...this._wvWindowStoreCaptureDevWindows(),
                 ...(this as any)._wvWindowStoreCaptureReaderWindows(),
             ];
-            // Item-id fingerprint per entry, to detect a closed-series window
-            // that's genuinely absent from the live capture.
-            const ids = (en: any) => {
-                try {
-                    if (en.kind === "main-dev" || en.kind === "main-anchor") return (en.tabs || []).map((t: any) => t.data && t.data.itemID).filter((x: any) => x != null);
-                    if (en.kind === "reader") return [en.nativeItemID, ...(en.extras || []).map((x: any) => x.itemID)];
-                    return (en.tabs || []).map((x: any) => x.itemID);
-                } catch (e) { return []; }
-            };
-            const liveSets = live.map((en: any) => new Set(ids(en)));
+            const liveSets = live.map((en: any) => new Set(wvStoreEntryItems(en)));
             const now = Date.now();
             const unparkIds: string[] = [];
             const comeBack: number[][] = [];
             for (const rec of (this._wvClosedInSeries || [])) {
                 if (now - rec.t > 20000) continue;             // not part of this quit
-                const recIds = ids(rec.entry);
+                const recIds = wvStoreEntryItems(rec.entry);
                 const represented = liveSets.some((s: any) => recIds.some((i: any) => s.has(i)));
                 if (represented) continue;
                 live.push(rec.entry);
@@ -13650,54 +13768,7 @@ class _TabsMixin {
                 for (const gid of (rec.parkedGroupIds || [])) unparkIds.push(gid);
                 this._wvTrace && this._wvTrace("quit-flush: merged closed-in-series " + rec.entry.kind);
             }
-            // RESTORE STILL IN FLIGHT (2026-09-16, restart protocol, two quick
-            // restarts): a reader window whose store entry has not been
-            // consumed yet has no strip and no tabs to capture -- its window
-            // may not even exist -- so the live capture drops it and the quit
-            // overwrites the store without it (a 4-tab reader window lost at a
-            // quit 8 s after boot; the active session absorbed the loss). Keep
-            // the BOOT entry of every unconsumed reader / orphan window and of
-            // every managed window still queued to spawn. Same idea as
-            // upstream's 2 Sep fix ("don't clear the saved session if startup
-            // fails"), one level down: don't drop what has not been restored.
-            try {
-                const bootDoc: any = (this as any)._wvBootWindowStoreDoc;
-                const map: any = (this as any)._wvWTRestoreMap || {};
-                const pending = new Set(Object.keys(map).map(k => Number(k)));
-                const headOf = (en: any) => en && (en.kind === "reader" ? en.nativeItemID
-                    : (en.kind === "reader-orphan" && en.tabs && en.tabs[0] ? en.tabs[0].itemID : null));
-                const liveHeads = new Set(live.map(headOf).filter((x: any) => x != null));
-                if ((this as any)._wvWTRestoreActive && pending.size && bootDoc && Array.isArray(bootDoc.windows)) {
-                    for (let en of bootDoc.windows) {
-                        const head = headOf(en);
-                        if (head == null || !pending.has(head) || liveHeads.has(head)) continue;
-                        // Keep the BOOT entry's geometry: an unadopted window that
-                        // already exists still has Zotero's persisted size (the
-                        // last closed reader window's), not its own -- reading
-                        // it live handed R2 R1's 1000x700 (2026-09-16).
-                        live.push(en);
-                        liveHeads.add(head);
-                        this._wvTrace && this._wvTrace("quit-flush: kept unrestored " + en.kind + " entry for item " + head);
-                    }
-                }
-                // And those a session switch has asked for: not in the boot store.
-                for (const head of pending) {
-                    if (liveHeads.has(head) || !Zotero.Items.exists(head)) continue;
-                    live.push({ kind: "reader", nativeItemID: head, ...map[head] });
-                    liveHeads.add(head);
-                }
-                for (const q of ((this as any)._wvDevSpawnQueue || [])) {
-                    if (!q || q.kind !== "main-dev" || !Array.isArray(q.tabs) || !q.tabs.length) continue;
-                    const qIds = new Set(ids(q));
-                    // A library-only entry has no item to recognise it by:
-                    // its window id does (a spawned window keeps the queued one).
-                    const represented = live.some((en: any) => en.kind === "main-dev"
-                        && (qIds.size ? ids(en).some((i: any) => qIds.has(i)) : (q.wvWinId != null && en.wvWinId === q.wvWinId)));
-                    if (represented) continue;
-                    live.push(q);
-                    this._wvTrace && this._wvTrace("quit-flush: kept queued managed window (" + q.tabs.length + " tabs)");
-                }
-            } catch (e) {}
+            this._wvWindowStoreAddUnrestored(live);
             if (unparkIds.length) {
                 // The park was a misclassified quit-teardown close — the window is
                 // in the store and restores next launch, so its groups stay LIVE.
@@ -13709,7 +13780,7 @@ class _TabsMixin {
                     this._wvTrace && this._wvTrace("quit-flush: un-parked " + unparkIds.join(","));
                 } catch (e) {}
             }
-            this._wvWindowStoreWrite(this._wvWindowStoreBuildDoc(live));
+            if (this._wvWindowStoreTaken()) this._wvWindowStoreWrite(this._wvWindowStoreBuildDoc(live));
             this._wvRcQuitDrop(comeBack);
             this._wvPinAnchorLastViewed();
             this._wvWindowStoreFrozen = true;

@@ -34,6 +34,7 @@
 import { wvLivePlugin } from "../lib/live";
 import { wvStr, wvL10n } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, wvActiveOption } from "../lib/dom";
+import { wvFocusKeep } from "../lib/focus-keep";
 import { wvMenuItem } from "../lib/menu";
 import { wvAccelAny } from "../lib/keys";
 import { WvPpRecord } from "../lib/people-record";
@@ -752,12 +753,16 @@ class _PeopleTagsMixin {
             lab.setAttribute("title", name);
             const del = minus(r);
             del.setAttribute("data-wv-pp-tagdel", "true");
+            del.setAttribute("data-wv-pp-focus", "tagdel-" + name);
             // The row goes with its minus, and the focus with it: it goes to the
             // researchers' list, as Zotero's minus sends it to the items list
             // (tagsBox.js updateRow) -- only when it went nowhere.
             del.addEventListener("command", () => {
                 const lp = live();
                 if (!lp) return;
+                // A tag added just before, its write still under way: its end no longer sends the focus to "+".
+                const vv = lp._wvPeopleViewOf(win);
+                if (vv) vv.tagBack = null;
                 lp._wvPeopleTagApply(win, [rec.id], name, false).then(() => {
                     const lp2 = live();
                     const root = lp2 && lp2._wvPeopleRootOf(win);
@@ -808,14 +813,17 @@ class _PeopleTagsMixin {
                             // took the focus to "+" from wherever it was: a row's minus sent it to the researchers'
                             // list, and it came back to "+" (dev81g, Zotero 10, 2026-12-22; a write held 1.5 s did
                             // it every time).
+                            // Nor when a row's minus was pressed or has the focus: the removal sends it to the list, and until
+                            // 2026-12-24 this end took it to "+" (sfm-near, Zotero 10). Guard: test/people-tags.spec.js.
+                            const mine = vv.tagBack = {};
                             const done = () => {
                                 const lp2 = live();
                                 const v2 = lp2 && lp2._wvPeopleViewOf(win);
                                 if (!lp2 || !v2 || v2.paneTagAdd) return;
                                 const ae = doc.activeElement;
                                 const ours = !ae || !ae.isConnected || ae === doc.documentElement || ae === doc.body
-                                    || !!(ae.closest && ae.closest(".wv-pp-tagsbox"));
-                                lp2._wvPeoplePaneTagAdd(win, rec.id, false, back && ours);
+                                    || !!(ae.closest && ae.closest(".wv-pp-tagsbox") && !ae.closest("[data-wv-pp-tagdel]"));
+                                lp2._wvPeoplePaneTagAdd(win, rec.id, false, back && ours && v2.tagBack === mine);
                             };
                             lp._wvPeopleTagApply(win, [rec.id], t, true).then(done, done);
                         }
@@ -874,9 +882,11 @@ class _PeopleTagsMixin {
             if (on) v.paneTagsOpen = true;
             // The field put away, or opened anew: nothing typed in it.
             if (v.tagDraft && v.tagDraft.pane) v.tagDraft = null;
+            const r = this._wvPeopleRootOf(win), pane: HTMLElement | null = r ? r.querySelector(".wv-pp-pane") : null;
+            const kept = !focus && pane ? wvFocusKeep(pane) : null;
             this._wvPeoplePaneFill(win);
+            if (kept) kept();
             if (!focus) return;
-            const r = this._wvPeopleRootOf(win);
             const el: HTMLElement | null = r ? r.querySelector(on ? ".wv-pp-pane [data-wv-pp-focus='tagadd']" : ".wv-pp-pane [data-wv-pp-act='tag-add']") : null;
             if (el) el.focus();
         }

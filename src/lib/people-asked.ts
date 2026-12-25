@@ -3,8 +3,9 @@
 // were asked by (`worksBy`, `epmc.by`), and is read through wvPpCacheOf wherever they are shown or counted. Nothing is erased:
 // the id restored, its list is back without a request. What writes the cache reads it whole.
 
-import { WvPpRecord, wvPpGivenToo, wvPpIds, wvPpS2Join, wvPpSame } from "./people-record";
-import type { WvPpPaperGrant } from "./people-grants";
+import { WvPpRecord, wvPpFold, wvPpGivenToo, wvPpIds, wvPpOrcidOff, wvPpS2Join, wvPpSame, wvPpWorksDate } from "./people-record";
+import { wvGiFinder } from "./people-grantid";
+import { WvPpPaperGrant, wvPpGrantsFromOrcid, wvPpIdGrantUnsaid } from "./people-grants";
 import { WV_PP_YEAR_NONE, wvPpCutOf, wvPpReach } from "./people-rest";
 import { WvPpS2, WvPpS2Paper, WvPpWork, wvPpFromOpenAlexAuthor, wvPpWorkBy } from "./people-sources";
 
@@ -41,12 +42,32 @@ export function wvPpS2By(papers: ReadonlyArray<WvPpS2Paper | null>, dois: readon
 /** Semantic Scholar's records the user rejected: the record's, and those only the cache has (gsqrow141 wrote them there). */
 export const wvPpS2Off = (rec: Pick<WvPpRecord, "s2off">, cache: object | null | undefined): WvPpS2[] => wvPpS2Join(rec.s2off, (cache as { s2off?: unknown } | null | undefined)?.s2off);
 
-/** What a record saved before pplrev141e lacks, taken over from its cache: the rejected Semantic Scholar records, and which
- *  OpenAlex profiles gave a line that has the address of one alone. True when that changes the record. */
+/** Which ORCID iD found the grants whose lines do not say it (before facts141), once one is rejected: by the ORCID record the cache
+ *  has. The only iD the record ever had found them all; else those that record lists are its own, and one it does not list, when it
+ *  is the right one's, was the rejected one's. */
+function orcidGrantsTaken(rec: WvPpRecord, cache: object | null | undefined): boolean {
+    const off = wvPpOrcidOff(rec.lines), json = (cache as { raw?: { orcid?: { "orcid-identifier"?: { path?: unknown } | null } | null } } | null | undefined)?.raw?.orcid;
+    const path = json && json["orcid-identifier"] && json["orcid-identifier"].path, iD = typeof path === "string" ? path.toUpperCase() : "";
+    if (!off.length || !iD) return false;
+    const page = "https://orcid.org/" + iD, ids = new Set(rec.lines.filter((l) => l.fact === "orcid").map((l) => l.value.toUpperCase())), only = ids.size === 1 && ids.has(iD);
+    const has = wvGiFinder(wvPpGrantsFromOrcid(json, page), wvPpFold);
+    let any = false;
+    for (const l of rec.lines) {
+        if (!wvPpIdGrantUnsaid(l) || (!only && l.source !== "orcid")) continue;
+        const by = only || has(l.value, l.grant && l.grant.no, l.grant && l.grant.by) ? [page] : off.includes(page) ? [] : off;
+        if (by.length && wvPpGivenToo(l, by)) any = true;
+    }
+    return any;
+}
+
+/** What a record saved before pplrev141e lacks, taken over from its cache: the rejected Semantic Scholar records, which
+ *  OpenAlex profiles gave a line that has the address of one alone, and which ORCID iD found a grant. True when that changes the
+ *  record. */
 export function wvPpOldTaken(rec: WvPpRecord, cache: object | null | undefined): boolean {
     let any = false;
     const s2 = wvPpS2Off(rec, cache);
     if (s2.length > (rec.s2off || []).length) { rec.s2off = s2; any = true; }
+    if (orcidGrantsTaken(rec, cache)) any = true;
     const profiles = (cache as { raw?: { openalex?: Record<string, unknown> } } | null | undefined)?.raw?.openalex || {};
     const ids = rec.lines.filter((l) => l.fact === "openalex").map((l) => l.value);
     if (ids.length < 2) return any;
@@ -68,6 +89,23 @@ export function wvPpCacheOwn<C extends object | null>(cache: C): C {
     const out = { ...cache } as Record<string, unknown>;
     for (const k of [...said, "worksDate"]) delete out[k];
     return out as C;
+}
+
+/** `now`, a cache made while its file could not be read, and `file`, what that file holds: the answers of both, the
+ *  newer first. Of two lists of publications the longer one, with all that is said of it: a page read on a click is not
+ *  the career read before (modules/people.ts _wvPeopleCacheWrite). */
+export function wvPpCacheOver(file: object | null, now: object): object {
+    if (!file) return now;
+    const f = file as Record<string, unknown>, n = now as Record<string, unknown>, out: Record<string, unknown> = { ...f, ...n };
+    for (const k of ["raw", "asked", "scholarChecks"]) {
+        if (f[k] && n[k] && typeof f[k] === "object" && typeof n[k] === "object") out[k] = { ...(f[k] as object), ...(n[k] as object) };
+    }
+    const len = (x: unknown) => Array.isArray(x) ? x.length : 0;
+    if (len(f.works) > len(n.works)) {
+        for (const k of ["works", "worksCount", "worksFrom", "worksBack", "worksBy", "worksDate", "links", "grants"]) { if (k in f) out[k] = f[k]; else delete out[k]; }
+        out.worksDate = wvPpWorksDate(f);
+    }
+    return out;
 }
 
 /** `cache` as `rec` stands now, itself when nothing in it is another person's:

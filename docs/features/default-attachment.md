@@ -45,8 +45,8 @@ The plugin [Default Attachment by PikaPei](https://github.com/PikaPei/zotero-def
 | Choice | What happens |
 |---|---|
 | **Import into Weavero** | Its picks become `▶️ wv-defatt` tags. A choice you have already made in Weavero is never overwritten. |
-| **Don't import** | Nothing is imported: for when you were only trying that plugin. |
-| **Keep using** Default Attachment | Weavero's feature switches off and Default Attachment carries on exactly as before. |
+| **Don't Import** | Nothing is imported: for when you were only trying that plugin. |
+| **Keep Using the Default Attachment Plugin** | Weavero's feature switches off and Default Attachment carries on exactly as before. |
 
 **My Library only.** Picks in a group library are never counted, offered or imported, whichever of its two stores holds them, and Default Attachment's data there stays as it is: they were made by whoever used that plugin in the group, and importing them would write tags into a library you share. To use one of them in Weavero, set it again with *▶️ Set as Default Attachment*.
 

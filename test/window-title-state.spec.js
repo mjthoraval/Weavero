@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, IOUtils */
+/* global describe, it, before, after, assert, Zotero, IOUtils, wvT */
 
 // Custom window titles are part of the window's own saved state (MJT
 // 2026-10-05): captured as `title` with the library view, applied back from
@@ -43,7 +43,7 @@ describe("Weavero — custom window titles live in the window's state", () => {
         this.timeout(10000);
         wv._wvWindowSetCustomTitle(win, "Library A");
         wv._wvWindowStoreSaveSync();
-        await new Promise(r => win.setTimeout(r, 300));
+        await wvT.lib().wvStoreChain(wv._wvWindowStorePath());   // written: 300 ms were too short on a busy disk (2026-12-24)
         const doc = JSON.parse(await IOUtils.readUTF8(wv._wvWindowStorePath()));
         assert.equal(doc.anchorTitle, "Library A");
         wv._wvWindowSetCustomTitle(win, "");

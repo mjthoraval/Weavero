@@ -46,6 +46,7 @@ describe("Weavero — Researchers: the keyboard", function () {
         await ready(".wv-pp-table .row[data-wv-pp-person='" + R.Rowan.id + "']", "the table");
     });
 
+    after(function () { wvT.pointerAway(win); });   // left where the last press was
     after(async function () {
         try { wv._wvPeopleTabClose(win); } catch (e) {}
         try { for (const r of wv._wvPeopleAllSync().slice()) await wv._wvPeopleRemove(r.id); } catch (e) {}

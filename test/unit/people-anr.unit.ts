@@ -63,9 +63,9 @@ describe("the ANR's open data", () => {
         const t = answer({ "Projet.Code_Decision": "ANR-24-CE99-0001", "Projet.Titre.Francais": "Gouttes", "Projet.Titre.Anglais": " Drops  that wait ", "Projet.T0 scientifique": "2024-10-01", "AAP.Edition": 2024 },
             { "Projet.Code_Decision": "ANR-23-CE99-0002", "Projet.Titre.Francais": "Films", "Projet.Titre.Anglais": null, "Projet.T0 scientifique": null, "AAP.Edition": 2023 });
         assert.deepEqual(wvAnrLines(g, [t]), [
-            { fact: "grant", value: "Drops that wait", source: "anr", status: "suggested", url: "https://anr.fr/Project-ANR-24-CE99-0001", years: "2024", grant: { by: "Agence Nationale de la Recherche", no: "ANR-24-CE99-0001" } },
-            { fact: "grant", value: "Films", source: "anr", status: "suggested", url: "https://anr.fr/Project-ANR-23-CE99-0002", years: "2023", grant: { by: "Agence Nationale de la Recherche", no: "ANR-23-CE99-0002" } },
-            { fact: "grant", value: "DROPLET", source: "anr", status: "suggested", url: "https://anr.fr/Project-ANR-22-CE99-0003", grant: { by: "Agence Nationale de la Recherche", no: "ANR-22-CE99-0003", under: "Tom Marlow" } }]);
+            { fact: "grant", value: "Drops that wait", source: "anr", status: "suggested", of: ["https://orcid.org/0000-0002-1825-0097"], url: "https://anr.fr/Project-ANR-24-CE99-0001", years: "2024", grant: { by: "Agence Nationale de la Recherche", no: "ANR-24-CE99-0001" } },
+            { fact: "grant", value: "Films", source: "anr", status: "suggested", of: ["https://orcid.org/0000-0002-1825-0097"], url: "https://anr.fr/Project-ANR-23-CE99-0002", years: "2023", grant: { by: "Agence Nationale de la Recherche", no: "ANR-23-CE99-0002" } },
+            { fact: "grant", value: "DROPLET", source: "anr", status: "suggested", of: ["https://orcid.org/0000-0002-1825-0097"], url: "https://anr.fr/Project-ANR-22-CE99-0003", grant: { by: "Agence Nationale de la Recherche", no: "ANR-22-CE99-0003", under: "Tom Marlow" } }]);
     });
 
     it("an ANR number is one number, with its partner's suffix or not, and without its first letters when the funder says ANR", () => {

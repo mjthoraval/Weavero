@@ -87,6 +87,56 @@ export function wvOaHoldMs(retryAfter: number | null | undefined): number {
     return Math.min(s, 86400) * 1000;
 }
 
+/** An authorship of a work, as OpenAlex gives it: the profile it was filed under, and the name printed on the paper. */
+export interface WvOaAuthorship { author?: { id?: unknown; display_name?: unknown } | null; raw_author_name?: unknown }
+
+/** The words of the names OpenAlex gives nobody's profiles (seen in its authors on 2026-12-24: "Anonymous", "Anonymous
+ *  Anonymous", "anon (author)", "No Author", "NO AUTHOR DEFINED", "Author Not applicable", "Unknown", "null null", ...). */
+const OA_NOBODY = new Set(("anonymous anonymus anonym anonyme anonimo anon unknown unidentified unnamed undefined null "
+    + "unavailable placeholder").split(" "));
+/** Words that go with them, or with "no" and "not", and are no name by themselves. */
+const OA_BESIDE = new Set("author authors name no not available applicable provided specified defined found given data".split(" "));
+
+/** A name that names nobody: no letter in it, "et al.", "N/A", or placeholder words alone. "Jack B. Anon" is somebody. */
+export function wvOaNobodysName(name: unknown): boolean {
+    const w = String(typeof name === "string" ? name : "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+        .replace(/[^\p{L}]+/gu, " ").trim();
+    if (!w || w === "佚名" || /^(?:et al|al et|(?:n a ?)+)$/.test(w)) return true;
+    const ws = w.split(" ");
+    return ws.every((x) => OA_NOBODY.has(x) || OA_BESIDE.has(x)) && ws.some((x) => OA_NOBODY.has(x) || (ws.length > 1 && (x === "no" || x === "not")));
+}
+
+/** A word in capitals as a name is written: "WEXCOMBE" -> "Wexcombe", "O'BRIEN-LI" -> "O'Brien-Li". Initials stay ("JB", "R."). */
+const oaCased = (w: string): string => w.replace(/\p{L}+/gu, (x) => (x.length < 2 || !/[^\P{L}BCDFGHJKLMNPQRSTVWXZ]/iu.test(x) ? x : x[0] + x.slice(1).toLowerCase()));
+const oaUncap = (s: string): string => (/\p{Lu}{3}/u.test(s) && !/\p{Ll}/u.test(s) ? s.split(" ").map(oaCased).join(" ") : s);
+
+/** A name as printed on a paper, written "First Last": "WEXCOMBE, Perrin K." -> "Perrin K. Wexcombe". */
+export function wvOaPrinted(raw: unknown): string {
+    const s = String(typeof raw === "string" ? raw : "").replace(/\s+/g, " ").replace(/^[\s,;]+|[\s,;]+$/g, "");
+    const p = s.split(/\s*,\s*/);
+    // "Ann Smith, Jr.", "Ann Smith, PhD": what follows the comma is no first name.
+    if (p.length !== 2 || /^(?:jr|sr|i{2,3}|iv|ph\.? ?d|m\.? ?d|m\.? ?sc|dr|prof)\.?$/i.test(p[1])) return oaUncap(s);
+    return oaUncap(p[1]) + " " + oaUncap(p[0]);
+}
+
+/** The name to show for an author of a work: the profile's, or the one printed on the paper when the profile's names nobody
+ *  (anonname141; MJT 2026-12-24, of https://doi.org/10.1103/jh4z-12fx: "Why anonymous?"). ONLY then: where the two names
+ *  merely differ (66 of 6430 authors of 1400 works drawn at random share no word of the family name) it is another spelling
+ *  or order of the same one, and the profile's is the better written. "" for none. Guard: test/unit/openalex-name.unit.ts. */
+export function wvOaAuthorName(a: WvOaAuthorship | null | undefined): string {
+    const said = String((a && a.author && typeof a.author.display_name === "string" && a.author.display_name) || "").trim();
+    if (!wvOaNobodysName(said)) return said;
+    const raw = wvOaPrinted(a && a.raw_author_name);
+    return raw && (!said || !wvOaNobodysName(raw)) ? raw : said;
+}
+
+/** The profile of this authorship is nobody's in particular: papers of any number of people are filed under it, so its id
+ *  tells nothing of who signs -- nor does its ORCID iD (one "Anonymous" with an iD held papers printed with 16 names,
+ *  2026-12-24). */
+export function wvOaNobodys(a: WvOaAuthorship | null | undefined): boolean {
+    return !!(a && a.author && a.author.id && wvOaNobodysName(a.author.display_name));
+}
+
 /** The highest word position read from an abstract's index: past it, a position is taken for a fault (OpenAlex's
  *  longest abstracts run to a few thousand words). */
 const OA_ABS_MAX_POS = 20000;

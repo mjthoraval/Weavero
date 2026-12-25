@@ -64,7 +64,7 @@ function unsure(rec: WvPpRecord, r: WvPpPlaceRow): string {
     const kept = r.kind === "place" ? r.status === "chosen" : r.lines.some(word);
     if (kept) return "";
     if (r.kind === "own") return "nobody's word";
-    if (r.kind === "fact") return r.lines.some((l) => l.source !== "openalex") ? r.years && !(r.place && rec.lines.some((l) => l.fact === "place" && l.status === "chosen")) ? "years nobody said" : "" : "only papers";
+    if (r.kind === "fact") return r.lines.some((l) => l.source !== "openalex") ? r.years && !r.lines.some((l) => l.source !== "openalex" && l.years === r.years) && !(r.place && rec.lines.some((l) => l.fact === "place" && l.status === "chosen")) ? "years nobody said" : "" : "only papers";
     if (!r.place || r.place.source === "openalex") return "only papers";
     return r.place.inPapers && r.years ? "a post with the papers' years" : "";
 }

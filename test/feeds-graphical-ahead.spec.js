@@ -125,12 +125,18 @@ describe("Weavero — Feeds: the graphical abstracts of the next rows, fetched a
     });
 
     it("the selection at rest: the next 3 rows, then the previous one, one at a time, never more", async function () {
-        await start(4, 5);
+        // The rest (300 ms) counts from the moment the pane is told of the selection. The selected row's own picture is asked
+        // for later, once its section is drawn: 59 ms later on a busy machine, and the rest looked 241 ms long (2026-12-24).
+        const ahead = wv._wvGaAhead;
+        let told = 0;
+        wv._wvGaAhead = function (...a) { if (calls.length < 2) told = Date.now(); return ahead.apply(this, a); };
+        try { await start(4, 5); }
+        finally { delete wv._wvGaAhead; }
         await quiet(700);
         assert.deepEqual(asked(), [4, 5, 6, 7, 3]);
         assert.equal(most, 1, "one at a time");
-        const rest = calls[1].t - calls[0].t;
-        assert.isAtLeast(rest, 250, "not before the selection rests");
+        assert.isAbove(told, 0, "the pane told of the selection");
+        assert.isAtLeast(calls[1].t - told, 290, "not before the selection rests");
     });
 
     it("going up: the rows above first; a row fetched ahead shows without a request", async function () {

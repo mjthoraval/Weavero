@@ -49,6 +49,8 @@ const TREE_H = 212, TREE_MIN_H = 84;
 const EDGE = 8;
 /** The list of a batch is not made lower than this for the tree. */
 const LIST_MIN_H = 48;
+/** The list of a batch scrolls past this height, while the tree is folded. */
+export const WV_AM_LIST_MAX_H = 240;
 /** A row reached by a key is the target after this rest, in the library the paper is in. */
 const KEY_REST_MS = 500;
 const ESC_KEY = "lazy:am-tree-esc", UP_KEY = "lazy:am-tree-up";
@@ -149,10 +151,10 @@ function openTo(st: TreeState, id: string) {
 }
 
 /** The rows as they are now; the target's row selected when it is among them, else none, `focus` the row the keys go on from.
- *  A row waiting for the user's word that is no longer shown is given up: nothing is chosen unseen. */
+ *  A row reached by a key that is no longer shown is given up: nothing is chosen unseen. */
 function redraw(st: TreeState, focus = -1) {
     st.rows = wvAtrRows(st.roots, st.shown ? (id) => !st.shut.has(id) : (id) => st.open.has(id), st.shown);
-    if (asks(st) && !st.rows.some((r) => r.node.id === st.at)) giveUp(st);
+    if (st.wait && !st.rows.some((r) => r.node.id === st.at)) giveUp(st);
     const tree = st.tree;
     if (!tree) return;
     const i = st.rows.findIndex((r) => r.node.id === st.at), s = tree.selection;
@@ -269,8 +271,8 @@ function treeKey(st: TreeState, e: TreeKey): boolean {
     e.stopPropagation();
     const top = wvAtrRoot(st.rows, st.tree.selection.focused), row = st.rows[top];
     if (!row) return false;
+    // As a click on its twisty: folded, it is where the keys go on from, and the target stays (the Weavero master, 2026-12-24).
     for (const id of wvAtrAll(row.node)) { if (e.key === "+") st.open.add(id); else st.open.delete(id); }
-    if (e.key === "-") picked(st, top);
     redraw(st, top);
     st.tree.scrollToRow(st.tree.selection.focused);
     return false;
@@ -398,7 +400,7 @@ export function wvAmTreeClose(panel: Element, drop = false): void {
     try { if (st.root) st.root.unmount(); } catch (e) {}
     st.box.remove();
     const list = panel.querySelector(".wv-am-items") as HTMLElement | null;
-    if (list) list.style.removeProperty("max-height");
+    if (list) list.style.maxHeight = WV_AM_LIST_MAX_H + "px";
     for (const s of Array.from(st.win.document.querySelectorAll("style." + TREE_ID + "-style"))) s.remove();
     if (id && !drop && !asked && !leaves(st, id)) choose(st, id);
 }

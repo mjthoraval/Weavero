@@ -55,6 +55,22 @@ export function wvWindowLeaving(w: unknown): boolean {
     catch (e) { return true; }   // gone: a dead object
 }
 
+/** With `w` closed, no main window would be left: Zotero needs one. One on its way out is none
+ *  (the last two were both closed: review j7-rest 2, 2026-12-24). */
+export function wvLastMainWindow(w: unknown): boolean {
+    return !wvMainWins().some((x) => x !== w && !x.closed && !wvWindowLeaving(x));
+}
+
+/** The documents in window `w`'s tabs, main or reader: item ids (a tab's own id where it has no item). */
+export function wvWindowDocs(w: unknown): Set<unknown> {
+    type Tab = { id?: unknown; type?: string; itemID?: unknown; data?: { itemID?: unknown } };
+    try {
+        const x = w as { Zotero_Tabs?: { _tabs?: Tab[] }; _wvWT?: { tabs?: Tab[] } };
+        const tabs = (x._wvWT && x._wvWT.tabs) || (x.Zotero_Tabs && x.Zotero_Tabs._tabs) || [];
+        return new Set(tabs.filter((t) => t && t.type !== "library" && !wvIsLibraryTabID(t.id as string)).map((t) => t.itemID || (t.data && t.data.itemID) || t.id));
+    } catch (e) { return new Set(); }   // gone: a dead object
+}
+
 /** Zotero has its own multiple windows and library tabs (zotero#6035, on main
  *  since 2026-11-07 at 65ece2cdf): a window of its own for a reader or a note,
  *  tabs that move between windows, every window saved and restored by Zotero.
@@ -669,3 +685,30 @@ export function wvViewerBrowserAway(w: { document: { getElementById(id: string):
     }
     catch (e) {}
 }
+
+/** On the plugin: windows.json while it is read and after a read that failed at the start
+ *  (modules/tabs.ts _wvWindowStoreRead, where the rule is; modules/sessions.ts reads it). */
+export interface WvWindowStoreHold {
+    _wvDestroyed?: boolean;
+    /** Reads under way: nothing is written meanwhile. */
+    _wvWindowStoreReading?: number;
+    /** A save was asked for meanwhile. */
+    _wvWindowStoreOwed?: boolean;
+    /** It could not be read: its windows are not open, and it is not written over. */
+    _wvWindowStoreUnread?: boolean;
+    /** This start has taken up the anchor's part, and has queued the other windows to open. */
+    _wvAnchorTabsRestored?: boolean;
+    _wvWindowStoreQueued?: boolean;
+    /** The document last read or written. */
+    _wvWindowStoreLast?: WvWindowStoreDoc;
+}
+
+/** An entry of windows.json, as far as it is recognised by its items (modules/tabs.ts wvStoreEntryItems). */
+export interface WvWindowStoreEntry {
+    kind?: string;
+    wvWinId?: string | null;
+    nativeItemID?: number;
+    tabs?: Array<{ itemID?: number; data?: { itemID?: number } }>;
+    extras?: Array<{ itemID?: number }>;
+}
+export interface WvWindowStoreDoc { windows: WvWindowStoreEntry[]; [part: string]: unknown }

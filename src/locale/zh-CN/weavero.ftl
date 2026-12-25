@@ -2907,6 +2907,7 @@ weavero-window-move-no-documents = 此窗口没有可移动的文档标签页。
 weavero-tab-move-session-last-window = 这是唯一的窗口：其最后一个标签页无法移动到另一个会话。
 weavero-tab-move-session-read-only = 无法写入标签页会话文件：未移动任何内容。
 weavero-sessions-unsaved = Zotero 启动时 Weavero 无法读取您的标签页会话，因此现在所做的更改不会被保存，切换会话时关闭的标签页也只会保留到您关闭 Zotero 为止。文件未被改动。请重新启动 Zotero 再试一次。
+weavero-windows-unread = Weavero 无法读取上次关闭 Zotero 时打开的窗口，因此未重新打开它们。窗口列表已保留。请重新启动 Zotero 再试一次。
 weavero-session-coming = 窗口和标签页仍在恢复中，全部恢复后即切换会话。
 weavero-session-not-changed = 会话未切换：部分窗口或标签页仍在恢复中。没有关闭任何内容，请稍后再试。
 weavero-session-not-recorded = 会话未切换：Weavero 无法记录所有打开的标签页。没有关闭任何内容，请稍后再试。
@@ -3271,9 +3272,9 @@ weavero-refs-web-tip =
 weavero-citedby-header =
     .label = { $state ->
         [counted] { $count } 篇施引文献
-        [openalex] OpenAlex 上 { $count } 篇施引文献
        *[none] 施引文献
     }
+weavero-citedby-part = OpenAlex 的计数：{ $count }。此列表已加载：{ $listed }。
 weavero-citedby-sidenav =
     .tooltiptext = 施引文献（Weavero）
 weavero-citedby-row = { $title }
@@ -3335,6 +3336,7 @@ weavero-lf-sort-short = { $field ->
         [paper] 原文
         [year] 年份
         [cited] 被引
+        [relevance] 相关度
         [title] 标题
         [author] 作者
        *[added] 添加
@@ -3348,6 +3350,7 @@ weavero-lf-sort =
         [paper] 按原文中的顺序
         [year] 年份
         [cited] 在您的文库中的被引次数
+        [relevance] 相关度
         [title] 标题
         [author] 第一作者
        *[added] 添加日期
@@ -3358,9 +3361,21 @@ weavero-lf-sort-dir =
         [oldest] 最早的在前
         [most] 被引最多的在前
         [least] 被引最少的在前
+        [morerel] 最相关的在前
+        [lessrel] 最不相关的在前
         [az] A 到 Z
        *[za] Z 到 A
     }
+weavero-lf-relevance-busy = 正在计算每篇文献的相关度…
+weavero-lf-relevance-failed = 无法计算相关度。再次选择“相关度”可重试。
+weavero-lf-relevance-part = 仅对此处已加载的文献排序：{ $count } 篇中的 { $listed } 篇。
+weavero-lf-relevance-title = { $count ->
+       *[other] { $count } 篇文献的评分未使用摘要。
+    }{ $again ->
+        [yes] “重新查询”可获取缺少的摘要。
+       *[no] { "" }
+    }
+weavero-lf-relevance-row = 相关度：{ $score }
 weavero-lf-chip = { $chip ->
         [since] { $year } 年以来
         [pdf] 有 PDF
@@ -3483,7 +3498,7 @@ weavero-note-cite-why-cited = 已在链接后引用。
 weavero-note-cite-why-notloaded = 无法加载链接的文库。
 weavero-note-cite-not-added =
     { $n ->
-       *[other] { $n } 条引用未添加
+       *[other] { $n } 条引注未添加
     }
 
 ## 订阅（modules/feeds.ts）：“相关度”列、“为何相关”部分、“已在文库中”标记与筛选、设置 -> Weavero -> 订阅。
@@ -4977,7 +4992,7 @@ weavero-pref-people-toolbar-button =
     .label = 分类窗格工具栏中的“研究人员”按钮
 weavero-pref-people-toolbar-button-desc = 打开“研究人员”标签页；<strong>Ctrl/Cmd+单击</strong>在旁边打开。
 weavero-pref-people-names-desc = “研究人员”标签页各部分如何书写姓名。<a data-l10n-name="guide-link">了解更多</a>
-weavero-pref-sources-desc = Weavero 在线查询的服务。点击名称可查看发送的内容和时机。<a data-l10n-name="guide-link">了解更多</a>
+weavero-pref-sources-desc = Weavero 在线查询的服务。点击名称可查看发送的内容。<a data-l10n-name="guide-link">了解更多</a>
 weavero-pref-source-gives =
     { $source ->
         [openalex] 出版物、引用、施引文献
@@ -5001,7 +5016,7 @@ weavero-pref-source-today =
     }
     .title = 今天发送的请求数
 weavero-pref-sources-links = 仅链接（在浏览器中打开）
-weavero-pref-sources-links-desc = CNKI、百度学术、ResearchGate、Scopus 等：Weavero 从不读取这些网站。
+weavero-pref-sources-links-desc = 知网、百度学术、ResearchGate、Scopus 等：Weavero 从不读取这些网站。
 # The user's own OpenAlex key (oakey140): the field's label, then one line with a link to
 # OpenAlex's key page (<a data-l10n-name="key-page">; its address is in prefs.html).
 weavero-pref-people-openalex-key = OpenAlex 密钥：
@@ -5490,6 +5505,7 @@ weavero-people-ds-gave =
         [picks] { $count } 个同名档案，请在上方选择
         [busy] 繁忙，请一分钟后再试
         [busyAt] 繁忙，请在 { $time } 之后再试
+        [limit] 已达到每日限额，请在 { $time } 之后再试
         [busyNoKey] 没有回应：它会拒绝大多数没有密钥的请求。
         [badkey] 密钥被拒绝：请检查是否复制完整
         [failed] 无法连接

@@ -13,10 +13,13 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
     let win, ZT, pdf, lib;
     const Cu = Components.utils;
     const sleep = (ms) => new Promise(r => win.setTimeout(r, ms));
+    // Healthy time (wvT.waitFor), not the wall clock: as reader.js loads it asks the browser's storage, and Zotero's main
+    // thread is held until the disk has that storage's files; 19 to 23 s on a loaded disk, once, with or without Weavero
+    // (2026-12-24, both Zoteros). By the clock the budget was then spent before the reader had had one moment to open.
     const waitFor = async (fn, ms, what) => {
-        const t0 = Date.now();
-        while (Date.now() - t0 < ms) { try { const v = fn(); if (v) return v; } catch (er) {} await sleep(100); }
-        throw new Error("timeout waiting for " + what);
+        const v = await wvT.waitFor(fn, ms, 100);
+        if (!v) throw new Error("timeout waiting for " + what);
+        return v;
     };
     async function collect() {
         for (let i = 0; i < 6; i++) {

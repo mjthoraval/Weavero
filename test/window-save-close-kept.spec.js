@@ -146,6 +146,65 @@ describe("Weavero — a window is closed only once its record is saved", functio
                 assert.lengthOf(withDoc(c.disk(JSON.parse(await IOUtils.readUTF8(c.path())))), 1, "its record is in the file, once");
             });
 
+            // Review j7-rest 1, 2026-12-24: the waiting window was still offered as a place for a tab, and took it with it.
+            it("while it waits for its dialog, no tab can be moved into it", async () => {
+                await open();
+                const home = Zotero.getMainWindow(), H = home.Zotero_Tabs;
+                const id = H.add({ type: "reader-unloaded", title: "wv-keep-window-2", data: { itemID: att2.id }, select: false }).id;
+                const offered = () => wv._wvOpenInTargetWindows().some((/** @type {any} */ t) => t.win === w);
+                assert.isTrue(offered(), "fixture: a window like any other is offered");
+                const target = { win: w, isReader: false };
+                w.windowUtils.enterModalState();
+                let modal = true;
+                try {
+                    await c.run(w);
+                    assert.isFalse(w.closed, "fixture: it waits");
+                    assert.isFalse(offered(), "not offered any more");
+                    await wv._wvMoveTabToTarget(home, id, target);   // a menu drawn before
+                    assert.isOk(H._tabs.find((/** @type {any} */ t) => t.id === id), "the tab stays in its window");
+                    w.windowUtils.leaveModalState(); modal = false;
+                    assert.isOk(await wvT.waitFor(() => w.closed, WV_WSC_SLOW), "closed");
+                }
+                finally {
+                    if (modal) w.windowUtils.leaveModalState();
+                    if (H._tabs.some((/** @type {any} */ t) => t.id === id)) H.close(id);
+                }
+            });
+
+            it("a tab that gets there all the same keeps the window open", async () => {
+                await open();
+                const flags = () => [!!w._wvNoClosedPush, !!w._wvSavedParkClose, !!w._wvRecordKept];
+                w.windowUtils.enterModalState();
+                let modal = true;
+                try {
+                    await c.run(w);
+                    w.Zotero_Tabs.add({ type: "reader-unloaded", title: "wv-keep-window-2", data: { itemID: att2.id }, select: false });
+                    w.windowUtils.leaveModalState(); modal = false;
+                    assert.isOk(await wvT.waitFor(() => w.closed || !flags().includes(true), WV_WSC_SLOW), "decided");
+                    assert.isFalse(w.closed, "its new tab is in no record: it stays");
+                    assert.isOk(w.document.getElementById("wv-window-stays-toast"), "and says so");
+                    assert.lengthOf(withDoc(c.held()), 1, "what was saved is kept");
+                }
+                finally { if (modal) w.windowUtils.leaveModalState(); }
+            });
+
+            // Review j7-rest 2, 2026-12-24: the other window was closed while this one waited, then this one too.
+            it("the last main window left stays open once its dialog is answered", async () => {
+                await open();
+                const flags = () => [!!w._wvNoClosedPush, !!w._wvSavedParkClose, !!w._wvRecordKept];
+                const mains = Zotero.getMainWindows;
+                w.windowUtils.enterModalState();
+                let modal = true;
+                try {
+                    await c.run(w);
+                    Zotero.getMainWindows = () => [w];   // the runner's own window cannot be closed
+                    w.windowUtils.leaveModalState(); modal = false;
+                    assert.isOk(await wvT.waitFor(() => w.closed || !flags().includes(true), WV_WSC_SLOW), "decided");
+                    assert.isFalse(w.closed, "Zotero keeps a main window");
+                }
+                finally { Zotero.getMainWindows = mains; if (modal) w.windowUtils.leaveModalState(); }
+            });
+
             it("a window that does not close is a window like any other again and says so; asked again, it closes, saved once", async () => {
                 await open();
                 const close = w.close, flags = () => [!!w._wvNoClosedPush, !!w._wvSavedParkClose, !!w._wvRecordKept];

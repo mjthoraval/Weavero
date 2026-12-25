@@ -5,6 +5,8 @@
 // wvBkSha256 is tested here through Node's WebCrypto. The in-Zotero
 // backups*.spec.js keep the files and the dialogs.
 import { expect } from "chai";
+// @ts-ignore -- Node's own module, without @types/node (as zotero10-minimum.unit.ts)
+import { readFileSync } from "node:fs";
 import {
     wvBkSkipDir, wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderName, wvBkParseName, wvBkLocalDay, wvBkKeepDaily,
     wvBkRetention, wvBkUpdateReason, wvBkIsUpdate, wvBkPrefExcluded, wvBkStable, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkHex, wvBkSha256, wvBkUtf8,
@@ -39,6 +41,34 @@ describe("lib/backup -- what is backed up", () => {
     }
     it("whole folders skipped: top level only", () => {
         expect([wvBkSkipDir("backups"), wvBkSkipDir("people-cache"), wvBkSkipDir("notes"), wvBkSkipDir("x/backups")]).to.deep.equal([true, true, false, false]);
+    });
+});
+
+// The update test (test/upgrade/check.upgrade.js) runs inside Zotero and cannot import this module: it keeps its own
+// lists of the folders and files whose content is not compared. recently-closed.json was missing there, and its run
+// number, one more at every start, read as a changed record after an update from 1.4.0-beta.1 (2026-12-25).
+describe("lib/backup -- the update test's lists are the inventory's", () => {
+    const read = (rel: string) => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
+    const src = read("src/lib/backup.ts"), chk = read("test/upgrade/check.upgrade.js");
+    const table = (name: string) => {
+        const m = new RegExp("const " + name + ": Record<string, WvBkClass> = \\{([\\s\\S]*?)\\n\\};").exec(src);
+        return [...(m ? m[1] : "").matchAll(/^\s*"([^"]+)": "(\w+)"/gm)].map((x) => ({ rel: x[1], cls: x[2] }));
+    };
+    const list = (name: string): string[] => {
+        const m = new RegExp("const " + name + " = (\\[[\\s\\S]*?\\]);").exec(chk);
+        return m ? JSON.parse(m[1]) : [];
+    };
+    it("SESSION: every file of the session class", () => {
+        const want = table("FILES").filter((f) => f.cls === "session").map((f) => f.rel);
+        expect(want).to.include("windows.json");
+        expect(list("SESSION").sort()).to.deep.equal(want.sort());
+    });
+    it("NOT_DATA: every cache and transient file", () => {
+        const want = table("FILES").filter((f) => f.cls !== "session").map((f) => f.rel);
+        expect(list("NOT_DATA").sort()).to.deep.equal(want.sort());
+    });
+    it("SKIP_DIRS: every folder never walked", () => {
+        expect(list("SKIP_DIRS").sort()).to.deep.equal(table("DIRS").map((f) => f.rel).sort());
     });
 });
 

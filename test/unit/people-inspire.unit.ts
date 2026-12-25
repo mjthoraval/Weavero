@@ -1,5 +1,6 @@
 import { expect } from "chai";
-import { wvPpFromInspire, wvPpInspireCareer, wvPpInspireFills, wvPpInspireKept, wvPpInspireSame, wvPpInspireUrl } from "../../src/lib/people-inspire";
+import { wvPpFromInspire, wvPpInspireCareer, wvPpInspireFills, wvPpInspireKept, wvPpInspireUrl } from "../../src/lib/people-inspire";
+import { wvPpInspireSame } from "../../src/lib/people-org";
 import { WvPpLine, wvPpNewRecord, wvPpNormalizeRecord } from "../../src/lib/people-record";
 import { wvPpPlaceRows, wvPpPlaces, wvPpPlacesOf } from "../../src/lib/people-places";
 import { wvPpStoreDoc } from "../../src/lib/people-store";

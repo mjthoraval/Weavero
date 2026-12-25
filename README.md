@@ -11,7 +11,7 @@
 [![Downloads](https://img.shields.io/github/downloads/mjthoraval/Weavero/latest/total?color=brightgreen)](https://github.com/mjthoraval/Weavero/releases)
 [![License](https://img.shields.io/github/license/mjthoraval/Weavero?label=License&color=lightgrey)](LICENSE)
 
-Connect your whole Zotero library for easier navigation in your research: follow a paper to its references and to the works that cite it, open cited papers from the citations in your PDFs, link notes and annotations to any item or page, and find your way with filters, bookmarks, outlines, tab groups and windows. A plugin for Zotero 10 and 11; every feature can be turned off in Settings.
+Connect your whole Zotero library for easier navigation in your research: follow a paper to its references and to the works that cite it, open cited papers from the citations in your PDFs, link notes and annotations to any item or page, and find your way with filters, bookmarks, outlines, tab groups and windows. A plugin for Zotero 10 and 11; most features can be turned off in Settings.
 
 **Install:** download `weavero.xpi` from the [latest release](https://github.com/mjthoraval/Weavero/releases/latest), then in Zotero: *Tools → Plugins → ⚙ → Install Plugin From File…*.
 

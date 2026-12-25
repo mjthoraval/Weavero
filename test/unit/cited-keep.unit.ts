@@ -41,9 +41,27 @@ describe("lib/cited-keep — OpenAlex's answers kept", () => {
             expect(wvCkRead(bad, "10.5555/wv-cited", NOW), JSON.stringify(bad)).to.equal(null);
         }
     });
-    it("a thousand authors: the four a row needs to say \"et al.\"", () => {
+    it("a thousand authors: the first fifty, which the relevance looks for among yours", () => {
         const a = back(answer({ works: [work(1, Array.from({ length: 1000 }, (_, i) => "Bo Lime" + i))] }));
-        expect(a!.works[0].authors).to.have.length(4);
+        expect(a!.works[0].authors).to.have.length(50);
+    });
+    it("what an abstract gave to the relevance is kept, the abstract never; \"none at OpenAlex\" and \"not asked\" stay apart", () => {
+        const works = [{ ...work(1), rel: 31.4 }, { ...work(2), rel: null }, work(3), { ...work(4), abs: "Drops bounce." }, { ...work(5), rel: 0 }];
+        const doc = JSON.stringify(wvCkDoc(answer({ works })));
+        expect(doc).to.not.include("bounce");
+        expect(back(answer({ works }))!.works.map((w) => ("rel" in w ? w.rel : "not asked"))).to.deep.equal([31.4, null, "not asked", "not asked", 0]);
+        const bad = JSON.parse(doc) as { works: Array<{ rel?: unknown }> };
+        [-1, "9", {}, NaN].forEach((x, i) => { bad.works[i].rel = x; });
+        expect(wvCkRead(bad, "10.5555/wv-cited", NOW)!.works.slice(0, 3).map((w) => "rel" in w)).to.deep.equal([false, false, false]);
+    });
+    it("an older Weavero reads the file: the same version, and of every work the six fields it takes, as it takes them", () => {
+        const works = [{ ...work(1, Array.from({ length: 9 }, (_, i) => "Bo Lime" + i)), rel: 31.4 }, { ...work(2), rel: null }];
+        const d = JSON.parse(JSON.stringify(wvCkDoc(answer({ works })))) as { v: number; works: Array<Record<string, unknown>> };
+        expect(d.v).to.equal(1);
+        for (const [i, w] of d.works.entries()) {
+            for (const k of ["id", "doi", "title", "year", "pub"] as const) expect(w[k]).to.equal(works[i][k]);
+            expect(w.authors).to.deep.equal(works[i].authors);
+        }
     });
     it("the folder's limits: the old ones, then the oldest until the rest fits", () => {
         const f = (name: string, days: number, size = 10) => ({ name, size, at: NOW - days * DAY });

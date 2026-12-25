@@ -46,12 +46,17 @@ export function wvCkFresh(a: { at: number; unknown: boolean; count: number }, no
     return now - a.at < (a.unknown || !a.count ? WV_CK_NONE_DAYS : WV_CK_DAYS) * DAY;
 }
 
-/** The document to write. A row names three authors, then "et al.": four are enough to tell. */
+/** Authors kept of a work: a row names three, the relevance looks for all of them among yours (relsort141; four until
+ *  then). A collaboration's thousands are not. */
+export const WV_CK_AUTHORS = 50;
+
+/** The document to write. The abstracts are not in it, only what each gave to the relevance (`rel`, WvCoWork). An older
+ *  Weavero reads it as before: it takes the fields it knows, and prints three authors of however many. */
 export function wvCkDoc(a: WvCkAnswer): object {
     return {
         v: V, doi: a.doi, at: a.at, date: a.date, wid: a.wid, cited: a.cited, citedDate: a.citedDate, count: a.count, read: a.read,
         listed: a.listed, pages: a.pages, next: a.next, capped: a.capped, unknown: a.unknown,
-        works: a.works.map((w) => ({ id: w.id, doi: w.doi, title: w.title, year: w.year, authors: w.authors.slice(0, 4), pub: w.pub })),
+        works: a.works.map((w) => ({ id: w.id, doi: w.doi, title: w.title, year: w.year, authors: w.authors.slice(0, WV_CK_AUTHORS), pub: w.pub, ...(w.rel === undefined ? {} : { rel: w.rel }) })),
     };
 }
 
@@ -66,7 +71,11 @@ export function wvCkRead(doc: unknown, doi: string, now: number, old = false): W
     for (const u of d.works as unknown[]) {
         const w = u as Record<string, unknown> | null;
         if (!w || !/^W\d+$/.test(text(w.id)) || !text(w.title)) return null;
-        works.push({ id: text(w.id), doi: text(w.doi), title: text(w.title), year: text(w.year), authors: (Array.isArray(w.authors) ? w.authors : []).filter((x) => typeof x === "string") as string[], pub: text(w.pub) });
+        const work: WvCoWork = { id: text(w.id), doi: text(w.doi), title: text(w.title), year: text(w.year), authors: (Array.isArray(w.authors) ? w.authors : []).filter((x) => typeof x === "string") as string[], pub: text(w.pub) };
+        const rel = w.rel;
+        if (rel === null) work.rel = null;
+        else if (typeof rel === "number" && rel >= 0) work.rel = rel;
+        works.push(work);
     }
     const a: WvCkAnswer = {
         doi, at: num("at", 0), date: text(d.date), wid: text(d.wid), cited: num("cited", -1), citedDate: text(d.citedDate), count: num("count", 0), read: num("read", 0),

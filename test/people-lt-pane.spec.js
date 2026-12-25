@@ -187,10 +187,19 @@ describe("Weavero — People: the family tree's left pane, and the mentors and t
         const faults = [];
         try {
             for (const scale of [1, 1.25, 2]) for (let k = 0; k < 10; k++) {
-                pane().style.paddingTop = 8 + k / 10 + "px";
-                for (const [i, el] of rows().entries()) {
-                    const b = el.getBoundingClientRect(), at = "row " + (i + 1) + ", scale " + scale + ", +0." + k + " px: ";
-                    const bmp = await wvT.picture(win, new win.DOMRect(b.left, b.top, b.width, b.height), scale);
+                for (const i of [0, 1]) {
+                    const at = "row " + (i + 1) + ", scale " + scale + ", +0." + k + " px: ";
+                    // The page drawn again (the library index built) has new rows: the picture is of a row still there.
+                    let el, bmp;
+                    for (let turn = 0; !el || !el.isConnected; turn++) {
+                        if (turn) (/** @type {any} */ (globalThis).debug || Zotero.debug)("[wv-test] the page was drawn again: " + at + "picture " + (turn + 1));
+                        assert.isBelow(turn, 5, at + "the page is drawn again and again");
+                        pane().style.paddingTop = 8 + k / 10 + "px";
+                        assert.strictEqual(rows().length, 2, at + "a branch each");
+                        el = rows()[i];
+                        const b = el.getBoundingClientRect();
+                        bmp = await wvT.picture(win, new win.DOMRect(b.left, b.top, b.width, b.height), scale);
+                    }
                     canvas.width = bmp.width; canvas.height = bmp.height;
                     const g = canvas.getContext("2d", { willReadFrequently: true });
                     g.drawImage(bmp, 0, 0);

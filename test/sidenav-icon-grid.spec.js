@@ -7,7 +7,8 @@
 // section HEADERS kept the 24-unit glyphs at 16 px (1.33-px lines) until hicon140, which drew them on
 // Zotero's own 16-px grid (chrome/skin/default/zotero/itempane/16/*.svg). An icon whose SVG says another
 // size, or whose viewBox is not its shown size, fails here: light and dark, every Weavero section, in the
-// side navigation (20 px, the amber lower half, §2.6) and in the section's head (16 px, one colour).
+// side navigation (20 px) and in the section's head (16 px). Both have the amber lower half (§2.6), the head since
+// headamber141 (MJT 2026-12-24 10:03: "Why the icons in the item pane do not have the orange botom?").
 describe("Weavero — its item-pane icons are drawn on the grid they are shown at: side navigation 20 px, section heads 16 px", function () {
     this.timeout(60000);
     // Weavero's sections (design skill §2.6): each has a side-navigation icon and a head icon.
@@ -18,8 +19,8 @@ describe("Weavero — its item-pane icons are drawn on the grid they are shown a
         sidenav: { sel: "#zotero-item-pane item-pane-sidenav .btn[data-pane]", prop: "--custom-sidenav-icon-", size: 20 },
         header: { sel: "#zotero-item-pane item-pane-custom-section[data-pane]", prop: "--custom-section-icon-", size: 16 },
     };
-    // Weavero's ambers (constants.ts WV_AMBER_LIGHT / WV_AMBER_DARK): the side navigation's identity only.
-    const AMBERS = ["#b07400", "#fbbf24"];
+    // Each theme's two colours: the ink above, Weavero's amber below (constants.ts WV_AMBER_LIGHT / WV_AMBER_DARK).
+    const PAINTS = { light: ["#5a5a5a", "#b07400"], dark: ["#c8c8c8", "#fbbf24"] };
     let win, item, att;
     const ours = (kind) => Array.from(win.document.querySelectorAll(KINDS[kind].sel))
         .filter(b => String(/** @type {any} */ (b).dataset.pane).startsWith(win.CSS.escape("weavero@mjthoraval") + "-"));
@@ -74,17 +75,39 @@ describe("Weavero — its item-pane icons are drawn on the grid they are shown a
         assert.deepEqual(faults("sidenav"), [], "drawn for another size than the 20 px it is shown at (design §2.3)");
     });
 
-    it("every Weavero section's HEAD icon, light and dark: an SVG of 16 x 16 with the viewBox 0 0 16 16, in one colour (no amber)", function () {
+    it("every Weavero section's HEAD icon, light and dark: an SVG of 16 x 16 with the viewBox 0 0 16 16", function () {
         assert.includeMembers(ours("header").map(nameOf), ALL, "every Weavero section has its head");
         assert.deepEqual(faults("header"), [], "drawn for another size than the 16 px it is shown at (design §2.3)");
-        const amber = [];
-        for (const b of ours("header")) {
-            for (const theme of ["light", "dark"]) {
-                const t = textOf(uriOf("header", b, theme)).toLowerCase();
-                if (AMBERS.some(a => t.includes(a))) amber.push(nameOf(b) + " " + theme);
+    });
+
+    // Read from the pixels: what is drawn above the middle and what below, not how the SVG says it.
+    it("every icon, in the side navigation and in the head, light and dark: the ink above the middle, Weavero's amber below", async function () {
+        const rgb = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+        const near = (d, i, c) => d[i + 3] > 200 && c.every((v, k) => Math.abs(d[i + k] - v) <= 12);
+        const bad = [];
+        for (const kind of ["sidenav", "header"]) {
+            const S = KINDS[kind].size;
+            for (const b of ours(kind)) {
+                for (const theme of ["light", "dark"]) {
+                    const img = new win.Image();
+                    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = uriOf(kind, b, theme); });
+                    const c = /** @type {any} */ (win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"));
+                    c.width = c.height = S;
+                    const g = c.getContext("2d");
+                    g.drawImage(img, 0, 0, S, S);
+                    const d = g.getImageData(0, 0, S, S).data;
+                    const [ink, amber] = PAINTS[theme].map(rgb);
+                    const n = { inkAbove: 0, amberAbove: 0, inkBelow: 0, amberBelow: 0 };
+                    for (let i = 0; i < d.length; i += 4) {
+                        const at = i / 4 < S * S / 2 ? "Above" : "Below";
+                        if (near(d, i, ink)) n["ink" + at]++;
+                        else if (near(d, i, amber)) n["amber" + at]++;
+                    }
+                    if (!n.inkAbove || !n.amberBelow || n.amberAbove || n.inkBelow) bad.push(kind + " " + nameOf(b) + " " + theme + " " + JSON.stringify(n));
+                }
             }
         }
-        assert.deepEqual(amber, [], "the head keeps its one-colour glyph; amber is the side navigation's (design §2.6)");
+        assert.deepEqual(bad, [], "ink above, amber below (design §2.6)");
     });
 
     // Pictures (design review), only when WV_TEST_OUT names a folder (.claude/rules/tests.md), as

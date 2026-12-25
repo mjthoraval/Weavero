@@ -3074,6 +3074,7 @@ weavero-window-move-no-documents = Dieses Fenster hat keine Dokument-Tabs zum Ve
 weavero-tab-move-session-last-window = Dies ist das einzige Fenster: Sein letzter Tab kann nicht in eine andere Sitzung verschoben werden.
 weavero-tab-move-session-read-only = Die Datei der Tab-Sitzungen konnte nicht geschrieben werden: Nichts wurde verschoben.
 weavero-sessions-unsaved = Weavero konnte Ihre Tab-Sitzungen beim Start von Zotero nicht lesen. Änderungen werden deshalb jetzt nicht gespeichert, und Tabs, die beim Wechsel der Sitzung geschlossen werden, bleiben nur bis zum Schließen von Zotero erhalten. Die Datei ist unverändert. Starten Sie Zotero neu, um es noch einmal zu versuchen.
+weavero-windows-unread = Weavero konnte nicht lesen, welche Fenster beim letzten Schließen von Zotero geöffnet waren. Sie wurden daher nicht wieder geöffnet. Ihre Liste bleibt erhalten. Starten Sie Zotero neu, um es noch einmal zu versuchen.
 weavero-session-coming = Fenster und Tabs werden noch wiederhergestellt. Die Sitzung wechselt, sobald alle da sind.
 weavero-session-not-changed = Die Sitzung wurde nicht gewechselt: Einige Fenster oder Tabs werden noch wiederhergestellt. Es wurde nichts geschlossen. Versuchen Sie es gleich noch einmal.
 weavero-session-not-recorded = Die Sitzung wurde nicht gewechselt: Weavero konnte nicht alle geöffneten Tabs aufzeichnen. Es wurde nichts geschlossen. Versuchen Sie es gleich noch einmal.
@@ -3486,12 +3487,9 @@ weavero-citedby-header =
             [one] { $count } zitierende Arbeit
            *[other] { $count } zitierende Arbeiten
         }
-        [openalex] { $count ->
-            [one] { $count } zitierende Arbeit auf OpenAlex
-           *[other] { $count } zitierende Arbeiten auf OpenAlex
-        }
        *[none] Zitiert von
     }
+weavero-citedby-part = Zählung von OpenAlex: { $count }. In dieser Liste geladen: { $listed }.
 weavero-citedby-sidenav =
     .tooltiptext = Zitiert von (Weavero)
 weavero-citedby-row = { $title }
@@ -3564,6 +3562,7 @@ weavero-lf-sort-short = { $field ->
         [paper] Artikel
         [year] Jahr
         [cited] Zitiert
+        [relevance] Relevanz
         [title] Titel
         [author] Autor
        *[added] Hinzugefügt
@@ -3577,6 +3576,7 @@ weavero-lf-sort =
         [paper] Reihenfolge im Artikel
         [year] Jahr
         [cited] Zitierungen in Ihren Bibliotheken
+        [relevance] Relevanz
         [title] Titel
         [author] Erstautor
        *[added] Hinzugefügt am
@@ -3587,9 +3587,22 @@ weavero-lf-sort-dir =
         [oldest] Älteste zuerst
         [most] Meistzitierte zuerst
         [least] Am wenigsten zitierte zuerst
+        [morerel] Relevanteste zuerst
+        [lessrel] Am wenigsten relevante zuerst
         [az] A bis Z
        *[za] Z bis A
     }
+weavero-lf-relevance-busy = Die Relevanz jeder Arbeit wird berechnet…
+weavero-lf-relevance-failed = Die Relevanz konnte nicht berechnet werden. Wählen Sie „Relevanz“ erneut, um es noch einmal zu versuchen.
+weavero-lf-relevance-part = Sortiert nur die hier geladenen Arbeiten: { $listed } von { $count }.
+weavero-lf-relevance-title = { $count ->
+        [one] { $count } Arbeit ist ohne ihre Zusammenfassung bewertet.
+       *[other] { $count } Arbeiten sind ohne ihre Zusammenfassung bewertet.
+    }{ $again ->
+        [yes] { " " }„Erneut fragen“ holt, was fehlt.
+       *[no] { "" }
+    }
+weavero-lf-relevance-row = Relevanz: { $score }
 weavero-lf-chip = { $chip ->
         [since] Seit { $year }
         [pdf] Mit PDF
@@ -5828,6 +5841,7 @@ weavero-people-ds-gave =
         }
         [busy] ausgelastet, in einer Minute erneut versuchen
         [busyAt] ausgelastet, nach { $time } erneut versuchen
+        [limit] Tageslimit erreicht, nach { $time } erneut versuchen
         [busyNoKey] keine Antwort: lehnt die meisten Anfragen ohne Schlüssel ab.
         [badkey] Schlüssel abgelehnt: Prüfen Sie, ob Sie ihn vollständig kopiert haben
         [failed] nicht erreichbar

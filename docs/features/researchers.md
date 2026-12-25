@@ -144,7 +144,7 @@ Beside the Overview, the **Notes** tab holds your own note on the researcher, in
 
 When sources give different values for a fact with one right value (a birth year, a PhD year), or when another source contradicts a position, institution or country that only one source gives, a third tab, **Sources disagree**, says how many facts there are to decide. It lists each one with its values, their sources and dates: *Use This* keeps a value, *Undo* takes the choice back until you leave the tab. The small *2 values* on a fact's row opens the tab at that fact. The tab is there only while there is something to decide. Several institutions or countries that can all be true are not a disagreement: *2 more* on the row shows them.
 
-On a researcher's page, the **Overview** is about the works listed under **Publications**, each counted once. The three buttons at the end of its tab row choose which ones: **All**, **In Your Libraries** or **Only Online** (its tooltip says where those come from: OpenAlex, Europe PMC). A click shows only that part, `Alt`+click hides it, and **All** shows everything again. The chart, the co-authors, the journals and the list all follow, and so does the list's own filter button (its *Library* choice is the same one). After a thin line, the types of these publications are buttons too, each with its icon and its number: click the first to see only the journal articles, say, and combine it with **In Your Libraries**. **+N** opens the list's filter at *Type* for the types without a button of their own. With every work shown, each year of the chart has two colors, those of the buttons' marks: green for the works in your libraries, gray for those found only online. After the number of yours, the percentage of all the works that you have (in the button's tooltip when there is no room). Years that were not read from OpenAlex are hatched: a year without a bar there is unknown, not empty, and the percentage counts only the years read whole. The h-index and the citations always count the whole career.
+On a researcher's page, the **Overview** is about the works listed under **Publications**, each counted once. The three buttons at the end of its tab row choose which ones: **All** (**Listed** while OpenAlex's list was read only in part), **In Your Libraries** or **Only Online** (its tooltip says where those come from: OpenAlex, Europe PMC). A click shows only that part, `Alt`+click hides it, and the first button shows everything again. The chart, the co-authors, the journals and the list all follow, and so does the list's own filter button (its *Library* choice is the same one). After a thin line, the types of these publications are buttons too, each with its icon and its number: click the first to see only the journal articles, say, and combine it with **In Your Libraries**. **+N** opens the list's filter at *Type* for the types without a button of their own. With every work shown, each year of the chart has two colors, those of the buttons' marks: green for the works in your libraries, gray for those found only online. After the number of yours, the percentage of all the works that you have (in the button's tooltip when there is no room). Years that were not read from OpenAlex are hatched: a year without a bar there is unknown, not empty, and the percentage counts only the years read whole. The h-index and the citations always count the whole career.
 
 A researcher you never looked up online has no such list yet: the Overview then shows what your libraries hold, found by author name.
 
@@ -166,7 +166,7 @@ Weavero works without a key. A free key of your own gives you more requests to O
 
 ### From an item
 
-- In an item's Info section, authors who have a record are marked; **Add Researcher** or **Show Researcher**, and **Follow** or **Unfollow**, are on an author's right-click menu.
+- In an item's Info section, authors who have a record are marked, and so are those who probably have one (same last name, same initials); **Add Researcher** or **Show Researcher**, and **Follow** or **Unfollow**, are on an author's right-click menu.
 - The Researchers button is at the end of the Bookmarks Toolbar row, just before the row's Bookmarks button. Without that row, it is in the toolbar above your collections, after the Bookmarks button. **Researchers Button** in the row's right-click menu shows or hides it.
 
 ## Citing my work
@@ -198,7 +198,7 @@ OpenAlex counts a search by words as ten requests, and a record asked for by its
 
 **When a limit is reached:**
 
-- *OpenAlex*: the pages say *OpenAlex daily limit reached*, and Weavero stops asking until the limit is renewed, within a day.
+- *OpenAlex*: the researchers' pages say *OpenAlex daily limit reached*, and Weavero stops asking until the limit is renewed, within a day. Citing Papers says *OpenAlex is busy or at its daily limit. Try again later.*
 - *Semantic Scholar*: it is often busy for a moment, with a good key too. With a key, Weavero waits (up to about a minute for each request) and asks again; the page says so, with a **Stop** button. Without a key, *Look Up What Is Missing* asks it last, and at most once more.
 - *A refused key*: the page says so, with a link to the field.
 

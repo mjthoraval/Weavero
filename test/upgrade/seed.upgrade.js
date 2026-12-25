@@ -206,6 +206,12 @@ var wvUpgradeSeed = async function (ctx) {
         const tabOf = () => win.Zotero_Tabs._tabs.find((t) => t.data && t.data.itemID === att2.id);
         await Zotero.Reader.open(att2.id, null, { allowDuplicate: false });
         const tab = await ctx.waitFor(tabOf, 30000, "the second PDF's tab");
+        // Its reader loaded before the tab closes: closed at once it never gets a window, and Zotero's wait for one
+        // (reader.js _waitForReader, 1000 turns of 10 ms) gives up later. Weavero's, when it had begun (every 2 s
+        // it takes up new readers), then says so in the log, after the update on a slow run (2026-12-25).
+        const reader = /** @type {any} */ (Zotero.Reader.getByTabID(tab.id));
+        await ctx.waitFor(() => !!(reader && reader._iframeWindow), 30000, "the second PDF's reader");
+        await reader._initPromise;
         const g = p._tabGroupCreate("WVU group", "green", { libraryID: lib, itemKey: att2.key });
         p._wvTabGroupAddTab(win, tab.id, g.id);
         p._wvTabGroupSaveAndClose(win, g.id);

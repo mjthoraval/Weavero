@@ -87,6 +87,7 @@ export function wvPpMergeInto(keep: WvPpRecord, drop: WvPpRecord): WvPpRecord {
         if (l.ev && !dup.ev) dup.ev = { ...l.ev };
         if (l.years && !dup.years && !dup.noYears) dup.years = l.years;
         wvPpGivenToo(dup, wvPpGiversOf(l));
+        if (l.at && dup.at) dup.at = [...new Set([...dup.at, ...l.at])];
         // What the user said of it on drop (Keep, Reject), when they said nothing of it on keep (safe140, 2026-12-22).
         if ((l.status !== "chosen" && l.status !== "rejected") || dup.status === "chosen" || dup.status === "rejected") continue;
         const d = wvPpFact(l.fact);

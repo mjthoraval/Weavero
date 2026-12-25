@@ -438,6 +438,11 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
     // ---- the section and Zotero's Abstract ----
 
     it("a feed item with a picture: the section draws it alone at the pane's width, in a sandboxed browser like Zotero's", async function () {
+        // The section on another picture first, and none kept: a second try (CI's retries) finds the section drawn for G1
+        // already, leaves it so, and fetches nothing (macOS, 2026-12-25). An item without a picture only hides it.
+        await show(G5);
+        assert.ok(await wvT.waitFor(() => { const s = section(), p = s && !s.hidden && s.querySelector(".wv-ga-pic"); return !!p && p.getAttribute("data-wv-ga-src") === URL5; }, 10000, 50), "the section on the other picture");
+        wv._wvGaForget();
         calls.length = 0;
         await show(G1);
         const sec = await wvT.waitFor(() => { const s = section(); return s && !s.hidden ? s : null; }, 10000, 100);
@@ -446,7 +451,9 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         const pic = await drawnInView(wv._wvGaSecKey, () => sec.querySelector(".wv-ga-pic[data-wv-ga-state='shown']"), 15000);
         assert.ok(pic, "the picture is drawn: " + (sec.querySelector(".wv-ga-pic") || {}).outerHTML + ", in view: " + inView(wv._wvGaSecKey) + ", fetched: " + JSON.stringify(calls));
         assert.equal(pic.getAttribute("data-wv-ga-src"), URL1);
-        assert.deepEqual(calls, [URL1], "fetched once, the abstract's own address");
+        // Once the selection has rested 300 ms, the pictures of the rows next to it are fetched ahead (_wvGaAhead): a slow
+        // drawing finds them asked too, and which rows those are is the list's order (macOS, 2026-12-25).
+        assert.deepEqual(calls.filter((u) => u !== URL3 && u !== URL5), [URL1], "fetched once, the abstract's own address: " + JSON.stringify(calls));
         const b = pic.querySelector("browser.wv-ga-browser");
         assert.ok(b, "a browser");
         assert.equal(b.getAttribute("type"), "content");
@@ -493,7 +500,8 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
             assert.ok(await wvT.waitFor(() => { const s = section(); return !s || s.hidden; }, 5000, 50), "no section for " + it.getField("title"));
             assert.equal(plain(await abstractHTML()), asParsed(abs), "Zotero's Abstract whole for " + it.getField("title"));
         }
-        assert.equal(calls.length, before, "nothing fetched");
+        // The pictures of the rows next to it may be, ahead (_wvGaAhead).
+        assert.deepEqual(calls.slice(before).filter((u) => ![URL1, URL3, URL5].includes(u)), [], "nothing fetched of theirs");
     });
 
     it("a figure and formulas: the section shows the figure alone, Zotero's Abstract keeps the formulas in the text", async function () {
@@ -513,7 +521,7 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         await show(G6);
         assert.ok(await wvT.waitFor(() => { const s = section(); return !s || s.hidden; }, 5000, 50), "no section");
         assert.equal(plain(await abstractHTML()), asParsed(TEXT5), "Zotero's Abstract, all of it");
-        assert.deepEqual(calls, [], "nothing fetched");
+        assert.deepEqual(calls.filter((u) => ![URL1, URL3, URL5].includes(u)), [], "nothing fetched of its own");
     });
 
     it("a picture that does not load: the section says so", async function () {

@@ -22,7 +22,7 @@
 import { wvHtmlEl, wvPopupHost, winOf } from "../lib/dom";
 import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { wvItemsTreeEls, wvMainWins } from "../lib/windows";
-import { wvLinkGlyphUri, WV_PAPER_SIDE_VIEWBOX, wvLinkSideBody, wvHeadIconUri, wvLinkHeadBody } from "../lib/link-glyph";
+import { wvLinkGlyphUri, WV_PAPER_SIDE_VIEWBOX, wvLinkSideBody, WV_HEAD_VIEWBOX, wvLinkHeadBody } from "../lib/link-glyph";
 import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvParseCollectionLink, wvCollChain, wvCollPathText, wvCollTrashed } from "../lib/coll-link";
 import { WvSectionDesc, WvLkRow, WvBlEnd, wvBlCardFoot, wvBlBodyRegister, wvBlBodyForget, wvBlCardHide, wvBlCardHost, wvBlAnnText, wvBlTargetHl, wvBlModelRefAt, wvBlRowOfModelRef } from "./backlinks";
@@ -47,10 +47,10 @@ const LK_MENU_ID = "wv-links-menu";
 export const WV_LK_ICON_CONTEXT = wvLinkGlyphUri("context-fill", 16, "out");
 /** The section HEADER's icon: the same chain and arrow drawn on the 16-px grid it is shown at
  *  (hicon140; lib/link-glyph.ts wvLinkHeadBody), not the 24-unit glyph shrunk to 16 px. */
-const LK_ICON_16_LIGHT = wvHeadIconUri((p) => wvLinkHeadBody(p, "out"), "#5a5a5a");
-const LK_ICON_16_DARK = wvHeadIconUri((p) => wvLinkHeadBody(p, "out"), "#c8c8c8");
+const LK_ICON_16_LIGHT = wvAmberHalfIconUri(16, WV_HEAD_VIEWBOX, (p) => wvLinkHeadBody(p, "out"), "#5a5a5a", WV_AMBER_LIGHT);
+const LK_ICON_16_DARK = wvAmberHalfIconUri(16, WV_HEAD_VIEWBOX, (p) => wvLinkHeadBody(p, "out"), "#c8c8c8", WV_AMBER_DARK);
 /** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
- *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
+ *  MJT 2026-12-10; design skill §2.6), as in the section's header. */
 const LK_SIDE_LIGHT = wvAmberHalfIconUri(20, WV_PAPER_SIDE_VIEWBOX, (p) => wvLinkSideBody(p, "out"), "#5a5a5a", WV_AMBER_LIGHT);
 const LK_SIDE_DARK = wvAmberHalfIconUri(20, WV_PAPER_SIDE_VIEWBOX, (p) => wvLinkSideBody(p, "out"), "#c8c8c8", WV_AMBER_DARK);
 

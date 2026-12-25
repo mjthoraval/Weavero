@@ -118,6 +118,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     async function openMenu(item, ctx) {
         const old = doc.getElementById("wv-refs-menu");
         if (old) await closeMenu(old);
+        wvT.pointerAway(win);   // no row pointed at but by the test
         const btn = doc.getElementById("tab-bar-container") || doc.documentElement;
         wv._wvRefsMenu(ctx || libCtx(), [item.id], "none", btn);
         const m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
@@ -792,6 +793,10 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         const late = await pdfAtt(item, "Table S16b.pdf", "2021-01-01 10:00:00");
         const last = await pdfAtt(item, "Table S18.pdf", "2022-01-01 10:00:00");
         install();
+        // The pointer away from the menu (openMenu): an earlier spec leaves it where that one pressed (wvT.realClick), and resting on
+        // the entry it takes the highlight away. KNOWN FAULT, not covered here (1.3.10 has the same code; repair on
+        // showmore142, after 1.4.0-beta.2): Show N More clicked with the mouse goes, the first row shown comes under the
+        // pointer, Gecko's mouseout clears the highlight (XULButtonElement.cpp), and Down starts at the top of the menu.
         const m = await openMenu(item);
         try {
             const all = rowIds(m);

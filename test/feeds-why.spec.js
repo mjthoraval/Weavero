@@ -133,6 +133,50 @@ describe("Weavero — Why relevant at a glance: a line per reason (whyrel140)", 
         finally { undraw(); await wvT.erase(marked, plain); }
     });
 
+    // A paper of yours in a group whose items are not loaded yet (small142): Zotero.Items.get throws for it. Its row never
+    // came, and none of the papers after it had its closeness -- they lost their numbers and their order.
+    it("a related paper in a library not loaded yet: the others keep their closeness; it comes with its own once loaded", async function () {
+        const I = /** @type {any} */ (Zotero.Items), own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+        const lib = /** @type {any} */ (Zotero.Libraries.get(Zotero.Libraries.userLibraryID));
+        const far = await wvT.createItem("journalArticle", { title: "WV-TEST why: quokka zebrafish", abstractNote: "quokka zebrafish lanterns", date: "2018" });
+        const close = await wvT.createItem("journalArticle", { title: "WV-TEST why: splash rims", abstractNote: "splash rims feed droplets", date: "2020" });
+        const hadGet = own(I, "get"), get = I.get, hadWait = own(lib, "waitForDataLoad"), wait = lib.waitForDataLoad, ix = wv._wvFdIx;
+        /** @type {() => void} */ let load = () => {};
+        const gate = new Promise((res) => { load = () => res(undefined); });
+        let loaded = false, asked = 0;
+        const rows = () => [...body.querySelectorAll(".wv-fd-row")].map((r) => [Number(r.getAttribute("data-wv-fd-item")), r.querySelector(".wv-fd-relscore") ? Number(r.querySelector(".wv-fd-relscore").textContent) : null]);
+        try {
+            // An index of a few papers, enough to weigh the words.
+            wv._wvFdIx = { corpus: { n: 10, minDf: 1, df: new Map(["splash", "rim", "rims", "feed", "droplet", "droplets"].map((w) => /** @type {[string, number]} */ ([w, 2]))), defIdf: 2, limit: 10, ids: [], vecs: [] } };
+            const paper = { id: "p:wv-far", title: "splash rims feed", abs: "droplets", creators: [], ctx: null };
+            const rec = { g: "why", score: 71, inLib: false, libIDs: [], reasons: [], rel: [far.id, NEAR.id, close.id] };
+            const numbers = () => { body.textContent = ""; wv._wvFdWhyDraw(body, doc, paper, rec); return rows(); };
+            draw([], 306);
+            const all = numbers();
+            assert.equal(all.length, 3, "fixture: three related papers: " + JSON.stringify(all));
+            assert.equal(all[0][0], close.id, "fixture: the closest first");
+            assert.isAbove(Number(all[0][1]), 0, "fixture: with its closeness");
+            I.get = function (ids) {
+                if (!loaded && (Array.isArray(ids) ? ids : [ids]).some((x) => Number(x) === far.id)) throw new (/** @type {any} */ (Zotero)).Exception.UnloadedDataException("Item " + far.id + " not yet loaded");
+                return get.apply(this, arguments);
+            };
+            lib.waitForDataLoad = async function () { asked++; await gate; loaded = true; };
+            assert.deepEqual(numbers(), all.filter((x) => x[0] !== far.id), "meanwhile: the others, in their order, with their numbers");
+            assert.equal(asked, 1, "its library is asked for, once");
+            load();
+            assert.isOk(await wvT.waitFor(() => rows().length === 3 || null, 5000, 20), "it comes once its library is loaded: " + JSON.stringify(rows()));
+            assert.deepEqual(rows(), all, "as if it had been there from the start");
+        }
+        finally {
+            loaded = true; load();
+            if (hadGet) I.get = get; else delete I.get;
+            if (hadWait) lib.waitForDataLoad = wait; else delete lib.waitForDataLoad;
+            wv._wvFdIx = ix;
+            undraw();
+            await wvT.erase(far, close);
+        }
+    });
+
     it("how much each reason counts: a line in proportion, words in the tooltip, no number", function () {
         draw(FOUR(), 306);
         const w = (k) => row(k).querySelector(".wv-fd-bar > span").getBoundingClientRect().width / row(k).querySelector(".wv-fd-bar").getBoundingClientRect().width;

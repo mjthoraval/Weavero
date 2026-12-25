@@ -27,7 +27,7 @@ Connect your whole Zotero library for easier navigation in your research. This d
 
 ## Before you start
 
-> **Your documents are safe.** Weavero never modifies your PDF files or other attachments — there's no risk of corrupting your documents. It only layers UI on top of Zotero's standard views and keeps its own data (bookmarks, settings) in separate files. One optional setting, *Build Zotero's structure data for all PDFs* (off by default), writes Zotero's own cache file (`.zotero-sdt-cache`) beside a PDF, as Zotero does when you open one; *Remove Built Data…* removes it again. Any feature you turn off is inert.
+> **Your documents are safe.** Weavero never modifies your PDF files or other attachments — there's no risk of corrupting your documents. It adds its interface to Zotero's own views and keeps its own data (bookmarks, settings) in separate files. Some actions write to your library: a default attachment is saved as a tag, for example. One optional setting, *Build Zotero's structure data for all PDFs* (off by default), writes Zotero's own cache file (`.zotero-sdt-cache`) beside a PDF, as Zotero does when you open one; *Remove Built Data…* removes it again. Any feature you turn off is inert.
 
 > **Weavero is under active development — please report anything that misbehaves** ([how to report a problem](../reporting.md)). A few things to know:
 >
@@ -49,7 +49,7 @@ After installing, a few things to try:
 3. **Bookmark something** — use the **Bookmarks** button at the top of the collections pane (items / collections / searches) or the Bookmarks tab in the reader sidebar (in-document locations).
 4. **Find an open tab** — open "List all tabs" and type an author, a year or a tag, or use its funnel (file type, library, tag); the tabs are grouped by library.
 
-Every feature can be turned on or off in *Settings → Weavero* (see [Settings, backups and beta versions](settings-and-backups.md)).
+Most features can be turned on or off in *Settings → Weavero* (see [Settings, backups and beta versions](settings-and-backups.md)).
 
 **Plugin developers**: Weavero offers other plugins a small API, `Zotero.Weavero.api`, to open Zotero links the way Weavero does and to draw links in its colors. See [Weavero for plugin developers](../plugin-api.md).
 
@@ -67,7 +67,7 @@ Each group of features has its page.
 - **[Default attachment](default-attachment.md)** — choose which child an item opens: any attachment (PDF or not), a linked URL, or a child note. Stored as a tag, so the choice syncs and survives without the plugin.
 - **[Feeds](feeds.md)** — a Relevance column and sort for feed items, with the reasons for each score; keyword alerts and watched papers; an *In Your Libraries* column.
 - **[Researchers and Citing My Work](researchers.md)** — a record for each researcher you follow, from ORCID, OpenAlex and other sources, looked up when you click; their publications, marked in your libraries or not; their academic family tree; the papers in your libraries that cite yours.
-- **[Extras](extras.md)** — items-tree columns (annotation, related, tag counts); *Added By* for annotations with per-user colors; group-library tab mark; Hide title bar (Firefox-style); *Open in External Viewer*; a searchable **Plugins Manager** with richer plugin cards; *PDF outline text highlight*.
+- **[Extras](extras.md)** — items-list columns (counts of annotations, tags, related items, backlinks, item links and external links); *Added By* for annotations with per-user colors; group-library tab mark; Hide title bar (Firefox-style); *Open in External Viewer*; a searchable **Plugins Manager** with richer plugin cards; *PDF outline text highlight*.
 
 ## Languages
 

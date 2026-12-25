@@ -268,6 +268,22 @@ describe("Weavero — Researchers: is this their Google Scholar profile", functi
         assert.include(lines(r), "wvGsRefusedA me chosen");
     });
 
+    it("the page drawn again as the question comes: its first button has the focus all the same", async function () {
+        await someone();
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleTabRender"), was = wv._wvPeopleTabRender;
+        wv._wvPeopleTabRender = function (w) { was.call(this, w); return was.call(this, w); };
+        try {
+            await paste("wvGsRefusedA");
+            await until(() => form() && asked("wvGsRefusedA"), "asked");
+            await until(() => form().contains(win.document.activeElement) && win.document.activeElement.localName === "button", "the focus on its first button");
+        }
+        finally {
+            if (own) wv._wvPeopleTabRender = was; else delete wv._wvPeopleTabRender;
+            wv._wvPeopleProfileAsk(win, null);
+        }
+        await until(() => !form(), "closed");
+    });
+
     // Zotero's own errors are no Error of the plugin's: `e instanceof Error` is false there (updlog141).
     it("a page that could not be read: refused or not, and why in words, with the errors Zotero gives", async function () {
         const H = /** @type {any} */ (Zotero).HTTP, r = await someone(), url = "https://scholar.google.com/citations?user=wvGsErrorAAA&hl=en";

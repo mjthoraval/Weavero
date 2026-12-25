@@ -123,6 +123,13 @@ describe("lib/list-filter -- the orders", () => {
     ];
     for (const [sort, want] of table) it("order " + sort + " -> " + want.join(","), () => expect(order(sort)).to.deep.equal(want));
 
+    it("relevance: 0 is a score, a row with none is last both ways, a tie keeps the list's own order", () => {
+        const rs = [row({ order: 0, rel: 12 }), row({ order: 1, rel: -1 }), row({ order: 2, rel: 80 }), row({ order: 3 }), row({ order: 4, rel: 12, year: 2020 }), row({ order: 5, rel: 0 })];
+        const by = (sort: string) => wvLfOrder(rs, wvLfParse(""), chips(), sort, "paper");
+        expect(by("relevance:desc")).to.deep.equal([2, 0, 4, 5, 1, 3]);
+        expect(by("relevance:asc")).to.deep.equal([5, 0, 4, 2, 1, 3]);
+    });
+
     it("filters then orders; the natural order is not sorted again; a bad sort is the natural order", () => {
         expect(wvLfOrder(rows, wvLfParse("2010"), chips(), "cited:desc", "paper")).to.deep.equal([3, 0]);
         expect(wvLfOrder(rows, wvLfParse(""), chips(), "year:desc", "year:desc")).to.deep.equal([0, 1, 2, 3]);

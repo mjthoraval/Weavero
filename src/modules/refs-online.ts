@@ -211,6 +211,9 @@ class _RefsOnlineMixin {
         return title ? wvRoText({ ...ref, title }) : entry.text;
     }
 
+    /** What Crossref gives of one entry of its list: the relevance reads it (refs.ts _wvRefsLfRel); null for any other entry. */
+    _wvRefsOnlineRef(entry: WvRefEntry): WvRoRef | null { return refOf.get(entry) || null; }
+
     /** The lines above the list: why there is none and the press that gets it; what went wrong; whose list it is, its day,
      *  and "Ask Again". */
     _wvRefsOnlineLine(ctx: { wvOnline: string; wvWhy: WvRoWhy }): RoLine {

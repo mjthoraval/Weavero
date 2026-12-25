@@ -49,3 +49,48 @@ describe("lib/store: a corrupt file that cannot be moved aside", () => {
         expect(files.has(PATH)).to.equal(true);
     });
 });
+
+// Review j7-upgrade 5 (2026-12-24): a lock let go between the refused read and the look at its first
+// bytes had a good compressed file called corrupt, and moved aside; and an exists() that is refused
+// was "no file".
+describe("lib/store: a file that is held for a moment", () => {
+    const saved: Record<string, any> = {};
+    let held = 0, broken = false, moved = 0, existsFails = false;
+    before(() => {
+        for (const k of ["IOUtils", "Zotero"]) saved[k] = G[k];
+        const read = async () => {
+            if (held-- > 0) throw new Error("NotReadableError: held");
+            if (broken) throw new Error("NotReadableError: does not decompress");
+            return "{\"n\":1}";
+        };
+        G.IOUtils = {
+            exists: async () => { if (existsFails) throw new Error("NotAllowedError"); return true; },
+            read: async () => new Uint8Array(16),
+            readUTF8: read,
+            move: async () => { moved++; },
+        };
+        G.Zotero = { debug() {}, File: { getContentsAsync: read } };
+    });
+    after(() => { for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete G[k]; else G[k] = saved[k]; } });
+    beforeEach(() => { held = 0; broken = false; moved = 0; existsFails = false; });
+
+    it("compressed, let go just after the refused read: read, not moved aside", async () => {
+        held = 1;
+        const r = await wvStoreRead(PATH, { decompress: true });
+        expect(r).to.deep.equal({ status: "ok", doc: { n: 1 } });
+        expect(moved).to.equal(0);
+    });
+
+    it("compressed and broken: still a parse-error, moved aside", async () => {
+        broken = true;
+        expect((await wvStoreRead(PATH, { decompress: true })).status).to.equal("parse-error");
+        expect(moved).to.equal(1);
+    });
+
+    it("exists() refused: the read answers, never \"missing\"", async () => {
+        existsFails = true;
+        expect((await wvStoreRead(PATH)).status).to.equal("ok");
+        held = 9;
+        expect((await wvStoreRead(PATH, { retryDelay: 1 })).status).to.equal("io-error");
+    });
+});

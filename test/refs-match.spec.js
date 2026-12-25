@@ -1170,6 +1170,21 @@ describe("Weavero — references in your library: the matcher", function () {
         assert.equal(L.wvRefList(acs, { title: "Penetration of living cell membranes with fortified carbon nanotube tips" }).entries.length, 5);
     });
 
+    it("reflist327: a letter's list Zotero flagged one page of is read whole, before its supplement's; another article's list on page one is not", function () {
+        refListFns();
+        const B = (type, page, t, extra) => Object.assign({ type, anchor: { pageRects: [[page, 50, 600, 400, 610]] }, content: [{ text: t }] }, extra || {});
+        const list = (page, a, b, who, flagged) => ({ type: "list", content: Array.from({ length: b - a + 1 }, (_, i) => a + i).map((n) =>
+            B("listitem", page, "[" + n + "] " + who + n + ", A title " + n + ", J. Test " + n + ", " + (100 + n) + " (20" + (10 + n) + ").", flagged(n) ? { reference: true } : {})) });
+        const none = () => false, all = () => true;
+        const read = (s) => { const t = L.wvRefList(JSON.parse(JSON.stringify(s))).entries.map((e) => e.text); return [t.filter((x) => /A\. Letter/.test(x)).length, t.filter((x) => /B\. Own/.test(x)).length]; };
+        // An invented letter: 20 entries on three pages, the second page's four flagged; the supplement's six, all flagged.
+        assert.deepEqual(read({ content: [B("paragraph", 1, "The body."), list(4, 1, 8, "A. Letter", none), list(5, 9, 12, "A. Letter", all), list(6, 13, 20, "A. Letter", none),
+            B("heading", 7, "Supplementary material"), B("paragraph", 8, "Its text."), list(9, 1, 6, "B. Own", all)] }), [20, 6]);
+        // The same share flagged, in a list that ends on the first page: the article printed before this one.
+        assert.deepEqual(read({ content: [list(0, 1, 20, "A. Letter", (n) => n >= 9 && n <= 11), B("paragraph", 0, "The body."), B("paragraph", 2, "Its text."),
+            list(3, 1, 6, "B. Own", all), B("paragraph", 4, "The end.")] }), [3, 6]);
+    });
+
     it("1.2.1-refs.8 F2: a numbered list's missing numbers are looked for -- side-note blocks, page-foot notes, merged entries, a block taken for page furniture", function () {
         refListFns();
         const B = (type, page, t, extra) => Object.assign({ type, anchor: { pageRects: [[page, 50, 600, 400, 610]] }, content: [{ text: t }] }, extra || {});

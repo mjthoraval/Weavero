@@ -86,6 +86,9 @@ describe("Weavero — Researchers: the page's overview filters its Publications"
         wv._wvPeopleTableOpen = (_w, id) => { opened.push(id); };
         wv._wvPeoplePaneCollection = (_w, id) => { shown.push(id); return null; };
         wv._wvPeopleTabOpen(win, { personID: rec.id });
+        // The items saved above have the library index read again 2 s later, and the page drawn again with it: the chart's
+        // bars are away for that moment (a click's next line found none, 2026-12-24). At rest first, as people-annrows.
+        assert.isOk(await wvT.waitFor(() => (!wv._wvPpLibT && !wv._wvPpLibBuilding && !wv._wvPpLibStale && !wv._wvPpRenderPending ? true : null), 20000, 50), "the library index settled");
         await fresh();
     });
 
@@ -133,7 +136,8 @@ describe("Weavero — Researchers: the page's overview filters its Publications"
         assert.isNull(chip("Bee, Ze").getAttribute("title"), "no Gecko tooltip to double it");
         assert.include(chip("Bee, Ze").getAttribute("aria-description"), "Only these are shown", "the tooltip says the state");
         // Two-way: the funnel's popup holds the filter, its tile clears it, the chip follows.
-        q("[data-wv-pp-wfunnel]").click();
+        // The page may be drawn again just then (the libraries read): the funnel once it is there, as the bars (`seen`).
+        (await wvT.waitFor(() => q("[data-wv-pp-wfunnel]"), 5000, 30)).click();
         const pop = await wvT.waitFor(() => doc.getElementById("wv-pp-wfilter-popup"), 5000, 50);
         assert.isOk(pop, "the funnel's popup");
         assert.notEqual(win.getComputedStyle(pop).scrollbarColor, "auto", "its scrollbar follows the theme (popup-scrollbars.spec.js)");

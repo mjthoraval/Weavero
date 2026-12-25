@@ -64,6 +64,10 @@ const PREF_BRANCH = "extensions.zotero.weavero.";
 const BK_DIR = "backups";
 const STATE_FILE = "state.json";
 const PENDING_FILE = "restore-pending.json";
+/** The settings of before a staged restore, while it is applied (_wvBkPrefsBefore). */
+const BEFORE_FILE = "restore-before.json";
+/** A small file of a staged restore, read in the synchronous part of the start, before anything reads the settings. */
+const readNow = (p: string): string => String(Zotero.File.getContents(Zotero.File.pathToFile(p)));
 const MANIFEST = "manifest.json";
 const MARKER = "complete.sha256";
 const SETTINGS = "settings.json";
@@ -654,10 +658,12 @@ class _BackupsMixin {
                 // migration wrote off would stay off, and the preview counts it as removed.
                 // Guard: test/backups.spec.js "a restore at a start of Zotero".
                 try { P._wvRegisterTableDefaults(); } catch (e) {}
+                const before = this._wvBkPrefsBefore(pending, prefsNow);
                 try { pending.applied = wvBkPrefsApply(s.prefs, prefsNow, pending.kind === "import" || s.imported); } catch (e) { pending.settingsProblem = "apply"; }
+                prefsNow = before.prefs;
                 // Settings from before the G5 Settings: init's migration phase runs on
                 // them (settings-migrate.ts, "again after a restore").
-                if (pending.applied) { try { pending.g5Done = P._wvSettingsG5Done(); P._wvSettingsG5Rearm(s.prefs); } catch (e) {} }
+                if (pending.applied) { try { pending.g5Done = before.g5Done; P._wvSettingsG5Rearm(s.prefs); } catch (e) {} }
             }
             else pending.settingsProblem = s.problem;
         }
@@ -710,6 +716,29 @@ class _BackupsMixin {
         const gate = Promise.race([work, timeout]);
         gate.then(() => { taken.end(); wvStoreSetReadGate(null); }, () => { taken.end(); wvStoreSetReadGate(null); });
         wvStoreSetGate(gate);
+    }
+
+    /** The settings the staged restore `pending` replaces, for its undo copy (_wvBkApplyPending): on the disk
+     *  before the first one changes. Zotero killed between that and the copy, the next start took the restored
+     *  settings for the user's own, and the undo gave those back (review j7-upgrade 4, 2026-12-24). A few KB,
+     *  written once per restore; the file goes with the staged restore. */
+    _wvBkPrefsBefore(pending: { name: string; stagedAt: number }, prefs: Record<string, unknown>): { prefs: Record<string, unknown>; g5Done: boolean } {
+        const P = this as unknown as { _wvSettingsG5Done(): boolean };
+        const now = { v: 1, name: pending.name, stagedAt: pending.stagedAt, prefs, g5Done: false };
+        try { now.g5Done = P._wvSettingsG5Done(); } catch (e) {}
+        try {
+            const path = PathUtils.join(bkDir(), BEFORE_FILE), f = Zotero.File.pathToFile(path);
+            if (f.exists()) {
+                const text = readNow(path);   // refused: not written over either
+                try {
+                    const d = JSON.parse(text);
+                    if (d && d.v === 1 && d.name === now.name && d.stagedAt === now.stagedAt && d.prefs && typeof d.prefs === "object") return { prefs: d.prefs, g5Done: !!d.g5Done };
+                } catch (e) {}   // cut short: nothing was changed yet
+            }
+            Zotero.File.putContents(f, JSON.stringify(now));
+        }
+        catch (e) { Zotero.debug("[Weavero] backups: the settings of before the restore neither read nor written: " + (e instanceof Error ? e.message : "?")); }
+        return now;
     }
 
     /** The startup's per-file read hold over: for the files `rels` (taken by the copy), or
@@ -831,7 +860,7 @@ class _BackupsMixin {
         try {
             if (!wvBkParseName(name)) return { ok: false, problem: "name" };
             const dir = PathUtils.join(bkDir(), name);
-            const read = (p: string) => String(Zotero.File.getContents(Zotero.File.pathToFile(p)));
+            const read = readNow;
             const mText = read(PathUtils.join(dir, MANIFEST));
             if (wvBkSha256Sync(wvBkUtf8(mText)) !== read(PathUtils.join(dir, MARKER)).trim()) return { ok: false, problem: "marker" };
             const m = JSON.parse(mText);
@@ -904,7 +933,10 @@ class _BackupsMixin {
             // The G5 Settings flag is the profile's, not among these prefs: back with them.
             try { if (typeof pending.g5Done === "boolean") P._wvSettingsG5PutBack(pending.g5Done); } catch (e) {}
         };
-        const done = async () => { try { await IOUtils.remove(this._wvBkPendingPath(), { ignoreAbsent: true }); } catch (e) {} return res; };
+        const done = async () => {
+            for (const p of [this._wvBkPendingPath(), PathUtils.join(bkDir(), BEFORE_FILE)]) { try { await IOUtils.remove(p, { ignoreAbsent: true }); } catch (e) {} }
+            return res;
+        };
         const dir = PathUtils.join(bkDir(), pending.name);
         if (pending.settings && pending.settingsProblem) { res.problem = "settings: " + pending.settingsProblem; return done(); }
         const v = await this._wvBkValidate(dir, true);

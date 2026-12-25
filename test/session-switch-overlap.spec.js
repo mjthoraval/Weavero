@@ -873,6 +873,10 @@ describe("Weavero — a session switch keeps every tab of the session it leaves"
                 const done = async (what) => assert.isOk(await wvT.waitFor(() => !wv._wvTabSessionDoc.switchingTo && wv._wvTabSessionTrackingAllowed(), 40000), what + " is open and tracked");
                 await wv._wvTabSessionSwitch("m");
                 await done("m");
+                // Over after 30 s even while the window's first document still loads, its other tabs still to come: left then, they
+                // are in the record of "m", and in no window (a slow Mac, 2026-12-25).
+                const whole = () => [...Services.wm.getEnumerator("zotero:reader")].some((w) => !w.closed && /** @type {any} */ (w)._wvWT && /** @type {any} */ (w)._wvWT.tabs.length === 2);
+                assert.isOk(await wvT.waitFor(whole, 60000), "fixture: the reader window has its two documents");
                 const extra = /** @type {any[]} */ ([...Zotero.getMainWindows().slice(1), ...Services.wm.getEnumerator("zotero:reader")]);
                 assert.lengthOf(extra, 2);
                 const closes = extra.map((w) => w.close);   // the window's own: deleted, it has none

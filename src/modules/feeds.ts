@@ -42,7 +42,7 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { WV_AMBER_LIGHT, WV_AMBER_DARK, WV_STAR_LINE_THEMED, WV_STAR_THEMED, wvAmberHalfIconUri } from "./constants";
-import { WV_PAPER_SIDE_VIEWBOX, wvHeadIconUri } from "../lib/link-glyph";
+import { WV_HEAD_VIEWBOX, WV_PAPER_SIDE_VIEWBOX } from "../lib/link-glyph";
 import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvListen, wvUnlisten } from "../lib/listen";
@@ -272,7 +272,7 @@ interface FdIndex {
  *  rewrote is scored again; one only marked read is not). */
 export interface WvFdRec { g: string; f?: string; score: number; inLib: boolean; libIDs: number[]; reasons: WvFdReason[]; rel: number[] }
 
-/** The section's HEADER icon: a target -- what aims at your work -- in the grey, drawn on the 16-px
+/** The section's HEADER icon: a target -- what aims at your work -- drawn on the 16-px
  *  grid it is shown at (hicon140; lib/link-glyph.ts WV_HEAD_VIEWBOX, as Zotero's own heads,
  *  itempane/16/*.svg): two 1-px rings about (8, 8), their edges on whole pixels (x 1..15 and 4..12),
  *  and a 2-px dot, the 2-px gaps between them even. It was the 24-unit target at 16 px (2-unit
@@ -290,21 +290,25 @@ function headBody(color: string): string {
  *  dot about (10, 10), 1.25 px wide as the chain's curves (lib/link-glyph.ts wvLinkSideBody: 1 px
  *  read faint on a curve): the outer ring's edges on whole pixels at 1 and 19, the inner at 5 and 15.
  *  The dot is a small ring (r 1) that fills itself, so nothing but an outline crosses the amber cut
- *  at y 10 (§2.3); the header draws the same target on the 16-px grid, one colour (headBody). */
+ *  at y 10 (§2.3); the header draws the same target on the 16-px grid, cut at y 8 (headBody). */
 function sideBody(color: string): string {
     const ring = (r: number) => '<circle cx="10" cy="10" r="' + r + '" stroke="' + color + '" stroke-width="1.25" fill="none"/>';
     return ring(8.375) + ring(4.375) + ring(1);
 }
 /** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
- *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
+ *  MJT 2026-12-10; design skill §2.6), as in the section's header. */
 function sideIcon(ink: string, amber: string): string {
     return wvAmberHalfIconUri(20, WV_PAPER_SIDE_VIEWBOX, sideBody, ink, amber);
+}
+/** The section's head: the same two colours, on its own grid. */
+function headIcon(ink: string, amber: string): string {
+    return wvAmberHalfIconUri(16, WV_HEAD_VIEWBOX, headBody, ink, amber);
 }
 
 const FD_SECTION: WvSectionDesc = {
     paneID: SEC_PANE_ID,
     inst: "_wvFdSecKey", glob: "_wvFdSecKey", at: "_wvFdSecUnregAt", timer: "_wvFdSecTimer",
-    header: { l10nID: "weavero-feeds-header", icon: wvHeadIconUri(headBody, "#5a5a5a"), darkIcon: wvHeadIconUri(headBody, "#c8c8c8") },
+    header: { l10nID: "weavero-feeds-header", icon: headIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: headIcon("#c8c8c8", WV_AMBER_DARK) },
     sidenav: { l10nID: "weavero-feeds-sidenav", icon: sideIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: sideIcon("#c8c8c8", WV_AMBER_DARK) },
     bodyXHTML: '<html:div class="wv-fd-sec"></html:div>',
     hooks: { init: "_wvFdSecInit", destroy: "_wvFdSecDestroy", itemChange: "_wvFdSecItemChange", render: "_wvFdSecRender", asyncRender: "_wvFdSecAsyncRender" },
@@ -434,11 +438,37 @@ export type WvFdWorkData = Pick<FdDoc, "title" | "abs" | "doi" | "pub" | "cr">;
 /** The publications' scores of this session, by paper; the signature in each tells one out of date. */
 const workRecs: Map<string, WvFdRec> = new Map();
 const WORK_RECS_MAX = 300;
+/** A paper of a list sorted by relevance (References, Citing Papers: list-filter.ts), as _wvFdRank scores it. */
+export interface WvFdRankRow {
+    /** The paper, and what is known of it: a score is kept under it. */
+    key: string;
+    /** Its copies in your libraries. */
+    ids: number[];
+    /** What the list says of it; read when it is scored, a few rows at a time. */
+    doc: () => WvFdWorkData;
+    /** What its words gave when its abstract was at hand (wvFdScore's `text`): read after `doc`, as the abstract can be
+     *  read meanwhile and let go (cited-by.ts _wvCbRelText). */
+    text?: () => number | undefined;
+    /** Told what its words gave, `doc` having its abstract: the list keeps that instead of the abstract. */
+    gave?: (text: number) => void;
+    /** Its abstract was not asked for. */
+    lack?: boolean;
+}
+/** Its score, -1 for none: nothing of it says anything (no title read, no author of yours). `lack`: scored from its title,
+ *  its abstract could be asked for. */
+export interface WvFdRank { g: string; score: number; lack: boolean }
+/** The lists' scores of this session, the last used last: one number each, so that a list of thousands keeps all of
+ *  its own (WORK_RECS_MAX keeps whole records, with their reasons). */
+const ranks: Map<string, WvFdRank> = new Map();
+const RANKS_MAX = 20000;
+/** Papers whose items are read in one query, and a slice of the scoring (ms). */
+const RANK_READ = 60;
+const RANK_SLICE_MS = 12;
 /** The feed items by DOI, read once and again after a feed item came, changed or went (_wvFdByDoi): 52 ms for 20,000
  *  of them, where one look in the database takes 22 to 27 (mjt, 2026-12-23). */
 let feedDois: Promise<Map<string, number>> | null = null;
 /** The plugin's own state the two methods for such a publication read. */
-interface FdWorkHost { _wvFdIx: FdIndex | null; _wvDestroyed?: boolean; _wvFdChain: Promise<unknown> | null; _wvCbSecCtx(body: Element, item: Zotero.Item, doc: Document): unknown }
+interface FdWorkHost { _wvCbRelText(): Promise<void>; _wvFdIx: FdIndex | null; _wvDestroyed?: boolean; _wvFdChain: Promise<unknown> | null; _wvCbSecCtx(body: Element, item: Zotero.Item, doc: Document): unknown }
 /** The shorter ways to write a line's only name (lib/feed-why.ts wvFdWhyForms), by its element. */
 const secForms: WeakMap<Element, string[]> = new WeakMap();
 /** The reasons' lines folded under the header line: one value for every item and window. */
@@ -452,6 +482,7 @@ interface FdWhyHost {
     _launchURL?: (url: string) => void;
     _wvFdCardHover?: (win: Window | null, el: HTMLElement, id: number) => void;
     _wvRefsItemNow?: (id: number) => Zotero.Item | null;
+    _wvRefsLibLoad?: (id: number) => Promise<void>;
     _wvPeopleOn?: () => boolean;
     _wvPeopleDB?: unknown;
     _wvPeopleLoad?: () => Promise<unknown>;
@@ -523,21 +554,23 @@ class _FeedsMixin {
     async _wvFdSettingsGet(): Promise<WvFdListsMv> {
         const P: any = this;
         if (P._wvFdSettings) return P._wvFdSettings;
-        const path = fdPath("settings.json");
-        const got: { r: WvStoreReadResult | null } = { r: null };
-        try {
-            await wvStoreRetry("feeds settings read", path, async () => {
-                const r = got.r = await wvStoreRead(path);
-                if (r.status === "io-error") throw r.error || new Error(path);
-            });
-        }
-        catch (e: unknown) {
-            const err: Error & { wvFdUnreadable?: string } = e instanceof Error ? e : new Error(typeof e === "string" ? e : path);
-            err.wvFdUnreadable = path;
-            throw err;
-        }
+        const read = async (path: string): Promise<WvStoreReadResult | null> => {
+            const got: { r: WvStoreReadResult | null } = { r: null };
+            try {
+                await wvStoreRetry("feeds settings read", path, async () => {
+                    const r = got.r = await wvStoreRead(path);
+                    if (r.status === "io-error") throw r.error || new Error(path);
+                });
+            }
+            catch (e: unknown) {
+                const err: Error & { wvFdUnreadable?: string } = e instanceof Error ? e : new Error(typeof e === "string" ? e : path);
+                err.wvFdUnreadable = path;
+                throw err;
+            }
+            return got.r;
+        };
+        const r = await read(fdPath("settings.json"));
         if (P._wvFdSettings) return P._wvFdSettings;
-        const r = got.r;
         const d = r && r.status === "ok" && r.doc ? r.doc : {};
         const s: WvFdListsMv = { myNames: normList(d.myNames), followed: normList(d.followed), alerts: normList(d.alerts), watched: normList(d.watched), citedPersons: normList(d.citedPersons) };
         // The switch-over mark (DEC-48, lib/feeds-follow.ts), when whole.
@@ -546,13 +579,12 @@ class _FeedsMixin {
         else {
             // A 1.3.x write drops the mark (its _wvFdSettingsSet knows five lists): its copy in
             // move.json, a file 1.3.x never writes, brings it back -- the ★ records keep
-            // counting and the move's Undo still gives back what it did.
-            try {
-                const c = await wvStoreRead(fdPath(FD_MARK_FILE));
-                const cm = c.status === "ok" && c.doc ? wvFdMoveNorm(c.doc.move) : null;
-                if (cm) s.move = cm;
-            }
-            catch (e) {}
+            // counting and the move's Undo still gives back what it did. Not read (held by
+            // another program), it is no "no mark": the empty one written next replaced it
+            // (review j7-upgrade 6, 2026-12-24). It rejects as the lists do.
+            const c = await read(fdPath(FD_MARK_FILE));
+            const cm = c && c.status === "ok" && c.doc ? wvFdMoveNorm(c.doc.move) : null;
+            if (cm) s.move = cm;
             if (P._wvFdSettings) return P._wvFdSettings;
         }
         // Keys this build does not know are kept and written back (a newer Weavero's).
@@ -1277,23 +1309,31 @@ class _FeedsMixin {
 
     /** `follows`: the follow list (_wvFdFollowState); without it, the typed names of `s`. */
     _wvFdScoreDoc(ix: FdIndex, d: FdDoc, s: WvFdLists, journals: boolean, follows?: WvFdFollow[]): WvFdRec {
+        return this._wvFdScoreParts(ix, d, s, journals, follows).rec;
+    }
+
+    /** _wvFdScoreDoc, with the raw score and the part of it that the paper's words gave. `known.self`: copies of the
+     *  paper beside those its DOI and title find; `known.text`: that part, kept from when its abstract was at hand --
+     *  its words are not read then. */
+    _wvFdScoreParts(ix: FdIndex, d: FdDoc, s: WvFdLists, journals: boolean, follows?: WvFdFollow[], known: { self?: number[]; text?: number } = {}): { rec: WvFdRec; raw: number; text: number } {
+        const read = known.text === undefined;
         const radar = wvFdParseRadar(d.abs);
         const abs = radar ? radar.abstract : d.abs;
         const text = d.title + " " + abs;
-        const vec = wvFdVector(ix.corpus, wvFdTokenize(text));
+        const vec: WvFdVec = read ? wvFdVector(ix.corpus, wvFdTokenize(text)) : new Map();
         // The library's own copies of this very paper (DOI, then title) are left out of
         // its closeness: "close to itself" said nothing and raised the score of every
         // paper already in the library (MJT 2026-11-22, "Close to 'Holes in Sheets'").
         const ct = wvRefCompact(d.title);
         const libIDs = wvFdOwnCopies(wvRefCleanDOI(d.doi), ct.length >= TITLE_MIN ? ct : "", ix.byDOI, ix.byTitle, ix.doiOf);
-        const self = new Set<number>(libIDs);
+        const self = new Set<number>(known.self ? libIDs.concat(known.self) : libIDs);
         let own: { s: number; id: number } | null = null;
-        for (const o of ix.own) { if (self.has(o.id)) continue; const c = wvFdCosine(vec, o.vec); if (!own || c > own.s) own = { s: c, id: o.id }; }
+        for (const o of read ? ix.own : []) { if (self.has(o.id)) continue; const c = wvFdCosine(vec, o.vec); if (!own || c > own.s) own = { s: c, id: o.id }; }
         // A watched paper (counts140): the feed paper IS one (once, however many lines name it),
         // and its closeness to the closest one the libraries hold -- never to itself.
         const watchedLine = wvFdWatchedIs(s.watched || [], d.doi, d.title);
         let watchedNear: { s: number; id: number } | null = null;
-        for (const w of ix.watched || []) {
+        for (const w of (read && ix.watched) || []) {
             if (self.has(w.id) || wvFdWatchedIs(w.lines, d.doi, d.title) !== null) continue;
             const c = wvFdCosine(vec, w.vec);
             if (!watchedNear || c > watchedNear.s) watchedNear = { s: c, id: w.id };
@@ -1336,14 +1376,14 @@ class _FeedsMixin {
         // The citation alerts count as follows do (counts140), each person once: an author a
         // follow already counts is not counted again as a citation alert.
         const cited = wvFdCitedIn(s.citedPersons || [], follows || s.followed.map((name) => ({ name, forms: [] })), names.map((x) => x.n));
-        const split = s.alerts.length ? wvFdAlertText(text) : null;
+        const split = read && s.alerts.length ? wvFdAlertText(text) : null;
         const alerts = split ? s.alerts.filter((q) => wvFdAlertMatches(wvFdAlertParse(q), split)) : [];
         let journal = null;
         if (journals && d.pub) {
             const j = ix.journals.get(wvFdJournalKey(d.pub));
             if (j && j.n >= WV_FD_MIN_JOURNAL && ix.maxJ > 0) journal = { name: j.name, n: j.n, share: Math.log(1 + j.n) / Math.log(1 + ix.maxJ) };
         }
-        const sc = wvFdScore({ own, lib, authors, followed, cited, watched: watchedLine, watchedNear, alerts, journal, radar });
+        const sc = wvFdScore({ own, lib, authors, followed, cited, watched: watchedLine, watchedNear, alerts, journal, radar, text: known.text });
         const rel: number[] = [];
         const add = (id: number) => { if (id && rel.indexOf(id) < 0 && libIDs.indexOf(id) < 0 && rel.length < REL_MAX) rel.push(id); };
         if (radar) for (const k of ["lib", "near"]) for (const key of radar.fields[k] || []) { const ids = this._wvFdIdsOfKey(ix, key); if (ids.length) add(ids[0]); }
@@ -1352,7 +1392,7 @@ class _FeedsMixin {
         if (wnOn && watchedNear) add(watchedNear.id);
         for (const x of nb.slice(0, 5)) if (x.s >= WV_FD_MIN_COSINE) add(x.id);
         for (const id of authorIds) add(id);
-        return { g: ix.sig, score: sc.score, inLib: libIDs.length > 0, libIDs: libIDs.slice(0, 5), reasons: sc.reasons, rel };
+        return { rec: { g: ix.sig, score: sc.score, inLib: libIDs.length > 0, libIDs: libIDs.slice(0, 5), reasons: sc.reasons, rel }, raw: sc.raw, text: sc.text };
     }
 
     /** The cached score of feed item `id`, or null. */
@@ -1468,7 +1508,22 @@ class _FeedsMixin {
         const ix = await this._wvFdBuild(sig);
         if (!ix || P._wvDestroyed || !this._wvFdOn()) return null;
         P._wvFdIx = ix;
+        // The abstracts Citing Papers received while there was none.
+        void P._wvCbRelText();
         return ix;
+    }
+
+    /** The index of `sig`: the one in memory, else built in the slices of the pass, after the one that runs. */
+    async _wvFdIndexFor(sig: string): Promise<FdIndex | null> {
+        const P = this as unknown as FdWorkHost;
+        const ix: FdIndex | null = P._wvFdIx;
+        if (ix && ix.sig === sig) return ix;
+        const next: Promise<FdIndex | null> = (P._wvFdChain ?? Promise.resolve()).catch(() => {}).then(() =>
+            (P._wvDestroyed || !this._wvFdOn() ? null : this._wvFdIndexOf(sig, false)));
+        P._wvFdChain = next;
+        const done = () => { if (P._wvFdChain === next) P._wvFdChain = null; };
+        next.then(done, done);
+        return next;
     }
 
     /** The score of a publication that is no Zotero item, by the feed items' own rules (_wvFdScoreDoc), on this
@@ -1482,15 +1537,7 @@ class _FeedsMixin {
         const sig = await this._wvFdSig();
         const had = workRecs.get(key);
         if (had && had.g === sig && had.f === print) return had;
-        let ix: FdIndex | null = P._wvFdIx;
-        if (!ix || ix.sig !== sig) {
-            const next: Promise<FdIndex | null> = (P._wvFdChain ?? Promise.resolve()).catch(() => {}).then(() =>
-                (P._wvDestroyed || !this._wvFdOn() ? null : this._wvFdIndexOf(sig, false)));
-            P._wvFdChain = next;
-            const done = () => { if (P._wvFdChain === next) P._wvFdChain = null; };
-            next.then(done, done);
-            ix = await next;
-        }
+        const ix = await this._wvFdIndexFor(sig);
         if (!ix || P._wvDestroyed || !this._wvFdOn()) return null;
         const st = await this._wvFdRankState();
         let journals = true;
@@ -1506,16 +1553,121 @@ class _FeedsMixin {
     /** The score kept of a publication, whatever it was computed under: drawn at once, then checked. */
     _wvFdWorkHad(key: string): WvFdRec | null { return workRecs.get(key) || null; }
 
+    // ---- the lists sorted by relevance (relsort141) --------------------------------------
+
+    /** The score kept of a list's paper, whatever it was computed under. */
+    _wvFdRankHad(key: string): WvFdRank | null { return ranks.get(key) || null; }
+
+    /** `rows` scored by the feed items' own rules, on this computer: in slices, and kept all at once at the end
+     *  (_wvFdRankHad), so that a list is put in order once. True: some were scored; false: all of them were, under what
+     *  the scores depend on now; null: not done -- turned off, or `alive` says no more; what was scored is kept then too.
+     *  A paper you have is scored as the others: its own item gives the text, and none of its copies counts as close to
+     *  it. A local abstract -- your item's, else a feed item's -- goes before what the list kept of another. */
+    async _wvFdRank(rows: WvFdRankRow[], alive: () => boolean): Promise<boolean | null> {
+        const P = this as unknown as FdWorkHost;
+        const on = () => !P._wvDestroyed && this._wvFdOn(), go = () => on() && alive();
+        if (!on()) return null;
+        const sig = await this._wvFdSig();
+        const todo = rows.filter((r) => { const had = ranks.get(r.key); return !had || had.g !== sig; });
+        if (!todo.length) return false;
+        const ix = await this._wvFdIndexFor(sig);
+        if (!ix || !go()) return null;
+        const st = await this._wvFdRankState();
+        let journals = true;
+        try { journals = !!this._wvPref("feedsJournals"); } catch (e) {}
+        const feeds = await this._wvFdDoiMap();
+        const got = new Map<string, WvFdRank>();
+        const t0 = Date.now(), slice = this._wvFdSlicer();
+        try {
+            for (let i = 0; i < todo.length; i += RANK_READ) {
+                const part: Array<{ r: WvFdRankRow; d: FdDoc; ids: number[]; feed: number }> = [];
+                for (const r of todo.slice(i, i + RANK_READ)) {
+                    await slice();
+                    if (!go()) return null;
+                    const d: FdDoc = Object.assign({ id: 0, lib: 0, key: "", date: "" }, r.doc());
+                    const doi = wvRefCleanDOI(d.doi), title = wvRefCompact(d.title);
+                    const ids = r.ids.length ? r.ids : wvFdOwnCopies(doi, title.length >= TITLE_MIN ? title : "", ix.byDOI, ix.byTitle, ix.doiOf);
+                    part.push({ r, d, ids, feed: (doi && feeds.get(doi)) || 0 });
+                }
+                const mine = part.flatMap((x) => x.ids.slice(0, 5)), fed = part.map((x) => x.feed).filter((x) => x);
+                const items = mine.length ? await this._wvFdRead(LIB_LIBS, mine) : new Map<number, FdDoc>();
+                const news = fed.length ? await this._wvFdRead("SELECT libraryID FROM feeds", fed) : new Map<number, FdDoc>();
+                for (const { r, d, ids, feed } of part) {
+                    await slice();
+                    if (!go()) return null;
+                    const copies = ids.flatMap((id) => items.get(id) || []), item = copies.find((x) => x.abs) || copies[0], fd = news.get(feed);
+                    const local = item && item.abs ? item : fd && fd.abs ? fd : null;
+                    let text = d.abs || !r.text ? undefined : r.text();
+                    if (r.gave && d.abs) { text = this._wvFdTextOf(ix, d, st.s, ids); r.gave(text); }
+                    const base = local || (item ? Object.assign({}, item, { abs: d.abs }) : d);
+                    const p = this._wvFdScoreParts(ix, base, st.s, journals, st.follows, { self: ids, text: local ? undefined : text });
+                    got.set(r.key, { g: sig, score: p.raw > 0 || base.title || base.abs ? p.rec.score : -1, lack: !local && !!r.lack });
+                }
+            }
+            Zotero.debug("[Weavero] feeds: the relevance of " + todo.length + " papers of a list in " + (Date.now() - t0) + " ms");
+            return true;
+        }
+        finally {
+            if (on()) {
+                for (const [k, v] of got) { ranks.delete(k); ranks.set(k, v); }
+                // Those just looked at are the last: a list never lets go of its own.
+                for (const r of rows) { const v = ranks.get(r.key); if (v && !got.has(r.key)) { ranks.delete(r.key); ranks.set(r.key, v); } }
+                const max = Math.max(RANKS_MAX, rows.length);
+                while (ranks.size > max) ranks.delete(ranks.keys().next().value as string);
+            }
+        }
+    }
+
+    /** What the words of `d` give to its relevance, one decimal. */
+    _wvFdTextOf(ix: FdIndex, d: FdDoc, s: WvFdLists, self: number[]): number {
+        return Math.round(this._wvFdScoreParts(ix, Object.assign({}, d, { cr: [], pub: "" }), s, false, [], { self }).text * 10) / 10;
+    }
+
+    /** What the words of each of `works` give, told to it, in slices: with the index in memory only, it is not built for
+     *  that. False without one. */
+    async _wvFdTexts(works: Array<{ doc: () => WvFdWorkData | null; gave: (text: number) => void }>): Promise<boolean> {
+        const P = this as unknown as FdWorkHost;
+        const s = (await this._wvFdRankState()).s, slice = this._wvFdSlicer();
+        for (const w of works) {
+            await slice();
+            const ix = P._wvFdIx;
+            if (!ix || P._wvDestroyed || !this._wvFdOn()) return false;
+            const d = w.doc();
+            if (d) w.gave(this._wvFdTextOf(ix, Object.assign({ id: 0, lib: 0, key: "", date: "" }, d), s, []));
+        }
+        return true;
+    }
+
+    /** A pace of its own, for work beside the pass (_wvFdPace has one waiter): it goes on for RANK_SLICE_MS, then waits
+     *  for the main window's next idle moment. */
+    _wvFdSlicer(): () => Promise<void> {
+        let from = 0;
+        return async () => {
+            if (from && Date.now() - from < RANK_SLICE_MS) return;
+            await new Promise<void>((res) => {
+                const t = wvTimeout(res, 250);
+                const go = () => { wvClearTimeout(t); res(); };
+                const w = Zotero.getMainWindow() as Window | null;
+                if (w && !w.closed && !w.document.hidden) w.requestIdleCallback(go, { timeout: 100 }); else { wvClearTimeout(t); wvTimeout(res, 0); }
+            });
+            from = Date.now();
+        };
+    }
+
     /** The feed item with the DOI `doi`, however either writes it, or 0. */
     async _wvFdByDoi(doi: string): Promise<number> {
         const want = wvRefCleanDOI(doi);
         if (!want || !this._wvFdOn()) return 0;
+        return (await this._wvFdDoiMap()).get(want) || 0;
+    }
+
+    _wvFdDoiMap(): Promise<Map<string, number>> {
         if (feedDois === null) {
             const next = this._wvFdDois();
             feedDois = next;
             next.catch(() => { if (feedDois === next) feedDois = null; });
         }
-        return (await feedDois).get(want) || 0;
+        return feedDois;
     }
 
     /** Every feed item's DOI in one text, read in slices: a row at a time costs the window more than all the rest. */
@@ -2122,7 +2274,8 @@ class _FeedsMixin {
 
     /** The text closeness of each library item in `ids` to `paper`, 0-99:
      *  100 x the cosine of their title + abstract under the library's index (the
-     *  score's own comparison, feed-score.ts). Empty while the index is not built. */
+     *  score's own comparison, feed-score.ts). Empty while the index is not built. An item of a library not
+     *  loaded yet has none for now, and the others keep theirs (_wvFdWhyDraw draws again once it is). */
     _wvFdRelCloseness(paper: Pick<WvFdWhyPaper, "title" | "abs">, ids: number[]): Map<number, number> {
         const out = new Map<number, number>();
         try {
@@ -2132,7 +2285,8 @@ class _FeedsMixin {
             const fvec = wvFdVector(ix.corpus, wvFdTokenize(paper.title + " " + (radar ? radar.abstract : paper.abs)));
             if (!fvec.size) return out;
             for (const id of ids) {
-                const it: any = Zotero.Items.get(id);
+                let it: any = null;
+                try { it = Zotero.Items.get(id); } catch (e) {}
                 if (!it) continue;
                 let t = "";
                 try { t = String(it.getField("title") || "") + " " + String(it.getField("abstractNote") || ""); } catch (e) {}
@@ -2470,9 +2624,19 @@ class _FeedsMixin {
         // (refs.ts _wvRefsCanSplit; MJT 2026-11-22, "Also need to be able to open in Split View").
         try { split = P._wvRefsCanSplit(ctx); } catch (e) {}
         const people = !!(P as FdWhyHost)._wvPeopleDB;
-        const sig = (people ? "p" : "") + paper.id + "|" + (r ? r.g + ":" + r.score + ":" + r.rel.join(",") + ":" + r.libIDs.join(",") : "none") + "|" + (split ? "s" : "");
+        // Papers of yours in a group whose items are not loaded yet (Zotero.Items.get throws): their rows and their
+        // closeness wait for them, and the section is drawn again once they are there.
+        const away = r ? [...new Set([...r.rel, ...r.libIDs])].filter((id) => { try { Zotero.Items.get(id); return false; } catch (e) { return true; } }) : [];
+        const sig = (people ? "p" : "") + paper.id + "|" + (r ? r.g + ":" + r.score + ":" + r.rel.join(",") + ":" + r.libIDs.join(",") : "none") + "|" + (split ? "s" : "")
+            + (away.length ? "|w" + away.length : "");
         if (host.getAttribute("data-wv-fd-sig") === sig && host.firstChild) return;
         host.setAttribute("data-wv-fd-sig", sig);
+        if (away.length && (P as FdWhyHost)._wvRefsLibLoad) {
+            void Promise.all(away.map((id) => (P as FdWhyHost)._wvRefsLibLoad?.(id))).then(() => {
+                const lp = wvLivePlugin() as unknown as { _wvFdWhyDraw(b: Element, d: Document, p: WvFdWhyPaper, x: WvFdRec | null): void } | null;
+                if (lp && host.isConnected && host.getAttribute("data-wv-fd-sig") === sig) lp._wvFdWhyDraw(body, doc, paper, r);
+            }).catch(() => {});
+        }
         host.textContent = "";
         if (!r) {
             wvHtmlEl(doc, "div", "wv-fd-note", wvStr("weavero-feeds-scoring", null, null), host);
@@ -2625,6 +2789,8 @@ class _FeedsMixin {
             wvTimeout(() => { const lp: any = wvLivePlugin(); if (lp === P && !P._wvDestroyed) { for (const w of wvMainWins()) lp._wvFdWireView(w); lp._wvFdRefreshViews(true); } }, 600);
         }
         else this._wvFdStop();
+        // Relevance, among the orders of the long lists or not (list-filter.ts).
+        P._wvLfRelToggled();
     }
 
     _wvFdStop() {
@@ -2641,7 +2807,7 @@ class _FeedsMixin {
         // feeds-8). On again, scores.json is read and the index built when needed.
         // destroy() writes a pending save BEFORE it calls this.
         wvClearTimeout(P._wvFdSaveT); P._wvFdSaveT = null;
-        P._wvFdIx = null; P._wvFdRecs = null; P._wvFdNewIds = null; workRecs.clear(); feedDois = null;
+        P._wvFdIx = null; P._wvFdRecs = null; P._wvFdNewIds = null; workRecs.clear(); ranks.clear(); feedDois = null;
         const idle = P._wvFdIdle;
         P._wvFdIdle = null;
         if (idle) {
@@ -3313,7 +3479,7 @@ class _FeedsMixin {
                 try { wvRemoveStyle(w.document, SEC_STYLE_ID); wvRemoveStyle(w.document, COL_STYLE_ID); } catch (e) {}
             }
         } catch (e) {}
-        P._wvFdIx = null; P._wvFdRecs = null; P._wvFdSettings = null; P._wvFdChain = null; P._wvFdNewIds = null; workRecs.clear(); feedDois = null;
+        P._wvFdIx = null; P._wvFdRecs = null; P._wvFdSettings = null; P._wvFdChain = null; P._wvFdNewIds = null; workRecs.clear(); ranks.clear(); feedDois = null;
     }
 }
 

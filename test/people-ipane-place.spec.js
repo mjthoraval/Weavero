@@ -275,6 +275,10 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
             assert.isAtLeast(R(ip()).top, R(sec().querySelector(".wv-pp-wtable")).bottom - 1, "under the list");
             assert.isTrue(seen(ip().querySelector(".wv-pp-ip-main")));
             assert.isFalse(seen(toggle()));
+            const icon = icons().find((x) => seen(x) && !x.hasAttribute("disabled"));
+            assert.isOk(icon, "fixture: a section's icon");
+            icon.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1, view: win }));
+            assert.strictEqual(Zotero.Prefs.get(SHUT), 1, "an icon pressed here leaves it collapsed in a wide page");
         }
         finally { for (const k of ["flex", "minWidth", "maxWidth", "width"]) m.style[k] = ""; }
     });

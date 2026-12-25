@@ -648,6 +648,29 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
             expect([recs, filts], "[records, filters] on disk").to.deep.equal([0, 0]);
         });
 
+        // A filters' file that cannot be read once was taken for an empty one, and written over (files141, 2026-12-24).
+        it("a filters' file held by another program: not written over; its records wait with their filters, then go", async () => {
+            await session(false, 0);
+            const filters = () => { let n = 0; for (const [path, s] of files) if (idxKind(path) === "filter") n += Object.keys(JSON.parse(s).f).length; return n; };
+            expect(filters(), "fixture").to.equal(N);
+            const rix: any = wvRefIndexNew();
+            wvRefIndexPut(rix, { id: 1, lib: 1, title: "The splash of a liquid drop numerically computed", date: "1967", first: "Harlow" });
+            const p = mkPlugin(rix), F = G.Zotero.File, get = F.getContentsAsync;
+            await p._wvCbLoad();
+            const att = Array.from(p._wvCbIx.recs.keys())[0] as number;
+            p._wvCbFiltPending = new Map([[att, "AAAA"]]);
+            p._wvCbDirty(att);
+            F.getContentsAsync = async (path: string) => { if (idxKind(path) === "filter") throw new Error("held"); return get(path); };
+            try { await p._wvCbFlush(); } finally { F.getContentsAsync = get; }
+            expect(filters(), "the filters of the other PDFs").to.equal(N);
+            expect(p._wvCbFiltPending.has(att), "this one waits").to.equal(true);
+            await p._wvCbFlush();
+            clearTimeout(p._wvCbFlushT); p._wvCbFlushT = null;
+            expect(filters()).to.equal(N);
+            expect(p._wvCbFiltPending.size, "written now").to.equal(0);
+            expect(Array.from(files.values()).filter((s) => s.includes('"' + att + '":"AAAA"')).length).to.equal(1);
+        });
+
         // One wait was not enough: with a second write already waiting for the first (a pass's
         // end, _wvCbTargets), that one took the changes and destroy()'s own came back while it
         // ran -- 20 records on disk without a filter (skeptic's test, 2026-12-03).

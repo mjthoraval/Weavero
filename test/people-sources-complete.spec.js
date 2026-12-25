@@ -31,6 +31,20 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
     const gave = (d) => Object.fromEntries(Array.from(d.querySelectorAll("[data-wv-pp-ds-gave-src]")).map((e) => [e.getAttribute("data-wv-pp-ds-gave-src"), e.getAttribute("data-wv-pp-ds-gave-what")]));
     const gap = (k) => ds().querySelector("[data-wv-pp-ds-gap='" + k + "']");
     const cache = () => wv._wvPeopleCacheRead(Ada.id);
+    /** While set, no source answers (`press`). */
+    let hold = null;
+    /** A click on Look Up What Is Missing, its busy state seen. The answers are held until then: these come at once, and the
+     *  page draws its button after reading its file, so the look-up could be over first (GitHub's macOS, 24 Dec 2026). */
+    const press = async () => {
+        let go; hold = new Promise((res) => { go = res; });
+        try {
+            button().click();
+            assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
+        }
+        finally { hold = null; go(); }
+    };
+    /** No look-up going on: one that an attempt which failed left behind is let end. */
+    const idle = () => wvT.waitFor(() => { const a = wv._wvPpDsAuto && wv._wvPpDsAuto.get(Ada.id); return a && a.busy ? null : true; }, 20000, 30);
 
     // Six works: 1 with OpenAlex's abstract, 2 to 5 without one, 6 without a DOI.
     const oaWork = (n, more) => Object.assign({ id: "https://openalex.org/W90" + n, doi: "https://doi.org/10.5555/sa." + n, display_name: "Drops on a made-up surface, part " + n, publication_year: 2010 + n,
@@ -85,6 +99,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
     };
     /** Their page as opened from their own page's info button. */
     const open = async () => {
+        await idle();
         wv._wvPeopleSourcesClose(win); // the Data Sources page of the case before
         wv._wvPeopleTableOpen(win, Ada.id, false);
         assert.isOk(await wvT.waitFor(() => q(".wv-pp-main[data-wv-pp-record='" + Ada.id + "']"), 5000, 30), "their page");
@@ -107,6 +122,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         await wv._wvPeopleSave([Ada]);
         const answer = async (key, url, body) => {
             asked.push(key);
+            if (hold) await hold;
             const a = answers[key] || RECORDED[key];
             if (!a) throw new Error("not recorded: " + url);
             return a(body);
@@ -197,8 +213,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
 
     it("a second click asks again only what can still be missing: not the abstracts Semantic Scholar has none of; the ones it gave stay", async function () {
         await open();
-        button().click();
-        assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
+        await press();
         const d = await done();
         assert.notInclude(asked, "batch");
         assert.strictEqual(gave(d).openalex, "same", "nothing new, said");
@@ -231,8 +246,19 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         }
     });
 
+    let start = null;   // What the next case starts from, each time it is tried: its "no" is kept, and then nothing is asked.
     it("a Google Scholar profile that only Wikidata gives, with few of their publications: asked about; its page is read once", async function () {
         const rec = () => wv._wvPeopleGetRec(Ada.id);
+        await idle();
+        if (!start) start = JSON.stringify({ lines: rec().lines, cache: await cache() });
+        else {
+            const b = JSON.parse(start), r = rec();
+            r.lines = b.lines;
+            await wv._wvPeopleSave([r]);
+            await wv._wvPeopleCacheWrite(Ada.id, b.cache);
+            if (wv._wvPpDsAuto) wv._wvPpDsAuto.delete(Ada.id);
+            asked = [];
+        }
         const gs = () => rec().lines.filter((l) => l.fact === "scholar").map((l) => l.source + " " + l.status);
         const box = () => gap("scholarCheck") && gap("scholarCheck").querySelector("[data-wv-pp-gsq='" + GS + "']");
         const say = (act) => box().querySelector("[data-wv-pp-gsa='" + act + "']").click();
@@ -249,8 +275,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         assert.include(txt(gap("scholarCheck")), "Google Scholar profile not confirmed");
         assert.strictEqual(txt(box().querySelector("[data-wv-pp-gsq-line]")), "Publications known here: 2 of the 20 listed. Given by Wikidata.");
         assert.strictEqual(box().querySelector("[data-wv-pp-gsa='open']").getAttribute("data-wv-url"), "https://scholar.google.com/citations?user=" + GS);
-        button().click();
-        assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
+        await press();
         assert.isOk(await done());
         assert.notInclude(asked, "scholar", "read once: compared again from what it said");
         assert.isUndefined((await cache()).scholar, "its figures not taken for theirs");
@@ -267,8 +292,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         assert.isOk(await wvT.waitFor(() => box(), 5000, 30), "asked about again");
         say("no");
         assert.isOk(await wvT.waitFor(() => (gap("scholar") && gap("scholar").querySelector("[data-wv-pp-ds-act='scholar']") ? true : null), 5000, 30), "its address is the user's to give");
-        button().click();
-        assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
+        await press();
         assert.isOk(await done());
         assert.deepEqual(gs(), ["wikidata rejected"]);
         assert.isNull(gap("scholarCheck"));
@@ -286,8 +310,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         const MO = new win.MutationObserver(() => { const e = ds() && ds().querySelector("[data-wv-pp-ds-gave='busy'] [data-wv-pp-ds-asking]"); if (e && / s…$/.test(txt(e))) waits.push(txt(e)); });
         MO.observe(doc.getElementById("tabs-deck"), { childList: true, subtree: true, characterData: true });
         try {
-            button().click();
-            assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
+            await press();
             const d = await done();
             assert.isOk(d, "the end said");
             assert.include(gave(d).orcid, "same", "the others' answers stand");
@@ -379,7 +402,8 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
                 if (!d) { faults.push(round + ": not ended by one Stop"); break; }
                 assert.strictEqual(asked.includes("author"), round !== "alone", round + ": " + asked);
                 const line = txt(d.querySelector("[data-wv-pp-ds-gave-src='openalex']"));
-                if (round === "alone" && (gave(d).openalex !== "reststopped" || line !== "OpenAlex – stopped before the end; what was read is kept")) faults.push(round + ": told as " + gave(d).openalex + ", " + line);
+                const n = d.querySelectorAll("[data-wv-pp-ds-gave-src='openalex']").length;
+                if (n !== 1 || !/(^|,)reststopped$/.test(gave(d).openalex) || !/( – |, )stopped before the end; what was read is kept$/.test(line)) faults.push(round + ": told as " + gave(d).openalex + ", " + line);
             }
             assert.isEmpty(faults, faults.join("; "));
         }
@@ -394,13 +418,15 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
     describe("how the reading of the older publications ended", function () {
         const OFF = ["orcid", "hal", "epmc", "zbmath", "idref", "thesesfr", "wikidata", "inspire", "anr", "scholar", "s2", "aps"].map((k) => "weavero.sources." + k);
         const OA2 = "A5000000002", COUNT = 1006;
-        let kept, get, pages, rest;
+        let kept, get, read, pages, rest;
         /** `n` works of before 2011 that the list has not. */
         const older = (n) => Array.from({ length: n }, (_x, i) => oaWork(1000 + i, { publication_year: 2010 - (i % 20) }));
         const down = () => { throw new Error("HTTP 400"); };
         before(async function () {
             for (const k of OFF) Zotero.Prefs.set(k, false);
-            kept = await cache(); get = wv._wvPeopleGet;
+            kept = await cache(); get = wv._wvPeopleGet; read = wvT.method("_wvPeopleRestRead");
+            // Held as the answers are: a reading may end without asking anything.
+            wv._wvPeopleRestRead = async function (...a) { if (hold) await hold; return read.apply(this, a); };
             // `rest`: OpenAlex's answer to the page `n` of the rest, whichever reading asks for it.
             wv._wvPeopleGet = async (url) => {
                 const u = decodeURIComponent(String(url));
@@ -411,6 +437,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         afterEach(function () { rest = null; Zotero.Prefs.clear("weavero.sources.openalex"); });
         after(async function () {
             wv._wvPeopleGet = get;
+            delete wv._wvPeopleRestRead;
             for (const k of OFF) Zotero.Prefs.clear(k);
             await wv._wvPeopleCacheWrite(Ada.id, kept);
         });
@@ -422,8 +449,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
             assert.isOk(button(), "something to ask");
             asked = []; pages = []; rest = answer;
             if (before) await before();
-            button().click();
-            assert.isOk(await wvT.waitFor(() => (button() && button().getAttribute("aria-busy") ? true : null), 3000, 20), "asking: " + state());
+            await press();
             const d = await done();
             assert.isOk(d, "the end said");
             return Array.from(d.querySelectorAll("[data-wv-pp-ds-gave-src='openalex']")).map((e) => [e.getAttribute("data-wv-pp-ds-gave-what"), txt(e)]);
@@ -455,6 +481,26 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
             assert.deepEqual(await click({}, (n) => (n === 1 ? { meta: { count: 400 }, results: older(200) } : down())), [["works,failed", "OpenAlex – 200 new publications, could not be reached"]]);
         });
 
+        it("OpenAlex's daily limit spent: said, with when to go on, not as a failure; the publications that came first are counted", async function () {
+            const spent = () => { throw Object.assign(new Error("HTTP 429"), { status: 429, xmlhttp: { status: 429, response: { error: "Rate limit exceeded", reason: "daily_budget" }, getResponseHeader: (n) => (n === "Retry-After" ? "7200" : null) } }); };
+            const tip = () => Array.from(ds().querySelectorAll("[data-wv-pp-ds-gave-src='openalex']")).pop().getAttribute("title");
+            try {
+                const [first] = await click({}, spent);
+                assert.strictEqual(first[0], "limit", first[1]);
+                assert.match(first[1], /^OpenAlex – daily limit reached, try again after .*\d/);
+                assert.match(tip(), /^OpenAlex daily limit reached\. Add your own free key/);
+                wv._wvOaHold = null;
+                const [some] = await click({}, (n) => (n === 1 ? { meta: { count: 400 }, results: older(200) } : spent()));
+                assert.strictEqual(some[0], "works,limit", some[1]);
+                assert.match(some[1], /^OpenAlex – 200 new publications, daily limit reached, try again after .*\d/);
+                wv._wvOaHold = null;
+                const late = await click(LONG_AGO, spent);
+                assert.include(asked, "author", "a look-up came first");
+                assert.strictEqual(late[late.length - 1][0], "limit", JSON.stringify(late));
+            }
+            finally { wv._wvOaHold = null; }
+        });
+
         it("the source turned off meanwhile: stopped, no failure", async function () {
             const lines = await click({}, () => { Zotero.Prefs.set("weavero.sources.openalex", false); return { meta: { count: 400 }, results: older(200) }; });
             assert.deepEqual(lines.map((l) => l[0]), ["reststopped"]);
@@ -472,7 +518,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
         // The review of 2026-12-23 (j6-people-pane.md 3): "could not be reached" though nothing had failed.
         it("a reading already under way: waited for, and what it gave is said", async function () {
             let go, run; const held = new Promise((r) => { go = r; });
-            const letGo = wvT.waitFor(() => { const e = pages && pages.length && ds() && ds().querySelector("[data-wv-pp-ds-gave='busy'] [data-wv-pp-ds-asking]"); return e && txt(e).includes("OpenAlex") ? e : null; }, 8000, 20).then(() => wvT.sleep(200)).then(() => go());   // fixed-wait: the click's own reading would have ended by then.
+            const letGo = wvT.waitFor(() => { const e = pages && pages.length && ds() && ds().querySelector("[data-wv-pp-ds-gave='busy'] [data-wv-pp-ds-asking]"); return e && txt(e).includes("OpenAlex") ? e : null; }, 8000, 20).then(() => wvT.waitFor(() => (hold ? null : true), 8000, 20)).then(() => wvT.sleep(200)).then(() => go());   // fixed-wait: the click's own reading would have ended by then.
             const all = RECORDED.works().results.concat(older(100));   // Those listed already too: one not named again would leave the list.
             const lines = await click({}, async () => { await held; return { meta: { count: all.length }, results: all }; }, async () => {
                 run = wv._wvPeopleRestRead(Ada.id, { page: true });

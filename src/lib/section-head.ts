@@ -9,44 +9,53 @@
 // the document -- no focus lost, nothing drawn again -- and a folded section keeps them, since its body
 // holds none of them.
 //
-// One rule (wvShShape), for the whole pane: every head on one line while each fits -- drawn tighter,
-// the sort without its caret, when only that is missing (wvShTight) --, else every head on two. Each part has the same width in either shape, so what a head needs is measured without trying it:
-// going to two lines is decided in the frame that needs it. Going back waits for BACK_PX of room to spare,
-// and, when the pane's width did not move, for BACK_MS: the numbers of a new item arrive one after another.
+// One rule (wvShLines), for the whole pane and for every paper: one line from the width where the fullest USUAL
+// head fits when it is drawn tight, two below; and tight, for every paper too, where that head does not fit loose.
+// Both widths are measured, once per window, language and text size (usualOf), on heads made for it: a number of
+// three digits, the ⓘ, the four tiles of three digits, each word the section's sort can show, the buttons. Until
+// 1.4.0-headsame141 the heads as they were decided, so a paper's numbers did, and those of the other section (MJT
+// 2026-12-24 10:05, "Different format for different papers. Why?"). A head that is fuller still (over 999) is
+// drawn tight where the others are not (wvShTight), then its title is cut, its words in the tooltip; it never
+// changes the number of lines. A head whose list is not there yet, or empty, is as high as the others (min-height).
 
-import { wvHtmlEl } from "./dom";
+import { wvHtmlEl, wvSetBoolAttr } from "./dom";
 import { wvSvgEl } from "./svg";
-import { wvClearTimeout, wvTimeout } from "./timers";
 
 /** On `.head`: a head of this code, and its shape, "1" or "2" lines. */
 export const WV_SH_ATTR = "data-wv-sh";
-/** On `.head`, "true": one line, drawn tighter, the sort's caret left out. Nothing that is read goes. */
+/** On `.head`, "true": drawn tight, the sort's caret left out. Nothing that is read goes. */
 export const WV_SH_TIGHT = "data-wv-sh-tight";
+/** On `.head`, "true": tight, and its title still does not fit: cut. */
+export const WV_SH_CUT = "data-wv-sh-cut";
+const HEIGHT = "--wv-sh-h";
 const TILES = "wv-refs-chips", SORT = "wv-lf-sortbox", INFO = "wv-sh-info", CARET = "wv-lf-sortcaret", FIND = "wv-lf-toggle", DROP = "wv-lf-sortdrop", DIR = "wv-lf-sortdir";
 /** What a tight head saves (its rules in WV_SH_CSS): the sort's caret with its gap (list-filter.ts LF_CSS) and the
  *  margins around and in the sort, those at its arrow, a tile's inner margins (each tile), the gap between two
  *  tiles, the magnifier's margins, and the gap before the ⓘ. */
 const CARET_PX = 11, SORT_PX = 7, DIR_PX = 3, TILE_PX = 2, TILE_GAP_PX = 2, FIND_PX = 2, GAP_PX = 2;
 const BACK_PX = 2;
-const BACK_MS = 600;
+/** The tiles' margin at their start, on one line and on two (WV_SH_CSS). */
+const TILES_PX = [2, 16];
 
 export type WvShLines = 1 | 2;
 
-/** How many lines the heads of a pane take. `now`: today's (0: not laid out yet); `slack`: the room the
- *  fullest head would keep on one line, below 0 when it does not fit; `moved`: the pane's width changed, or
- *  the wait is over. `later`: one line would do, asked again after BACK_MS. */
-export function wvShShape(now: 0 | WvShLines, slack: number, moved: boolean): { lines: WvShLines; later: boolean } {
-    if (slack < -0.5) return { lines: 2, later: false };
-    if (now !== 2) return { lines: 1, later: false };
-    if (slack < BACK_PX) return { lines: 2, later: false };
-    return moved ? { lines: 1, later: false } : { lines: 2, later: true };
+/** Does what needs `need` px fit in `avail`: half a px is the rounding's. */
+const fitsIn = (avail: number, need: number): boolean => avail >= need - 0.5;
+
+/** How many lines every head takes in a pane that leaves them `avail` px, `usual` being what the fullest usual one needs, tight. */
+export function wvShLines(avail: number, usual: number): WvShLines {
+    return fitsIn(avail, usual) ? 1 : 2;
 }
 
-/** Are the heads drawn tight: on one line, when they would not fit otherwise. `slack`: the room the fullest one would
- *  keep if not; back once there is BACK_PX of it, so that a pane dragged slowly does not blink. */
-export function wvShTight(was: boolean, lines: WvShLines, slack: number): boolean {
-    return lines === 1 && slack < (was ? BACK_PX : -0.5);
+/** Are the heads drawn tight for one that is fuller than usual. `slack`: the room it would keep if not; back once
+ *  there is BACK_PX of it, so that a pane dragged slowly does not blink. */
+export function wvShTight(was: boolean, slack: number): boolean {
+    return slack < (was ? BACK_PX : -0.5);
 }
+
+/** The fullest usual head of a section: its title with a number of three digits, the words its sort can show, each with or
+ *  without the arrow of its direction. */
+export interface WvShUsual { title: string; sorts: Array<{ word: string; dir: boolean }> }
 
 /** What a head explains in a tooltip: on its title and count (`title`), and on the ⓘ after them, which the
  *  keyboard reaches and a screen reader reads (`mark`; its press does `act`, when there is something to do). */
@@ -54,10 +63,14 @@ export interface WvShTip { title: string; mark: string; act?: () => void }
 
 /** Zotero's title box contained, so that a head never sets the pane's width; its summary, always empty here, gone. */
 export const WV_SH_CSS = `
+.head[${WV_SH_ATTR}] { min-height: var(${HEIGHT}, 0); }
 collapsible-section > .head[${WV_SH_ATTR}] > .title-box { contain: inline-size; min-width: 0; overflow: hidden; gap: 4px; }
 collapsible-section > .head[${WV_SH_ATTR}] > .title-box > .summary { display: none; }
 collapsible-section > .head[${WV_SH_ATTR}] > .title-box > .title { white-space: nowrap; }
-.head[${WV_SH_ATTR}] > .${TILES} { margin-inline-start: 2px; }
+/* Zotero's title is a flex box, which cuts no words: a block while it is cut, its icon in the line. */
+collapsible-section > .head[${WV_SH_CUT}] > .title-box > .title { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+collapsible-section > .head[${WV_SH_CUT}] > .title-box > .title::before { display: inline-block; vertical-align: text-bottom; margin-inline-end: 4px; }
+.head[${WV_SH_ATTR}] > .${TILES} { margin-inline-start: ${TILES_PX[0]}px; }
 .head[${WV_SH_TIGHT}] > .${SORT} .${CARET} { display: none; }
 collapsible-section > .head[${WV_SH_TIGHT}] > .${SORT} { margin-inline: 1px 0; }
 .head[${WV_SH_TIGHT}] > .${SORT} > .${DROP}.${DROP}.${DROP} { padding-inline: 3px; }
@@ -67,10 +80,10 @@ collapsible-section > .head[${WV_SH_TIGHT}] > .${SORT} { margin-inline: 1px 0; }
 collapsible-section > .head[${WV_SH_TIGHT}] > .title-box { gap: 2px; }
 .head[${WV_SH_TIGHT}] > .${TILES} .wv-scope-count.wv-scope-count { padding-inline: 1px; }
 collapsible-section > .head[${WV_SH_TIGHT}] > toolbarbutton.${FIND} { width: 18px; padding-inline: 1px; }
-.head[${WV_SH_ATTR}="2"] { flex-wrap: wrap; }
+.head[${WV_SH_ATTR}="2"] { flex-wrap: wrap; align-content: flex-start; }
 /* The second line: the tiles under the title's words, the sort at its end. */
 .head[${WV_SH_ATTR}="2"]::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }
-.head[${WV_SH_ATTR}="2"] > .${TILES} { order: 2; margin-block-start: 2px; margin-inline-start: 16px; }
+.head[${WV_SH_ATTR}="2"] > .${TILES} { order: 2; margin-block-start: 2px; margin-inline-start: ${TILES_PX[1]}px; }
 .head[${WV_SH_ATTR}="2"] > .${SORT} { order: 3; margin-block-start: 2px; flex: 1 1 0; justify-content: flex-end; }
 .${INFO} { flex: none; display: inline-flex; align-items: center; width: 12px; height: 16px; border-radius: 3px; color: var(--fill-secondary, GrayText); opacity: 0.75; }
 .${INFO} > svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1; }
@@ -79,14 +92,19 @@ collapsible-section > .head[${WV_SH_TIGHT}] > toolbarbutton.${FIND} { width: 18p
 .${INFO}:focus-visible { outline: 2px solid var(--color-focus-outer, Highlight); outline-offset: -1px; }
 `;
 
-/** Per pane: its shape, the width it was decided for, the wait to go back to one line. */
-interface Pane { lines: 0 | WvShLines; tight: boolean; avail: number; back: ReturnType<typeof wvTimeout> }
-let panes: WeakMap<Element, Pane> = new WeakMap();
+/** Per pane: are its heads drawn tight for one that is fuller than usual. */
+let tights: WeakMap<Element, boolean> = new WeakMap();
 /** Watched section bodies, and what stops watching them. */
 const watched: Map<Element, () => void> = new Map();
-/** Panes that wait to go back to one line. */
-const waiting: Set<Pane> = new Set();
 const acts: WeakMap<Element, () => void> = new WeakMap();
+/** What a section explains (wvShTip), per head. */
+const tips: WeakMap<Element, WvShTip> = new WeakMap();
+/** The usual heads' words (wvShArm), and per window what was measured on them, for the text of `key`. */
+let words: (() => WvShUsual[]) | null = null;
+/** What the fullest usual head needs: on one line, tight (`line`); not tight, on one line and on the fuller of two
+ *  (`loose`); and a head's height on one line and on two. */
+interface Usual { key: string; line: number; loose: [number, number]; high: [number, number] }
+let usuals: WeakMap<Window, Usual> = new WeakMap();
 
 const headOf = (body: Element): Element | null => {
     const sec = body.closest("collapsible-section");
@@ -95,17 +113,20 @@ const headOf = (body: Element): Element | null => {
 const paneOf = (head: Element): Element => head.closest("item-details") || head.parentElement || head;
 const num = (s: string): number => parseFloat(s) || 0;
 
-/** `body`'s section takes this head: watched, so that its shape follows the pane's width (its body has it)
- *  and its title's words, which Fluent writes later. The head itself is not watched: its height is ours. */
-export function wvShArm(body: Element): void {
+/** `body`'s section takes this head: watched, so that its shape follows the pane's width (the pane: a folded
+ *  section's body has none) and its title's words, which Fluent writes later. The head itself is not watched: its
+ *  height is ours. `usual`: the usual heads of all the sections that have it, whichever the pane shows. */
+export function wvShArm(body: Element, usual: () => WvShUsual[]): void {
     const head = headOf(body), win = body.ownerDocument.defaultView;
     if (!head || watched.has(body)) return;
+    words = usual;
     for (const b of Array.from(watched.keys())) if (!b.isConnected) wvShDrop(b);
     if (!head.hasAttribute(WV_SH_ATTR)) head.setAttribute(WV_SH_ATTR, "1");
     const title = head.querySelector(".title");
     if (!win || !win.ResizeObserver) { watched.set(body, () => {}); return; }
     const ro = new win.ResizeObserver(() => wvShFit(body));
     ro.observe(body);
+    ro.observe(paneOf(head));
     if (title) ro.observe(title);
     watched.set(body, () => ro.disconnect());
 }
@@ -116,89 +137,155 @@ export function wvShDrop(body: Element): void {
     watched.delete(body);
 }
 
-/** destroy(): nothing watched, no wait left, Zotero's heads as they were. */
+/** destroy(): nothing watched, Zotero's heads as they were. */
 export function wvShDispose(): void {
     for (const body of Array.from(watched.keys())) {
-        const head = headOf(body);
-        if (head) { wvShTip(body, null); head.removeAttribute(WV_SH_ATTR); head.removeAttribute(WV_SH_TIGHT); }
+        const head = headOf(body) as HTMLElement | null;
+        if (head) {
+            for (const a of [WV_SH_CUT, WV_SH_TIGHT]) head.removeAttribute(a);
+            wvShTip(body, null);
+            head.removeAttribute(WV_SH_ATTR);
+            head.style.removeProperty(HEIGHT);
+        }
         wvShDrop(body);
     }
-    for (const p of waiting) wvClearTimeout(p.back);
-    waiting.clear();
-    panes = new WeakMap();
+    tights = new WeakMap();
+    usuals = new WeakMap();
+    words = null;
 }
 
-/** The width `head` needs on one line, not tight, whatever it is now: its parts' own widths, the same in either shape;
- *  `spare`: how much of it a tight head saves. */
-function needOf(head: Element, win: Window): { need: number; spare: number } {
-    let need = 0, spare = 0;
-    const tight = head.hasAttribute(WV_SH_TIGHT);
-    const saves = (px: number) => { spare += px; if (tight) need += px; };
+/** The width `head` needs on each of its `lines` lines: `now`, as it is drawn, loose or tight, its parts' own widths, the
+ *  same in either shape; `need`, not tight; `spare`: how much of that a tight head saves. On one line, all is in the first. */
+function needOf(head: Element, win: Window, lines: WvShLines): { now: [number, number]; need: [number, number]; spare: [number, number] } {
+    const now: [number, number] = [0, 0], spare: [number, number] = [0, 0];
     const wide = (el: Element): number => el.getBoundingClientRect().width;
     for (const el of Array.from(head.children)) {
         if (el.localName === "popupset") continue;
-        if (el.classList.contains("title-box")) {
-            const w = Array.from(el.children).filter((c) => !c.classList.contains("summary")).map(wide).filter((x) => x > 0);
-            need += w.reduce((a, b) => a + b, 0) + 4 * Math.max(0, w.length - 1);
-            spare += GAP_PX * Math.max(0, w.length - 1);
+        const has = (c: string): boolean => el.classList.contains(c);
+        const at = lines === 2 && (has(TILES) || has(SORT)) ? 1 : 0;
+        const cs = win.getComputedStyle(el);
+        if (has("title-box")) {
+            const w = Array.from(el.children).filter((c) => !c.classList.contains("summary")).map((c) => (c.classList.contains("title") ? Math.max(wide(c), c.scrollWidth) : wide(c))).filter((x) => x > 0);
+            now[at] += w.reduce((a, b) => a + b, 0) + num(cs.columnGap) * Math.max(0, w.length - 1);
+            spare[at] += GAP_PX * Math.max(0, w.length - 1);
             continue;
         }
         if (!wide(el)) continue;
-        const cs = win.getComputedStyle(el);
-        if (el.classList.contains(SORT)) {
+        if (has(SORT)) {
             // On two lines its box takes the line's end: its buttons' widths, a cut word at its whole one.
-            for (const b of Array.from(el.children)) need += wide(b);
+            for (const b of Array.from(el.children)) now[at] += wide(b);
             const word = el.querySelector(".wv-lf-sortlab");
-            if (word) need += Math.max(0, word.scrollWidth - word.clientWidth);
+            if (word) now[at] += Math.max(0, word.scrollWidth - word.clientWidth);
             const dir = el.querySelector("." + DIR);
-            saves(SORT_PX + (el.querySelector("." + CARET) ? CARET_PX : 0) + (dir && wide(dir) ? DIR_PX : 0));
+            spare[at] += SORT_PX + (el.querySelector("." + CARET) ? CARET_PX : 0) + (dir && wide(dir) ? DIR_PX : 0);
         }
-        else need += wide(el);
-        if (el.classList.contains(TILES)) {
+        else now[at] += wide(el);
+        if (has(TILES)) {
             const n = (sel: string) => Array.from(el.querySelectorAll(sel)).filter((c) => wide(c) > 0).length;
-            saves(TILE_PX * n(".wv-scope-count") + TILE_GAP_PX * Math.max(0, n(".wv-scope-kinds > .wv-scope-count") - 1));
+            spare[at] += TILE_PX * n(".wv-scope-count") + TILE_GAP_PX * Math.max(0, n(".wv-scope-kinds > .wv-scope-count") - 1);
         }
-        if (el.classList.contains(FIND)) saves(FIND_PX);
-        // The tiles' margin on one line, whatever it is now.
-        need += el.classList.contains(TILES) ? 2 : num(cs.marginInlineStart) + num(cs.marginInlineEnd);
+        if (has(FIND)) spare[at] += FIND_PX;
+        // The tiles' margin in that shape, whatever it is now.
+        now[at] += has(TILES) ? TILES_PX[lines - 1] : num(cs.marginInlineStart) + num(cs.marginInlineEnd);
     }
-    return { need, spare };
+    const back = head.hasAttribute(WV_SH_TIGHT) ? 1 : 0;
+    return { now, need: [now[0] + back * spare[0], now[1] + back * spare[1]], spare };
 }
 
-/** The heads of `body`'s pane laid out: one line each, or two each. */
-export function wvShFit(body: Element, settled = false): void {
+/** What the fullest usual head needs, tight and not, and how high a head is on one line and on two: measured on heads
+ *  made for it beside `head`, never painted, and kept while the text is the same (the language is the window's). */
+function usualOf(head: Element, win: Window): Usual {
+    const doc = head.ownerDocument as Document & { createXULElement(n: string): Element }, title = head.querySelector(".title") || head;
+    const cs = win.getComputedStyle(title), root = doc.documentElement;
+    const key = [cs.fontSize, cs.fontFamily, cs.fontWeight, win.devicePixelRatio, root ? root.getAttribute("zoteroUIDensity") : ""].join("|");
+    const was = usuals.get(win);
+    if (was && was.key === key) return was;
+    const make = (u: WvShUsual, s: { word: string; dir: boolean }, lines: WvShLines): Element => {
+        const h = wvHtmlEl(doc, "div", "head") as HTMLElement;
+        h.setAttribute(WV_SH_ATTR, String(lines));
+        h.setAttribute("aria-hidden", "true");
+        h.style.cssText = "position: absolute; visibility: hidden; pointer-events: none; inset-block-start: 0; inset-inline-start: 0; width: 900px;";
+        const box = wvHtmlEl(doc, "div", "title-box", undefined, h);
+        wvHtmlEl(doc, "span", "title", u.title, box);
+        wvHtmlEl(doc, "span", INFO, undefined, box);
+        const tiles = wvHtmlEl(doc, "span", "wv-scope-counts " + TILES, undefined, h), card = wvHtmlEl(doc, "span", "wv-scope-kinds wv-scope-or-group", undefined, tiles);
+        for (const k of ["pdf", "nopdf", "web", "away"]) {
+            const c = wvHtmlEl(doc, "span", "wv-scope-count", undefined, k === "away" ? tiles : card);
+            wvHtmlEl(doc, "span", "wv-refs-chip-ic", undefined, c).setAttribute("data-kind", k);
+            wvHtmlEl(doc, "span", "wv-scope-count-n", "888", c);
+        }
+        const sort = wvHtmlEl(doc, "span", SORT, undefined, h), drop = wvHtmlEl(doc, "button", DROP, undefined, sort);
+        wvHtmlEl(doc, "span", "wv-lf-sortlab", s.word, drop);
+        wvSvgEl(doc, "svg", { viewBox: "0 0 8 8", width: 8, height: 8 }, wvHtmlEl(doc, "span", CARET, undefined, drop));
+        wvSetBoolAttr(wvHtmlEl(doc, "button", DIR, "↓", sort), "hidden", !s.dir);
+        for (const c of [FIND + " section-custom-button", "twisty"]) { const b = doc.createXULElement("toolbarbutton"); b.className = c; h.appendChild(b); }
+        return h;
+    };
+    const all = words ? words() : [], ones = all.flatMap((u) => u.sorts.map((s) => make(u, s, 1))), two = all.length ? make(all[0], all[0].sorts[0], 2) : null;
+    const out: Usual = { key, line: 0, loose: [0, 0], high: [0, 0] };
+    const sec = head.parentElement || head;
+    try {
+        for (const h of ones) sec.appendChild(h);
+        if (two) sec.appendChild(two);
+        for (const h of ones) out.loose = [Math.max(out.loose[0], needOf(h, win, 1).now[0]), Math.max(out.loose[1], ...needOf(h, win, 2).now)];
+        if (ones.length && two) out.high = [num(win.getComputedStyle(ones[0]).height), num(win.getComputedStyle(two).height)];
+        for (const h of ones) h.setAttribute(WV_SH_TIGHT, "true");
+        for (const h of ones) out.line = Math.max(out.line, needOf(h, win, 1).now[0]);
+    }
+    finally { for (const h of ones) h.remove(); if (two) two.remove(); }
+    if (out.line) usuals.set(win, out);
+    return out;
+}
+
+/** The words a sort can show changed (Relevance is one only while Rank by Relevance is on): measured again. */
+export function wvShForget(): void { usuals = new WeakMap(); }
+
+/** The widths that decide in `win`, as last measured (0: not yet): one line from `line` on, not tight from `loose` on. */
+export function wvShUsualWidths(win: Window): { line: number; loose: number } {
+    const u = usuals.get(win);
+    return { line: u ? u.line : 0, loose: u ? u.loose[0] : 0 };
+}
+
+/** The heads of `body`'s pane laid out: one line each, or two each, as the pane's width says. */
+export function wvShFit(body: Element): void {
     try {
         const mine = headOf(body), win = body.ownerDocument.defaultView;
         if (!mine || !win) return;
         const pane = paneOf(mine);
-        const heads = Array.from(pane.querySelectorAll(".head[" + WV_SH_ATTR + "]")).filter((h) => h.clientWidth > 0);
+        const heads = Array.from(pane.querySelectorAll<HTMLElement>(".head[" + WV_SH_ATTR + "]")).filter((h) => h.clientWidth > 0);
         if (!heads.length) return;
-        let full = Infinity, slack = Infinity, avail = 0;
-        for (const h of heads) {
-            const cs = win.getComputedStyle(h);
-            const a = h.clientWidth - num(cs.paddingInlineStart) - num(cs.paddingInlineEnd);
-            avail = a;
-            const { need, spare } = needOf(h, win);
-            full = Math.min(full, a - need);
-            slack = Math.min(slack, a - need + spare);
-        }
-        let p = panes.get(pane);
-        if (!p) { p = { lines: 0, tight: false, avail, back: null }; panes.set(pane, p); }
-        const st = p;
-        const { lines, later } = wvShShape(st.lines, slack, settled || Math.abs(avail - st.avail) > 0.5);
-        st.lines = lines;
-        st.tight = wvShTight(st.tight, lines, full);
-        st.avail = avail;
-        if (!later) { wvClearTimeout(st.back); st.back = null; waiting.delete(st); }
-        else if (st.back === null) {
-            waiting.add(st);
-            st.back = wvTimeout(() => { st.back = null; waiting.delete(st); if (body.isConnected) wvShFit(body, true); }, BACK_MS);
-        }
-        for (const h of heads) {
+        const usual = usualOf(heads[0], win);
+        const room = (h: Element): number => { const cs = win.getComputedStyle(h); return h.clientWidth - num(cs.paddingInlineStart) - num(cs.paddingInlineEnd); };
+        const avail = Math.min(...heads.map(room)), lines = wvShLines(avail, usual.line), loose = usual.loose[lines - 1];
+        const needs = heads.map((h) => needOf(h, win, lines));
+        // The usual heads by the width alone, whatever the pane's was before; one fuller than they are, by its own need.
+        const most = Math.max(...needs.map((n) => Math.max(...n.need))), fuller = most > loose + 0.5 && wvShTight(!!tights.get(pane), avail - most);
+        tights.set(pane, fuller);
+        const tight = fuller || !fitsIn(avail, loose);
+        const flag = (h: Element, name: string, on: boolean) => { if (h.hasAttribute(name) !== on) { if (on) h.setAttribute(name, "true"); else h.removeAttribute(name); } };
+        const high = usual.high[lines - 1] + "px";
+        heads.forEach((h, i) => {
             if (h.getAttribute(WV_SH_ATTR) !== String(lines)) h.setAttribute(WV_SH_ATTR, String(lines));
-            if (h.hasAttribute(WV_SH_TIGHT) !== st.tight) { if (st.tight) h.setAttribute(WV_SH_TIGHT, "true"); else h.removeAttribute(WV_SH_TIGHT); }
-        }
+            if (h.style.getPropertyValue(HEIGHT) !== high) h.style.setProperty(HEIGHT, high);
+            flag(h, WV_SH_TIGHT, tight);
+            // A cut title's width is a whole number of px, an uncut one's is not: a px between the two.
+            const over = needs[i].need[0] - needs[i].spare[0] - avail;
+            flag(h, WV_SH_CUT, tight && over > (h.hasAttribute(WV_SH_CUT) ? -1 : 0.5));
+            say(h);
+        });
     } catch (e) {}
+}
+
+/** The tooltip of `head`'s title: its words when they are cut, then what the section explains, or else what its head says. */
+function say(head: Element): void {
+    const title = head.querySelector(".title"), tip = tips.get(head), cut = head.hasAttribute(WV_SH_CUT);
+    if (!title) return;
+    const lines = [cut ? title.textContent : "", tip ? tip.title : cut ? head.getAttribute("title") : ""].filter(Boolean).join("\n");
+    if (lines) {
+        if (title.getAttribute("title") !== lines) title.setAttribute("title", lines);
+        title.setAttribute("data-wv-sh-tip", "true");
+    }
+    else if (title.hasAttribute("data-wv-sh-tip")) { title.removeAttribute("title"); title.removeAttribute("data-wv-sh-tip"); }
 }
 
 /** `el` -- the tiles, or null for none -- at its place in the head of `body`'s section, right before the
@@ -218,13 +305,9 @@ export function wvShTip(body: Element, tip: WvShTip | null): void {
     const head = headOf(body), title = head && head.querySelector(".title");
     if (!head || !title) return;
     let mark = head.querySelector(".title-box > ." + INFO);
-    if (!tip) {
-        if (mark) mark.remove();
-        if (title.hasAttribute("data-wv-sh-tip")) { title.removeAttribute("title"); title.removeAttribute("data-wv-sh-tip"); }
-        return;
-    }
-    if (title.getAttribute("title") !== tip.title) title.setAttribute("title", tip.title);
-    title.setAttribute("data-wv-sh-tip", "true");
+    if (tip) tips.set(head, tip); else tips.delete(head);
+    say(head);
+    if (!tip) { if (mark) mark.remove(); return; }
     if (!mark) {
         const el = wvHtmlEl(body.ownerDocument, "span", INFO) as Element;
         el.setAttribute("tabindex", "0");

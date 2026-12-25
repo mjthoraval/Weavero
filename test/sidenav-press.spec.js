@@ -78,6 +78,7 @@ describe("Weavero — a press on the side navigation moves nothing in the item p
         nav().pinnedPane = null;
     });
     afterEach(function () { wv._wvWireSidenavPressFix(win); });
+    after(function () { wvT.pointerAway(win); });   // left where the last press was
     after(async function () { await wvT.erase(...made.slice().reverse()); });
 
     it("Zotero's own field holds the focus: nothing moves while the button is held, the release goes to the section", async function () {

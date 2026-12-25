@@ -121,7 +121,9 @@ the plan's report and the hand-over.
      and `WV_AMBER_DARK` on the dark one -- the two halves of `WV_AMBER_THEMED`, the funnel stem's
      per-theme amber (ItemPaneManager takes an `icon` and a `darkIcon`, so each data: URI bakes
      its theme's). Its tooltip names Weavero at the end, in every locale: "References (Weavero)"
-     (zh-CN with full-width parentheses). The section's HEADER keeps its one-colour glyph and its
+     (zh-CN with full-width parentheses). The section's HEADER has the same two colours, on its
+     16-px grid (cut at y 8; MJT 2026-12-24 10:03: "Why the icons in the item pane do not have the
+     orange botom?" -- Zotero's own heads carry their side-navigation icon's colour too), and its
      plain name, the feature's name everywhere else (§4.5). More generally: a new icon Weavero
      puts beside Zotero's own icons of the same kind takes the amber lower half. *Why: MJT
      2026-12-10, after forum thread https://forums.zotero.org/discussion/135141 (users cannot

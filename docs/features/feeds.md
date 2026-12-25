@@ -37,6 +37,7 @@ The relevance is 100 × points ÷ (points + 40): 40 points give 50, 120 points g
 
 - It does not read the full text, and it does not know how often a paper is cited or how well known its journal is.
 - It is computed on your computer, from your libraries and your lists.
+- The same relevance can sort the [References and Citing Papers](references.md) of a paper.
 - A feed that comes with its own scores keeps them: its reasons are shown in its own words, and Weavero's reasons below them do not change its score.
 
 To change it, change the lists below, or turn a kind of reason off: *Relevance Features* in the right-click menu of the Feeds row or of the Feeds tab, or *Settings → Weavero → Literature → Feeds*.

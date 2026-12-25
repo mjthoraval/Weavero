@@ -22,8 +22,8 @@ describe("lib/people-grants", () => {
     it("ORCID's own list: title, funder, number, years; confirmed; a prize is no grant", () => {
         const ls = grants(SRC.wvPpFromOrcid(orcid(funding("Pebbles that fall", "WRC-1", "2021", "2025", "grant", "https://wrc.example/1"), funding("Medal of Silt", "", "2019", null, "award"), funding("Sand", "", "2016", null)), O));
         expect(ls).to.deep.equal([
-            { fact: "grant", value: "Pebbles that fall", source: "orcid", url: "https://wrc.example/1", status: "confirmed", years: "2021–2025", grant: { by: "Wold Research Council", no: "WRC-1" } },
-            { fact: "grant", value: "Sand", source: "orcid", url: "https://orcid.org/" + O, status: "confirmed", years: "2016", grant: { by: "Wold Research Council" } }]);
+            { fact: "grant", value: "Pebbles that fall", source: "orcid", url: "https://wrc.example/1", of: ["https://orcid.org/" + O], status: "confirmed", years: "2021–2025", grant: { by: "Wold Research Council", no: "WRC-1" } },
+            { fact: "grant", value: "Sand", source: "orcid", url: "https://orcid.org/" + O, of: ["https://orcid.org/" + O], status: "confirmed", years: "2016", grant: { by: "Wold Research Council" } }]);
     });
 
     it("one title twice in a record is one grant, with both periods; with two numbers, two (test/unit/people-grantid.unit.ts)", () => {

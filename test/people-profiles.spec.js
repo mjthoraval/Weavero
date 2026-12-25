@@ -240,6 +240,52 @@ describe("Weavero — Researchers: profiles on other sites, found at an update o
         assert.deepEqual([values("researchgate"), values("hal")], [[], ["u-ondarra"]]);
     });
 
+    // The library index, read again 2 s after any item changes, draws the page: between the click and the field's focus, it
+    // left the form open without the caret (final326 part m, Zotero 10.0.11, 2026-12-24).
+    it("the page drawn again right after the click on Add Google Scholar profile: the form has the caret all the same", async function () {
+        clip = "";
+        await show(bare);
+        await until(() => q("[data-wv-pp-act='gs-add']"), "Add Google Scholar profile");
+        q("[data-wv-pp-act='gs-add']").click();
+        // This draw, then the click's own right after it, both before the field's focus.
+        wv._wvPeopleTabRender(win);
+        try {
+            await until(() => form("gs"), "the form");
+            await until(() => win.document.activeElement === field("gs"), "the caret in its field");
+        }
+        finally { wv._wvPeopleProfileAsk(win, null); }
+        await until(() => !form("gs"), "closed");
+    });
+
+    // Past 50 researchers, one's cache leaves the memory: the page's next draw reads it from the disk, then draws these lines again.
+    it("the lines drawn again once the researcher's cache is read: what is being typed in the form keeps its caret", async function () {
+        clip = "";
+        await show(bare);
+        await until(() => q("[data-wv-pp-act='gs-add']"), "Add Google Scholar profile");
+        q("[data-wv-pp-act='gs-add']").click();
+        await until(() => form("gs") && win.document.activeElement === field("gs"), "the form");
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleIdLinesDraw"), was = wv._wvPeopleIdLinesDraw;
+        let drawn = 0;
+        wv._wvPeopleIdLinesDraw = function (...a) { drawn++; return was.apply(this, a); };
+        try {
+            type("gs", "wv typed here");
+            field("gs").setSelectionRange(2, 4);
+            wv._wvPpCacheMem.delete(bare.id);
+            wv._wvPeopleTabRender(win);
+            assert.strictEqual(drawn, 1);
+            await until(() => drawn > 1, "drawn again after the read");
+            await wvT.sleep(60);   // fixed-wait: the new field's own timers.
+            assert.strictEqual(field("gs").value, "wv typed here");
+            assert.strictEqual(win.document.activeElement, field("gs"), "the keyboard");
+            assert.deepEqual([field("gs").selectionStart, field("gs").selectionEnd], [2, 4], "the caret");
+        }
+        finally {
+            if (own) wv._wvPeopleIdLinesDraw = was; else delete wv._wvPeopleIdLinesDraw;
+            wv._wvPeopleProfileAsk(win, null);
+        }
+        await until(() => !form("gs"), "closed");
+    });
+
     it("no Google Scholar profile known: the form opens in place, filled in from the clipboard on coming back from the browser, saved by Save alone", async function () {
         clip = "";
         // MJT 2026-12-22 15:18: a middle initial in the record found nobody.
@@ -247,7 +293,8 @@ describe("Weavero — Researchers: profiles on other sites, found at an update o
         await show(bare);
         await until(() => q("[data-wv-pp-act='gs-add']"), "Add Google Scholar profile");
         q("[data-wv-pp-act='gs-add']").click();
-        await until(() => form("gs") && win.document.activeElement === field("gs"), "the form");
+        await until(() => form("gs"), "the form");
+        await until(() => win.document.activeElement === field("gs"), "the caret in its field");
         assert.strictEqual(q("[data-wv-pp-act='gs-add']").getAttribute("aria-expanded"), "true");
         launched.length = 0;
         const find = q("[data-wv-pp-act='gs-find']");

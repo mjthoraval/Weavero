@@ -48,7 +48,7 @@ import { wvPrErrText } from "../lib/prefs-reset";
 import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvPluginApiBatch } from "../lib/plugin-api-batch";
 import { wvListen } from "../lib/listen";
-import { wvLinkGlyphUri, wvLinkGlyphEl, wvRefMarkGlyphEl, WvRefMark, WV_PAPER_SIDE_VIEWBOX, wvLinkSideBody, wvHeadIconUri, wvLinkHeadBody } from "../lib/link-glyph";
+import { wvLinkGlyphUri, wvLinkGlyphEl, wvRefMarkGlyphEl, WvRefMark, WV_PAPER_SIDE_VIEWBOX, wvLinkSideBody, WV_HEAD_VIEWBOX, wvLinkHeadBody } from "../lib/link-glyph";
 import { wvSvgEl } from "../lib/svg";
 import { wvStageNativeUndo } from "./undo";
 import { BTN_CLASS, BTN_SIDEBAR_CLASS, WV_GUIDE_COLOR, WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
@@ -113,10 +113,10 @@ const blHoverMouse = new WeakSet<any>();
 export const WV_BL_ICON_CONTEXT = wvLinkGlyphUri("context-fill", 16, true);
 /** The section HEADER's icon: the same chain with the arrow into it, drawn on the 16-px grid it
  *  is shown at (hicon140; lib/link-glyph.ts wvLinkHeadBody), not the 24-unit glyph shrunk. */
-const BL_ICON_16_LIGHT = wvHeadIconUri((p) => wvLinkHeadBody(p, "in"), "#5a5a5a");
-const BL_ICON_16_DARK = wvHeadIconUri((p) => wvLinkHeadBody(p, "in"), "#c8c8c8");
+const BL_ICON_16_LIGHT = wvAmberHalfIconUri(16, WV_HEAD_VIEWBOX, (p) => wvLinkHeadBody(p, "in"), "#5a5a5a", WV_AMBER_LIGHT);
+const BL_ICON_16_DARK = wvAmberHalfIconUri(16, WV_HEAD_VIEWBOX, (p) => wvLinkHeadBody(p, "in"), "#c8c8c8", WV_AMBER_DARK);
 /** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
- *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
+ *  MJT 2026-12-10; design skill §2.6), as in the section's header. */
 const BL_SIDE_LIGHT = wvAmberHalfIconUri(20, WV_PAPER_SIDE_VIEWBOX, (p) => wvLinkSideBody(p, "in"), "#5a5a5a", WV_AMBER_LIGHT);
 const BL_SIDE_DARK = wvAmberHalfIconUri(20, WV_PAPER_SIDE_VIEWBOX, (p) => wvLinkSideBody(p, "in"), "#c8c8c8", WV_AMBER_DARK);
 /** An annotation's two reference buttons (reader card, PDF popup, item-pane

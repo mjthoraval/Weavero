@@ -84,8 +84,11 @@ describe("Weavero — Researchers: possible duplicates", function () {
         assert.isOk(await wvT.waitFor(() => (qa(".wv-pp-dupe").length === 2 ? true : null), 4000, 30), "two pairs left");
         assert.include(wv._wvPeopleGetRec(R.B.id).notSame, R.D.id);
         assert.include(wv._wvPeopleGetRec(R.D.id).notSame, R.B.id);
-        const stored = JSON.parse(await IOUtils.readUTF8(storePath())).people.find((p) => p.id === R.B.id);
-        assert.include(stored.notSame, R.D.id, "kept in people.json");
+        // The page is drawn while people.json is being written (_wvPeopleSave): the file is read until it says so.
+        const kept = async () => (JSON.parse(await IOUtils.readUTF8(storePath())).people.find((p) => p.id === R.B.id).notSame || []).includes(R.D.id);
+        let ok = await kept();
+        for (const w = wvT.budget(4000); !ok && !w.over(); ok = await kept()) await wvT.sleep(30);
+        assert.isTrue(ok, "kept in people.json");
     });
 
     it("Merge: the kept record takes the other's values, name form, events and notes; the other goes", async function () {

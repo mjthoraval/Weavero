@@ -78,7 +78,7 @@ import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSvgEl } from "../lib/svg";
 import { wvLibBadgeEl, WV_LIB_BADGE_FILL, WV_LIB_BADGE_SHAPES } from "../lib/library-badge";
-import { wvHeadIconUri, wvPaperHeadBody, wvPaperSideBody, WV_PAPER_SIDE_VIEWBOX } from "../lib/link-glyph";
+import { wvPaperHeadBody, wvPaperSideBody, WV_HEAD_VIEWBOX, WV_PAPER_SIDE_VIEWBOX } from "../lib/link-glyph";
 import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvStr, wvL10n, wvZoteroText } from "../lib/l10n";
 import { wvMenuItem, wvMenuSeparator, wvMenuIconsEager, wvMenuImage } from "../lib/menu";
@@ -107,14 +107,17 @@ import type { WvRmInfo } from "./refs-multi";
 import type { WvAtIds } from "../lib/add-target";
 import { wvSearchInTitle, wvSearchInWork } from "../lib/search-in";
 import { wvSearchInMenu } from "../lib/search-in-menu";
-import { WvRefWebTarget, wvRefWebOwnLink, wvRefWebPick, wvRefWebScholarUrl, wvRefWebCrossrefUrl, wvRefWebBare, wvRefDoiUrl, wvRefWebKey, wvRefWebCardText, wvRefWebShownUrl } from "../lib/ref-web";
+import { WvRefWebTarget, wvRefWebOwnLink, wvRefWebPick, wvRefWebScholarUrl, wvRefWebCrossrefUrl, wvRefWebBare, wvRefDoiUrl, wvRefWebKey, wvRefWebCardText, wvRefWebShownUrl, wvRefWebTitle } from "../lib/ref-web";
+import { wvRefPeople, wvRefTopic } from "../lib/ref-people";
+import type { WvFdRankRow } from "./feeds";
+import type { WvRoRef } from "../lib/ref-online";
 import { WV_JUMP_MARK_COLOR, WV_JUMP_MARK_LIGHT, WV_JUMP_MARK_DARK, WV_JUMP_MARK_MS, wvJumpMarkLook } from "./constants";
 import { refsCardsMethods } from "./refs-cards";
 import { refsReportMethods } from "./refs-report";
 import { refsOnlineMethods, type WvRoCtx, type WvRoWhy } from "./refs-online";
 import { urlLinkClass, wvIsWebURL, WV_LINK_SCAN_MAX } from "../lib/links";
 import { wvShFit, wvShTiles, wvShTip } from "../lib/section-head";
-import { WV_LF_SECTION_BUTTONS, WvLfList, wvLfMarkEl, wvLfSortKey } from "./list-filter";
+import { WV_LF_SECTION_BUTTONS, WvLfList, WvLfRel, wvLfMarkEl, wvLfRelTip, wvLfSortKey } from "./list-filter";
 import { WvLfRow, WvLfField, wvLfFold } from "../lib/list-filter";
 import { wvCbEntryKeys } from "../lib/ref-citedby";
 import { wvTrimTrailing } from "../lib/text";
@@ -189,6 +192,19 @@ const ROWS_SYNC_MAX = 100;
  *  (_wvRefsSecBuild): a book's 1314 rows were one 258 ms call. */
 const SEC_ROWS_FIRST = 120;
 const SEC_ROWS_STEP = 150;
+/** A row of the section's data, as the order by relevance uses it, and the plugin's members its drawing calls. */
+interface RefsSecRow { i: number; shown: boolean; entry: WvRefsEntry; hit: WvRefsHit | null }
+type RefsSecLive = { _wvRefsSecRow(to: Element, doc: Document, reader: unknown, r: RefsSecRow, selfDOIs: string[], beside: unknown, words: string[]): void;
+    _wvCbKeepPlace(host: Element, turn: boolean, keyOf: (row: Element) => string | undefined): { settle: () => void } };
+type RefsSecPut = (lp: RefsSecLive, to: Element, r: RefsSecRow) => Element;
+/** The rows put in another order in one task (_wvRefsSecTurn): for this long (ms), and at least a few. The layout that
+ *  follows costs several times the moves. In a scrolled list of 1,400 a step holds the window for about 50 ms, 15 at its
+ *  top: most of it is Zotero's own, its scroll handler setting a height that every row inherits (itemDetails.js
+ *  _handleContainerScroll), so that fewer rows would not make it shorter. */
+const SEC_TURN_MS = 3;
+const SEC_TURN_MIN = 10;
+/** The key an entry's relevance is kept under when it is in none of your libraries: its words. */
+const refsRelKeys: WeakMap<object, string> = new WeakMap();
 /** The index and Cited by's store are read ahead this long after startup, at an idle
  *  moment (_wvRefsPreload), so the first PDF a session opens does not wait for them. */
 const PRELOAD_DELAY_MS = 8000;
@@ -503,15 +519,15 @@ const REFS_PREFS = ["enableReferences", "referencesBibliographyMarks", "referenc
 const SEC_PANE_ID = "weavero-references";
 
 /** The section's icon: a page with an arrow out of it -- what this paper cites
- *  (lib/link-glyph.ts wvPaperHeadBody; Cited by's points in), in the grey of the
- *  Backlinks / Item Links icons (backlinks.ts).,
+ *  (lib/link-glyph.ts wvPaperHeadBody; Cited by's points in), in the two colours of
+ *  Weavero's other section icons,
  *  drawn on the 16-px grid it is shown at (hicon140; WV_HEAD_VIEWBOX, as Zotero's own heads):
  *  until then the 24-unit glyph at 16 px, its 2-unit lines at 1.33 px. */
-function secIcon(color: string): string {
-    return wvHeadIconUri((p) => wvPaperHeadBody(p, "out"), color);
+function secIcon(ink: string, amber: string): string {
+    return wvAmberHalfIconUri(16, WV_HEAD_VIEWBOX, (p) => wvPaperHeadBody(p, "out"), ink, amber);
 }
 /** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
- *  MJT 2026-12-10; design skill §2.6); the section's header keeps the one-colour glyph. */
+ *  MJT 2026-12-10; design skill §2.6), as in the section's header. */
 function sideIcon(ink: string, amber: string): string {
     return wvAmberHalfIconUri(20, WV_PAPER_SIDE_VIEWBOX, (p) => wvPaperSideBody(p, "out"), ink, amber);
 }
@@ -519,7 +535,7 @@ function sideIcon(ink: string, amber: string): string {
 const REFS_SECTION: WvSectionDesc = {
     paneID: SEC_PANE_ID,
     inst: "_wvRefsSecKey", glob: "_wvRefsSecKey", at: "_wvRefsSecUnregAt", timer: "_wvRefsSecTimer",
-    header: { l10nID: "weavero-refs-header", icon: secIcon("#5a5a5a"), darkIcon: secIcon("#c8c8c8") },
+    header: { l10nID: "weavero-refs-header", icon: secIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: secIcon("#c8c8c8", WV_AMBER_DARK) },
     sidenav: { l10nID: "weavero-refs-sidenav", icon: sideIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: sideIcon("#c8c8c8", WV_AMBER_DARK) },
     bodyXHTML: '<html:div class="wv-refs-sec"></html:div>',
     hooks: { init: "_wvRefsSecInit", destroy: "_wvRefsSecDestroy", itemChange: "_wvRefsSecItemChange", render: "_wvRefsSecRender", asyncRender: "_wvRefsSecAsyncRender", toggle: "_wvRefsSecToggle" },
@@ -8411,7 +8427,8 @@ class _RefsMixin {
                     const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16" }, ic);
                     for (const [t, a] of WV_LIB_BADGE_SHAPES) wvSvgEl(doc, t, a, svg);
                 }
-                wvHtmlEl(doc, "span", "wv-scope-count-n", String(counts[k]), c);
+                // As Fluent writes the title's number: "1,396" beside "1,400 References".
+                wvHtmlEl(doc, "span", "wv-scope-count-n", Number(counts[k]).toLocaleString(Zotero.locale || undefined), c);
                 const v = st.inc.indexOf(k) >= 0 ? 1 : st.exc.indexOf(k) >= 0 ? -1 : 0;
                 if (v === 1) c.dataset.selected = "true";
                 else if (v === -1) c.dataset.excluded = "true";
@@ -8473,8 +8490,8 @@ class _RefsMixin {
         const view = P._wvLfView(body, doc, this._wvRefsLfList(body, reader, data, todo, st));
         // "w": the rows not in your libraries carry the globe (1.2.1-refs.9). The paper and its entries' words: another
         // paper with as many references, none matched, kept the list of the one before (safe140, 2026-12-22).
-        const sig = "w|" + ((reader && reader.itemID) || 0) + "." + wvRcHash(data.rows.map((r: any) => (r.shown && r.entry && r.entry.text) || "").join("\n")) + "|" + st.inc.join("+") + "/" + st.exc.join("+") + "|" + data.rows.map((r: any) => r.shown ? r.i + ":" + (r.hit ? r.hit.ids.join("+") + (r.hit.pdf ? "p" : "") + (r.hit.amb ? "?" + r.hit.amb.join("/") : "") : "-") : "").join(",")
-            + "|" + (this._wvRefsCanSplit(reader) ? "s" : "") + "|" + (data.ft ? "ft" : "") + (data.noText ? "none" : "") + "|" + view.sig + "|" + wvRefsExternalSig();
+        const base = "w|" + ((reader && reader.itemID) || 0) + "." + wvRcHash(data.rows.map((r: any) => (r.shown && r.entry && r.entry.text) || "").join("\n")) + "|" + st.inc.join("+") + "/" + st.exc.join("+") + "|" + data.rows.map((r: any) => r.shown ? r.i + ":" + (r.hit ? r.hit.ids.join("+") + (r.hit.pdf ? "p" : "") + (r.hit.amb ? "?" + r.hit.amb.join("/") : "") : "-") : "").join(",")
+            + "|" + (this._wvRefsCanSplit(reader) ? "s" : "") + "|" + (data.ft ? "ft" : "") + (data.noText ? "none" : "") + "|" + wvRefsExternalSig(), sig = base + "|" + view.sig;
         // The section's own box (bodyXHTML) inside Zotero's body element.
         let host: any = body.querySelector(":scope > .wv-refs-sec");
         if (!host) host = wvHtmlEl(doc, "div", "wv-refs-sec", undefined, body);
@@ -8488,9 +8505,35 @@ class _RefsMixin {
         } : null);
         wvShFit(body);
         P._wvRefsOnlineDraw(host, reader);
-        if (host.getAttribute("data-wv-refs-sig") === sig && host.querySelector(":scope > .wv-refs-sec-list")) return;
-        host.setAttribute("data-wv-refs-sig", sig);
         const oldList = host.querySelector(":scope > .wv-refs-sec-list");
+        if (host.getAttribute("data-wv-refs-sig") === sig && oldList) return;
+        const rows: any[] = view.rows;
+        const words: string[] = view.words;
+        const selfDOIs = this._wvRefsSelfDOIs(reader);
+        const beside = this._wvRefsBesideEntries(reader);
+        // Its row, at the list's end; sorted by relevance, its score in its tooltip (list-filter.ts).
+        const put: RefsSecPut = (lp, to, r) => {
+            lp._wvRefsSecRow(to, doc, reader, r, selfDOIs, beside, words);
+            const row = to.lastElementChild as Element;
+            wvLfRelTip(row, view.rel ? view.rel(r) : null);
+            return row;
+        };
+        // The relevance's order, its scores come or known already: the same rows, moved (_wvRefsSecTurn; drawn again, 1,400
+        // references held the window for 80 to 137 ms at a time); until that order is made, as they are.
+        const turnBase = base + "|" + view.words.join(" ") + "|" + view.rows.length;
+        if (oldList && host.getAttribute("data-wv-refs-base") === turnBase) {
+            if (view.busy && P._wvLfTurn(body)) return;
+            // The order drawn already (the relevance chosen, its scores not there yet): nothing to draw.
+            const has = oldList.querySelectorAll(":scope > [data-wv-refs-entry]"), as = has.length === rows.length && rows.every((r, i) => has[i].getAttribute("data-wv-refs-entry") === String(r.i));
+            if (view.turn || view.rel || as) {
+                host.setAttribute("data-wv-refs-sig", sig);
+                if (as) { rows.forEach((r, i) => wvLfRelTip(has[i], view.rel ? view.rel(r) : null)); return; }
+                this._wvRefsSecTurn(host, oldList, sig, rows, view.rel || null, put);
+                return;
+            }
+        }
+        host.setAttribute("data-wv-refs-sig", sig);
+        host.setAttribute("data-wv-refs-base", turnBase);
         if (oldList) oldList.remove();
         const list = wvHtmlEl(doc, "div", "wv-refs-sec-list");
         // Crossref's line at the list's end stays there (refs-online.ts).
@@ -8502,17 +8545,13 @@ class _RefsMixin {
         if (oldNote) oldNote.remove();
         // A PDF whose text cannot be read: one line where the list would be.
         if (data.noText) host.insertBefore(wvHtmlEl(doc, "div", "wv-refs-sec-approx", wvStr("weavero-refs-sec-notext", null, null)), list);
-        const selfDOIs = this._wvRefsSelfDOIs(reader);
-        const beside = this._wvRefsBesideEntries(reader);
-        const rows: any[] = view.rows;
-        const words: string[] = view.words;
         if (view.active && !rows.length && !view.busy) wvHtmlEl(doc, "div", "wv-lf-none", wvStr("weavero-lf-none", { kind: "references" }, null), list);
         // A long list a few rows at a time: the 214-page book's 1314 rows were one
         // 258 ms call, inside a 431 ms block after its first page (the open bench's
         // attribution run, dev.57, 2026-11-21). The first SEC_ROWS_FIRST at once (a
         // paper's whole list), the rest SEC_ROWS_STEP per task while the list is the
         // one shown.
-        for (const r of rows.slice(0, SEC_ROWS_FIRST)) this._wvRefsSecRow(list, doc, reader, r, selfDOIs, beside, words);
+        for (const r of rows.slice(0, SEC_ROWS_FIRST)) put(this as unknown as RefsSecLive, list, r);
         // The Tab stop on the selected row, once for the rows just drawn.
         wvRowStop(list);
         if (rows.length) tlMark(reader, "sec", { secRows: rows.length });
@@ -8522,12 +8561,71 @@ class _RefsMixin {
                     await wvSleep(0);
                     const lp: any = wvLivePlugin();
                     if (!lp || !list.isConnected || host.getAttribute("data-wv-refs-sig") !== sig) return;
-                    for (const r of rows.slice(i, i + SEC_ROWS_STEP)) lp._wvRefsSecRow(list, doc, reader, r, selfDOIs, beside, words);
+                    for (const r of rows.slice(i, i + SEC_ROWS_STEP)) put(lp, list, r);
                     wvRowStop(list);
                 }
             })().catch(() => {});
         }
         P._wvRefsSecLastBuilt = Date.now();
+    }
+
+    /** `list`'s rows put in the order of `rows`, the relevance's, which came by itself: the elements stay -- selection,
+     *  focus --, the first places are filled first, for SEC_TURN_MS in one task (a row not drawn yet is made there), and
+     *  after each step the row the user holds is back where it was (cited-by.ts _wvCbKeepPlace). */
+    _wvRefsSecTurn(host: Element, list: Element, sig: string, rows: RefsSecRow[], rel: ((r: RefsSecRow) => number) | null, put: RefsSecPut) {
+        const idOf = (row: Element): string | undefined => row.getAttribute("data-wv-refs-entry") || undefined;
+        const have = new Map<string, Element>();
+        for (const row of Array.from(list.querySelectorAll(":scope > [data-wv-refs-entry]"))) have.set(String(idOf(row)), row);
+        let i = 0, at: Element | null = list.firstElementChild;
+        const step = (lp: RefsSecLive) => {
+            const place = lp._wvCbKeepPlace(host, true, idOf);
+            for (const from = i, t0 = Date.now(); i < rows.length && (i - from < SEC_TURN_MIN || Date.now() - t0 < SEC_TURN_MS); i++) {
+                const r = rows[i];
+                let row = have.get(String(r.i));
+                if (row) wvLfRelTip(row, rel ? rel(r) : null);
+                else row = put(lp, list, r);
+                if (row === at) at = at.nextElementSibling;
+                else list.insertBefore(row, at);
+            }
+            wvRowStop(list);
+            place.settle();
+        };
+        step(this as unknown as RefsSecLive);
+        (async () => {
+            while (i < rows.length) {
+                await wvSleep(0);
+                const lp = wvLivePlugin() as unknown as RefsSecLive | null;
+                if (!lp || !list.isConnected || host.getAttribute("data-wv-refs-sig") !== sig) return;
+                step(lp);
+            }
+        })().catch((e: unknown) => { Zotero.debug("[Weavero] references order err: " + (e instanceof Error ? e.message : "")); });
+    }
+
+    /** The entries as the relevance reads them (list-filter.ts WvLfRel): one of yours by its item; another by what is
+     *  printed of it -- the title where its style shows one, the authors with their initials --, or Crossref's fields. */
+    _wvRefsLfRel(data: { rows: RefsSecRow[] }): WvLfRel {
+        const P = this as unknown as { _wvRefsOnlineRef(e: unknown): WvRoRef | null };
+        const idsOf = (r: RefsSecRow): number[] => (r.hit && r.hit.ids) || [];
+        const keyOf = (r: RefsSecRow): string => {
+            if (idsOf(r).length) return "i" + idsOf(r)[0];
+            let k = refsRelKeys.get(r.entry);
+            if (k === undefined) refsRelKeys.set(r.entry, k = "t" + (wvRcHash(r.entry.text) || r.entry.text));
+            return k;
+        };
+        return {
+            rows: data.rows.filter((r) => r.shown), key: keyOf, part: null, again: false,
+            row: (r: RefsSecRow): WvFdRankRow => ({
+                key: keyOf(r), ids: idsOf(r),
+                doc: () => {
+                    const text = String(r.entry.text || ""), ref = P._wvRefsOnlineRef(r.entry);
+                    return {
+                        title: (ref && ref.title) || wvRefWebTitle(text) || wvRefTopic(text), abs: "", pub: ref ? ref.journal : "",
+                        doi: (ref && ref.doi) || wvRefCleanDOI(text) || wvRefCleanDOI(r.entry.url),
+                        cr: wvRefPeople(ref && ref.author ? ref.author : text).map((n) => ({ lastName: n, firstName: "" })),
+                    };
+                },
+            }),
+        };
     }
 
     /** The References list as the filter line takes it (list-filter.ts WvLfList):
@@ -8539,9 +8637,11 @@ class _RefsMixin {
         try { const el = body.closest ? body.closest("item-pane-custom-section") : null; if (el && el.item) item = el.item.id; } catch (e) {}
         const sorts: WvLfField[] = ["paper", "year"];
         if (P._wvLfCitesOn()) sorts.push("cited");
+        const rel = P._wvFdOn() ? this._wvRefsLfRel(data) : null;
+        if (rel) sorts.push("relevance");
         sorts.push("title", "author", "added");
         return {
-            kind: "references", item, rows: todo, total: data.total, key: data,
+            kind: "references", rel, item, rows: todo, total: data.total, key: data,
             variant: st.inc.join("+") + "/" + st.exc.join("+"),
             fid: (r: any) => r.i,
             facet: (r: any) => this._wvRefsLfFacet(r),

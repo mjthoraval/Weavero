@@ -325,15 +325,12 @@ export function wvLinkSideBody(paint: string, arrow: "out" | "in"): string {
  *  pixels, the whole 16 box used -- abstract.svg's frame spans x 0..16, y 2..14), so Weavero's
  *  heads are drawn on that grid too, as their side-navigation icons are on the 20-px one (design
  *  skill §2.3). Until then each head showed its 24-unit glyph at 16 px: 2-unit lines at 1.33 px,
- *  between pixels. One colour, no amber: the header keeps its plain glyph (§2.6). */
+ *  between pixels. Its lower half is amber as in the side navigation (constants.ts
+ *  wvAmberHalfIconUri, cut at y 8; MJT 2026-12-24: "Why the icons in the item pane do not have the
+ *  orange botom?"), one glyph under one cut: the paper's third line and every arrow lie below it,
+ *  and only outlines cross it, with the target's 2-px dot, halved as in the side navigation. The menu
+ *  and column glyphs on this same grid stay one colour. */
 export const WV_HEAD_VIEWBOX = "0 0 16 16";
-
-/** A section header's icon as an SVG data: URI: `body(paint)` drawn on WV_HEAD_VIEWBOX at 16 px.
- *  DOUBLE quotes only inside: Zotero puts the URI in `url('...')` (itemPaneCustomSection.js). */
-export function wvHeadIconUri(body: (paint: string) => string, paint: string): string {
-    return "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="'
-        + WV_HEAD_VIEWBOX + '" fill="none" aria-hidden="true">' + body(paint) + "</svg>");
-}
 
 /** The headers' corner arrow, the side navigation's (WV_SIDE_ARROW) on the 16-px grid, in the
  *  square x 11..16, y 11..16, a pixel clear of the page (x 1..10, y 0..12; at x 10.5 Cited by's

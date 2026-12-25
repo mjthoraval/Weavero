@@ -42,11 +42,9 @@ const placeShown = (r: WvPpGrantRow, p: WvPpGtPlaces): boolean => {
 function whyOf(kind: typeof WV_PP_GRANT_ROWS[number], r: WvPpGrantRow, places: () => WvPpGtPlaces): WvPpGtWhy {
     if (r.under) return { k: "under", name: r.under };
     if (r.sign) return { k: "sign", sign: r.sign === "place" && !placeShown(r, places()) ? "placepaper" : r.sign };
-    const info = r.lines.filter((l) => l.grant && !l.grant.under && !l.grant.sign);
-    // The iD OpenAlex searched by is the lead investigator's.
-    if (info.some((l) => l.grant!.lead || (l.source === "openalex" && l.grant!.iD))) return { k: "lead" };
+    if (r.lead) return { k: "lead" };
     // The ANR's rows with their iD: the scientific lead of a partner.
-    if (info.some((l) => l.source === "anr")) return { k: "part" };
+    if (r.lines.some((l) => l.source === "anr" && l.grant && !l.grant.under && !l.grant.sign)) return { k: "part" };
     return { k: kind === "orcid" ? "listed" : kind === "own" ? "kept" : "co" };
 }
 

@@ -10,13 +10,14 @@ import { wvNoticeClose } from "../lib/notice";
 import type { WvWTSavedTab, WvWTEntry, WvWTKeptWindow } from "./reader";
 import { wvMenuItem } from "../lib/menu";
 import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
-import { wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvOpenLibraryView, wvSelectLibraryTab, wvWindowLeaving, wvWindowPutAway, wvZoteroPinsTabs } from "../lib/windows";
+import { wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvOpenLibraryView, wvLastMainWindow, wvSelectLibraryTab, wvWindowDocs, wvWindowLeaving, wvWindowPutAway, wvZoteroPinsTabs } from "../lib/windows";
 import { wvL10n, wvStr, wvDataLabel } from "../lib/l10n";
 import { wvTabsMenuItemOf, wvTabsMenuUnloadedRow } from "../lib/tabs-rows";
 import { wvLivePlugin } from "../lib/live";
 import { wvTabSessionErrText } from "../lib/tab-session";
 import { wvSessionTargets, wvSessionMovableIds, wvSessionAppendRecords, wvSessionUndoAppend } from "../lib/session-move";
-import type { WvSessionEntry, WvSessionTargetOptions, WvMoveTabInfo, WvSessionRecord, WvSessionTabRecord } from "../lib/session-move";
+import type { WvSessionEntry, WvSessionTargetOptions, WvMoveTabInfo, WvSessionRecord, WvSessionTabRecord, WvSessionWindowRecord } from "../lib/session-move";
+import type { WvWindowStoreHold } from "../lib/windows";
 
 // Module: named TAB SESSIONS — capture the set of open tabs across all main
 // windows into a NAMED session, and switch between sessions (close the current
@@ -179,7 +180,11 @@ class _TabSessionsMixin {
             const path = this._wvTabSessionPath();
             const r = await wvStoreRead(path);
             if (r.status === "ok") {
-                try { this._wvTabSessionDoc = this._wvTabSessionNormalize(r.doc); }
+                // JSON, with no list of sessions in it: a copy first, as the saved windows (tabs.ts
+                // _wvSavedWindowsInit); no copy, read-only (review j7-upgrade 7, 2026-12-24).
+                const odd = !r.doc || !Array.isArray(r.doc.sessions), kept = odd && await this._bmSetAside(path);
+                if (odd && !kept) this._wvTabSessionReadOnly = true;
+                try { this._wvTabSessionDoc = this._wvTabSessionNormalize(r.doc); if (kept) void this._wvTabSessionPersist(true); }
                 catch (e) {
                     const bak = path + ".corrupt-" + Date.now();
                     try { await IOUtils.move(path, bak); } catch (_) { this._wvTabSessionReadOnly = true; }   // still there: never written over
@@ -472,7 +477,9 @@ class _TabSessionsMixin {
         const tabs: any[] = [];
         try {
             const st = w && w._wvWT;
-            if (st && Array.isArray(st.tabs) && st.tabs.length) {
+            const c = w && this._wvWTComingOf(w);
+            if (c) tabs.push(...this._wvTabSessionEntryRecords(c.headID, c.entry));   // its first document still loads
+            else if (st && Array.isArray(st.tabs) && st.tabs.length) {
                 for (const t of st.tabs) {
                     const rec = this._wvTabSessionRecordFromWTTab(t, st.activeId === t.id);
                     if (rec) tabs.push(rec);
@@ -499,6 +506,12 @@ class _TabSessionsMixin {
         let geom: any = null;
         try { geom = this._wvWindowGeom(w); } catch (e) {}
         return { kind: "reader", tabs, geom };
+    }
+
+    /** The tabs of a reader window's saved entry as records (reader.ts _wvWTTie). */
+    _wvTabSessionEntryRecords(headID: number, entry: WvWTEntry) {
+        const { all, active } = this._wvWTEntryTabs(headID, entry) as { all: WvWTSavedTab[]; active?: WvWTSavedTab };
+        return all.map((t) => this._wvTabSessionRecordFromWTTab({ id: "", itemID: t.itemID, type: t.note ? "note" : "reader", pinned: t.pinned, wvGroupId: t.grp || undefined } as WvMvTab, t === active)).filter(Boolean);
     }
 
     /** Capture a main window's library-view state: the selected collection/
@@ -628,6 +641,12 @@ class _TabSessionsMixin {
                 const w = en.getNext();
                 const rw = wvWindowPutAway(w) ? null : this._wvTabSessionCaptureReaderWindow(w);
                 if (rw && rw.tabs.length) windows.push(rw);
+            }
+            // Reader windows asked for and not open yet: a change of session that no longer waits for them.
+            for (const [k, entry] of Object.entries((this._wvWTRestoreMap || {}) as Record<string, WvWTEntry>)) {
+                if (this._wvReaderWindowOwn(Number(k)) || this._wvReaderWindowHostingItem(Number(k))) continue;
+                const tabs = this._wvTabSessionEntryRecords(Number(k), entry);
+                if (tabs.length) windows.push({ kind: "reader", tabs, geom: entry.geom || null });
             }
             // Reader windows that did not come back (reader.ts _wvWTWindowWithoutHead).
             for (const k of (this._wvWTKept || []) as WvWTKeptWindow[]) {
@@ -830,6 +849,10 @@ class _TabSessionsMixin {
             // had not arrived yet (2026-09-16, two-quick-restarts leg). The
             // reader restore re-arms tracking when it completes.
             if ((this as any)._wvWTRestoreActive) return false;
+            // The last windows could not be read at the start, or are being read: they are not
+            // closed, and stay in the session's record (tabs.ts _wvWindowStoreRead).
+            const h = this as unknown as WvWindowStoreHold;
+            if (h._wvWindowStoreUnread || h._wvWindowStoreReading) return false;
             return true;
         } catch (e) { return false; }
     }
@@ -868,13 +891,30 @@ class _TabSessionsMixin {
             const sess = this._wvTabSessionList().find((s: any) => s.id === id);
             const silent = !(opts && opts.force);   // a scheduled record is no change of the user's: Zotero brings the tabs back itself
             if (!sess) { this._wvTabSessionDoc.activeSessionId = null; await this._wvTabSessionPersist(silent); return; }
+            const was = sess.windows;
             sess.windows = this._wvTabSessionCaptureWindows();
+            if ((this as unknown as WvWindowStoreHold)._wvWindowStoreUnread) this._wvTabSessionUnreadKept(was, sess.windows);
             sess.tabGroups = this._wvTabSessionCaptureGroups();
             delete sess.tabs;
             sess.modified = Date.now();
             sess.lastUsed = sess.modified;   // still in use
             await this._wvTabSessionPersist(silent);
         } catch (e) { Zotero.debug("[Weavero] _wvTabSessionTrackingFlush err: " + e); }
+    }
+
+    /** In a run whose start could not read the last windows (tabs.ts _wvWindowStoreRead): what the
+     *  session had (`was`) and is not open goes on in its new record (`now`). It never came back,
+     *  nobody closed it. A tab of the first window goes with that window's. */
+    _wvTabSessionUnreadKept(was: WvSessionWindowRecord[] | undefined, now: WvSessionWindowRecord[]) {
+        const key = (t: WvSessionTabRecord) => t.libraryID + "/" + t.itemKey;
+        const open = new Set(now.flatMap((w) => (w.tabs || []).map(key)));
+        const first = now.find((w) => w.kind === "main");
+        (was || []).forEach((w, i) => {
+            const tabs = (w.tabs || []).filter((t) => t.itemKey && !open.has(key(t))).map((t) => ({ ...t, selected: false }));
+            if (!tabs.length) return;
+            if (!i && w.kind === "main" && first) first.tabs = (first.tabs || []).concat(tabs);
+            else now.push({ ...w, tabs });
+        });
     }
 
     // ---- Session menus and Move Tab > Move to Session ----------------------
@@ -1050,7 +1090,7 @@ class _TabSessionsMixin {
             if (!isReader && wvNativeWindows()) {
                 const goneIds = new Set(moving.map((m) => String(m.tab.id)));
                 const left = tabs.filter((t) => t && !goneIds.has(String(t.id)));
-                if (!left.length && (Zotero.getMainWindows() || []).length < 2) {
+                if (!left.length && wvLastMainWindow(win)) {
                     this._wvMoveToSessionAlert(win, "weavero-tab-move-session-last-window");
                     out.refused = "last-window";
                     return out;
@@ -1165,6 +1205,10 @@ class _TabSessionsMixin {
         // of the first window's tabs (window-wiring.ts _wvAdoptPendingDevWindow).
         this._wvDevSpawnQueue = [];
         this._wvWTKept = [];   // its record has them
+        // So it has those still to come, or that still load: not the next session's either.
+        this._wvWTRestoreMap = {};
+        this._wvWTComing = new Map();
+        this._wvWTRestoreMaybeDone();
         // Put away, not closed by the user (`_wvNoClosedPush`): their session has them, so neither Recently
         // Closed nor a quit that follows takes them up. Guards: test/recently-closed-reopen.spec.js and move-tab-to-session.spec.js.
         const left: Window[] = [];
@@ -1223,15 +1267,27 @@ class _TabSessionsMixin {
      *  Closed is not gone: Zotero lists a window until its unload, a moment later, and what is saved
      *  meanwhile for the next start can still name it.
      *  One without its marks any more is used again (_wvTabSessionKeep): not closed.
+     *  Its close is called off, too, when no other main window is left, and (`had`: the documents it was
+     *  recorded with) when it holds another one by then: a tab moved into it went with it, in no record
+     *  (review j7-rest 1 and 2, 2026-12-24).
      *  Returns the windows that stay open. */
-    async _wvTabSessionLeftClose(wins: Window[], ms: number): Promise<Window[]> {
+    async _wvTabSessionLeftClose(wins: Window[], ms: number, had?: Set<unknown>): Promise<Window[]> {
         const isOpen = (w: Window) => { try { return !w.closed; } catch (e) { return false; } };   // gone: a dead object
         const listed = (l: Window[]) => { const there = new Set(Services.wm.getEnumerator(null) as unknown as Iterable<Window>); return l.filter((w) => there.has(w) && wvWindowLeaving(w)); };
         const dialog = (w: Window) => { try { return !!w.windowUtils.isInModalState(); } catch (e) { return false; } };
+        const stay: Window[] = [];
+        const calledOff = (w: Window) => {
+            const more = had && [...wvWindowDocs(w)].some((d) => !had.has(d));
+            if (!isOpen(w) || !(more || (!dialog(w) && wvMainWins().includes(w) && wvLastMainWindow(w)))) return false;
+            const m = w as Window & { _wvSavedParkClose?: boolean; _wvNoClosedPush?: boolean };
+            m._wvSavedParkClose = m._wvNoClosedPush = false;   // at once: it counts for the others
+            stay.push(w);
+            return true;
+        };
         let left = listed(wins), end = Date.now() + ms;
         while (left.length && !this._wvDestroyed) {
             await wvSleep(250);
-            left = listed(left);
+            left = listed(left).filter((w) => !calledOff(w));
             if (left.some(dialog)) end = Date.now() + ms;
             const last = Date.now() >= end;   // asked once more even so: a busy computer can use the time up between two rounds
             if (wvNativeWindows()) {   // not into Zotero's reopen list; with none to close, a window the user closes meanwhile would be taken out of it
@@ -1242,7 +1298,7 @@ class _TabSessionsMixin {
             left = listed(left);
             if (last) break;
         }
-        left = left.filter(isOpen);
+        left = left.filter(isOpen).concat(stay);
         for (const w of left) (w as Window & { _wvNoClosedPush?: boolean })._wvNoClosedPush = false;
         if (left.length) Zotero.debug("[Weavero] " + left.length + " window(s) put away did not close");
         return left;
@@ -1258,11 +1314,12 @@ class _TabSessionsMixin {
         // A put-away, not a close: neither Reopen Closed Window nor the closed-in-series buffer, which a
         // quit soon after folds back into the open windows (reader.ts unload, window-wiring.ts).
         w._wvSavedParkClose = true;
+        const had = wvWindowDocs(w);
         if (o.hidden) w._wvNoClosedPush = true;
         if (wvNativeWindows()) { if (!w.windowUtils.isInModalState()) await this._wvCloseQuietly([w]); }
         else { try { if (o.close) o.close(); else w.close(); } catch (e) {} }
         const ms = typeof this._wvTabSessionLeftMs === "number" ? this._wvTabSessionLeftMs : 20000;
-        void this._wvTabSessionLeftClose([w], ms).then((left: Window[]) => {
+        void this._wvTabSessionLeftClose([w], ms, had).then((left: Window[]) => {
             if (!left.length) return;
             delete w._wvSavedParkClose;
             delete w._wvRecordKept;
@@ -1445,11 +1502,7 @@ class _TabSessionsMixin {
                 if (this._wvDestroyed) return;
                 const h: unknown = wvTimeout(() => {
                     timers.delete(h);
-                    if (!this._wvWTRestoreMap || this._wvWTRestoreMap[first.id] !== entry) return;
-                    // No strip: its window can have come, and been closed by the user.
-                    if (strip && !this._wvReaderWindowInFlight(first.id)) { void elsewhere(); return; }
-                    delete this._wvWTRestoreMap[first.id];
-                    this._wvWTRestoreMaybeDone();
+                    this._wvWTEntryLimit(first.id, entry, elsewhere);
                 }, ms);
                 timers.add(handle = h);
             };
@@ -1468,6 +1521,7 @@ class _TabSessionsMixin {
                 if (!this._wvDestroyed) await elsewhere();
                 return;
             }
+            this._wvWTTieHead(first.id);
             limit(typeof this._wvTabSessionEntryMs === "number" ? this._wvTabSessionEntryMs : 30000);
             // Placement (2026-07-15): find the window this open created and
             // restore its saved geometry — without this every reader window
@@ -1962,7 +2016,8 @@ class _TabSessionsMixin {
 
     /** The windows as they are now, where the next start reads them. */
     async _wvTabSessionWindowsSave(): Promise<void> {
-        const P = this as unknown as { _wvWindowStoreSaveSync: () => void; _wvWindowStoreWriteChain?: Promise<unknown> };
+        const P = this as unknown as { _wvWindowStoreSaveSync: () => void; _wvWindowStoreWriteChain?: Promise<unknown>; _wvWindowStoreUnreadOver(): Promise<void> };
+        try { await P._wvWindowStoreUnreadOver(); } catch (e) {}
         try { P._wvWindowStoreSaveSync(); await P._wvWindowStoreWriteChain; } catch (e) {}
         try { await Zotero.Session.save(); } catch (e) {}
     }

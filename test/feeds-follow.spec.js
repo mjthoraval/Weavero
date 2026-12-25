@@ -230,6 +230,8 @@ describe("Weavero — Feeds: the switch-over survives an import, a 1.3.x edit an
         const st = await wv._wvFdFollowState();
         assert.isTrue(st.moved);
         assert.deepEqual(st.follows.map((f) => f.name), ["Wvgstar, Gil"]);
+        // The scoring that runs by itself may have been first: the mark is then in memory while its write goes on.
+        assert.isOk(await wvT.waitFor(() => Zotero.File.pathToFile(settingsPath()).exists(), 10000), "settings.json written");
         const raw = await readJSON(settingsPath());
         assert.include(raw.move, { v: 1 });
         assert.deepEqual([raw.move.starred, raw.move.created, raw.move.forms, raw.move.seen], [[], [], [], []], "nothing done, nothing to undo");

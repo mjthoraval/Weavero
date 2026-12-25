@@ -1362,9 +1362,11 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
                 await wv._wvFdRefresh("spec", { rebuild: true });
                 await showRow("L" + feed.libraryID);
                 await settle(win, 500);
-                const header = doc.querySelector("#zotero-items-tree .virtualized-table-header");
+                // Zotero can keep the header of the list shown before for a second more (0.3 to 1.3 s in 4 of 50 openings, 2026-12-24).
+                const weaveroCells = () => [...doc.querySelectorAll("#zotero-items-tree .virtualized-table-header .cell")].filter(c => /weavero/i.test(String((c.querySelector(".label") || c).className || "")) || /weavero/i.test(String(c.getAttribute("data-key") || c.id || "")));
+                await wvT.waitFor(() => weaveroCells().length > 0, 15000, 50);
+                const cells = weaveroCells(), header = doc.querySelector("#zotero-items-tree .virtualized-table-header");
                 assert.ok(header, "the items list's header");
-                const cells = [...header.querySelectorAll(".cell")].filter(c => /weavero/i.test(String((c.querySelector(".label") || c).className || "")) || /weavero/i.test(String(c.getAttribute("data-key") || c.id || "")));
                 Sx.notes.push("Weavero header cells: " + cells.length);
                 assert.isAbove(cells.length, 0, "the Relevance column in the feed's header");
                 for (const [i, c] of cells.entries()) audit(Sx, c, { sub: "header-" + i, frame: header });

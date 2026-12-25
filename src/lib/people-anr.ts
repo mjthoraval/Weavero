@@ -10,6 +10,7 @@
 
 import { WvPpGrantSign, WvPpLine, wvPpFold } from "./people-record";
 import { wvPpGrantNo } from "./people-grantid";
+import { WvOaAuthorship, wvOaAuthorName, wvOaNobodysName } from "./openalex";
 
 /** A period's two tables, by the id they keep from one month's file to the next. */
 export interface WvAnrFile { leads: string; projects: string }
@@ -64,8 +65,8 @@ export function wvAnrRows(json: unknown): WvAnrRow[] | null {
 /** The person looked for, with every iD of theirs. */
 export interface WvAnrWho { last: string; first: string; orcids: readonly string[] }
 /** A project: coordinated by them or not; `under`, the other name the ANR has beside their iD; `sign`, when found by the name, with
- *  the institution (`org`) when it is the sign. */
-export interface WvAnrGrant { code: string; acronym: string; lead: boolean; lab: string; under: string; sign?: WvPpGrantSign; org?: string }
+ *  the institution (`org`) when it is the sign. `orcids`: their iDs it was found by, or those of the laboratory's grants. */
+export interface WvAnrGrant { code: string; acronym: string; lead: boolean; lab: string; under: string; sign?: WvPpGrantSign; org?: string; orcids?: string[] }
 
 /** Letters and digits, without accents, case nor punctuation: "Jean-François" and "JEAN FRANCOIS" are one. */
 const plain = (s: string): string => wvPpFold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -79,10 +80,10 @@ export function wvAnrMine(rows: readonly WvAnrRow[], who: WvAnrWho): WvAnrGrant[
     for (const r of rows) {
         if (!r.orcid || !who.orcids.includes(r.orcid)) continue;
         const had = out.get(r.code);
-        if (had) { had.lead = had.lead || r.lead; had.lab = had.lab || r.lab; continue; }
+        if (had) { had.lead = had.lead || r.lead; had.lab = had.lab || r.lab; if (!had.orcids!.includes(r.orcid)) had.orcids!.push(r.orcid); continue; }
         // The family name alone tells: first names are shortened, and the iD already says it is them.
         const other = !!r.last && plain(r.last) !== plain(who.last);
-        out.set(r.code, { code: r.code, acronym: r.acronym, lead: r.lead, lab: r.lab, under: other ? [cased(r.first), cased(r.last)].filter(Boolean).join(" ") : "" });
+        out.set(r.code, { code: r.code, acronym: r.acronym, lead: r.lead, lab: r.lab, under: other ? [cased(r.first), cased(r.last)].filter(Boolean).join(" ") : "", orcids: [r.orcid] });
     }
     return [...out.values()];
 }
@@ -112,7 +113,8 @@ export function wvAnrNamed(rows: readonly WvAnrRow[], who: WvAnrWho, known: WvAn
     for (const r of wvAnrMaybe(rows, who, known.mine)) {
         const sign: WvPpGrantSign | "" = r.lab && labs.has(r.lab) ? "lab" : nos.has(wvPpGrantNo(r.code)) ? "paper" : known.places.some((p) => wvAnrInside(r.org, p)) ? "place"
             : known.teams.some((t) => t.code === r.code && !named(t, who) && plain(t.first).replace(/ /g, "").length > 1 && people.has(plain(t.first + " " + t.last))) ? "coauthor" : "";
-        if (sign && !out.has(r.code)) out.set(r.code, { code: r.code, acronym: r.acronym, lead: r.lead, lab: r.lab, under: "", sign, ...(sign === "place" ? { org: r.org } : {}) });
+        if (sign && !out.has(r.code)) out.set(r.code, { code: r.code, acronym: r.acronym, lead: r.lead, lab: r.lab, under: "", sign, ...(sign === "place" ? { org: r.org } : {}),
+            ...(sign === "lab" ? { orcids: [...new Set(known.mine.filter((g) => g.lab === r.lab && !g.under).flatMap((g) => g.orcids || []))] } : {}) });
     }
     return [...out.values()];
 }
@@ -123,7 +125,7 @@ export function wvAnrLines(grants: readonly WvAnrGrant[], titles: readonly unkno
     return grants.map((g) => {
         const t = by.get(g.code) || {}, start = /^(?:19|20)\d\d/.exec(text(t["Projet.T0 scientifique"])) || /^(?:19|20)\d\d$/.exec(text(t["AAP.Edition"]));
         return { fact: "grant", value: text(t["Projet.Titre.Anglais"]) || text(t["Projet.Titre.Francais"]) || g.acronym || g.code, source: "anr", status: "suggested",
-            url: "https://anr.fr/Project-" + g.code, ...(start ? { years: start[0] } : {}),
+            url: "https://anr.fr/Project-" + g.code, ...(g.orcids && g.orcids.length ? { of: g.orcids.map((iD) => "https://orcid.org/" + iD) } : {}), ...(start ? { years: start[0] } : {}),
             grant: { by: WV_ANR_FUNDER, no: g.code, ...(g.under ? { under: g.under } : {}), ...(g.sign ? { sign: g.sign } : {}), ...(g.org ? { org: g.org } : {}), ...(g.lead && !g.under && !g.sign ? { lead: true } : {}) } };
     });
 }
@@ -131,10 +133,10 @@ export function wvAnrLines(grants: readonly WvAnrGrant[], titles: readonly unkno
 /** The other authors of the works in these answers of OpenAlex (`ids`: the person's profiles there), each name once. */
 export function wvAnrCoauthors(pages: readonly unknown[], ids: readonly string[]): string[] {
     const out = new Set<string>();
-    for (const w of pages.flatMap((p) => ((p && (p as { results?: unknown }).results) || []) as { authorships?: { author?: { id?: unknown; display_name?: unknown } }[] }[])) {
+    for (const w of pages.flatMap((p) => ((p && (p as { results?: unknown }).results) || []) as { authorships?: WvOaAuthorship[] }[])) {
         for (const a of (w && w.authorships) || []) {
-            const au = (a && a.author) || {}, name = text(au.display_name);
-            if (name && !ids.includes(text(au.id).split("/").pop() || "")) out.add(name);
+            const au = (a && a.author) || {}, name = wvOaAuthorName(a);
+            if (name && !wvOaNobodysName(name) && !ids.includes(text(au.id).split("/").pop() || "")) out.add(name);
         }
     }
     return [...out];

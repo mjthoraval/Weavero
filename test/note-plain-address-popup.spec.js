@@ -116,6 +116,7 @@ describe("Weavero — Zotero's own popup Unlink keeps an address plain (#90)", f
         iwin.addEventListener("pointerdown", onDown, true);
     });
 
+    after(function () { wvT.pointerAway(win); });   // left where the last press was
     after(async function () {
         this.timeout(20000);
         try { if (iwin) iwin.removeEventListener("pointerdown", onDown, true); } catch (e) {}

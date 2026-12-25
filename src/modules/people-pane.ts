@@ -49,6 +49,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvMainWins } from "../lib/windows";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvTitleInto } from "../lib/dom";
+import { wvFocusKeep } from "../lib/focus-keep";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvSplitTip } from "../lib/split-handle";
 import { wvSvgEl } from "../lib/svg";
@@ -1293,9 +1294,13 @@ class _PeoplePaneMixin {
                 // The tab's view mode shows the same block (DEC-46): drawn again there.
                 if (r && r.querySelector("[data-wv-pp-track='main'] [data-wv-pp-libitems]") && r.querySelector("[data-wv-pp-record='" + id + "']")) { lp._wvPeopleTabRender(win); return; }
                 if (!pane || pane.getAttribute("data-wv-pp-person") !== id) return;
-                const top = pane.scrollTop;
+                // An input method is composing in the pane: drawn when it has done (people.ts _wvPeopleImeWatch).
+                if (v.ime && v.ime.isConnected && pane.contains(v.ime)) { v.imeDraw = true; return; }
+                // The note or a new tag being typed there keeps the caret. Guard: test/people-draft.spec.js.
+                const top = pane.scrollTop, focus = wvFocusKeep(pane);
                 lp._wvPeoplePaneFill(win);
                 pane.scrollTop = top;
+                focus();
             }
             catch (e) { Zotero.debug("[Weavero] people pane works wait err: " + (e instanceof Error ? e.message : "")); }
         });

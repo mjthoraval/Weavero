@@ -101,6 +101,9 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             },
             silent: () => wv._wvTabSessionPersist(true),
             readOnly: () => wv._wvTabSessionReadOnly,
+            odd: { version: 1, saved: [{ id: "wvts-odd" }] },
+            kept: () => wv._wvTabSessionList().map((/** @type {any} */ e) => e.id).filter((/** @type {string} */ id) => id !== "wvts-wvedits"),
+            want: [],
             writeSaid: true,
         },
         {
@@ -304,6 +307,30 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             if (await IOUtils.exists(away)) { await IOUtils.remove(path, { recursive: true, ignoreAbsent: true }); await IOUtils.move(away, path); }
             for (const f of made) wv._wvSfDeleteFolder(L, f);
             await wv._wvSfPersist();
+        }
+    });
+
+    // Review j7-upgrade 7 (2026-12-24). The page says a read-only file itself (people-tab.spec.js): no notice here.
+    it("people.json without its list: copied aside before any write; not copied, never written over", async () => {
+        for (const m of ["_wvPeopleLoad", "_wvPeopleSave", "_wvPeoplePath"]) wvT.method(m);
+        const path = wv._wvPeoplePath(), odd = JSON.stringify({ v: 1, persons: [{ id: "wv-odd" }] });
+        await wv._wvPeopleLoad(); await wv._wvPeopleSave();
+        const original = await IOUtils.readUTF8(path), before = await aside(path);
+        const load = async () => { await IOUtils.writeUTF8(path, odd); wv._wvPeopleDB = null; await wv._wvPeopleLoad(); await wv._wvPeopleSave(); await wvT.lib().wvStoreChain(path); };
+        try {
+            wv._bmSetAside = async () => false;
+            try { await load(); } finally { delete wv._bmSetAside; }
+            assert.strictEqual(await IOUtils.readUTF8(path), odd, "no copy: kept as it is");
+            await load();
+            const copies = (await aside(path)).filter(p => !before.includes(p));
+            assert.lengthOf(copies, 1, "one copy");
+            assert.strictEqual(await IOUtils.readUTF8(copies[0]), odd);
+            assert.isArray(JSON.parse(await IOUtils.readUTF8(path)).people, "and a usable file in its place");
+        }
+        finally {
+            for (const p of await aside(path)) if (!before.includes(p)) await IOUtils.remove(p);
+            await IOUtils.writeUTF8(path, original);
+            wv._wvPeopleDB = null; await wv._wvPeopleLoad();
         }
     });
 

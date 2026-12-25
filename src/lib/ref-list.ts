@@ -95,6 +95,8 @@ interface Ent extends WvRefEntry {
     end: number;
     /** The numbered run it was read in (wvRefListDetect). */
     run?: number;
+    /** Its number in that run. */
+    num?: number;
     /** An author-year entry that starts only once its OCR-spaced year is read (ayYearFix): Zotero reads
      *  no such year, so its not being flagged says nothing (completed). */
     spaced?: boolean;
@@ -629,7 +631,7 @@ function detectIn(s: any, order: Map<any, number>): Ent[] {
         runs++;
         for (const e of r.entries) {
             if (done.length >= MAX_ENTRIES) break;
-            done.push({ text: clean(e.text), rects: e.rects, at: e.at, end: e.end, run: runs, blocks: e.blocks });
+            done.push({ text: clean(e.text), rects: e.rects, at: e.at, end: e.end, run: runs, num: e.n, blocks: e.blocks });
         }
     };
     /** The label `text` starts with; in a run of glued numbers also the next
@@ -1119,6 +1121,36 @@ function leaves(_s: any, order: Map<any, number>): Array<{ n: any; at: number }>
 /** The largest gap (in blocks) between two flagged entries that is looked into. */
 const MAX_GAP = 12;
 
+/** Whether the numbered run `es` is the paper's own list although Zotero flagged few of its entries (reflist327,
+ *  2026-12-24). Zotero flags a list block by block, a block a page: of a letter's 56 references on four pages only
+ *  one page's, 15 (27 %), and the supplement's 24 -- 39 entries read, not 80, and nothing said so. What the entries
+ *  are tells it from another article's list, not how many are flagged:
+ *  - one numbering from 1 on, one step in ten skipped at most (detectIn's own rule for bare numbers);
+ *  - the flagged entries are a stretch of it, each next to the one before: a block of this list; or the next
+ *    flagged entry after the run has the run's next number, in square brackets both: the list goes on in Zotero's
+ *    block (a figure's words between two pages of a list ended the run at [27], [28] to [75] flagged). Brackets
+ *    only: "1." to "5." at a page's foot, "6." on the next page, are footnotes;
+ *  - it is not where a journal prints another article's list: on the first page before the paper's title (`cut`;
+ *    anywhere on that page when the title was not found), or on the last page after a list of the paper's. */
+function oneList(es: Ent[], flagged: Ent[], all: Ent[], order: Map<unknown, number>, cut: number): boolean {
+    if (es.length < 2 || es[0].num !== 1 || !es[0].rects.length) return false;
+    let skipped = 0;
+    for (let k = 1; k < es.length; k++) if (es[k].num !== es[k - 1].num! + 1) skipped++;
+    if (skipped > Math.max(1, Math.floor((es.length - 1) / 10))) return false;
+    const heads = new Set(flagged.map((e) => e.at));
+    const own = es.map((e, k) => (heads.has(e.at) ? k : -1)).filter((k) => k >= 0);
+    const end = es[es.length - 1];
+    const next = own.length ? undefined : flagged.find((e) => e.at > end.end);
+    const a = wvRefListLabel(end.text), b = next && wvRefListLabel(next.text);
+    const goesOn = !!a && !!b && a.kind === "bracket" && b.kind === "bracket" && b.n === end.num! + 1;
+    if (!goesOn && (own.length < 2 || own[own.length - 1] - own[0] !== own.length - 1)) return false;
+    const page = es[0].rects[0][0];
+    if (cut >= 0 ? es[0].at <= cut : page < 1) return false;
+    let last = 0;
+    for (const n of order.keys()) for (const r of rectsOf(n)) if (r[0] > last) last = r[0];
+    return page < last || !all.concat(flagged).some((e) => e.at < es[0].at);
+}
+
 /** Zotero's flagged entries completed: a numbered list read here that runs
  *  through them adds the entries it holds that Zotero did not flag (the run
  *  must cover at least half of the flagged ones: then it is the same list),
@@ -1148,12 +1180,13 @@ function completed(s: any, order: Map<any, number>, flagged: Ent[], cut: number)
         if (inside) p.inside++;
         per.set(e.run!, p);
     }
+    // Fewer than 30 %: a numbered run may still show by itself that it is this list (oneList).
     // An author-year run (under a references heading) that starts on page 3 or later holds no other
     // article's list: 2 flagged entries in it are enough (xloop 2026-12-13, Castro Neto et al. 2009 RMP
     // arXiv: 9 flagged of its ~420, the rest unflagged).
     const firstPage = new Map<number, number>();
     for (const e of all) if (!firstPage.has(e.run!)) firstPage.set(e.run!, e.rects.length ? e.rects[0][0] : 0);
-    for (const [id, p] of per) if (p.inside >= 2 && (p.inside >= 0.3 * p.n || (id >= 100000 && (firstPage.get(id) || 0) >= 2))) take.add(id);
+    for (const [id, p] of per) if ((p.inside >= 2 && (p.inside >= 0.3 * p.n || (id >= 100000 && (firstPage.get(id) || 0) >= 2))) || oneList(all.filter((e) => e.run === id), flagged, all, order, cut)) take.add(id);
     const run = all.filter((e) => take.has(e.run!));
     if (run.length) {
         for (const e of run) {

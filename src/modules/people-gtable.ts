@@ -199,7 +199,7 @@ class _PeopleGtableMixin {
         const rec = P._wvPeopleGetRec(id);
         if (!rec) return { rows: [], cut: null, sel: null };
         const sel = P._wvPeopleSrcfOf(win, id), oa = wvSfPass(sel, ["openalex"]);
-        return { rows: wvPpGtRows(wvPpGrantCard(sel ? wvSfRec(rec, sel) : rec, oa ? wvPpGrantsOf(rec) : []), () => wvPpPlaceNamesBy(rec, wvPpPlacesHeld(rec))), cut: oa ? wvPpGrantsCut(rec) : null, sel };
+        return { rows: wvPpGtRows(wvPpGrantCard(sel ? wvSfRec(rec, sel) : rec, oa ? wvPpGrantsOf(rec) : [], rec), () => wvPpPlaceNamesBy(rec, wvPpPlacesHeld(rec))), cut: oa ? wvPpGrantsCut(rec) : null, sel };
     }
 
     /** The tab's place `pane` on the page of researcher `id` just drawn: its number at once, the papers' grants once read. */

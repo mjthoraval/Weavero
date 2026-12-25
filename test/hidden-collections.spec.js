@@ -1095,6 +1095,37 @@ describe("Weavero — hidden collections (per window)", () => {
         }
     });
 
+    /** A mouse's drag in the manager's trees, through the real listeners (as pinned-drag.spec.js).
+     *  Every drag that is dropped also ENDS: Zotero 10 empties its drag image only at `dragend`, and
+     *  each drag started without one copied the earlier copies too, twice as many every time. */
+    const dragKit = (mw) => {
+        const trees = mw._wvHidMgrTrees;
+        /** @type {any} */ let src = null;
+        const mid = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; };
+        const ev = (type, el, dt) => {
+            const [x, y] = mid(el);
+            const e = new mw.DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, screenX: mw.mozInnerScreenX + x, screenY: mw.mozInnerScreenY + y, dataTransfer: dt });
+            el.dispatchEvent(e);
+            return e;
+        };
+        const dragRow = (side, t, i) => { t.selection.select(i); const dt = new mw.DataTransfer(); src = rowEl(mw, side, i); ev("dragstart", src, dt); return dt; };
+        const dragEnd = (dt) => { const el = src; src = null; if (el) ev("dragend", el, dt); };
+        // Zotero gives the collection its new parent before it saves it, and once the move is done the
+        // manager shows (left) or hides (right) what landed: `done` is that end.
+        const dropOnRowNow = async (side, i, dt) => {
+            const t = trees[side], own = t.onDrop;
+            /** @type {any} */ let done = null;
+            t.onDrop = function (...a) { return (done = own.apply(this, a)); };
+            try { const el = rowEl(mw, side, i); ev("dragover", el, dt); await sleep(50); ev("drop", el, dt); }
+            finally { t.onDrop = own; dragEnd(dt); }
+            assert.isOk(done, "the " + side + " tree heard the drop");
+            return { done };
+        };
+        const dropOnRow = async (side, i, dt) => { await (await dropOnRowNow(side, i, dt)).done; };
+        const dropOnZone = (side, dt) => { const cap = mw.document.querySelector(".wv-hid-mgr-" + side + " .wv-hid-mgr-cap"); ev("dragover", cap, dt); ev("drop", cap, dt); dragEnd(dt); };
+        return { ev, dragRow, dragEnd, dropOnRow, dropOnRowNow, dropOnZone };
+    };
+
     // MJT 2026-10-20: "drag and drop collections and libraries from Shown to
     // Hidden and also within a pane to move collections to become a
     // subcollection of another collection, or back to the root of the
@@ -1118,26 +1149,7 @@ describe("Weavero — hidden collections (per window)", () => {
         try {
             const d = mw.document;
             const { left: L, right: R } = mw._wvHidMgrTrees;
-            const mid = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; };
-            const ev = (type, el, dt) => {
-                const [x, y] = mid(el);
-                const e = new mw.DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, screenX: mw.mozInnerScreenX + x, screenY: mw.mozInnerScreenY + y, dataTransfer: dt });
-                el.dispatchEvent(e);
-                return e;
-            };
-            const dragRow = (side, t, i) => { t.selection.select(i); const dt = new mw.DataTransfer(); ev("dragstart", rowEl(mw, side, i), dt); return dt; };
-            // To its END: Zotero gives the collection its new parent before it saves it, and once the move is done the
-            // manager shows (left) or hides (right) what landed. A next drag begun before that is undone by it.
-            const dropOnRow = async (side, i, dt) => {
-                const t = side === "left" ? L : R, own = t.onDrop;
-                /** @type {any} */ let done = null;
-                t.onDrop = function (...a) { return (done = own.apply(this, a)); };
-                try { const el = rowEl(mw, side, i); ev("dragover", el, dt); await sleep(50); ev("drop", el, dt); }
-                finally { t.onDrop = own; }
-                assert.isOk(done, "the " + side + " tree heard the drop");
-                await done;
-            };
-            const dropOnZone = (side, dt) => { const cap = d.querySelector(".wv-hid-mgr-" + side + " .wv-hid-mgr-cap"); ev("dragover", cap, dt); ev("drop", cap, dt); };
+            const { ev, dragRow, dragEnd, dropOnRow, dropOnZone } = dragKit(mw);
             // (1) B onto A's row: Zotero's move -- B becomes A's child.
             let dt = dragRow("left", L, idxOf(L, B));
             assert.include([...dt.types], "zotero/collection", "Zotero's tree drags the collection");
@@ -1166,6 +1178,7 @@ describe("Weavero — hidden collections (per window)", () => {
             ev("dragover", d.querySelector(".wv-hid-mgr-left .wv-hid-mgr-cap"), dt);
             assert.isTrue(leftPane.classList.contains("wv-hid-mgr-dropzone"), "lit while dragged over");
             assert.isTrue(await wvT.waitFor(() => !leftPane.classList.contains("wv-hid-mgr-dropzone"), 2000), "unlit on its own after the drag went elsewhere");
+            dragEnd(dt);
             // (5) The group's row: Weavero's own drag (Zotero's tree drags no library), to the right zone -> hidden; back from the right.
             assert.isTrue(await wvT.waitFor(() => L.getRowIndexByID("L" + G.libraryID) !== false, 5000), "the group on the left");
             dt = dragRow("left", L, L.getRowIndexByID("L" + G.libraryID));
@@ -1188,6 +1201,123 @@ describe("Weavero — hidden collections (per window)", () => {
         }
     });
 
+    // Zotero 10 empties a tree's drag image at `dragend` alone, and each drag begun without one copied
+    // the earlier copies too: 278 nodes in the window after 3 drags, 1.5 million after 18 (2026-12-24).
+    // Zotero 11 clears it at dragstart, after gathering the selected rows: one copy more at each.
+    it("drags that never end leave nothing in the manager's drag image: one row at each drag", async function () {
+        this.timeout(30000);
+        const mw = await openMgr();
+        try {
+            const { left: L } = mw._wvHidMgrTrees;
+            const { dragRow, dragEnd } = dragKit(mw);
+            const image = () => L._dragImageContainer.childElementCount;
+            /** @type {any} */ let dt = null;
+            const seen = [];
+            L.selection.select(idxOf(L, B));
+            assert.isTrue(await wvT.waitFor(() => rowEl(mw, "left", idxOf(L, B)).classList.contains("selected"), 5000), "B drawn as selected");
+            for (let k = 0; k < 6; k++) { dt = dragRow("left", L, idxOf(L, B)); seen.push(image()); }
+            assert.deepEqual(seen, [1, 1, 1, 1, 1, 1], "rows in the drag image at each of six drags");
+            assert.include([...dt.types], "zotero/collection", "still Zotero's drag");
+            dragEnd(dt);
+            assert.equal(image(), 0, "empty once a drag ends");
+        } finally { await closeMgr(mw); }
+    });
+
+    // A drop on a row hides (right) or shows (left) what landed once Zotero has saved the move. A Hide
+    // or a Show made before that is the newer word: it was undone (2026-12-24). The save is held here
+    // until the second drag is over; nothing the user does waits for it.
+    const heldDrop = (title, run) => it("while a drop on a row is still being saved: " + title, async function () {
+        this.timeout(45000);
+        const col = (id) => /** @type {any} */ (Zotero.Collections.get(id));
+        await wv._wvHidShow(win, LIB(), null, []);
+        await cv.expandToCollection(A1.id);
+        const mw = await openMgr();
+        // B's next save waits for the returned release; `reached` once Zotero has come to it.
+        const holdSave = () => {
+            const b = col(B.id), own = b.save;
+            /** @type {any} */ let go = null;
+            const gate = new Promise((r) => { go = r; });
+            const st = { reached: false, release: () => { delete b.save; go(); } };
+            b.save = async function (...a) { st.reached = true; await gate; return own.apply(this, a); };
+            return st;
+        };
+        /** @type {any} */ let held = null;
+        try {
+            const { left: L, right: R } = mw._wvHidMgrTrees;
+            const { dragRow, dropOnRowNow, dropOnZone } = dragKit(mw);
+            const libRow = (t) => t.getRowIndexByID("L" + LIB());
+            // Drop B on a row with its save held, do `meanwhile`, let the save go, wait for the drop's end.
+            const during = async (side, from, t, to, meanwhile) => {
+                held = holdSave();
+                const { done } = await dropOnRowNow(side, to(), dragRow(from, t, idxOf(t, B)));
+                assert.isTrue(await wvT.waitFor(() => held.reached, 8000), "Zotero came to B's save");
+                await meanwhile();
+                held.release(); held = null;
+                await done;
+                await mw._wvHidMgrRender();
+            };
+            assert.isTrue(await wvT.waitFor(() => idxOf(L, B) !== false && idxOf(L, A) !== false, 5000), "A and B on the left");
+            await run({ mw, L, R, col, dragRow, dropOnZone, libRow, during });
+        } finally {
+            if (held) held.release();
+            await closeMgr(mw);
+            try { const b = col(B.id); if (b && b.parentID) { b.parentID = null; await b.saveTx(); } } catch (_) {}
+            await wv._wvHidShow(win, LIB(), null, []);
+            await cv.expandToCollection(A1.id);
+            await wv._wvHidHide([A, S], win);   // the running state: A and S hidden, B shown
+        }
+    });
+
+    heldDrop("a Hide stays", async ({ L, R, col, dragRow, dropOnZone, during }) => {
+        // B onto A on the left (a move that SHOWS it), then B to the Hidden side.
+        await during("left", "left", L, () => idxOf(L, A), async () => {
+            dropOnZone("right", dragRow("left", L, idxOf(L, B)));
+            assert.isTrue(await wvT.waitFor(() => wv._wvHidIsHidden(B, win), 5000), "hidden at once, the save still held");
+        });
+        assert.equal(col(B.id).parentID, A.id, "the move was saved");
+        assert.isTrue(wv._wvHidIsHidden(B, win), "the Hide stays once the move is saved");
+        assert.isFalse(inTree(B), "gone from the pane");
+        assert.isTrue(await wvT.waitFor(() => idxOf(R, B) !== false && idxOf(L, B) === false, 5000), "on the Hidden side alone, under its new parent");
+    });
+
+    heldDrop("a Show stays", async ({ mw, L, R, col, dragRow, dropOnZone, libRow, during }) => {
+        // B hidden under A; onto My Library's row on the right (a move that HIDES it), then to the Shown side.
+        const b = col(B.id); b.parentID = A.id; await b.saveTx();
+        await wv._wvHidHide([B], win);
+        await mw._wvHidMgrRender();
+        assert.isTrue(await wvT.waitFor(() => idxOf(R, B) !== false && libRow(R) !== false, 5000), "B on the right, under A");
+        await during("right", "right", R, () => libRow(R), async () => {
+            dropOnZone("left", dragRow("right", R, idxOf(R, B)));
+            assert.isTrue(await wvT.waitFor(() => !wv._wvHidIsHidden(B, win), 5000), "shown at once, the save still held");
+        });
+        assert.isNotOk(col(B.id).parentID, "the move was saved");
+        assert.isFalse(wv._wvHidIsHidden(B, win), "the Show stays once the move is saved");
+        assert.isTrue(await wvT.waitFor(() => inTree(B) && idxOf(L, B) !== false && idxOf(R, B) === false, 5000), "on the Shown side alone");
+    });
+
+    heldDrop("the new parent, hidden meanwhile, stays hidden", async ({ L, col, during }) => {
+        await during("left", "left", L, () => idxOf(L, A), () => wv._wvHidHide([A], win));
+        assert.equal(col(B.id).parentID, A.id, "the move was saved");
+        assert.isTrue(wv._wvHidIsHidden(A, win), "A stays hidden");
+    });
+
+    heldDrop("with no newer word the drop decides, for one hidden already too", async ({ L, R, col, libRow, during }) => {
+        await wv._wvHidHide([A1], win);   // A a grey row on the right
+        assert.isTrue(await wvT.waitFor(() => idxOf(R, A) !== false, 5000), "A on the right");
+        await during("right", "left", L, () => libRow(R), async () => {});
+        assert.isTrue(wv._wvHidIsHidden(B, win), "hidden by the drop on the right");
+        // B from the right onto the grey A there, closed before.
+        assert.isTrue(await wvT.waitFor(() => idxOf(R, B) !== false && idxOf(R, A) !== false, 5000), "B and A on the right");
+        if (R.isContainerOpen(idxOf(R, A))) await R.toggleOpenState(idxOf(R, A));
+        assert.isFalse(R.isContainerOpen(idxOf(R, A)), "A closed before the drop");
+        await during("right", "right", R, () => idxOf(R, A), async () => {});
+        assert.equal(col(B.id).parentID, A.id, "the move was saved");
+        assert.isTrue(wv._wvHidIsHidden(B, win), "still hidden");
+        assert.isFalse(wv._wvHidIsHidden(A, win), "A itself still shown");
+        assert.isTrue(await wvT.waitFor(() => idxOf(R, B) !== false && R.isContainerOpen(idxOf(R, A)), 5000), "A open on the right, B under it");
+        assert.isTrue(await wvT.waitFor(() => R.selection.count === 1 && R.selection.isSelected(idxOf(R, B)), 5000), "B alone selected there");
+    });
+
     // MJT 2026-10-21: "I should be able to reorganize hidden collections in
     // the Hidden part. So a drag to a grey line should still work, just
     // making it hidden in that library or collection" and "when I drag a
@@ -1206,15 +1336,7 @@ describe("Weavero — hidden collections (per window)", () => {
         const col = (id) => /** @type {any} */ (Zotero.Collections.get(id));
         try {
             const { left: L, right: R } = mw._wvHidMgrTrees;
-            const mid = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; };
-            const ev = (type, el, dt) => {
-                const [x, y] = mid(el);
-                const e = new mw.DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, screenX: mw.mozInnerScreenX + x, screenY: mw.mozInnerScreenY + y, dataTransfer: dt });
-                el.dispatchEvent(e);
-                return e;
-            };
-            const dragRow = (side, t, i) => { t.selection.select(i); const dt = new mw.DataTransfer(); ev("dragstart", rowEl(mw, side, i), dt); return dt; };
-            const dropOnRow = async (side, i, dt) => { const el = rowEl(mw, side, i); ev("dragover", el, dt); await sleep(50); ev("drop", el, dt); };
+            const { dragRow, dropOnRow } = dragKit(mw);
             const selectedIDs = (t) => { const o = []; for (let i = 0; i < t.rowCount; i++) if (t.selection.isSelected(i)) o.push(t.getRow(i).id); return o; };
             assert.isTrue(await wvT.waitFor(() => idxOf(R, A) !== false && idxOf(R, A1) !== false, 5000), "A (context) and A1 (hidden) on the right");
             assert.isTrue(rowEl(mw, "right", idxOf(R, A)).classList.contains("wv-hid-fixed"), "A is a grey context row");

@@ -10,9 +10,9 @@
 
 describe("Weavero — Researchers: the affiliations as a history", function () {
     this.timeout(120000);
-    let wv, win, rec, bare, old, many, calls = [], winSize = null;
+    let wv, win, rec, bare, old, many, post, calls = [], winSize = null;
     const undo = [];
-    const DARK = "ui.systemUsesDarkTheme", ORCID = "0000-0002-1825-0097", OA = "A5000000001", OA2 = "A5000000002", OA3 = "A5000000003", ORCID4 = "0000-0000-0000-0001";
+    const DARK = "ui.systemUsesDarkTheme", ORCID = "0000-0002-1825-0097", OA = "A5000000001", OA2 = "A5000000002", OA3 = "A5000000003", ORCID4 = "0000-0000-0000-0001", ORCID5 = "0000-0000-0000-0036";
     const plain = (s) => String(s || "").replace(/[⁨⁩]/g, "").replace(/\s+/g, " ").trim();
     const q = (sel) => { const r = wv._wvPeopleRootOf(win); return r ? r.querySelector(sel) : null; };
     const main = (r) => q(".wv-pp-main[data-wv-pp-record='" + (r || rec).id + "']");
@@ -102,7 +102,8 @@ describe("Weavero — Researchers: the affiliations as a history", function () {
         bare = await wv._wvPeopleCreate("Fewcombe", "Rae");
         old = await wv._wvPeopleCreate("Tarnmoor", "Isolde");
         many = await wv._wvPeopleCreate("Brackwater", "Odo");
-        for (const r of [rec, bare, old, many]) r.check = false;
+        post = await wv._wvPeopleCreate("Siltmere", "Wenna");
+        for (const r of [rec, bare, old, many, post]) r.check = false;
         rec.lines = [line("orcid", ORCID, "me", "chosen"), line("openalex", OA, "me", "chosen"), line("institution", "Fjord University", "openalex", "suggested"), line("country", "NO", "openalex", "suggested")];
         // Looked up before this version: a cache, and no institution in the record.
         bare.lines = [line("openalex", OA2, "me", "chosen")];
@@ -112,14 +113,18 @@ describe("Weavero — Researchers: the affiliations as a history", function () {
         await wv._wvPeopleCacheWrite(old.id, { v: 1, date: "2026-12-01T11:00:00.000Z", raw: { openalex: { [OA3]: author(OA3) } } });
         many.lines = [line("orcid", ORCID4, "me", "chosen")];
         await wv._wvPeopleCacheWrite(many.id, { v: 1, date: "2026-12-01T11:00:00.000Z", raw: { orcid: { "orcid-identifier": { path: ORCID4 }, "activities-summary": { employments: { "affiliation-group": [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => aff("employment-summary", "Hall " + i, "Reader", 2000 + i, 2001 + i, "NO")) } } } } });
-        await wv._wvPeopleSave([rec, bare, old, many]);
+        // INSPIRE has a post where ORCID has their PhD alone.
+        post.lines = [line("orcid", ORCID5, "me", "chosen")];
+        await wv._wvPeopleCacheWrite(post.id, { v: 1, date: "2026-12-01T11:00:00.000Z", raw: { orcid: { "orcid-identifier": { path: ORCID5 }, "activities-summary": { educations: RECORD["activities-summary"].educations } },
+            inspire: { hits: { hits: [{ metadata: { control_number: 1000001, ids: [{ schema: "ORCID", value: ORCID5 }], positions: [{ institution: "Peat University", rank: "SENIOR", start_date: "2012", current: true }] } }] } } } });
+        await wv._wvPeopleSave([rec, bare, old, many, post]);
     });
 
     after(async function () {
         try { Services.prefs.clearUserPref(DARK); } catch (e) {}
         for (const u of undo.reverse()) { try { u(); } catch (e) {} }
         try { wv._wvPeopleTabClose(win); } catch (e) {}
-        for (const r of [rec, bare, old, many]) { try { if (r) await wv._wvPeopleRemove(r.id); } catch (e) {} }
+        for (const r of [rec, bare, old, many, post]) { try { if (r) await wv._wvPeopleRemove(r.id); } catch (e) {} }
         try { if (winSize) win.resizeTo(winSize.w, winSize.h); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
@@ -168,6 +173,49 @@ describe("Weavero — Researchers: the affiliations as a history", function () {
         assert.include(tip, "ORCID: Lecturer, 2004–2010");
         assert.notInclude(tip, "OpenAlex");
         await shot("page", () => field("place"), main);
+    });
+
+    it("an evidence being typed under the institution as the history is read keeps its field and its caret; the history comes with the next draw", async function () {
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleCacheRead"), was = wv._wvPeopleCacheRead;
+        const r = await wv._wvPeopleCreate("Siltmere", "Una");
+        let open = () => {};
+        try {
+            r.check = false;
+            r.lines = [line("orcid", ORCID4, "me", "chosen"), line("institution", "Hall 1", "me", "chosen")];
+            await wv._wvPeopleCacheWrite(r.id, { v: 1, date: "2026-12-01T11:00:00.000Z", raw: { orcid: { "orcid-identifier": { path: ORCID4 }, "activities-summary": { employments: { "affiliation-group": [aff("employment-summary", "Hall 1", "Reader", 2001, 2002, "NO"), aff("employment-summary", "Hall 2", "Reader", 2002, 2003, "NO")] } } } } });
+            await wv._wvPeopleSave([r]);
+            const wait = new Promise((res) => { open = () => res(undefined); });
+            wv._wvPeopleCacheRead = async function (id) { await wait; return was.call(this, id); };
+            wv._wvPeopleTabOpen(win, { personID: r.id });
+            await until(() => main(r), "their page");
+            const v = wv._wvPeopleViewOf(win);
+            v.pageEdit = true; v.pageEditFor = r.id;
+            v.evForm = { rec: r.id, fact: "institution", value: "Hall 1", ref: undefined, link: "", quote: "", err: "" };
+            wv._wvPeopleTabRender(win);
+            const f = q(".wv-pp-places [data-wv-pp-evf='link']");
+            assert.isOk(f, "the evidence's field, the history not read yet");
+            await wvT.sleep(60);   // fixed-wait: the form's own first focus (a timer).
+            f.focus();
+            f.value = "https://example.org/hall";
+            f.setSelectionRange(2, 4);
+            f.dispatchEvent(new win.Event("input", { bubbles: true }));
+            open();
+            await wvT.sleep(400);   // fixed-wait: the cache is read, and what it draws.
+            const g = q("[data-wv-pp-evf='link']");
+            assert.strictEqual(g.value, "https://example.org/hall");
+            assert.strictEqual(win.document.activeElement, g, "the keyboard");
+            assert.deepEqual([g.selectionStart, g.selectionEnd], [2, 4], "the caret");
+            v.evForm = null;
+            wv._wvPeopleTabRender(win);
+            await until(() => field("place", r), "the history");
+        }
+        finally {
+            open();
+            if (own) wv._wvPeopleCacheRead = was; else delete wv._wvPeopleCacheRead;
+            const v = wv._wvPeopleViewOf(win);
+            if (v) { v.evForm = null; v.pageEdit = false; v.pageEditFor = null; }
+            await wv._wvPeopleRemove(r.id);
+        }
     });
 
     it("past six places, \"+N\"", async function () {
@@ -270,6 +318,70 @@ describe("Weavero — Researchers: the affiliations as a history", function () {
         await shot("page-kept", () => field("place"), main);
         await wv._wvPeoplePlaceAct(rec.id, { name: "Gravel Laboratory of the Far North", ror: "", source: "openalex" }, "restore");
         await until(() => field("place") && !rowOf("Gravel"), "gone");
+    });
+
+    // The institution and the country as before the user typed theirs: a look-up made the sources' others "alternative".
+    const bySourcesAlone = () => {
+        const job = (l) => ["institution", "country"].includes(l.fact);
+        rec.lines = rec.lines.filter((l) => l.source !== "me" || !job(l));
+        for (const l of rec.lines) if (job(l) && l.status === "alternative") l.status = l.source === "orcid" ? "confirmed" : "suggested";
+    };
+
+    // facts141 (the review of 2026-12-24): the list alone obeyed.
+    it("a place removed is nowhere: not under the name, nor its country; the next one is; restored, it is back", async function () {
+        const was = JSON.parse(JSON.stringify(rec.lines)), under = () => plain((main().querySelector(".wv-pp-hsub") || { textContent: "" }).textContent), P = { ror: "", source: "orcid", phd: false };
+        const first = (f) => (wvT.lib().wvPpShown(rec, f)[0] || { value: "" }).value;
+        bySourcesAlone();
+        await wv._wvPeopleSave([rec]);
+        await until(() => field("place") && under().includes("Silt Institute"), "under the name");
+        await shot("facts-place-there", () => main().querySelector(".wv-pp-hsub"), main);
+        await wv._wvPeoplePlaceAct(rec.id, { name: "Silt Institute", ...P }, "reject");
+        await until(() => field("place") && !rowOf("Silt"), "out of the list");
+        assert.strictEqual(under(), "", "nor the title they had there");
+        assert.deepEqual(wvT.lib().wvPpShown(rec, "position"), []);
+        assert.notStrictEqual(first("institution"), "Silt Institute");
+        assert.notStrictEqual(first("country"), "SE");
+        await shot("facts-place-removed", () => main().querySelector(".wv-pp-hsub") || field("place"), main);
+        await wv._wvPeoplePlaceAct(rec.id, { name: "Silt Institute", ...P }, "restore");
+        await until(() => field("place") && rowOf("Silt") && under().includes("Silt Institute"), "back");
+        rec.lines = was;
+        await wv._wvPeopleSave([rec]);
+        await until(() => field("place") && rows()[0].getAttribute("data-wv-pp-place") === "own", "as before");
+    });
+
+    it("the years of an institution: Keep leaves ORCID's, never the papers'; the user's own win, and are not said to be of papers", async function () {
+        const was = JSON.parse(JSON.stringify(rec.lines)), lib = wvT.lib(), PAPERS = "2012–2025";
+        bySourcesAlone();
+        // A look-up may add OpenAlex's lines before ORCID's.
+        const silt = rec.lines.filter((l) => l.fact === "institution" && l.value === "Silt Institute");
+        rec.lines = [line("institution", "Silt Institute", "openalex", "suggested", { years: PAPERS }), ...rec.lines.filter((l) => !(silt.includes(l) && l.source === "openalex"))];
+        lib.wvPpAct(rec, "institution", "Silt Institute", "keep");
+        await wv._wvPeopleSave([rec]);
+        await until(() => field("place") && rows()[0].getAttribute("data-wv-pp-place") === "own", "kept");
+        assert.strictEqual(said(rows()[0]), HISTORY[0]);
+        lib.wvPpEdit(rec, "institution", "Silt Institute", "2026-12-24", { years: "2013–", replace: "Silt Institute" });
+        await wv._wvPeopleSave([rec]);
+        await until(() => field("place") && said(rows()[0]).endsWith("2013–"), "typed: " + said(rows()[0]));
+        assert.isNull(rows()[0].querySelector("[data-wv-pp-papers]"));
+        await shot("facts-years-typed", () => field("place"), main);
+        rec.lines = was;
+        await wv._wvPeopleSave([rec]);
+        await until(() => field("place") && rowOf("Moss"), "as before");
+    });
+
+    it("a post INSPIRE gives where ORCID has the PhD alone: a line of its own, before the PhD's; one removed, the other stays", async function () {
+        wv._wvPeopleTabOpen(win, { personID: post.id });
+        await until(() => field("place", post), "the list");
+        const its = () => shown(field("place", post)), BOTH = ["Peat University · Sweden | 2012–", "Peat University · Sweden | PhD 1999–2003"];
+        assert.deepEqual(its(), BOTH);
+        await shot("facts-post-and-phd", () => field("place", post), () => main(post));
+        await wv._wvPeoplePlaceAct(post.id, { name: "Peat University", ror: "", source: "inspire", phd: false }, "reject");
+        await until(() => field("place", post) && its().length === 1, "removed");
+        assert.deepEqual(its(), [BOTH[1]]);
+        await wv._wvPeoplePlaceAct(post.id, { name: "Peat University", ror: "", source: "inspire", phd: false }, "restore");
+        await until(() => field("place", post) && its().length === 2, "back");
+        wv._wvPeopleTabOpen(win, { personID: rec.id });
+        await until(() => field("place"), "back on their page");
     });
 
     it("the right pane has the same list", async function () {

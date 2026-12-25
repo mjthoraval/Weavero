@@ -1833,9 +1833,9 @@ weavero-refs-web-tip =
        *[lookup] Not found in your libraries.{ "\u000A" }Click to look it up online (Crossref, else a Google Scholar search).
     }
 # The item pane's Cited by section (cited-by.ts): its header ($state: counted
-# when $count is the total listed, your libraries' papers and OpenAlex's together,
-# counted as Zotero counts its sections and as "20 References"; openalex while
-# OpenAlex's list is not read to its end: $count is then OpenAlex's own; else none)
+# when $count is the total, your libraries' papers and OpenAlex's together,
+# counted as Zotero counts its sections and as "20 References", or OpenAlex's own
+# count while its list is not read to its end; else none)
 # and its side-navigation tooltip.
 weavero-citedby-header =
     .label = { $state ->
@@ -1844,12 +1844,11 @@ weavero-citedby-header =
             [1] { $count } Citing Paper
            *[other] { $count } Citing Papers
         }
-        [openalex] { $count ->
-            [1] { $count } Citing Paper on OpenAlex
-           *[other] { $count } Citing Papers on OpenAlex
-        }
        *[none] Cited by
     }
+# The tooltip of that title, and of the small "i" after it, while $count is OpenAlex's own count and the list holds
+# fewer papers ($listed): OpenAlex's list is not read to its end.
+weavero-citedby-part = OpenAlex’s count: { $count }. Loaded in this list: { $listed }.
 weavero-citedby-sidenav =
     .tooltiptext = Cited by (Weavero)
 # A row's tooltip: the citing paper's title ($title), then what a click does.
@@ -1965,12 +1964,13 @@ weavero-lf-source-tip = Filter by source
 # The sort's dropdown chip in the header (lfsort.1, as the reader's annotation sort
 # bar): the field the list is sorted by, short ($field: paper -- the paper's own
 # order of its list; year; cited -- how many of your papers cite each one, the
-# Cited by index; title; author -- the first author; added -- when it was added to
-# Zotero), and its tooltip.
+# Cited by index; relevance -- to you, the feeds' Relevance; title; author -- the first
+# author; added -- when it was added to Zotero), and its tooltip.
 weavero-lf-sort-short = { $field ->
         [paper] Paper
         [year] Year
         [cited] Cited
+        [relevance] Relevance
         [title] Title
         [author] Author
        *[added] Added
@@ -1985,12 +1985,14 @@ weavero-lf-sort =
         [paper] Order in the paper
         [year] Year
         [cited] Cited in your libraries
+        [relevance] Relevance
         [title] Title
         [author] First author
        *[added] Date added
     }
 # The direction chip beside it (↑ or ↓): its tooltip's first line, the order shown
 # ($order: newest, oldest -- by year or date added; most, least -- by times cited;
+# morerel, lessrel -- by relevance;
 # az, za -- by title or first author); the second is
 # weavero-rpanel-ann-sort-direction.
 weavero-lf-sort-dir =
@@ -1999,9 +2001,26 @@ weavero-lf-sort-dir =
         [oldest] Oldest first
         [most] Most cited first
         [least] Least cited first
+        [morerel] Most relevant first
+        [lessrel] Least relevant first
         [az] A to Z
        *[za] Z to A
     }
+# Sorted by relevance: said in the chip's tooltip and in the menu entry's -- while the scores are computed; when
+# OpenAlex has more papers than the list has loaded ($listed of $count); when some papers' abstracts were not asked
+# for ($count; $again: yes when “Ask Again”, weavero-citedby-again, is there to get them) -- and the last line of a
+# row's tooltip ($score, 0 to 99, the Relevance column's of the feeds).
+weavero-lf-relevance-busy = Computing the relevance of each paper…
+weavero-lf-relevance-failed = The relevance could not be computed. Choose “Relevance” again to retry.
+weavero-lf-relevance-part = Sorts only the papers loaded here: { $listed } of { $count }.
+weavero-lf-relevance-title = { $count ->
+        [1] { $count } paper is scored without its abstract.
+       *[other] { $count } papers are scored without their abstracts.
+    }{ $again ->
+        [yes] { " " }“Ask Again” gets what is missing.
+       *[no] { "" }
+    }
+weavero-lf-relevance-row = Relevance: { $score }
 # A filter chip ($chip: since -- from $year on, a year; pdf -- with a PDF; in, out
 # -- a reference in your libraries or not). The type chips use Zotero's own names.
 weavero-lf-chip = { $chip ->
@@ -5098,6 +5117,7 @@ weavero-window-move-no-documents = This window has no document tabs to move.
 weavero-tab-move-session-last-window = This is the only window: its last tab can’t be moved to another session.
 weavero-tab-move-session-read-only = The tab sessions file could not be written: nothing was moved.
 weavero-sessions-unsaved = Weavero could not read your tab sessions when Zotero started, so changes made now are not saved, and the tabs closed by a change of session are kept only until you close Zotero. The file is untouched. Restart Zotero to try again.
+weavero-windows-unread = Weavero could not read which windows were open when Zotero was last closed, so they were not opened again. Their list is kept. Restart Zotero to try again.
 # A change of session asked while windows or tabs are still being restored: the notice
 # during the wait, then the one when they are not all back after 20 seconds.
 weavero-session-coming = Windows and tabs are still coming back. The session changes as soon as they are all there.
@@ -7661,6 +7681,7 @@ weavero-people-ds-gave =
         }
         [busy] busy, try again in a minute
         [busyAt] busy, try again after { $time }
+        [limit] daily limit reached, try again after { $time }
         [busyNoKey] no answer: it refuses most requests made without a key.
         [badkey] key refused: check that you copied it whole
         [failed] could not be reached

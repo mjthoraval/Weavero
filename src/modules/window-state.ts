@@ -16,6 +16,7 @@
 // profile started on the new build) in the z6035 live check.
 
 import { wvIsLibraryTabID, wvLibraryViews, wvMainWins, wvLibraryViewHooks, wvNativeWindows, wvPaneOpenSettingNames, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvTransferItemIDs, wvWindowLeaving, wvWinType, WV_WINDOW_STATE_PREF } from "../lib/windows";
+import type { WvStoreReadResult } from "../lib/store";
 import { wvSleep } from "../lib/timers";
 import { wvUnwrap, wvWrap } from "../lib/wrap";
 
@@ -477,6 +478,12 @@ class _WindowStateMixin {
         return { added, opened };
     }
 
+    /** windows.json, as it is now, is done with (_wvWindowsTransferOnce). */
+    async _wvWindowsTransferMark(): Promise<void> {
+        const p = this as unknown as { _wvWindowStorePath(): string };
+        try { Zotero.Prefs.set(WV_TRANSFERRED_PREF, String((await IOUtils.stat(p._wvWindowStorePath())).lastModified)); } catch (e) {}
+    }
+
     /** The update itself: a real start on a Zotero with its own windows, and a
      *  windows.json this has not transferred yet. Marked before anything opens:
      *  a window left behind by a crash halfway is better than every window
@@ -492,8 +499,10 @@ class _WindowStateMixin {
             catch (e) { return; }   // no store: nothing was ever saved
             if (Zotero.Prefs.get(WV_TRANSFERRED_PREF) === stamp) return;
             await this._wvWindowsSettled();
-            let doc: any = null;
-            try { doc = JSON.parse(await p._wvWindowStoreReadText()); } catch (e) {}
+            const r: WvStoreReadResult = await p._wvWindowStoreRead(), doc = r.doc;
+            // Not read this time (another program holds it): the next start does it. Marked all the
+            // same, its windows never came to Zotero's (review j7-upgrade 3, 2026-12-24).
+            if (r.status === "io-error") return;
             Zotero.Prefs.set(WV_TRANSFERRED_PREF, stamp);
             if (doc && Array.isArray(doc.windows) && doc.windows.length) await this._wvWindowsTransfer(doc, { focus: true });
         }

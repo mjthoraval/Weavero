@@ -12,7 +12,7 @@
 
 import {
     WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, WvPpSource, WV_PP_COUNTRY_FACTS, WV_PP_FACTS_LIVE, WV_PP_ID_KEYS, wvPpCountryName, wvPpFact, wvPpFold, wvPpFormKey, wvPpGivenToo, wvPpGiversOf, wvPpNameAs, wvPpNameJoin, wvPpNameForms, wvPpHanWhole, wvPpNameKey, wvPpNameMatch, wvPpNameTextAs, wvPpNormalize, wvPpLastKey, wvPpRecordIs,
-    wvPpRefOf, wvPpRejectedForms, wvPpS2Join, wvPpShown, wvPpSplitName, WV_PP_LINKS, wvPpGroups, wvPpIds, wvPpSame, WV_PP_NAME_FACT, WvPpContactKind, WV_PP_CONTACT_LABELS, WvPpShown } from "./people-record";
+    wvPpRefOf, wvPpRejectedForms, wvPpS2Join, wvPpShown, wvPpSplitName, WV_PP_LINKS, wvPpGroups, wvPpIds, wvPpPlaceAs, wvPpSame, WV_PP_NAME_FACT, WvPpContactKind, WV_PP_CONTACT_LABELS, WvPpShown } from "./people-record";
 import { wvGiJoin, wvGiRefused } from "./people-grantid";
 import { wvLfFold, wvLfMarks } from "./list-filter";
 import { wvHanInitials, wvHanName, wvHanShown } from "./people-han";
@@ -76,11 +76,14 @@ export function wvPpMergeInto(keep: WvPpRecord, drop: WvPpRecord): WvPpRecord {
     for (const l of keep.lines) if (l.status === "chosen" && !own.has(l.fact)) own.set(l.fact, l);
     // What the user had said of each value, on the kept record and on the one that goes.
     const said = new Map<WvPpLine, string>(keep.lines.map((l) => [l, l.status])), gone = new Map<WvPpLine, string>();
+    // A word on the PhD taken at a university and one on a post there are two words, never one for the other (mergeword144, 2026-12-26).
+    const places = keep.lines.concat(drop.lines).filter((l) => l.fact === "place");
+    for (const l of places) if (said.has(l)) { const as = wvPpPlaceAs(l, keep.lines, places); if (as) l.as = as; }
     for (const was of drop.lines) {
         // A grant is known by its number: two of one title are two (people-grantid.ts).
-        const l = was.fact === "grant" ? { ...was, value: wvGiJoin(keep.lines, drop.lines, was, wvPpFold) } : was;
+        const l = was.fact === "grant" ? { ...was, value: wvGiJoin(keep.lines, drop.lines, was, wvPpFold) } : was.fact === "place" ? { ...was, as: wvPpPlaceAs(was, drop.lines, places) } : was;
         // One line per item it was read through (`via`), as wvPpMerge keeps them.
-        const dup = keep.lines.find((x) => x.fact === l.fact && x.source === l.source && (x.via || "") === (l.via || "") && wvPpSame(l.fact, x.value, l.value, x.ref, l.ref));
+        const dup = keep.lines.find((x) => x.fact === l.fact && x.source === l.source && (x.via || "") === (l.via || "") && x.as === l.as && wvPpSame(l.fact, x.value, l.value, x.ref, l.ref));
         if (!dup) { const x: WvPpLine = JSON.parse(JSON.stringify(l)); keep.lines.push(x); gone.set(x, x.status); continue; }
         gone.set(dup, l.status);
         // What the kept record's line lacks: the user's evidence, the years.
@@ -97,7 +100,7 @@ export function wvPpMergeInto(keep: WvPpRecord, drop: WvPpRecord): WvPpRecord {
     // the value, not on one source's line (pplrev141c). Both said something of it: the kept record's.
     for (const fact of new Set(keep.lines.filter((l) => l.status === "rejected").map((l) => l.fact))) {
         const word = (g: readonly WvPpLine[], of: Map<WvPpLine, string>) => ["chosen", "rejected"].find((s) => g.some((l) => of.get(l) === s));
-        for (const g of wvPpGroups(keep, fact)) {
+        for (const g of wvPpGroups(keep, fact).flatMap((all) => [undefined, "phd", "post"].map((as) => all.filter((l) => l.as === as)))) {
             const w = word(g, said) || word(g, gone) || (g.some((l) => wvGiRefused(keep.lines, l)) ? "rejected" : "");
             if (w === "rejected") for (const l of g) l.status = "rejected";
             else if (w === "chosen") for (const l of g) if (l.status === "rejected" && gone.has(l) && !said.has(l)) l.status = "chosen";

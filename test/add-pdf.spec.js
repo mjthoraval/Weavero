@@ -129,11 +129,17 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
     const question = (ms = 15000) => wvT.waitFor(() => { const t = notice(); return t && txt(t).includes(TWICE) ? t : null; }, ms, 50);
     /** The question answered with Merge, and the copy merged; its notice taken away. */
     async function merged(copy, why) {
-        const q = await question();
-        assert.ok(q, "asked: " + why);
-        assert.isFalse(!!get(copy.id).deleted, "nothing before the click: " + why);
-        button(q, "Merge").click();
-        assert.ok(await wvT.waitFor(() => (get(copy.id).deleted ? true : null), 15000, 50), why);
+        // Its PDF saved slowly is announced after the question: Merge then says that a file is still being saved and asks again
+        // once it has settled. Clicked once, nothing was merged, and that second question met the next case (2026-12-26).
+        for (let k = 1, waits = true; waits; k++) {
+            const q = await question(k === 1 ? 15000 : 30000);
+            assert.ok(q, "asked: " + why);
+            assert.isFalse(!!get(copy.id).deleted, "nothing before the click: " + why);
+            button(q, "Merge").click();
+            const got = await wvT.waitFor(() => (get(copy.id).deleted ? "merged" : k < 3 && notice() && txt(notice()).includes("Nothing was merged yet") ? "wait" : null), 15000, 50);
+            assert.ok(got, why);
+            waits = got === "wait";
+        }
         // The copy is in the trash inside Zotero's merge; the notice comes once the merge has returned.
         const t = await wvT.waitFor(() => { const x = notice(); return x && txt(x).includes("Merged with the copy saved from your browser") ? x : null; }, 8000, 50);
         assert.ok(t, "the notice");
@@ -409,13 +415,23 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
             finally { first.free(); }
         });
 
+        /** The row of the library `id` in the popup's tree, scrolled to: the tree draws the rows near the visible ones only
+         *  (from the 7th library on, 2026-12-26: a retry's own groups were enough). */
+        const placeOf = (id) => wvT.waitFor(() => {
+            const row = win.document.querySelector("#wv-am-tree [data-wv-am-place='L" + id + "']");
+            const body = win.document.querySelector("#wv-am-panel .wv-am-treebox .virtualized-table-body");
+            if (!row && body) body.scrollTop = body.scrollTop + body.clientHeight >= body.scrollHeight ? 0 : body.scrollTop + body.clientHeight;
+            return row;
+        }, 8000, 60);
+
         // addpanel141: the tree is a second place to choose from, not a second way to do it.
         it("another library, clicked in the tree while this paper's file is searched for: moved after the search, with its file", async function () {
+            await wvT.front(win);   // as it is for the user who clicked Add in it
             const g = await group(true);
             const h = await held("10.5555/wv-ap-tree");
             try {
                 panel().querySelector("[data-wv-am='more']").doCommand();
-                const place = await wvT.waitFor(() => win.document.querySelector("#wv-am-tree [data-wv-am-place='L" + g.libraryID + "']"), 5000, 20);
+                const place = await placeOf(g.libraryID);
                 assert.ok(place, "the group is listed");
                 place.dispatchEvent(new win.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
                 assert.equal(panel().querySelector("[data-wv-am='target']").getAttribute("label"), g.name, "said at once");

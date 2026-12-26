@@ -20,6 +20,22 @@ describe("Weavero — a Related row's menu opens in the window clicked", functio
         b.addRelatedItem(a); await b.saveTx({ skipSelect: true });
     };
 
+    /** `w` is the active window and stays it, at the same place, for 300 ms. A menu asked for while a window that has just
+     *  opened is still being activated (or moved) by the system is closed by Gecko as it opens, any menu, and its state
+     *  stays "closed": red at the first try in 3 of 4 of GitHub's Ubuntu runs on Zotero 10 (Xvfb, 2026-12-25/26), and on
+     *  a private X display on 10 and 11 when the focus is moved then. Nobody right-clicks in a window before it is there.
+     *  Never fails by itself: where the system keeps the window behind, the menu's own assertion says so. */
+    async function inFront(w) {
+        const end = Date.now() + 8000;
+        let since = Date.now(), at = "";
+        while (Date.now() < end && Date.now() - since < 300) {
+            const now = w.screenX + "," + w.screenY;
+            if (Services.focus.activeWindow !== w) { try { w.focus(); } catch (e) {} since = Date.now(); }
+            else if (now !== at) { at = now; since = Date.now(); }
+            await wvT.sleep(25);
+        }
+    }
+
     /** Right-click `row` while `latest` is the main window used last; the menu shown. macOS opens no menu from a
      *  script (relations-pane.spec.js rowMenu): there it is taken as it is asked to open. */
     async function rightClick(row, w, latest) {
@@ -96,6 +112,7 @@ describe("Weavero — a Related row's menu opens in the window clicked", functio
         box.open = true;
         const row = await wvT.waitFor(() => { const r = rows()[0]; return r && r.dataset.wvCtxWired ? r : null; }, 15000);
         assert.isOk(row, "its row, with Weavero's menu");
+        await inFront(w2);
         const menu = await rightClick(row, w2, win);
         assert.deepEqual(await showInLibrary(menu, [win, w2]), [[1, B.id]], "in the second window's list");
         await wvT.closeMainWindowsBut([win]);
@@ -117,6 +134,7 @@ describe("Weavero — a Related row's menu opens in the window clicked", functio
                 return w.document.querySelector(".wv-relations-popup .wv-rel-row");
             }, 10000);
             assert.isOk(row, "the relations popup's row");
+            await inFront(w);
             const menu = await rightClick(row, w, win);
             const mains = w.ZoteroPane ? [win, w] : [win];
             assert.deepEqual(await showInLibrary(menu, mains), [[mains.length - 1, B.id]], "a reader window of Zotero 10 has no library: the main window's list");

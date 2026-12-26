@@ -8519,8 +8519,9 @@ class _RefsMixin {
             return row;
         };
         // The relevance's order, its scores come or known already: the same rows, moved (_wvRefsSecTurn; drawn again, 1,400
-        // references held the window for 80 to 137 ms at a time); until that order is made, as they are.
-        const turnBase = base + "|" + view.words.join(" ") + "|" + view.rows.length;
+        // references held the window for 80 to 137 ms at a time); until that order is made, as they are. The same rows, not as
+        // many: "2001" searched, then "2002", with one row each, kept the first one's below the other's (2026-12-26).
+        const turnBase = base + "|" + words.join(" ") + "|" + rows.map((r) => Number(r.i)).sort((a, b) => a - b).join(",");
         if (oldList && host.getAttribute("data-wv-refs-base") === turnBase) {
             if (view.busy && P._wvLfTurn(body)) return;
             // The order drawn already (the relevance chosen, its scores not there yet): nothing to draw.
@@ -8571,11 +8572,16 @@ class _RefsMixin {
 
     /** `list`'s rows put in the order of `rows`, the relevance's, which came by itself: the elements stay -- selection,
      *  focus --, the first places are filled first, for SEC_TURN_MS in one task (a row not drawn yet is made there), and
-     *  after each step the row the user holds is back where it was (cited-by.ts _wvCbKeepPlace). */
+     *  after each step the row the user holds is back where it was (cited-by.ts _wvCbKeepPlace). A row that is not one of
+     *  `rows` goes. */
     _wvRefsSecTurn(host: Element, list: Element, sig: string, rows: RefsSecRow[], rel: ((r: RefsSecRow) => number) | null, put: RefsSecPut) {
         const idOf = (row: Element): string | undefined => row.getAttribute("data-wv-refs-entry") || undefined;
         const have = new Map<string, Element>();
-        for (const row of Array.from(list.querySelectorAll(":scope > [data-wv-refs-entry]"))) have.set(String(idOf(row)), row);
+        const want = new Set(rows.map((r) => String(r.i)));
+        for (const row of Array.from(list.querySelectorAll(":scope > [data-wv-refs-entry]"))) {
+            const id = String(idOf(row));
+            if (want.has(id)) have.set(id, row); else row.remove();
+        }
         let i = 0, at: Element | null = list.firstElementChild;
         const step = (lp: RefsSecLive) => {
             const place = lp._wvCbKeepPlace(host, true, idOf);

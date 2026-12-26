@@ -1318,6 +1318,9 @@ const SYMBOL_WORD = /^(?:[cdkmnµμ]?m|[mµμn]?s|min|hr?|[mk]?g|[mkMG]?Pa|[mk]?
 /** Section 3: Zotero's false numbered citations. */
 function hideFalse(st0: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>, ovRects: number[][][], all?: () => Stream): number[] {
     const out: number[] = [];
+    // The numbers' own overlays, by the text place they lie on, and the pieces between two numbers.
+    const onDigit = new Map<Stream, Map<number, number[]>>();
+    const between: { i: number; st: Stream; a: number; b: number }[] = [];
     ovs.forEach((o, i) => {
         if (!o || o.added || o.type !== "citation") return;
         // A citation of Zotero's on text the finder skips -- a caption, the page's furniture --
@@ -1329,6 +1332,13 @@ function hideFalse(st0: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>, o
         if (!ts.length) return;
         const { text, marks } = st;
         const digits = ts.filter((t) => /\d/.test(text[t]));
+        if (digits.length) {
+            let at = onDigit.get(st);
+            if (!at) onDigit.set(st, at = new Map());
+            for (const t of digits) { const l = at.get(t); if (l) l.push(i); else at.set(t, [i]); }
+        }
+        // The dash alone of "[3–5]", the comma alone of "3,5": judged with the numbers beside it, below.
+        else if (ts.every((t) => LIST_MARK.test(text[t]))) { between.push({ i, st, a: ts[0], b: ts[ts.length - 1] + 1 }); return; }
         // A piece with the name only ("Hand et al.", B7) stays when its citation's number
         // follows it and names one of its references; a bare word is no citation in a numbered
         // paper (Wu et al. 2026: Zotero's "Reynolds" in "a wide range of Reynolds numbers",
@@ -1388,8 +1398,25 @@ function hideFalse(st0: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>, o
         const labels = labelsOf(doc, o.refTexts);
         if (labels.length && (cutOfSeveral(doc, o.refTexts) || !Array.from(numbersIn(text.slice(d0, p1))).some((n) => labels.indexOf(n) >= 0))) out.push(i);
     });
+    // Zotero puts a range's middle entries on its dash ("3", "–" -> entry 4, "5"): their only
+    // place. It stays while a number beside it is Zotero's citation and none beside it is hidden;
+    // taking the dash away took the whole range off every entry's card (281 links in 7 of 587
+    // papers, 2026-12-25). Where the numbers go or were never
+    // linked, it goes too: Weavero's own citation of the range must not find it in its way.
+    for (const { i, st, a, b } of between) {
+        const { text } = st;
+        let p = a - 1, q = b;
+        while (p >= 0 && LIST_MARK_OR_SPACE.test(text[p])) p--;
+        while (q < text.length && LIST_MARK_OR_SPACE.test(text[q])) q++;
+        const at = onDigit.get(st);
+        const beside = p >= 0 && q < text.length && /\d/.test(text[p]) && /\d/.test(text[q]) && at ? [...(at.get(p) || []), ...(at.get(q) || [])] : [];
+        if (!beside.length || beside.some((j) => out.includes(j))) out.push(i);
+    }
     return out;
 }
+/** What stands between the numbers of one citation. */
+const LIST_MARK = /[,;–—−‐-]/u;
+const LIST_MARK_OR_SPACE = /[\s,;–—−‐-]/u;
 
 /** Author-year papers: Zotero's citations with no digit under them that are no author's name
  *  before a year -- a word of a title the text happens to share ("Reynolds number", MJT

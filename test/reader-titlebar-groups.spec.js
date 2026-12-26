@@ -100,6 +100,9 @@ describe("Weavero — a reader window's tab groups survive the Hide title bar to
             // The option on again: they come back.
             setPref("weavero.compactTitleBarReader", true);
             await wvT.waitFor(() => Object.keys(readerGroups(win)).length === 4, 20000);
+            // A tab is in the strip's list before its reader is up, and its copy in the main window closes only then:
+            // the last one's was still there after a fixed 2.5 s (GitHub's slow row, 2026-12-25).
+            await wvT.waitFor(() => Object.keys(mainGroups(moved)).length === 0, 30000);
             await sleep(2500);
             got.onReader = readerGroups(win);
             got.onMain = mainGroups(moved);

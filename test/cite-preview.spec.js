@@ -513,39 +513,70 @@ describe("Weavero — the picture of the place a reference is cited at", functio
     // 500 ms, the first case above), the next place's after the same; the column's pictures made ahead once the
     // menu is up, stopped by its close.
 
-    /** When `mi`'s picture comes: from the menu's highlight on it (DOMMenuItemActive) to the
-     *  picture put in the document (a MutationObserver, no poll), with the runner's lag counted
-     *  (wvT.budget). */
+    /** How `mi`'s picture comes once the menu's highlight is on it (DOMMenuItemActive). The delay is judged by
+     *  ORDER, not by a clock: two timers of the kind the engine uses (Timer.sys.mjs, Zotero's setTimeout for
+     *  plugins) are set in the same event, 90 ms just before the engine's own and 120 ms just after. Timers run in
+     *  the order they are due, so a machine that is late is late for all three. `order`: the two timers and the
+     *  engine's start on the picture (_wvCpShow), as they came. `rest`: from there to the picture in the document
+     *  (a MutationObserver, no poll): its decoding and its drawing, the machine's own time; `over`: that took longer
+     *  than `within` ms, the runner's lag counted (wvT.budget). */
     async function timedPicture(mi, within) {
-        let ms = -1, over = null, t0 = 0, b = null;
-        const onActive = (e) => { if (e.target === mi && !t0) { t0 = win.performance.now(); b = wvT.budget(within); } };
-        mi.addEventListener("DOMMenuItemActive", onActive);
+        const { setTimeout: timer, clearTimeout: noTimer } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+        const order = [], timers = [], now = () => win.performance.now();
+        let t0 = 0, started = 0, came = 0, over = null, b = null;
+        const before = (e) => { if (e.target === mi && !t0) { t0 = now(); timers.push(timer(() => order.push("90 ms"), 90)); } };
+        const after = (e) => { if (e.target === mi && timers.length === 1) timers.push(timer(() => order.push("120 ms"), 120)); };
+        const show = wv._wvCpShow;
+        wv._wvCpShow = function (st) {
+            if (st.anchor === mi && !started) { started = now(); order.push("the picture's start"); b = wvT.budget(within); }
+            return show.apply(this, arguments);
+        };
+        win.addEventListener("DOMMenuItemActive", before, true);
+        win.addEventListener("DOMMenuItemActive", after);
         const mo = new win.MutationObserver((recs) => {
             for (const r of recs) for (const n of r.addedNodes) {
-                if (n.id === "wv-cite-preview" && t0 && ms < 0) { ms = win.performance.now() - t0; over = b.over(); }
+                if (n.id === "wv-cite-preview" && started && !came) { came = now(); over = b.over(); }
             }
         });
         mo.observe(win.document.documentElement, { childList: true });
         try {
             await pointAt(mi);
-            assert.ok(await wvT.waitFor(() => ms >= 0, 5000, 10), "its picture came");
+            assert.ok(await wvT.waitFor(() => came && order.length === 3, 5000, 10), "its picture came (" + order.join(", ") + ")");
         }
-        finally { mo.disconnect(); mi.removeEventListener("DOMMenuItemActive", onActive); }
-        return { ms: Math.round(ms), over };
+        finally {
+            mo.disconnect();
+            win.removeEventListener("DOMMenuItemActive", before, true);
+            win.removeEventListener("DOMMenuItemActive", after);
+            timers.forEach((t) => noTimer(t));
+            delete wv._wvCpShow;
+        }
+        const wait = Math.round(started - t0), rest = Math.round(came - started);
+        return { order, over, said: wait + " + " + rest + " ms" };
     }
 
+    // GitHub's macOS, 2026-12-26 (job 160443184735): red three times, 189, 161 and 157 ms against a limit of 150 from
+    // the highlight to the picture. That left 50 ms for the machine, and a stall under 50 ms is not counted as lag.
     it("DEC-51: the card's column -- a place's picture after ~100 ms, not the house dwell; the next place's after the same", async function () {
-        const { menu, places } = await openMenu();
-        await wvT.sleep(1500);   // fixed-wait: the card is read before a place is pointed at; its pictures are made meanwhile
+        wvT.method("_wvCpMake");
+        wv._wvCpForget(reader);
+        const make = wv._wvCpMake;
+        let begun = 0, made = 0;
+        wv._wvCpMake = function () { begun++; return make.apply(this, arguments).then((r) => { if (r) made++; return r; }); };
         const got = [];
-        for (const k of [0, 1, 3]) {
-            const t = await timedPicture(places[k], 150);
-            got.push(t);
-            assert.isFalse(t.over, "place " + k + ": within ~150 ms, not the house dwell (" + t.ms + " ms)");
-            assert.isAtLeast(t.ms, 90, "place " + k + ": still ~100 ms, not at once: a pointer crossing the rows flashes nothing (" + t.ms + " ms)");
+        try {
+            const { menu, places } = await openMenu();
+            assert.ok(await wvT.waitFor(() => made === 4, 15000, 20), "the four places' pictures made ahead (" + made + ")");
+            for (const k of [0, 1, 3]) {
+                const t = await timedPicture(places[k], 300);
+                got.push(t.said);
+                assert.equal(t.order.join(", "), "90 ms, the picture's start, 120 ms", "place " + k + ": after ~100 ms: not at once (a pointer crossing the rows flashes nothing), not the house dwell (" + t.said + ")");
+                assert.isFalse(t.over, "place " + k + ": then at once, no second wait (" + t.said + ")");
+            }
+            assert.equal(begun, 4, "each the picture made ahead, none made again");
+            assert.equal(menu.state, "open");
         }
-        assert.equal(menu.state, "open");
-        this.test.title += " [measured " + got.map(t => t.ms + " ms").join(", ") + "]";
+        finally { delete wv._wvCpMake; }
+        this.test.title += " [measured, wait + picture: " + got.join(", ") + "]";
     });
 
     it("DEC-51: the column's pictures are made ahead when the menu opens, in its order; its close stops them -- nothing made after", async function () {
@@ -599,8 +630,11 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         for (let k = 0; k < 40; k++) long.cites.push(cite(0, 2 + k, 10 + (k % 20)));
         const orig = wv._wvCpRender;
         const picMs = [];
+        /** When this opening's first picture ahead was begun (0: none yet). */
+        let begun = 0;
         wv._wvCpRender = function (job) {
             const t = win.performance.now();
+            if (job.pre && !begun) begun = t;
             return orig.call(this, job).then((r) => { if (job.pre && r) picMs.push(win.performance.now() - t); return r; });
         };
         /** One opening: to its popupshown, then to the first frame after it; and the longest gap
@@ -609,6 +643,7 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         const gaps = { stop: false, max: 0 };
         const openOnce = async () => {
             let shown = 0, frame = 0;
+            begun = 0;
             gaps.stop = false;
             gaps.max = 0;
             const tick = (last) => win.requestAnimationFrame(() => {
@@ -632,7 +667,7 @@ describe("Weavero — the picture of the place a reference is cited at", functio
                 assert.ok(await wvT.waitFor(() => frame > 0, 5000, 5), "the menu opened and was drawn");
             }
             finally { anchor.remove(); win.document.removeEventListener("popupshown", onShown, true); }
-            return { shown: shown - t0, frame: frame - t0 };
+            return { shown: shown - t0, frame: frame - t0, after: frame - shown, frameAt: frame, begun: 0 };
         };
         const med = (a) => { const s = a.slice().sort((x, y) => x - y); const n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
         const off = [], on = [];
@@ -655,6 +690,7 @@ describe("Weavero — the picture of the place a reference is cited at", functio
                     if (ahead) assert.ok(await wvT.waitFor(() => picMs.length >= 6, 15000, 20), "the column's 6 pictures made ahead (" + picMs.length + ")");
                     else await wvT.sleep(1000);   // fixed-wait: the frames of an open menu with nothing made, for the same comparison
                     r.gap = gaps.max;
+                    r.begun = begun;
                 }
                 finally { gaps.stop = true; delete wv._wvCpPrerender; await closeMenu(); }
             }
@@ -666,8 +702,16 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         this.test.title += " [open to first frame, median of 5: without " + Math.round(mOff) + " ms, with " + Math.round(mOn) + " ms;"
             + " to popupshown " + Math.round(shownOff) + " / " + Math.round(shownOn) + " ms; one picture made ahead " + Math.round(pic) + " ms (median of the last trial's 6);"
             + " longest frame gap while open, median of 5: without " + Math.round(med(off.map(r => r.gap))) + " ms, with " + Math.round(med(on.map(r => r.gap))) + " ms]";
-        // verify skill's perf rule: more than 1.5 x is a flag; 10 ms for a frame's granularity.
-        assert.isAtMost(mOn, mOff * 1.5 + 10, "the pre-render costs the opening nothing: with " + Math.round(mOn) + " ms, without " + Math.round(mOff) + " ms");
+        // What the pre-render can cost the opening comes after popupshown, where it starts (refs.ts): the
+        // times are compared from there. Before it the two arms run the same code, and on macOS that part
+        // alone moved by up to 58 ms between them, either way (to popupshown, without / with: 42 / 21 ms,
+        // 28 / 19, 17 / 75, 13 / 53; Windows and Linux within 1 ms): red twice on GitHub's macOS, 2026-12-26.
+        for (const r of on) assert.isAtLeast(r.begun, r.frameAt, "no picture is begun before the open menu's first frame");
+        for (const r of off) assert.equal(r.begun, 0, "fixture: none begun in the arm without");
+        const aOff = med(off.map(r => r.after)), aOn = med(on.map(r => r.after));
+        // Two frames of 60 Hz: where popupshown falls in a frame is chance (0 to 14 ms measured). The
+        // defect this guards was a first frame 507 ms late (run cdg1).
+        assert.isAtMost(aOn, aOff + 34, "the pre-render costs the opening nothing: popupshown to first frame with " + Math.round(aOn) + " ms, without " + Math.round(aOff) + " ms");
     });
 
     it("the menu closed: the picture goes with it", async function () {
@@ -760,7 +804,9 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         assert.isFalse(meet(boxOf(host()), boxOf(menu)), "never over the menu");
         assert.isTrue(wv._wvCpLibOn(), "its worker, for the next places");
         await pointAt(pls[3]);
-        assert.ok(await wvT.waitFor(() => host() && host().textContent === c[3].pre + c[3].cite + c[3].post, 3000, 20), "the next place's");
+        // Its worker runs by now: the picture may take the sentence's place between two looks (GitHub's macOS, 2026-12-25).
+        const next = c[3].pre + c[3].cite + c[3].post;
+        assert.ok(await wvT.waitFor(() => { const h2 = host(), i2 = h2 && h2.querySelector("img"); return (h2 && (i2 ? i2.alt : h2.textContent) === next) || null; }, 3000, 20), "the next place's");
         assert.equal(win.document.querySelectorAll("#wv-cite-preview").length, 1, "one at a time");
         press("Escape", 27);
         assert.isNull(host(), "gone");

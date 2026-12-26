@@ -449,7 +449,8 @@
             return { over: () => lag.now() - t0 > lag.stretch(n, l0) };
         },
         /** Poll `cb` until truthy (its value) or `timeout` ms of healthy time (null): the
-         *  machine's lag during the wait extends it, at most to 4 x timeout. `cb` is
+         *  machine's lag during the wait extends it, at most to 4 x timeout; after ONE stall longer
+         *  than that extension the budget is given once more, with a line in the log. `cb` is
          *  SYNCHRONOUS: a predicate that returns a promise (an `async` one, `() => foo()` of
          *  an async foo, a `.then`) throws at once -- a promise is truthy, so the wait
          *  used to end on the first call, unretried (nondup.spec.js, recently-closed.spec.js,
@@ -461,7 +462,7 @@
                 throw new TypeError("wvT.waitFor(cb, timeout, interval): both times are numbers of milliseconds, not "
                     + JSON.stringify([timeout, interval]) + ". A message goes to the assertion: assert.isOk(await wvT.waitFor(cb, 5000), \"what\").");
             }
-            const start = lag.now(), l0 = lag.total();
+            let start = lag.now(), l0 = lag.total(), again = false;
             for (;;) {
                 let v = null;
                 try { v = cb(); } catch (e) {}
@@ -474,7 +475,16 @@
                         + String(cb).slice(0, 160));
                 }
                 if (v) return v;
-                if (lag.now() - start > lag.stretch(timeout, l0)) return null;
+                if (lag.now() - start > lag.stretch(timeout, l0)) {
+                    // One stall longer than the stretch allows (22.0 s within a wait of 5 s, at most 20: GitHub's Mac,
+                    // run 51806078631) spent the wait before what it waits for had a turn: the budget once more, said.
+                    const stall = lag.maxStall(start);
+                    if (again || stall < (LAG_CAP - 1) * timeout) return null;
+                    again = true;
+                    globalThis.debug("[wv-test] a wait of " + timeout + " ms begins again after one stall of " + Math.round(stall) + " ms: " + String(cb).replace(/\s+/g, " ").slice(0, 120));
+                    start = lag.now();
+                    l0 = lag.total();
+                }
                 await rawSleep(interval);
             }
         },
@@ -1451,6 +1461,29 @@
         sayLoad("[wv-test] resumed after " + (ms / 60000).toFixed(1) + " min");
         return ms;
     }
+    // The main window's size at the start of each spec file: the run's first. Many specs read the size, make the window
+    // larger and ask for the old size back at their end, without waiting. On an X screen (GitHub's Ubuntu) the size read
+    // stays the large one for 25-48 ms after that (measured 2026-12-25; headless: 0): the next spec took it for the
+    // window's own, and the window stayed large for the rest of the job -- every row of a list drawn, short titles on
+    // one line (run 51806078631, four reds far behind the spec that did it).
+    /** @type {[number, number]|null} */
+    let firstSize = null;
+    async function sizeBack(where) {
+        const w = Zotero.getMainWindow();
+        if (!w || w.closed || w.windowState !== w.STATE_NORMAL) return;
+        const now = () => w.outerWidth + "x" + w.outerHeight, inner = () => " (inner " + w.innerWidth + "x" + w.innerHeight + ")";
+        if (!firstSize) {
+            firstSize = [w.outerWidth, w.outerHeight];
+            sayLoad("[wv-test] window size: " + now() + inner() + " at the start, before " + where + ", screen " + w.screen.width + "x" + w.screen.height);
+            return;
+        }
+        const want = firstSize.join("x"), was = now();
+        if (was === want) { sayLoad("[wv-test] window size: " + was + inner() + " before " + where); return; }
+        // Asked again: what the last spec asked for may be a size it read too early itself.
+        w.resizeTo(firstSize[0], firstSize[1]);
+        const ok = await wvT.waitFor(() => (now() === want ? true : null), 3000, 10);
+        sayLoad("[wv-test] window size: " + was + " before " + where + ", " + (ok ? "back to " : "asked for " + want + ", it is ") + now() + inner());
+    }
     const BETWEEN = "[wv-test] between spec files";
     /** Each top-level suite's first hook: the dirty-start report, then the pause. Never mid-test.
      *  @this {any} */
@@ -1463,6 +1496,7 @@
             sayLoad("[wv-test] dirty start: " + where + " -- after " + load.dirtyNext);
             load.dirtyNext = null;
         }
+        try { await sizeBack(where); } catch (e) { sayLoad("[wv-test] window size: " + e); }
         const paused = await pauseWhileFlagged(where);
         if (s && paused) s._wvPausedMs = (s._wvPausedMs || 0) + paused;
     }
@@ -1679,6 +1713,36 @@
         if (t && typeof t.retries === "function" && t.retries() > 0) t.retries(0);
         if (!budgetSaid) { budgetSaid = true; say("[wv-test] retry budget spent (" + RETRY_BUDGET + " retried attempts): no more retries in this run"); }
     });
+
+    // Zotero can start the plugin twice: Zotero.Plugins.init() listens to installs before it asks for the list of add-ons,
+    // and the runner installs Weavero just then. Two Weaveros then run for the whole job, and ten cases far apart went red,
+    // none of them saying why (dupinst145: GitHub, Windows 11.0, 2026-12-26). Zotero names each start in its debug output,
+    // kept from its start (`debug.store`, zotero-plugin.config.ts) and read here, as the page loads and before any test:
+    // the specs that stop and start the plugin on purpose come later and are not in it.
+    const REASON = { APP_STARTUP: 1, ADDON_ENABLE: 3, ADDON_INSTALL: 5, ADDON_UPGRADE: 7, ADDON_DOWNGRADE: 8 };
+    /** What Zotero's debug lines say of the plugin's starts: how many, and `twice`, the reasons of the starts that had no
+     *  stop between them (null when there are none such). */
+    wvT.pluginStarts = (lines) => {
+        let count = 0, open = [], twice = null;
+        for (const l of lines) {
+            const m = /Calling bootstrap method '(startup|shutdown)' for plugin weavero@mjthoraval version \S+ with reason (\w+)/.exec(String(l));
+            if (!m) continue;
+            if (m[1] === "shutdown") { open = []; continue; }
+            count++;
+            open.push(REASON[m[2]] || m[2]);
+            if (open.length > 1) twice = open.slice();
+        }
+        return { count, twice };
+    };
+    /** Ends the run once the test under way is over: what follows would only fail for the same reason. */
+    wvT.stopRun = () => { if (RUNNER) RUNNER.abort(); };
+    const D = /** @type {any} */ (Zotero).Debug;
+    try {
+        wvT.startsSeen = wvT.pluginStarts(D.getConsoleViewerOutput());
+        if (D.storing) { D.setStore(false); D.clear(); }
+    }
+    catch (e) { wvT.startsSeen = { count: 0, twice: null }; }
+    if (!wvT.startsSeen.count) say("[wv-test] how often Zotero started Weavero is not known: its debug output names no start");
 
     // Zotero in front, as when somebody uses it. With no window manager (GitHub's Ubuntu) nothing comes to the front once
     // the window that was there has closed: no window of Zotero's has the keyboard, and the window system closes the next
@@ -1942,6 +2006,27 @@
 })();
 
 describe("Weavero — harness readiness", () => {
+    it("Zotero started the plugin once", function () {
+        const twice = wvT.startsSeen.twice;
+        if (!twice) return;
+        this.retries(0);
+        const what = "Weavero was started twice by Zotero: reasons " + twice.join(", ") + ". Two instances run in this Zotero, so the"
+            + " run stops here: its other tests would fail for that alone. Not a fault of the code under test; run the job again";
+        globalThis.debug("[wv-test] " + what);
+        wvT.stopRun();
+        assert.fail(what);
+    });
+
+    it("the count of starts: a stop between two is no double start, nor is another plugin's", () => {
+        const line = (method, reason, id = "weavero@mjthoraval") => "(3)(+0000001): Calling bootstrap method '" + method + "' for plugin " + id + " version 1.0 with reason " + reason;
+        const of = (...lines) => wvT.pluginStarts(lines);
+        assert.deepEqual(of(), { count: 0, twice: null });
+        assert.deepEqual(of(line("install", "ADDON_INSTALL"), line("startup", "ADDON_INSTALL")), { count: 1, twice: null });
+        assert.deepEqual(of(line("startup", "APP_STARTUP"), line("shutdown", "ADDON_DISABLE"), line("startup", "ADDON_ENABLE")), { count: 2, twice: null });
+        assert.deepEqual(of(line("startup", "APP_STARTUP"), line("startup", "APP_STARTUP", "other@test")), { count: 1, twice: null });
+        assert.deepEqual(of(line("startup", "APP_STARTUP"), line("startup", "ADDON_UPGRADE")), { count: 2, twice: [1, 7] });
+    });
+
     it("the plugin loaded and its init settled before the suite started", () => {
         const Z = /** @type {any} */ (Zotero);
         assert.isOk(Z.Weavero && Z.Weavero.plugin, "Zotero.Weavero.plugin");
@@ -2007,6 +2092,19 @@ describe("Weavero — harness: wvT.picture asks again for a refused picture", ()
         assert.match(wvT.errorText(refusal()), /^no message; .*NS_ERROR_LOSS_OF_SIGNIFICANT_DATA/);
         assert.strictEqual(wvT.errorText(new Error("what")), "what");
         for (const e of [undefined, null, "", {}, new Error("")]) assert.match(wvT.errorText(e), /^no message; ./, String(e));
+    });
+});
+
+describe("Weavero — harness: wvT.waitFor after one long stall", () => {
+    /** The page's thread held for `ms`, as a stalled machine holds it. */
+    const hold = (ms) => { const end = performance.now() + ms; while (performance.now() < end) { /* held */ } };
+    it("a stall longer than the stretch: what comes just after it is still seen; what never comes ends the wait", async () => {
+        let there = false, stop = 0;
+        setTimeout(() => { hold(1200); stop = performance.now(); setTimeout(() => { there = true; }, 60); }, 0);
+        assert.isTrue(await wvT.waitFor(() => there, 150, 10), "seen after the stall");
+        setTimeout(() => { hold(1200); stop = performance.now(); }, 0);
+        assert.isNull(await wvT.waitFor(() => false, 150, 10), "never there: null");
+        assert.isBelow(performance.now() - stop, 5000, "and soon: the budget once more, not for ever");
     });
 });
 

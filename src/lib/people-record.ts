@@ -1389,23 +1389,30 @@ function theirLines<L extends WvPpLine>(lines: L[]): L[] {
 
 /** What `read` (theirLines, placesLeft) gave for a record's lines, while they are as they were: it is asked for every field drawn
  *  (the list of 3000 researchers took 6.7 s without). */
-type WvPpKept = WeakMap<readonly WvPpLine[], { of: { l: WvPpLine; status: string; value: string; url: string | undefined; by: string[] | undefined; ref: WvPpRef | undefined; at: string[] | undefined }[]; left: WvPpLine[] }>;
+type WvPpKept = WeakMap<readonly WvPpLine[], { of: { l: WvPpLine; status: string; value: string; url: string | undefined; by: string[] | undefined; ref: WvPpRef | undefined; at: string[] | undefined; as: WvPpLine["as"] }[]; left: WvPpLine[] }>;
 const theirs: WvPpKept = new WeakMap(), placed: WvPpKept = new WeakMap();
 function keptOf<L extends WvPpLine>(kept: WvPpKept, lines: L[], read: (lines: L[]) => L[]): L[] {
     const k = kept.get(lines);
-    if (k && k.of.length === lines.length && k.of.every((o, i) => { const l = lines[i]; return o.l === l && o.status === l.status && o.value === l.value && o.url === l.url && o.by === l.of && o.ref === l.ref && o.at === l.at; })) return k.left as L[];
+    if (k && k.of.length === lines.length && k.of.every((o, i) => { const l = lines[i]; return o.l === l && o.status === l.status && o.value === l.value && o.url === l.url && o.by === l.of && o.ref === l.ref && o.at === l.at && o.as === l.as; })) return k.left as L[];
     const left = read(lines);
-    kept.set(lines, { of: lines.map((l) => ({ l, status: l.status, value: l.value, url: l.url, by: l.of, ref: l.ref, at: l.at })), left });
+    kept.set(lines, { of: lines.map((l) => ({ l, status: l.status, value: l.value, url: l.url, by: l.of, ref: l.ref, at: l.at, as: l.as })), left });
     return left;
 }
 
 /** The user's word `l` on a place is about the PhD taken there, not about a post. A line of before `as` does not say: its source
  *  gave them a PhD there, and no post. */
-const onPhd = (l: WvPpLine, lines: readonly WvPpLine[]): boolean => {
-    if (l.as) return l.as === "phd";
-    const gave = (fact: string) => lines.some((x) => x.fact === fact && x.source === l.source && wvPpSame("place", x.value, l.value, x.ref, l.ref));
-    return gave("phd.institution") && !gave("institution");
-};
+const onPhd = (l: WvPpLine, lines: readonly WvPpLine[]): boolean => (l.as ? l.as === "phd" : gaveThere(l, lines, "phd.institution") && !gaveThere(l, lines, "institution"));
+const gaveThere = (l: WvPpLine, lines: readonly WvPpLine[], fact: string): boolean => lines.some((x) => x.fact === fact && x.source === l.source && wvPpSame("place", x.value, l.value, x.ref, l.ref));
+
+/** Two records made one (people-list.ts wvPpMergeInto): what the user's word `l` on a place is about, the PhD or a post. A word of
+ *  before `as`, in the record `lines`: where one of `words`, those on places of the two records, says which at that university, it is
+ *  told too, as onPhd and people-places.ts isOn read it. Where none does it stays the word on the two that it was: undefined. */
+export function wvPpPlaceAs(l: WvPpLine, lines: readonly WvPpLine[], words: readonly WvPpLine[]): WvPpLine["as"] {
+    if (l.fact !== "place" || l.as) return l.as;
+    const there = words.filter((w) => w.as && wvPpSame("place", w.value, l.value, w.ref, l.ref));
+    if (!there.length) return undefined;
+    return onPhd(l, lines) || (!gaveThere(l, lines, "institution") && there.some((w) => w.as === "phd" && w.source === l.source)) ? "phd" : "post";
+}
 
 /** `lines` without the institutions the user took out of the history of places, whoever names them, nor the country and the title of a post in one
  *  of these or in an institution they rejected (facts141; the page's list alone obeyed). Their own and kept values stay. Nothing is

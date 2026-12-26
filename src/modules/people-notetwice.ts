@@ -101,6 +101,8 @@ interface Gen {
     /** Our text left in the note by a save that failed as it ended: the database does not have it, though Zotero takes it for
      *  saved. */
     torn: string | null;
+    /** A save of it is writing the text of `set`, put in the note just before; made from `undo`. */
+    put: { set: Base; undo: Base } | null;
     /** The one before it in the same instance, whose page is there until this one's is. */
     prev: Gen | null;
 }
@@ -137,6 +139,7 @@ interface Pane {
     /** The editor of the note before, kept out of sight and closed to keys until this one opens. */
     held?: Inst | null;
     blurOn?: PageWin | null;
+    startOn?: PageWin | null;
 }
 interface Holder { inst: Inst | null; ed: NoteEd | null; pane: Pane | null; hidden: ItemPane | null }
 interface TwiceZotero {
@@ -165,6 +168,8 @@ const OTHER_MODES = ["message", "item", "duplicates", "annotations", "batch-edit
 
 const panes = new Map<Element, Pane>();
 const leftAt = new WeakMap<Inst, number>();
+/** The editors of ours that Zotero has closed: their page can be there for a moment still. */
+const shut = new WeakSet<Inst>();
 /** The saves under way of all our editors, those of a page just drawn anew too, each with its note. */
 const under = new Map<Promise<unknown>, number>();
 let poll: unknown = null;
@@ -279,7 +284,7 @@ const present = (p: Pane): boolean => {
 /** On screen: another tab of its window hides the page. */
 const shown = (p: Pane): boolean => { try { return p.box.getClientRects().length > 0; } catch (e) { return false; } };
 
-const born = (was: string | null, prev: Gen | null = null): Gen => ({ base: { was, ed: null }, ready: false, sent: null, gave: null, over: null, again: false, torn: prev ? prev.torn : null, prev });
+const born = (was: string | null, prev: Gen | null = null): Gen => ({ base: { was, ed: null }, ready: false, sent: null, gave: null, over: null, again: false, torn: prev ? prev.torn : null, put: null, prev });
 /** The text on the page of `inst` now; null when it has none. */
 const pageText = (inst: Inst): string | null => { try { const d = coreOf(inst) ? dataOf(inst, false) : null; return d && typeof d.html === "string" ? d.html : null; } catch (e) { return null; } };
 /** The last text of the editor `g`: its page's, letters typed a moment ago too, for as long as that page is there. */
@@ -338,12 +343,24 @@ function tell(it: NoteItem, failed: boolean) {
     catch (e) { dbg("notice err", e); }
 }
 
+/** The note's text is `now` while a save of `g` writes another. Zotero has put the older one back: that save fails, and says so
+ *  only once its transaction is undone. The news of a change made elsewhere can come before; taken for a change to what we
+ *  had written, it would take our words out (2026-12-25). Ours is made from what it was before that save, then; and so it is
+ *  when the note is given a text without our words. Given one with them, that is a change to ours, which will be written. */
+function rebase(p: Pane, g: Gen, now: string) {
+    const put = g.put;
+    if (put === null || g.base !== put.set || same(put.set.was, now)) return;
+    const { was, ed } = put.undo, from = ed !== null ? ed : was;
+    if (from === null || same(was, now) || !holds(p.ed, from, put.set.ed || "", now)) g.base = put.undo;
+}
+
 /** The text of our editor `g` for its note, whose own text is `now`: ours, from what the note was when ours was made. Changed
  *  elsewhere since: that change and the words of ours, both; our page is given it at once, so that the next key goes on from
  *  it. Our own earlier saves are no change (`Gen.base`), nor are our words put in the note for another editor (`gave`) or
  *  left in it by a save that failed (`torn`). `clean`: nothing of ours in it, there is nothing to write.
  *  It runs in the save's transaction: nothing here may throw, nor wait. */
 function settle(p: Pane, g: Gen, inst: Inst, now: string, html = "", keepSel = true): { out: string; clean: boolean } {
+    rebase(p, g, now);
     const { was, ed } = g.base, live = newest(p, g, inst), mine = live !== null ? live : html;
     if (was === null || same(was, now)) return ed !== null && ed === mine ? { out: now, clean: true } : { out: mine, clean: false };
     if (same(g.gave, now) || same(g.torn, now)) return { out: mine, clean: false };
@@ -369,8 +386,11 @@ function settle(p: Pane, g: Gen, inst: Inst, now: string, html = "", keepSel = t
         // Not taken (an emptied note, a page closed to keys): drawn anew, as Zotero does then (editorInstance.js,
         // incrementalUpdateFailed). No key goes into the older text meanwhile.
         else {
+            // One closed already is drawn anew too: Zotero closes it when it gives a save up (its "crash" message), and its own
+            // editor opens again at the next change (2026-12-25).
             g.over = all;
-            if (!shut) { g.again = true; try { freeze(core); } catch (e) { dbg("close err", e); } }
+            g.again = true;
+            if (!shut) try { freeze(core); } catch (e) { dbg("close err", e); }
         }
     }
     g.sent = from;
@@ -381,7 +401,8 @@ function settle(p: Pane, g: Gen, inst: Inst, now: string, html = "", keepSel = t
 
 /** The note `it` of our editor `g`, for ONE save of it, which runs in its own transaction: its text is made there. */
 function writer(p: Pane, g: Gen, inst: Inst, it: NoteItem, what: Sent) {
-    let undo = g.base, set: Base | null = null, wrote = false;
+    let undo = g.base, set: Base | null = null, wrote = false, put: Gen["put"] = null;
+    const ended = () => { if (g.put === put) g.put = null; };
     /** Our text put in the note; false: it has it. */
     const lay = (): boolean => {
         const { out, clean } = settle(p, g, inst, it.note, what.html || "");
@@ -390,6 +411,7 @@ function writer(p: Pane, g: Gen, inst: Inst, it: NoteItem, what: Sent) {
         what.html = it.note;
         if (!clean) {
             set = g.base = { was: it.note, ed: out };
+            g.put = put = { set, undo };
             g.sent = out;
             if (p.gen === g) p.last = out;
         }
@@ -399,13 +421,14 @@ function writer(p: Pane, g: Gen, inst: Inst, it: NoteItem, what: Sent) {
         lay,
         async save(o: object, own: boolean) {
             for (let n = 0; ; n++) {
-                const put = inner(it.note);
+                const text = inner(it.note);
                 await it.save(o);
                 wrote = true;
                 // The note given another text while ours was written, by one that waits for no transaction: Zotero has taken it
-                // for saved. Both, once more, from what ours was made from before.
-                if (same(put, it.note) || (g.gave !== null && same(g.gave, it.note))) return;
-                g.base = undo;
+                // for saved. Both, once more.
+                rebase(p, g, it.note);
+                ended();
+                if (same(text, it.note) || (g.gave !== null && same(g.gave, it.note))) return;
                 if (n >= 3 || (!own && inst._disableSaving)) return;
                 lay();
                 dirty(it);
@@ -416,6 +439,7 @@ function writer(p: Pane, g: Gen, inst: Inst, it: NoteItem, what: Sent) {
         /** Nothing was written: what ours has is still to be saved. An error of the save itself, and Zotero has put the note
          *  back; one of the transaction's end, and the note has our text still. */
         undone() {
+            ended();
             if (set !== null) g.torn = set.was;
             if (set !== null && g.base === set) g.base = undo;
             if (p.gen === g) p.last = g.base.ed !== null ? g.base.ed : g.base.was;
@@ -500,7 +524,9 @@ function hands(other: Inst) {
             const d = unsaved(p, inst) || (p.saves.size && coreOf(inst) ? dataOf(inst, false) : null);
             if (!d || typeof d.html !== "string") continue;
             // Changed elsewhere, the news not here yet: that change with them.
-            const g = p.gen, now = inst._item.note, late = !same(g.base.was, now);
+            const g = p.gen, now = inst._item.note;
+            rebase(p, g, now);
+            const late = !same(g.base.was, now);
             const { out } = settle(p, g, inst, now, d.html);
             inst._item.setNote(out);
             g.gave = inst._item.note;
@@ -522,6 +548,20 @@ function handsBack(other: Inst) {
 function freeze(core: Core) {
     core.readOnly = true;
     if (core.view) core.view.updateState(core.view.state);
+}
+
+/** The page `w` of `p` starts the editor Zotero holds, and no other: the start of one it has let go of can come late, after ours
+ *  is drawn, and nobody would hear what is typed there. */
+function only(p: Pane, w: PageWin | null | undefined) {
+    if (!w || p.startOn === w) return;
+    p.startOn = w;
+    w.addEventListener("message", (e: MessageEvent) => {
+        try {
+            const d = e.data as { instanceID?: string; message?: { action?: string } } | null, i = p.ed.getCurrentInstance();
+            if (d && d.message && d.message.action === "init" && live() && (!i || shut.has(i) || i.instanceID !== d.instanceID)) e.stopImmediatePropagation();
+        }
+        catch (er) { dbg("start err", er); }
+    }, true);
 }
 
 /** The note's text put in our read-only editor in place: its scroll stays, nothing is saved (editorInstance.js drops the
@@ -594,17 +634,21 @@ function tool(p: Pane, inst: Inst) {
     const old = own._wvTwice, gen = own._wvTwice = p.gen = born(inst._item ? inst._item.note : null, old || null);
     if (old) old.prev = null;
     p.last = null;
+    shut.delete(inst);
+    only(p, inst._iframeWindow);
     if (inst._initPromise !== undefined) void inst._initPromise.then(() => {
         const w = inst._iframeWindow;
         if (!w || p.gen !== gen || p.ed.getCurrentInstance() !== inst) return;
         gen.ready = true;
         gen.prev = null;
         if (!inst._readOnly) {
-            const d = pageText(inst), now = inst._item ? inst._item.note : null;
-            if (p.last == null) p.last = d;
-            if (!dataOf(inst, true)) gen.base.ed = d;
+            const d = pageText(inst), now = inst._item ? inst._item.note : null, typed = d !== null && !!dataOf(inst, true);
+            if (!typed) { gen.base.ed = d; if (p.last == null) p.last = d; }
             // Changed while its page was being drawn.
             if (p.state === "edit" && now !== null && !same(gen.base.was, now) && !same(gen.gave, now)) takeIn(p, gen, inst, now, true);
+            // Typed in already, its page being there a moment before Zotero is told: the note does not have these words. Saved
+            // now: the page tells them a second after the last key only, and an editor closed before that loses them.
+            else if (typed && p.state === "edit" && p.last == null) void inst._save({ html: d as string }).catch((e: unknown) => dbg("save err", e));
         }
         if (p.blurOn === w) return;
         p.blurOn = w;
@@ -633,6 +677,14 @@ function tool(p: Pane, inst: Inst) {
     // Its whole text when it is not the note's: Zotero's asks the page what changed since it last SENT its text, which may
     // still be on its way (nothing then, and lost with the editor), and says "changed" again after a saveSync.
     inst.saveSync = () => { if (inst._readOnly || inst._disableSaving || !inst._iframeWindow) return; const d = unsaved(p, inst) || (p.hand && coreOf(inst) ? dataOf(inst, false) : null); if (d) void inst._save(d); };
+    // Zotero saves its words, hears its page no more, and waits before the next editor is drawn there: no key goes into the old
+    // one meanwhile, it would be seen and then gone.
+    inst.uninit = () => {
+        const core = inst._readOnly ? null : coreOf(inst), over = cls.uninit.call(inst);
+        shut.add(inst);
+        try { if (core) freeze(core); } catch (e) { dbg("close err", e); }
+        return over;
+    };
     inst.applyIncrementalUpdate = (d, keepSel) => {
         if (p.state === "edit" && !inst._readOnly) {
             // News of a save can come late, with the text of then (`state`): the one of an editor just closed, once ours has
@@ -641,6 +693,7 @@ function tool(p: Pane, inst: Inst) {
             // makes its text in its turn, from what the note is then.
             const now = inst._item ? inst._item.note : null, g = own._wvTwice as Gen;
             if (now === null) { cls.applyIncrementalUpdate.call(inst, d, keepSel); return; }
+            rebase(p, g, now);
             // Its page is not drawn yet: once it is.
             if (!g.ready || same(g.base.was, now) || same(g.gave, now)) return;
             if (!takeIn(p, g, inst, now, keepSel !== false)) { g.base = { was: now, ed: null }; cls.applyIncrementalUpdate.call(inst, { html: now }, keepSel); }
@@ -947,7 +1000,7 @@ async function opened(p: Pane) {
     let since = 0, again = false;
     for (let n = 0; n < 400 && present(p) && p.turn === turn; n++) {
         const i = p.ed.getCurrentInstance();
-        if (i && i._item && i._item.id === p.id) {
+        if (i && i._item && i._item.id === p.id && !shut.has(i)) {
             if (coreOf(i)) return;
             since = since || Date.now();
             if (!again && Date.now() - since > 3000) { again = true; await p.ed.initEditor(); }

@@ -799,10 +799,20 @@ describe("Weavero — collections-pane toggle button", () => {
             // focus to come there is no race to wait for.
             if (Zotero.isLinux) await wvT.waitFor(() => { const ae = doc.activeElement; return !!(ae && view.contains(ae) && ae.closest('[id^="item-tree-"]')); }, 10000);
             // The magnifier: Zotero opens the box; the pressed look; a second click there closes it and clears it.
-            sbtn2.click();
-            await waitFor(() => field2.classList.contains("visible"), 3000, "its search box opened");
-            await waitFor(() => sbtn2.getAttribute("open") === "true", 3000, "its magnifier pressed while the box is open");
-            await wvT.sleep(400);   // fixed-wait: Zotero enables and focuses the box 250 ms after it opens (libraryView.js)
+            // That late focus can also land after the click, on Windows too (red twice on GitHub's Windows, 2026-12-25,
+            // passed at the third try): the box closed, empty, and the second click opened it. Then it is opened again;
+            // closed for any other reason, the case fails here and says so.
+            for (let n = 1; ; n++) {
+                sbtn2.click();
+                await waitFor(() => field2.classList.contains("visible"), 3000, "its search box opened");
+                await waitFor(() => sbtn2.getAttribute("open") === "true", 3000, "its magnifier pressed while the box is open");
+                await wvT.sleep(400);   // fixed-wait: Zotero enables and focuses the box 250 ms after it opens (libraryView.js)
+                if (field2.classList.contains("visible")) break;
+                const ae = doc.activeElement;
+                assert.isTrue(n < 3 && !!(ae && view.contains(ae) && ae.closest('[id^="item-tree-"]')), "its box stays open, unless Zotero's late focus went to the tab's items list (try " + n + ", focus in " + ((ae && (ae.id || ae.localName)) || "nothing") + ")");
+                this.test.title += " [Zotero's late focus closed the box, opened again]";
+                await wvT.sleep(500);   // fixed-wait: past the same-gesture window that close started (pane.ts, 350 ms)
+            }
             field2.value = "abc";
             sbtn2.click();
             await waitFor(() => !field2.classList.contains("visible"), 3000, "a second click on its magnifier closed its box");

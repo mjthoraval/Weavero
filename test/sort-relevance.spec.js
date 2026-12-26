@@ -47,7 +47,10 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
     const setSort = (kind, v) => wv._wvLfSetSort(kind, v);
     const said = (n) => n + (n === 1 ? " paper is scored without its abstract." : " papers are scored without their abstracts.");
     const setOn = (on) => { Zotero.Prefs.set("weavero.enableFeeds", on); };
-    const isOn = async (on) => { setOn(on); assert.ok(await wvT.waitFor(() => wv._wvFdOn() === on, 5000, 20), "Rank by Relevance " + on); await wvT.sleep(100); };   // fixed-wait: the setting's own redraw
+    // The setting's own sections leave the item pane and come back 400 ms after it, and Zotero then builds every section anew to
+    // put them in order (itemDetails.js initPaneOrder): a search typed meanwhile went with the old body (2026-12-26).
+    const paneHas = (on) => Array.from(win.document.querySelectorAll("#zotero-item-pane item-details")).every((d) => !d.item || !!d.querySelector('item-pane-custom-section[data-pane$="weavero-feeds"]') === on);
+    const isOn = async (on) => { setOn(on); assert.ok(await wvT.waitFor(() => wv._wvFdOn() === on && paneHas(on), 15000, 20), "Rank by Relevance " + on); await wvT.sleep(100); };   // fixed-wait: the setting's own redraw
     async function show() {
         await win.ZoteroPane.selectItem(P1.id);
         await win.ZoteroPane.selectItem(C.id);
@@ -333,6 +336,11 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         fi.setField("DOI", "10.5555/wv-rel-feed");
         fi.setField("abstractNote", "A quimble and a zorvath.");
         await fi.saveTx();
+        // Zotero goes to a new feed's list by itself (collectionTree.js notify) and waits there for its column file to be
+        // written (itemTree.js setId): a paper asked for before that list is up is not selected in the end. The feed's own
+        // rows only: its paper is added to the old list too, while that one still stands.
+        const own = () => { const iv = win.ZoteroPane.itemsView, n = iv.rowCount; for (let i = 0; i < n; i++) { const r = iv.getRow(i); if (!r || !r.ref || r.ref.libraryID !== feed.libraryID) return false; } return n > 0; };
+        assert.ok(await wvT.waitFor(() => own() || null, 20000, 20), "the new feed's own list is up");
         wv._wvFdLibBase = null;
         const doc = (o) => () => Object.assign({ title: "Lanterns by the sea", abs: "", doi: "", pub: "", cr: [] }, o);
         const rows = [
@@ -414,6 +422,59 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         assert.equal(Zotero.Prefs.get("weavero.listSort.references"), "relevance:asc");
     });
 
+    // The rows found by one search were told from those of the search before by their number alone (2026-12-26): as many, and
+    // the new ones came above the old, which stayed. Each of these goes from one set to another of the same size.
+    const search = (text) => wv._wvLfTyped(bodyOf(rf()), text, true);
+    for (const [what, steps] of [
+        ["a year, then another", [["2001", "1"], ["2005", "3"], ["2010", "4"], ["2001", "1"]]],
+        ["a word left out, then another", [["-harkwell", "3 4 1 2"], ["-brunel", "0 3 4 2"], ["-drax", "0 4 1 2"]]],
+    ]) {
+        it("References by relevance, searched: " + what + ": only the rows found, as many as before or not", async function () {
+            await refs(dataOf(ENTRIES));
+            setSort("references", "relevance:desc");
+            await until("0 3 4 1 2", "by relevance", rf);
+            // The search is the section body's: one that Zotero drew anew meanwhile has none. A red says so.
+            const body = bodyOf(rf());
+            for (const [text, want] of steps) {
+                search(text);
+                await until(want, "“" + text + "”", rf);
+                await wvT.sleep(300);   // fixed-wait: nothing comes after it
+                assert.equal(order(rf()), want, "“" + text + "” still" + (bodyOf(rf()) === body ? "" : ", in another body"));
+            }
+            search("");
+            await until("0 3 4 1 2", "no search: all of them", rf);
+        });
+    }
+
+    it("References by relevance: a tile alone, then hidden instead: only the rows of the other kinds, as many as before", async function () {
+        // A paper of its own: P2 scored here from its title alone would keep that score in Citing Papers.
+        const own = await article({ title: "Slow gravel on inclined planes", date: "2001", _first: "Brunel" });
+        const data = dataOf([ENTRIES[0], ENTRIES[1], ENTRIES[3], ENTRIES[4]]);
+        data.rows[0].hit.pdf = true;
+        data.rows[1].hit = Object.assign({}, data.rows[0].hit, { ids: [own.id] });
+        data.have = 2;
+        await refs(data);
+        setSort("references", "relevance:desc");
+        await until("0 2 3 1", "by relevance", rf);
+        const tile = (altKey) => rf().querySelector(".wv-refs-chips [data-kind='pdf'][aria-pressed]").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, altKey }));
+        tile(false);
+        await until("0 1", "those with a PDF", rf);
+        tile(true);
+        await until("2 3", "all but those", rf);
+        tile(true);
+        await until("0 2 3 1", "all again", rf);
+    });
+
+    it("References put in another order in place: a row that is not one of those asked for goes, the others stay the same elements", async function () {
+        const data = dataOf(ENTRIES);
+        await refs(data);
+        const host = rf().querySelector(".wv-refs-sec"), before = rowsOf(rf());
+        wv._wvRefsSecTurn(host, host.querySelector(":scope > .wv-refs-sec-list"), "", [data.rows[3], data.rows[0]], null, () => { throw new Error("no row is to be made"); });
+        const now = rowsOf(rf());
+        for (const k of ["data-wv-refs-sig", "data-wv-refs-base"]) host.removeAttribute(k);
+        assert.deepEqual(now.map((r) => before.indexOf(r)), [3, 0]);
+    });
+
     it("beside a PDF: both sections the same", async function () {
         const path = PathUtils.join(PathUtils.tempDir, "wv-rel-" + Date.now() + ".pdf");
         await IOUtils.writeUTF8(path, wvT.minimalPDFBytes());
@@ -451,8 +512,12 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         // Zotero's preview of the PDF, above the list, has an A4 page's height until the PDF is read (attachmentPreview.js
         // _updateWidthHeightRatio), then its page's: 121 px less here, and the row moved with it. Read first.
         const shown = () => Array.from(rf().closest("item-details").querySelectorAll("attachment-preview")).filter((p) => p.getBoundingClientRect().height > 0);
-        assert.ok(await wvT.waitFor(() => shown().every((p) => /^(success|fail)$/.test(p.dataset.previewStatus || "")) || null, 20000, 50), "the preview above the list has its height");
-        const pane = rf().closest("item-details")._paneParent;
+        // Zotero draws it only while its section is in view and empties it after 60 s out of view (itemDetails.js
+        // _handleIntersection, attachmentsBox.js discard): there again, it says "loading" for good, so bring it into view.
+        const det = rf().closest("item-details"), pane = det._paneParent, hasPDF = C.getAttachments().length > 0;
+        await det.scrollToPane("attachments", "instant");
+        const drawn = () => { const p = shown(); return (p.length > 0 || !hasPDF) && p.every((x) => /^(success|fail)$/.test(x.dataset.previewStatus || "")); };
+        assert.ok(await wvT.waitFor(() => drawn() || null, 20000, 50), "the preview above the list has its height: " + shown().map((x) => x.dataset.previewStatus));
         const rows = rowsOf(rf());
         pane.scrollTop += rows[700].getBoundingClientRect().top - pane.getBoundingClientRect().top - 40;
         await wvT.sleep(200);   // fixed-wait: the scroll is drawn

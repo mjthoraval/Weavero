@@ -123,11 +123,13 @@ describe("Weavero — the Windows taskbar through Gecko's services", function ()
     });
 
     it("a window drag is read from the window's own moves: live while its place changes, ended 300 ms after", async function () {
+        const t0 = Date.now();
         wv._wvOvNoteMove(win);
         assert.isTrue(wv._wvOvDragLive(win), "just moved");
         await wvT.sleep(400);
         assert.isFalse(wv._wvOvDragLive(win), "still for 400 ms: ended");
-        assert.isTrue(wv._wvOvDragLive(win, 1000), "the settle check's longer window");
+        // The settle check asks for 1000 ms; a busy machine's 400 can last longer than that (1.7 s on GitHub's macOS, 2026-12-26).
+        assert.isTrue(wv._wvOvDragLive(win, Date.now() - t0 + 1000), "a longer window than the time since the move");
         assert.isFalse(wv._wvOvDragLive({}), "a window that never moved");
     });
 });

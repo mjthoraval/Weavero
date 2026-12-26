@@ -1,8 +1,9 @@
 // Node-tier unit tests for lib/people-list.ts wvPpMergeInto (what the user did on the record that goes) and
 // lib/people-sources.ts wvPpMetrics (a profile that was not read), pplrev141. Every record is invented.
 import { expect } from "chai";
-import { WvPpLine, wvPpNewRecord, wvPpShown } from "../../src/lib/people-record";
+import { WvPpLine, WvPpRecord, wvPpMatchLines, wvPpNewRecord, wvPpNormalizeRecord, wvPpShown } from "../../src/lib/people-record";
 import { wvPpMergeInto } from "../../src/lib/people-list";
+import { wvPpPlaceAct, wvPpPlaceRows, wvPpPlaces } from "../../src/lib/people-places";
 import { wvPpMetrics } from "../../src/lib/people-sources";
 
 const rec = (first: string, lines: Array<Partial<WvPpLine>>) => {
@@ -68,6 +69,100 @@ describe("lib/people-list -- wvPpMergeInto(), the user's word", () => {
             wvPpMergeInto(keep, drop);
             expect(wvPpShown(keep, "topics").map((s) => s.why)).to.deep.equal(["chosen"]);
         }
+    });
+});
+
+// mergeword144 (2026-12-26): one university in the history twice, where they took their PhD (ORCID) and where they had a post
+// (INSPIRE). The user's word on one of the two went to the other when two records became one.
+describe("lib/people-list -- wvPpMergeInto(), the user's word on the PhD and on a post at one university", () => {
+    const DAY = "2026-12-26", FJORD = "Fjord University", DUNE = "Dune College";
+    const y = (n: number) => ({ year: { value: String(n) } });
+    const study = (name: string) => ({ summaries: [{ "education-summary": { "role-title": "PhD", "start-date": y(2000), "end-date": y(2004), organization: { name, address: { country: "NO" } } } }] });
+    const places = (...names: string[]) => wvPpPlaces({ thisYear: 2026,
+        orcid: { "activities-summary": { educations: { "affiliation-group": names.map(study) } } },
+        inspire: names.map((name, i) => ({ name, role: "Senior", phd: false, from: 2010 + i, to: null, now: true })) });
+    type Word = "keep" | "reject";
+    /** A record of these two sources, and the user's words on it: [university, PhD or post, word]. */
+    const person = (first: string, ps: ReturnType<typeof places>, ...words: Array<[string, "phd" | "post", Word]>) => {
+        const r = rec(first, ps.map((p) => ({ fact: p.phd ? "phd.institution" : "institution", value: p.name, source: p.source, status: "confirmed" })));
+        for (const [name, as, word] of words) wvPpPlaceAct(r, ps.find((p) => p.name === name && p.phd === (as === "phd"))!, word, DAY, ps);
+        return r;
+    };
+    /** What the page has of each line of the history: "phd rejected". */
+    const seen = (r: WvPpRecord, ps: ReturnType<typeof places>) => wvPpPlaceRows(r, ps).filter((x) => x.place).map((x) => (ps.length > 2 ? x.name + " " : "") + (x.place!.phd ? "phd " : "post ") + (x.status || "-")).sort();
+    const worded = (r: WvPpRecord) => r.lines.filter((l) => l.fact === "place").map((l) => [l.value, l.source, l.as || "-", l.status].join(" ")).sort();
+    /** The word on a place of a Weavero of before `as`. */
+    const old = (r: WvPpRecord) => { for (const l of r.lines) delete l.as; return r; };
+    const again = (r: WvPpRecord) => wvPpNormalizeRecord(JSON.parse(JSON.stringify(r)))!;
+
+    it("the fixture: the university is there twice, the PhD's from ORCID and the post's from INSPIRE", () => {
+        expect(places(FJORD).map((p) => [p.name, p.source, p.phd]).sort()).to.deep.equal([[FJORD, "inspire", false], [FJORD, "orcid", true]]);
+    });
+    const ps = places(FJORD);
+    const rows: Array<[string, Array<["phd" | "post", Word]>, Array<["phd" | "post", Word]>, string[]]> = [
+        ["the PhD kept here, the post removed there", [["phd", "keep"]], [["post", "reject"]], ["phd chosen", "post rejected"]],
+        ["the PhD removed here, the post kept there", [["phd", "reject"]], [["post", "keep"]], ["phd rejected", "post chosen"]],
+        ["the post kept here, the PhD removed there", [["post", "keep"]], [["phd", "reject"]], ["phd rejected", "post chosen"]],
+        ["the post removed here, the PhD kept there", [["post", "reject"]], [["phd", "keep"]], ["phd chosen", "post rejected"]],
+        ["both words there: the PhD removed, the post kept", [], [["phd", "reject"], ["post", "keep"]], ["phd rejected", "post chosen"]],
+        ["both words there: the PhD kept, the post removed", [], [["phd", "keep"], ["post", "reject"]], ["phd chosen", "post rejected"]],
+        ["both words here, both the other way there: the kept record's", [["phd", "reject"], ["post", "keep"]], [["phd", "keep"], ["post", "reject"]], ["phd rejected", "post chosen"]],
+        ["both words here, one there", [["phd", "keep"], ["post", "reject"]], [["post", "keep"]], ["phd chosen", "post rejected"]],
+        ["one word here, both there", [["phd", "keep"]], [["phd", "reject"], ["post", "reject"]], ["phd chosen", "post rejected"]],
+        ["the PhD removed here alone", [["phd", "reject"]], [], ["phd rejected", "post -"]],
+        ["the PhD removed there alone", [], [["phd", "reject"]], ["phd rejected", "post -"]],
+    ];
+    for (const [name, here, there, want] of rows) {
+        it(name, () => {
+            const of = (words: Array<["phd" | "post", Word]>) => words.map(([as, w]) => [FJORD, as, w] as [string, "phd" | "post", Word]);
+            const drop = person("M.", ps, ...of(there)), before = JSON.stringify(drop), keep = wvPpMergeInto(person("Mette-Jane", ps, ...of(here)), drop);
+            expect(seen(keep, ps)).to.deep.equal(want);
+            expect(seen(again(keep), ps), "written and read again").to.deep.equal(want);
+            // The institution goes from the page with the post, never with the PhD.
+            expect(wvPpMatchLines(keep).some((l) => l.fact === "institution"), "Institution").to.equal(!want.includes("post rejected"));
+            expect(JSON.stringify(drop), "the other record is as it was: a refused save puts it back").to.equal(before);
+        });
+    }
+    it("one source for the PhD's word on one record and the post's on the other: two words still", () => {
+        const word = (as: "phd" | "post", status: WvPpLine["status"]) => ({ fact: "place", value: FJORD, source: "orcid" as const, as, status });
+        expect(worded(wvPpMergeInto(rec("Mette-Jane", [word("phd", "chosen")]), rec("M.", [word("post", "rejected")])))).to.deep.equal([FJORD + " orcid phd chosen", FJORD + " orcid post rejected"]);
+        expect(worded(wvPpMergeInto(rec("Mette-Jane", [word("post", "chosen")]), rec("M.", [word("post", "rejected")]))), "one word on the post: the kept record's").to.deep.equal([FJORD + " orcid post chosen"]);
+    });
+    it("several universities: each word stays on its own line of its own university", () => {
+        const two = places(FJORD, DUNE);
+        const keep = wvPpMergeInto(person("Mette-Jane", two, [FJORD, "phd", "keep"], [DUNE, "post", "reject"]), person("M.", two, [FJORD, "post", "reject"], [DUNE, "phd", "keep"], [DUNE, "post", "keep"]));
+        expect(seen(keep, two)).to.deep.equal([DUNE + " phd chosen", DUNE + " post rejected", FJORD + " phd chosen", FJORD + " post rejected"]);
+    });
+    it("words of before `as` on both records: one word on the university, the kept record's, as before", () => {
+        for (const [mine, theirs, want] of [["keep", "reject", "chosen"], ["reject", "keep", "rejected"]] as Array<[Word, Word, string]>) {
+            for (const [a, b] of [["phd", "post"], ["post", "phd"], ["phd", "phd"], ["post", "post"]] as Array<["phd" | "post", "phd" | "post"]>) {
+                const keep = wvPpMergeInto(old(person("Mette-Jane", ps, [FJORD, a, mine])), old(person("M.", ps, [FJORD, b, theirs])));
+                expect(worded(keep).map((x) => x.split(" ").slice(-2).join(" ")), a + " " + b).to.deep.equal(Array(a === b ? 1 : 2).fill("- " + want));
+            }
+        }
+        // Alone, it goes over as it is.
+        const one = wvPpMergeInto(person("Mette-Jane", ps), old(person("M.", ps, [FJORD, "phd", "reject"])));
+        expect([worded(one), seen(one, ps)]).to.deep.equal([[FJORD + " orcid - rejected"], ["phd rejected", "post -"]]);
+    });
+    it("a word of before `as` and one that says which: the old one is on the line it was on", () => {
+        const of = (as: "phd" | "post", w: Word, was: boolean) => { const r = person(was ? "M." : "Mette-Jane", ps, [FJORD, as, w]); return was ? old(r) : r; };
+        for (const [mine, theirs] of [["keep", "reject"], ["reject", "keep"]] as Array<[Word, Word]>) {
+            const st = (w: Word) => (w === "keep" ? "chosen" : "rejected");
+            for (const oldKept of [true, false]) {
+                const on = (a: "phd" | "post", b: "phd" | "post") => seen(wvPpMergeInto(of(a, mine, oldKept), of(b, theirs, !oldKept)), ps);
+                const why = mine + "/" + theirs + (oldKept ? ", the old one kept" : ", the old one goes");
+                expect(on("phd", "post"), why).to.deep.equal(["phd " + st(mine), "post " + st(theirs)]);
+                expect(on("post", "phd"), why).to.deep.equal(["phd " + st(theirs), "post " + st(mine)]);
+                expect(on("phd", "phd"), why).to.deep.equal(["phd " + st(mine), "post -"]);
+                expect(on("post", "post"), why).to.deep.equal(["phd -", "post " + st(mine)]);
+            }
+        }
+    });
+    it("what a word is about is read again when it changes on the line", () => {
+        const r = old(person("Mette-Jane", ps, [FJORD, "post", "reject"])), has = () => wvPpMatchLines(r).some((l) => l.fact === "institution");
+        expect(has()).to.equal(false);
+        r.lines.find((l) => l.fact === "place")!.as = "phd";
+        expect(has()).to.equal(true);
     });
 });
 

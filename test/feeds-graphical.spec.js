@@ -126,8 +126,10 @@ describe("Weavero — Feeds: the Graphical Abstract section", function () {
         assert.ok(await drawnInView("abstract", () => { const e = el(); return e && e.isConnected && inView("abstract") && e.getBoundingClientRect().height > 10; }, 15000), "drawn: " + item.getField("title"));
         await abstractBox()._forceRenderAll();
         const read = async () => {
+            // Drawn again, a feed's abstract has no height until its page answers. Measured then, the body was 289 x 0, and
+            // an empty rectangle is refused however often it is asked for (GitHub's macOS, 2026-12-24 and 25).
+            assert.ok(await wvT.waitFor(() => { const e = el(); return (e && e.getBoundingClientRect().height > 10) || null; }, 15000, 20), "the text has its height: " + item.getField("title"));
             const b = abstractBox().querySelector(".body").getBoundingClientRect();
-            // Refused for 8 s on GitHub's macOS (NS_ERROR_FAILURE, 2026-12-24), the reason not known: the body as it is by then.
             const bmp = await wvT.picture(win, new win.DOMRect(b.x, b.y, b.width, b.height), 2).catch((e) => {
                 const n = abstractBox().querySelector(".body").getBoundingClientRect(), f = el();
                 throw new Error(item.getField("title") + ": body now " + n.width + " x " + n.height + " at " + n.x + ", " + n.y + ", text " + (f ? f.getBoundingClientRect().height + " px" + (f.isConnected ? "" : ", out of the page") : "gone") + ", hidden " + win.document.hidden + "; " + e.message);

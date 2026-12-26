@@ -91,6 +91,7 @@ describe("Weavero — Researchers: a publication's Attachments column and the me
         Services.prefs.clearUserPref(COLS);
         // 1: a PDF with an annotation, a note, a web link; 2: a snapshot; 3: nothing; 4: a PDF whose file is gone;
         // 5: notes alone; 6: not in the library.
+        made.length = 0;   // a rerun alone starts here again: not the first pass's papers, which are erased
         const one = await paper(1);
         pdf = await file(one, "Filer.pdf");
         link = await Zotero.Attachments.linkFromURL({ url: "https://example.org/wv-wk", parentItemID: one.id, title: "Web page" });
@@ -191,9 +192,12 @@ describe("Weavero — Researchers: a publication's Attachments column and the me
         doCommand(item(m, "note"));
         await until(() => made[0].getNotes().length === had + 1, "one more note on the paper");
         const id = made[0].getNotes().find((x) => x !== note.id);
-        const made1 = /** @type {any} */ (await Zotero.Items.getAsync(id));
-        // Zotero saves the note, then its text (editorInstance.js createNoteFromAnnotations).
-        await until(() => made1.getNote().includes("a sentence"), "the annotation's words in it");
+        // Zotero saves the note, then its text (editorInstance.js createNoteFromAnnotations). It lists the note on the paper
+        // (item.js, _saveData) before it registers the note's object (dataObject.js, _finalizeSave): a lookup in between
+        // makes a second object, which never gets the text. So the object is asked for anew each time, and one whose note
+        // is not loaded yet is not an answer.
+        const words = () => { const n = /** @type {any} */ (Zotero.Items.get(id)); return n && n._loaded.note ? n.getNote() : ""; };
+        await until(() => words().includes("a sentence"), "the annotation's words in it");
         await until(() => probe().lines.includes(id), "its row");
         await rest();
     });

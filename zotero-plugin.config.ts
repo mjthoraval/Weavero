@@ -257,6 +257,9 @@ export default defineConfig({
       // much of a page shows were red on the released 11.0 only (people-pubsall.spec.js,
       // people-works-scroll.spec.js; the same page measured on 11.0 and 11.0-beta.13, 2026-12-22).
       "extensions.zotero.showPostUpgradeBanner": false,
+      // Zotero keeps its debug output from its start until the first spec file has read in it how often
+      // Zotero started the plugin (000-helpers.spec.js, `wvT.pluginStarts`), which then turns it off.
+      "extensions.zotero.debug.store": true,
       // Weavero's own update checks off in the runner (the beta channel,
       // 2026-12-09): no network fetch and no notice mid-run. The specs of
       // modules/updates.ts turn them on with local manifests.

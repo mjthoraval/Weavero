@@ -8560,11 +8560,14 @@ class _ReaderPanelsMixin {
     async _wvAnnMoveRelated(reader: any, lib: number, newKey: string, related: string[], replaces: string[]) {
         try {
             let fresh: any = null;
-            for (let i = 0; i < 100 && !fresh; i++) {
+            // A minute: a database held by a sync or a slow disk keeps the reader's save waiting (27 s seen, 2026-12-25).
+            for (const until = Date.now() + 60000; !fresh && Date.now() < until;) {
                 fresh = Zotero.Items.getByLibraryAndKey(lib, newKey) || null;
                 if (!fresh) await new Promise(r => wvTimeout(r, 100));
             }
-            if (!fresh || !fresh.isEditable()) return;
+            // Never saved: the conversion was undone before it was, or the reader's own save was refused.
+            if (!fresh) throw new Error("the annotation " + newKey + ", made by a conversion, was not saved: its related items were not handed over");
+            if (!fresh.isEditable()) return;
             const predicate = (Zotero as any).Relations.replacedItemPredicate;
             const own = (Zotero as any).URI.getItemURI(fresh);
             await Zotero.DB.executeTransaction(async () => {
@@ -8579,7 +8582,7 @@ class _ReaderPanelsMixin {
             });
             const idoc = reader._iframeWindow && reader._iframeWindow.document;
             if (idoc) this._wvAnnSortEnsure(reader, idoc);
-        } catch (e) { Zotero.debug("[Weavero] move related err: " + e); }
+        } catch (e) { Zotero.logError(e as Error); }
     }
 
     /** The annotation that replaced `key`, or null. Every way into a reader

@@ -161,6 +161,16 @@ describe("Weavero — menus and lists from the keyboard, with real keys", functi
         finally { Zotero.Prefs.set("weavero.enableFeeds", feeds); }
     });
 
+    /** The reader's page is ready, and has had the focus Zotero's reader gives it once at that moment (reader.js, _createView):
+     *  later, in the middle of a case, it took it from the button (2026-12-25). A blank page is "complete" too. */
+    const pageReady = async (reader) => {
+        const v = await wvT.waitFor(() => { try { return Components.utils.waiveXrays(reader._internalReader)._primaryView || null; } catch (e) { return null; } }, 30000, 50);
+        assert.ok(v, "fixture: the reader's page");
+        let ready = false;
+        void (async () => { await v.initializedPromise; ready = true; })();
+        assert.ok(await wvT.waitFor(() => ready, 30000, 20), "fixture: the page ready");
+    };
+
     describe("the outline button's list, in the reader", function () {
         let att, reader, idoc, iwin, view, picked, stubs = {};
         const list = () => idoc.getElementById("wv-bm-reader-ctxmenu");
@@ -174,7 +184,7 @@ describe("Weavero — menus and lists from the keyboard, with real keys", functi
             att = await wvT.createTestPDFItem("wv-prk-outline");
             reader = await wvT.openReaderTab(att.id);
             iwin = reader._iframeWindow; idoc = iwin.document;
-            assert.ok(await wvT.waitFor(() => { try { const w = Components.utils.waiveXrays(reader._internalReader)._primaryView._iframeWindow; return w && w.document.readyState === "complete"; } catch (e) { return null; } }, 30000, 100), "the page loaded");
+            await pageReady(reader);
             stub("_wvOutlineAvailableSources", () => ["extracted", "embedded", "weavero"]);
             stub("_wvOutlineSwitchSource", (_r, _d, src) => { picked.push(src); });
             try { reader._internalReader.toggleSidebar(true); } catch (e) {}
@@ -287,7 +297,7 @@ describe("Weavero — menus and lists from the keyboard, with real keys", functi
             att = await wvT.createTestPDFItem("wv-prk-bookmarks");
             reader = await wvT.openReaderTab(att.id);
             iwin = reader._iframeWindow; idoc = iwin.document;
-            assert.ok(await wvT.waitFor(() => { try { const w = Components.utils.waiveXrays(reader._internalReader)._primaryView._iframeWindow; return w && w.document.readyState === "complete"; } catch (e) { return null; } }, 30000, 100), "the page loaded");
+            await pageReady(reader);
             stubs.dialog = Object.prototype.hasOwnProperty.call(wv, "_wvReaderAddViaDialog") ? wv._wvReaderAddViaDialog : undefined;
             wv._wvReaderAddViaDialog = (_r, _d, section) => { asked.push("dialog " + section); };
             try { reader._internalReader.toggleSidebar(true); } catch (e) {}
@@ -425,7 +435,7 @@ describe("Weavero — menus and lists from the keyboard, with real keys", functi
             att = await wvT.createTestPDFItem("wv-prk-annsort");
             reader = await wvT.openReaderTab(att.id);
             iwin = reader._iframeWindow; idoc = iwin.document;
-            assert.ok(await wvT.waitFor(() => { try { const w = Components.utils.waiveXrays(reader._internalReader)._primaryView._iframeWindow; return w && w.document.readyState === "complete"; } catch (e) { return null; } }, 30000, 100), "the page loaded");
+            await pageReady(reader);
             try { reader._internalReader.toggleSidebar(true); } catch (e) {}
             const tab = await wvT.waitFor(() => idoc.getElementById("viewAnnotations"), 20000, 50);
             assert.ok(tab, "fixture: the Annotations tab");

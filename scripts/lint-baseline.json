@@ -1,6 +1,6 @@
 {
   "_about": "Oxlint findings per file and rule in src/ (.oxlintrc.json), plus disable directives, plus test/'s unjustified fixed waits, held by scripts/check-lint.mjs (prebuild). Lower it with `node scripts/check-lint.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's findings, a tsconfig or tool change), in its own build: commit, never by hand.",
-  "total": 5300,
+  "total": 5298,
   "rules": {
     "(disable directive)": 1,
     "(test fixed wait)": 1792,
@@ -11,7 +11,7 @@
     "eslint(no-useless-escape)": 11,
     "typescript(await-thenable)": 8,
     "typescript(ban-ts-comment)": 2,
-    "typescript(no-base-to-string)": 1528,
+    "typescript(no-base-to-string)": 1527,
     "typescript(no-floating-promises)": 205,
     "typescript(no-implied-eval)": 3,
     "typescript(no-misused-promises)": 37,
@@ -19,7 +19,7 @@
     "typescript(only-throw-error)": 6,
     "typescript(prefer-promise-reject-errors)": 3,
     "typescript(require-array-sort-compare)": 2,
-    "typescript(restrict-plus-operands)": 1503,
+    "typescript(restrict-plus-operands)": 1502,
     "typescript(switch-exhaustiveness-check)": 1,
     "typescript(unbound-method)": 10,
     "unicorn(no-new-array)": 10,
@@ -313,12 +313,12 @@
     "src/modules/reader-panels.ts": {
       "eslint(no-unused-expressions)": 9,
       "eslint(no-useless-escape)": 4,
-      "typescript(no-base-to-string)": 177,
+      "typescript(no-base-to-string)": 176,
       "typescript(no-floating-promises)": 60,
       "typescript(no-misused-promises)": 18,
       "typescript(only-throw-error)": 1,
       "typescript(require-array-sort-compare)": 1,
-      "typescript(restrict-plus-operands)": 175,
+      "typescript(restrict-plus-operands)": 174,
       "unicorn(no-useless-fallback-in-spread)": 1,
       "unicorn(no-useless-spread)": 22,
       "unicorn(prefer-string-starts-ends-with)": 1

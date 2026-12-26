@@ -884,6 +884,30 @@ describe("cite-find: Zotero's own overlay on each member of a list or a range is
         const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(es, wvCfStyle(es, zf)), [citation(box(chars, "103,119–121", "119"), [es[118].text])]);
         expect(res.hide).to.deep.equal([]);
     });
+    it("\"[3–5]\" with overlays on \"3\", on the dash alone (entry 4) and on \"5\": the dash is kept, a middle entry's only place (2026-12-25)", function () {
+        const chars = page(["as in [3–5] and in [1, 2] here."]);
+        const ovs = [
+            citation(box(chars, "[3–5]", "3"), [SIAM[2].text]), citation(box(chars, "[3–5]", "–"), [SIAM[3].text]), citation(box(chars, "[3–5]", "5"), [SIAM[4].text]),
+            citation(box(chars, "[1, 2]", "1"), [SIAM[0].text]), citation(box(chars, "[1, 2]", ","), [SIAM[0].text]),
+        ];
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), ovs);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("a raised range the same way: \"alcohol\" + raised \"3–5\", the dash's overlay kept", function () {
+        const es = many(125, true);
+        const chars = page(["the vapour of the alcohol^{3–5} was measured."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(es, wvCfStyle(es, { raised: 9, square: 0 })),
+            [citation(box(chars, "3–5", "3"), [es[2].text]), citation(box(chars, "3–5", "–"), [es[3].text]), citation(box(chars, "3–5", "5"), [es[4].text])]);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("but a dash goes with its false neighbour, a dash whose numbers Zotero did not link goes, and so does a marker that is no dash", function () {
+        const chars = page(["a viscosity of 10−3 Pa s, as in [3–5], by A. Name∗ here."]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), [
+            citation(box(chars, "10−3", "−"), [SIAM[1].text]), citation(box(chars, "10−3", "3"), [SIAM[2].text]),
+            citation(box(chars, "[3–5]", "–"), [SIAM[3].text]), citation(box(chars, "Name∗", "∗"), [SIAM[0].text]),
+        ]);
+        expect(res.hide.slice().sort()).to.deep.equal([0, 1, 2, 3]);
+    });
     it("but a plain-font exponent after a power of ten is hidden by rule (b) alone (\"10−3\" drawn flat)", function () {
         const chars = page(["a viscosity of 10−3 Pa s was used."]);
         const res = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), [citation(box(chars, "10−3", "3"), [SIAM[2].text])]);

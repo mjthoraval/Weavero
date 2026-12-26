@@ -71,8 +71,16 @@ describe("Weavero — links to a note heading", function () {
         ed = await openInPane(note);
     });
 
+    /** The ids the cases gave to headings are in the saved notes. The editor saves about a second after the change: a note
+     *  erased before that made the save fail, Zotero called crash(), and every main window opened later in that process
+     *  stood behind "Please restart Zotero" (people-notewin.spec.js, 120 s, 2026-12-26). */
+    const given = [];
+    const saved = () => wvT.waitFor(() => (given.every(([it, h]) => /** @type {any} */ (it).getNote().includes('id="' + h + '"')) ? true : null), 30000, 50);
+
     after(async function () {
+        const ok = await saved();
         for (const it of [note, dup]) { if (it) { try { await it.eraseTx(); } catch (e) {} } }
+        assert.isOk(ok, "the headings' ids saved before the notes went: " + given.map((g) => g[1]).join(", "));
     });
 
     let link = "", id = "";
@@ -167,6 +175,7 @@ describe("Weavero — links to a note heading", function () {
     it("the loadURI hook routes a heading link to Weavero", async function () {
         const top = heads().findIndex((h) => h.text.endsWith("Top"));
         const topLink = wv._wvNoteCopyHeadingLink(ed.ne, top);
+        given.push([note, decodeURIComponent(topLink.split("wvheading=")[1])]);
         ed.d.querySelector(".editor-core").scrollTop = 99999;
         // The ring is capped (it shifts at 200): look for the entry, not a count.
         ZP.loadURI(topLink);
@@ -189,6 +198,7 @@ describe("Weavero — links to a note heading", function () {
         expect(h2[0].id, "first keeps its id").to.equal("dup");
         expect(h2[1].id).to.match(/^wv-/);
         expect(l2).to.match(new RegExp("wvheading=" + h2[1].id + "$"));
+        given.push([dup, h2[1].id]);
         ed = await openInPane(note);
     });
 

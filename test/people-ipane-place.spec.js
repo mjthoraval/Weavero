@@ -172,6 +172,8 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
     it("Zotero's toggle, first over the icons, its words: a click leaves the column of icons and gives the list the room; again, the pane is back", async function () {
         await pick(1);
         const nav = ip().querySelector(".wv-pp-ip-nav"), b = toggle(), wide = R(sec().querySelector(".wv-pp-wtable")).width;
+        // Read before the click: the page may be drawn again after it, and this button is then in no page (its place reads 0; GitHub's Ubuntu, 2026-12-26).
+        const at = R(b).left;
         assert.strictEqual(nav.firstElementChild, b);
         assert.strictEqual(nav.children[1].className, "wv-pp-ip-navline", "then the line");
         assert.isOk(b.getAttribute("title"));
@@ -186,7 +188,7 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
         assert.strictEqual(toggle().getAttribute("aria-expanded"), "false");
         assert.isFalse(seen(ip().querySelector(".wv-pp-ip-main")));
         assert.isAtMost(R(ip()).width, 40, "the icons alone");
-        assert.closeTo(R(toggle()).left, R(b).left, 1, "the button where it was");
+        assert.closeTo(R(toggle()).left, at, 1, "the button where it was");
         assert.isTrue(icons().every(seen));
         assert.isAbove(R(sec().querySelector(".wv-pp-wtable")).width, wide + 200, "the list has the room");
         if (win.ZoteroPane.itemPane) assert.strictEqual(win.ZoteroPane.itemPane.collapsed, lib, "the library's pane as it was");

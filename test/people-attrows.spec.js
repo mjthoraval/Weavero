@@ -277,6 +277,11 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         await closed(W(1));
     });
 
+    /** The note given the text `html` as Zotero's editor and its undo give one, in a transaction: after a save of the words typed
+     *  before, whose row can be read before that save is over. A text given in the middle of it is one more change of the
+     *  same moment, and Weavero keeps both (people-notetwice.ts writer). */
+    const rewritten = (html) => Zotero.DB.executeTransaction(async () => { note.setNote(html); await note.save(); });
+
     /** Words typed at the end of the note open in `pane`, as the keys put them there. */
     const typeIn = (pane, words) => { const d = pane().querySelector("note-editor iframe").contentDocument; d.execCommand("insertText", false, words); };
     async function typing(pane, w, redraw, leave) {
@@ -417,8 +422,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         await press(W(1));
         await until(() => rowOf(note.id), "open");
         const row = async () => JSON.stringify((await Zotero.DB.queryAsync("SELECT dateModified, clientDateModified, synced, version FROM items WHERE itemID=" + note.id)).map((r) => [r.dateModified, r.clientDateModified, r.synced, r.version]));
-        note.setNote("<p>Reading   note</p>\n<p>the <b><i>periwinkle</i></b> argument</p>");   // Zotero's editor would write it otherwise
-        await note.saveTx();
+        await rewritten("<p>Reading   note</p>\n<p>the <b><i>periwinkle</i></b> argument</p>");   // Zotero's editor would write it otherwise
         const was = await row(), html = note.getNote();
         for (const next of [W(1), plain.id]) {
             select(note.id);
@@ -562,7 +566,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         }
         finally {
             Zotero.Prefs.clear(MODE); search("");
-            note.setNote(was); await note.saveTx();
+            await rewritten(was);
         }
         await until(() => lines().length === N, "everything back");
     });

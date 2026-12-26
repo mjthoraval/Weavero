@@ -1065,6 +1065,9 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         let sub, n = 0, job, chosen;
         /** An Add's popup, saved to My Library, its tree unfolded; every choice made in it noted in `chosen`. */
         async function unfolded() {
+            // As it is for the user who clicked Add in it. First in its part, the runner's own window was still the active
+            // one: the press raised ours, which closed the popup on Windows with Zotero 10 before the row had it (2026-12-26).
+            await wvT.front(win);
             answer = "save";
             job = await wv._wvAmAdd(win, { doi: "10.5555/wv-am-tree" + (++n) }, "");
             assert.equal(job.state, "saved", job.error);
@@ -1110,9 +1113,12 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
 
         it("a click on a row changes the target of the paper saved, by the menu's own path, once", async function () {
             await unfolded();
+            const state = () => `target ${job.target.libraryID}/${job.target.collectionID}, selected ${JSON.stringify(selected())}, ${rows().length} rows, ${win.document.querySelectorAll("#wv-am-tree").length} tree, popup ${panel() ? panel().state : "gone"}, the job's own ${job.panel === panel()}`;
+            const before = state();
             press(rowOf(coll.name));
             await wvT.waitFor(() => (chosen.length ? true : null), 5000, 20);
-            assert.deepEqual(chosen, [MY + "/" + coll.id]);
+            // Nothing chosen on GitHub's Windows (2026-12-25, 26): the window was not in front, see unfolded(). The state it leaves is said.
+            assert.deepEqual(chosen, [MY + "/" + coll.id], `before the click: ${before}; now: ${state()}`);
             assert.ok(await wvT.waitFor(() => (job.item.inCollection(coll.id) ? true : null), 5000, 30), "the paper is there");
             assert.deepEqual(chosen, [MY + "/" + coll.id], "once");
             assert.equal(label(), coll.name, "the drop-down follows");

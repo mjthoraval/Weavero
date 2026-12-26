@@ -18610,7 +18610,11 @@ class _ReaderMixin {
      *  go with their objects, their frames' listeners at their unload. Called
      *  from the reader UI's observer (refs.ts _wvRefsOnMutations). */
     _wvReaderViewsRewire(reader: unknown) {
-        const P = this as unknown as Record<"_wvWirePreviewLinkZones" | "_wvWireCiteZones" | "_wvWireExternalLinkTip", (r: unknown) => void>;
+        const P = this as unknown as Record<"_wvOutlineInstallRecovery" | "_wvWirePreviewLinkZones" | "_wvWireCiteZones" | "_wvWireExternalLinkTip", (r: unknown) => void>;
+        // The view's navigate too: on a view made again, or one that came later than its wiring waits (6 s: a slow disk,
+        // a large file), a link selected its annotation and the page stayed, as in issue #60 (2026-12-26; guard
+        // test/annotation-link-navigate.spec.js).
+        try { P._wvOutlineInstallRecovery(reader); } catch (e) { Zotero.logError(e as Error); }
         try { P._wvWirePreviewLinkZones(reader); } catch (_) {}
         try { P._wvWireCiteZones(reader); } catch (_) {}
         try { P._wvWireExternalLinkTip(reader); } catch (_) {}

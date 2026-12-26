@@ -327,6 +327,8 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
     });
 
     it("\"In your libraries\": counted from one creator index of the runner's library (authored items, thesis apart, the trash left out), refreshed when items change, and no library query while the list redraws", async function () {
+        // A retry starts without the items of the attempt before: they counted twice, and hid what had failed.
+        if (made.length) await wvT.erase(...made.splice(0));
         const add = async (type, creators, trash) => {
             const it = await wvT.createItem(type, { title: "WV-TEST ppl " + type + " " + made.length });
             it.setCreators(creators);
@@ -359,6 +361,9 @@ describe("Weavero — Researchers list: names, sort, filters, new facts", functi
         // cache: its Publications section lists the library's items by name too).
         wv._wvPeopleTabOpen(win, { personID: "p-ppl-r2" });
         await sleep(300);
+        // The fixture's items have the index read again 2 s after the last one: not a redraw's read. On a slow machine it
+        // fell into the redraws below (GitHub's slow row, 2026-12-25).
+        assert.ok(await wvT.waitFor(() => !wv._wvPpLibT && !wv._wvPpLibStale && !wv._wvPpLibBuilding, 15000, 50), "the fixture's own read is over");
         const orig = Zotero.DB.queryAsync;
         let n = 0;
         // Every query of People's library index and of the name fallback carries this mark.

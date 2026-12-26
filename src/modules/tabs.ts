@@ -9825,36 +9825,50 @@ class _TabsMixin {
      *  `Zotero_Tabs.restoreState(state.tabs)` (zoteroPane.js
      *  "Restore pane state"), and `Zotero.openMainWindow()` has no
      *  clean-window option. So the spawned window's `restoreState`
-     *  is wrapped to SWALLOW calls until `_wvInitDevMainWindow`'s
-     *  finish() unwraps it for Weavero's own restore. Call this the
-     *  moment the spawned window is claimed (onMainWindowLoad) —
-     *  init's mirror runs later, after Zotero's init promise. The
-     *  session-state clear, the settle-wipe and the 1.6s purge stay
-     *  as backstops. */
+     *  is wrapped (layer "spawn") to SWALLOW every call until `_wvInitDevMainWindow`'s
+     *  finish() (`held`), and Zotero's own one after it too: that one comes at the end of
+     *  init, behind both trees, while finish() needs only the tab bar. A tree slower than
+     *  that let it through, and the first window's tabs came into the new one, then into the
+     *  recorded session (GitHub's slow row, 2026-12-25: a session switch writes Zotero's
+     *  session, which puts back the panes cleared at the spawn). Known by the list it hands
+     *  over, the saved pane's own. Call this the moment the spawned window is claimed
+     *  (onMainWindowLoad) -- init's mirror runs later, after Zotero's init promise. The
+     *  session-state clear, the settle-wipe and the 1.6s purge stay as backstops.
+     *  Guard: test/session-switch-overlap.spec.js. */
     _wvSuppressNativePaneRestore(win: any) {
         try {
             const Z = win && win.Zotero_Tabs;
-            if (!Z || (win as any)._wvOrigRestoreState) return;
-            const orig = Z.restoreState;
-            if (typeof orig !== "function") return;
-            (win as any)._wvOrigRestoreState = orig;
-            Z.restoreState = function () {
+            if (!Z || typeof Z.restoreState !== "function" || (win as any)._wvPaneRestoreHeld) return;
+            (win as any)._wvPaneRestoreHeld = true;
+            const mirror = (tabs: unknown) => {
+                try { return ((Zotero.Session.state.windows || []) as Array<{ type?: string; tabs?: unknown }>).some((x) => !!x && x.type === "pane" && !!x.tabs && x.tabs === tabs); }
+                catch (e) { return false; }
+            };
+            wvWrap(Z, "restoreState", "spawn", (this as any)._wvWireTag(), (orig: any) => function (this: any, tabs: unknown) {
+                const own = mirror(tabs);
+                if (!own && !(win as any)._wvPaneRestoreHeld) return orig.apply(this, arguments);
                 try {
-                    const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
+                    const lp: any = wvLivePlugin();
                     if (lp && lp._wvTrace) lp._wvTrace("spawn: swallowed native pane mirror");
                 } catch (e) {}
                 return undefined;
-            };
+            });
         } catch (e) {}
     }
 
+    /** finish() restores the window's own tabs from here on; Zotero's own call stays swallowed until it can come no
+     *  more, then the layer goes. `ZoteroPane.progressWindow` is set behind both trees, in the very run of code that
+     *  ends with that call (zoteroPane.js _loadPane, 10.0.11): seen from another task, the call is over. */
     _wvUnsuppressNativePaneRestore(win: any) {
-        try {
-            if (win && (win as any)._wvOrigRestoreState && win.Zotero_Tabs) {
-                win.Zotero_Tabs.restoreState = (win as any)._wvOrigRestoreState;
-                delete (win as any)._wvOrigRestoreState;
-            }
-        } catch (e) {}
+        try { delete (win as any)._wvPaneRestoreHeld; } catch (e) {}
+        const off = (left: number): void => {
+            try {
+                if (!win || win.closed || !win.Zotero_Tabs) return;
+                if (win.ZoteroPane && win.ZoteroPane.progressWindow) { wvUnwrap(win.Zotero_Tabs, "restoreState", "spawn"); return; }
+                if (left > 0) win.setTimeout(() => off(left - 1), 250);   // 2 minutes; a window that never got there keeps the layer
+            } catch (e) { Zotero.logError(e as Error); }
+        };
+        off(480);
     }
 
     /** Is a trusted press or key at `t` the user's own select of a row in a new
@@ -9890,9 +9904,8 @@ class _TabsMixin {
         const finish = () => {
             if (done) return; done = true;
             try {
-                // Hand the real restoreState back before using it — the
-                // spawn wrapper (see _wvSuppressNativePaneRestore) has
-                // been swallowing the native mirror until now.
+                // restoreState works again from here, but for Zotero's own call
+                // (_wvSuppressNativePaneRestore): that one may still be to come.
                 try { (this as any)._wvUnsuppressNativePaneRestore(win); } catch (e) {}
                 // Its own pinned section and open sections (pane.ts
                 // _wvWireWindowPanePrefs); one with no saved state starts
@@ -12646,6 +12659,8 @@ class _TabsMixin {
             const Z = win && win.Zotero_Tabs;
             if (!Z) return;
             for (const m of ["restoreState", "close", "markAsLoaded", "select"]) wvUnwrap(Z, m, "trace");
+            wvUnwrap(Z, "restoreState", "spawn");
+            delete win._wvPaneRestoreHeld;
             // Legacy keys from builds before the layered helper.
             if (Z._wvOrigRestoreState) { Z.restoreState = Z._wvOrigRestoreState; delete Z._wvOrigRestoreState; }
             if (Z._wvOrigClose) { Z.close = Z._wvOrigClose; delete Z._wvOrigClose; }

@@ -169,8 +169,8 @@ describe("Weavero — a link to an annotation reaches its page in an open PDF (#
         }
     });
 
-    // FAILED on 1.0.0-beta.2-dev.10: selected, the page unmoved.
-    it("with Hide Annotations in the Reader on, a link still goes to the annotation's page", async function () {
+    // Links while Hide Annotations in the Reader is on: only Weavero's navigate, on the view, moves the page.
+    const whileHidden = async () => {
         await wv.handleZoteroURI(linkTo(A1));
         assert.strictEqual(await landed(1), 1);
         wv._wvReaderApplyHideAnnotations(reader, true);
@@ -184,5 +184,38 @@ describe("Weavero — a link to an annotation reaches its page in an open PDF (#
         finally { wv._wvReaderApplyHideAnnotations(reader, false); }
         for (let i = 0; i < 40 && ir()._primaryView._annotations.length !== 3; i++) await wvT.sleep(50);
         assert.lengthOf(ir()._primaryView._annotations, 3, "the annotations back on the page");
+    };
+    const drawn = (old) => wvT.waitFor(() => {
+        try { return ir()._primaryView !== old && viewer().pagesCount === PAGES && ir()._primaryView._annotations.length === 3 || null; } catch (e) { return null; }
+    }, 30000);
+
+    // FAILED on 1.0.0-beta.2-dev.10: selected, the page unmoved.
+    it("with Hide Annotations in the Reader on, a link still goes to the annotation's page", whileHidden);
+
+    // Both FAILED on 1.4.0-beta.2's 0e95641c1 (since 1.3.10 at least): the wiring of the view's navigate waited 6 s for the
+    // first view, once per reader.
+    it("the same on the view the reader makes again (Rotate Page, Delete Page)", async function () {
+        const old = ir()._primaryView;
+        await reader.reload();
+        assert.isOk(await drawn(old), "fixture: a new view");
+        await wvT.sleep(1000);   // fixed-wait: a new view's wiring starts 300 ms after its frame
+        await whileHidden();
+    });
+
+    it("the same in a PDF that took longer to open than the wiring waits", async function () {
+        const a = /** @type {any} */ (att), path = a.getFilePathAsync, own = Object.prototype.hasOwnProperty.call(a, "getFilePathAsync");
+        wvT.closeReaderTab(reader);
+        assert.isOk(await wvT.waitFor(() => !Zotero.Reader._readers.some((r) => r.itemID === att.id) || null, 20000), "fixture: closed");
+        a.getFilePathAsync = async function () { await wvT.sleep(8000); return path.apply(a, arguments); };   // fixed-wait: the slow opening itself
+        try {
+            const t0 = Date.now();
+            await Zotero.Reader.open(att.id);
+            reader = await wvT.waitFor(() => Zotero.Reader._readers.find((r) => r.itemID === att.id) || null, 10000);
+            assert.isOk(await drawn(null), "fixture: the PDF");
+            assert.isAbove(Date.now() - t0, 7500, "fixture: it came late");
+        }
+        finally { if (own) a.getFilePathAsync = path; else delete a.getFilePathAsync; }
+        await wvT.sleep(1000);   // fixed-wait: a new view's wiring starts 300 ms after its frame
+        await whileHidden();
     });
 });

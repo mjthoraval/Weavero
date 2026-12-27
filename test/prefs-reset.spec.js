@@ -170,6 +170,78 @@ describe("Weavero — Reset All Settings to Default, and Restore Settings from a
         assert.deepEqual(await dataSnapshot(), dataBefore, "Weavero's data files unchanged");
     });
 
+    it("a copy does not bring update settings, app links, the skipped question or links to files: theirs stay, the question names them", async () => {
+        const file = PathUtils.join(bkDir, "wv-spec-held.json");
+        made.push(file);
+        const HELD = { "updates.beta": true, enableAppLinks: true, enableAppLinksSkipConfirm: true, enableFileScheme: true, remoteFileLinks: true };
+        const KEYS = [...Object.keys(HELD), "enableMailtoScheme"];
+        const was = {};
+        for (const k of KEYS) { if (userSet(k)) { was[k] = get(k); branch().clearUserPref(k); } }
+        const stubs = {}, asked = [];
+        const stub = (name, fn) => { stubs[name] = Object.prototype.hasOwnProperty.call(wv, name) ? wv[name] : undefined; wv[name] = fn; };
+        try {
+            set("enableMailtoScheme", true);     // the user's own, which the copy lacks: stays on
+            set("sessionSort", "created");
+            await IOUtils.writeUTF8(file, JSON.stringify({ format: "weavero-settings", schema: 1, branch: BR, prefs: Object.assign({ sessionSort: "name" }, HELD) }));
+            stub("_wvPrPick", async () => file);
+            stub("_wvPrConfirm", (_w, _title, body) => { asked.push(body); return true; });
+            stub("_wvPrAskRestart", () => false);
+            stub("_wvPrAlert", () => {});
+            const rep = await wv._wvPrRestoreAsk(wvT.win());
+            made.push(rep.path);
+            assert.isTrue(rep.ok, JSON.stringify(rep));
+            assert.strictEqual(get("sessionSort"), "name", "an ordinary setting is restored");
+            for (const k of Object.keys(HELD)) assert.isFalse(userSet(k), k + " is not taken from the copy");
+            assert.strictEqual(get("enableMailtoScheme"), true, "and one the copy lacks is not cleared");
+            assert.strictEqual(asked.length, 1);
+            const body = asked[0].replace(/[\u2068\u2069]/g, "");
+            for (const s of ["Not taken from the file: ", "update settings", "app links and their schemes", "Open without confirmation dialog", "links to files"]) assert.include(body, s);
+            // The same copy again: nothing left to restore, and the status still names them.
+            const again = await wv._wvPrRestoreAsk(wvT.win());
+            if (again.problem === "nothing") assert.include(wv._wvPrStatusText(again), "Not taken from the file");
+            else made.push(again.path);
+            assert.strictEqual(again.problem, "nothing", JSON.stringify(again));
+        }
+        finally {
+            for (const k of Object.keys(stubs)) { if (stubs[k] === undefined) delete wv[k]; else wv[k] = stubs[k]; }
+            for (const k of KEYS) { try { if (k in was) set(k, was[k]); else if (userSet(k)) branch().clearUserPref(k); } catch (e) {} }
+        }
+    });
+
+    it("reset, then restore of the copy it made: the settings come back but the ones a file never brings, as the reset's question says", async () => {
+        const HELD = ["updates.beta", "enableAppLinks", "enableAppLinksSkipConfirm", "enableFileScheme", "remoteFileLinks"];
+        const NAMED = ["update settings", "app links and their schemes", "Open without confirmation dialog", "links to files"];
+        const KEYS = [...HELD, "sessionSort"], was = {};
+        for (const k of KEYS) if (userSet(k)) was[k] = get(k);
+        const stubs = {}, asked = [];
+        const stub = (name, fn) => { stubs[name] = Object.prototype.hasOwnProperty.call(wv, name) ? wv[name] : undefined; wv[name] = fn; };
+        const plain = (s) => s.replace(/[\u2068\u2069]/g, "");
+        try {
+            for (const k of HELD) set(k, true);
+            set("sessionSort", "name");
+            stub("_wvPrConfirm", (_w, _title, body) => { asked.push(plain(body)); return true; });
+            stub("_wvPrAskRestart", () => false);
+            stub("_wvPrAlert", () => {});
+            const reset = await wv._wvPrResetAsk(wvT.win());
+            made.push(reset.path);
+            assert.isTrue(reset.ok, JSON.stringify(reset));
+            for (const k of KEYS) assert.isFalse(userSet(k), k + " is reset");
+            const saved = asked[0].split("\n").find((l) => l.includes("puts them back")) || "";
+            for (const s of ["puts them back, except ", ...NAMED, "set those again in Settings"]) assert.include(saved, s);
+            stub("_wvPrPick", async () => reset.path);
+            const back = await wv._wvPrRestoreAsk(wvT.win());
+            made.push(back.path);
+            assert.isTrue(back.ok, JSON.stringify(back));
+            assert.strictEqual(get("sessionSort"), "name", "an ordinary setting comes back");
+            for (const k of HELD) assert.isFalse(userSet(k), k + " does not");
+            for (const s of ["Not taken from the file: ", ...NAMED]) assert.include(asked[1], s);
+        }
+        finally {
+            for (const k of Object.keys(stubs)) { if (stubs[k] === undefined) delete wv[k]; else wv[k] = stubs[k]; }
+            for (const k of KEYS) { try { if (k in was) set(k, was[k]); else if (userSet(k)) branch().clearUserPref(k); } catch (e) {} }
+        }
+    });
+
     it("a copy that cannot be written stops the reset: nothing is cleared", async () => {
         set("enableFilters", false);
         // A folder where the file should go: the write and the read-back fail for real.

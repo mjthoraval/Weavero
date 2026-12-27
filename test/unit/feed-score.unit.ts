@@ -450,3 +450,18 @@ describe("lib/feed-score -- alert lists in and out", () => {
         expect(over.followed_authors).to.deep.equal([{ name: "Q. Zed", openalex: "A1", enabled: true }, { name: "Off", enabled: false }]);
     });
 });
+
+describe("lib/feed-score -- a long text without an end", () => {
+    const ms = (f: () => unknown) => { const t = performance.now(); f(); return performance.now() - t; };
+    it("an abstract of openings never closed, and of dotted words", () => {
+        expect(ms(() => wvFdPlainText("<".repeat(120000)))).to.be.below(500);
+        expect(ms(() => wvFdPlainText("a.".repeat(60000)))).to.be.below(500);
+        expect(ms(() => wvFdNameParse("Doe, " + "(".repeat(120000)))).to.be.below(500);
+    });
+    it("what is read stays the same", () => {
+        expect(wvFdPlainText("<p>Drops <i>on</i> a wall, p < 0.05 <b>x</b> and 3 < 4").replace(/\s+/g, " ")).to.equal(" Drops on a wall, p x and 3 < 4");
+        expect(wvFdPlainText("see svn+ssh://example.org/a now").replace(/\s+/g, " ")).to.equal("see now");
+        expect(wvFdNameParse("Sun, Peng-Nan (abc)")!.given).to.deep.equal(["peng", "nan"]);
+        expect(wvFdNameParse("Sun, Peng (abc")!.given).to.deep.equal(["peng", "abc"]);
+    });
+});

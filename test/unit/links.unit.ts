@@ -3,7 +3,7 @@
 // check (URL_REGEX assembly is pref-driven there; here we test the pure
 // assembly and classification directly).
 import { expect } from "chai";
-import { MD_REGEX, MD_LINK_SRC, schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, urlPattern, wvRemoteFileHost, wvRemoteFileTarget, wvIsWebURL, wvLabelMisleads } from "../../src/lib/links";
+import { MD_REGEX, MD_LINK_SRC, schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, urlPattern, wvRemoteFileHost, wvRemoteFileTarget, wvIsWebURL, wvLabelMisleads, wvOutlineURL, wvURLText, wvFileURLAsRead } from "../../src/lib/links";
 
 describe("lib/links — the URL pattern stays linear on crafted text", () => {
     const ALT = joinSchemeAlt(["https?:\\/\\/", "\\bwww\\.", "zotero:\\/\\/"]);
@@ -61,6 +61,30 @@ describe("lib/links — wvRemoteFileHost()", () => {
     });
 });
 
+describe("lib/links — a drive written as a file: URL's first part", () => {
+    it("\"file://C:/x\" is a file on this computer", () => {
+        for (const u of ["file://C:/Users/x/a.pdf", "FILE://c:/a%20b.pdf", "file://C:\\Users\\x\\a.pdf", "file://C:/", "file://C:", " file://C:/a.pdf#page=2"]) {
+            expect(wvRemoteFileHost(u), u).to.equal(null);
+            expect(wvRemoteFileTarget(u), u).to.equal(null);
+        }
+    });
+    it("only one letter and \":\", as written: anything else is still another computer", () => {
+        for (const [u, host] of [
+            ["file://C%3A/x.pdf", "C:"], ["file://%43:/x.pdf", "C:"], ["file://C|/x.pdf", "C|"], ["file://C:80/x.pdf", "C:80"],
+            ["file://CC:/x.pdf", "CC:"], ["file://c:@server/x.pdf", "c:@server"], ["file://C:%2Fx.pdf", "C:"], ["file://C:%5Cx.pdf", "C:"],
+            ["file://1:/x.pdf", "1:"], ["file://C:?/x.pdf", "C:?"], ["file://C:#/x.pdf", "C:#"], ["file://C: /x.pdf", "C: "],
+            ["file://localhost:/x.pdf", "localhost:"], ["file://é:/x.pdf", "é:"],
+            ["file:////C:/x.pdf", "C:"], ["file:\\\\C:\\x.pdf", "C:"], ["file:/\\C:/x.pdf", "C:"],
+        ]) expect(wvRemoteFileHost(u), u).to.equal(host);
+    });
+    it("after the drive, a path that starts with two slashes is another computer, for both readers", () => {
+        for (const u of ["file://C://server/share/x.pdf", "file://C:\\\\server\\share\\x.pdf", "file://C:/%2Fserver/share/x.pdf", "file://C:/%5Cserver/share/x.pdf"]) {
+            expect(wvRemoteFileHost(u), u).to.equal("server");
+            expect(wvRemoteFileTarget(u)!.key, u).to.equal("\\\\server\\share\\x.pdf");
+        }
+    });
+});
+
 describe("lib/links — wvRemoteFileTarget()", () => {
     it("every spelling of one link gives one key, the host in lower case", () => {
         const keys = ["file://Server/share/a%20b.pdf", "file:////server/share/a b.pdf", "file:///\\\\server\\share\\a b.pdf",
@@ -82,6 +106,18 @@ describe("lib/links — wvRemoteFileTarget()", () => {
         }
         expect(wvRemoteFileTarget("file://server/%E0%A4%A")!.host).to.equal("?");
         expect(wvRemoteFileTarget("file://?x")!.host).to.equal("?");
+    });
+});
+
+describe("lib/links — wvOutlineURL(): what an outline entry opens", () => {
+    it("web, FTP, mail, phone and zotero:// addresses, www. ones too, as written", () => {
+        for (const u of ["https://example.org/a#b", "HTTP://example.org", "ftp://example.org/x", "mailto:a@example.org", "tel:+33100000000", "www.example.org/x", "zotero://select/library/items/AAAA1111"]) expect(wvOutlineURL(u), u).to.equal(u);
+        expect(wvOutlineURL("  https://exam\nple.org/a\t")).to.equal("https://example.org/a");
+        for (const u of ["doi.org/10.1000/xyz", "sub.example.org:8080/a?b#c", "example.org/"]) expect(wvOutlineURL(u), u).to.equal("http://" + u);
+    });
+    it("nothing else", () => {
+        for (const u of ["file:///tmp/a.html", "file://127.0.0.1/share/a", "fi\nle:///tmp/a", "FILE:/tmp/a", "javascript:void(0)", "data:text/html,x", "chrome://zotero/content/a.xhtml", "resource://x/y", "about:config",
+            "obsidian://open?x=1", "vscode://x/y", "paper.html", "../a.pdf", "docs/a.pdf", "/tmp/a.b/c", "C:/a.b/c", "example.org/a b", "\\\\127.0.0.1\\share", "https:", "https:// x", "mailto:", "", " ", null, undefined, 3, {}]) expect(wvOutlineURL(u), String(u)).to.equal(null);
     });
 });
 
@@ -207,5 +243,32 @@ describe("lib/links — MD_REGEX", () => {
     });
     it("does NOT match multi-line single-star italic (single-line by construction)", () => {
         expect(MD_REGEX.test("a *b\nc* d")).to.equal(false);
+    });
+});
+
+describe("lib/links -- a file address with tabs or line breaks in it", () => {
+    it("is read as the address parser reads it", () => {
+        for (const u of ["file:///\t/server.example/share/x", "file:/\n/server.example/share/x", "fi\nle://server.example/x", "\u0001file://server.example/x", "file:\r//\t//server.example/x"]) {
+            expect(new URL(u).protocol, JSON.stringify(u)).to.equal("file:");
+            expect(wvRemoteFileHost(u), JSON.stringify(u)).to.equal("server.example");
+            expect(wvRemoteFileTarget(u)!.host, JSON.stringify(u)).to.equal("server.example");
+        }
+        expect(wvRemoteFileHost("file:///home/\tx/a.pdf")).to.equal(null);
+        expect(wvURLText(" \u0000 https://exam\nple.org/a b ")).to.equal("https://example.org/a b ");
+        expect(wvURLText(null)).to.equal("");
+    });
+});
+
+describe("lib/links -- wvFileURLAsRead(): a file address in its normal form", () => {
+    it("a file of this computer stays as written", () => {
+        const read = (u: string) => ({ spec: u.replace("file://C:", "file:///C:"), path: decodeURIComponent(u.replace(/^file:\/\/(?=\/)/, "").replace("file://C:", "/C:")) });
+        for (const u of ["file:///wv-test//x.pdf", "file://C:/wv/x.pdf", "file:///home/wv/a%20b.pdf"]) expect(wvFileURLAsRead(u, read)).to.equal(u);
+    });
+    it("the written form is asked first; an address Zotero cannot read, and no file address, stay as written", () => {
+        const asked: string[] = [], none = (u: string) => { asked.push(u); throw new Error("not read"); };
+        for (const u of ["file://srv.invalid/share", "file:////srv.invalid/share/x.pdf", "https://example.org/a/../b"]) expect(wvFileURLAsRead(u, none)).to.equal(u);
+        expect(asked).to.deep.equal([]);
+        expect(wvFileURLAsRead("file:///a/x.pdf", none)).to.equal("file:///a/x.pdf");
+        expect(asked).to.deep.equal(["file:///a/x.pdf"]);
     });
 });

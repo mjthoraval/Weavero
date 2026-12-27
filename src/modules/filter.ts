@@ -126,6 +126,18 @@ interface WvApplyViewSt {
     qs: string;
 }
 
+// What ONE refresh of a row provider finds, joined over all its collection rows.
+// Zotero asks every selected row for its items and joins them; the `getItems` wrap
+// writes in here what each row answers (`_wvRefreshFinds` on the row, for the time
+// of the refresh). Until 2026-12-26 each row's answer replaced the one before.
+interface WvRefreshFinds {
+    rp: { _searchItemIDs?: Set<number> | null };
+    seq: number;
+    left: number;         // rows that have not answered yet
+    ids: Set<number>;     // the matches
+    added: Set<number>;   // the children put in for a reveal
+}
+
 // The row-provider members the items-list filter translates, with the
 // key the saved native is published under (`rp._wvOrigGetRow` is read by
 // the cascade, the stale-keep retry and the live suites). One list for
@@ -404,6 +416,10 @@ const WV_DIM_TESTS: Record<string, WvDimTest> = {
     // From the feeds' score cache (feeds.ts); before the first pass, rows pass.
     feedNotInLibrary: { has: (p, it) => p._wvFdNotInLibrary(it), ready: (p) => p._wvFdIndexReady() },
 };
+
+// The items lists hidden by a refresh of `_wvRefreshForDisplayToggleIn`, each
+// with the number of those refreshes still under way.
+const wvListsHidden = new WeakMap<Element, number>();
 
 // Row kinds as bits, so a check classifies its row ONCE: each Zotero kind
 // test is an ItemTypes.getName lookup (isRegularItem makes three), and the
@@ -2343,49 +2359,48 @@ class _FilterMixin {
             const orig = ctr.getItems;
             ctr._wvOrigGetItemsForReveals = orig;
             ctr.getItems = async function (...args) {
+                const finds: WvRefreshFinds | undefined = ctr._wvRefreshFinds;
                 const baseItems = await orig.apply(this, args);
                 try {
                     const plugin: any = (Zotero as any).Weavero
                         && (Zotero as any).Weavero.plugin;
                     // The base and the reveal set are the VIEW's whose rows
-                    // these are (per view since 2026-11-11): one window's
-                    // search left its base in the other window's slot.
-                    // The window whose row this is (captured at the patch),
-                    // not the focused main window: a search in a BACKGROUND
-                    // main window used to feed the focused window's provider
-                    // and leave its own parents stale (per-main-window
-                    // invariant, CLAUDE.md; 2026-10-22).
+                    // these are (per view since 2026-11-11): the refresh's own
+                    // provider, else the window's whose row this is (captured
+                    // at the patch) -- never the focused main window's: a
+                    // search in a BACKGROUND main window used to feed the
+                    // focused window's provider and leave its own parents
+                    // stale (2026-10-22).
                     const win = winFor || Zotero.getMainWindow();
                     let vsG: any = null;
                     if (plugin) {
                         vsG = plugin._wvApplyViewStOf
-                            ? plugin._wvApplyViewStOf(plugin._wvApplyRpOf(win)) : plugin;
-                        vsG.baseSearchIDs = new Set(
-                            baseItems.map((it: any) => it && it.id));
-                        // Stamp which refresh captured it (see the
-                        // `_refresh` wrap: a base from another view
-                        // must never be re-applied).
-                        vsG.baseSearchIDsSeq = plugin._wvRefreshSeq || 0;
-                        // Proactively replace `rp._searchItemIDs` with
-                        // the fresh base set right here, BEFORE the
-                        // `_refresh` body that called us continues
-                        // through its row-build and container-toggle
-                        // phases. Zotero only assigns the new ids at
-                        // the very END of `_refresh`, so without this
-                        // the toggle phase reads a stale `_searchItemIDs`
-                        // from the previous search — every formerly-
-                        // revealed child would slip through our
-                        // `getChildItems` filter again and the X-in-
-                        // search-box clear would leave stale rows in
-                        // place until the next refresh. With this in
-                        // place, the toggle phase filters against the
-                        // genuine current search set immediately.
-                        const ivLocal: any = win && win.ZoteroPane
-                            && win.ZoteroPane.itemsView;
-                        const rpLocal: any = ivLocal && ivLocal.rowProvider;
-                        if (rpLocal) {
-                            rpLocal._searchItemIDs = new Set(
-                                vsG.baseSearchIDs);
+                            ? plugin._wvApplyViewStOf(finds ? finds.rp : plugin._wvApplyRpOf(win)) : plugin;
+                    }
+                    // Outside a refresh (Zotero asks a row for its items
+                    // elsewhere too) the view's match set is not ours to write.
+                    if (finds && vsG) {
+                        for (const it of baseItems) if (it) finds.ids.add(it.id);
+                        // In Recently Read the row finds the parents; the
+                        // attachments read are matches too (Zotero adds them
+                        // itself, once every row has answered).
+                        if (ctr.isRecentlyRead && ctr.isRecentlyRead()) {
+                            for (const id of await Zotero.Items.getLastReadAttachmentIDs(ctr.ref.libraryID)) finds.ids.add(id);
+                        }
+                        // Every row has answered: replace the provider's
+                        // `_searchItemIDs` right here, BEFORE the `_refresh`
+                        // body goes on to its row-build and container-toggle
+                        // phases. Zotero assigns the new ids at the very END
+                        // of `_refresh`; without this the toggle phase reads
+                        // the previous search's set, every formerly revealed
+                        // child slips through our `getChildItems` filter, and
+                        // clearing the search leaves stale rows.
+                        if (--finds.left === 0) {
+                            vsG.baseSearchIDs = finds.ids;
+                            // Stamp which refresh captured it: a base from
+                            // another view must never be re-applied.
+                            vsG.baseSearchIDsSeq = finds.seq;
+                            finds.rp._searchItemIDs = new Set(finds.ids);
                         }
                     }
                     const revealed = vsG && vsG.userRevealedAllIDs;
@@ -2422,6 +2437,7 @@ class _FilterMixin {
                             if (seen.has(tvId)) continue;
                             seen.add(tvId);
                             extra.push(ci);
+                            if (finds) finds.added.add(ci.id);
                         }
                     }
                     dbg("[Weavero][getItems] extraLen="
@@ -2719,6 +2735,7 @@ class _FilterMixin {
                     // every row now, and stamp the refresh so the
                     // post-refresh reset can tell a fresh base from a
                     // stale one.
+                    let finds: WvRefreshFinds | null = null, findRows: Array<{ _wvRefreshFinds?: WvRefreshFinds | null }> = [];
                     try {
                         const lpR: any = (Zotero as any).Weavero
                             && (Zotero as any).Weavero.plugin;
@@ -2737,9 +2754,17 @@ class _FilterMixin {
                                     lpR._patchOneCtrGetItems(ctrR, ownR);
                                 }
                             }
+                            finds = { rp: this, seq: lpR._wvRefreshSeq, left: rowsR.length, ids: new Set(), added: new Set() };
+                            for (const ctrR of rowsR) ctrR._wvRefreshFinds = finds;
+                            findRows = rowsR;
                         }
                     } catch (e) {}
-                    const result = await origRefresh.apply(this, args);
+                    let result;
+                    try { result = await origRefresh.apply(this, args); }
+                    finally {
+                        // Only this refresh's: a later one has put its own.
+                        for (const ctrR of findRows) if (ctrR._wvRefreshFinds === finds) delete ctrR._wvRefreshFinds;
+                    }
                     dbg("[Weavero][_refresh] orig done, rows="
                         + (this._rows ? this._rows.length : "?"));
                     wvTrace("rp._refresh-done", { rows: this._rows ? this._rows.length : -1 });
@@ -2863,28 +2888,29 @@ class _FilterMixin {
                     try {
                         const plugin: any = (Zotero as any).Weavero
                             && (Zotero as any).Weavero.plugin;
-                        // Reset `_searchItemIDs` to the genuine base
-                        // again here — Zotero's `_refresh` ends with
-                        // `this._searchItemIDs = newSearchItemIDs`,
-                        // which contains the revealed-augmented set
-                        // we returned from `getItems`. Leaving it
-                        // augmented would let the NEXT refresh's
-                        // toggle phase (which reads the stale value
-                        // before Zotero's own reassignment) pass
-                        // every revealed-child through the filter
-                        // unconditionally.
-                        // ONLY a base captured by THIS refresh may
-                        // replace Zotero's fresh set; a stale one
-                        // (captured under a previous collection) is
-                        // dropped so every consumer falls back to the
-                        // live `searchItemIDs` (2026-09-14).
+                        // Zotero's `_refresh` ends with
+                        // `this._searchItemIDs = newSearchItemIDs`: the
+                        // matches of every row, what Zotero adds itself (a
+                        // trash's collections, the attachments read), and the
+                        // children we put in for a reveal. Those children go
+                        // out again, and nothing else: left in, the NEXT
+                        // refresh's toggle phase (which reads the set before
+                        // Zotero's own reassignment) would let every revealed
+                        // child through. Our own set never replaces Zotero's:
+                        // it was one row's, and the matches of the other
+                        // collections turned grey (2026-12-26).
+                        // ONLY what THIS refresh found counts; without it
+                        // (rows that never answered) every consumer falls
+                        // back to the live `searchItemIDs` (2026-09-14).
                         // This view's base (per view since 2026-11-11).
                         const vsB: any = plugin && plugin._wvApplyViewStOf
                             ? plugin._wvApplyViewStOf(this) : null;
-                        if (vsB && vsB.baseSearchIDs) {
-                            if (vsB.baseSearchIDsSeq === plugin._wvRefreshSeq) {
-                                this._searchItemIDs = new Set(
-                                    vsB.baseSearchIDs);
+                        if (vsB) {
+                            const all: Set<number> | null = this._searchItemIDs;
+                            if (finds && finds.left === 0 && all) {
+                                for (const id of finds.added) if (!finds.ids.has(id)) all.delete(id);
+                                vsB.baseSearchIDs = all.size === finds.ids.size ? finds.ids : new Set(all);
+                                vsB.baseSearchIDsSeq = finds.seq;
                             } else {
                                 vsB.baseSearchIDs = null;
                             }
@@ -12688,9 +12714,11 @@ class _FilterMixin {
         // both versions; `item-tree-main` is the v10 fallback.
         const treeEl = win.document.getElementById(iv.id)
             || win.document.getElementById("item-tree-main");
-        let prevVis = "";
+        // Counted: a second click during the first one's refresh found the
+        // list hidden, put "hidden" back, and the list was gone for good
+        // (2026-12-26). The last refresh to end shows it.
         if (treeEl) {
-            prevVis = treeEl.style.visibility;
+            wvListsHidden.set(treeEl, (wvListsHidden.get(treeEl) || 0) + 1);
             treeEl.style.visibility = "hidden";
         }
         try {
@@ -12708,7 +12736,11 @@ class _FilterMixin {
             Zotero.debug(
                 "[Weavero] display-toggle refresh err: " + e);
         } finally {
-            if (treeEl) treeEl.style.visibility = prevVis;
+            if (treeEl) {
+                const left = (wvListsHidden.get(treeEl) || 1) - 1;
+                if (left) wvListsHidden.set(treeEl, left);
+                else { wvListsHidden.delete(treeEl); treeEl.style.visibility = ""; }
+            }
         }
     }
 
@@ -13606,6 +13638,8 @@ class _FilterMixin {
                             : [];
                         if (ids.length) P._wvNoteSafeSelection(ids, count, itemsView);
                     }
+                    // Too many to copy at every change: the old copy goes, or a filter click would select the papers of before (2026-12-26).
+                    else if (P && coherent && count > CAP) P._wvSafeSelMap().delete(itemsView);
                 } catch (e) {}
                 return orig(selection, debounce);
             };

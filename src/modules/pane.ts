@@ -33,6 +33,7 @@ import {
 import { BBT_BIBTEX_TRANSLATOR_ID, BBT_BIBLATEX_TRANSLATOR_ID } from "./url";
 import { winOf, wvSetBoolAttr, wvWhenWindowLoaded, wvWithin, wvHtmlEl } from "../lib/dom";
 import { wvPrErrText } from "../lib/prefs-reset";
+import { wvCommentCellText } from "../lib/comment-cell";
 import { WV_BL_COLUMN_KEY, WV_BL_ICON_CONTEXT, WV_LK_COLUMN_KEY, WV_EXT_COLUMN_KEY, wvRefTitle, type WvRefKind } from "./backlinks";
 import { WV_LK_ICON_CONTEXT } from "./links";
 import { WV_EXT_ICON_CONTEXT } from "./count-popups";
@@ -50,6 +51,7 @@ import { wvBestAttachmentPick } from "../lib/best-attachment";
 import { wvLinkVars } from "../lib/links";
 import { wvAltReveal } from "../lib/menubar";
 import { wvStorePath, wvStoreWrite, wvStoreRead, wvStoreGate } from "../lib/store";
+import { wvPinFit, wvPinClamped, PinMark } from "../lib/pin-mark";
 import { WV_PL_LOCKED, WV_PL_INSET, wvPaneLockInset } from "./pane-lock";
 import { wvBmtIsBlockRow } from "./bm-layout-tree";
 
@@ -8059,6 +8061,7 @@ class _PaneMixin {
     // the range's new end): a splitter's mousemove flushes the layout
     // (updateLayoutConstraints reads scrollHeight), and the clamp's scroll
     // event then comes BEFORE the observer's callback.
+    // The user's own scroll up is told from such a clamp in lib/pin-mark.ts, and Zotero's floor kept right (wvPinFit).
     //
     // WV-TEMP-113626 (register #45, MJT's forum 113626; same request): with
     // no pin held -- none set, or the user scrolled away from it -- a width
@@ -8129,20 +8132,29 @@ class _PaneMixin {
                 return { pinned, order, pi: pinned ? order.indexOf(pinned) : -1 };
             };
             S.where = where;
+            /** Zotero's spacer and its floor at what the pinned section needs now, held at its place. */
+            const fit = (pinned: Element) => wvPinFit(det, topOf(pinned) + pp.scrollTop - inset() - S.target + pp.getBoundingClientRect().height);
+            S.fit = fit;
             /** scrollTop moved by `by`, the spacer widened first when the
              *  scroller is too short for the pinned section at its top. */
-            const move = (pinned: any, by: number) => {
+            const move = (pinned: any, by: number, own = 0) => {
                 // Zotero's spacer rule (_getMinScrollHeightForPane): the
                 // pane's offset plus the scroller's height.
                 const need = topOf(pinned) + pp.scrollTop + pp.getBoundingClientRect().height;
                 if (det._minScrollHeight < need) det._minScrollHeight = need;
                 pp.scrollTop += by;
-                S.expected = pp.scrollTop;
+                fit(pinned);
+                note(own);
                 S.moves++;
             };
-            /** scrollTop below where the anchor left it AND at the range's
-             *  end: the range shrank under it (a clamp), no scroll took it. */
-            const clamped = (): boolean => pp.scrollTop < S.expected - 1 && pp.scrollTop >= pp.scrollHeight - pp.clientHeight - 1;
+            const mark = (): PinMark => ({ st: pp.scrollTop, h: pp.getBoundingClientRect().height, min: Number(det._minScrollHeight) || 0 });
+            /** Where the anchor leaves the scroller; `own`: what the user
+             *  scrolled up since the last time, not enough yet to let go. */
+            const note = (own = 0) => { S.at = mark(); S.at.st += own; S.expected = S.at.st; };
+            /** Under the mark `m` by the layout, not by the user's scroll. */
+            const clampSince = (m: PinMark): boolean => wvPinClamped(mark(), pp.scrollHeight - pp.clientHeight, m);
+            const clamped = (): boolean => clampSince(S.at);
+            S.note = note; note();
             /** Outside Zotero's own scroll: the pinned section back where
              *  that scroll left it, whatever moved it -- a section above, the
              *  header through the scroller's height, a clamp. A scroll the
@@ -8150,10 +8162,14 @@ class _PaneMixin {
              *  (its event disarms): never fought. */
             S.hold = (pinned: any) => {
                 if (!pp.clientHeight) { S.armed = false; return; }   // hidden: re-armed by the next render's scroll
-                if (Math.abs(pp.scrollTop - S.expected) > 1 && !clamped()) return;
-                const by = Math.round(topOf(pinned) - inset() - S.target);
-                if (by) move(pinned, by);
-                else S.expected = pp.scrollTop;
+                const held = clamped();
+                if (Math.abs(pp.scrollTop - S.expected) > 1 && !held) return;
+                // Up to a pixel nothing explains: the start of a slow scroll,
+                // kept, and counted until it lets go.
+                const own = held ? 0 : S.expected - pp.scrollTop;
+                const by = Math.round(topOf(pinned) - inset() - S.target - own);
+                if (by) move(pinned, by, own);
+                else { fit(pinned); note(own); }
             };
             /** Inside Zotero's own scroll (busy): what changed above the
              *  pinned section, added to scrollTop -- from the observer's
@@ -8269,7 +8285,7 @@ class _PaneMixin {
                         const h = p.getBoundingClientRect().height, t = topOf(p);
                         if (!(h > 0 && t + h > ins + 1)) continue;
                         const el = (t < ins - 0.5 && anchorIn(p, edge, 0)) || p;
-                        S.view = { pane: p, off: t, el, elOff: topOf(el), st: pp.scrollTop };
+                        S.view = { pane: p, off: t, el, elOff: topOf(el), at: mark() };
                         return;
                     }
                 } catch (e) {}
@@ -8281,8 +8297,10 @@ class _PaneMixin {
                 const el = v.el && v.el.isConnected && v.el.getBoundingClientRect().height ? v.el : null;
                 const by = Math.round(el ? topOf(el) - v.elOff : topOf(v.pane) - v.off);
                 if (!by) return;
+                // Zotero's spacer, while in use, as in `move`: a view held upward had it cut to its bottom edge.
+                if (by > 0 && det._minScrollHeight) det._minScrollHeight = Math.max(det._minScrollHeight, pp.scrollTop + by + pp.getBoundingClientRect().height);
                 pp.scrollTop += by;   // clamped at the ends, as the browser's own anchoring is
-                S.expected = pp.scrollTop;
+                note();
                 S.viewMoves++;
             };
             /** Zotero's scroller still without the browser's anchoring. */
@@ -8316,14 +8334,16 @@ class _PaneMixin {
                         const { pinned } = where();
                         if (pinned && clamped()) { S.hold(pinned); return; }
                         S.armed = false;
+                        S.view = null;   // kept before the pin: never put back
                     }
+                    if (S.armed && pp.scrollTop === S.expected) note();   // its own move: Zotero has just fitted its spacer to it
                     if (where().pinned) return;
                     if (!moved && win.performance.now() < S.resizingUntil) return;   // the width anchor's own move
                     // A clamp (at the range's end, below where the view was
                     // kept), ahead of the observer's callback for the same
                     // width change: the kept view is what it puts back.
                     const v = S.view;
-                    if (v && pp.scrollTop < v.st - 1 && pp.scrollTop >= pp.scrollHeight - pp.clientHeight - 1) return;
+                    if (v && clampSince(v.at)) return;
                     S.capture();
                 } catch (e) {}
             };
@@ -8348,6 +8368,9 @@ class _PaneMixin {
                             st.presize(String(id));   // disarmed: its growth is not a late one
                             st.armed = true;
                             seed();   // after the sync renders: what grows from here is late
+                            const { pinned } = st.where();
+                            st.target = 0;
+                            if (pinned) st.fit(pinned);   // for the scroll events before `done`
                         }
                     } catch (e) {}
                 }
@@ -8364,14 +8387,14 @@ class _PaneMixin {
                     try {
                         if (!st) return;
                         st.busy = false;
-                        st.expected = pp.scrollTop;
+                        st.note();
                         const { pinned } = st.where ? st.where() : { pinned: null };
                         if (pinned) {
                             // From the bottom edge of the sections locked at the
                             // top (pane-lock.ts): Zotero's scroll stops there
                             // (the scroller's scroll-padding).
                             const t = st.topOf(pinned) - (st.inset ? st.inset() : 0);
-                            if (Math.abs(t) < 1.5) st.target = t;
+                            if (Math.abs(t) < 1.5) { st.target = t; st.fit(pinned); st.note(); }
                             else if (st.inputAt >= st.busySince) st.armed = false;
                             else { st.target = 0; st.hold(pinned); }
                         }
@@ -10501,10 +10524,7 @@ class _PaneMixin {
                 if (cell.querySelector(".wv-text-wrap")) {
                     const cachedWrap = cell.querySelector(".wv-text-wrap");
                     const cachedMode = cachedWrap.getAttribute("data-render-mode") || "url";
-                    const t = cell.getAttribute("data-comment-text")
-                        || (cell.textContent || "")
-                              .replace(/[\s\u00A0]*🔗\s*$/, "")
-                              .trim();
+                    const t = wvCommentCellText(cell);
                     // wantMode key combines inline state with whether
                     // markdown rendering should fire for this comment.
                     // Mode key encodes which inline-mode sub-toggles affect
@@ -10623,12 +10643,7 @@ class _PaneMixin {
                         + " want=" + wantMode + " text=" + JSON.stringify(t.slice(0, 40)));
                     // Mode mismatch: flatten the cell so the rebuild path
                     // below sees raw text and produces output in the new mode.
-                    const stashed = cell.getAttribute("data-comment-text");
-                    const wrap = cell.querySelector(".wv-text-wrap");
-                    const flatText = stashed
-                        || (wrap ? (wrap.textContent || "") : "")
-                        || (cell.textContent || "").replace(/[\s\u00A0]*🔗\s*$/, "").trim();
-                    cell.textContent = flatText;
+                    cell.textContent = wvCommentCellText(cell);
                     cell.removeAttribute("data-has-rich");
                     cell.removeAttribute("data-icon-wanted");
                     cell.removeAttribute("data-comment-text");
@@ -10640,11 +10655,7 @@ class _PaneMixin {
                 // Source text: prefer the stashed data-comment-text (clean
                 // raw text) over cell.textContent (which would include any
                 // leftover icon glyphs and re-introduce them on rebuild).
-                const text = (
-                    cell.getAttribute("data-comment-text")
-                    || (cell.textContent || "")
-                          .replace(/[\s\u00A0]*🔗\s*$/, "")
-                ).trim();
+                const text = wvCommentCellText(cell).trim();
                 if (!this._commentHasIconableContent(text)) {
                     // No URL/markdown content. But the comment may
                     // still overflow visually — wrap the plain text
@@ -10671,6 +10682,8 @@ class _PaneMixin {
                     while (cell.firstChild) cell.removeChild(cell.firstChild);
                     cell.appendChild(plainWrap);
                     cell.appendChild(plainIcon);
+                    // The name of who added it, as after the rebuild below.
+                    this._appendAddedByBadgeFromCell(cell);
                     cell.setAttribute("data-wv-last-rebuild", String(Date.now()));
                     continue;
                 }
@@ -12800,8 +12813,7 @@ class _PaneMixin {
                 ".annotation-row.tight .cell.annotation-comment");
             if (!cell) return;
             e.stopPropagation(); e.preventDefault();
-            const text = cell.getAttribute("data-comment-text")
-                || (cell.textContent || "").replace(/[\s\u00A0]*🔗\s*$/, "").trim();
+            const text = wvCommentCellText(cell);
             this.openCommentPopup(text, { anchorNode: treeIcon });
         };
         // Fire the action from mousedown, before React's row-selection logic
@@ -12961,8 +12973,7 @@ class _PaneMixin {
                 this._dbg("[Weavero] tree icon click: no cell ancestor for icon");
                 return;
             }
-            const text = cell.getAttribute("data-comment-text")
-                || (cell.textContent || "").replace(/[\s\u00A0]*🔗\s*$/, "").trim();
+            const text = wvCommentCellText(cell);
             if (!text) {
                 this._dbg("[Weavero] tree icon click: empty text, ignored");
                 return;

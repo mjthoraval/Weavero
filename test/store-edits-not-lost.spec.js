@@ -54,6 +54,9 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
         if (!wv) wvT.absent("!wv");
         for (const m of ["_bmInit", "_bmPersist", "_bmPersistSilent", "_wvOutlineInit", "_wvOutlinePersist", "_wvOutlinePersistSilent", "_wvTbPinSeed"]) wvT.method(m);
         seededHad = Zotero.Prefs.get(SEEDED);
+        // Unset, a draw of the pins makes them and saves bookmarks.json by itself, now and then over the odd file a case has
+        // just placed (red once in five runs, 2026-12-26).
+        Zotero.Prefs.set(SEEDED, true);
     });
 
     after(() => {
@@ -165,6 +168,10 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             assert.isFalse(await wv._wvTbPinSeed());
             assert.notStrictEqual(Zotero.Prefs.get(SEEDED), true, "the next start makes them");
         }
-        finally { wv._bmReadOnly = had; }
+        finally {
+            wv._bmReadOnly = had;
+            // Left cleared, the next draw of the pins made them and wrote bookmarks.json, now and then over the odd file of a case below.
+            Zotero.Prefs.set(SEEDED, true);
+        }
     });
 });

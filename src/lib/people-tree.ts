@@ -562,7 +562,13 @@ export function wvLtHistMove(h: WvLtHistory, step: -1 | 1): WvLtHistory {
 /** The tree as CSV, one row per edge, for a spreadsheet (UTF-8, RFC 4180
  *  quoting). `who(key)`: a card's name, institution and tree id. */
 export function wvLtCsv(layout: WvLtLayout, who: (key: string) => { name: string; inst: string; aft: string }, credit: string): string {
-    const q = (v: any) => { const s = String(v == null ? "" : v); return /[",\r\n]/.test(s) ? "\"" + s.replace(/"/g, "\"\"") + "\"" : s; };
+    // A text that starts like a formula ("=", "+", "@", a tab, a carriage return, "-" before anything but a
+    // number alone) gets an apostrophe in front, as spreadsheets take a text.
+    const q = (v: any) => {
+        let s = String(v == null ? "" : v);
+        if (/^(?:[=+@\t\r]|-(?!$|[\d.]+$))/.test(s)) s = "'" + s;
+        return /[",\r\n]/.test(s) ? "\"" + s.replace(/"/g, "\"\"") + "\"" : s;
+    };
     const gen = new Map(layout.nodes.map((n) => [n.key, n.gen]));
     const rows = [["mentor", "mentor_institution", "mentor_generation", "mentor_aft_pid", "trainee", "trainee_institution", "trainee_generation", "trainee_aft_pid",
         "relation", "years", "institution", "thesis", "source"]];

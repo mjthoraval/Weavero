@@ -32,6 +32,7 @@ import { wvStr } from "../lib/l10n";
 import {
     WV_PR_BRANCH, WvPrType, wvPrPlan, wvPrFileName, wvPrDoc, wvPrSamePrefs, wvPrParse, wvPrRestorePlan, wvPrErrText,
 } from "../lib/prefs-reset";
+import { WvPgGroup, wvPgSplit, wvPgRefused } from "../lib/prefs-guard";
 
 type WvPrValue = boolean | number | string;
 
@@ -42,6 +43,7 @@ interface WvPrHost {
     _wvPrBusy?: boolean;
     _wvBkDateText(ms: number): string;
     _wvBkRestartNow(): void;
+    _wvBkRefusedText(groups: WvPgGroup[]): string;
 }
 
 export interface WvPrResetReport {
@@ -65,6 +67,8 @@ export interface WvPrRestoreReport {
     set: number;
     cleared: number;
     failed: string[];
+    /** The groups of settings the copy holds and a file never brings (lib/prefs-guard.ts). */
+    refused?: WvPgGroup[];
     problem?: "write" | "busy" | "unreadable" | "not-settings" | "newer" | "damaged" | "nothing";
 }
 
@@ -312,12 +316,15 @@ class _PrefsResetMixin {
         if (copy.ok === false) return Object.assign(none, { problem: copy.problem });
         const plan = wvPrRestorePlan(copy.prefs, wvPrUserPrefs());
         const changes = Object.keys(plan.set).length + plan.clear.length;
-        if (!changes) return Object.assign(none, { ok: true, problem: "nothing" as const });
+        const refused = wvPgRefused(wvPgSplit(copy.prefs).held, (k) => Zotero.Prefs.get("weavero." + k));
+        if (!changes) return Object.assign(none, { ok: true, problem: "nothing" as const, refused });
+        const not = host._wvBkRefusedText(refused);
         const path = await this._wvPrFreePath("restore", new Date());
         const date = copy.savedAt != null ? host._wvBkDateText(copy.savedAt) : PathUtils.filename(file);
         const body = [
             wvStr("weavero-prefs-restore-warn-intro", { file: PathUtils.filename(file), date, count: changes }, null),
             "• " + wvStr("weavero-prefs-restore-warn-kept", null, null),
+            ...(not ? ["• " + not] : []),
             "• " + wvStr("weavero-prefs-restore-warn-saved", { path }, null),
         ].join("\n\n");
         if (!this._wvPrConfirm(win, wvStr("weavero-prefs-restore-warn-title", null, null), body, wvStr("weavero-prefs-restore-warn-ok", null, null))) return null;
@@ -355,6 +362,9 @@ class _PrefsResetMixin {
             "newer": "weavero-prefs-restore-newer",
             "damaged": "weavero-prefs-restore-damaged",
         };
+        if (r.problem === "nothing" && r.refused && r.refused.length) {
+            return wvStr(ids.nothing, null, null) + " " + (this as unknown as WvPrHost)._wvBkRefusedText(r.refused);
+        }
         if (r.problem) return wvStr(ids[r.problem] || "weavero-prefs-restore-damaged", null, null);
         return wvStr("weavero-prefs-restore-status", { count: r.set + r.cleared, failed: r.failed.length, file: PathUtils.filename(r.file) }, null);
     }

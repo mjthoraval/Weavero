@@ -15104,8 +15104,9 @@ class _ReaderMixin {
         if (dead.length && srcComment) {
             const map = new Map();
             const re = new RegExp(MD_LINK_SRC, "g");
+            const scanned = srcComment.slice(0, WV_LINK_SCAN_MAX);
             let m;
-            while ((m = re.exec(srcComment)) !== null) {
+            while ((m = re.exec(scanned)) !== null) {
                 if (!map.has(m[1])) map.set(m[1], m[2]);
             }
             for (const a of dead) {
@@ -18727,7 +18728,7 @@ class _ReaderMixin {
                 const url = String(a.url);
                 z.addEventListener("click", (ev: any) => {
                     try { ev.preventDefault(); ev.stopPropagation(); } catch (_) {}
-                    try { Zotero.launchURL(url); } catch (_) {}
+                    try { this._launchURL(url); } catch (_) {}
                 });
                 box.appendChild(z);
             }

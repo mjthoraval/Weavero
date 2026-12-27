@@ -119,6 +119,18 @@ export function wvIsWebURL(url: unknown): boolean {
     return typeof url === "string" && /^https?:\/\/[^\s/\\?#]+/i.test(url.trim());
 }
 
+/** The address an entry of a document's outline opens: a web, FTP, mail or phone address (the ones pdf.js
+ *  takes from a PDF: createValidAbsoluteUrl, zotero/pdf.js src/shared/util.js), a schemeless one (`www.`, or
+ *  a host with a dot and a path: `doi.org/10.1000/x`, http:// put in front as Zotero.launchURL does), or a
+ *  zotero:// link; null for anything else, a file of the computer and a relative address included. Tabs and
+ *  line breaks, which an address parser drops, are dropped first. */
+export function wvOutlineURL(url: unknown): string | null {
+    if (typeof url !== "string") return null;
+    const s = url.replace(/[\t\n\r]/g, "").trim();
+    if (/^(?:(?:https?|ftp|zotero):\/\/|mailto:|tel:|www\.)[^\s]/i.test(s)) return s;
+    return /^(?:[a-z\d-]+\.)+[a-z]{2,}(?::\d+)?\/[^\s\\]*$/i.test(s) ? "http://" + s : null;
+}
+
 /** The site of an http(s) address (or a schemeless `www.` one), lower case,
  *  without `www.`, `dx.doi.org` read as `doi.org`; null for anything else. */
 function webHost(s: string): string | null {
@@ -151,6 +163,20 @@ export function wvLabelMisleads(label: unknown, url: unknown): boolean {
     return got !== want;
 }
 
+/** An address as an address parser reads it (URL Standard, basic URL parser): tabs and line breaks
+ *  dropped wherever they are, control characters and spaces dropped in front. */
+export function wvURLText(url: unknown): string {
+    const s = String(url == null ? "" : url).replace(/[\t\n\r]/g, "");
+    let i = 0;
+    while (i < s.length && s.charCodeAt(i) <= 0x20) i++;
+    return s.slice(i);
+}
+
+/** What follows "file:" starts with a drive for its first part, written as exactly one letter and ":"
+ *  (`file://C:/x`): no computer. Zotero's address reader makes `file:///C:/x` of it, on every system
+ *  (nsNoAuthURLParser::ParseAfterScheme); test/file-links.spec.js holds the two together. */
+const DRIVE_FIRST = /^\/\/[a-z]:(?=[\\/]|$)/i;
+
 /** The other computer a file: URL names, or null when it names a file on
  *  this one. A host in the URL (`file://host/share`) or a UNC path after an
  *  empty one (`file:////host/share`, backslashes, percent-escapes) is another
@@ -158,7 +184,7 @@ export function wvLabelMisleads(label: unknown, url: unknown): boolean {
  *  the URL cannot be read. */
 export function wvRemoteFileHost(url: unknown): string | null {
     if (typeof url !== "string") return null;
-    const m = /^\s*file:([\s\S]*)$/i.exec(url);
+    const m = /^\s*file:([\s\S]*)$/i.exec(wvURLText(url));
     if (!m) return null;
     let rest = m[1];
     try { rest = decodeURIComponent(rest); } catch (e) { return "?"; }
@@ -166,7 +192,7 @@ export function wvRemoteFileHost(url: unknown): string | null {
     if (!rest.startsWith("//")) return null;
     const a = rest.slice(2);
     const i = a.indexOf("/");
-    const host = i < 0 ? a : a.slice(0, i);
+    const host = DRIVE_FIRST.test(m[1]) ? "" : i < 0 ? a : a.slice(0, i);
     const path = i < 0 ? "" : a.slice(i);
     if (host && host.toLowerCase() !== "localhost") return host;
     if (path.startsWith("//")) {
@@ -174,6 +200,18 @@ export function wvRemoteFileHost(url: unknown): string | null {
         return p.split("/")[0] || "?";
     }
     return null;
+}
+
+/** A file: URL as Zotero reads it before it is opened. `read`: Zotero's reader, the address it makes of
+ *  one and its file's path. What it reads as a file on another computer is given in that form; any other
+ *  address stays as written (the reader drops the host of `file://srv/x`, so the written form is asked
+ *  first), one it cannot read too. */
+export function wvFileURLAsRead(url: string, read: (url: string) => { spec: string; path: string }): string {
+    if (!/^\s*file:/i.test(url) || wvRemoteFileHost(url) !== null) return url;
+    let r: { spec: string; path: string };
+    try { r = read(url); } catch (e) { return url; }
+    if (wvRemoteFileHost(r.spec) !== null) return r.spec;
+    return /^[\\/]{2}/.test(r.path) ? "file://" + r.path.split(/[\\/]/).map(encodeURIComponent).join("/") : url;
 }
 
 /** A file: URL that names another computer (wvRemoteFileHost). */
@@ -196,7 +234,7 @@ export function wvRemoteFileTarget(url: unknown): { host: string; path: string; 
     if (h === null) return null;
     const bad = { host: "?", path: "", unc: "", key: "" };
     if (h === "?") return bad;
-    const m = /^\s*file:([\s\S]*)$/i.exec(String(url));
+    const m = /^\s*file:([\s\S]*)$/i.exec(wvURLText(url));
     if (!m) return bad;
     let raw = m[1];
     const cut = raw.search(/[?#]/);
@@ -207,7 +245,7 @@ export function wvRemoteFileTarget(url: unknown): { host: string; path: string; 
     if (!rest.startsWith("//")) return bad;
     const a = rest.slice(2);
     const i = a.indexOf("/");
-    let host = i < 0 ? a : a.slice(0, i);
+    let host = DRIVE_FIRST.test(m[1]) ? "" : i < 0 ? a : a.slice(0, i);
     let path = i < 0 ? "" : a.slice(i);
     if (!host || host.toLowerCase() === "localhost") {
         const p = path.replace(/^\/+/, "");

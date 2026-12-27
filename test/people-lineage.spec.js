@@ -183,6 +183,9 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
         assert.include(csv, "\"Lab, Inc.\"");
         assert.include(csv, "\"On \"\"flows\"\", mostly\"");
         assert.include(csv, "Academic Family Tree (CC BY 4.0)");
+        const cells = lib.wvLtCsv(lay, () => ({ name: "=1+1", inst: "- lab", aft: "" }), "x").split("\r\n")[1].split(",");
+        assert.deepEqual(cells.slice(0, 2), ["'=1+1", "'- lab"], "a name is a text");
+        assert.match(cells[2], /^-?\d+$/, "a generation stays a number");
     });
 
     // ---- the Academic Family Tree source (pure) -------------------------------------------

@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT */
+/* global describe, it, before, after, assert, Zotero, wvT, Services */
 // (A second block at the end: the pane's WIDTH, WV-TEMP-134569 / 113626.)
 
 // WV-TEMP-134569 (upstream register #43 and #44, MJT's forum 134569, and
@@ -160,6 +160,11 @@ describe("Weavero — WV-TEMP-134569: the pinned section stays at the top while 
         const A = await wvT.createTestPDFItem("wvanchor-pdf", { parentItemID: P.id });
         let pv = null;
         try {
+            // On Unfiled Items (a search view) Zotero selects the PDF it has just added; on My Library it does not. The
+            // collections people-pane and people-scope erase leave the left pane there (Zotero's _selectAfterRowRemoval),
+            // and a PDF has no Attachments section (final320, 2026-12-24). The paper again.
+            await ZP.selectItems([P.id]);
+            assert.isOk(await wvT.waitFor(() => (det.item && det.item.id === P.id && det.getEnabledPane("attachments") && det.getEnabledPane("tags") ? true : null), 15000), "fixture: the pane on the paper, not on its new PDF");
             det.pinnedPane = "";
             await det.scrollToPane("attachments", "instant");
             const box = det.getEnabledPane("attachments");
@@ -515,8 +520,21 @@ describe("Weavero — WV-TEMP-134569 / 113626: a change of the item pane's width
         await settle();
         await cd.render();
         await settle();
+        // The pane's own late row drawn BEFORE the drag (T8, 2026-12-20). Zotero's Attachments section, above
+        // Related, adds its row for the PDF (22 px) after a DB query (attachmentsBox.js updateRows ->
+        // _updateAttachmentIDs -> getBestAttachment -> Zotero.DB.columnQueryAsync, 10.0.11 and 11.0-beta.14):
+        // a task, landing up to ~1 s after render() and so at times after drag()'s reference or between a
+        // frame and drag()'s read in the task after it. That read then saw Related 22 px down (worst 22, end 0:
+        // 4 of 17 legs on 19-20 Dec, Z10 and Z11), a state no frame paints -- the next tick's observer holds
+        // the row before its paint (the frame after it read 0 in every red; linux-a runs f1408g1 / h7, probe v6).
+        // The row itself is waited for, no time.
+        const box = cd.getEnabledPane("attachments");
+        const row = await wvT.waitFor(() => (box && !box._asyncRendering && box.querySelector('attachment-row[attachment-id="' + A.id + '"]')) || null, 15000);
+        assert.isOk(row, "fixture: the Attachments section's row for the PDF, drawn before the drag");
+        await settle();
         const S = cd._wvPinAnchor, rel = cd.getEnabledPane("related");
         assert.isOk(S && S.armed, "armed by the render's pin scroll");
+        assert.approximately(topIn(cd, rel), 0, TOL(), "Related at the top, the late row above it held");
         const r = await drag(CTX, cd, rel, 480);
         assert.isTrue(S.armed, "still armed: " + JSON.stringify(r));
         assert.isAtMost(Math.abs(r.end), TOL(), "Related at the top after the drag: " + JSON.stringify(r));
@@ -589,5 +607,300 @@ describe("Weavero — WV-TEMP-134569 / 113626: a change of the item pane's width
         }
         finally { block.remove(); await settle(); }
         assert.isAtMost(Math.abs(topIn(det, rel)), TOL() + 1, "and after it went: " + R(topIn(det, rel)));
+    });
+});
+
+// A scroll by the USER lets go of the pinned section, at once (MJT 2026-12-27 06:41, "I cannot scroll up anymore while
+// pinned"). Zotero lowers its spacer to the view's bottom at each scroll (itemDetails.js _handleContainerScroll), down to
+// a floor it measured when the section was PINNED: stale once what stands above has grown, or another item is shown. The
+// range then ended exactly at the user's new scrollTop, and the anchor took each small step for a clamp of the layout and
+// put the section back, wheel step after wheel step. Written before the repair.
+describe("Weavero — WV-TEMP-134569: with a section pinned, the user scrolls away from it by any small step", function () {
+    this.timeout(180000);
+    let wv, win, doc, ZP, P, Q, A, det, id, reader, block, saved, floor;
+    const R = (v) => Math.round(v * 10) / 10;
+    const frame = () => new Promise(r => win.requestAnimationFrame(() => win.setTimeout(r, 0)));
+    const topIn = (d, el) => el.getBoundingClientRect().top - d._paneParent.getBoundingClientRect().top;
+    /** Until the scroller has not moved for 8 frames (a wheel's or a key's scroll is smooth). */
+    const still = async (d) => {
+        const pp = d._paneParent;
+        for (let n = 0, same = 0, last = NaN; same < 8 && n < 400; n++) { await frame(); same = pp.scrollTop === last ? same + 1 : 0; last = pp.scrollTop; }
+    };
+    const see = (d) => { const pp = d._paneParent, S = d._wvPinAnchor || {}; return JSON.stringify({ top: R(pp.scrollTop), max: pp.scrollHeight - pp.clientHeight, spacer: R(d._minScrollHeight), floor: R(d._pinnedPaneMinScrollHeight), view: pp.clientHeight, armed: S.armed, expected: R(S.expected), moves: S.moves, pin: d.pinnedPane }); };
+    const lastPane = (d) => d.getEnabledPanes().filter((p) => p.getBoundingClientRect().height > 0).pop();
+    /** Zotero's floor, as measured when the section was pinned (`floor`), is under what it needs now, and the range ends at that
+     *  section: MJT's pane. */
+    const stale = (d, el) => {
+        const pp = d._paneParent;
+        assert.isTrue(d._wvPinAnchor && d._wvPinAnchor.armed, "fixture: armed " + see(d));
+        assert.approximately(topIn(d, el), 0, 3, "fixture: the pinned section at the top " + see(d));
+        assert.isAtLeast(pp.scrollTop, pp.scrollHeight - pp.clientHeight - 1.5, "fixture: at the end of the range " + see(d));
+        assert.isAbove(pp.scrollTop + pp.clientHeight - floor, 150, "fixture: Zotero's own floor " + R(floor) + " is stale " + see(d));
+    };
+    /** The last section pinned with the short item shown, then the long one. */
+    const pinned = async () => {
+        await ZP.selectItems([Q.id]);
+        assert.isOk(await wvT.waitFor(() => (det.item && det.item.id === Q.id) || null, 10000), "fixture: the short item shown");
+        await wvT.sleep(400);   // fixed-wait: its sections drawn.
+        det.pinnedPane = "";
+        id = lastPane(det).dataset.pane;
+        det.pinnedPane = id;
+        floor = det._pinnedPaneMinScrollHeight;
+        assert.isAbove(floor, 0, "fixture: Zotero measured its floor");
+        await ZP.selectItems([P.id]);
+        assert.isOk(await wvT.waitFor(() => (det.item && det.item.id === P.id && det._wvPinAnchor && det._wvPinAnchor.armed && !det._wvPinAnchor.busy) || null, 15000), "fixture: the long item shown, armed " + see(det));
+        await wvT.sleep(400);   // fixed-wait: what is drawn late above it.
+        await still(det);
+        const el = det.getEnabledPane(id);
+        stale(det, el);
+        return el;
+    };
+    const wheel = (d, dy) => {
+        const r = d._paneParent.getBoundingClientRect();
+        win.windowUtils.sendWheelEvent(r.left + r.width / 2, r.top + r.height / 2, 0, dy, 0, win.WheelEvent.DOM_DELTA_PIXEL, 0, 0, 0, 0);
+    };
+    /** As a drag of the scroll bar's thumb: a press, then small steps, one a frame. */
+    const thumb = async (d, step, n) => {
+        const pp = d._paneParent;
+        pp.dispatchEvent(new win.PointerEvent("pointerdown", { bubbles: true }));
+        for (let i = 0; i < n; i++) { pp.scrollTop -= step; await frame(); }
+        await still(d);
+    };
+    const press = (key, keyCode) => {
+        const C = /** @type {any} */ (Components), t = C.classes["@mozilla.org/text-input-processor;1"].createInstance(C.interfaces.nsITextInputProcessor);
+        assert.isTrue(t.beginInputTransactionForTests(win), "fixture: keys can be sent");
+        const ev = new win.KeyboardEvent("", { key, code: key, keyCode });
+        t.keydown(ev); t.keyup(ev);
+    };
+    const grow = (d, px) => {
+        block = doc.createElement("div");
+        block.style.cssText = "display:block;height:" + px + "px;";
+        d.getEnabledPane("info").querySelector("collapsible-section .body").appendChild(block);
+    };
+    const ungrow = () => { if (block) { block.remove(); block = null; } };
+
+    before(async function () {
+        wv = wvT.plugin();
+        if (!wv) wvT.absent("plugin");
+        win = Zotero.getMainWindow(); doc = win.document; ZP = win.ZoteroPane;
+        Q = await wvT.createItem("book", { title: "WVUSER short" });
+        P = await wvT.createItem("journalArticle", { title: "WVUSER long", abstractNote: "WVUSER abstract. " + "A drop falls on a made-up road and leaves a small round mark that dries before the next one comes. ".repeat(14) });
+        P.setCreators(new Array(12).fill(0).map((_, i) => ({ firstName: "Invented", lastName: "Person" + i, creatorType: "author" })));
+        await P.saveTx();
+        A = await wvT.createTestPDFItem("wvuser-pdf", { parentItemID: P.id });
+        await ZP.selectItems([Q.id]);
+        det = await wvT.waitFor(() => { const d = doc.querySelector("#zotero-item-pane item-details"); return d && d._paneParent && d._paneParent.clientHeight && d.getEnabledPane("related") ? d : null; }, 15000);
+        assert.isOk(det, "the library's item pane");
+        saved = det.pinnedPane || "";
+    });
+    afterEach(async function () { ungrow(); });
+    after(async function () {
+        try { if (reader) wvT.closeReaderTab(reader); } catch (e) {}
+        try { det.pinnedPane = saved; det._minScrollHeight = 0; } catch (e) {}
+        await wvT.erase(A, P, Q);
+    });
+
+    it("the wheel: the first step up moves the pane, and five of them move it by their sum", async function () {
+        const el = await pinned();
+        const st0 = det._paneParent.scrollTop;
+        wheel(det, -60);
+        await still(det);
+        assert.isAtLeast(topIn(det, el), 40, "one step of 60 px up " + see(det));
+        assert.isFalse(det._wvPinAnchor.armed, "the anchor let go " + see(det));
+        for (let i = 0; i < 4; i++) { wheel(det, -60); await still(det); }
+        assert.isAtLeast(st0 - det._paneParent.scrollTop, 200, "five steps of 60 px up " + see(det));
+    });
+
+    it("the scroll bar: small steps, one a frame, add up", async function () {
+        const el = await pinned();
+        const st0 = det._paneParent.scrollTop;
+        await thumb(det, 2, 3);
+        assert.approximately(st0 - det._paneParent.scrollTop, 6, 1, "three steps of 2 px " + see(det));
+        await thumb(det, 5, 20);
+        assert.approximately(st0 - det._paneParent.scrollTop, 106, 2, "then twenty of 5 px " + see(det));
+        assert.isFalse(det._wvPinAnchor.armed, "the anchor let go " + see(det));
+        assert.isAtLeast(topIn(det, el), 100, "the pinned section scrolled down the pane");
+    });
+
+    it("the keys: Arrow Up, then Page Up", async function () {
+        await pinned();
+        const pp = det._paneParent, st0 = pp.scrollTop;
+        pp.focus();
+        press("ArrowUp", 38);
+        await still(det);
+        const st1 = pp.scrollTop;
+        assert.isBelow(st1, st0 - 5, "Arrow Up " + see(det) + " focus " + (doc.activeElement && (doc.activeElement.id || doc.activeElement.localName)));
+        press("PageUp", 33);
+        await still(det);
+        assert.isBelow(pp.scrollTop, st1 - 100, "Page Up " + see(det));
+    });
+
+    it("the focus to a field just above (Tab): its line comes into view and stays", async function () {
+        const el = await pinned();
+        const pp = det._paneParent, order = det.getEnabledPanes(), prev = order[order.indexOf(el) - 1];
+        assert.isOk(prev, "fixture: a section above");
+        const f = doc.createElement("button");
+        f.textContent = "x"; f.style.cssText = "display:block;height:24px;";
+        const body = prev.querySelector("collapsible-section") || prev;
+        body.appendChild(f);
+        try {
+            await still(det);
+            stale(det, el);
+            f.focus();
+            await still(det);
+            const r = f.getBoundingClientRect(), v = pp.getBoundingClientRect();
+            assert.isTrue(r.top >= v.top - 1 && r.bottom <= v.bottom + 1, "the focused field is in view: " + JSON.stringify([R(r.top - v.top), R(r.height)]) + " " + see(det));
+        }
+        finally { f.remove(); }
+    });
+
+    it("after that, a section above that grows or shrinks takes nobody back; the next item shown stands at the pinned section", async function () {
+        const el = await pinned();
+        await thumb(det, 10, 6);
+        const st = det._paneParent.scrollTop, t0 = topIn(det, el);
+        assert.isAtLeast(t0, 50, "scrolled up by 60 px " + see(det));
+        grow(det, 300);
+        await still(det);
+        assert.approximately(det._paneParent.scrollTop, st, 1.5, "the scroll stays the user's " + see(det));
+        assert.isAtLeast(topIn(det, el) - t0, 290, "the pinned section moved down with the growth " + see(det));
+        ungrow();
+        await still(det);
+        assert.approximately(topIn(det, el), t0, 1.5, "and back with it, not to the top " + see(det));
+        await ZP.selectItems([Q.id]);
+        assert.isOk(await wvT.waitFor(() => (det.item && det.item.id === Q.id && det._wvPinAnchor.armed && !det._wvPinAnchor.busy) || null, 10000), "the short item shown " + see(det));
+        await still(det);
+        assert.strictEqual(det.pinnedPane, id, "the pin is kept");
+        assert.approximately(topIn(det, det.getEnabledPane(id)), 0, 3, "the next item stands at the pinned section " + see(det));
+    });
+
+    it("after small steps, a change of the pane's width keeps the view the user scrolled to", async function () {
+        const el = await pinned(), ip = doc.querySelector("#zotero-item-pane"), w0 = Math.round(ip.getBoundingClientRect().width), had = ip.getAttribute("width");
+        const set = async (w) => { ip.setAttribute("width", String(w)); ip.style.width = w + "px"; ZP.updateLayoutConstraints(); await still(det); };
+        try {
+            await thumb(det, 10, 12);
+            const t0 = topIn(det, el);
+            assert.isAtLeast(t0, 100, "scrolled up by 120 px " + see(det));
+            // Wider and back: what stands above wraps in fewer lines, then in as many as before.
+            for (const dw of [40, 120]) {
+                await set(w0 + dw);
+                await set(w0);
+                assert.approximately(topIn(det, el), t0, 4, "the view is where the user left it, after +" + dw + " px and back " + see(det));
+            }
+        }
+        finally { await set(w0); if (had === null) ip.removeAttribute("width"); else ip.setAttribute("width", had); }
+    });
+
+    it("a clamp of the layout is still held with that stale floor, and the step after it is the user's", async function () {
+        const el = await pinned();
+        const pp = det._paneParent, hdr = det._header, h = hdr.getBoundingClientRect().height, cut = Math.min(30, Math.floor(h - 10));
+        assert.isAtLeast(cut, 10, "fixture: a header to take a line off: " + h);
+        try {
+            const st0 = pp.scrollTop;
+            hdr.style.setProperty("min-height", "0");   // Zotero gives a header of one line 41 px at least.
+            hdr.style.setProperty("max-height", (h - cut) + "px");
+            hdr.style.setProperty("overflow", "hidden");
+            void pp.scrollHeight;
+            assert.isBelow(pp.scrollTop, st0 - 1, "fixture: the taller scroller clamped scrollTop " + see(det));
+            await still(det);
+            assert.isTrue(det._wvPinAnchor.armed, "still armed " + see(det));
+            assert.approximately(topIn(det, el), 0, 3, "the pinned section back at the top " + see(det));
+            await thumb(det, 4, 10);
+            assert.isFalse(det._wvPinAnchor.armed, "the user's steps let go " + see(det));
+            assert.isAtLeast(topIn(det, el), 35, "ten steps of 4 px " + see(det));
+        }
+        finally { hdr.style.removeProperty("min-height"); hdr.style.removeProperty("max-height"); hdr.style.removeProperty("overflow"); await still(det); }
+    });
+
+    // The review of 1.3.12 (2026-12-27): Zotero cuts its spacer to scrollTop + clientHeight at each scroll event, and clientHeight
+    // is rounded: under a stale floor a pane of 471.47 px moved up by the fraction at each event, by itself, and the anchor let
+    // go. Measured at screen scales of 1.1 and 1.25 (252 and 281 px on Zotero 11, 2 to 5 px on Zotero 10), never at 1, where
+    // every place is a whole pixel. No single fraction does it at every scale: all are gone through.
+    describe("a screen scale that is no whole number, the pane's height with a fraction of a pixel", function () {
+        const PREF = "layout.css.devPixelsPerPx";
+        const heightTo = async (frac) => {
+            const pp = det._paneParent, hdr = det._header;
+            hdr.style.removeProperty("margin-bottom");
+            await still(det);
+            const h = pp.getBoundingClientRect().height;
+            hdr.style.setProperty("margin-bottom", (((h - frac) % 1) + 1) % 1 + "px");
+            await still(det);
+        };
+        const again = async () => {
+            await ZP.selectItems([Q.id]);
+            await wvT.waitFor(() => (det.item && det.item.id === Q.id) || null, 10000);
+            await wvT.sleep(200);   // fixed-wait: its sections drawn.
+            await ZP.selectItems([P.id]);
+            assert.isOk(await wvT.waitFor(() => (det.item && det.item.id === P.id && det._wvPinAnchor.pinnedId === id && !det._wvPinAnchor.busy) || null, 15000), "the long item again " + see(det));
+            await wvT.sleep(400);   // fixed-wait: what is drawn late above it.
+        };
+        after(async function () {
+            det._header.style.removeProperty("margin-bottom");
+            Services.prefs.clearUserPref(PREF);
+            await wvT.sleep(400);   // fixed-wait: the window laid out at its own scale again.
+        });
+
+        for (const scale of ["1.1", "1.25"]) {
+            it("scale " + scale + ": nobody touches it, the pinned section stays; small steps are still the user's, and the view stays there", async function () {
+                Services.prefs.setCharPref(PREF, scale);
+                await wvT.waitFor(() => Math.abs(win.devicePixelRatio - Number(scale)) < 0.05 || null, 5000);
+                await wvT.sleep(400);   // fixed-wait: the window laid out at that scale.
+                await pinned();
+                const bad = [], seen = new Set(), pp = det._paneParent;
+                for (const frac of [0.2, 0.25, 0.3, 0.35, 0.4, 0.44, 0.47, 0.49]) {
+                    await heightTo(frac);
+                    await again();
+                    const el = det.getEnabledPane(id), moves = det._wvPinAnchor.moves;
+                    let events = 0;
+                    const on = () => { events++; };
+                    pp.addEventListener("scroll", on);
+                    try { for (let i = 0; i < 40; i++) await frame(); }
+                    finally { pp.removeEventListener("scroll", on); }
+                    const over = R(pp.getBoundingClientRect().height - pp.clientHeight), line = "over by " + over + ", at " + R(topIn(det, el)) + ", " + events + " events " + see(det);
+                    seen.add(over);
+                    if (!det._wvPinAnchor.armed || Math.abs(topIn(det, el)) > 1.5 || events > 4 || det._wvPinAnchor.moves - moves > 1) { bad.push(line); continue; }
+                    const st0 = pp.scrollTop;
+                    await thumb(det, 2, 10);
+                    const st1 = pp.scrollTop;
+                    if (det._wvPinAnchor.armed || st0 - st1 < 12) bad.push("ten steps of 2 px moved it by " + R(st0 - st1) + ", " + see(det));
+                    for (let i = 0; i < 20; i++) await frame();
+                    if (Math.abs(pp.scrollTop - st1) > 1) bad.push("then it went on by itself by " + R(st1 - pp.scrollTop) + ", " + see(det));
+                }
+                assert.isAtLeast(seen.size, 3, "fixture: the pane's height took several fractions: " + [...seen].join(", "));
+                assert.strictEqual(bad.length, 0, "over " + [...seen].join(", ") + ": " + bad.join(" | "));
+            });
+        }
+
+        it("Zotero's scroll handler still keeps its spacer over that floor", function () {
+            assert.match(String(det.constructor), /newMinScrollHeight < this\._pinnedPaneMinScrollHeight/);
+        });
+    });
+
+    it("a reader tab's item pane: what stands above grew after the pin, and the wheel and small steps move it", async function () {
+        reader = await wvT.openReaderTab(A.id);
+        if (win.ZoteroContextPane.collapsed) win.ZoteroContextPane.collapsed = false;
+        const cd = await wvT.waitFor(() => { const d = doc.getElementById(reader.tabID + "-context"); return d && d._paneParent && d._paneParent.clientHeight && d.getEnabledPane("related") ? d : null; }, 20000);
+        assert.isOk(cd, "the tab's item pane");
+        await wvT.sleep(800);   // fixed-wait: its sections drawn.
+        const el = lastPane(cd), pin = el.dataset.pane;
+        const again = async () => {
+            ungrow();
+            cd.pinnedPane = "";
+            cd._paneParent.scrollTop = 0;
+            await still(cd);
+            cd.pinnedPane = pin;
+            floor = cd._pinnedPaneMinScrollHeight;
+            await cd.scrollToPane(pin, "instant");
+            await still(cd);
+            grow(cd, 300);
+            await still(cd);
+            stale(cd, el);
+        };
+        await again();
+        wheel(cd, -60);
+        await still(cd);
+        assert.isAtLeast(topIn(cd, el), 40, "one wheel step of 60 px up " + see(cd));
+        await again();
+        await thumb(cd, 5, 20);
+        assert.isAtLeast(topIn(cd, el), 95, "twenty steps of 5 px up " + see(cd));
     });
 });

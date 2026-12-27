@@ -96,10 +96,11 @@ export function wvFdStem(w: string): string {
  *  "xmlns" -- made every such feed item "close" to those 5 papers (MJT
  *  2026-11-22, score fix 1). */
 export function wvFdPlainText(s: any): string {
-    return String(s || "")
-        .replace(/<[^>]*>/g, " ")
+    const t = String(s || ""), end = t.lastIndexOf(">") + 1;
+    // Tags up to the last ">" only: after it, each "<" would be read to the text's end for nothing.
+    return (t.slice(0, end).replace(/<[^>]*>/g, " ") + t.slice(end))
         .replace(/&(?:[a-z][a-z0-9]*|#[0-9]+|#x[0-9a-f]+);/gi, " ")
-        .replace(/(?:\b[a-z][a-z0-9+.-]*:)?\/\/[^\s"'<>]+/gi, " ")
+        .replace(/(?:\b[a-z][a-z0-9+.-]{0,30}:)?\/\/[^\s"'<>]+/gi, " ")
         .replace(/\bwww\.[^\s"'<>]+/gi, " ")
         .replace(/\b(?:doi|urn):[^\s"'<>]+/gi, " ");
 }
@@ -314,7 +315,10 @@ export interface WvFdName { last: string; inits: string; given?: string[] }
 // Letters of every script (feeds-6: "Иванов, Пётр" and 孙鹏楠 parsed to null).
 const letters = (s: string) => wvFdFold(s).replace(/[^\p{L}\p{M}]+/gu, "");
 /** The given names' parts: "Peng-Nan (孙鹏楠)" -> peng, nan; "T.-C." -> t, c. */
-const givenParts = (given: string) => wvFdFold(String(given || "").replace(/\([^)]*\)/g, " ")).match(/[\p{L}\p{M}]+/gu) || [];
+const givenParts = (given: string) => {
+    const t = String(given || ""), end = t.lastIndexOf(")") + 1;
+    return wvFdFold(t.slice(0, end).replace(/\([^)]*\)/g, " ") + t.slice(end)).match(/[\p{L}\p{M}]+/gu) || [];
+};
 const initialsOf = (given: string) => givenParts(given).map((w) => (/^./u.exec(w) || [""])[0]).join("");
 /** A name written in CJK characters only: family name first, no initials to
  *  compare ("孙鹏楠", "孙 鹏楠", "孙, 鹏楠", or a creator { 孙, 鹏楠 }): the whole

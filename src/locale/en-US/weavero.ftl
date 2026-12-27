@@ -5954,7 +5954,7 @@ weavero-prefs-reset-warn-intro = { $count ->
     }
 weavero-prefs-reset-warn-data = Your data stays as it is: bookmarks, outlines, links, Researchers, the Feeds lists, tab groups, sessions and saved windows, and the data Weavero built.
 weavero-prefs-reset-warn-state = Your windows, tabs and panes stay as they are: pinned tabs, window names, window and pane sizes.
-weavero-prefs-reset-warn-saved = Your current settings are saved first, to { $path }. Restore Settings from a Saved Copy… puts them back.
+weavero-prefs-reset-warn-saved = Your current settings are saved first, to { $path }. Restore Settings from a Saved Copy… puts them back, except update settings, app links and their schemes, “Open without confirmation dialog” and links to files: set those again in Settings.
 weavero-prefs-reset-warn-restart = Most settings change at once; some change only after Zotero restarts.
 weavero-prefs-reset-warn-ok = Reset Settings
 weavero-prefs-reset-failed-title = Weavero’s settings were not reset
@@ -6036,6 +6036,13 @@ weavero-backups-diff-file-added = added (not here now)
 weavero-backups-diff-file-removed = removed (not in this backup)
 weavero-backups-diff-file-changed = replaced
 weavero-backups-diff-none = Nothing would change: this holds the data and settings you have now.
+# Settings an imported file or a saved copy does not bring (lib/prefs-guard.ts): named in the
+# preview and in the question. $names: the four below, as a list.
+weavero-backups-not-taken = Not taken from the file: { $names }. They stay as you have them now; change them in Settings.
+weavero-backups-not-taken-updates = update settings
+weavero-backups-not-taken-app-links = app links and their schemes
+weavero-backups-not-taken-skip-confirm = “Open without confirmation dialog”
+weavero-backups-not-taken-file-links = links to files
 weavero-backups-failed-title = Weavero could not back up its data
 weavero-backups-failed-kept = Your earlier backups are kept.
 weavero-backups-failed-disk-full = The disk is full.

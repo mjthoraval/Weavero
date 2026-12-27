@@ -18,6 +18,7 @@ import {
 } from "./modules/constants";
 import { makeInvisibleRe, TRAILING_RE as TRAILING_RE_LIB } from "./lib/text";
 import { wvLivePlugin } from "./lib/live";
+import { wvCommentCellText } from "./lib/comment-cell";
 import { wvTimeout, wvClearTimeout, wvSleep } from "./lib/timers";
 import { wvInjectStyle, wvRemoveStyle, wvFilterTileRules, wvViewIdsCss, wvViewIdSel, wvDataColor, wvSetIconFill } from "./lib/style";
 import { wvWrap, wvUnwrap, wvWrapLayers, wvWrapSettle } from "./lib/wrap";
@@ -1832,18 +1833,14 @@ class WeaveroPlugin {
                     || cell.hasAttribute("data-truncated");
                 if (!isDirty) continue;
 
-                let text = cell.getAttribute("data-comment-text");
-                if (!text) {
-                    const wrap = cell.querySelector(".wv-text-wrap");
-                    text = wrap
-                        ? (wrap.textContent || "")
-                        : (cell.textContent || "")
-                              .replace(/[\s\u00A0]*🔗\s*$/, "")
-                              .trim();
-                }
+                const text = wvCommentCellText(cell);
                 // Only assign textContent when it actually changes —
                 // assigning the same value still emits a childList mutation.
-                if (cell.textContent !== text) cell.textContent = text;
+                if (cell.textContent !== text) {
+                    cell.textContent = text;
+                    // The name of who added it is no link feature: it stays.
+                    this._appendAddedByBadgeFromCell(cell);
+                }
                 if (cell.hasAttribute("data-has-rich"))     cell.removeAttribute("data-has-rich");
                 if (cell.hasAttribute("data-icon-wanted"))   cell.removeAttribute("data-icon-wanted");
                 if (cell.hasAttribute("data-has-relations")) cell.removeAttribute("data-has-relations");
@@ -2257,18 +2254,13 @@ class WeaveroPlugin {
             // holds the text), leaving _markCellLinks nothing to rebuild.
             for (const cell of doc.querySelectorAll(
                     ".annotation-row.tight .cell.annotation-comment") as any) {
-                let text = cell.getAttribute("data-comment-text");
-                if (!text) {
-                    const wrap = cell.querySelector(".wv-text-wrap");
-                    text = wrap
-                        ? (wrap.textContent || "")
-                        : (cell.textContent || "")
-                              .replace(/[\s\u00A0]*🔗\s*$/, "")
-                              .trim();
-                }
+                const text = wvCommentCellText(cell);
                 // Flatten back to plain text — also drops the .wv-tree-icon
                 // and any leftover .wv-url-span children.
                 cell.textContent = text;
+                // With links off in the items list the pass below draws nothing in a
+                // plain cell: the name of who added it is put back here.
+                this._appendAddedByBadgeFromCell(cell);
                 cell.removeAttribute("data-has-rich");
                 cell.removeAttribute("data-icon-wanted");
                 cell.removeAttribute("data-comment-text");
@@ -5101,15 +5093,7 @@ class WeaveroPlugin {
             // Restore items-tree annotation comment cells to their raw text.
             for (const cell of doc.querySelectorAll(
                     ".annotation-row.tight .cell.annotation-comment") as any) {
-                let text = cell.getAttribute("data-comment-text");
-                if (!text) {
-                    const wrap = cell.querySelector(".wv-text-wrap");
-                    text = wrap
-                        ? (wrap.textContent || "")
-                        : (cell.textContent || "")
-                              .replace(/[\s ]*🔗\s*$/, "")
-                              .trim();
-                }
+                const text = wvCommentCellText(cell);
                 cell.textContent = text;
                 cell.removeAttribute("data-has-rich");
                 cell.removeAttribute("data-icon-wanted");

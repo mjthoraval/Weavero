@@ -32,6 +32,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance, wvZoteroAccelShiftCommand } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
+import { wvPdfNotePlace } from "../lib/pdf-place";
 import { wvMenuItem, wvMenuItemByLabel, wvMenuImage, wvItemIconURL } from "../lib/menu";
 import { wvInjectStyle, wvRemoveStyle, wvFilterTileRules, wvDataColor, wvSetIconFill } from "../lib/style";
 import { wvListen, wvUnlisten, wvListenKeys } from "../lib/listen";
@@ -39,7 +40,7 @@ import { wvMainWins, wvWinType } from "../lib/windows";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { wvCloneFor } from "../lib/xray";
 import { wvSvgEl } from "../lib/svg";
-import { wvLinkClassRules } from "../lib/links";
+import { wvLinkClassRules, wvOutlineURL } from "../lib/links";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import { wvSdtModule, wvSdtOpen, wvSdtVersionOk } from "../lib/sdt";
 import { wvOutlineFromSdt, WvOlSdt, WvOlNode } from "../lib/outline-sdt";
@@ -12589,6 +12590,14 @@ class _ReaderPanelsMixin {
         } catch (_) {}
     }
 
+    /** Open an outline entry's link, by the rules every link follows (url.ts `_launchURL`). Checked here,
+     *  where every way of opening one meets: the tree and a saved outline keep the address as the document has it. */
+    _wvOutlineOpenURL(url: unknown) {
+        const u = wvOutlineURL(url);
+        if (!u) { Zotero.debug("[Weavero] outline: the entry's link is not one an outline opens"); return; }
+        try { (this as unknown as { _launchURL(url: string): unknown })._launchURL(u); } catch (e) { Zotero.debug("[Weavero] outline link: " + (e instanceof Error ? e.message : "failed")); }
+    }
+
     /** "Open in New Window": open this document in a window of its own with
      *  the heading highlighted (Zotero 9/10: a reader window; Zotero 11: a main
      *  window holding only its reader tab, or the document's open tab in any
@@ -12600,7 +12609,7 @@ class _ReaderPanelsMixin {
      *  NATIVE open-highlight lands on the heading. A URL entry opens externally. */
     async _wvOutlineOpenInWindow(reader: any, entry: any) {
         try {
-            if (entry && entry.url) { try { Zotero.launchURL(entry.url); } catch (_) {} return; }
+            if (entry && entry.url) { this._wvOutlineOpenURL(entry.url); return; }
             const att = this._wvReaderAtt(reader);
             if (!att || !att.att || !entry) return;
             const curated = !!(entry && entry.source);
@@ -14551,7 +14560,7 @@ class _ReaderPanelsMixin {
             } catch (_) {}
             try { const prev = idoc.querySelector(".wv-outline-row.wv-outline-active"); if (prev) prev.classList.remove("wv-outline-active"); } catch (_) {}
             if (row) row.classList.add("wv-outline-active");
-            if (node.url) { try { Zotero.launchURL(node.url); } catch (_) {} return; }
+            if (node.url) { this._wvOutlineOpenURL(node.url); return; }
             // The clicked entry IS the current section now: mark it at once.
             // The suppression window above only froze the marker, so it sat
             // on the previous entry for the whole 1.6 s (MJT 2026-09-24,
@@ -26440,6 +26449,8 @@ class _ReaderPanelsMixin {
                     // 2026-11-05; only with Windows' animation effects on,
                     // else Gecko never scrolls smoothly). PDF view only: a far
                     // target scrolls instantly anyway.
+                    // Then pdf.js is told the new place (lib/pdf-place.ts).
+                    const nav = (l: unknown, o: unknown) => { const r = origNavigate(l, o); wvPdfNotePlace(pv, r); return r; };
                     try {
                         const idoc0 = reader._iframeWindow && reader._iframeWindow.document;
                         if (idoc0 && idoc0.hidden && !(options && options.behavior) && typeof (pv as any).toSelector !== "function") {
@@ -26464,7 +26475,7 @@ class _ReaderPanelsMixin {
                             const st = reader._internalReader && reader._internalReader._state;
                             const a = st && (st.annotations || []).find((x: any) => x.id === id);
                             if (a && a.position && reader._iframeWindow) {
-                                return origNavigate(wvCloneFor({ position: JSON.parse(JSON.stringify(a.position)) }, reader._iframeWindow), options);
+                                return nav(wvCloneFor({ position: JSON.parse(JSON.stringify(a.position)) }, reader._iframeWindow), options);
                             }
                         }
                     } catch (e) { Zotero.debug("[Weavero] navigate to an annotation the view lacks: " + e); }
@@ -26553,7 +26564,7 @@ class _ReaderPanelsMixin {
                             }
                         }
                     } catch (_) {}
-                    if (!handled) return origNavigate(location, options);
+                    if (!handled) return nav(location, options);
                 };
             } catch (_) {}
             return;

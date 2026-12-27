@@ -95,6 +95,15 @@ describe("Weavero — file links always ask, and never reach another computer", 
         assert.deepEqual(launched, ["file:///C:/Users/Public/WV-TEST-not-there.pdf"], "through Zotero.launchURL and its prompt");
     });
 
+    it("tabs and line breaks in an address change nothing of the rules", () => {
+        Zotero.Prefs.clear("weavero.remoteFileLinks");
+        stubRemote();
+        record();
+        for (const u of ["file:///\t/wv-test-srv.invalid/share/x.pdf", "fi\nle://wv-test-srv.invalid/x.pdf"]) wv._launchURL(u);
+        assert.deepEqual(launched, [], "a file of another computer: not opened");
+        assert.lengthOf(refused, 2);
+    });
+
     it("the profile-wide ask-before-opening for file links is never turned off", () => {
         // What WEAVERO writes, not the platform's value: Windows and macOS define
         // no warn-external.file (the read falls back to true) while Linux reads
@@ -129,6 +138,43 @@ describe("Weavero — file links always ask, and never reach another computer", 
         assert.strictEqual(t.host, "wv-test-srv.invalid");
         assert.isNull(lib.wvRemoteFileTarget("file:///C:/x.pdf"), "a local file is no remote target");
         assert.notStrictEqual(lib.wvRemoteFileTarget("file://wv-test-srv.invalid/share/y.pdf").key, keys[0], "another file of the server: another key");
+    });
+
+    // The check and the opener read one address: what Weavero calls a file on this computer is one for
+    // Services.io.newURI, through which every launch goes, with no host and the drive in the path.
+    it("a drive as the first part (file://C:/x): Zotero opens file:///C:/x, the address the check saw", () => {
+        const lib = wvT.lib(), read = (u) => { const x = Services.io.newURI(u); return [x.spec, x.host, x.filePath]; };
+        for (const u of ["file://C:/wv/x.pdf", "file://C:\\wv\\x.pdf", "file:///C:/wv/x.pdf"]) {
+            assert.isNull(lib.wvRemoteFileHost(u), u);
+            assert.deepEqual(read(u), ["file:///C:/wv/x.pdf", "", "/C:/wv/x.pdf"], u);
+            assert.strictEqual(wv._wvLocalFilePath(u), Zotero.isWin ? "C:\\wv\\x.pdf" : "/C:/wv/x.pdf", u);
+        }
+        assert.deepEqual(read("file://c:/wv/x.pdf#page=2"), ["file:///c:/wv/x.pdf#page=2", "", "/c:/wv/x.pdf"]);
+        assert.deepEqual(["file://C:", "file://C:/"].map((u) => read(u)[1]), ["", ""]);
+        // Not a drive for the check: refused, whatever the opener would make of it.
+        const others = ["file://C%3A/x.pdf", "file://C|/x.pdf", "file://C:80/x.pdf", "file://CC:/x.pdf", "file://c:@srv.invalid/x.pdf", "file:////C:/x.pdf",
+            "file:\\\\C:\\x.pdf", "file://C://srv.invalid/x.pdf"];
+        Zotero.debug("[Weavero test] file: addresses as read: " + JSON.stringify(["file://C:", "file://C:/", ...others].map((u) => { try { return [u, ...read(u)]; } catch (e) { return [u, String(e)]; } })));
+        for (const u of others) assert.isNotNull(lib.wvRemoteFileHost(u), u);
+    });
+
+    it("a click on file://C:/x hands on that one address; a second computer after the drive is refused", () => {
+        allOn();
+        record();
+        stubRemote();
+        wv._launchURL("file://C:/wv-test/x.pdf");
+        assert.deepEqual([launched, refused.length], [["file://C:/wv-test/x.pdf"], 0]);
+        wv._launchURL("file://C://wv-test-srv.invalid/share/x.pdf");
+        wv._launchURL("file://C%3A/wv-test/x.pdf");
+        assert.deepEqual([launched.length, refused.length], [1, 2]);
+    });
+
+    // A file address is read in its normal form (lib/links.ts wvFileURLAsRead).
+    it("a file address is read in its normal form, the written one kept when it is a file of this computer", () => {
+        for (const u of ["file:///wv-test//x.pdf", "file:///wv-test/./x.pdf", "file://C:/wv/x.pdf", "file:///wv-test/a%20b%23c.pdf"]) {
+            assert.strictEqual(wv._wvFileURLRead(u), u);
+            assert.isNotNull(wv._wvLocalFilePath(u), u);
+        }
     });
 
     it("on: the first click asks once; Cancel launches nothing and remembers nothing", () => {

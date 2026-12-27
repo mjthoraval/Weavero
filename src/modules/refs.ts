@@ -70,6 +70,7 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { wvCslClean } from "../lib/csl-html";
 import { wvLivePlugin } from "../lib/live";
 import { wvOnRealHover } from "../lib/hover";
 import { wvOpenedInstance } from "../lib/compat";
@@ -5403,6 +5404,8 @@ class _RefsMixin {
                     n.remove();
                 }
             }
+            // Only what a citation style writes goes into the window's document (lib/csl-html.ts).
+            wvCslClean(body);
             const box = wvHtmlEl(doc, "div", "wv-refs-card-bib");
             box.appendChild(doc.importNode(body, true));
             // The style wraps the URL and DOI fields in <a href>: no anchor

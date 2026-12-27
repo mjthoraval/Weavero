@@ -329,3 +329,31 @@ describe("lib/ref-web -- the grey ring's card (MJT 2026-12-03, ring card)", () =
         expect(shown).to.include("…");
     });
 });
+
+describe("lib/ref-web -- a long address, a long text", () => {
+    const ms = (f: () => unknown) => { const t = performance.now(); f(); return performance.now() - t; };
+    it("runs of hyphens are read in a time that follows their length", () => {
+        const run = "-".repeat(400), addr = "https://example.org/a" + run + "b";
+        expect(ms(() => wvRefWebOwnLink("Doe J. A title. https://example.org/a" + run + "c 2020", addr))).to.be.below(500);
+        expect(ms(() => wvRefWebOwnLink("Doe J. A title. " + ("a" + "- ".repeat(300)).repeat(20), addr))).to.be.below(500);
+    });
+    it("hyphens printed as spaces too", () => {
+        const words = Array.from({ length: 41 }, (_, i) => "w" + i), addr = "https://example.org/" + words.join("-") + "/x";
+        expect(ms(() => wvRefWebOwnLink("Doe J. A title. example.org/" + words.join(" ") + " 2020", addr))).to.be.below(500);
+        expect(wvRefWebOwnLink("Doe J. A title. " + addr.replace(/-/g, " ") + ". 2020", addr)).to.deep.equal({ url: addr, how: "pdf" });
+    });
+    it("white space too, in the text and in the address", () => {
+        expect(ms(() => wvRefWebOwnLink("Doe J. example.org/a" + " ".repeat(20000) + "c", "https://example.org/a-b"))).to.be.below(500);
+        expect(ms(() => wvRefWebOwnLink("Doe J. example.org/a" + " ".repeat(2000) + "c", "https://example.org/a" + "%20".repeat(300) + "b"))).to.be.below(500);
+    });
+    it("a printed run of hyphens is still the address, one lost at a line end too", () => {
+        const u = "https://example.org/a--b-c/d";
+        for (const t of ["Doe J. A title. example.org/a--b-c/d.", "Doe J. A title. example.org/a-\nb-c/d.", "Doe J. A title. example.org/a- -b c/d."]) expect(wvRefWebOwnLink(t, u), t).to.deep.equal({ url: u, how: "pdf" });
+        // Printed as the start of a longer one: not the entry's address.
+        expect(wvRefWebOwnLink("Doe J. A title. example.org/a--b-c/d-more.", u)).to.equal(null);
+    });
+    it("an address longer than any printed one is kept as the PDF's", () => {
+        const u = "https://example.org/" + "x".repeat(5000);
+        expect(wvRefWebOwnLink("Doe J. A title. 2020.", u)).to.deep.equal({ url: u, how: "pdf" });
+    });
+});

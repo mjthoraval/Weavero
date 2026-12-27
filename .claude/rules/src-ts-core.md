@@ -408,12 +408,16 @@ name to a Zotero object, window, or document.
   the live instance; only a stamped re-register fixed it). Same rule as
   the pref watchers (`_wvOutlineTakeoverPrefObs`), which already do it.
 - SNAPSHOTS captured by a wrap are only valid for the operation that
-  captured them. `_wvBaseSearchIDs` (captured in the `getItems` wrap) is
-  stamped with `_wvRefreshSeq`, and the `_refresh` wrap re-applies it only
-  when the stamps match; a fresh collection-tree row is wrapped INSIDE the
-  refresh so the stamp exists. Before that, switching to a saved search
-  re-applied the previous view's ids and dimmed 17 of 18 results as
-  context rows (2026-09-14). Guard: live `interactions.js` section C.
+  captured them. The `_refresh` wrap opens ONE record per refresh
+  (`WvRefreshFinds`, filter.ts), every selected collection row's `getItems`
+  joins its matches into it, and `_wvBaseSearchIDs` is written from it alone;
+  a fresh collection-tree row is wrapped INSIDE the refresh. Before that,
+  switching to a saved search re-applied the previous view's ids and dimmed
+  17 of 18 results as context rows (2026-09-14, live `interactions.js`
+  section C). And Zotero's own result is CORRECTED, never replaced: take out
+  what Weavero put in, leave the rest. One row's set written over Zotero's
+  greyed the matches of every other selected collection, and the attachments
+  read in Recently Read (2026-12-26; guard filter-match-union.spec.js).
 - ONE-SHOT ARMED LISTENERS on content documents (the select-region and
   pin-placement arms) are the same failure family: the listener closures
   survive plugin reloads on the content doc, and a stale arm CONSUMES the

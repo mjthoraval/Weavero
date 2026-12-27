@@ -208,16 +208,29 @@ function pdfLinkOk(p: string, written: WvRefWebTarget | null, raw: string, self:
     return true;
 }
 
+/** Longer than any address a reference prints. */
+const ADDR_MAX = 2048;
+
 /** How `raw` prints `addr`: "whole" -- its characters in order, white space between
  *  them (a line break may cut an address anywhere) or a hyphen of it missing (the text
  *  drops one at a line end: "working-group" printed "workinggroup"), then no address
  *  character ("." or "/" before a space or the end is punctuation, but not "." before
  *  five digits or more: "10.1101/gr. 361602"); "cut" -- printed, but the text goes on
- *  with more of the address; "absent". Case-blind. */
-function printedAs(raw: string, addr: string): "whole" | "cut" | "absent" {
-    const a = String(addr || "").replace(/\/$/, "");
-    if (a.length < 4) return "absent";
-    const pat = Array.from(a).map((c) => (c === "-" ? "-?" : c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("\\s*");
+ *  with more of the address; "absent". Case-blind. White space is compared as one
+ *  space, and a run of n hyphens is one step of the pattern ("up to n of them", each with
+ *  the space in front of it), so that each text is read one way only: the time follows
+ *  the text's length. */
+function printedAs(text: string, addr: string): "whole" | "cut" | "absent" {
+    const a = String(addr || "").trim().replace(/\/$/, "");
+    if (a.length < 4 || a.length > ADDR_MAX) return "absent";
+    const raw = text.replace(/\s+/g, " ");
+    let pat = "", tight = true;
+    for (const [c] of a.matchAll(/-+|\s+|[^\s-]/gu)) {
+        if (c[0] === "-") { pat += tight ? "(?:-(?: ?-){0," + (c.length - 1) + "})?" : "(?: ?-){0," + c.length + "}"; tight = false; continue; }
+        const blank = /^\s/.test(c);
+        pat += blank ? " " : (tight ? "" : " ?") + c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        tight = blank;
+    }
     let seen: "cut" | "absent" = "absent";
     for (const m of raw.matchAll(new RegExp(pat, "giu"))) {
         const rest = raw.slice((m.index || 0) + m[0].length);

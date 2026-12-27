@@ -35,7 +35,8 @@
 // THE PICTURE, SAFELY. The bytes come from the publisher's server -- the address
 // Zotero itself loads today to draw the abstract, which the Abstract now no
 // longer loads -- through an anonymous request (Zotero.HTTP, `anon`: no cookie,
-// and chrome code sends no Referer), http(s) addresses only, 10 MB at most;
+// and chrome code sends no Referer), http(s) addresses only, 10 MB at most: a
+// bigger one is stopped at its headers, or as soon as more has come;
 // they are taken only when their first bytes say they are a picture
 // (lib/graphical-abstract.ts wvGaSniff). They are DECODED and drawn in a
 // browser made as Zotero makes its own feed-abstract browser: every sandbox
@@ -453,12 +454,23 @@ class _FeedsGraphicalMixin {
     // ---- loading and drawing a picture --------------------------------------------------
 
     /** The bytes at `url`, fetched anonymously (no cookie; chrome code sends no
-     *  Referer). The suite stands in for it on the instance (test/feeds-graphical.spec.js). */
+     *  Referer); null when there are more than MAX_BYTES, the rest left where it
+     *  is. The suite stands in for it on the instance (test/feeds-graphical.spec.js). */
     async _wvGaFetch(url: string): Promise<{ bytes: Uint8Array; type: string } | null> {
-        const xhr = await Zotero.HTTP.request("GET", url, {
+        let cancel: (() => void) | null = null, big = false;
+        const check = (n: number) => { if (n > MAX_BYTES && !big && cancel) { big = true; cancel(); } };
+        const asked = Zotero.HTTP.request("GET", url, {
             responseType: "arraybuffer", timeout: FETCH_MS, errorDelayMax: 0, anon: true, successCodes: [200],
             headers: { Accept: IMG_ACCEPT },
+            requestObserver: (x: XMLHttpRequest) => {
+                x.addEventListener("readystatechange", () => { if (x.readyState === 2) check(Number(x.getResponseHeader("Content-Length"))); });
+                x.addEventListener("progress", (e) => check(e.loaded));
+            },
+            cancellerReceiver: (c: () => void) => { cancel = c; },
         });
+        let xhr;
+        try { xhr = await asked; }
+        catch (e) { if (big) return null; throw e; }
         const buf = xhr && xhr.response;
         if (!buf) return null;
         let type = "";

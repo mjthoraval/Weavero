@@ -16,6 +16,7 @@
 
 import { wvMainWins, wvWinType } from "../lib/windows";
 import { wvScopePrefKeys } from "../lib/pane-scope-defaults";
+import { wvCommentCellText } from "../lib/comment-cell";
 import { wvPluginApiBatch } from "../lib/plugin-api-batch";
 /* eslint-disable */
 declare const Zotero: any;
@@ -1005,9 +1006,7 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                         for (const c of tdoc.querySelectorAll(
                                 ".annotation-row.tight .cell.annotation-comment"
                                 + "[data-has-rich]") as any) {
-                            const stash = c.getAttribute("data-comment-text")
-                                || (c.textContent || "")
-                                    .replace(/[\s ]*🔗\s*$/, "").trim();
+                            const stash = wvCommentCellText(c);
                             c.textContent = stash;
                             c.setAttribute("data-comment-text", stash);
                             c.removeAttribute("data-wv-last-rebuild");

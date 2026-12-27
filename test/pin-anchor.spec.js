@@ -626,7 +626,7 @@ describe("Weavero — WV-TEMP-134569: with a section pinned, the user scrolls aw
         const pp = d._paneParent;
         for (let n = 0, same = 0, last = NaN; same < 8 && n < 400; n++) { await frame(); same = pp.scrollTop === last ? same + 1 : 0; last = pp.scrollTop; }
     };
-    const see = (d) => { const pp = d._paneParent, S = d._wvPinAnchor || {}; return JSON.stringify({ top: R(pp.scrollTop), max: pp.scrollHeight - pp.clientHeight, spacer: R(d._minScrollHeight), floor: R(d._pinnedPaneMinScrollHeight), view: pp.clientHeight, armed: S.armed, expected: R(S.expected), moves: S.moves, pin: d.pinnedPane }); };
+    const see = (d) => { const pp = d._paneParent, S = d._wvPinAnchor || {}; return JSON.stringify({ top: R(pp.scrollTop), max: pp.scrollHeight - pp.clientHeight, spacer: R(d._minScrollHeight), floor: R(d._pinnedPaneMinScrollHeight), view: pp.clientHeight, armed: S.armed, target: R(S.target), expected: R(S.expected), moves: S.moves, pin: d.pinnedPane }); };
     const lastPane = (d) => d.getEnabledPanes().filter((p) => p.getBoundingClientRect().height > 0).pop();
     /** Zotero's floor, as measured when the section was pinned (`floor`), is under what it needs now, and the range ends at that
      *  section: MJT's pane. */
@@ -722,7 +722,22 @@ describe("Weavero — WV-TEMP-134569: with a section pinned, the user scrolls aw
         assert.isAtLeast(topIn(det, el), 100, "the pinned section scrolled down the pane");
     });
 
+    // Known fault, open: a text field of the Researchers page closed with Escape or Enter leaves the window's text caret on, and
+    // Gecko then answers Page Up by moving that caret, not by scrolling, until a text field is entered and left. This case is
+    // about the pinned section, not about that: it starts with the caret off, whatever ran before it.
+    async function caretOff() {
+        const f = doc.createElement("input");
+        f.style.cssText = "position:fixed;top:0;left:0;";
+        doc.documentElement.appendChild(f);
+        try { f.focus(); await still(det); f.blur(); await still(det); }
+        finally { f.remove(); }
+        const I = /** @type {any} */ (Components).interfaces;
+        const ctl = win.docShell.QueryInterface(I.nsIInterfaceRequestor).getInterface(I.nsISelectionDisplay).QueryInterface(I.nsISelectionController);
+        assert.isFalse(ctl.getCaretEnabled(), "fixture: the window's text caret is off");
+    }
+
     it("the keys: Arrow Up, then Page Up", async function () {
+        await caretOff();
         await pinned();
         const pp = det._paneParent, st0 = pp.scrollTop;
         pp.focus();
@@ -857,7 +872,13 @@ describe("Weavero — WV-TEMP-134569: with a section pinned, the user scrolls aw
                     finally { pp.removeEventListener("scroll", on); }
                     const over = R(pp.getBoundingClientRect().height - pp.clientHeight), line = "over by " + over + ", at " + R(topIn(det, el)) + ", " + events + " events " + see(det);
                     seen.add(over);
-                    if (!det._wvPinAnchor.armed || Math.abs(topIn(det, el)) > 1.5 || events > 4 || det._wvPinAnchor.moves - moves > 1) { bad.push(line); continue; }
+                    // Off the place Zotero's scroll left it (`target`, up to 1.5 px from the top), not off the top: the anchor
+                    // brings it back there by whole pixels, on the screen's own grid. GitHub's machines, 2026-12-27: 1.5 to 1.8 px
+                    // off the top, nothing moving; on Linux 1.95 at most in 720 measures, 0.98 at most off the target.
+                    // The target itself first: without a number there every comparison would be false, and the case would measure nothing.
+                    const target = det._wvPinAnchor.target;
+                    if (!Number.isFinite(target) || Math.abs(target) > 1.5) { bad.push("no place to measure from: " + line); continue; }
+                    if (!det._wvPinAnchor.armed || Math.abs(topIn(det, el) - target) > 1.5 || events > 4 || det._wvPinAnchor.moves - moves > 1) { bad.push(line); continue; }
                     const st0 = pp.scrollTop;
                     await thumb(det, 2, 10);
                     const st1 = pp.scrollTop;

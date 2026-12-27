@@ -173,6 +173,17 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         await wvT.erase(...made.slice().reverse());
         try { if (group) await group.eraseTx(); } catch (e) {}
         wv._wvSbMemo = null; wv._wvSbMemoIsDirty = false; wv._wvSbStO = null;
+        // Cited by back as its real settings want it. cbQuiet's `_wvCbOn` stub was in place
+        // when a case here switched References off and on (enableReferences is a Cited by
+        // setting): the settings' watch read the stub and took the section off, both times,
+        // and nothing put it back once the stub went. The plugin then ran with no Cited by
+        // section, and the next reload (zz-reader-window-wiring) found one more section in
+        // every reader window (gate dev31g z10, 2026-12-20). The plugin's own path for a
+        // setting switched back on.
+        if (typeof wv._wvCbApplyPrefs === "function") {
+            wv._wvCbApplyPrefs();
+            if (wv._wvCbOn()) assert.ok(await wvT.waitFor(() => !!wv._wvCbSecKey, 5000, 20), "the Cited by section registered again, as its settings want");
+        }
     });
 
     // ---- what it removes ------------------------------------------------------------------------

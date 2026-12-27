@@ -116,14 +116,25 @@ describe("Weavero — references: the card's button line, the library button and
             const old = doc.getElementById("wv-refs-menu");
             if (old) await closeMenu(old);
             await mainActive();
-            wv._wvRefsMenu(ctx || ctxOf(true), items.map(i => i.id), "none", btn);
-            const m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
-            await wvT.sleep(100);   // fixed-wait: the menu's first layout settles (refs-menu-children.spec.js openMenu)
-            const kept = Services.focus.activeWindow === win;
-            if (!kept) await mainActive();
-            if (m && m.state === "open") return m;
+            // The front lost, even for a moment, is the window system's doing, not the menu's.
+            let away = Services.focus.activeWindow !== win;
+            const onAway = (e) => { if (e.target === win || e.target === doc) away = true; };
+            win.addEventListener("deactivate", onAway, true);
+            let m = null;
+            try {
+                wv._wvRefsMenu(ctx || ctxOf(true), items.map(i => i.id), "none", btn);
+                m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+                await wvT.sleep(100);   // fixed-wait: the menu's first layout settles (refs-menu-children.spec.js openMenu)
+                if (Services.focus.activeWindow !== win) {
+                    away = true;
+                    await mainActive();
+                    await wvT.sleep(150);   // fixed-wait: a window that comes to the front can close its menu a few ms later.
+                }
+            }
+            finally { win.removeEventListener("deactivate", onAway, true); }
+            if (m && m.isConnected && m.state === "open") return m;
             lost.push(windowsNow());
-            assert.ok(!kept && attempt < 3, "the menu on screen: " + JSON.stringify(lost));
+            assert.ok(away && attempt < 3, "the menu on screen: " + JSON.stringify(lost));
         }
     }
     async function closeMenu(m) {

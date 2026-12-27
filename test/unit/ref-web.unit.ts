@@ -392,6 +392,11 @@ describe("lib/ref-web -- a long address, a long text", () => {
         expect(ms(() => wvRefWebOwnLink("Doe J. A title. https://example.org/a" + run + "c 2020", addr))).to.be.below(500);
         expect(ms(() => wvRefWebOwnLink("Doe J. A title. " + ("a" + "- ".repeat(300)).repeat(20), addr))).to.be.below(500);
     });
+    it("hyphens printed as spaces too", () => {
+        const words = Array.from({ length: 41 }, (_, i) => "w" + i), addr = "https://example.org/" + words.join("-") + "/x";
+        expect(ms(() => wvRefWebOwnLink("Doe J. A title. example.org/" + words.join(" ") + " 2020", addr))).to.be.below(500);
+        expect(wvRefWebOwnLink("Doe J. A title. " + addr.replace(/-/g, " ") + ". 2020", addr)).to.deep.equal({ url: addr, how: "pdf" });
+    });
     it("white space too, in the text and in the address", () => {
         expect(ms(() => wvRefWebOwnLink("Doe J. example.org/a" + " ".repeat(20000) + "c", "https://example.org/a-b"))).to.be.below(500);
         expect(ms(() => wvRefWebOwnLink("Doe J. example.org/a" + " ".repeat(2000) + "c", "https://example.org/a" + "%20".repeat(300) + "b"))).to.be.below(500);

@@ -123,6 +123,53 @@ describe("Weavero — a link to an annotation reaches its page in an open PDF (#
         assert.strictEqual(await landed(10), 10, "a selected annotation's link still moves the page");
     });
 
+    // The context pane open beside the PDF, the zoom at page width: the tab comes up narrower than it was behind the
+    // library, pdf.js works the zoom out again and goes back to the place it had noted. A scroll made while the tab
+    // was hidden was not noted (lib/pdf-place.ts, 2026-12-26: seen only after a spec that left that pane open).
+    describe("from the library tab, the tab coming up narrower", () => {
+        const RECT = [100, 390, 400, 402];
+        const link = (q) => wv.handleZoteroURI("zotero://open/library/items/" + att.key + "?" + q);
+        /** what is clicked, from page, to page, the click, whether the spot itself is looked for
+         *  @type {[string, number, number, () => any, boolean][]} */
+        const ROUTES = [
+            ["a link to an annotation one page away", 2, 1, () => wv._wvBlOpenSource(A1, null), true],
+            ["a link to an annotation far away", 2, 10, () => wv._wvBlOpenSource(A10, null), true],
+            ["a link to a page", 2, 9, () => link("page=10"), false],
+            ["Zotero's own opening at a place", 2, 8, () => Zotero.Reader.open(att.id, { position: { pageIndex: 8, rects: [RECT] } }), true],
+            ["a text's bookmark, landed by Weavero", 2, 7, () => { win.Zotero_Tabs.select(reader.tabID, true); return wv._wvReaderHighlightTextBookmark(reader, { pageIndex: 7, rects: [RECT] }); }, true],
+        ];
+        let was;
+        before(() => { was = !!win.ZoteroContextPane.collapsed; });
+        after(async () => { win.ZoteroContextPane.collapsed = was; await wvT.sleep(300); });   // fixed-wait: the pane's end
+        for (const [what, from, to, click, spot] of ROUTES) {
+            it(what + " still moves the PDF", async function () {
+                const Z = win.Zotero_Tabs;
+                Z.select(reader.tabID);
+                win.ZoteroContextPane.collapsed = false;
+                viewer().currentScaleValue = "page-width";
+                await wvT.sleep(600);   // fixed-wait: the pane's opening ends in a rescale
+                viewer().container.scrollTop = viewer()._pages[from].div.offsetTop;
+                assert.strictEqual(await landed(from), from, "the view elsewhere");
+                const near = viewer().currentScale;
+                Z.select("zotero-pane");
+                // Waited for, not timed: on a busy computer 600 ms was too short (2026-12-26).
+                assert.isOk(await wvT.waitFor(() => viewer().currentScale !== near || null, 10000), "fixture: the hidden tab's zoom follows its other width");
+                await wvT.sleep(300);   // fixed-wait: the rescale's own scroll
+                const wide = viewer().container.clientWidth, scale = viewer().currentScale;
+                await click();
+                await wvT.waitFor(() => viewer().currentScale !== scale, 4000);
+                assert.strictEqual(Z.selectedID, reader.tabID, "the reader came forward");
+                assert.isBelow(viewer().container.clientWidth, wide, "narrower");
+                assert.notStrictEqual(viewer().currentScale, scale, "the zoom worked out again");
+                assert.strictEqual(await landed(to), to, "the PDF on the page asked for");
+                if (!spot) return;
+                const c = viewer().container.getBoundingClientRect(), p = viewer()._pages[to].div.getBoundingClientRect();
+                const y = p.top + p.height * (792 - RECT[1]) / 792;
+                assert.isTrue(y > c.top && y < c.bottom, "the spot itself on screen");
+            });
+        }
+    });
+
     // qrkks 2026-11-05, with Weavero alone: a Backlinks row in the library tab,
     // the source one page away in an open reader tab. Reader.open selects the
     // tab and navigates at once, while the reader's document is still hidden,

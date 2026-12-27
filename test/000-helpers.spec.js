@@ -966,6 +966,7 @@
             { re: /^Weavero — native windows \(zotero#6035\) on a real native build/, why: "version: needs a Zotero with its own windows" },
             { re: /^Weavero — a library view's suffixed ids \(Zotero 11\) /, why: "version: needs a Zotero with library tabs and onLibraryViewLoad (11.0-beta.7+)" },
             { re: /^Weavero — hidden collections in every library tab \(Zotero 11\) /, why: "version: needs a Zotero with library tabs and onLibraryViewLoad (11.0-beta.7+)" },
+            { re: /^Weavero — with no session current, a change of session loses nothing several library tabs and no document \(Zotero 11\) /, why: "version: one library tab before Zotero 11" },
             { re: /^Weavero — the detailed item count in every library tab \(Zotero 11\) /, why: "version: needs a Zotero with library tabs" },
             { re: /^Weavero — note editor under Zotero 11's CSP the page carries Zotero's CSP/, why: "version: the note editor page has a CSP from Zotero 10.0.10 and 11.0-beta.8 only (note-editor 2a79d175, a17b7c5)" },
             { re: /^Weavero — Recently Closed \(list, View menu, List All Tabs section\) (Zotero 11: |nothing is recorded while quitting|a disable gives Zotero\.Session)/, why: "version: Zotero.Session.addClosedWindow is Zotero 11's (Zotero 9/10 record through the managed main window and the closed stack)" },

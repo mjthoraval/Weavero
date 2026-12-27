@@ -61,6 +61,7 @@ interface WvSbExternal {
     _wvMoveToSessionSettled(): Promise<void>;
     _wvTabSessionInit(): Promise<unknown>;
     _wvTabSessionPersist(): Promise<unknown>;
+    _wvSavedWindowsRekey(from: string, to: string): Promise<void>;
     _wvTabSessionNewId(): string;
     _wvTabSessionDefaultName(): string;
     _wvTabSessionSaveAs(name: string): Promise<WvSessionEntry>;
@@ -166,6 +167,7 @@ class _SessionBookmarksMixin {
                 const fresh = p._wvTabSessionNewId();
                 if (!wvSessBmRekeyAuto(sdoc, fresh)) return false;
                 await p._wvTabSessionPersist();
+                await p._wvSavedWindowsRekey(WV_SESSION_AUTO_ID, fresh);
                 id = fresh;
             }
             const sess = (sdoc.sessions || []).find((s) => s && s.id === id);

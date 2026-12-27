@@ -35,6 +35,7 @@ import { wvOpenedInstance, wvZoteroAccelShiftCommand } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvUnsavedAfter } from "../lib/unsaved";
 import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
+import { wvPdfNotePlace } from "../lib/pdf-place";
 import { wvMenuItem, wvMenuItemByLabel, wvMenuImage, wvItemIconURL } from "../lib/menu";
 import { wvInjectStyle, wvRemoveStyle, wvFilterTileRules, wvFilterTagRules, wvTagPaint, wvDataColor, wvSetIconFill } from "../lib/style";
 import { wvListen, wvUnlisten, wvListenKeys } from "../lib/listen";
@@ -26575,14 +26576,14 @@ class _ReaderPanelsMixin {
                 if (!pv._wvOutlineOrigNavigate) pv._wvOutlineOrigNavigate = pv.navigate.bind(pv);
                 const origNavigate = pv._wvOutlineOrigNavigate;
                 pv.navigate = function (location: any, options: any) {
-                    // Reader.open navigates right after selecting the tab,
-                    // with the reader's document still hidden, and a target
-                    // within a page of the view scrolls smoothly. A smooth
-                    // scroll asked of a hidden document can be lost: the
-                    // sidebar moves, the page stays (issue #60, qrkks's traces
-                    // 2026-11-05; only with Windows' animation effects on,
-                    // else Gecko never scrolls smoothly). PDF view only: a far
-                    // target scrolls instantly anyway.
+                    // Reader.open navigates right after selecting the tab, with
+                    // the reader's document still hidden, and a target within a
+                    // page of the view scrolls smoothly. A smooth scroll asked
+                    // of a hidden document can be lost: the sidebar moves, the
+                    // page stays (issue #60, qrkks's traces 2026-11-05; only
+                    // with Windows' animation effects on). PDF view only. Then
+                    // pdf.js is told the new place (lib/pdf-place.ts).
+                    const nav = (l: unknown, o: unknown) => { const r = origNavigate(l, o); wvPdfNotePlace(pv, r); return r; };
                     try {
                         const idoc0 = reader._iframeWindow && reader._iframeWindow.document;
                         if (idoc0 && idoc0.hidden && !(options && options.behavior) && typeof (pv as any).toSelector !== "function") {
@@ -26607,7 +26608,7 @@ class _ReaderPanelsMixin {
                             const st = reader._internalReader && reader._internalReader._state;
                             const a = st && (st.annotations || []).find((x: any) => x.id === id);
                             if (a && a.position && reader._iframeWindow) {
-                                return origNavigate(wvCloneFor({ position: JSON.parse(JSON.stringify(a.position)) }, reader._iframeWindow), options);
+                                return nav(wvCloneFor({ position: JSON.parse(JSON.stringify(a.position)) }, reader._iframeWindow), options);
                             }
                         }
                     } catch (e) { Zotero.debug("[Weavero] navigate to an annotation the view lacks: " + e); }
@@ -26696,7 +26697,7 @@ class _ReaderPanelsMixin {
                             }
                         }
                     } catch (_) {}
-                    if (!handled) return origNavigate(location, options);
+                    if (!handled) return nav(location, options);
                 };
             } catch (_) {}
             return;

@@ -3687,7 +3687,11 @@ weavero-session-auto-tag = automatica
 weavero-session-rename-title = Rinomina la sessione
 weavero-session-rename-label = Nome della sessione:
 weavero-session-delete-title = Elimina la sessione
-weavero-session-delete-confirm = Eliminare la sessione salvata “{ $name }”?
+weavero-session-delete-confirm = { $saved ->
+        [0] Eliminare la sessione salvata “{ $name }”?
+        [one] Eliminare la sessione salvata “{ $name }”? La sua finestra salvata resta e viene mostrata con la sessione corrente.
+       *[other] Eliminare la sessione salvata “{ $name }”? Le sue { $saved } finestre salvate restano e vengono mostrate con la sessione corrente.
+    }
 weavero-session-remove-window-confirm = { $count ->
         [one] Rimuovere questa finestra ({ $count } scheda) da “{ $name }”?
        *[other] Rimuovere questa finestra ({ $count } schede) da “{ $name }”?

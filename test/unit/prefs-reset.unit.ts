@@ -131,6 +131,11 @@ describe("lib/prefs-reset -- what a restore changes", () => {
         const current = { enableAppLinks: true, enableMailtoScheme: true, "updates.auto": false, localFileLinksOpened: "[]" };
         expect(wvPrRestorePlan(saved, current)).to.deep.equal({ set: { debug: true }, clear: [] });
     });
+    it("a copy saved here brings those back too, and clears those it lacks: the undo of a reset", () => {
+        const saved = { "updates.beta": true, enableFileScheme: true, remoteFileLinks: true, tabGroups: "[1]" };
+        const current = { enableAppLinks: true, tabGroups: "[2]" };
+        expect(wvPrRestorePlan(saved, current, true)).to.deep.equal({ set: { "updates.beta": true, enableFileScheme: true, remoteFileLinks: true }, clear: ["enableAppLinks"] });
+    });
     it("the copy of the settings it has: nothing to do", () => {
         expect(wvPrRestorePlan({ a: 1 }, { a: 1 })).to.deep.equal({ set: {}, clear: [] });
     });

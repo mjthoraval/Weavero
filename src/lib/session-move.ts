@@ -16,8 +16,8 @@ export const WV_SESSION_AUTO_ID = "__wv_autosave__";
 export interface WvSessionEntry { id: string; name?: unknown }
 
 /** Where the current session and the auto slot go in a session list: left out
- *  (the Move menus: a tab or window is already in the current session, and the
- *  auto slot is rewritten wholesale by the next untracked switch), or the
+ *  (the Move menus: a tab or window is already in the current session; the
+ *  automatic one was written over by the next switch until 2026-12-26), or the
  *  current one first and the auto slot last, both outside the sort (List All
  *  Tabs, the session-bookmark picker). */
 export interface WvSessionTargetOptions {

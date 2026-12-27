@@ -10,7 +10,7 @@ description: "Weavero's settings, the backups of its data, beta versions."
 
 Weavero's settings are in Zotero's Settings (*Edit → Settings* on Windows and Linux, *Zotero → Settings* on macOS), under **Weavero**. Its options are in five groups: **Reading**, **Links and Files**, **Literature**, **Library** and **Tabs and Windows**. The box beside a group turns the whole group on or off; its arrow shows its features, each with its own switch. **Updates**, **Plugins Manager** and **Backups** follow them. The search box finds every option, and a **Learn more** link opens the page about it. Optional link schemes are off by default.
 
-- **Reset All Settings to Default…** saves your settings first; **Restore Settings from a Saved Copy…** puts them back. Your data is never touched. A file does not bring everything: update settings, app links and their schemes, *Open without confirmation dialog* and links to files stay as you have them, and Weavero names those it left out. Set them in Settings.
+- **Reset All Settings to Default…** saves your settings first; **Restore Settings from a Saved Copy…** puts them back. Your data is never touched. A copy that Weavero saved in this profile since version 1.4.0-beta.3, and not changed since, brings every setting back. Another file does not bring everything: update settings, app links and their schemes, *Open without confirmation dialog* and links to files stay as you have them, and Weavero names those it left out. Set them in Settings.
 - Every lock (Lock Tab, Lock at Top / Bottom) uses one outline padlock that follows the light or dark theme.
 - Weavero's debug lines follow Zotero's own debug output (*Help → Debug Output Logging*); there is no separate Weavero switch for them.
 

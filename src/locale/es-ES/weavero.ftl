@@ -3328,7 +3328,12 @@ weavero-session-auto-tag = automática
 weavero-session-rename-title = Renombrar sesión
 weavero-session-rename-label = Nombre de la sesión:
 weavero-session-delete-title = Eliminar sesión
-weavero-session-delete-confirm = ¿Eliminar la sesión guardada «{ $name }»?
+weavero-session-delete-confirm = { $saved ->
+        [0] ¿Eliminar la sesión guardada «{ $name }»?
+        [one] ¿Eliminar la sesión guardada «{ $name }»? Su ventana guardada se conserva y se muestra con la sesión actual.
+        [many] ¿Eliminar la sesión guardada «{ $name }»? Sus { $saved } ventanas guardadas se conservan y se muestran con la sesión actual.
+       *[other] ¿Eliminar la sesión guardada «{ $name }»? Sus { $saved } ventanas guardadas se conservan y se muestran con la sesión actual.
+    }
 weavero-session-remove-window-confirm = { $count ->
         [one] ¿Quitar esta ventana ({ $count } pestaña) de «{ $name }»?
         [many] ¿Quitar esta ventana ({ $count } pestañas) de «{ $name }»?

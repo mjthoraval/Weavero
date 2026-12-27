@@ -2985,7 +2985,10 @@ weavero-session-auto-tag = 自动
 weavero-session-rename-title = 重命名会话
 weavero-session-rename-label = 会话名称：
 weavero-session-delete-title = 删除会话
-weavero-session-delete-confirm = 删除已保存的会话“{ $name }”？
+weavero-session-delete-confirm = { $saved ->
+        [0] 删除已保存的会话“{ $name }”？
+       *[other] 删除已保存的会话“{ $name }”？其中 { $saved } 个已保存的窗口会保留，并显示在当前会话中。
+    }
 weavero-session-remove-window-confirm = 从“{ $name }”中移除此窗口（{ $count } 个标签页）？
 
 # ---- Tab groups (tab-groups.ts) ----

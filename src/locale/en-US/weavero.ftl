@@ -5245,9 +5245,14 @@ weavero-session-auto-tag = auto
 # The Rename Session dialog: its title and the label of its text field.
 weavero-session-rename-title = Rename Session
 weavero-session-rename-label = Session name:
-# The Delete Session dialog: its title and question. $name: the session.
+# The Delete Session dialog: its title and question. $name: the session; $saved: how
+# many windows put away with Save and Close Window it has (they are not deleted).
 weavero-session-delete-title = Delete Session
-weavero-session-delete-confirm = Delete the saved session “{ $name }”?
+weavero-session-delete-confirm = { $saved ->
+        [0] Delete the saved session “{ $name }”?
+        [1] Delete the saved session “{ $name }”? Its saved window stays, shown with the current session.
+       *[other] Delete the saved session “{ $name }”? Its { $saved } saved windows stay, shown with the current session.
+    }
 # Confirm of Delete Window from Session (a window inside a saved session).
 # $count: the window's tabs; $name: the session.
 weavero-session-remove-window-confirm = { $count ->

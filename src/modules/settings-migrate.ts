@@ -31,6 +31,7 @@
 // a restore that had failed.
 
 import { WV_PR_BRANCH, wvPrErrText, wvPrSamePrefs } from "../lib/prefs-reset";
+import { wvBkPrefExcluded } from "../lib/backup";
 import { WV_G5_MIGRATED_PREF, WV_G5_MARK_PREF, WV_G5_SECTIONS_PREF, WV_G5_OWN_PREF, wvG5MigrationPlan, wvG5OwnPlan, wvG5SavedIsPreG5 } from "../lib/settings-g5";
 import { wvPrUserPrefs } from "./prefs-reset";
 
@@ -172,8 +173,10 @@ class _SettingsMigrateMixin {
                 return rep;
             }
             if (host._wvDestroyed) { rep.result = "busy"; return rep; }
-            // The settings as they are now (module comment, "a restore that fails").
-            const same = wvPrSamePrefs(saved, wvPrUserPrefs());
+            // The settings as they are now (module comment, "a restore that fails"), without this installation's
+            // records: the save itself writes one (prefs-reset.ts OWN_PREF).
+            const choices = (p: Record<string, WvPrValue>) => Object.fromEntries(Object.entries(p).filter(([k]) => !wvBkPrefExcluded(k)));
+            const same = wvPrSamePrefs(choices(saved), choices(wvPrUserPrefs()));
             const done = !force && this._wvSettingsG5Done();
             if (!done) plan = wvG5MigrationPlan(g5Read);
             if (!done && plan.off.length && (same || round >= MAX_ROUNDS)) break;

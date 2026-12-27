@@ -3152,7 +3152,11 @@ weavero-session-auto-tag = automatisch
 weavero-session-rename-title = Sitzung umbenennen
 weavero-session-rename-label = Sitzungsname:
 weavero-session-delete-title = Sitzung löschen
-weavero-session-delete-confirm = Die gespeicherte Sitzung „{ $name }“ löschen?
+weavero-session-delete-confirm = { $saved ->
+        [0] Die gespeicherte Sitzung „{ $name }“ löschen?
+        [one] Die gespeicherte Sitzung „{ $name }“ löschen? Ihr gespeichertes Fenster bleibt erhalten und wird bei der aktuellen Sitzung angezeigt.
+       *[other] Die gespeicherte Sitzung „{ $name }“ löschen? Ihre { $saved } gespeicherten Fenster bleiben erhalten und werden bei der aktuellen Sitzung angezeigt.
+    }
 weavero-session-remove-window-confirm = { $count ->
         [one] Dieses Fenster ({ $count } Tab) aus „{ $name }“ entfernen?
        *[other] Dieses Fenster ({ $count } Tabs) aus „{ $name }“ entfernen?

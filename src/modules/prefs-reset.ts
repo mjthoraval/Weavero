@@ -26,6 +26,9 @@
 // rule), then each setting the copy differs on set, each setting it does not hold
 // cleared. Kept state (lib wvPrKeep) is never touched either way. Live: no restart,
 // except for a key the session cannot write again (above), counted and named.
+// What a file never brings (lib/prefs-guard.ts) comes back from a copy this
+// installation saved, unchanged since: its hash is kept in OWN_PREF, a pref no file
+// sets. From any other file it stays out, and the question names it.
 
 import { wvStoreDir, wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvStr } from "../lib/l10n";
@@ -33,6 +36,7 @@ import {
     WV_PR_BRANCH, WvPrType, wvPrPlan, wvPrFileName, wvPrDoc, wvPrSamePrefs, wvPrParse, wvPrRestorePlan, wvPrErrText,
 } from "../lib/prefs-reset";
 import { WvPgGroup, wvPgSplit, wvPgRefused } from "../lib/prefs-guard";
+import { wvBkSha256 } from "../lib/backup";
 
 type WvPrValue = boolean | number | string;
 
@@ -76,6 +80,26 @@ export interface WvPrRestoreReport {
 }
 
 const BK_DIR = "backups";
+/** The SHA-256 of the copies saved here, newest last. "_": in no backup, export or copy, and never
+ *  put back from one (lib/backup.ts wvBkPrefExcluded). */
+const OWN_PREF = "weavero._settingsCopies", OWN_MAX = 50;
+function prOwnCopies(): string[] {
+    try {
+        const a: unknown = JSON.parse(String(Zotero.Prefs.get(OWN_PREF) || "[]"));
+        return Array.isArray(a) ? a.map(String) : [];
+    }
+    catch (e) { Zotero.logError(e as Error); return []; }
+}
+const prHash = async (path: string) => wvBkSha256(await IOUtils.read(path));
+/** Whether `file` is a copy saved by this installation, as it was written. */
+async function prOwnCopy(file: string): Promise<boolean> {
+    try { return prOwnCopies().includes(await prHash(file)); }
+    catch (e) { Zotero.logError(e as Error); return false; }
+}
+async function prOwnCopyAdd(file: string): Promise<void> {
+    try { Zotero.Prefs.set(OWN_PREF, JSON.stringify([...prOwnCopies(), await prHash(file)].slice(-OWN_MAX))); }
+    catch (e) { Zotero.logError(e as Error); }
+}
 const prDir = () => PathUtils.join(wvStoreDir(), BK_DIR);
 
 /** Every user-set pref of the branch, by key, kept ones included. The user's service keys are in
@@ -196,7 +220,9 @@ class _PrefsResetMixin {
             const back = await wvStoreRead(path, { onParseError: "keep" });
             if (back.status !== "ok") return false;
             const parsed = wvPrParse(back.doc);
-            return parsed.ok && wvPrSamePrefs(parsed.prefs, doc.prefs);
+            if (!parsed.ok || !wvPrSamePrefs(parsed.prefs, doc.prefs)) return false;
+            await prOwnCopyAdd(path);
+            return true;
         }
         catch (e) {
             Zotero.debug("[Weavero] settings copy failed (" + path + "): " + wvPrErrText(e));
@@ -233,8 +259,9 @@ class _PrefsResetMixin {
     }
 
     /** The restore itself, no dialog: `saved` (a parsed copy's prefs) becomes the
-     *  settings; the current ones are saved first to `path` (a new name when omitted). */
-    async _wvPrRestoreRun(saved: Record<string, WvPrValue>, file: string, path?: string): Promise<WvPrRestoreReport> {
+     *  settings; the current ones are saved first to `path` (a new name when omitted).
+     *  `own`: a copy saved here (_wvPrReadCopy), which brings every setting back. */
+    async _wvPrRestoreRun(saved: Record<string, WvPrValue>, file: string, path?: string, own?: boolean): Promise<WvPrRestoreReport> {
         const host = this as unknown as WvPrHost;
         const target = path || await this._wvPrFreePath("restore", new Date());
         const rep: WvPrRestoreReport = { ok: false, file, path: target, set: 0, cleared: 0, failed: [] };
@@ -242,7 +269,7 @@ class _PrefsResetMixin {
         host._wvPrBusy = true;
         try {
             const user = wvPrUserPrefs();
-            const plan = wvPrRestorePlan(saved, user);
+            const plan = wvPrRestorePlan(saved, user, own);
             const keys = Object.keys(plan.set);
             if (!keys.length && !plan.clear.length) { rep.ok = true; rep.problem = "nothing"; return rep; }
             if (!(await this._wvPrSave(target, user, "before-restore", []))) { rep.problem = "write"; return rep; }
@@ -318,14 +345,14 @@ class _PrefsResetMixin {
         return String(fp.file);
     }
 
-    /** Read and check a saved copy. */
-    async _wvPrReadCopy(file: string): Promise<{ ok: true; prefs: Record<string, WvPrValue>; savedAt: number | null } | { ok: false; problem: WvPrRestoreReport["problem"] }> {
+    /** Read and check a saved copy. `own`: saved by this installation, and unchanged. */
+    async _wvPrReadCopy(file: string): Promise<{ ok: true; prefs: Record<string, WvPrValue>; savedAt: number | null; own: boolean } | { ok: false; problem: WvPrRestoreReport["problem"] }> {
         const r = await wvStoreRead(file, { onParseError: "keep" });
         if (r.status === "parse-error") return { ok: false, problem: "not-settings" };
         if (r.status !== "ok") return { ok: false, problem: "unreadable" };
         const p = wvPrParse(r.doc);
         if (p.ok === false) return { ok: false, problem: p.problem };
-        return { ok: true, prefs: p.prefs, savedAt: p.savedAt };
+        return { ok: true, prefs: p.prefs, savedAt: p.savedAt, own: await prOwnCopy(file) };
     }
 
     /** Settings' Restore Settings from a Saved Copy… button: pick, check, confirm,
@@ -338,9 +365,9 @@ class _PrefsResetMixin {
         const none: WvPrRestoreReport = { ok: false, file, path: "", set: 0, cleared: 0, failed: [] };
         const copy = await this._wvPrReadCopy(file);
         if (copy.ok === false) return Object.assign(none, { problem: copy.problem });
-        const plan = wvPrRestorePlan(copy.prefs, wvPrUserPrefs());
+        const plan = wvPrRestorePlan(copy.prefs, wvPrUserPrefs(), copy.own);
         const changes = Object.keys(plan.set).length + plan.clear.length;
-        const refused = wvPgRefused(wvPgSplit(copy.prefs).held, (k) => Zotero.Prefs.get("weavero." + k));
+        const refused = copy.own ? [] : wvPgRefused(wvPgSplit(copy.prefs).held, (k) => Zotero.Prefs.get("weavero." + k));
         if (!changes) return Object.assign(none, { ok: true, problem: "nothing" as const, refused });
         const not = host._wvBkRefusedText(refused);
         const path = await this._wvPrFreePath("restore", new Date());
@@ -353,7 +380,7 @@ class _PrefsResetMixin {
         ].join("\n\n");
         if (!this._wvPrConfirm(win, wvStr("weavero-prefs-restore-warn-title", null, null), body, wvStr("weavero-prefs-restore-warn-ok", null, null), WV_PR_GUIDE + "#dialog-reset")) return null;
         if (host._wvDestroyed) return null;
-        const rep = await this._wvPrRestoreRun(copy.prefs, file, path);
+        const rep = await this._wvPrRestoreRun(copy.prefs, file, path, copy.own);
         if (rep.problem === "write") {
             this._wvPrAlert(win, wvStr("weavero-prefs-restore-failed-title", null, null), wvStr("weavero-prefs-restore-failed", { path: rep.path }, null));
         }

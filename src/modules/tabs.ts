@@ -32,6 +32,7 @@ import type { WvWindowStoreEntry, WvWindowStoreHold } from "../lib/windows";
 import { WvUnsaved, wvStoreSave, wvUnsavedAfter, wvUnsavedNotice, wvUnsavedOver, wvUnsavedRefused } from "../lib/unsaved";
 import { wvTimeout, wvSleep } from "../lib/timers";
 import { wvTabItemRef } from "../lib/load-items";
+import { wvSavedWindowShownIn } from "../lib/saved-windows";
 import { wvMenuItem, wvMMRegister, wvMMUnregister } from "../lib/menu";
 import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLastMainWindow, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvSelectLibraryTab, wvStoredFromSaved, wvWindowArgs, wvWindowPutAway, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
 import { wvTabSessionHooksOn, wvRestoreBegin, wvRestoreEnd, wvZoteroSession, wvBootPaneStates, wvMissingSavedTabs, wvStoppedRestoreGap, wvTabSessionRestored, wvTabSessionListRan, wvTabSessionListWent, wvOtherPluginRestores, wvTabContentType, wvTabSessionErrText, wvMayBeFirstWindow, WvBootPaneState, WvSavedTab, WvRepairTabs } from "../lib/tab-session";
@@ -11057,6 +11058,14 @@ class _TabsMixin {
         } catch (e2) {}
     }
 
+    /** The saved windows of session `from` are session `to`'s from now on: it got another id. */
+    async _wvSavedWindowsRekey(from: string, to: string): Promise<void> {
+        await this._wvSavedWindowsInit();
+        const mine = (this._wvSavedWindowsList() as Array<{ sessionId?: string | null }>).filter((e) => e && e.sessionId === from);
+        for (const e of mine) e.sessionId = to;
+        if (mine.length) await this._wvSavedWindowsPersist(true);
+    }
+
     /** Re-render the List-all-tabs panel wherever it's open — actions
      *  that change the session/saved-window stores (moves between
      *  sessions, etc.) would otherwise leave an open panel stale (user
@@ -11075,15 +11084,17 @@ class _TabsMixin {
     }
 
     /** Section descriptors for the saved windows belonging to `sessionId`
-     *  (null = the unnamed/current scope; pre-tagging entries count as
-     *  current). Same tab shape the saved-session renderer synthesizes,
+     *  (null = the unnamed/current scope; pre-tagging entries, and those of a
+     *  session that is not in the list, count as current: lib/saved-windows.ts). Same tab shape the saved-session renderer synthesizes,
      *  so the shared window-box renderer draws saved windows exactly
      *  like the active ones. */
     _wvSavedWindowsSections(sessionId: any) {
         const sections: any[] = [];
         try {
+            const P = this as unknown as { _wvGetEnableTabSessions(): boolean; _wvTabSessionList(): Array<{ id: string }>; _wvTabSessionGetActiveId(): string | null };
+            const listed = P._wvGetEnableTabSessions() ? P._wvTabSessionList().map((s) => s.id) : [], current = P._wvTabSessionGetActiveId();
             const entries = this._wvSavedWindowsList()
-                .filter((e: any) => (e.sessionId || null) === (sessionId || null));
+                .filter((e: any) => wvSavedWindowShownIn(e.sessionId, current, listed) === (sessionId || null));
             for (const e of entries) {
                 const tabs: any[] = [];
                 for (const r of (e.tabs || [])) {

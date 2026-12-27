@@ -72,6 +72,7 @@ export const UNTABLED = {
   "leftTabs.order": { feature: "bookmarks-layouts", kind: "state", why: "the left-pane tabs' order, written by the strip's drag and menu (left-tabs.ts; \"\" = the default)" },
   "addMissing.recentTargets": { feature: "add-missing", kind: "state", why: "the targets last chosen in Add to My Library's popup (JSON, most recent last; add-missing.ts), as Zotero's recentSaveTargets" },
   "_prefsCollapsed": { feature: "core", kind: "state", why: "the Settings pane's collapsed blocks" },
+  "_settingsCopies": { feature: "core", kind: "state", why: "the hashes of the settings copies saved here (modules/prefs-reset.ts): only those bring every setting back" },
   "_prefsOpenG5": { feature: "core", kind: "state", why: "the Settings pane's G5 groups the user opened (folded until opened)" },
   "_prefsOpenG11": { feature: "core", kind: "state", why: "the Settings pane's G5 sub-groups the user opened (folded until opened)" },
   "_g5AggOn": { feature: "core", kind: "state", why: "the Settings pane's G5 boxes: which switches were on when a box was unticked, restored when it is ticked again (guard C, 2026-12-10)" },

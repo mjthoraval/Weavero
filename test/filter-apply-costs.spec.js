@@ -124,9 +124,13 @@ describe("Weavero — filter apply and clear without the walks that drew nothing
         const mainBefore = rp._searchItemIDs;
         wv._patchOneCtrGetItems(fakeCtr, target);
         assert.isTrue(!!fakeCtr._wvGetItemsRevealPatched, "patched");
+        const targetRP = target.ZoteroPane.itemsView.rowProvider;
         const got = await fakeCtr.getItems();
         assert.lengthOf(got, 3, "the base items pass through");
-        const set = target.ZoteroPane.itemsView.rowProvider._searchItemIDs;
+        assert.isUndefined(targetRP._searchItemIDs, "asked outside a refresh, the row writes no set");
+        fakeCtr._wvRefreshFinds = { rp: targetRP, seq: 1, left: 1, ids: new Set(), added: new Set() };   // as during that window's refresh
+        await fakeCtr.getItems();
+        const set = targetRP._searchItemIDs;
         assert.isOk(set && set.has && set.has(parent.id) && set.has(attA.id) && set.has(attB.id), "the target window's provider got the set");
         assert.strictEqual(rp._searchItemIDs, mainBefore, "the focused window's provider was left alone");
     });

@@ -17,7 +17,7 @@
  *  Ordering: alphabetical within tier (bare-colon `name:` first,
  *  then slash `name://`). Keep in sync with the SCHEMES list in
  *  prefs.js and the grid in prefs.html. */
-import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvLinkReadable, wvLinkShown, wvRemoteFileHost, wvURLText, wvRemoteFileTarget } from "../lib/links";
+import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvLinkReadable, wvLinkShown, wvRemoteFileHost, wvURLText, wvRemoteFileTarget, wvFileURLAsRead } from "../lib/links";
 import { wvTimeout } from "../lib/timers";
 import { wvInPane } from "../lib/reader-pane-at";
 import { wvCloneFor } from "../lib/xray";
@@ -1868,6 +1868,7 @@ export const urlMethods = {
         // the attempt alone connects to that computer and signs in to it --
         // unless the user allowed such links in Settings, and then each one
         // asks once (`_wvOpenRemoteFileLink`).
+        url = this._wvFileURLRead(url);
         const remote = wvRemoteFileHost(url);
         if (remote !== null) {
             this._wvOpenRemoteFileLink(url, remote);
@@ -2316,11 +2317,19 @@ export const urlMethods = {
     // Guard: test/file-links.spec.js.
     // ─────────────────────────────────────────────────────────────────────────
 
+    /** A file: URL as Zotero reads it before it is opened (lib/links.ts). */
+    _wvFileURLRead(url: string): string {
+        return wvFileURLAsRead(url, (u) => {
+            const uri = Services.io.newURI(u, null, null);
+            return { spec: uri.spec, path: String(uri.QueryInterface(Components.interfaces.nsIFileURL).file.path) };
+        });
+    },
+
     /** The path on this computer a file: URL names, or null (no file: URL, a
      *  file on another computer, or no path Gecko can make of it). */
     _wvLocalFilePath(url: string): string | null {
         try {
-            const s = String(url || "").trim();
+            const s = this._wvFileURLRead(String(url || "").trim());
             if (!/^file:/i.test(s) || wvRemoteFileHost(s) !== null) return null;
             const f: any = Services.io.newURI(s, null, null)
                 .QueryInterface(Components.interfaces.nsIFileURL).file;

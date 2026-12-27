@@ -3,7 +3,9 @@
 // Settings from a Saved Copy (modules/prefs-reset.ts): such a key is neither set nor cleared
 // by the file, the value here stays, and the dialog names what was left out.
 // A backup Weavero made itself (the Restore… list) is this profile's own state and comes
-// back whole; one that came in through an Import is held to this rule for good.
+// back whole; one that came in through an Import is held to this rule for good. So does a copy
+// of the settings this installation saved itself, known by its hash (modules/prefs-reset.ts
+// prOwnCopy): the undo of a reset.
 //
 // By family, so that a key added later is held before anybody lists it: everything under
 // `updates.`, every `enable<Name>Scheme`. test/unit/prefs-guard.unit.ts reads the prefs table

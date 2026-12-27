@@ -3,7 +3,7 @@
 // Plain Node via `npm run test:unit`; the files on disk: test/prefs-reset.spec.js,
 // test/settings-g5-migrate.spec.js and test/backups.spec.js.
 import { expect } from "chai";
-import { wvBkPrefExcluded, wvBkSettingsRecords } from "../../src/lib/backup";
+import { wvBkPrefExcluded, wvBkSettingsRecords, wvBkSha256 } from "../../src/lib/backup";
 import { wvPrDoc, wvPrParse, wvPrRestorePlan } from "../../src/lib/prefs-reset";
 import { WV_PREFS, WV_PREF_VALUES } from "../../src/modules/prefs-table";
 
@@ -20,6 +20,7 @@ describe("the service keys are in no file made of the settings", () => {
     const STUBS = ["Services", "IOUtils", "PathUtils", "Zotero"];
     const was: Record<string, unknown> = {};
     const files = new Map<string, string>();
+    const own: Record<string, unknown> = {}, logged: unknown[] = [];
 
     before(() => {
         for (const k of STUBS) was[k] = G[k];
@@ -34,9 +35,10 @@ describe("the service keys are in no file made of the settings", () => {
         G.IOUtils = {
             exists: async (p: string) => files.has(p), makeDirectory: async () => {}, move: async () => {}, remove: async (p: string) => { files.delete(p); },
             readUTF8: async (p: string) => { if (!files.has(p)) throw Object.assign(new Error("not found"), { name: "NotFoundError" }); return files.get(p)!; },
+            read: async (p: string) => new TextEncoder().encode(files.get(p)!),
             writeUTF8: async (p: string, s: string) => { files.set(p, s); },
         };
-        G.Zotero = { DataDirectory: { dir: "D" }, debug: () => {}, File: { getContentsAsync: async (p: string) => files.get(p) } };
+        G.Zotero = { DataDirectory: { dir: "D" }, debug: () => {}, logError: (e: unknown) => { logged.push(e); }, Prefs: { get: (k: string) => own[k], set: (k: string, v: unknown) => { own[k] = v; } }, File: { getContentsAsync: async (p: string) => files.get(p) } };
     });
     after(() => { for (const k of STUBS) { if (was[k] === undefined) delete G[k]; else G[k] = was[k]; } });
 
@@ -50,6 +52,9 @@ describe("the service keys are in no file made of the settings", () => {
             expect(await host._wvPrSave(path, user, kind, ["debug"]), "written and read back").to.equal(true);
             const text = files.get(path)!;
             expect(text).to.not.include(FAKE);
+            expect(logged).to.deep.equal([]);
+            const hashes = JSON.parse(String(own["weavero._settingsCopies"])) as string[];
+            expect(hashes[hashes.length - 1], "the record of the copy: its hash, nothing of its text").to.equal(await wvBkSha256(new TextEncoder().encode(text)));
             const doc = JSON.parse(text) as { prefs: object; types: object };
             expect(doc.prefs).to.deep.equal({ debug: true, sessionSort: "name", tabGroups: "[]" });
             expect(Object.keys(doc.types)).to.deep.equal(["debug", "sessionSort", "tabGroups"]);

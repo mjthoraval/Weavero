@@ -240,6 +240,46 @@ describe("Weavero — Reset All Settings to Default, and Restore Settings from a
         }
     });
 
+    // Until 2026-12-26 four groups of settings stayed at their defaults, though the reset said its copy puts everything back.
+    it("the copy a reset made brings back update settings, app links, the skipped question and links to files; the same copy changed does not", async () => {
+        const OWN = { "updates.beta": true, enableAppLinks: true, enableAppLinksSkipConfirm: true, enableFileScheme: true, remoteFileLinks: true };
+        const was = {};
+        for (const k of Object.keys(OWN)) if (userSet(k)) was[k] = get(k);
+        const stubs = {}, asked = [];
+        const stub = (name, fn) => { stubs[name] = Object.prototype.hasOwnProperty.call(wv, name) ? wv[name] : undefined; wv[name] = fn; };
+        try {
+            for (const k of Object.keys(OWN)) set(k, OWN[k]);
+            const reset = await wv._wvPrResetRun();
+            made.push(reset.path);
+            assert.isTrue(reset.ok, JSON.stringify(reset));
+            for (const k of Object.keys(OWN)) assert.isFalse(userSet(k), k + " is reset");
+            // Changed by a hand, or another program: any file.
+            const other = PathUtils.join(bkDir, "wv-spec-changed.json");
+            made.push(other);
+            await IOUtils.writeUTF8(other, (await IOUtils.readUTF8(reset.path)) + "\n");
+            let file = other;
+            stub("_wvPrPick", async () => file);
+            stub("_wvPrConfirm", (_w, _title, body) => { asked.push(body.replace(/[\u2068\u2069]/g, "")); return true; });
+            stub("_wvPrAskRestart", () => false);
+            stub("_wvPrAlert", () => {});
+            const r1 = await wv._wvPrRestoreAsk(wvT.win());
+            if (r1.path) made.push(r1.path);
+            for (const k of Object.keys(OWN)) assert.isFalse(userSet(k), k + " is not taken from the changed file");
+            asked.length = 0;
+            file = reset.path;
+            const r2 = await wv._wvPrRestoreAsk(wvT.win());
+            made.push(r2.path);
+            assert.isTrue(r2.ok, JSON.stringify(r2));
+            for (const k of Object.keys(OWN)) assert.strictEqual(get(k), OWN[k], k + " is back");
+            assert.lengthOf(asked, 1);
+            assert.notInclude(asked[0], "Not taken from the file", "nothing is left out");
+        }
+        finally {
+            for (const k of Object.keys(stubs)) { if (stubs[k] === undefined) delete wv[k]; else wv[k] = stubs[k]; }
+            for (const k of Object.keys(OWN)) { try { if (k in was) set(k, was[k]); else if (userSet(k)) branch().clearUserPref(k); } catch (e) {} }
+        }
+    });
+
     it("a copy that cannot be written stops the reset: nothing is cleared", async () => {
         set("enableFilters", false);
         // A folder where the file should go: the write and the read-back fail for real.

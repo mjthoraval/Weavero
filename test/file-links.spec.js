@@ -153,6 +153,43 @@ describe("Weavero — file links always ask, and never reach another computer", 
         assert.notStrictEqual(lib.wvRemoteFileTarget("file://wv-test-srv.invalid/share/y.pdf").key, keys[0], "another file of the server: another key");
     });
 
+    // A drive is on this computer: Services.io.newURI, through which every launch goes, gives such an
+    // address no host, and the drive in the path.
+    it("a drive as the first part (file://C:/x): Zotero reads file:///C:/x", () => {
+        const lib = wvT.lib(), read = (u) => { const x = Services.io.newURI(u); return [x.spec, x.host, x.filePath]; };
+        for (const u of ["file://C:/wv/x.pdf", "file://C:\\wv\\x.pdf", "file:///C:/wv/x.pdf"]) {
+            assert.isNull(lib.wvRemoteFileHost(u), u);
+            assert.deepEqual(read(u), ["file:///C:/wv/x.pdf", "", "/C:/wv/x.pdf"], u);
+            assert.strictEqual(wv._wvLocalFilePath(u), Zotero.isWin ? "C:\\wv\\x.pdf" : "/C:/wv/x.pdf", u);
+        }
+        assert.deepEqual(read("file://c:/wv/x.pdf#page=2"), ["file:///c:/wv/x.pdf#page=2", "", "/c:/wv/x.pdf"]);
+        assert.deepEqual(["file://C:", "file://C:/"].map((u) => read(u)[1]), ["", ""]);
+        // Each of these is taken as a file on another computer.
+        const others = ["file://C%3A/x.pdf", "file://C|/x.pdf", "file://C:80/x.pdf", "file://CC:/x.pdf", "file://c:@srv.invalid/x.pdf", "file:////C:/x.pdf",
+            "file:\\\\C:\\x.pdf", "file://C://srv.invalid/x.pdf"];
+        Zotero.debug("[Weavero test] file: addresses as read: " + JSON.stringify(["file://C:", "file://C:/", ...others].map((u) => { try { return [u, ...read(u)]; } catch (e) { return [u, String(e)]; } })));
+        for (const u of others) assert.isNotNull(lib.wvRemoteFileHost(u), u);
+    });
+
+    it("the setting off: a click on file://C:/x opens that address, a file on another computer is not opened", () => {
+        allOn();
+        record();
+        stubRemote();
+        wv._launchURL("file://C:/wv-test/x.pdf");
+        assert.deepEqual([launched, refused.length], [["file://C:/wv-test/x.pdf"], 0]);
+        wv._launchURL("file://C://wv-test-srv.invalid/share/x.pdf");
+        wv._launchURL("file://C%3A/wv-test/x.pdf");
+        assert.deepEqual([launched.length, refused.length], [1, 2]);
+    });
+
+    // A file address is read in its normal form (lib/links.ts wvFileURLAsRead).
+    it("a file address is read in its normal form, the written one kept when it is a file of this computer", () => {
+        for (const u of ["file:///wv-test//x.pdf", "file:///wv-test/./x.pdf", "file://C:/wv/x.pdf", "file:///wv-test/a%20b%23c.pdf"]) {
+            assert.strictEqual(wv._wvFileURLRead(u), u);
+            assert.isNotNull(wv._wvLocalFilePath(u), u);
+        }
+    });
+
     it("on: the first click asks once; Cancel launches nothing and remembers nothing", () => {
         allOn();
         Zotero.Prefs.set("weavero.remoteFileLinks", true);

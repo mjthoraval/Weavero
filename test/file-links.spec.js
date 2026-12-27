@@ -173,7 +173,9 @@ describe("Weavero — file links always ask, and never reach another computer", 
     it("a file address is read in its normal form, the written one kept when it is a file of this computer", () => {
         for (const u of ["file:///wv-test//x.pdf", "file:///wv-test/./x.pdf", "file://C:/wv/x.pdf", "file:///wv-test/a%20b%23c.pdf"]) {
             assert.strictEqual(wv._wvFileURLRead(u), u);
-            assert.isNotNull(wv._wvLocalFilePath(u), u);
+            // Windows has no path for an address without a drive.
+            const here = Zotero.isWin ? u.replace("file:///wv-test/", "file:///C:/wv-test/") : u;
+            assert.isNotNull(wv._wvLocalFilePath(here), here);
         }
     });
 

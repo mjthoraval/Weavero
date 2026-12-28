@@ -51,6 +51,10 @@ on:
       tag:
         description: "Tag to publish (e.g. v0.8.0)"
         required: true
+      accepted_reds:
+        description: "Betas only: the exact names of the failed test jobs that were read and accepted, one a line. Empty: every job must have passed."
+        required: false
+        default: ""
 
 # Nothing unless a job asks for it.
 permissions: {}
@@ -139,12 +143,53 @@ jobs:
       # an ancestor of this commit, and (2) `git diff` between them lists
       # nothing but src/manifest.json, package.json, package-lock.json. Any
       # other changed file, and the gate wants this commit's own run, as before.
+      #
+      # A beta with small reds (2026-12-28): with `accepted_reds`, the last
+      # push run of the tag's own commit on main may have failed, if the jobs
+      # that failed are exactly the ones named there, no more and no fewer.
+      # Refused: any tag but vX.Y.Z-beta.N; a run or a job that has not ended;
+      # a job that was cancelled, skipped or timed out; a job of test.yml's
+      # list (the tag's own copy) that the run does not have. The names are
+      # printed in this run's summary. Without the input nothing changes.
       - name: Require a green Test run on this commit (or on the beta it promotes)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag }}
+          ACCEPTED_REDS: ${{ github.event.inputs.accepted_reds }}
         run: |
+          if [[ "$ACCEPTED_REDS" =~ [^[:space:]] ]]; then
+            refuse() { echo "::error::accepted_reds: $1"; if [ -n "${2:-}" ]; then printf '%s\n' "$2"; fi; exit 1; }
+            export LC_ALL=C
+            if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then refuse "only a beta may go out with a red test job, not $TAG."; fi
+            sha="$(git rev-parse HEAD)"
+            named="$(tr -d '\r' <<<"$ACCEPTED_REDS" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d' | sort -u)"
+            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$sha" --event push --branch main --limit 1 \
+              --json databaseId,status --jq '.[] | "\(.databaseId) \(.status)"')"
+            if [ -z "$run" ]; then refuse "test.yml has no push run on main for $sha."; fi
+            id="${run%% *}"
+            if [ "${run#* }" != "completed" ]; then refuse "the Test run $id has not ended (${run#* })."; fi
+            jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest&per_page=100" \
+              --jq '.jobs[] | [.name, .status, .conclusion // "none"] | @tsv')"
+            wanted="$(sed -n '/^ *ROWS: |$/,/^ *\]$/p' .github/workflows/test.yml | sed 1d | jq -r '.[] | select(.channel != "beta")
+              | "Mocha + Chai (\(.label), Zotero \(.channel)" + (if (.shard // "") == "" then "" else ", \(.shard)" end) + ")"')"
+            if [ -z "$wanted" ]; then refuse "no job could be read from test.yml's list."; fi
+            missing="$(comm -23 <(printf 'Matrix\n%s\n' "$wanted" | sort -u) <(cut -f1 <<<"$jobs" | sort -u))"
+            if [ -n "$missing" ]; then refuse "the Test run $id does not have these jobs:" "$missing"; fi
+            unended="$(awk -F'\t' '$2 != "completed" || ($3 != "success" && $3 != "failure")' <<<"$jobs")"
+            if [ -n "$unended" ]; then refuse "neither passed nor failed in the Test run $id:" "$unended"; fi
+            red="$(awk -F'\t' '$3 == "failure" { print $1 }' <<<"$jobs" | sort -u)"
+            unnamed="$(comm -23 <(printf '%s\n' "$red") <(printf '%s\n' "$named"))"
+            if [ -n "$unnamed" ]; then refuse "failed in the Test run $id and not named:" "$unnamed"; fi
+            extra="$(comm -13 <(printf '%s\n' "$red") <(printf '%s\n' "$named"))"
+            if [ -n "$extra" ]; then refuse "named, but not failed in the Test run $id:" "$extra"; fi
+            {
+              echo "Gate: $TAG goes out with failed test jobs, read and accepted by name (Test run $id on $sha):"
+              echo
+              while IFS= read -r name; do echo "- \`$name\`"; done <<<"$red"
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           green() {
             gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$1" --event push --branch "${2:-main}" --limit 20 \
               --json conclusion,status --jq '[.[] | select(.status == "completed") | .conclusion] | if index("success") then "success" else (.[0] // "none") end'

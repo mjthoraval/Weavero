@@ -249,8 +249,13 @@ describe("Weavero — references: the card's button line, the library button and
         sameG2 = await article({ title: "WV-TEST same-named groups", date: "2007", DOI: "10.5555/wv.card.same" }, sameB.libraryID);
     });
 
+    /** The main, reader and note windows open now (Zotero 11 opens a document's window as a main window). */
+    const docWindows = () => ["zotero:reader", "zotero:note", "navigator:browser"].flatMap((t) => { const out = [], en = Services.wm.getEnumerator(t); while (en.hasMoreElements()) out.push(/** @type {any} */ (en.getNext())); return out.filter((w) => !w.closed); });
+    let atCase = new Set();
+
     // The main window active before each case; every failure says the windows, whichever assertion failed.
     beforeEach(async function () {
+        atCase = new Set(docWindows());
         await mainActive();
         const t = /** @type {any} */ (this.currentTest), fn = t && t.fn;
         if (!fn || fn._wvNamesWindows) return;
@@ -265,10 +270,14 @@ describe("Weavero — references: the card's button line, the library button and
         t.fn._wvNamesWindows = true;
     });
 
-    afterEach(function () {
+    afterEach(async function () {
         zp.loadURI = orig.loadURI;
         Zotero.launchFile = orig.launchFile;
         for (const k of ["_wvRefsShowInLibrary", "_wvMayLaunchExternal"]) delete wv[k];
+        // A window a failed case opened would cover the main window in the next ones (macOS, 1.3.13's CI of 2026-12-28).
+        const extra = () => docWindows().filter((w) => !atCase.has(w));
+        for (const w of extra()) { try { w.close(); } catch (e) {} }
+        await wvT.waitFor(() => !extra().length || null, 10000, 50);
     });
 
     after(async function () {
@@ -615,10 +624,18 @@ describe("Weavero — references: the card's button line, the library button and
                 assert.ok(await wvT.waitFor(() => line[i].hasAttribute("_moz-menuactive") || null, 2000, 30), (i % 2 ? "Right" : "Tab") + " to " + actOf(line[i]));
             }
             assert.equal(actOf(line[4]), "viewer", "the last one");
+            // The highlight there and staying: a key's move is made again after 50 ms (refs.ts refsMoveHighlight),
+            // so the opposite key waits until that is over.
+            const stays = async (el) => {
+                if (!await wvT.waitFor(() => el.hasAttribute("_moz-menuactive") || null, 2000, 30)) return false;
+                await wvT.sleep(150);   // fixed-wait: the key's own repeat
+                return el.hasAttribute("_moz-menuactive");
+            };
+            assert.ok(await stays(line[4]), "Tab: External Viewer keeps the highlight");
             key("ArrowLeft");
-            assert.ok(await wvT.waitFor(() => line[3].hasAttribute("_moz-menuactive") || null, 2000, 30), "Left: back to New Window");
+            assert.ok(await stays(line[3]), "Left: back to New Window");
             key("ArrowRight");
-            assert.ok(await wvT.waitFor(() => line[4].hasAttribute("_moz-menuactive") || null, 2000, 30), "Right: External Viewer again");
+            assert.ok(await stays(line[4]), "Right: External Viewer again");
             const enterSeen = [];
             const onKey = (e) => { if (e.key === "Enter") enterSeen.push(e.type + (e.defaultPrevented ? " (prevented)" : "")); };
             win.addEventListener("keydown", onKey, true);

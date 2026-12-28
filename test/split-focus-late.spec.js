@@ -1,4 +1,4 @@
-/* global describe, it, before, beforeEach, after, assert, Zotero, wvT */
+/* global describe, it, before, beforeEach, after, assert, Zotero, wvT, Services */
 // Zotero gives a reader the focus a moment after its tab is selected (reader.js focus()). On a busy computer that focus
 // landed in a side of a split left meanwhile and selected it again, the other side's did the same, and the two went on
 // changing places by themselves (2026-12-27; the old intermittent of split-pane-keeps-item.spec.js, "fixture: the left
@@ -41,7 +41,7 @@ describe("Weavero — split view: a late focus does not change the side", functi
         ZT.select = function (id, ...a) { if (id !== ZT.selectedID) selects.push(name(id)); return realSelect.call(this, id, ...a); };
     });
     beforeEach(async () => {
-        win.focus();
+        assert.isOk(await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 10000, 100), "fixture: the window active");
         ZT.select(r);
         await sleep(1500);   // fixed-wait: every late focus of the case before has come
         ZT.select(r);

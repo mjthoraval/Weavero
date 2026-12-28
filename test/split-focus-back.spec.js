@@ -37,8 +37,7 @@ describe("Weavero — split view: coming back to the window does not change the 
 
     /** The PDF's side selected, the focus still in the items list: its reader has not taken it yet. */
     async function listFocusedPDFSelected() {
-        win.focus();
-        assert.isOk(await wvT.waitFor(active, 10000), "fixture: the window active");
+        assert.isOk(await wvT.waitFor(() => active() || (win.focus(), null), 10000, 100), "fixture: the window active");
         ZT.select(L.id);
         await sleep(300);   // fixed-wait: Zotero's own focus after a selection
         tree().focus();
@@ -56,13 +55,13 @@ describe("Weavero — split view: coming back to the window does not change the 
         await listFocusedPDFSelected();
         const other = win.openDialog("about:blank", "", "chrome,width=200,height=100");
         try {
-            other.focus();
-            assert.isOk(await wvT.waitFor(() => !active(), 10000), "fixture: another window active");
+            // Asked again until it holds: a focus asked before the window is on screen can be lost, and with no window
+            // manager (GitHub's Ubuntu) nothing else activates it (red there on Zotero 10, 2026-12-28).
+            assert.isOk(await wvT.waitFor(() => !active() || (other.focus(), null), 10000, 100), "fixture: another window active");
             await sleep(200);   // fixed-wait: the leaving's own events
         }
         finally { other.close(); }
-        win.focus();
-        assert.isOk(await wvT.waitFor(active, 10000), "fixture: back");
+        assert.isOk(await wvT.waitFor(() => active() || (win.focus(), null), 10000, 100), "fixture: back");
         await sleep(500);   // fixed-wait: where nothing must happen there is nothing to wait for
         assert.strictEqual(doc.activeElement, tree(), "fixture: the focus is back in the list");
         assert.strictEqual(ZT.selectedID, t.id, "the PDF still selected");
